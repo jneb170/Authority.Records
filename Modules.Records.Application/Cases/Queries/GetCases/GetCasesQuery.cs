@@ -67,7 +67,7 @@ public sealed class GetCasesHandler(
         var query = CaseQueues.Filter(
             db.CaseReadModels.AsNoTracking()
                 .Where(c => c.JurisdictionId == tenantProvider.GetJurisdictionId())
-                .WhereAgencyScoped(tenantProvider.GetAgencyId())
+                .WhereVisibleTo(db.Access)
                 .Listed(),
             request.Queue,
             tenantProvider.GetUserId(),
@@ -161,7 +161,7 @@ public sealed class GetCaseQueueCountsHandler(IApplicationDbContext db, ITenantP
         // disagrees with the list it opens.
         var cases = db.CaseReadModels.AsNoTracking()
             .Where(c => c.JurisdictionId == tenantProvider.GetJurisdictionId())
-            .WhereAgencyScoped(tenantProvider.GetAgencyId())
+            .WhereVisibleTo(db.Access)
             .Listed();
         Task<int> CountAsync(CaseQueue queue) =>
             CaseQueues.Filter(cases, queue, userId, clock).CountAsync(cancellationToken);

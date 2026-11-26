@@ -64,6 +64,7 @@ public sealed class GetNameProfileHandler : IRequestHandler<GetNameProfileQuery,
 
         var locationIds = addresses.Select(a => a.LocationId).Distinct().ToList();
         var locations = await _dbContext.LocationReadModels.AsNoTracking()
+            .WhereVisibleTo(_dbContext.Access)
             .Where(l => locationIds.Contains(l.Id))
             .Select(l => new { l.Id, l.RecordNumber, l.Address, l.StreetNumber, l.StreetAddress, l.City })
             .ToDictionaryAsync(l => l.Id, cancellationToken);
@@ -195,24 +196,23 @@ public sealed class GetNameProfileHandler : IRequestHandler<GetNameProfileQuery,
         if (byType.Count == 0)
             return result;
 
-        var agencyId = _tenantProvider.GetAgencyId();
 
         if (byType.TryGetValue(InvolvementOwnerTypes.Incident, out var incidentIds))
-            foreach (var x in await _dbContext.IncidentReadModels.AsNoTracking().WhereAgencyScoped(agencyId)
+            foreach (var x in await _dbContext.IncidentReadModels.AsNoTracking().WhereVisibleTo(_dbContext.Access)
                          .Where(i => incidentIds.Contains(i.Id) && !i.IsDeleted)
                          .Select(i => new { i.Id, i.RecordNumber, i.IncidentNum })
                          .ToListAsync(cancellationToken))
                 result[x.Id] = (x.RecordNumber, x.IncidentNum);
 
         if (byType.TryGetValue(InvolvementOwnerTypes.Arrest, out var arrestIds))
-            foreach (var x in await _dbContext.ArrestReadModels.AsNoTracking().WhereAgencyScoped(agencyId)
+            foreach (var x in await _dbContext.ArrestReadModels.AsNoTracking().WhereVisibleTo(_dbContext.Access)
                          .Where(a => arrestIds.Contains(a.Id))
                          .Select(a => new { a.Id, a.RecordNumber, a.ArrestNum })
                          .ToListAsync(cancellationToken))
                 result[x.Id] = (x.RecordNumber, x.ArrestNum);
 
         if (byType.TryGetValue(InvolvementOwnerTypes.Citation, out var citationIds))
-            foreach (var x in await _dbContext.CitationReadModels.AsNoTracking().WhereAgencyScoped(agencyId)
+            foreach (var x in await _dbContext.CitationReadModels.AsNoTracking().WhereVisibleTo(_dbContext.Access)
                          .Where(c => citationIds.Contains(c.Id))
                          .Select(c => new { c.Id, c.RecordNumber, c.CitationNum })
                          .ToListAsync(cancellationToken))

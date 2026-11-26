@@ -41,7 +41,9 @@ internal static class ArrestDtoMapper
                 .ToDictionaryAsync(n => n.Id, cancellationToken)
             : new Dictionary<Guid, NameReadModel>();
 
-        var incidents = incidentIds.Count > 0
+        // The primary incident's number only for a reader who can read incidents (roadmap 1.3), so an agency with
+        // the incidents module switched off does not see them on its arrests.
+        var incidents = incidentIds.Count > 0 && dbContext.Access.CanReadIncidents
             ? await dbContext.IncidentReadModels
                 .AsNoTracking()
                 .Where(i => incidentIds.Contains(i.Id))

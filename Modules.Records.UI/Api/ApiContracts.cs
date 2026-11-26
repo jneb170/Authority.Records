@@ -329,3 +329,9 @@ public sealed class CalendarDateJsonConverter : JsonConverter<DateTime?>
             writer.WriteNullValue();
     }
 }
+
+/// <summary>Body of <c>PUT /api/v1/modules/{key}</c>. <paramref name="ExpectedVersion"/> is the version the list returned.</summary>
+public sealed record SetAgencyModuleRequest(bool Enabled, long ExpectedVersion);
+
+/// <summary>The module's version after the change, for the next change.</summary>
+public sealed record SetAgencyModuleResponse(string Key, long Version);

@@ -70,17 +70,20 @@ public sealed class GetNameMergePreviewHandler : IRequestHandler<GetNameMergePre
 
     private async Task<NameMergeSideDto> SideAsync(Name name, CancellationToken cancellationToken)
     {
-        var agencyId = _tenantProvider.GetAgencyId();
+        var access = _db.Access;
 
-        // The agency filter limits these to the reviewer's agency (issue #118).
-        var arrests = await _db.Arrests.CountAsync(a => a.NameId == name.Id, cancellationToken);
-        var citations = await _db.Citations.CountAsync(c => c.DefendantNameId == name.Id, cancellationToken);
-        var filings = await _db.CaseFilings.CountAsync(f => f.DefendantNameId == name.Id, cancellationToken);
+        // Limited to the reviewer's agency (issue #118) and to the record types the reviewer can read (roadmap 1.3).
+        var arrests = await _db.Arrests.WhereVisibleTo(access).CountAsync(a => a.NameId == name.Id, cancellationToken);
+        var citations = await _db.Citations.WhereVisibleTo(access).CountAsync(c => c.DefendantNameId == name.Id, cancellationToken);
+        var filings = access.CanReadCases
+            ? await _db.CaseFilings.CountAsync(f => f.DefendantNameId == name.Id, cancellationToken)
+            : 0;
         var involvements = await _db.InvolvementReadModels
             .Where(i => i.JurisdictionId == name.JurisdictionId && i.IndexType == MasterIndexTypes.Name && i.IndexEntryId == name.Id)
-            .WhereAgencyScoped(agencyId)
+            .WhereVisibleTo(access)
             .CountAsync(cancellationToken);
         var nibrsSegments = await _db.Incidents
+            .WhereVisibleTo(access)
             .Where(i => i.Victims.Any(v => v.NameId == name.Id) || i.Offenders.Any(o => o.NameId == name.Id))
             .SumAsync(i => i.Victims.Count(v => v.NameId == name.Id) + i.Offenders.Count(o => o.NameId == name.Id), cancellationToken);
         var photos = await _db.MugshotLinks.CountAsync(

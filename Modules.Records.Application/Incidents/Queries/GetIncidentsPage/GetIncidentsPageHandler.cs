@@ -60,7 +60,7 @@ internal static class IncidentListReader
         var jurisdictionId = tenantProvider.GetJurisdictionId();
         var query = dbContext.IncidentReadModels
             .AsNoTracking()
-            .WhereAgencyScoped(tenantProvider.GetAgencyId())
+            .WhereVisibleTo(dbContext.Access)
             .Where(i => i.JurisdictionId == jurisdictionId && i.IsDeleted == deleted);
 
         filter ??= new IncidentListFilter();
@@ -100,7 +100,8 @@ internal static class IncidentListReader
         var (items, totalCount, page) = await Sort(query, sortField, sortDescending)
             .ReadPageAsync(pageNumber, pageSize, cancellationToken);
 
-        var dtos = items.Select(rm => rm.ToDto()).ToList();
+        var access = dbContext.Access;
+        var dtos = items.Select(rm => rm.ToDto(access)).ToList();
         return new IncidentsPage(new PagedResult<IncidentDto>(dtos, totalCount, page, pageSize), hiddenArchived);
     }
 

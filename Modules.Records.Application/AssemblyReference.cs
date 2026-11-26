@@ -49,6 +49,13 @@ namespace Modules.Records.Application
             services.TryAddSingleton<Roles.AgencyRoleCache>();
             services.TryAddScoped<IAgencyRolePermissions, Roles.AgencyRolePermissions>();
 
+            // Each agency's modules (roadmap 1.3): a module switched off takes its permissions from everyone.
+            services.TryAddSingleton<ModuleAccess.AgencyModuleCache>();
+            services.TryAddScoped<IAgencyModules, ModuleAccess.AgencyModules>();
+
+            // What the current user may see of the agency's records; every list and related-record query applies it.
+            services.TryAddScoped<IRecordAccessContext, CurrentRecordAccess>();
+
             // Agency wall-clock "now" for the arrest and citation future-date rules (#134).
             services.TryAddScoped<Domain.Abstractions.IAgencyTimeZoneProvider, AgencyTimeZoneProvider>();
             services.TryAddScoped<Domain.Abstractions.ILocalTimeEntryPolicyProvider, LocalTimeEntryPolicyProvider>();

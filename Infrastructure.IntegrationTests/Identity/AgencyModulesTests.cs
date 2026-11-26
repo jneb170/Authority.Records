@@ -1,0 +1,248 @@
+using FluentValidation;
+using MediatR;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Arrests.Queries.GetArrestById;
+using Modules.Records.Application.Cases.Queries.GetCases;
+using Modules.Records.Application.Incidents.Queries.GetIncidentById;
+using Modules.Records.Application.ModuleAccess.Commands.SetAgencyModule;
+using Modules.Records.Application.ModuleAccess.Queries.GetAgencyModules;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common.Implementations;
+using Modules.Records.Domain.DomainEvents;
+using Modules.Records.Domain.Entities;
+using Shared.Infrastructure.DomainEvents;
+using Shared.Infrastructure.Persistence;
+using Infrastructure.IntegrationTests.TestInfrastructure;
+
+namespace Infrastructure.IntegrationTests.Identity;
+
+/// <summary>
+/// Roadmap 1.3, "Modules switched off": a module an agency switches off takes its permissions from everyone in that
+/// agency, through the same check every guard asks, and only in that agency. Runs the real pipeline against SQLite
+/// with a current user that asks the agency's roles and modules, as the UI host's does.
+/// </summary>
+public sealed class AgencyModulesTests : IDisposable
+{
+    private static readonly Guid JurisdictionId = Guid.NewGuid();
+    private static readonly Guid AgencyA = Guid.NewGuid();
+    private static readonly Guid AgencyB = Guid.NewGuid();
+
+    private readonly SqliteConnection _connection;
+    private readonly ServiceProvider _provider;
+    private readonly Actor _actor = new();
+
+    public AgencyModulesTests()
+    {
+        _connection = new SqliteConnection("DataSource=:memory:");
+        _connection.Open();
+
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddDbContext<AppDbContext, SqliteTestAppDbContext>(o => o.UseSqlite(_connection));
+        services.AddScoped<IApplicationDbContext>(sp => sp.GetRequiredService<AppDbContext>());
+        services.AddSingleton(_actor);
+        services.AddScoped<ITenantProvider>(sp => new ActorTenantProvider(sp.GetRequiredService<Actor>()));
+        services.AddScoped<IModificationContext>(_ => new UserModificationContext(Guid.NewGuid()));
+        services.AddScoped<ICurrentUserContext, AgencyRoleUser>();
+        services.AddScoped<IUserLookupService, NoUserNames>();
+        services.AddScoped<IDomainEventDispatcher, MediatRDomainEventDispatcher>();
+        services.AddApplication();
+
+        _provider = services.BuildServiceProvider();
+
+        using var scope = _provider.CreateScope();
+        scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.EnsureCreated();
+    }
+
+    [Fact]
+    public async Task An_agency_that_changed_nothing_uses_every_module()
+    {
+        ActAs(RoleNames.Admin, AgencyA);
+
+        var modules = await Send(new GetAgencyModulesQuery());
+
+        Assert.Equal(ModuleCatalog.All.Select(m => m.Key), modules.Select(m => m.Key));
+        Assert.All(modules, m => Assert.True(m.IsSwitchedOn && m.IsEnabled));
+        Assert.All(modules, m => Assert.Equal(0, m.Version));
+        Assert.Contains(Permissions.ArrestWrite, modules.Single(m => m.Key == ModuleCatalog.Arrests).Permissions);
+    }
+
+    [Fact]
+    public async Task Switching_a_module_off_refuses_its_requests_in_that_agency_only()
+    {
+        ActAs(RoleNames.Officer, AgencyA);
+        Assert.Null(await Send(new GetArrestByIdQuery(Guid.NewGuid()))); // also caches agency A's modules
+
+        ActAs(RoleNames.Admin, AgencyA);
+        var version = await Send(new SetAgencyModuleCommand(ModuleCatalog.Arrests, Enabled: false, ExpectedVersion: 0));
+
+        foreach (var role in new[] { RoleNames.Officer, RoleNames.Supervisor, RoleNames.Admin })
+        {
+            ActAs(role, AgencyA);
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new GetArrestByIdQuery(Guid.NewGuid())));
+            Assert.False(CurrentUserHas(Permissions.ArrestWrite));
+            Assert.True(CurrentUserHas(Permissions.IncidentRead));
+        }
+
+        ActAs(RoleNames.Officer, AgencyB);
+        Assert.Null(await Send(new GetArrestByIdQuery(Guid.NewGuid())));
+
+        ActAs(RoleNames.Admin, AgencyA);
+        await Send(new SetAgencyModuleCommand(ModuleCatalog.Arrests, Enabled: true, ExpectedVersion: version));
+        ActAs(RoleNames.Officer, AgencyA);
+        Assert.Null(await Send(new GetArrestByIdQuery(Guid.NewGuid())));
+    }
+
+    [Fact]
+    public async Task Switching_incidents_off_switches_cases_off_too()
+    {
+        ActAs(RoleNames.Admin, AgencyA);
+        await Send(new SetAgencyModuleCommand(ModuleCatalog.Incidents, Enabled: false, ExpectedVersion: 0));
+
+        var modules = await Send(new GetAgencyModulesQuery());
+        var cases = modules.Single(m => m.Key == ModuleCatalog.Cases);
+        Assert.True(cases.IsSwitchedOn);
+        Assert.False(cases.IsEnabled);
+        Assert.False(modules.Single(m => m.Key == ModuleCatalog.Incidents).IsEnabled);
+
+        ActAs(RoleNames.Supervisor, AgencyA);
+        Assert.False(CurrentUserHas(Permissions.CaseRead));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new GetIncidentByIdQuery(Guid.NewGuid())));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new GetCasesQuery(default(CaseQueue))));
+    }
+
+    [Theory]
+    [InlineData(ModuleCatalog.Administration)]
+    [InlineData(ModuleCatalog.Names)]
+    [InlineData(ModuleCatalog.Audit)]
+    public async Task A_core_module_cannot_be_switched_off(string key)
+    {
+        ActAs(RoleNames.Admin, AgencyA);
+
+        var refused = await Assert.ThrowsAsync<ValidationException>(() => Send(new SetAgencyModuleCommand(key, false, 0)));
+        Assert.Contains("core module", refused.Message);
+    }
+
+    [Fact]
+    public async Task An_unknown_module_is_refused()
+    {
+        ActAs(RoleNames.Admin, AgencyA);
+        await Assert.ThrowsAsync<ValidationException>(() => Send(new SetAgencyModuleCommand("evidence", false, 0)));
+    }
+
+    [Fact]
+    public async Task A_stored_row_for_a_core_module_is_ignored()
+    {
+        // A hand-edited row must not lock the agency out of its own administration.
+        await using (var db = CreateDb())
+        {
+            var row = AgencyModule.Create(JurisdictionId, AgencyA, ModuleCatalog.Administration);
+            row.SetEnabled(false);
+            db.AgencyModules.Add(row);
+            await db.SaveChangesAsync();
+        }
+
+        ActAs(RoleNames.Admin, AgencyA);
+        Assert.True(CurrentUserHas(Permissions.AdminRoles));
+        Assert.True((await Send(new GetAgencyModulesQuery())).Single(m => m.Key == ModuleCatalog.Administration).IsEnabled);
+    }
+
+    [Fact]
+    public async Task Only_a_role_holder_may_change_modules()
+    {
+        ActAs(RoleNames.Supervisor, AgencyA);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new GetAgencyModulesQuery()));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new SetAgencyModuleCommand(ModuleCatalog.Arrests, false, 0)));
+    }
+
+    [Fact]
+    public async Task A_change_is_audited_and_a_stale_version_is_refused()
+    {
+        ActAs(RoleNames.Admin, AgencyA);
+        var version = await Send(new SetAgencyModuleCommand(ModuleCatalog.Citations, Enabled: false, ExpectedVersion: 0));
+        Assert.True(version > 0);
+
+        var stale = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => Send(new SetAgencyModuleCommand(ModuleCatalog.Citations, Enabled: true, ExpectedVersion: 0)));
+        Assert.Contains("Someone else changed this module", stale.Message);
+
+        await Send(new SetAgencyModuleCommand(ModuleCatalog.Citations, Enabled: true, ExpectedVersion: version));
+
+        await using var db = CreateDb();
+        var messages = await db.AuditLogReadModels.Where(a => a.RecordType == "Module").OrderBy(a => a.OccurredOnUtc).Select(a => a.Message).ToListAsync();
+        Assert.Equal(["Module Citations switched off.", "Module Citations switched on."], messages);
+        Assert.All(await db.AuditLogReadModels.Where(a => a.RecordType == "Module").ToListAsync(), a => Assert.Equal(AgencyA, a.AgencyId));
+    }
+
+    [Fact]
+    public async Task Switching_on_a_module_never_changed_needs_no_row()
+    {
+        ActAs(RoleNames.Admin, AgencyA);
+        Assert.Equal(0, await Send(new SetAgencyModuleCommand(ModuleCatalog.Arrests, Enabled: true, ExpectedVersion: 0)));
+
+        await using var db = CreateDb();
+        Assert.False(await db.AgencyModules.AnyAsync());
+    }
+
+    private bool CurrentUserHas(string permission)
+    {
+        using var scope = _provider.CreateScope();
+        return scope.ServiceProvider.GetRequiredService<ICurrentUserContext>().HasPermission(permission);
+    }
+
+    private void ActAs(string role, Guid agencyId)
+    {
+        _actor.Role = role;
+        _actor.AgencyId = agencyId;
+    }
+
+    private AppDbContext CreateDb() => _provider.CreateScope().ServiceProvider.GetRequiredService<AppDbContext>();
+
+    private async Task<T> Send<T>(IRequest<T> request)
+    {
+        using var scope = _provider.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<ISender>().Send(request);
+    }
+
+    public void Dispose()
+    {
+        _provider.Dispose();
+        _connection.Dispose();
+    }
+
+    private sealed class Actor
+    {
+        public string Role { get; set; } = RoleNames.Admin;
+        public Guid AgencyId { get; set; }
+        public Guid UserId { get; } = Guid.NewGuid();
+    }
+
+    private sealed class ActorTenantProvider(Actor actor) : ITenantProvider
+    {
+        public Guid GetJurisdictionId() => JurisdictionId;
+        public Guid GetAgencyId() => actor.AgencyId;
+        public Guid GetUserId() => actor.UserId;
+        public void SetJurisdictionId(Guid jurisdictionId) { }
+    }
+
+    /// <summary>Asks the active agency's roles and modules, like the UI host's current user.</summary>
+    private sealed class AgencyRoleUser(Actor actor, IAgencyRolePermissions roles) : ICurrentUserContext
+    {
+        public bool IsInRole(string roleName) => roleName == actor.Role;
+        public bool HasPermission(string permission) => roles.IsGranted(actor.AgencyId, permission, IsInRole);
+        public bool IsDemoUser => false;
+    }
+
+    private sealed class NoUserNames : IUserLookupService
+    {
+        public Task<string?> GetDisplayNameAsync(Guid userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<string?>(null);
+
+        public Task<Dictionary<Guid, string>> GetDisplayNamesAsync(IEnumerable<Guid> userIds, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new Dictionary<Guid, string>());
+    }
+}

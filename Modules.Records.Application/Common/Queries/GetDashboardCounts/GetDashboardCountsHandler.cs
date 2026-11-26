@@ -24,12 +24,11 @@ public sealed class GetDashboardCountsHandler : IRequestHandler<GetDashboardCoun
     public async Task<DashboardCountsDto> Handle(GetDashboardCountsQuery request, CancellationToken cancellationToken)
     {
         var jurisdictionId = _tenantProvider.GetJurisdictionId();
-        var agencyId = _tenantProvider.GetAgencyId();
         var since = request.SinceUtc;
 
         // EF Core DbContext is not thread-safe: run the counts sequentially.
         var incidents = _dbContext.IncidentReadModels.AsNoTracking()
-            .WhereAgencyScoped(agencyId)
+            .WhereVisibleTo(_dbContext.Access)
             .Where(r => r.JurisdictionId == jurisdictionId && !r.IsDeleted);
 
         // The tile reads "5 new, past 7 days, 42 open in total": "open" is every incident in the agency whose
@@ -40,18 +39,18 @@ public sealed class GetDashboardCountsHandler : IRequestHandler<GetDashboardCoun
         var openIncidents = await incidents.CountAsync(r => r.Status == OpenStatus, cancellationToken);
 
         var newArrests = await _dbContext.ArrestReadModels.AsNoTracking()
-            .WhereAgencyScoped(agencyId)
+            .WhereVisibleTo(_dbContext.Access)
             .CountAsync(r => r.JurisdictionId == jurisdictionId && r.CreatedAtUtc >= since, cancellationToken);
 
         var newCitations = await _dbContext.CitationReadModels.AsNoTracking()
-            .WhereAgencyScoped(agencyId)
+            .WhereVisibleTo(_dbContext.Access)
             .CountAsync(r => r.JurisdictionId == jurisdictionId && r.CreatedAtUtc >= since, cancellationToken);
 
         // Issued citations that print as drafts because they lack what the law requires (the Citations
         // list's "needs correction" filter). Counted whenever they were created.
         var needingCorrection = CitationIssueReadiness.IssuedNeedingCorrection(_dbContext);
         var citationsNeedingCorrection = await _dbContext.CitationReadModels.AsNoTracking()
-            .WhereAgencyScoped(agencyId)
+            .WhereVisibleTo(_dbContext.Access)
             .CountAsync(r => r.JurisdictionId == jurisdictionId && r.IsIssued && needingCorrection.Contains(r.Id), cancellationToken);
 
         return new DashboardCountsDto(newIncidentCount, openIncidents, newArrests, newCitations, citationsNeedingCorrection);

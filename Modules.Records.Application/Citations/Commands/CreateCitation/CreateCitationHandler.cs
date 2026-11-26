@@ -68,7 +68,7 @@ public sealed class CreateCitationHandler : IRequestHandler<CreateCitationComman
         {
             var incidentIds = await _dbContext.Incidents
                 .AsNoTracking()
-                .WhereAgencyScoped(agencyId)
+                .WhereInAgency(agencyId)
                 .Where(i => i.JurisdictionId == jurisdictionId && incidentRecordNumbers.Contains(i.RecordNumber))
                 .Select(i => i.Id)
                 .ToListAsync(cancellationToken);

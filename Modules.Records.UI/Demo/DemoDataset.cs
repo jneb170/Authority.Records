@@ -98,6 +98,8 @@ internal static partial class DemoDataset
             logger.LogWarning(ex, "Demo dataset: could not apply the demo agency configuration.");
         }
 
+        await ApplyDemoModulesSafelyAsync(sp, logger, switchOff: false);
+
         try
         {
             await RelocateLegacyPlacesAsync(sp, db, jurisdictionId, logger);
@@ -189,6 +191,7 @@ internal static partial class DemoDataset
             // Databases seeded before citations had to carry a court, officer and appearance (issue #124).
             await CompleteSeededCitationsSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             await DemoNibrs.EnsureSafelyAsync(sp, db, jurisdictionId, logger);
+            await ApplyDemoModulesSafelyAsync(sp, logger);
             return;
         }
 
@@ -212,6 +215,25 @@ internal static partial class DemoDataset
             "Demo dataset seeded for agency {AgencyId}: {Locations} locations, {Names} names, {Incidents} incidents, {Arrests} arrests, {Citations} citations ({Failures} step(s) failed).",
             agencyId, seeder.Locations.Count, seeder.Names.Count, seeder.Incidents.Count,
             seeder.Arrests.Count, seeder.Citations.Count, seeder.Failures);
+
+        await ApplyDemoModulesSafelyAsync(sp, logger);
+    }
+
+    // Modules hidden from the demo (roadmap 1.3). Switched off only after every seeding step, because a switched-off
+    // module takes its permissions from the demo admin too: seeding first keeps its records in the dataset, so removing
+    // the key brings the module back with its data. Before seeding (switchOff: false) only the modules no longer listed
+    // are switched back on. The keys were checked at start-up.
+    private static async Task ApplyDemoModulesSafelyAsync(IServiceProvider sp, ILogger logger, bool switchOff = true)
+    {
+        try
+        {
+            var disabled = DemoModules.Parse(sp.GetRequiredService<IConfiguration>()[DemoModules.ConfigKey]);
+            await DemoModules.ApplyAsync(sp.GetRequiredService<ISender>(), disabled, switchOff);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Demo dataset: could not apply {Key}.", DemoModules.ConfigKey);
+        }
     }
 
     private static async Task EnsureCasesSafelyAsync(IServiceProvider sp, AppDbContext db, Guid jurisdictionId, Guid agencyId, ILogger logger)

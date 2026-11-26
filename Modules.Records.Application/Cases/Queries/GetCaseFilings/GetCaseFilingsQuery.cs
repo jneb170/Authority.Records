@@ -1,3 +1,4 @@
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Common;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -22,6 +23,11 @@ public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupS
 {
     public async Task<CaseFilingsDto?> Handle(GetCaseFilingsQuery request, CancellationToken cancellationToken)
     {
+        // A case is the follow-up of an incident: reading it needs the incident too (roadmap 1.3).
+        var access = db.Access;
+        if (!access.CanReadCases)
+            return null;
+
         var caseRecord = await db.Cases.AsNoTracking().FirstOrDefaultAsync(c => c.Id == request.CaseId, cancellationToken);
         if (caseRecord is null)
             return null;
@@ -45,7 +51,7 @@ public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupS
         var arrests = await (
                 from link in db.IncidentArrestLinks.AsNoTracking()
                 where link.IncidentId == caseRecord.IncidentId
-                join a in db.Arrests.AsNoTracking() on link.ArrestId equals a.Id
+                join a in db.Arrests.AsNoTracking().WhereVisibleTo(access) on link.ArrestId equals a.Id
                 select new { a.Id, a.RecordNumber, a.ArrestNum, a.ArrestedAt, a.ArrestedAtUtc, a.NameId })
             .ToListAsync(cancellationToken);
         var arrestIds = arrests.Select(a => a.Id).ToList();

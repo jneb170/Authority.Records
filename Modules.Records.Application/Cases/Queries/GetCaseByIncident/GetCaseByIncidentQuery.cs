@@ -21,7 +21,7 @@ public sealed class GetCaseByIncidentHandler(
     {
         var row = await db.CaseReadModels.AsNoTracking()
             .Where(c => c.JurisdictionId == tenantProvider.GetJurisdictionId())
-            .WhereAgencyScoped(tenantProvider.GetAgencyId())
+            .WhereVisibleTo(db.Access)
             .FirstOrDefaultAsync(c => c.IncidentRecordNumber == request.IncidentRecordNumber, cancellationToken);
         if (row is null)
             return null;

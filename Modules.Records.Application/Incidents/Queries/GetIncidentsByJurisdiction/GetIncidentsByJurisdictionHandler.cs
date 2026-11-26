@@ -25,11 +25,11 @@ public sealed class GetIncidentsByJurisdictionHandler
     {
         var items = await _dbContext.IncidentReadModels
             .AsNoTracking()
-            .WhereAgencyScoped(_tenantProvider.GetAgencyId())
+            .WhereVisibleTo(_dbContext.Access)
             .Where(i => i.JurisdictionId == request.JurisdictionId && !i.IsDeleted)
             .OrderByDescending(i => i.UpdatedAtUtc)
             .ToListAsync(cancellationToken);
 
-        return items.Select(rm => rm.ToDto()).ToList();
+        return items.Select(rm => rm.ToDto(_dbContext.Access)).ToList();
     }
 }
