@@ -314,7 +314,10 @@ between (1.25 PR 5).
 - **Enums** serialize as numbers today (System.Text.Json's default, for example
   `ChargeDto.NibrsMappingKind` and the duplicate `matches[].action`). Switching to strings
   changes existing responses, so it is a decision to make before the first outside
-  client, not in passing.
+  client, not in passing. An enum that first reaches the API in a new route may be a
+  string from the start, with `[JsonConverter(typeof(JsonStringEnumConverter<T>))]` on
+  the enum: the settings view's `SettingKind` and `SettingStatus`
+  (`/api/v1/configuration/settings`) are.
 - **Paging.** Lists answer `PagedResult<T>` (or `IncidentsPage`) from the list page's own
   query, with `page` (1-based; past the last returns the last), `pageSize` (default
   `ListPaging.DefaultPageSize`, over `ListPaging.MaxPageSize` is a 400 from the query's
