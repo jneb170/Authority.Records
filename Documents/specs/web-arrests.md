@@ -16,9 +16,9 @@ Keep this list current. A restarted session picks up from the first unchecked li
 with the rule book's changes. After every merge of `master`, re-check `web/openapi/v1.json`, the shared
 `LockBanner` (#265) and the incident session's pickers (`SearchComboBox`, `LocationPicker`, the charge picker).
 
-- [ ] **PR 1. This specification** (#273, no code), by itself. Attacked by a fresh agent on 2026-11-26; its findings
-      are folded in (see [Review of this specification](#review-of-this-specification)).
-- [ ] **PR 2. List and record, editing the arrest's own fields under the lock.**
+- [x] **PR 1. This specification** (#273, merged 2026-11-26, no code), by itself. Attacked by a fresh agent on
+      2026-11-26; its findings are folded in (see [Review of this specification](#review-of-this-specification)).
+- [ ] **PR 2. List and record, editing the arrest's own fields under the lock** (in review).
   - `/app/arrests`: filters, sort and page in the URL; mugshot thumbnail; lock holder.
   - `/app/arrests/$arrestId` and `/app/arrests/by-number/$recordNumber`.
   - The details fields (arrest number, arrested at, arrest type) and the arrestee snapshot, under the lock, with the
@@ -39,6 +39,16 @@ with the rule book's changes. After every merge of `master`, re-check `web/opena
   - Narratives: list, add, edit under the narrative's own lock, delete.
   - Lock take-over comes with the shared `LockBanner` (#265) whenever it is on `master`; the screens pass what it
     needs from PR 2 on.
+- [ ] **Waiting on the API track** (the conductor, 2026-11-26), not worked around on the client:
+  - #278, record versions: send `ExpectedVersion` from every save as soon as it is on `master` (required before the
+    sprint ends).
+  - API PR 6: archive after the closer's lock lapses (it will need `arrest.write` and no other user's live lock, as
+    Close does), column-width checks on every arrest string, `canTakeOver` in the lock refusal.
+  - API PR 7: `arrestTypeId` and `chargeIds` on create (PR 4 then needs no second step), `arrestedAtTimeUnknown` and
+    `refreshAtTimeOfName` on the save, the entry zone id, UTC instant and lock expiry on `ArrestDto`, a
+    deleted-arrests list.
+  - API PR 9: the allowed lifecycle actions with refusal reasons (then `arrestActions` goes).
+  - Mugshot routes with the names slice (E).
 - [ ] **Item finished.**
   - Update `ARCHITECTURE.md` and the conventions skill if a pattern changed.
   - Report to the conductor, with the API gaps below.
@@ -198,13 +208,19 @@ column:
   - When arrested at changes, each staged or linked charge not in effect on the new date (`effectiveFrom`,
     `effectiveTo`) is marked "Not in effect on {date}", as the incident screens do. The save does not check effective
     dates, so this is a warning, not a block.
-  - Without `charge.read` the section says the role cannot read charges, and the save sends no charge changes.
+  - Without `charge.read` the section is not rendered at all, and the save sends no charge changes.
 - **Incidents** (`GET /arrests/{id}/incidents`):
   - Each row shows the incident # and record #, linked to the incident, with "Primary" on the primary and the date
     linked.
   - In edit mode (PR 3), "Link incident" searches `/incidents/search`, and the primary has no Remove, because the
     server refuses it. Making another linked incident primary is one action.
 - **Narratives** (PR 5): see [Narratives](#narratives). Until then the section lists them read-only.
+- **A record type the user cannot read is not rendered at all** (the conductor's rule from QA, 2026-11-26): its
+  module switched off for the agency, or its read permission missing, both of which `/auth/me` reports as a missing
+  permission. Without `incident.read` there is no Incidents section and no primary-incident row; without `name.read`
+  no arrestee or name-record link; without `location.read` no location row or address link; without `charge.read` no
+  Charges section; without `records.read` no Narratives section. Never an empty section or "None", which would be a
+  false statement about the arrest. The arrestee snapshot is the arrest's own record and is always shown.
 - **Record:**
   - record #, created and updated, each at a time and by a person, with names from `/users/display-names` ("you"
     for the user);
@@ -241,6 +257,9 @@ arrest, using the incident branch's `withLatest` and `reset(latest, { keepDirtyV
   and the user has edited the snapshot, the save stops and says so: "{Other user} changed the arrestee to {name}
   while you were editing. Your changes to the arrestee details were made for {old name}." It offers "Show the newest
   version". The edits are never merged into another person's snapshot.
+- **An incident waiting for supervisor review** (report approval, #250) refuses any change to its links: an arrest
+  save that adds or removes a link to it answers 422 `incident.review.pending`. The screen shows that refusal on the
+  incident row the user tried to change, in the server's words, and keeps everything else they typed and staged.
 - **The staged incident and charge adds and removes are reconciled with the newest read.** An add that is already
   linked, or a remove that is no longer linked, is dropped. A remove of the incident that is now the primary is shown
   as a conflict on that row and not sent. Nothing else is sent.
@@ -376,7 +395,7 @@ it does, using the classic page's wording:
 | Finalize | status Open or Closed, not yet final, `arrest.write`, nobody else holds a live lock | "It is marked final. Closing its incidents requires it." The server is the one that decides |
 | Close | status Open, `arrest.write`, and the user is editing (holds the lock) | "After closing you can archive it, or release it. A closed arrest cannot be edited or locked again." The 422 with the agency's unmet rules is shown as the server words it |
 | Archive | status Closed, and the user still holds the lock | "Archiving cannot be undone." |
-| Delete | `arrest.delete`, and the user is editing | The classic page offers it in modify mode only, so in Draft and Open. The server would delete in any status; this keeps the classic page's choice |
+| Delete | status Draft, `arrest.delete`, and the user is editing | The owner decided on 2026-11-26 that only a draft arrest can be deleted (the conductor's note); the server enforces it |
 
 - **Close is offered only while editing**, as on the classic page. After Close the screen keeps the lock, makes the
   fields read only, and offers only Archive and Release. Closing outside edit mode would leave an arrest nobody can
@@ -395,6 +414,8 @@ it does, using the classic page's wording:
 
 After a delete the screen goes to the list with "Arrest #n deleted." and an "Undo" that restores it
 (`POST /restore`, `arrest.delete`). This is the only way to restore over the API until a deleted-arrests list exists.
+A deleted record of any type is visible only to holders of that type's delete permission (owner decision,
+2026-11-26), so the list of deleted arrests, when it comes, is shown for `arrest.delete` only.
 
 ### Narratives (PR 5)
 
@@ -464,7 +485,7 @@ agency-setting approach of the lock take-over branch, or Vitest with a stubbed u
 | "Copy current Name" | Classic link | Not possible over the API for the same name |
 | Mugshots, relationships | Classic links, only for users with the permission the server checks | No endpoints yet; the workflow stays whole |
 | Lock take-over | The shared `LockBanner` (#265); no classic link once it is on `master` | Arrests are in its `takeOverRoutes` |
-| Shared pickers | `LocationPicker`, the charge picker and `useDebounced` move from `features/incidents/` to `components/` with the incident session's agreement, rather than being imported across features or copied | One picker per index across the app |
+| Shared pickers | `LocationPicker`, the charge picker and `useDebounced` move from `features/incidents/` to `components/` with the incident session's agreement, rather than being imported across features or copied. Until they move, no merged PR imports from `features/incidents` (the conductor, 2026-11-26) | One picker per index across the app |
 | Age at arrest | Shown, labelled computed; no juvenile flag | A juvenile determination is state law, and not this item |
 | Arrest number generation | No "Generate" button; blank means generated, on create only | No endpoint; the server generates on create anyway |
 

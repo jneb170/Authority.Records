@@ -1,0 +1,160 @@
+import { expect, test, type Page } from '@playwright/test';
+import { signInAsVisitor, watchForErrors } from './helpers';
+
+/**
+ * A draft arrest of this visitor's own, made through the API (the demo seeds only a few arrests, and tests that lock
+ * them would meet each other and the axe crawl). The visitor's create quota allows it.
+ */
+async function createArrest(page: Page): Promise<{ id: string; recordNumber: number }> {
+  const anti = (await (await page.request.get('/api/v1/auth/antiforgery')).json()) as {
+    headerName: string;
+    requestToken: string;
+  };
+  const names = (await (await page.request.get('/api/v1/names?NameType=Person&PageSize=1')).json()) as {
+    items: { id: string }[];
+  };
+  const response = await page.request.post('/api/v1/arrests', {
+    headers: { [anti.headerName]: anti.requestToken },
+    data: { nameId: names.items[0]?.id, arrestedAt: '2026-11-20T14:30:00' },
+  });
+  expect(response.status(), await response.text()).toBe(201);
+  return (await response.json()) as { id: string; recordNumber: number };
+}
+
+async function openArrests(page: Page) {
+  await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Arrests' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Arrests' })).toBeVisible();
+}
+
+/** Every request URL the page sends, to check that no identifier travels in one. */
+function recordUrls(page: Page) {
+  const urls: string[] = [];
+  page.on('request', (r) => urls.push(r.url()));
+  return urls;
+}
+
+test('the list filters and sorts in the URL, Back restores it, and an SSN is never searched', async ({ page }) => {
+  const noErrors = watchForErrors(page);
+  const urls = recordUrls(page);
+  await signInAsVisitor(page);
+  await openArrests(page);
+
+  const suspect = page.getByRole('searchbox', { name: 'Suspect name contains' });
+  await suspect.fill('Reyes');
+  await expect(page).toHaveURL(/q=Reyes/);
+  await expect(page.locator('[role="row"][data-href]').first()).toContainText('Reyes');
+
+  const arrested = page.getByRole('columnheader', { name: /Arrested at/ });
+  await arrested.click();
+  await expect(page).toHaveURL(/sort=arrestedat/);
+  await expect(arrested).toHaveAttribute('aria-sort', /ascending|descending/);
+
+  await page.goBack();
+  await expect(page).not.toHaveURL(/sort=arrestedat/);
+  await expect(suspect).toHaveValue('Reyes');
+
+  await suspect.fill('123-45-6789');
+  await expect(page.getByText(/never searched here/)).toBeVisible();
+  await page.getByRole('button', { name: 'Search' }).click();
+  await expect(page).not.toHaveURL(/6789/);
+  expect(urls.filter((u) => /6789/.test(u))).toEqual([]);
+
+  await page.getByRole('button', { name: 'Clear' }).click();
+  await expect(page).not.toHaveURL(/q=/);
+  noErrors();
+});
+
+test('keyboard only: modify, a client error in the summary, then a save that is read back', async ({ page }) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  const arrest = await createArrest(page);
+  await page.goto(`/app/arrests/by-number/${arrest.recordNumber}`);
+  await expect(page).toHaveURL(new RegExp(`/app/arrests/${arrest.id}$`));
+  await expect(page.getByRole('button', { name: /^Modify/ })).toBeVisible();
+
+  await page.keyboard.press('F2');
+  await expect(page.getByText('You are editing')).toBeVisible();
+  const last = page.getByRole('textbox', { name: /Last name/ });
+  const original = await last.inputValue();
+  await last.fill(' ');
+  await page.keyboard.press('Alt+s');
+  const summary = page.getByRole('alert').filter({ hasText: 'needs attention' });
+  await expect(summary).toBeFocused();
+  await summary.getByRole('link', { name: /Last or business name/ }).click();
+  await expect(last).toBeFocused();
+
+  await last.fill(original);
+  const number = `E2E-${Date.now() % 1_000_000}`;
+  await page.getByRole('textbox', { name: 'Arrest number' }).fill(number);
+  await page.getByRole('textbox', { name: 'Place of birth' }).fill('Plano, TX');
+  await page.keyboard.press('Alt+s');
+  await expect(page.getByText('Saved.')).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('textbox', { name: 'Arrest number' })).toHaveValue(number);
+  await expect(page.getByRole('textbox', { name: 'Place of birth' })).toHaveValue('Plano, TX');
+  noErrors();
+});
+
+test('the SSN is only ever the mask: replaced, saved, and never in a URL or on the page', async ({ page }) => {
+  const noErrors = watchForErrors(page);
+  const urls = recordUrls(page);
+  await signInAsVisitor(page);
+  const arrest = await createArrest(page);
+  await page.goto(`/app/arrests/${arrest.id}`);
+  await page.getByRole('button', { name: /^Modify/ }).click();
+  await expect(page.getByText('You are editing')).toBeVisible();
+
+  const replace = page.getByRole('button', { name: 'Replace' });
+  if (await replace.isVisible()) await replace.click();
+  await page.getByRole('textbox', { name: 'SSN' }).fill('123-45-6780');
+  await page.getByRole('button', { name: /^Save/ }).first().click();
+  await expect(page.getByText('Saved.')).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('textbox', { name: 'SSN' })).toHaveValue('***-**-6780');
+  await expect(page.locator('body')).not.toContainText('123-45-6780');
+  expect(urls.filter((u) => /123-?45-?6780/.test(u))).toEqual([]);
+  noErrors();
+});
+
+test('releasing with unsaved changes asks first', async ({ page }) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  const arrest = await createArrest(page);
+  await page.goto(`/app/arrests/${arrest.id}`);
+  await page.getByRole('button', { name: /^Modify/ }).click();
+  await page.getByRole('textbox', { name: 'Arrest number' }).fill('NOT-SAVED');
+  await page.getByRole('button', { name: /^Release/ }).click();
+  const dialog = page.getByRole('alertdialog', { name: 'Discard your changes?' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await dialog.getByRole('button', { name: 'Discard and release' }).click();
+  await expect(page.getByRole('button', { name: /^Modify/ })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Arrest number' })).not.toHaveValue('NOT-SAVED');
+  noErrors();
+});
+
+test('an arrest another user is editing is read only and says so', async ({ browser }) => {
+  const a = await (await browser.newContext()).newPage();
+  const b = await (await browser.newContext()).newPage();
+  await signInAsVisitor(a);
+  const arrest = await createArrest(a);
+  await a.goto(`/app/arrests/${arrest.id}`);
+  await a.getByRole('button', { name: /^Modify/ }).click();
+  await expect(a.getByText('You are editing')).toBeVisible();
+
+  await signInAsVisitor(b);
+  await b.goto(`/app/arrests/${arrest.id}`);
+  await expect(b.getByText(/Read only while/)).toBeVisible();
+  await expect(b.getByRole('textbox', { name: 'Arrest number' })).toHaveAttribute('readonly', '');
+  await a.getByRole('button', { name: /^Release/ }).click();
+});
+
+test('a closed arrest cannot be modified', async ({ page }) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  await page.goto('/app/arrests?status=%22Closed%22');
+  await page.locator('[role="row"][data-href]').first().click();
+  await expect(page.getByText('This arrest is closed, so it can no longer be edited.')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Modify/ })).toHaveCount(0);
+  noErrors();
+});

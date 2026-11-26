@@ -2,6 +2,7 @@ import type React from 'react';
 import type { ReactNode } from 'react';
 import {
   Button as AriaButton,
+  Checkbox as AriaCheckbox,
   FieldError,
   Input,
   Label,
@@ -14,7 +15,7 @@ import {
   TextArea,
   TextField as AriaTextField,
 } from 'react-aria-components';
-import { ChevronDown } from 'lucide-react';
+import { Check, ChevronDown } from 'lucide-react';
 import styles from './fields.module.css';
 
 interface FieldChrome {
@@ -168,5 +169,36 @@ export function SelectField({
         </ListBox>
       </Popover>
     </Select>
+  );
+}
+
+export interface CheckboxFieldProps {
+  label: ReactNode;
+  isSelected?: boolean;
+  onChange?: (selected: boolean) => void;
+  onBlur?: () => void;
+  isReadOnly?: boolean;
+  isDisabled?: boolean;
+  isRequired?: boolean;
+  /** An error for this box: marks it invalid. Show the message beside it (an error summary links here by `id`). */
+  isInvalid?: boolean;
+  id?: string;
+  className?: string;
+  inputRef?: React.Ref<HTMLLabelElement>;
+}
+
+/** A checkbox with its label as the hit area (at least the touch target), keyboard-operable with Space. */
+export function CheckboxField({ label, className, inputRef, ...props }: CheckboxFieldProps) {
+  return (
+    <AriaCheckbox ref={inputRef} {...props} className={[styles.checkbox, className].filter(Boolean).join(' ')}>
+      {({ isSelected }) => (
+        <>
+          <span className={styles.checkboxBox} aria-hidden="true">
+            {isSelected && <Check />}
+          </span>
+          <span>{label}</span>
+        </>
+      )}
+    </AriaCheckbox>
   );
 }

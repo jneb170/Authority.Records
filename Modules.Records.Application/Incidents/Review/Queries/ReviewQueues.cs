@@ -1,3 +1,4 @@
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Domain.Abstractions;
 using FluentValidation;
 using MediatR;
@@ -75,9 +76,11 @@ public sealed class GetReportsAwaitingReviewHandler(
         var agencyId = tenantProvider.GetAgencyId();
         var policy = await IncidentReviewSupport.GetPolicyAsync(db, agencyId, ReportApprovalTypes.Incident, cancellationToken);
 
-        // The tenant, agency and soft-delete query filters apply; the agency is also named, so a jurisdiction-wide
-        // user never sees another agency's queue.
+        // The tenant, agency and soft-delete query filters apply, and WhereVisibleTo leaves the queue empty for a
+        // user who can't read incidents (the module off, or incident.read taken from their role); the agency is also
+        // named, so a jurisdiction-wide user never sees another agency's queue.
         var pending = db.Incidents.AsNoTracking()
+            .WhereVisibleTo(db.Access)
             .Where(i => i.JurisdictionId == tenantProvider.GetJurisdictionId() && i.AgencyId == agencyId)
             .Where(i => i.ReviewStatus == ReviewStatuses.Pending && i.Status != RecordStatus.Voided && i.Status != RecordStatus.Archived);
 
@@ -114,7 +117,7 @@ public sealed class GetReportsAwaitingReviewHandler(
             .OrderBy(x => x.SubmittedAt).ThenBy(x => x.RecordNumber)
             .ToList();
 
-        return await ReviewQueueReader.ReadAsync(rows, request.PageNumber, request.PageSize, users, cancellationToken);
+        return await ReviewQueueReader.ReadAsync(rows, request.PageNumber, request.PageSize, users, tenantProvider.GetJurisdictionId(), cancellationToken);
     }
 }
 
@@ -131,6 +134,7 @@ public sealed class GetReportsReturnedToMeHandler(
         var agencyId = tenantProvider.GetAgencyId();
 
         var returned = await db.Incidents.AsNoTracking()
+            .WhereVisibleTo(db.Access)
             .Where(i => i.JurisdictionId == tenantProvider.GetJurisdictionId() && i.AgencyId == agencyId)
             // Only reports that can still be resubmitted: one closed after approval was turned off cannot be.
             .Where(i => i.ReviewStatus == ReviewStatuses.Returned && (i.Status == RecordStatus.Draft || i.Status == RecordStatus.Open))
@@ -144,14 +148,15 @@ public sealed class GetReportsReturnedToMeHandler(
             .OrderByDescending(x => x.DecidedAt).ThenBy(x => x.RecordNumber)
             .ToList();
 
-        return await ReviewQueueReader.ReadAsync(rows, request.PageNumber, request.PageSize, users, cancellationToken);
+        return await ReviewQueueReader.ReadAsync(rows, request.PageNumber, request.PageSize, users, tenantProvider.GetJurisdictionId(), cancellationToken);
     }
 }
 
 internal static class ReviewQueueReader
 {
     public static async Task<PagedResult<ReviewQueueItemDto>> ReadAsync(
-        IReadOnlyList<ReviewQueueRow> ordered, int pageNumber, int pageSize, IUserLookupService users, CancellationToken cancellationToken)
+        IReadOnlyList<ReviewQueueRow> ordered, int pageNumber, int pageSize, IUserLookupService users, Guid jurisdictionId,
+        CancellationToken cancellationToken)
     {
         // As ListPaging: a page past the last reads the last page.
         var total = ordered.Count;
@@ -162,7 +167,8 @@ internal static class ReviewQueueReader
         var ids = items.SelectMany(x => new[] { x.CreatedBy, x.SubmittedBy })
             .Concat(items.Where(x => x.DecidedBy.HasValue).Select(x => x.DecidedBy!.Value))
             .Where(id => id != Guid.Empty).Distinct().ToList();
-        var names = ids.Count == 0 ? new Dictionary<Guid, string>() : await users.GetDisplayNamesAsync(ids, cancellationToken);
+        // Names only, of users in the jurisdiction: never the e-mail address a user without a name falls back to.
+        var names = ids.Count == 0 ? new Dictionary<Guid, string>() : await users.GetNamesInJurisdictionAsync(ids, jurisdictionId, cancellationToken);
         string? NameOf(Guid? id) => id is { } key && names.TryGetValue(key, out var n) ? n : null;
 
         var dtos = items.Select(x => new ReviewQueueItemDto(
