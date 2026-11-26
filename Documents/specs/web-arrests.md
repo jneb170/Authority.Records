@@ -18,18 +18,21 @@ with the rule book's changes. After every merge of `master`, re-check `web/opena
 
 - [x] **PR 1. This specification** (#273, merged 2026-11-26, no code), by itself. Attacked by a fresh agent on
       2026-11-26; its findings are folded in (see [Review of this specification](#review-of-this-specification)).
-- [ ] **PR 2. List and record, editing the arrest's own fields under the lock** (in review).
+- [x] **PR 2. List and record, editing the arrest's own fields under the lock** (#280, merged 2026-11-26).
   - `/app/arrests`: filters, sort and page in the URL; mugshot thumbnail; lock holder.
   - `/app/arrests/$arrestId` and `/app/arrests/by-number/$recordNumber`.
   - The details fields (arrest number, arrested at, arrest type) and the arrestee snapshot, under the lock, with the
     SSN keep-or-replace.
   - The charges, incidents and narratives shown read-only.
   - Navigation entry, router line, permission names, Vitest, Playwright and axe crawl entries.
-- [ ] **PR 3. Links under the lock.**
-  - Change the arrestee (name search).
-  - Primary incident, linked incidents (incident search) and location (the incident session's `LocationPicker`).
-  - Charges staged as adds and removes, with undo (the incident session's charge picker).
-  - All sent in the one save.
+- [ ] **PR 3. The arrestee and the incidents, under the lock** (in review).
+  - Change the arrestee (name search, `SearchComboBox`); the server copies the snapshot on save.
+  - Link and unlink incidents (incident search), make one primary; staged and sent in the one save, reconciled with
+    the newest read; a refusal for an incident under review shown on the Incidents section, naming the staged
+    incidents that wait for review.
+- [ ] **PR 3b. Location and charges, under the lock**, once the incident session's PR 3 has moved `LocationPicker`,
+  `ChargePicker` and `useDebounced` to `web/src/components/` (until then nothing is imported from `features/incidents`).
+  - Charges staged as adds and removes, with undo, filtered to the arrest date, marked when not in effect.
 - [ ] **PR 4. New arrest.**
   - `/app/arrests/new`, and `?incident=<id>` from an incident.
   - One screen: arrestee, time, number, type, primary and other incidents, location and charges, saved in one step.
@@ -37,8 +40,8 @@ with the rule book's changes. After every merge of `master`, re-check `web/opena
 - [ ] **PR 5. Lifecycle and narratives.**
   - Open, finalize, close, archive, delete, with restore offered after a delete.
   - Narratives: list, add, edit under the narrative's own lock, delete.
-  - Lock take-over comes with the shared `LockBanner` (#265) whenever it is on `master`; the screens pass what it
-    needs from PR 2 on.
+  - Lock take-over is the shared `LockBanner`'s (#265, on `master` since PR 3): the record passes `holder.userId`, has no
+    classic take-over link, and leaves lock refusals on save to the banner.
 - [ ] **Waiting on the API track** (the conductor, 2026-11-26), not worked around on the client:
   - #278, record versions: send `ExpectedVersion` from every save as soon as it is on `master` (required before the
     sprint ends).
@@ -156,7 +159,9 @@ back to its default.
   - **No identifier in a URL.** A term shaped like an SSN (`^\d{3}-?\d{2}-?\d{4}$`, by shape only) is neither put in
     the app's URL nor sent; the field says "Search by name. An SSN is never searched here, because it would be kept in
     the address." The Names API takes its identifier searches as a POST for the same reason (`/names/matches`). The same
-    rule applies to every search box on these screens (the arrestee, incident, location and charge pickers).
+    rule applies to every search box on these screens (the arrestee, incident, location and charge pickers). Because a
+    search runs at each typing pause, the start of an SSN typed with its separators ("123-45", "123 45 67") is kept
+    back too, and a name search keeps back any term with four or more digits in all (`searchTerm.ts`).
 - **Columns:**
   - photo (the primary mugshot from `primaryMugshotUrl`, an `img` with alt "Mugshot of {suspect}", lazily loaded,
     hidden on phone width);
@@ -258,8 +263,11 @@ arrest, using the incident branch's `withLatest` and `reset(latest, { keepDirtyV
   while you were editing. Your changes to the arrestee details were made for {old name}." It offers "Show the newest
   version". The edits are never merged into another person's snapshot.
 - **An incident waiting for supervisor review** (report approval, #250) refuses any change to its links: an arrest
-  save that adds or removes a link to it answers 422 `incident.review.pending`. The screen shows that refusal on the
-  incident row the user tried to change, in the server's words, and keeps everything else they typed and staged.
+  save that adds or removes a link to it answers 422 `incident.review.pending`, whose detail names no incident. The
+  screen shows the refusal in the Incidents section, in the server's words, and names the staged incidents whose
+  report waits for review (the incident search reports `reviewStatus`; a linked incident's is not in the API, so
+  for an unlink the refusal says one of the changed incidents waits). The search marks such incidents before they
+  are chosen. Everything typed and staged is kept, and the refusal goes once the staged links change.
 - **The staged incident and charge adds and removes are reconciled with the newest read.** An add that is already
   linked, or a remove that is no longer linked, is dropped. A remove of the incident that is now the primary is shown
   as a conflict on that row and not sent. Nothing else is sent.
@@ -513,6 +521,10 @@ classic page.
 10. **A deleted-arrests list**, so a restore can be found later, as `GET /incidents/deleted` does for incidents.
 11. **The related-records view** (1.25 slice F).
 12. **An expected version on saves** (announced by the conductor).
+13. **An incident search that keeps the term out of the URL** (a POST, as `/names/matches`). `GET /incidents/search?Q=`
+    must take bare digits (the ID, local and CFS numbers), so the start of an SSN typed without separators is sent as
+    `Q` at a typing pause; only a full SSN and the start of one typed with separators are held back (PR 3 review,
+    round 3).
 
 Not gaps, but other tracks' work: the NIBRS arrestee segment (NIBRS track), arrest report printing (Data track, 1.7),
 booking (not in the sprint). The record screen leaves a place for each: a "NIBRS" section and a "Print" action appear

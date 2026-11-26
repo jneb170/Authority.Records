@@ -168,3 +168,38 @@ export const displayNamesQuery = (ids: string[]) =>
     staleTime: 5 * 60_000,
     enabled: ids.length > 0,
   });
+
+export type NameResult = components['schemas']['NameDto'];
+export type IncidentResult = components['schemas']['IncidentDto'];
+
+/**
+ * Names whose name contains the term, for the arrestee search (as the classic NameSearchModal: people only). The
+ * term is a name, never an identifier: the caller sends only what safeNameTerm lets through. A name's SSN comes back
+ * masked and is never shown in the results.
+ */
+export const nameSearchQuery = (term: string) =>
+  queryOptions({
+    queryKey: ['names', 'search', term],
+    queryFn: ({ signal }) =>
+      unwrap(() =>
+        api.GET('/api/v1/names', {
+          signal,
+          params: {
+            query: { NameContains: term, NameType: 'Person', Sort: 'lastname', Descending: false, PageSize: 10 },
+          },
+        }),
+      ),
+    // The picker's minimum (SearchComboBox minLength 2): a shorter term is never sent.
+    enabled: term.length >= 2,
+    staleTime: 30_000,
+  });
+
+/** Incidents whose number, description, CFS or local number contain the term, newest first (GET /incidents/search). */
+export const incidentSearchQuery = (term: string) =>
+  queryOptions({
+    queryKey: ['incidents', 'search', term],
+    queryFn: ({ signal }) =>
+      unwrap(() => api.GET('/api/v1/incidents/search', { signal, params: { query: { Q: term, PageSize: 10 } } })),
+    enabled: term.length > 0,
+    staleTime: 30_000,
+  });

@@ -69,6 +69,9 @@ internal sealed class RecordPageSaveTestDbContext(DbContextOptions<RecordPageSav
     public DbSet<AgencyConfiguration> AgencyConfigurations { get; set; } = null!;
     public DbSet<AgencyRole> AgencyRoles { get; set; } = null!;
     public DbSet<AgencyModule> AgencyModules { get; set; } = null!;
+    public DbSet<Modules.Records.Domain.Entities.Organization.OrgUnit> OrgUnits { get; set; } = null!;
+    public DbSet<Modules.Records.Domain.Entities.Organization.Shift> Shifts { get; set; } = null!;
+    public DbSet<Modules.Records.Domain.Entities.Organization.Personnel> Personnel { get; set; } = null!;
     public DbSet<AgencySequenceCounter> AgencySequenceCounters => throw new NotImplementedException();
     public DbSet<IncidentContributor> IncidentContributors { get; set; } = null!;
     public DbSet<PicklistItem> PicklistItems { get; set; } = null!;

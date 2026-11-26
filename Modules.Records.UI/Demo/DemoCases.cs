@@ -1,4 +1,5 @@
 using MediatR;
+using Modules.Records.Application.Organization.Commands;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -383,10 +384,11 @@ internal static class DemoCases
                 detectives[who] = Guid.Parse(user.Id);
         }
 
-        await sender.Send(new SeedDefaultPicklistItemsCommand(PicklistTypes.InvestigativeUnit));
-        var units = await db.PicklistItems.AsNoTracking()
-            .Where(p => p.AgencyId == agencyId && p.PicklistType == PicklistTypes.InvestigativeUnit)
-            .ToDictionaryAsync(p => p.Value, p => p.Id);
+        // Cases are routed to units (roadmap 1.3): the agency gets the default investigative units if it has none.
+        await sender.Send(new SeedDefaultOrgUnitsCommand());
+        var units = await db.OrgUnits.AsNoTracking()
+            .Where(u => u.AgencyId == agencyId && u.Code != null)
+            .ToDictionaryAsync(u => u.Code!, u => u.Id);
 
         var scripted = 0;
         foreach (var story in Stories)

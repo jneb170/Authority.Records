@@ -99,11 +99,20 @@ internal static class ExportShapes
     private static string Num(long n) => n.ToString(CultureInfo.InvariantCulture);
     private static string OrHash(string? number, long recordNumber) => string.IsNullOrWhiteSpace(number) ? "#" + Num(recordNumber) : number;
 
-    public static ExportShape<IncidentDto> Incidents(ExportContextHolder c) => new(
+    /// <summary>
+    /// The incidents list. Its Arrests column only for a reader who can read arrests (roadmap 1.3): the count is
+    /// withheld from anyone else, so the file leaves the column out rather than print 0 for every row.
+    /// </summary>
+    public static ExportShape<IncidentDto> Incidents(ExportContextHolder c, bool withArrests) => new(
         RecordOutputs.IncidentList, "Incident", "incidents",
-        ["Record", "Incident number", "Description", "Status", "Arrests", "Created"],
-        i => [Num(i.RecordNumber), OrHash(i.Details.IncidentNum, i.RecordNumber), i.Details.Description, i.Status,
-              i.ArrestCount.ToString(CultureInfo.InvariantCulture), c.Value.Date(i.CreatedAtUtc)],
+        withArrests
+            ? ["Record", "Incident number", "Description", "Status", "Arrests", "Created"]
+            : ["Record", "Incident number", "Description", "Status", "Created"],
+        i => withArrests
+            ? [Num(i.RecordNumber), OrHash(i.Details.IncidentNum, i.RecordNumber), i.Details.Description, i.Status,
+               i.ArrestCount?.ToString(CultureInfo.InvariantCulture), c.Value.Date(i.CreatedAtUtc)]
+            : [Num(i.RecordNumber), OrHash(i.Details.IncidentNum, i.RecordNumber), i.Details.Description, i.Status,
+               c.Value.Date(i.CreatedAtUtc)],
         i => new ExportedRecord("Incident", i.Id, i.RecordNumber));
 
     public static ExportShape<ArrestDto> Arrests(ExportContextHolder c, LinkedRecordFacts facts) => new(
@@ -246,7 +255,7 @@ public sealed class ExportIncidentListHandler(ISender sender, IApplicationDbCont
             ("incident number contains", f?.IncidentNumContains), ("status", f?.StatusContains),
             ("created from", f?.CreatedFrom), ("created to", f?.CreatedTo)) + "; " + ExportShapes.Sort(q.SortField, q.SortDescending);
 
-        return await Exporter.ExportAsync(ExportShapes.Incidents(Context),
+        return await Exporter.ExportAsync(ExportShapes.Incidents(Context, withArrests: Db.Access.CanReadArrests),
             async (s, page, ct) => (await s.Send(q with { PageNumber = page, PageSize = ListPaging.MaxPageSize }, ct)).Page,
             description, cancellationToken);
     }

@@ -42,13 +42,13 @@ internal static class CaseCommandSupport
         if (unitId is null)
             return;
 
-        var ok = await db.PicklistItems.AnyAsync(p =>
-            p.Id == unitId &&
-            p.AgencyId == agencyId &&
-            p.PicklistType == PicklistTypes.InvestigativeUnit &&
-            p.IsActive, cancellationToken);
+        // Cases are routed to the agency's units (roadmap 1.3); the investigative unit picklist became units.
+        var ok = await db.OrgUnits.AnyAsync(u =>
+            u.Id == unitId &&
+            u.AgencyId == agencyId &&
+            u.IsActive, cancellationToken);
         if (!ok)
-            throw new InvalidOperationException("Choose an active investigative unit.");
+            throw new InvalidOperationException("Choose an active unit.");
     }
 
     /// <summary>The agency's <see cref="ConfigurationKeys.CaseIntakeMode"/>, or the default when unset or unknown.</summary>

@@ -52,6 +52,7 @@ public sealed class CitationProjectionHandler :
         else if (citation is not null)
             readModel.ApplyRecordedTime(citation.IssuedAtUtc, citation.IssuedAtOffsetMinutes, citation.TimeZoneId, citation.CourtAppearanceTimeZoneId, citation.IssuedAtTimeUnknown);
 
+        readModel.ApplyOwningUnit(citation?.OwningUnitId);
         _dbContext.CitationReadModels.Add(readModel);
         await _dbContext.SaveChangesAsync(cancellationToken);
     }
@@ -139,6 +140,7 @@ public sealed class CitationProjectionHandler :
 
         readModel.ApplyDetailsChanged(citation.Description, citation.IssueDate, citation.CourtId, citation.CitationNum, citation.DefendantNameId);
         readModel.ApplyLocationChanged(citation.LocationId);
+        readModel.ApplyOwningUnit(citation.OwningUnitId);
         readModel.ApplyRecordedTime(citation.IssuedAtUtc, citation.IssuedAtOffsetMinutes, citation.TimeZoneId, citation.CourtAppearanceTimeZoneId, citation.IssuedAtTimeUnknown);
         if (citation.IsIssued)
             readModel.ApplyIssued();
