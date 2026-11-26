@@ -120,6 +120,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<JurisdictionConfiguration> JurisdictionConfigurations => Set<JurisdictionConfiguration>();
     public DbSet<AgencyConfiguration> AgencyConfigurations => Set<AgencyConfiguration>();
     public DbSet<AgencyRole> AgencyRoles => Set<AgencyRole>();
+    public DbSet<AgencyModule> AgencyModules => Set<AgencyModule>();
     public DbSet<AgencySequenceCounter> AgencySequenceCounters => Set<AgencySequenceCounter>();
 
     public DbSet<IncidentContributor> IncidentContributors => Set<IncidentContributor>();
@@ -135,13 +136,35 @@ public class AppDbContext : DbContext, IApplicationDbContext
         ITenantProvider tenantProvider, 
         IDomainEventDispatcher domainEventDispatcher,
         ILogger<AppDbContext>? logger = null,
-        IUserLookupService? userLookupService = null)
+        IUserLookupService? userLookupService = null,
+        IRecordAccessContext? recordAccess = null)
         : base(options)
     {
         _tenantProvider = tenantProvider;
         _domainEventDispatcher = domainEventDispatcher;
         _logger = logger ?? NullLogger<AppDbContext>.Instance;
         _userLookupService = userLookupService;
+        _recordAccess = recordAccess;
+    }
+
+    private readonly IRecordAccessContext? _recordAccess;
+
+    /// <summary>
+    /// The current user's access to the agency's records. A context built without an access provider (design time,
+    /// hand-built test contexts) sees every record type of the tenant's agency; the request guard still applies.
+    /// </summary>
+    public RecordAccess Access => _recordAccess?.Current ?? RecordAccess.AllOf(SafeAgencyId());
+
+    private Guid SafeAgencyId()
+    {
+        try
+        {
+            return _tenantProvider.GetAgencyId();
+        }
+        catch (InvalidOperationException)
+        {
+            return Guid.Empty;
+        }
     }
 
     // Protected overload for derived test contexts (e.g. TestAppDbContext)
@@ -150,13 +173,15 @@ public class AppDbContext : DbContext, IApplicationDbContext
         ITenantProvider tenantProvider,
         IDomainEventDispatcher domainEventDispatcher,
         ILogger<AppDbContext>? logger = null,
-        IUserLookupService? userLookupService = null)
+        IUserLookupService? userLookupService = null,
+        IRecordAccessContext? recordAccess = null)
         : base(options)
     {
         _tenantProvider = tenantProvider;
         _domainEventDispatcher = domainEventDispatcher;
         _logger = logger ?? NullLogger<AppDbContext>.Instance;
         _userLookupService = userLookupService;
+        _recordAccess = recordAccess;
     }
 
     public override int SaveChanges()

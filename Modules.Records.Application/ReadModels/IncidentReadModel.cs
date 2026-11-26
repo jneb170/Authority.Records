@@ -77,6 +77,16 @@ public sealed class IncidentReadModel
     }
 
     /// <summary>
+    /// The incident as the reader may see it: the counts of linked arrests and citations are 0 for a reader who
+    /// cannot read that record type (roadmap 1.3), so the list does not tell them what they cannot open.
+    /// </summary>
+    public IncidentDto ToDto(Abstractions.RecordAccess access) => ToDto() with
+    {
+        ArrestCount = access.CanReadArrests ? ArrestCount : 0,
+        CitationCount = access.CanReadCitations ? CitationCount : 0,
+    };
+
+    /// <summary>
     /// Maps this read model to a DTO. Only update here when adding/removing fields.
     /// Both query handlers call this — they never need changing for new fields.
     /// </summary>

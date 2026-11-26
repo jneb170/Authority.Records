@@ -28,7 +28,7 @@ public sealed class GetArrestsPageHandler : IRequestHandler<GetArrestsPageQuery,
         var jurisdictionId = _tenantProvider.GetJurisdictionId();
         var arrests = _dbContext.ArrestReadModels
             .AsNoTracking()
-            .WhereAgencyScoped(_tenantProvider.GetAgencyId())
+            .WhereVisibleTo(_dbContext.Access)
             .Where(a => a.JurisdictionId == jurisdictionId);
 
         // The date range is on each arrest's own calendar: the wall-clock column holds the same local time as the

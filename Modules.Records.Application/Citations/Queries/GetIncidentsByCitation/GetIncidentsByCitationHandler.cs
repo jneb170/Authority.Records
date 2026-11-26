@@ -23,12 +23,11 @@ public sealed class GetIncidentsByCitationHandler
         GetIncidentsByCitationQuery request,
         CancellationToken cancellationToken)
     {
-        var agencyId = _tenantProvider.GetAgencyId();
         var results = await _dbContext.IncidentCitationLinkReadModels
             .AsNoTracking()
             .Where(l => l.CitationId == request.CitationId)
             .Join(
-                _dbContext.IncidentReadModels.AsNoTracking().WhereAgencyScoped(agencyId),
+                _dbContext.IncidentReadModels.AsNoTracking().WhereVisibleTo(_dbContext.Access),
                 link => link.IncidentId,
                 incident => incident.Id,
                 (link, incident) => new IncidentCitationLinkDto(
