@@ -16,10 +16,12 @@
 
 <PageHeader Icon="bi-geo-alt-fill" Title="Locations" Subtitle="Master Location Index (MLI)">
     <Actions>
-        <ExportCsvButton Command="@(() => new Modules.Records.Application.Printing.Export.ExportLocationListCommand(_appliedFilters with { SortField = _sortColumn, SortDescending = !_sortAscending }))" />
-        <AuthorizeView Policy="@Permissions.LocationWrite" Context="createAuth">
-            <a class="btn btn-primary" href="/locations/create"><i class="bi bi-plus-lg me-1"></i>New Location</a>
-        </AuthorizeView>
+        <div class="d-flex flex-wrap gap-2 page-header-actions">
+            <ExportCsvButton Command="@(() => new Modules.Records.Application.Printing.Export.ExportLocationListCommand(_appliedFilters with { SortField = _sortColumn, SortDescending = !_sortAscending }))" />
+            <AuthorizeView Policy="@Permissions.LocationWrite" Context="createAuth">
+                <a class="btn btn-primary" href="/locations/create"><i class="bi bi-plus-lg me-1"></i>New Location</a>
+            </AuthorizeView>
+        </div>
     </Actions>
 </PageHeader>
 

@@ -85,7 +85,6 @@ else if (_incident is not null)
                 <BusyButton Class="btn btn-sm btn-outline-success ms-auto" OnClick="RestoreAsync" BusyText="Restoring…">Restore</BusyButton>
             }
         </div>
-        <div class="record-print-watermark" aria-hidden="true">DELETED</div>
     }
     else if (_incident.IsVoided)
     {
@@ -97,7 +96,6 @@ else if (_incident is not null)
                 Reason: <span class="record-void-reason">@_incident.VoidReason</span>
             </div>
         </div>
-        <div class="record-print-watermark" aria-hidden="true">VOID</div>
     }
     else if (_incident.Status == nameof(RecordStatus.Closed))
     {

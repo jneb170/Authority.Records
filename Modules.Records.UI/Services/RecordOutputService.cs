@@ -40,6 +40,7 @@ public sealed class RecordOutputService(ISender sender, IJSRuntime js) : IRecord
         await using var module = await js.InvokeAsync<IJSObjectReference>("import", "/js/fileDownload.js");
         using var stream = new MemoryStream(content);
         using var reference = new DotNetStreamReference(stream);
-        await module.InvokeVoidAsync("saveFile", fileName, contentType, reference);
+        // A 50,000-row export over a slow link can take longer than the default interop timeout.
+        await module.InvokeVoidAsync("saveFile", TimeSpan.FromMinutes(5), fileName, contentType, reference);
     }
 }

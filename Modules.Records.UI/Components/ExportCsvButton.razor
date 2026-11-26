@@ -7,7 +7,8 @@
 @inject IRecordOutputService Output
 
 <AuthorizeView Policy="@Permissions.RecordsExport" Context="exportAuth">
-    <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="ExportAsync" disabled="@_busy"
+    <span class="position-relative d-inline-block">
+    <button type="button" class="btn btn-outline-secondary" @onclick="ExportAsync" disabled="@_busy"
             title="Export every row of this list, as filtered and sorted, to CSV">
         @if (_busy)
         {
@@ -21,8 +22,13 @@
     </button>
     @if (_error is not null)
     {
-        <div class="alert alert-warning small mt-2 mb-0" role="alert">@_error</div>
+        @* Under the button, over the page, so a refusal does not push the page header about. *@
+        <div class="alert alert-warning small mt-1 mb-0 position-absolute end-0 shadow-sm export-csv-error" role="alert">
+            @_error
+            <button type="button" class="btn-close btn-sm ms-2 align-middle" aria-label="Dismiss" @onclick="() => _error = null"></button>
+        </div>
     }
+    </span>
 </AuthorizeView>
 
 @code {
@@ -43,7 +49,8 @@
         catch (UnauthorizedAccessException) { _error = "You don't have permission to export this list."; }
         catch (FluentValidation.ValidationException ex) { _error = string.Join(" ", ex.Errors.Select(x => x.ErrorMessage)); }
         catch (InvalidOperationException ex) { _error = ex.Message; }
-        catch (JSException) { _error = "The export was made but your browser could not save it. Try again."; }
+        catch (Exception ex) when (ex is JSException or TaskCanceledException) { _error = "The export was made but your browser could not save it. Try again."; }
+        catch (Exception) { _error = "The list could not be exported. Try again, or ask your administrator if it keeps failing."; }
         finally { _busy = false; }
     }
 }

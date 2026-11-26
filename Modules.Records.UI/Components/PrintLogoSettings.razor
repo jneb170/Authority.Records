@@ -21,7 +21,7 @@
         }
         <div class="d-flex flex-wrap gap-2 align-items-center">
             <label class="form-label mb-0 visually-hidden" for="print-logo-file">Choose a logo image</label>
-            <InputFile id="print-logo-file" class="form-control form-control-sm w-auto" accept="image/png,image/jpeg"
+            <InputFile @key="_inputKey" id="print-logo-file" class="form-control form-control-sm w-auto" accept="image/png,image/jpeg"
                        OnChange="UploadAsync" disabled="@_busy" />
             @if (_logo is not null)
             {
@@ -39,11 +39,13 @@
     private bool _busy;
     private string? _error;
     private string? _message;
+    private int _inputKey; // a new file input after each upload, so the same file can be chosen again
 
     protected override async Task OnInitializedAsync()
     {
         try { _logo = await Sender.Send(new GetAgencyPrintLogoQuery()); }
-        catch (Exception ex) { _error = ex.Message; }
+        catch (UnauthorizedAccessException) { _error = "Showing the logo needs permission to read the agency's settings."; }
+        catch (Exception) { _error = "The logo could not be read."; }
         _loaded = true;
     }
 
@@ -67,8 +69,9 @@
             _message = "Logo saved. It prints on reports from now on.";
         }
         catch (FluentValidation.ValidationException ex) { _error = string.Join(" ", ex.Errors.Select(x => x.ErrorMessage)); }
-        catch (Exception ex) { _error = ex.Message; }
-        finally { _busy = false; }
+        catch (InvalidOperationException ex) { _error = ex.Message; }
+        catch (Exception) { _error = "The logo could not be saved. Try again."; }
+        finally { _busy = false; _inputKey++; }
     }
 
     private async Task RemoveAsync()
@@ -82,7 +85,7 @@
             _logo = null;
             _message = "Logo removed.";
         }
-        catch (Exception ex) { _error = ex.Message; }
+        catch (Exception) { _error = "The logo could not be removed. Try again."; }
         finally { _busy = false; }
     }
 }

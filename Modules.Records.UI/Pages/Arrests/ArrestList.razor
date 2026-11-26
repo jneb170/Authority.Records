@@ -13,10 +13,12 @@
 
 <PageHeader Icon="bi-person-badge-fill" Title="Arrests" Subtitle="Arrest Records">
     <Actions>
-        <ExportCsvButton Command="@(() => new Modules.Records.Application.Printing.Export.ExportArrestListCommand(_appliedFilters with { SortField = _sortColumn, SortDescending = !_sortAscending }))" />
-        <AuthorizeView Policy="@Permissions.ArrestWrite" Context="createAuth">
-            <a class="btn btn-primary" href="/arrests/create"><i class="bi bi-plus-lg me-1"></i>New Arrest</a>
-        </AuthorizeView>
+        <div class="d-flex flex-wrap gap-2 page-header-actions">
+            <ExportCsvButton Command="@(() => new Modules.Records.Application.Printing.Export.ExportArrestListCommand(_appliedFilters with { SortField = _sortColumn, SortDescending = !_sortAscending }))" />
+            <AuthorizeView Policy="@Permissions.ArrestWrite" Context="createAuth">
+                <a class="btn btn-primary" href="/arrests/create"><i class="bi bi-plus-lg me-1"></i>New Arrest</a>
+            </AuthorizeView>
+        </div>
     </Actions>
 </PageHeader>
 

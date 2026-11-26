@@ -2,6 +2,8 @@
 @page "/incidents/{IncidentRecordNumber:long}/arrests/{RecordNumber:long}/relationships"
 @using Modules.Records.Application.Relationships.Queries.GetRecordRelationships
 
+<PrintUseReportNotice RecordName="arrest" />
+
 <RecordRelationshipsPanel RecordType="@RecordRelationshipRecordTypes.Arrest"
                           RecordNumber="@RecordNumber"
                           ListUrl="/arrests"

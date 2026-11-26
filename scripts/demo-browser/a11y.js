@@ -49,6 +49,7 @@ const DEFAULT_PAGES = [
   { route: '/incidents/create', clicks: ['button:has-text("Add Charge")'], as: 'charge search dialog' },
   { route: '/incidents/10000/case' }, { route: '/cases' },
   { route: '/incidents/10000/case', clicks: ['button:has-text("Log activity")'], as: 'log activity' },
+  { route: '/incidents/10000', clicks: ['button:has-text("Print report")'], as: 'print report dialog' },
   { route: '/arrests' }, { route: '/arrests/create' }, { route: '/arrests/10000' }, { route: '/arrests/10000', modify: true },
   { route: '/arrests/create', clicks: ['button:has-text("Assign Name")'], as: 'name search dialog' },
   { route: '/citations' }, { route: '/citations/create' }, { route: '/citations/10000' }, { route: '/citations/10000', modify: true },

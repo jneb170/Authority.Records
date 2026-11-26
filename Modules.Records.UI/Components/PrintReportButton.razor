@@ -7,7 +7,7 @@
 @inject IRecordOutputService Output
 
 <AuthorizeView Policy="@Permissions.RecordsPrint" Context="printAuth">
-    <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="Open" aria-haspopup="dialog">
+    <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="Open" aria-haspopup="dialog" @ref="_trigger">
         <i class="bi bi-printer" aria-hidden="true"></i> Print report
     </button>
 </AuthorizeView>
@@ -67,7 +67,7 @@
                 </div>
                 <div class="modal-footer ar-modal-footer">
                     <button type="button" class="btn btn-secondary" @onclick="Close" disabled="@_busy">Cancel</button>
-                    <button type="button" class="btn btn-primary" @onclick="PrintAsync" disabled="@_busy">
+                    <button type="button" class="btn btn-primary" @onclick="PrintAsync" disabled="@_busy" @ref="_printButton">
                         @if (_busy)
                         {
                             <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
@@ -97,18 +97,40 @@
     private readonly HashSet<string> _chosen = [];
     private string? _recipient;
     private string? _error;
+    private ElementReference _trigger;
+    private ElementReference _printButton;
+    private bool _focusDialog;
+    private bool _focusTrigger;
 
     private void Open()
     {
+        // Each print starts afresh: a recipient left from the last copy must not be stamped on this one.
         _open = true;
         _error = null;
+        _recipient = null;
+        _useDefaults = true;
         _chosen.Clear();
         _chosen.UnionWith(Sections);
+        _focusDialog = true;
     }
 
     private void Close()
     {
-        if (!_busy) _open = false;
+        if (_busy) return;
+        _open = false;
+        _focusTrigger = true;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // As the other dialogs: focus moves into the dialog when it opens and back to its button when it closes.
+        try
+        {
+            if (_open && _focusDialog) { _focusDialog = false; await _printButton.FocusAsync(); }
+            else if (!_open && _focusTrigger) { _focusTrigger = false; await _trigger.FocusAsync(); }
+        }
+        catch (JSException) { /* the element is gone */ }
+        catch (InvalidOperationException) { /* not yet rendered */ }
     }
 
     private void Toggle(string code, ChangeEventArgs e)
@@ -132,11 +154,13 @@
             var sections = _useDefaults ? null : Sections.Where(_chosen.Contains).ToList();
             await Output.PrintAsync(Command(sections, string.IsNullOrWhiteSpace(_recipient) ? null : _recipient.Trim()));
             _open = false;
+            _focusTrigger = true;
         }
         catch (UnauthorizedAccessException) { _error = "You don't have permission to print this record."; }
         catch (FluentValidation.ValidationException ex) { _error = string.Join(" ", ex.Errors.Select(x => x.ErrorMessage)); }
         catch (InvalidOperationException ex) { _error = ex.Message; }
-        catch (JSException) { _error = "The report was made but your browser could not save it. Try again."; }
+        catch (Exception ex) when (ex is JSException or TaskCanceledException) { _error = "The report was made but your browser could not save it. Try again."; }
+        catch (Exception) { _error = "The report could not be printed. Try again, or ask your administrator if it keeps failing."; }
         finally { _busy = false; }
     }
 }
