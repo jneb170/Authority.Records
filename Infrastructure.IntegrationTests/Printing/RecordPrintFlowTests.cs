@@ -1,0 +1,351 @@
+using Infrastructure.IntegrationTests.MasterIndices;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Printing.Reports;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
+
+namespace Infrastructure.IntegrationTests.Printing;
+
+/// <summary>
+/// The record prints (1.7) through the real pipeline on SQLite: each print is permission-checked, reads its sections
+/// through the record's own queries, names what the viewer may not see, carries the agency's header, marking and
+/// output number, and is recorded in the output log and the audit trail before it is handed out.
+/// </summary>
+public sealed class RecordPrintFlowTests : MasterIndexHarness
+{
+    private static HashSet<string> Holding(params string[] permissions) => [.. permissions];
+
+    [Fact]
+    public async Task An_incident_print_is_logged_and_carries_the_output_number_and_marking()
+    {
+        UserNames[UserA] = "Pat Printer";
+        var incidentId = await CreateIncidentAsync(open: false, number: "26-PRINT01");
+
+        var report = await Send(new PrintIncidentReportCommand(incidentId, Recipient: "  District Attorney  "));
+
+        Assert.Equal("Incident 26-PRINT01", report.RecordLabel);
+        Assert.Equal("DRAFT", report.Watermark);
+        Assert.Equal("Police records", report.Header.AgencyHeader);
+        Assert.Equal("Pat Printer", report.Header.PrintedBy);
+        Assert.Equal("District Attorney", report.Header.Recipient);
+        Assert.StartsWith(ConfigurationKeys.PrintInternalCopyLine, report.Header.Marking);
+        Assert.Matches(@"^P-\d{4}-000001$", report.Header.OutputNumber);
+        Assert.Equal(PrintSections.Front, report.Sections[0].Code);
+        Assert.Equal(
+            [PrintSections.Front, .. PrintSections.Incident],
+            report.Sections.Select(s => s.Code));
+        Assert.Empty(report.NotIncluded);
+
+        await using var db = CreateDb();
+        var output = await db.RecordOutputs.IgnoreQueryFilters().SingleAsync();
+        Assert.Equal(RecordOutputs.IncidentReport, output.OutputType);
+        Assert.Equal(RecordOutputs.Pdf, output.Format);
+        Assert.Equal(incidentId, output.SubjectId);
+        Assert.Equal("District Attorney", output.Recipient);
+        Assert.Equal(AgencyA, output.AgencyId);
+        var audit = await db.AuditLogReadModels.IgnoreQueryFilters().SingleAsync(a => a.ActionType == "Printed");
+        Assert.Contains(incidentId.ToString(), audit.Payload);
+        Assert.Contains(report.Header.OutputNumber, audit.Message);
+    }
+
+    [Fact]
+    public async Task Only_the_sections_asked_for_are_printed_and_logged()
+    {
+        var incidentId = await CreateIncidentAsync(number: "26-PRINT02");
+
+        var report = await Send(new PrintIncidentReportCommand(incidentId, Sections: [PrintSections.Narratives, PrintSections.Persons]));
+
+        // In the report's order, whatever order they were asked in.
+        Assert.Equal([PrintSections.Front, PrintSections.Persons, PrintSections.Narratives], report.Sections.Select(s => s.Code));
+        Assert.Null(report.Watermark);
+        await using var db = CreateDb();
+        var output = await db.RecordOutputs.IgnoreQueryFilters().SingleAsync();
+        Assert.Equal("front,persons,narratives", output.Sections);
+    }
+
+    [Fact]
+    public async Task A_section_the_viewer_may_not_read_is_left_out_and_named()
+    {
+        var incidentId = await CreateIncidentAsync(number: "26-PRINT03");
+        ActWith(Holding(Permissions.RecordsPrint, Permissions.IncidentRead));
+
+        var report = await Send(new PrintIncidentReportCommand(incidentId, Sections: [PrintSections.Persons, PrintSections.Case]));
+
+        Assert.Equal([PrintSections.Front], report.Sections.Select(s => s.Code));
+        Assert.Contains(report.NotIncluded, n => n.StartsWith(PrintSections.Label(PrintSections.Persons)) && n.Contains("no permission"));
+        Assert.Contains(report.NotIncluded, n => n.StartsWith(PrintSections.Label(PrintSections.Case)));
+        await using var db = CreateDb();
+        Assert.Equal("front", (await db.RecordOutputs.IgnoreQueryFilters().SingleAsync()).Sections);
+        ActWith(null);
+    }
+
+    [Fact]
+    public async Task A_print_needs_the_print_permission_and_the_records_own_read_permission()
+    {
+        var incidentId = await CreateIncidentAsync(number: "26-PRINT04");
+
+        ActWith(Holding(Permissions.IncidentRead));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new PrintIncidentReportCommand(incidentId)));
+        ActWith(Holding(Permissions.RecordsPrint));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new PrintIncidentReportCommand(incidentId)));
+        ActWith(Holding(Permissions.RecordsPrint, Permissions.CaseRead));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new PrintArrestReportCommand(Guid.NewGuid())));
+        ActWith(null);
+
+        await using var db = CreateDb();
+        Assert.Empty(await db.RecordOutputs.IgnoreQueryFilters().ToListAsync());
+    }
+
+    [Fact]
+    public async Task Another_agencys_incident_is_not_found_and_nothing_is_logged()
+    {
+        var incidentId = await CreateIncidentAsync(number: "26-PRINT05");
+        ActAs(UserB, AgencyB);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new PrintIncidentReportCommand(incidentId)));
+
+        Assert.Equal("Incident record not found.", error.Message);
+        ActAs(UserA, AgencyA);
+        await using var db = CreateDb();
+        Assert.Empty(await db.RecordOutputs.IgnoreQueryFilters().ToListAsync());
+    }
+
+    [Fact]
+    public async Task An_arrest_of_a_juvenile_is_marked_by_the_linked_names_date_of_birth()
+    {
+        var nameId = await CreateNameAsync("Printyoung", "Ike", new DateTime(2010, 6, 1));
+        var arrest = new Arrest(JurisdictionId, AgencyA, nameId, new DateTime(2025, 7, 1, 10, 0, 0), "AR-PRINT1", null);
+        await using (var db = CreateDb())
+        {
+            db.Arrests.Add(arrest);
+            await db.SaveChangesAsync();
+        }
+
+        var report = await Send(new PrintArrestReportCommand(arrest.Id));
+
+        Assert.Equal("Arrest AR-PRINT1", report.RecordLabel);
+        Assert.Equal("DRAFT", report.Watermark);
+        Assert.True(report.Header.ContainsJuvenile);
+        Assert.EndsWith("Contains juvenile information.", report.Header.Marking);
+        Assert.Equal([PrintSections.Front, .. PrintSections.Arrest], report.Sections.Select(s => s.Code));
+        Assert.Contains(report.Sections.Single(s => s.Code == PrintSections.Photo).Blocks, b => b is ReportNote { Text: "No photo." });
+        await using var check = CreateDb();
+        Assert.Equal(RecordOutputs.ArrestReport, (await check.RecordOutputs.IgnoreQueryFilters().SingleAsync()).OutputType);
+    }
+
+    [Fact]
+    public async Task A_case_prints_by_its_own_id_or_its_incidents_record_number()
+    {
+        var incidentId = await CreateIncidentAsync(number: "26-PRINT06");
+        await Send(new Modules.Records.Application.Cases.Commands.OpenCase.OpenCaseCommand(incidentId));
+        Guid caseId;
+        long incidentRecord;
+        await using (var db = CreateDb())
+        {
+            caseId = await db.Cases.Where(c => c.IncidentId == incidentId).Select(c => c.Id).SingleAsync();
+            incidentRecord = await db.Incidents.Where(i => i.Id == incidentId).Select(i => i.RecordNumber).SingleAsync();
+        }
+
+        var byId = await Send(new PrintCaseReportCommand(CaseId: caseId));
+        var byIncident = await Send(new PrintCaseReportCommand(IncidentRecordNumber: incidentRecord));
+
+        Assert.Equal("Case on incident 26-PRINT06", byId.RecordLabel);
+        Assert.Equal(byId.RecordLabel, byIncident.RecordLabel);
+        Assert.Equal([PrintSections.Front, .. PrintSections.CaseReport], byId.Sections.Select(s => s.Code));
+        Assert.NotEqual(byId.Header.OutputNumber, byIncident.Header.OutputNumber);
+        await using var check = CreateDb();
+        var outputs = await check.RecordOutputs.IgnoreQueryFilters().ToListAsync();
+        Assert.Equal(2, outputs.Count);
+        Assert.All(outputs, o => Assert.Equal(caseId, o.SubjectId));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new PrintCaseReportCommand(CaseId: Guid.NewGuid())));
+    }
+
+    [Fact]
+    public async Task A_name_print_is_logged_before_the_page_shows_it()
+    {
+        var nameId = await CreateNameAsync("Printname", "Joy", new DateTime(1980, 1, 1));
+        long recordNumber;
+        await using (var db = CreateDb())
+            recordNumber = await db.Names.Where(n => n.Id == nameId).Select(n => n.RecordNumber).SingleAsync();
+
+        var print = await Send(new RecordNamePrintCommand(recordNumber));
+
+        Assert.Matches(@"^P-\d{4}-\d{6}$", print.OutputNumber);
+        Assert.Contains(ConfigurationKeys.DefaultPrintMarking, print.Marking);
+        await using var check = CreateDb();
+        var output = await check.RecordOutputs.IgnoreQueryFilters().SingleAsync();
+        Assert.Equal(RecordOutputs.NamePrint, output.OutputType);
+        Assert.Equal(RecordOutputs.BrowserPrint, output.Format);
+        Assert.Equal(nameId, output.SubjectId);
+
+        ActWith(Holding(Permissions.NameRead));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new RecordNamePrintCommand(recordNumber)));
+        ActWith(Holding(Permissions.RecordsPrint));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new RecordNamePrintCommand(recordNumber)));
+        ActWith(null);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new RecordNamePrintCommand(recordNumber + 1000)));
+    }
+
+    [Fact]
+    public async Task The_citation_form_print_is_logged_and_refused_outside_Texas()
+    {
+        var citation = new Citation(JurisdictionId, AgencyA, "Speeding", new DateTime(2026, 3, 4, 14, 5, 0), "CT-PRINT1");
+        await using (var db = CreateDb())
+        {
+            db.Citations.Add(citation);
+            await db.SaveChangesAsync();
+        }
+        long recordNumber;
+        await using (var db = CreateDb())
+            recordNumber = await db.Citations.Where(c => c.Id == citation.Id).Select(c => c.RecordNumber).SingleAsync();
+
+        Assert.Matches(@"^P-\d{4}-\d{6}$", await Send(new RecordCitationFormPrintCommand(recordNumber)));
+
+        await using (var db = CreateDb())
+        {
+            var output = await db.RecordOutputs.IgnoreQueryFilters().SingleAsync();
+            Assert.Equal(RecordOutputs.CitationForm, output.OutputType);
+            Assert.Equal(citation.Id, output.SubjectId);
+            db.AgencyConfigurations.Add(new AgencyConfiguration(JurisdictionId, AgencyA, ConfigurationKeys.AgencyState, "OK"));
+            await db.SaveChangesAsync();
+        }
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new RecordCitationFormPrintCommand(recordNumber)));
+        await using var check = CreateDb();
+        Assert.Single(await check.RecordOutputs.IgnoreQueryFilters().ToListAsync());
+    }
+
+    [Fact]
+    public async Task A_deleted_incident_is_not_printable()
+    {
+        // Only a draft can be deleted; the incident read model keeps it, flagged.
+        var incidentId = await CreateIncidentAsync(open: false, number: "26-PRINTDEL");
+        long recordNumber;
+        await using (var db = CreateDb())
+            recordNumber = await db.Incidents.Where(i => i.Id == incidentId).Select(i => i.RecordNumber).SingleAsync();
+        await Send(new Modules.Records.Application.Incidents.Commands.SoftDeleteIncident.SoftDeleteIncidentCommand(incidentId));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new PrintIncidentReportCommand(incidentId)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new PrintIncidentReportCommand(RecordNumber: recordNumber)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new PrintCaseReportCommand(IncidentRecordNumber: recordNumber)));
+        await using var check = CreateDb();
+        Assert.Empty(await check.RecordOutputs.IgnoreQueryFilters().ToListAsync());
+    }
+
+    [Fact]
+    public async Task A_voided_incident_prints_with_the_void_watermark()
+    {
+        var incidentId = await CreateIncidentAsync(number: "26-PRINTVOID");
+        await Send(new Modules.Records.Application.Incidents.Commands.VoidIncident.VoidIncidentCommand(incidentId, "Duplicate report"));
+
+        var report = await Send(new PrintIncidentReportCommand(incidentId, Sections: []));
+
+        Assert.Equal("VOID", report.Watermark);
+        Assert.Equal([PrintSections.Front], report.Sections.Select(s => s.Code));
+    }
+
+    [Fact]
+    public async Task A_juvenile_on_the_report_is_marked_by_the_age_at_the_incident()
+    {
+        var incidentId = await CreateIncidentAsync(number: "26-PRINTJUV");
+        var nameId = await CreateNameAsync("Printjuvenile", "Kit", DateTime.Today.AddYears(-12));
+        var victim = await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim");
+        await Send(new Modules.Records.Application.Involvements.Commands.LinkNameInvolvement.LinkNameInvolvementCommand(
+            InvolvementOwnerTypes.Incident, incidentId, nameId, victim, DateTime.Today));
+
+        var report = await Send(new PrintIncidentReportCommand(incidentId, Sections: [PrintSections.Persons]));
+
+        Assert.True(report.Header.ContainsJuvenile);
+        Assert.EndsWith("Contains juvenile information.", report.Header.Marking);
+        var table = Assert.IsType<ReportTable>(report.Sections.Single(s => s.Code == PrintSections.Persons).Blocks[0]);
+        var row = Assert.Single(table.Rows);
+        Assert.Equal("Victim 1", row[0]);
+        Assert.Contains("(JUVENILE)", row[1]);
+
+        // Printed without the persons section the report names no one, so it is not marked.
+        var front = await Send(new PrintIncidentReportCommand(incidentId, Sections: []));
+        Assert.False(front.Header.ContainsJuvenile);
+    }
+
+    [Fact]
+    public async Task A_section_printed_in_part_is_logged_as_printed_and_the_rest_named()
+    {
+        var incidentId = await CreateIncidentAsync(number: "26-PRINTPART");
+        ActWith(Holding(Permissions.RecordsPrint, Permissions.IncidentRead, Permissions.ArrestRead));
+
+        var report = await Send(new PrintIncidentReportCommand(incidentId, Sections: [PrintSections.Offenses, PrintSections.Links]));
+
+        Assert.Contains("Charges (no permission)", report.NotIncluded);
+        Assert.Contains("Citations (no permission)", report.NotIncluded);
+        await using var db = CreateDb();
+        Assert.Equal("front,offenses:nibrs,links:arrests", (await db.RecordOutputs.IgnoreQueryFilters().SingleAsync()).Sections);
+        ActWith(null);
+    }
+
+    [Fact]
+    public async Task The_agencys_default_sections_print_when_none_are_asked_for()
+    {
+        var incidentId = await CreateIncidentAsync(number: "26-PRINTDEF");
+        await using (var db = CreateDb())
+        {
+            db.AgencyConfigurations.Add(new AgencyConfiguration(JurisdictionId, AgencyA, ConfigurationKeys.IncidentPrintSections, "narratives"));
+            await db.SaveChangesAsync();
+        }
+
+        var report = await Send(new PrintIncidentReportCommand(incidentId));
+
+        Assert.Equal([PrintSections.Front, PrintSections.Narratives], report.Sections.Select(s => s.Code));
+    }
+
+    [Fact]
+    public async Task The_DPS_code_column_prints_only_for_a_Texas_agency()
+    {
+        var incidentId = await CreateIncidentAsync(number: "26-PRINTDPS");
+        IReadOnlyList<string> Headers(RecordReport r) =>
+            ((ReportTable)r.Sections.Single(s => s.Code == PrintSections.Offenses).Blocks[0]).Headers;
+
+        Assert.Contains("DPS code", Headers(await Send(new PrintIncidentReportCommand(incidentId, Sections: [PrintSections.Offenses]))));
+
+        await using (var db = CreateDb())
+        {
+            db.AgencyConfigurations.Add(new AgencyConfiguration(JurisdictionId, AgencyA, ConfigurationKeys.AgencyState, "OK"));
+            await db.SaveChangesAsync();
+        }
+        Assert.DoesNotContain("DPS code", Headers(await Send(new PrintIncidentReportCommand(incidentId, Sections: [PrintSections.Offenses]))));
+    }
+
+    [Fact]
+    public async Task Arrest_and_case_prints_check_their_own_permissions_and_agency()
+    {
+        var incidentId = await CreateIncidentAsync(number: "26-PRINTAGY");
+        await Send(new Modules.Records.Application.Cases.Commands.OpenCase.OpenCaseCommand(incidentId));
+        var arrest = new Arrest(JurisdictionId, AgencyA, null, new DateTime(2025, 7, 1, 10, 0, 0), "AR-PRINTAGY", null);
+        Guid caseId;
+        await using (var db = CreateDb())
+        {
+            db.Arrests.Add(arrest);
+            await db.SaveChangesAsync();
+            caseId = await db.Cases.Where(c => c.IncidentId == incidentId).Select(c => c.Id).SingleAsync();
+        }
+
+        ActWith(Holding(Permissions.RecordsPrint, Permissions.ArrestRead));
+        var noPhoto = await Send(new PrintArrestReportCommand(arrest.Id, Sections: [PrintSections.Photo]));
+        Assert.Contains(noPhoto.NotIncluded, n => n.StartsWith(PrintSections.Label(PrintSections.Photo)));
+        Assert.DoesNotContain(noPhoto.Sections, s => s.Code == PrintSections.Photo);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new PrintCaseReportCommand(CaseId: caseId)));
+        ActWith(Holding(Permissions.ArrestRead, Permissions.CaseRead));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new PrintArrestReportCommand(arrest.Id)));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new PrintCaseReportCommand(CaseId: caseId)));
+        ActWith(null);
+
+        ActAs(UserB, AgencyB);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new PrintArrestReportCommand(arrest.Id)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new PrintCaseReportCommand(CaseId: caseId)));
+        ActAs(UserA, AgencyA);
+
+        await using var check = CreateDb();
+        Assert.Single(await check.RecordOutputs.IgnoreQueryFilters().ToListAsync());
+    }
+}

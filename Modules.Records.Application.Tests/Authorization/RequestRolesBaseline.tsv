@@ -256,3 +256,8 @@ Modules.Records.Application.Printing.Export.ExportCitationListCommand	Admin,Anal
 Modules.Records.Application.Printing.Export.ExportNameListCommand	Admin,Analyst,Command,Records,Supervisor
 Modules.Records.Application.Printing.Export.ExportLocationListCommand	Admin,Analyst,Command,Records,Supervisor
 Modules.Records.Application.Printing.Export.ExportCaseListCommand	Admin,Analyst,Command,Records,Supervisor
+Modules.Records.Application.Printing.Reports.PrintIncidentReportCommand	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor
+Modules.Records.Application.Printing.Reports.PrintArrestReportCommand	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor
+Modules.Records.Application.Printing.Reports.PrintCaseReportCommand	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor
+Modules.Records.Application.Printing.Reports.RecordNamePrintCommand	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor
+Modules.Records.Application.Printing.Reports.RecordCitationFormPrintCommand	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor
