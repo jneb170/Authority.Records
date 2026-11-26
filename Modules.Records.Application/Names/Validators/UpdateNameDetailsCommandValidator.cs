@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Names.Commands.CreateName;
 using FluentValidation;
 using Modules.Records.Domain.Common;
@@ -8,10 +9,11 @@ namespace Modules.Records.Application.Names.Validators;
 
 public sealed class UpdateNameDetailsCommandValidator : AbstractValidator<UpdateNameDetailsCommand>
 {
-    public UpdateNameDetailsCommandValidator()
+    public UpdateNameDetailsCommandValidator(IAgencyWallClock? agencyClock = null)
     {
         this.AddNameTypeRule(x => x.NameType);
         this.AddIdentityLengthRules(x => x.PlaceOfBirth, x => x.FbiNumber, x => x.LocalNumber);
+        this.AddBirthNotInFutureRule(x => x.DateOfBirth, agencyClock);
         this.AddDeceasedAfterBirthRule(x => x.DateOfBirth, x => x.DeceasedDate);
 
         // Only a person has these; the pages clear them for a business (NameCreate, NameDetails).

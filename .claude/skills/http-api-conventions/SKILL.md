@@ -268,6 +268,11 @@ treat as an unknown 4xx is not breaking.
   client's type is `never`. `OpenApiContractTests` fails when an operation has no success response, or a 200 or
   201 with no schema. Numbers are described as numbers only (the schema transformer in `RecordsApi.AddRecordsApi`), although
   the server still reads a number sent as a string.
+- **Who a record names.** `GET /api/v1/users/display-names?ids=` (`GetUserDisplayNamesQuery`, `records.read`)
+  names the users a record shows (created by, changed by, lock holder): users in the caller's jurisdiction only,
+  by name only, never the e-mail the Blazor lookup falls back to. Lists and DTOs carry user ids, not names.
+- **Settings that are not for every role** get a route behind the permission the pages ask: the Google Maps key is
+  `GET /api/v1/locations/map-settings` (`location.read`), not on `/agency/settings`, which every role reads.
 - **Client settings.** A setting a screen needs (a timeout, a format, a required-field list) is added to
   `GetClientSettingsQuery`, read by `GET /api/v1/agency/settings`, with its code default, not given its own route.
 

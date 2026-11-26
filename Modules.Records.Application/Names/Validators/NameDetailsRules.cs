@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions;
 using System.Linq.Expressions;
 using FluentValidation;
 using Modules.Records.Domain.Common;
@@ -32,6 +33,20 @@ internal static class NameDetailsRules
     }
 
     /// <summary>A date of death before the date of birth is a keying error.</summary>
+    /// <summary>
+    /// A date of birth is not after today in the agency's zone, as the Names pages' date inputs allow (their
+    /// <c>max</c>). Without a clock (a test constructing the validator by hand) the rule is left out.
+    /// </summary>
+    public static void AddBirthNotInFutureRule<T>(
+        this AbstractValidator<T> validator, Expression<Func<T, DateTime?>> dateOfBirth, IAgencyWallClock? agencyClock)
+    {
+        if (agencyClock is null)
+            return;
+        validator.RuleFor(dateOfBirth)
+            .Must(dob => dob is not { } d || d.Date <= agencyClock.Now.Date)
+            .WithMessage("Date of birth cannot be in the future.");
+    }
+
     public static void AddDeceasedAfterBirthRule<T>(
         this AbstractValidator<T> validator, Func<T, DateTime?> dateOfBirth, Expression<Func<T, DateTime?>> deceasedDate) =>
         validator.RuleFor(deceasedDate)
