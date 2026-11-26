@@ -176,7 +176,7 @@ When possible, extract shared logic instead of cloning another `TryGenerate...Nu
 
 ## UI layer pattern
 
-The UI does not use HTTP APIs for record workflows. It talks to MediatR through scoped services in `Modules.Records.UI\Services`.
+The Blazor UI does not use the HTTP API for record workflows. It talks to MediatR through scoped services in `Modules.Records.UI\Services`. A module that other clients need also gets thin endpoints in `Modules.Records.UI/Api` over the same requests (see "HTTP API" in `ARCHITECTURE.md`).
 
 For a new module, create:
 

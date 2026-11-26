@@ -6,7 +6,7 @@ namespace Modules.Records.UI.Api;
 /// Runs for requests under <see cref="ApiRoutes.Root"/> only, outside everything else in the API's part of the
 /// pipeline. It turns what the MediatR pipeline throws into problem details (<see cref="ApiProblems"/>), turns
 /// anything unexpected into a bare 500 that names no exception, and gives every other error status that arrived
-/// without a body (a challenge, a forbid, an unknown route) a problem body too.
+/// without a body (a challenge, a forbid, an unknown route) a problem body too. Every API response is <c>no-store</c>.
 /// </summary>
 /// <remarks>
 /// The app's status code pages re-execute empty error responses to the HTML error and not-found pages, and its
@@ -19,6 +19,13 @@ public sealed class ApiErrorMiddleware(RequestDelegate next, ILogger<ApiErrorMid
     {
         if (context.Features.Get<IStatusCodePagesFeature>() is { } statusPages)
             statusPages.Enabled = false;
+
+        // API responses carry records (criminal justice information): never kept by a browser or proxy cache.
+        context.Response.OnStarting(() =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            return Task.CompletedTask;
+        });
 
         try
         {

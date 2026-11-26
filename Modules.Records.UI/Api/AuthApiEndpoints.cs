@@ -60,8 +60,8 @@ public static class AuthApiEndpoints
 
     private static IResult GetAntiforgeryToken(HttpContext http, IAntiforgery antiforgery)
     {
+        // Not cached: ApiErrorMiddleware marks every API response no-store.
         var tokens = antiforgery.GetAndStoreTokens(http);
-        http.Response.Headers.CacheControl = "no-store";
         return TypedResults.Ok(new AntiforgeryTokenResponse(AntiforgeryHeader.Name, tokens.RequestToken!));
     }
 

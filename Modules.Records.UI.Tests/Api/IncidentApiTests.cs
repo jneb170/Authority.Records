@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.UI.Tests.Api;
@@ -41,7 +42,9 @@ public sealed class IncidentApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         });
         Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
 
-        var read = await (await client.GetAsync($"/api/v1/incidents/{id}")).Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
+        var readResponse = await client.GetAsync($"/api/v1/incidents/{id}");
+        Assert.True(readResponse.Headers.CacheControl?.NoStore, "Record responses must not be cached.");
+        var read = await readResponse.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
         var details = read.GetProperty("details");
         Assert.Equal("26-API-001", details.GetProperty("incidentNum").GetString());
         Assert.Equal("L-2", details.GetProperty("localNum").GetString());
@@ -174,6 +177,30 @@ public sealed class IncidentApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         Assert.Equal(ApiTestHost.JurisdictionId, incident.GetProperty("jurisdictionId").GetGuid());
     }
 
+    /// <summary>
+    /// The host's own container, not a copy of its registrations: within an API request's scope the tenant and user
+    /// are the claims-only providers, so nothing the Blazor providers read (the active-agency cookie, the circuit's
+    /// authentication state) can choose the agency. Pages keep the Blazor providers.
+    /// </summary>
+    [Theory]
+    [InlineData("/api/v1/incidents", typeof(global::Shared.Infrastructure.Identity.HttpTenantProvider), typeof(global::Shared.Infrastructure.Identity.HttpCurrentUserContext))]
+    [InlineData("/incidents/10000", typeof(Modules.Records.UI.Services.BlazorTenantProvider), typeof(Modules.Records.UI.Services.BlazorCurrentUserContext))]
+    public void TheHost_ChoosesTheTenantProviderPerRequest(string path, Type tenantType, Type userType)
+    {
+        using var scope = host.Services.CreateScope();
+        var accessor = scope.ServiceProvider.GetRequiredService<Microsoft.AspNetCore.Http.IHttpContextAccessor>();
+        accessor.HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext { Request = { Path = path } };
+        try
+        {
+            Assert.IsType(tenantType, scope.ServiceProvider.GetRequiredService<Modules.Records.Domain.Abstractions.ITenantProvider>());
+            Assert.IsType(userType, scope.ServiceProvider.GetRequiredService<ICurrentUserContext>());
+        }
+        finally
+        {
+            accessor.HttpContext = null;
+        }
+    }
+
     [Fact]
     public async Task Unauthenticated_Gets401Problem_NotARedirect()
     {
@@ -258,6 +285,8 @@ public sealed class IncidentApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
     [Fact]
     public async Task DemoVisitor_CreateQuota_AppliesThroughTheApi()
     {
+        // In production a visitor account has no password: a visitor reaches the API with the cookie "Explore the live
+        // demo" set. The password here only gets the test a session; the quota follows the demo principal either way.
         var visitor = await host.CreateUserAsync(RoleNames.Supervisor, enrolMfa: false, demoVisitor: true);
         using var client = await host.SignedInAsync(visitor);
 

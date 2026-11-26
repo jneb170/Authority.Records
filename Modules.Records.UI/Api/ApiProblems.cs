@@ -98,7 +98,9 @@ public static class ApiProblems
         // Thrown instead of answered when RouteHandlerOptions.ThrowOnBadRequest is on (Development).
         BadHttpRequestException bad => ForStatus(bad.StatusCode),
 
-        UnauthorizedAccessException denied => Problem(StatusCodes.Status403Forbidden, ForbiddenCode, "Forbidden", denied.Message),
+        // AuthorizationBehavior's message is for the user; one the framework throws (file access) may name a path.
+        UnauthorizedAccessException denied => Problem(StatusCodes.Status403Forbidden, ForbiddenCode, "Forbidden",
+            IsOurs(denied) ? denied.Message : "You don't have permission to do this."),
 
         DemoLimitExceededException limit => Problem(StatusCodes.Status429TooManyRequests, DemoLimitCode, "Demo limit reached", limit.Message),
 

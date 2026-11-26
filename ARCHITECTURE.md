@@ -416,7 +416,7 @@ Implements `ITenantProvider` by reading `jurisdiction`, `agency`, and `NameIdent
 | `AppDbContext` | Transient | Includes `AuditInterceptor` |
 | `AuthDbContext` | Scoped | ASP.NET Identity |
 | `IApplicationDbContext` | Transient | Delegate to `AppDbContext` |
-| `ITenantProvider` | Scoped | `HttpTenantProvider` (overridden to `BlazorTenantProvider` in UI) |
+| `ITenantProvider` | Scoped | `HttpTenantProvider` (in the UI host: `BlazorTenantProvider` for pages and circuits, `HttpTenantProvider` for `/api` requests) |
 | `IDomainEventDispatcher` | Scoped | `MediatRDomainEventDispatcher` |
 | `OutboxProcessor` | Hosted Service | Background loop |
 | `ILifecyclePolicy<T>` | Scoped | One per aggregate type, wraps `IClosePolicy<T>` |
@@ -442,7 +442,7 @@ Thin wrappers around MediatR `ISender`. Blazor components never reference Mediat
 
 ### Tenant Provider (`BlazorTenantProvider`)
 
-Overrides `HttpTenantProvider` for interactive server circuits. During SignalR-driven component interactions, `IHttpContextAccessor.HttpContext` can be `null`. `BlazorTenantProvider` falls back to `AuthenticationStateProvider` to read claims when the HTTP context is unavailable.
+Overrides `HttpTenantProvider` for pages and interactive server circuits (requests under `/api` keep `HttpTenantProvider`; see "HTTP API" below). During SignalR-driven component interactions, `IHttpContextAccessor.HttpContext` can be `null`. `BlazorTenantProvider` falls back to `AuthenticationStateProvider` to read claims when the HTTP context is unavailable.
 
 ### Pages
 
@@ -510,7 +510,7 @@ Permissions (roadmap 1.3) decide access. `Modules.Records.Application/Abstractio
 
 ### Multi-Tenancy
 
-Every `AggregateRoot` that implements `IMultiTenant` has a `JurisdictionId` property. EF Core global query filters automatically scope all queries to `WHERE JurisdictionId = @CurrentTenantId`. The current tenant is resolved from the `jurisdiction` JWT/cookie claim by `BlazorTenantProvider`.
+Every `AggregateRoot` that implements `IMultiTenant` has a `JurisdictionId` property. EF Core global query filters automatically scope all queries to `WHERE JurisdictionId = @CurrentTenantId`. The current tenant is resolved from the `jurisdiction` cookie claim: by `BlazorTenantProvider` for pages and circuits, by `HttpTenantProvider` for `/api` requests.
 
 ### Pessimistic Record Locking
 
