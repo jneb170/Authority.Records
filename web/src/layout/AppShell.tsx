@@ -1,10 +1,10 @@
 // The signed-in layout: AppFrame with the user's navigation, agency, user menu and preferences.
 import type { ReactNode } from 'react';
 import { Link, useRouterState } from '@tanstack/react-router';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { LogOut, Monitor, Moon, Sun } from 'lucide-react';
 import { useAgencySettings } from '../api/agency';
-import { signOut, useSession, type CurrentUser } from '../auth/session';
+import { signInOptionsQuery, signOut, useSession, type CurrentUser } from '../auth/session';
 import { Button } from '../components/Button';
 import { SelectField } from '../components/fields';
 import { setDensity, setTheme, usePreferences, type DensityChoice, type ThemeChoice } from '../theme/preferences';
@@ -30,7 +30,8 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
     .slice(0, 2)
     .toUpperCase();
 
-  const nav = visibleNavigation(user.permissions).map((section) => (
+  const { data: signInOptions } = useQuery(signInOptionsQuery);
+  const nav = visibleNavigation(user.permissions, signInOptions?.demoSignIn ?? false).map((section) => (
     <NavSectionList key={section.title} title={section.title}>
       {section.entries.map((entry) => (
         <li key={entry.label}>

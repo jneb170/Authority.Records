@@ -44,7 +44,7 @@ describe('unwrap', () => {
   it('never replays the request when another user signed in meanwhile', async () => {
     me = 'user-2';
     const onSignedOut = vi.fn();
-    sessionEvents.connect({ onSignedOut, onSignedInElsewhere: () => {} });
+    sessionEvents.connect({ onSignedOut, onUserChanged: () => {} });
     await expect(
       unwrap(() => api.POST('/api/v1/incidents/{id}/lock', { params: { path: { id: 'a' } } })),
     ).rejects.toBeInstanceOf(ApiProblem);

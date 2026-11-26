@@ -15,6 +15,8 @@ export default defineConfig({
     baseURL: process.env.E2E_BASE ?? 'http://127.0.0.1:8080',
     trace: 'off',
     screenshot: 'only-on-failure',
+    // Not UTC and not the demo agency's zone, so a time read in the browser's zone instead of the agency's shows up.
+    timezoneId: 'America/Los_Angeles',
   },
   projects: [
     { name: 'desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } } },

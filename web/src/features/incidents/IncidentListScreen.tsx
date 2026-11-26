@@ -16,7 +16,7 @@ import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusBadge } from '../../components/StatusBadge';
 import { SelectField, TextField } from '../../components/fields';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
-import { formatInstant } from '../../time/zonedTime';
+import { formatInstant, utcInstant } from '../../time/zonedTime';
 import { incidentListQuery, IncidentSort, type Incident, type IncidentListParams } from './api';
 import styles from './incidents.module.css';
 
@@ -25,7 +25,7 @@ const statuses = ['Draft', 'Open', 'Closed', 'Archived', 'Voided'];
 export function IncidentListScreen({ params }: { params: IncidentListParams }) {
   const navigate = useNavigate({ from: '/incidents' });
   const user = useCurrentUser();
-  const { data: settings } = useAgencySettings();
+  const { data: settings, error: settingsError } = useAgencySettings();
   const { data, error, isFetching } = useQuery(incidentListQuery(params));
   const canCreate = hasPermission(user, Permissions.incidentWrite);
 
@@ -36,8 +36,9 @@ export function IncidentListScreen({ params }: { params: IncidentListParams }) {
     new: canCreate ? () => window.location.assign('/incidents/create') : undefined,
   });
 
-  const zone = settings?.timeZoneId ?? 'UTC';
-  const clock = settings?.timeDisplayFormat ?? '24h';
+  // Times show in the agency's zone and clock; until its settings arrive a time shows as "…", never a guessed zone.
+  const when = (utc: string) =>
+    settings ? formatInstant(utcInstant(utc), settings.timeZoneId, settings.timeDisplayFormat) : '…';
   const page = data?.page;
 
   const columns: DataColumn<Incident>[] = [
@@ -83,7 +84,7 @@ export function IncidentListScreen({ params }: { params: IncidentListParams }) {
       id: 'created',
       header: 'Created',
       sortKey: IncidentSort.created,
-      cell: (i) => <span className={styles.when}>{formatInstant(Date.parse(i.createdAtUtc), zone, clock)}</span>,
+      cell: (i) => <span className={styles.when}>{when(i.createdAtUtc)}</span>,
     },
   ];
 
@@ -103,7 +104,15 @@ export function IncidentListScreen({ params }: { params: IncidentListParams }) {
           )
         }
       />
-      <Filters params={params} onApply={(f) => update({ ...f, page: 1 })} />
+      {settingsError !== undefined && settingsError !== null && (
+        <ProblemMessage error={settingsError} action="Could not load your agency's settings" />
+      )}
+      {/* Keyed on the URL's filters, so Back and Forward show the filters of the list they restore. */}
+      <Filters
+        key={JSON.stringify([params.q, params.status, params.from, params.to])}
+        params={params}
+        onApply={(f) => update({ ...f, page: 1 })}
+      />
       {error ? (
         <ProblemMessage error={error} action="Could not load incidents" />
       ) : (

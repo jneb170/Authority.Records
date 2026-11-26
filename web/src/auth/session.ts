@@ -14,7 +14,8 @@ export const sessionQuery = queryOptions({
   queryFn: async (): Promise<CurrentUser | null> => {
     try {
       const me = await unwrap(() => api.GET('/api/v1/auth/me'));
-      sessionEvents.setUser(me.userId);
+      // A different user than this page loaded for: the page restarts (sessionEvents), so keep nothing of theirs here.
+      if (!sessionEvents.setUser(me.userId)) return null;
       return me;
     } catch (error) {
       if (error instanceof ApiProblem && error.status === 401) {

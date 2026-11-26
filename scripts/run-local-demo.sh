@@ -88,9 +88,14 @@ if [[ "$NO_WEB" == 0 ]]; then
   if ! command -v npm >/dev/null 2>&1; then
     if [[ "${CI:-}" == "true" ]]; then echo "ERROR: npm is required to build web/ (the app at /app/)." >&2; exit 1; fi
     echo "WARNING: npm not found; /app/ will not be served. Install Node 22 or pass --no-web." >&2
-  elif [[ ! -f "$WEB_OUT" || -n "$(find "$ROOT/web/src" "$ROOT/web/index.html" "$ROOT/web/package-lock.json" "$ROOT/web/openapi" -newer "$WEB_OUT" -print -quit)" ]]; then
+  elif [[ ! -f "$WEB_OUT" || -n "$(find "$ROOT/web/src" "$ROOT/web/openapi" "$ROOT/web/index.html" "$ROOT/web/package.json" \
+        "$ROOT/web/package-lock.json" "$ROOT/web/vite.config.ts" "$ROOT/web"/tsconfig*.json -newer "$WEB_OUT" -print -quit)" ]]; then
     echo "Building the React app (web/)…"
-    (cd "$ROOT/web" && { [[ -d node_modules ]] || npm ci --no-audit --no-fund >/dev/null; } && npm run build >/dev/null)
+    # npm ci again whenever the lockfile is newer than the installed packages.
+    (cd "$ROOT/web" \
+      && { [[ -f node_modules/.package-lock.json && ! package-lock.json -nt node_modules/.package-lock.json ]] \
+           || npm ci --no-audit --no-fund >/dev/null; } \
+      && npm run build >/dev/null)
   fi
 fi
 

@@ -6,6 +6,9 @@ test('a signed-out visit goes to sign-in and comes back to the page asked for', 
   await page.goto('/app/incidents?sort=incident&desc=false');
   await expect(page).toHaveURL(/\/app\/sign-in\?returnTo=/);
   await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeFocused();
+  await page.getByRole('button', { name: 'Explore the live demo' }).click();
+  await expect(page).toHaveURL(/\/app\/incidents\?.*sort=incident/);
+  await expect(page.getByRole('columnheader', { name: /Incident #/ })).toHaveAttribute('aria-sort', 'ascending');
   noErrors();
 });
 

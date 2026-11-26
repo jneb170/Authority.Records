@@ -20,6 +20,7 @@ export const Permissions = {
   adminRoles: 'admin.roles',
   adminNameIndex: 'admin.name-index',
   auditRead: 'audit.read',
+  demoTestData: 'demo.test-data',
   superJurisdictions: 'super.jurisdictions',
   superAuditRead: 'super.audit-read',
 } as const;

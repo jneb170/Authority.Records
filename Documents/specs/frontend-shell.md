@@ -194,14 +194,15 @@ All of it goes through the existing API and pages; the shell adds no authenticat
   `sign-in-failed`, and is shown on the form.) The app then clears the query cache
   (records must not linger on a shared car computer) and shows the sign-in screen with the
   current path as the return path.
-- **Shared computers**: the cache is also cleared on every sign-in and whenever `/me`
-  answers a different `userId`; sign-out in one tab is broadcast to the others
+- **Shared computers**: the cache is also cleared on every sign-in, and whenever `/me`
+  answers a different `userId` the page reloads from scratch (nothing in memory survives); sign-out in one tab is broadcast to the others
   (`BroadcastChannel`), which clear and show sign-in; on `pageshow` with `persisted` (a page
   restored from the back/forward cache) the app clears the cache and re-checks `/me`.
 - **No background keep-alive**: nothing polls on a timer while the user is idle, so an
   unattended screen lets the 8-hour sliding cookie run out and does not count as activity
   (`ActivityCircuitHandler`, `ApplicationMaintenanceMiddleware`). TanStack Query refetches
-  on window focus, on reconnect and after the user's own actions only. Idle-session lock
+  on window focus and after the user's own actions only, not on reconnect (a car computer on patchy coverage
+  reconnects often). Idle-session lock
   (CJIS AC-11) is item 1.5's.
 - **Sign-out**: `POST /api/v1/auth/sign-out`, clear the cache, broadcast, go to the
   sign-in screen.

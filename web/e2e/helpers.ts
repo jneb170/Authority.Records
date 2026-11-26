@@ -30,8 +30,11 @@ export function watchForErrors(page: Page): () => void {
   return () => expect(errors, errors.join('\n')).toEqual([]);
 }
 
-/** Opens the first incident in the list that nobody has locked. */
-export async function openFreeIncident(page: Page) {
-  await page.locator('[role="row"][data-href]').filter({ hasText: 'Not locked' }).first().click();
+/**
+ * Opens an incident in the list that nobody has locked. `which` picks a different one per test, so tests that leave a
+ * record locked (or whose lock is still being released) do not meet each other.
+ */
+export async function openFreeIncident(page: Page, which = 0) {
+  await page.locator('[role="row"][data-href]').filter({ hasText: 'Not locked' }).nth(which).click();
   await expect(page.getByRole('button', { name: /^Modify/ })).toBeVisible();
 }

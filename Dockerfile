@@ -6,8 +6,8 @@
 
 # ── Front end ────────────────────────────────────────────────────────────────
 # The React app in web/ (Documents/specs/frontend-shell.md), built into the UI project's wwwroot/app/ and served at
-# /app/ by the .NET host. Node is pinned to a minor version, like the SDK image below.
-FROM node:22.23-bookworm-slim AS web
+# /app/ by the .NET host. Node is pinned to an exact release.
+FROM node:22.23.5-bookworm-slim AS web
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund

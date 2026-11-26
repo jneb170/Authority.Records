@@ -84,4 +84,50 @@ describe('useRecordLock', () => {
       expect.objectContaining({ method: 'DELETE', keepalive: true }),
     );
   });
+
+  it('ends editing when the server refuses a renewal, but keeps editing through a network failure', async () => {
+    const { ApiProblem } = await import('../api/problems');
+    const r = routes();
+    const { result } = renderHook(() => useRecordLock('thing:1', 60, r));
+    await act(() => result.current.startEditing());
+
+    r.renew = vi.fn(async () => {
+      throw new TypeError('Failed to fetch');
+    });
+    await act(async () => vi.advanceTimersByTime(21_000));
+    await act(async () => result.current.noteActivity());
+    expect(result.current.mode).toBe('editing');
+
+    r.renew = vi.fn(async () => {
+      throw new ApiProblem(409, { code: 'record.lock.required' });
+    });
+    await act(async () => result.current.noteActivity());
+    expect(result.current.mode).toBe('lost');
+    expect(result.current.problem?.code).toBe('record.lock.required');
+  });
+
+  it('tells the screen to re-read the record when the lock changes hands', async () => {
+    const r = routes();
+    const changed = vi.fn();
+    const { result } = renderHook(() => useRecordLock('thing:1', 600, r, changed));
+    await act(() => result.current.startEditing());
+    expect(changed).toHaveBeenCalledTimes(1);
+    await act(() => result.current.stopEditing());
+    expect(r.release).toHaveBeenCalled();
+    expect(changed).toHaveBeenCalledTimes(2);
+    expect(result.current.mode).toBe('view');
+  });
+
+  it('does not release on leaving while another tab is editing the same record', async () => {
+    vi.useRealTimers();
+    const r = routes();
+    const other = renderHook(() => useRecordLock('thing:2', 600, routes()));
+    await act(() => other.result.current.startEditing());
+    const mine = renderHook(() => useRecordLock('thing:2', 600, r));
+    await act(() => mine.result.current.startEditing());
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50))); // let the channel deliver
+    mine.unmount();
+    expect(fetch).not.toHaveBeenCalled();
+    other.unmount();
+  });
 });

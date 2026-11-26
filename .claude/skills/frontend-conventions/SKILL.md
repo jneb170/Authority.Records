@@ -20,8 +20,8 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
 3. Add the area's routes on one line in `web/src/router.tsx` (`...incidentRoutes`), hung from `signedInRoute`
    (`web/src/routes/base.tsx`), which checks the session and wraps the screen in the layout.
 4. Change the area's navigation entry in `web/src/layout/navigation.tsx` from `href` (the Blazor page) to `to`
-   (the React route), with the same `anyOf` permissions as `Modules.Records.UI/Shared/NavMenu.razor`. That one line is
-   the only file shared between tracks.
+   (the React route), with the same `anyOf` permissions as `Modules.Records.UI/Shared/NavMenu.razor`. That line and
+   the one in `router.tsx` are the only shared lines between tracks.
 5. Write Vitest tests next to the code (`*.test.ts(x)`), a Playwright test in `web/e2e/`, and add the screen to the
    axe crawl (`scripts/demo-browser/a11y.js`, the `/app/` entries).
 6. Run `npm run lint`, `npm run typecheck`, `npm test`, `npm run build` in `web/`, then the e2e tests against the
@@ -68,11 +68,11 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
 - **Query options per area** with a key factory (`incidentKeys`, `incidentListQuery`, `incidentQuery` in
   `web/src/features/incidents/api.ts`). A mutation invalidates the keys it changed (`IncidentScreen.tsx`, after a
   save). Lists use `placeholderData: keepPreviousData` so paging does not flash.
-- **No polling while the user is idle.** Queries refetch on window focus, reconnect and after the user's own actions
-  only (`web/src/main.tsx`, the QueryClient defaults). A timer that keeps calling the API keeps the session alive and
+- **No polling while the user is idle.** Queries refetch on window focus and after the user's own actions
+  only, never on reconnect (`web/src/main.tsx`, the QueryClient defaults). A timer that keeps calling the API keeps the session alive and
   defeats the idle sign-out (spec, "No background keep-alive").
-- **Nothing in browser storage** but the theme and density preferences (`web/src/theme/preferences.ts`). Records,
-  tokens and the session never go into `localStorage`, `sessionStorage` or IndexedDB; the cache is cleared on every
+- **Nothing in browser storage** but the theme and density preferences (`web/src/theme/preferences.ts`) and a
+  reload-once flag after a deploy (`main.tsx`). Records, tokens and the session never go into `localStorage`, `sessionStorage` or IndexedDB; the cache is cleared on every
   sign-in, sign-out and change of user (`web/src/auth/session.ts`, `web/src/main.tsx`).
 
 ## Routing and the URL
@@ -98,7 +98,8 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
   clock-change handling) comes from `useAgencySettings()`, never a literal.
 - **The request body is typed from the contract**: `toUpdateRequest(...)` returns `… satisfies UpdateIncidentRequest`,
   so a renamed contract field breaks `tsc`. A save replaces every field, so values the screen does not edit are sent
-  back as the record has them (`incidentForm.ts`).
+  back as the record has them, and a field the user did not touch is sent exactly as loaded (`toUpdateRequest`,
+  `incidentForm.ts`).
 - **The server is the authority.** After a 400 `validation`, `applyServerErrors` puts each error on the field it
   names, through one map from the validator's property names (`serverFields` in `IncidentScreen.tsx`); the rest go
   to the summary. Any other problem is a `ProblemMessage`, never a field error.
@@ -120,7 +121,8 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
   the agency's (`settings.lockTimeoutSeconds`).
 - Pass `onLockChanged` that invalidates the record's queries, so `isLocked` and `lockedByUserId` are re-read after
   Modify, Save and Release.
-- A 409 lock conflict keeps the user's edits on screen; the banner says who holds the lock when the server says so.
+- A 409 lock conflict keeps the user's edits on screen; the banner names the holder when the 409 does (the record
+  itself carries only the holder's id, so on load it says "another user").
   Lock takeover is on the Blazor page until the API has it (`classicHref`).
 - The record decides who may edit: `canEdit` is the permission (`hasPermission`) and the lifecycle state, and the
   server still refuses what it must.
@@ -137,15 +139,18 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
   factor (403 `mfa-required`) and sign-outs in other tabs are handled in `web/src/auth/sessionEvents.ts` and
   `web/src/main.tsx`. A screen never redirects to sign-in itself.
 - **Agency settings** (`useAgencySettings()`, `web/src/api/agency.ts`, from `GET /api/v1/agency/settings`): time zone,
-  clock, clock-change handling, lock timeouts, required incident fields, hotkeys. A module that needs another
+  clock, clock-change handling, lock timeouts, required incident fields, hotkeys. A screen that depends on them waits
+  for them and shows the error if they cannot be read, never a guessed zone or timeout (`IncidentScreen`). A module that needs another
   setting adds it to `GetClientSettingsQuery` (`Modules.Records.Application/Configurations/Queries/GetClientSettings/`)
   with its code default, never to the screen.
 
 ## Dates and times
 
-Instants are shown and entered in the record's zone (`occurredOnTimeZoneId`, else the agency's) with
+The API writes UTC instants without a zone designator (`"2026-11-26T13:17:40.44"`): always read them with
+`utcInstant` (`web/src/time/zonedTime.ts`), never `Date.parse` or `new Date(...)`, which would read them as the
+browser's local time. Instants are shown and entered in the record's zone (`occurredOnTimeZoneId`, else the agency's) with
 `web/src/time/zonedTime.ts`: `formatInstant` with the agency's 12- or 24-hour clock, `toLocalInput` for a
-`datetime-local` field, `resolveLocal` plus the agency's `ambiguousLocalTime` and `nonexistentLocalTime` for what the
+`datetime-local` field (`occurredOnValues` keeps which of a repeated hour a stored time is), `resolveLocal` plus the agency's `ambiguousLocalTime` and `nonexistentLocalTime` for what the
 user typed (`incidentForm.ts`), and `toOffsetIso` for the API. The field's description says which zone it is in.
 
 ## Accessibility (WCAG 2.1 AA, carried over from the Blazor pages)

@@ -19,6 +19,26 @@ public static class WebAppEndpoints
 {
     public const string BasePath = "/app";
 
+    /// <summary>
+    /// <c>/app/index.html</c> asked for by name is a static asset (<c>:nonfile</c> leaves it to <c>MapStaticAssets</c>),
+    /// which would be cacheable. It gets the same <c>no-store</c> as the fallback. Call before the static files.
+    /// </summary>
+    public static IApplicationBuilder UseWebAppIndexNoStore(this IApplicationBuilder app) =>
+        app.Use((context, next) =>
+        {
+            if (context.Request.Path.Equals(BasePath + "/index.html", StringComparison.OrdinalIgnoreCase))
+            {
+                context.Response.OnStarting(() =>
+                {
+                    context.Response.Headers[HeaderNames.CacheControl] = "no-store";
+                    context.Response.Headers.Remove(HeaderNames.ETag);
+                    context.Response.Headers.Remove(HeaderNames.LastModified);
+                    return Task.CompletedTask;
+                });
+            }
+            return next(context);
+        });
+
     public static IEndpointRouteBuilder MapWebApp(this IEndpointRouteBuilder endpoints)
     {
         endpoints.MapFallbackToFile(BasePath + "/{**path:nonfile}", "app/index.html", new StaticFileOptions

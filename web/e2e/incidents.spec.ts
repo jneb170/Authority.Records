@@ -9,7 +9,10 @@ test('the list sorts and pages in the URL, so Back restores it', async ({ page }
   await expect(page).toHaveURL(/sort=incident/);
   await expect(header).toHaveAttribute('aria-sort', /ascending|descending/);
   await page.reload();
-  await expect(page.getByRole('columnheader', { name: /Incident #/ })).toHaveAttribute('aria-sort', /ascending|descending/);
+  await expect(page.getByRole('columnheader', { name: /Incident #/ })).toHaveAttribute(
+    'aria-sort',
+    /ascending|descending/,
+  );
   await page.goBack();
   await expect(page).not.toHaveURL(/sort=incident/);
   await expect(page.getByRole('columnheader', { name: /Created/ })).toHaveAttribute('aria-sort', 'descending');
@@ -19,7 +22,7 @@ test('the list sorts and pages in the URL, so Back restores it', async ({ page }
 test('editing under the lock: keyboard shortcuts, a client error in the summary, then a save', async ({ page }) => {
   const noErrors = watchForErrors(page);
   await signInAsVisitor(page);
-  await openFreeIncident(page);
+  await openFreeIncident(page, 0);
 
   await page.keyboard.press('F2');
   await expect(page.getByText('You are editing')).toBeVisible();
@@ -45,7 +48,7 @@ test('a record another user is editing is read only and says so', async ({ brows
   const a = await (await browser.newContext()).newPage();
   const b = await (await browser.newContext()).newPage();
   await signInAsVisitor(a);
-  await openFreeIncident(a);
+  await openFreeIncident(a, 1);
   const url = a.url();
   await a.getByRole('button', { name: /^Modify/ }).click();
   await expect(a.getByText('You are editing')).toBeVisible();
@@ -62,7 +65,7 @@ test('a record another user is editing is read only and says so', async ({ brows
 
 test('releasing with unsaved changes asks first, and Cancel keeps them', async ({ page }) => {
   await signInAsVisitor(page);
-  await openFreeIncident(page);
+  await openFreeIncident(page, 2);
   await page.getByRole('button', { name: /^Modify/ }).click();
   const description = page.getByRole('textbox', { name: 'Description' });
   await description.fill('A change I have not saved');

@@ -1,4 +1,5 @@
-// The primary navigation: the same entries, order and permissions as the Blazor NavMenu
+// The primary navigation: the same entries, order and permissions as the Blazor NavMenu (Test data, like there, only
+// where the demo is on)
 // (Modules.Records.UI/Shared/NavMenu.razor). An entry with `to` is a screen in this app; one with `href` is still a
 // Blazor page, opened with a full page load (same cookie). When a module's React screen lands, its entry changes
 // from `href` to `to` — the only shared line a track edits here.
@@ -8,16 +9,19 @@ import {
   Briefcase,
   Building2,
   Database,
+  FlaskConical,
   FileText,
   Gavel,
   Home,
   KeyRound,
   ListChecks,
   MapPin,
+  MapPinned,
   ScrollText,
   Settings,
   ShieldCheck,
   SlidersHorizontal,
+  Tags,
   Ticket,
   UserCog,
   Users,
@@ -34,6 +38,8 @@ export interface NavEntry {
   to?: string;
   /** A Blazor page, until it moves here. */
   href?: string;
+  /** Shown only where the server offers the demo (the Test Data page refuses otherwise). */
+  demoOnly?: boolean;
 }
 
 export interface NavSection {
@@ -78,6 +84,13 @@ export const navigation: NavSection[] = [
         href: '/admin/charges',
       },
       {
+        label: 'Test data',
+        icon: icon(FlaskConical),
+        anyOf: [Permissions.demoTestData],
+        href: '/admin/test-data',
+        demoOnly: true,
+      },
+      {
         label: 'Configurations',
         icon: icon(Settings),
         anyOf: [Permissions.adminConfig],
@@ -93,11 +106,18 @@ export const navigation: NavSection[] = [
       { label: 'Users', icon: icon(UserCog), anyOf: [Permissions.adminUsers], href: '/admin/users' },
       { label: 'Roles', icon: icon(ShieldCheck), anyOf: [Permissions.adminRoles], href: '/admin/roles' },
       { label: 'Hotkey settings', icon: icon(KeyRound), anyOf: [Permissions.adminConfig], href: '/admin/hotkeys' },
+      { label: 'Nicknames', icon: icon(Tags), anyOf: [Permissions.adminNameIndex], href: '/admin/nicknames' },
       {
         label: 'Name index settings',
         icon: icon(SlidersHorizontal),
         anyOf: [Permissions.adminNameIndex],
         href: '/admin/name-index-settings',
+      },
+      {
+        label: 'Location settings',
+        icon: icon(MapPinned),
+        anyOf: [Permissions.adminConfig],
+        href: '/admin/location-settings',
       },
       { label: 'Logs', icon: icon(ScrollText), anyOf: [Permissions.auditRead], href: '/admin/logs' },
     ],
@@ -117,11 +137,13 @@ export const navigation: NavSection[] = [
 ];
 
 /** The sections and entries this user may see; empty sections are dropped. */
-export function visibleNavigation(permissions: readonly string[]): NavSection[] {
+export function visibleNavigation(permissions: readonly string[], demoOffered: boolean): NavSection[] {
   return navigation
     .map((section) => ({
       ...section,
-      entries: section.entries.filter((e) => e.anyOf.some((p) => permissions.includes(p))),
+      entries: section.entries.filter(
+        (e) => e.anyOf.some((p) => permissions.includes(p)) && (!e.demoOnly || demoOffered),
+      ),
     }))
     .filter((section) => section.entries.length > 0);
 }

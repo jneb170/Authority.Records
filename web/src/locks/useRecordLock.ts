@@ -42,7 +42,6 @@ export interface RecordLockState {
 }
 
 const channelName = 'authority-records-locks';
-const tabId = Math.random().toString(36).slice(2);
 const warningSeconds = 60;
 
 type LockMessage = { type: 'editing' | 'stopped' | 'who-edits'; recordKey: string; tabId: string };
@@ -65,6 +64,8 @@ export function useRecordLock(
   const lastRenewAt = useRef(0);
   const renewing = useRef(false);
   const acquiredHere = useRef(false);
+  // One id per editor (per screen in a tab), so two editors of the same record, in one tab or two, protect each other.
+  const [tabId] = useState(() => Math.random().toString(36).slice(2));
   const otherTabs = useRef(new Set<string>());
   const routesRef = useRef(routes);
   const changedRef = useRef(onLockChanged);
@@ -79,6 +80,7 @@ export function useRecordLock(
   const channel = useRef<BroadcastChannel>(undefined);
   useEffect(() => {
     if (typeof BroadcastChannel === 'undefined') return;
+    otherTabs.current.clear(); // a new record: nobody known to be editing it yet
     const c = new BroadcastChannel(channelName);
     channel.current = c;
     c.onmessage = (event: MessageEvent<LockMessage>) => {
@@ -90,13 +92,12 @@ export function useRecordLock(
         c.postMessage({ type: 'editing', recordKey, tabId } satisfies LockMessage);
     };
     c.postMessage({ type: 'who-edits', recordKey, tabId } satisfies LockMessage);
-    const others = otherTabs.current;
     return () => {
+      // The set of other editors is kept: the release-on-leave cleanup below runs after this one and still needs it.
       c.close();
       channel.current = undefined;
-      others.clear();
     };
-  }, [recordKey]);
+  }, [recordKey, tabId]);
 
   const announce = (type: 'editing' | 'stopped') =>
     channel.current?.postMessage({ type, recordKey, tabId } satisfies LockMessage);
@@ -131,6 +132,7 @@ export function useRecordLock(
     } catch (error) {
       setProblem(error instanceof ApiProblem ? error : undefined);
       setMode('view');
+      changed(); // the record may now show who holds the lock
       return false;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -143,7 +145,9 @@ export function useRecordLock(
       await routesRef.current.renew();
       extend();
     } catch (error) {
-      lose(error);
+      // The server refused (the lock lapsed or was taken over): editing is over. A network failure is not a refusal:
+      // the lock may still be ours, so keep editing; the next input tries again and the countdown tells the truth.
+      if (error instanceof ApiProblem) lose(error);
     } finally {
       renewing.current = false;
     }

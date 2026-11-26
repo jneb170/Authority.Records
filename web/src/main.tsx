@@ -15,11 +15,15 @@ import { applyPreferences } from './theme/preferences';
 applyPreferences();
 
 // After a deploy an open tab may ask for a chunk that no longer exists: load the new version once.
+// The flag (sessionStorage, no record data) stops a reload loop if the new version is broken too.
 window.addEventListener('vite:preloadError', () => {
-  if (!sessionStorage.getItem('ar.reloaded')) {
+  try {
+    if (sessionStorage.getItem('ar.reloaded')) return;
     sessionStorage.setItem('ar.reloaded', '1');
-    window.location.reload();
+  } catch {
+    return; // storage blocked: do not risk a loop
   }
+  window.location.reload();
 });
 
 const queryClient = new QueryClient({
@@ -27,7 +31,9 @@ const queryClient = new QueryClient({
     queries: {
       // No polling and no refetch while a tab is hidden: an idle screen must not keep the session alive.
       refetchOnWindowFocus: true,
-      refetchOnReconnect: true,
+      // Not on reconnect: a car computer on patchy coverage reconnects often, and refetching then would keep an
+      // unattended session alive (CJIS AC-11). Window focus is the user coming back, so it refetches.
+      refetchOnReconnect: false,
       refetchIntervalInBackground: false,
       retry: (count, error) => !(error instanceof ApiProblem && error.status < 500) && count < 2,
       staleTime: 15_000,
@@ -44,9 +50,10 @@ sessionEvents.connect({
     queryClient.setQueryData(sessionQuery.queryKey, null);
     void router.navigate({ to: '/sign-in', search: { returnTo: window.location.pathname + window.location.search } });
   },
-  onSignedInElsewhere: () => {
+  onUserChanged: () => {
+    // A full load drops every query, form value and component state the previous user's session left in memory.
     queryClient.clear();
-    void router.invalidate();
+    window.location.assign('/app/');
   },
 });
 

@@ -1,6 +1,7 @@
 // The incident screens' routes. Filters, sort and page are search parameters, so a list view can be bookmarked,
 // shared and restored with Back.
 import { createRoute } from '@tanstack/react-router';
+import { pageSizes } from '../../components/Pager';
 import { signedInRoute } from '../../routes/base';
 import { z } from 'zod';
 import { IncidentListScreen } from './IncidentListScreen';
@@ -9,7 +10,8 @@ import { IncidentSort, type IncidentListParams } from './api';
 
 // Every parameter is optional in the URL (a bare /incidents is valid); a bad value falls back to its default.
 const listSearch = z.object({
-  q: z.string().optional().catch(undefined),
+  // A typed or bookmarked ?q=12345 arrives as a number; it is still an incident number to search for.
+  q: z.union([z.string(), z.number()]).transform(String).optional().catch(undefined),
   status: z.string().optional().catch(undefined),
   from: z
     .string()
@@ -27,7 +29,11 @@ const listSearch = z.object({
     .catch(undefined),
   desc: z.boolean().optional().catch(undefined),
   page: z.number().int().min(1).optional().catch(undefined),
-  size: z.number().int().min(1).max(200).optional().catch(undefined),
+  size: z
+    .number()
+    .refine((n) => (pageSizes as readonly number[]).includes(n))
+    .optional()
+    .catch(undefined),
 });
 
 /** The list's defaults: newest first, 50 a page (ListPaging.DefaultPageSize), as on the classic list. */

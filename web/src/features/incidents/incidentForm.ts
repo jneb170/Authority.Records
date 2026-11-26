@@ -2,7 +2,7 @@
 // UpdateIncidentRequest. The server stays the authority; each rule names what it mirrors.
 import { z } from 'zod';
 import type { AgencySettings } from '../../api/agency';
-import { resolveLocal, toLocalInput, toOffsetIso } from '../../time/zonedTime';
+import { resolveLocal, toLocalInput, toOffsetIso, utcInstant } from '../../time/zonedTime';
 import type { Incident, UpdateIncidentRequest } from './api';
 
 export const occurredOnChoices = [
@@ -59,22 +59,46 @@ export function occurredOnIso(values: IncidentFormValues, zone: string, modes: T
 }
 
 /**
+ * The form's occurred-on for a stored instant: the wall time in the zone and, for a time in a repeated hour, which of
+ * the two it is, so opening and saving a record never moves it.
+ */
+export function occurredOnValues(
+  incident: Incident,
+  zone: string,
+): Pick<IncidentFormValues, 'occurredOn' | 'occurredOnChoice'> {
+  if (!incident.occurredOn) return { occurredOn: '', occurredOnChoice: undefined };
+  const instant = utcInstant(incident.occurredOn);
+  const occurredOn = toLocalInput(instant, zone);
+  const r = resolveLocal(occurredOn, zone);
+  const minute = Math.floor(instant / 60_000) * 60_000;
+  const occurredOnChoice = r?.kind === 'ambiguous' ? (r.later.instant === minute ? 'later' : 'earlier') : undefined;
+  return { occurredOn, occurredOnChoice };
+}
+
+/**
  * The PUT body. A save replaces every field (UpdateIncidentRequest), so what this screen does not edit is sent back
- * as the record has it: the location, and no charge changes.
+ * as the record has it: the location, no charge changes, and an occurred-on the user did not touch exactly as
+ * stored (seconds included), in UTC.
  */
 export function toUpdateRequest(
   values: IncidentFormValues,
   incident: Incident,
   zone: string,
   modes: TimeModes,
+  loaded: Pick<IncidentFormValues, 'occurredOn' | 'occurredOnChoice'>,
 ): UpdateIncidentRequest {
+  const unchanged = values.occurredOn === loaded.occurredOn && values.occurredOnChoice === loaded.occurredOnChoice;
+  const occurredOn =
+    unchanged && incident.occurredOn
+      ? new Date(utcInstant(incident.occurredOn)).toISOString()
+      : occurredOnIso(values, zone, modes);
   return {
     incidentNum: values.incidentNum.trim(),
     cfsNum: values.cfsNum,
     localNum: values.localNum,
     description: values.description,
     locationId: incident.locationId ?? null,
-    occurredOn: occurredOnIso(values, zone, modes),
+    occurredOn,
     occurredOnTimeZoneId: zone,
     chargeIdsToAdd: [],
     chargeIdsToRemove: [],

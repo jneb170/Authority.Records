@@ -3,6 +3,15 @@
 // in the hour a clock change repeats or skips are handled by the agency's settings (AmbiguousLocalTime,
 // NonexistentLocalTime; LocalTimeEntryModes.cs), never by a hard-coded rule.
 
+/**
+ * An instant from the API. The DTOs carry UTC as a DateTime, written without a zone designator
+ * ("2026-11-26T13:17:40.4438632"), which Date.parse would read as the browser's local time. Read it as UTC; a value
+ * with a "Z" or an offset is taken as it says.
+ */
+export function utcInstant(value: string): number {
+  return Date.parse(/(Z|[+-]\d{2}:?\d{2})$/i.test(value) ? value : `${value}Z`);
+}
+
 /** The zone's offset from UTC, in minutes, at an instant. */
 export function offsetMinutes(timeZone: string, instant: number): number {
   const parts = new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName: 'longOffset' }).formatToParts(instant);

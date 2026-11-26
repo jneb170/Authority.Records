@@ -7,7 +7,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useBlocker } from '@tanstack/react-router';
 import { ExternalLink, MapPin } from 'lucide-react';
-import { useAgencySettings } from '../../api/agency';
+import { useAgencySettings, type AgencySettings } from '../../api/agency';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
@@ -20,10 +20,16 @@ import { SelectField } from '../../components/fields';
 import { LockBanner } from '../../locks/LockBanner';
 import { useRecordLock } from '../../locks/useRecordLock';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
-import { formatInstant, resolveLocal, toLocalInput } from '../../time/zonedTime';
+import { formatInstant, resolveLocal, utcInstant } from '../../time/zonedTime';
 import { NotFoundScreen } from '../../layout/NotFoundScreen';
 import { incidentKeys, incidentLockRoutes, incidentQuery, locationQuery, saveIncident, type Incident } from './api';
-import { incidentFormSchema, toUpdateRequest, type IncidentFormValues, occurredOnChoices } from './incidentForm';
+import {
+  incidentFormSchema,
+  occurredOnValues,
+  toUpdateRequest,
+  type IncidentFormValues,
+  occurredOnChoices,
+} from './incidentForm';
 import styles from './incidents.module.css';
 
 const formId = 'incident';
@@ -56,21 +62,24 @@ export function IncidentScreen({ id }: { id: string }) {
     refetchOnWindowFocus: true,
     enabled: uuid.test(id),
   });
+  // The agency's settings decide the zone, the clock and the lock timeout: no screen guesses them (CLAUDE.md,
+  // "Configurable, with defaults"), so the editor waits for them and says so when they cannot be read.
+  const { data: settings, error: settingsError } = useAgencySettings();
   if (!uuid.test(id)) return <NotFoundScreen />;
   if (error) return <ProblemMessage error={error} action="Could not load the incident" />;
-  if (!incident) return <p aria-busy="true">Loading the incident…</p>;
-  return <IncidentEditor incident={incident} />;
+  if (settingsError) return <ProblemMessage error={settingsError} action="Could not load your agency's settings" />;
+  if (!incident || !settings) return <p aria-busy="true">Loading the incident…</p>;
+  return <IncidentEditor incident={incident} settings={settings} />;
 }
 
-function IncidentEditor({ incident }: { incident: Incident }) {
+function IncidentEditor({ incident, settings }: { incident: Incident; settings: AgencySettings }) {
   const user = useCurrentUser();
   const queryClient = useQueryClient();
-  const { data: settings } = useAgencySettings();
-  const zone = incident.occurredOnTimeZoneId ?? settings?.timeZoneId ?? 'UTC';
-  const clock = settings?.timeDisplayFormat ?? '24h';
+  const zone = incident.occurredOnTimeZoneId ?? settings.timeZoneId;
+  const clock = settings.timeDisplayFormat;
   const lock = useRecordLock(
     `incident:${incident.id}`,
-    settings?.lockTimeoutSeconds ?? 600,
+    settings.lockTimeoutSeconds,
     incidentLockRoutes(incident.id),
     () => void queryClient.invalidateQueries({ queryKey: incidentKeys.all }),
   );
@@ -104,7 +113,13 @@ function IncidentEditor({ incident }: { incident: Incident }) {
   const canEdit =
     hasPermission(user, Permissions.incidentWrite) && editable.has(incident.status) && !incident.isDeleted;
   const heldByOther = incident.isLocked && incident.lockedByUserId !== user.userId;
-  const holder = incident.isLocked ? { isYou: incident.lockedByUserId === user.userId } : undefined;
+  // The record carries the holder's id only; a refused Modify (409) names them, so use that name when there is one.
+  const holder = incident.isLocked
+    ? {
+        isYou: incident.lockedByUserId === user.userId,
+        name: lock.problem?.problem.lockedBy?.displayName ?? undefined,
+      }
+    : undefined;
 
   const submit = handleSubmit(
     async (values) => {
@@ -112,12 +127,13 @@ function IncidentEditor({ incident }: { incident: Incident }) {
       setUnplaced([]);
       setSaved(false);
       try {
-        const updated = await saveIncident(incident.id, toUpdateRequest(values, incident, zone, settings));
+        const updated = await saveIncident(incident.id, toUpdateRequest(values, incident, zone, settings, defaults));
         if (updated) queryClient.setQueryData(incidentKeys.detail(incident.id), updated);
         await queryClient.invalidateQueries({ queryKey: incidentKeys.all });
         reset(updated ? valuesOf(updated, zone) : values);
         setSaved(true);
-        await lock.stopEditing();
+        // The save is done; a failed release only leaves the lock to lapse, and is not a failed save.
+        await lock.stopEditing().catch(() => undefined);
       } catch (e) {
         const { handled, unplaced: rest } = applyServerErrors(e, form, (name) => serverFields[serverFieldKey(name)]);
         if (handled) {
@@ -133,7 +149,7 @@ function IncidentEditor({ incident }: { incident: Incident }) {
 
   const bindings = useShortcuts({
     modify: canEdit && !editing && !heldByOther ? () => void lock.startEditing() : undefined,
-    save: editing ? () => void submit() : undefined,
+    save: editing && !formState.isSubmitting ? () => void submit() : undefined,
     release: editing ? () => void release() : undefined,
   });
 
@@ -143,15 +159,17 @@ function IncidentEditor({ incident }: { incident: Incident }) {
     else await lock.stopEditing();
   };
 
-  // Leaving with unsaved edits asks first, for links inside the app and for closing the tab.
+  // Leaving with unsaved edits asks first, for links inside the app and for closing the tab, also after the lock
+  // lapsed or was lost (the values are still on screen, waiting for Modify again).
+  const unsaved = formState.isDirty && (editing || lock.mode === 'lapsed' || lock.mode === 'lost');
   const blocker = useBlocker({
-    shouldBlockFn: () => formState.isDirty && editing,
-    enableBeforeUnload: () => formState.isDirty && editing,
+    shouldBlockFn: () => unsaved,
+    enableBeforeUnload: () => unsaved,
     withResolver: true,
   });
 
   const ambiguous =
-    watch('occurredOnChoice') !== undefined || needsChoice(watch('occurredOn'), zone, settings?.ambiguousLocalTime);
+    watch('occurredOnChoice') !== undefined || needsChoice(watch('occurredOn'), zone, settings.ambiguousLocalTime);
   const title = incident.details.incidentNum || `Incident ${incident.recordNumber}`;
   useEffect(() => {
     document.title = `${title} — Authority Records`;
@@ -175,7 +193,7 @@ function IncidentEditor({ incident }: { incident: Incident }) {
         meta={
           <>
             <StatusBadge status={incident.status} />
-            <span>Created {formatInstant(Date.parse(incident.createdAtUtc), zone, clock)}</span>
+            <span>Created {formatInstant(utcInstant(incident.createdAtUtc), zone, clock)}</span>
           </>
         }
         actions={
@@ -330,7 +348,7 @@ function IncidentEditor({ incident }: { incident: Incident }) {
             <dt>Citations</dt>
             <dd>{incident.citationCount}</dd>
             <dt>Updated</dt>
-            <dd>{formatInstant(Date.parse(incident.updatedAtUtc), zone, clock)}</dd>
+            <dd>{formatInstant(utcInstant(incident.updatedAtUtc), zone, clock)}</dd>
           </dl>
         </aside>
       </div>
@@ -387,12 +405,11 @@ function Location({ id }: { id: string | null | undefined }) {
 
 function valuesOf(incident: Incident, zone: string): IncidentFormValues {
   return {
+    ...occurredOnValues(incident, zone),
     incidentNum: incident.details.incidentNum ?? '',
     cfsNum: incident.details.cfsNum ?? '',
     localNum: incident.details.localNum ?? '',
     description: incident.details.description ?? '',
-    occurredOn: incident.occurredOn ? toLocalInput(Date.parse(incident.occurredOn), zone) : '',
-    occurredOnChoice: undefined,
   };
 }
 

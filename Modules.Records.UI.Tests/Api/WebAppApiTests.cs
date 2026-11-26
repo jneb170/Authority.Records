@@ -90,9 +90,11 @@ public sealed class WebAppHostingTests : IClassFixture<WebAppHostingTests.Host>
     public WebAppHostingTests(Host host) => _host = host;
 
     [Theory]
+    [InlineData("/app")]
     [InlineData("/app/")]
     [InlineData("/app/incidents")]
     [InlineData("/app/incidents/42/edit")]
+    [InlineData("/app/index.html")]
     public async Task ClientRoutes_GetTheApp_NeverCached(string path)
     {
         using var client = _host.NewClient();
