@@ -22,6 +22,16 @@ describe('incident form', () => {
     expect(r.error?.issues.map((i) => i.path[0])).toEqual(['incidentNum', 'cfsNum']);
   });
 
+  it('allows a long generated number, and the description the server allows on create and on a save', () => {
+    const long = { ...base, incidentNum: 'N'.repeat(450), description: 'd'.repeat(501) };
+    expect(incidentFormSchema(zone, undefined).safeParse(long).success).toBe(true);
+    expect(incidentFormSchema(zone, undefined).safeParse({ ...long, incidentNum: 'N'.repeat(451) }).success).toBe(
+      false,
+    );
+    const created = incidentFormSchema(zone, undefined, { mode: 'create' }).safeParse({ ...long, incidentNum: '' });
+    expect(created.error?.issues.map((i) => i.path[0])).toEqual(['description']);
+  });
+
   it('refuses a time in the skipped hour when the agency rejects them, and moves it forward when it shifts them', () => {
     const v = { ...base, occurredOn: '2026-03-08T02:30' };
     expect(incidentFormSchema(zone, modes('Ask', 'Reject')).safeParse(v).success).toBe(false);

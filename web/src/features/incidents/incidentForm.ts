@@ -12,18 +12,44 @@ export const occurredOnChoices = [
 
 type TimeModes = Pick<AgencySettings, 'ambiguousLocalTime' | 'nonexistentLocalTime'> | undefined;
 
-// Column sizes (IncidentConfiguration, IncidentReadModelConfiguration) and CreateIncidentCommandValidator's 500 for
-// the description; IncidentDetails.razor marks the incident number required. On create it may be blank:
-// CreateIncidentHandler then takes the agency's next number (`numberRequired: false`).
-export const incidentFormSchema = (zone: string, modes: TimeModes, { numberRequired = true } = {}) =>
+/**
+ * The lengths the server allows (IncidentDetailsValidator): the incident number to its column, since the agency's
+ * numbering format may make it long (IncidentDetails.MaxIncidentNumLength); the CFS and local numbers to 30
+ * (IncidentDetails.MaxNumberLength); the description to 500 on create (CreateIncidentCommandValidator) and to the
+ * domain's limit on a save (IncidentDetails.MaxDescriptionLength).
+ */
+export const incidentLimits = {
+  incidentNum: 450,
+  number: 30,
+  createDescription: 500,
+  description: 50_000,
+} as const;
+
+const tooLong = (n: number) => `Must be ${n.toLocaleString('en-US')} characters or fewer.`;
+
+// IncidentDetails.razor marks the incident number required on a save. On create it may be blank: CreateIncidentHandler
+// then takes the agency's next number (`mode: 'create'`).
+export const incidentFormSchema = (
+  zone: string,
+  modes: TimeModes,
+  { mode = 'save' }: { mode?: 'create' | 'save' } = {},
+) =>
   z
     .object({
-      incidentNum: numberRequired
-        ? z.string().trim().min(1, 'Enter the incident number.').max(30, 'Must be 30 characters or fewer.')
-        : z.string().trim().max(30, 'Must be 30 characters or fewer.'),
-      cfsNum: z.string().max(30, 'Must be 30 characters or fewer.'),
-      localNum: z.string().max(30, 'Must be 30 characters or fewer.'),
-      description: z.string().max(500, 'Must be 500 characters or fewer.'),
+      incidentNum:
+        mode === 'save'
+          ? z
+              .string()
+              .trim()
+              .min(1, 'Enter the incident number.')
+              .max(incidentLimits.incidentNum, tooLong(incidentLimits.incidentNum))
+          : z.string().trim().max(incidentLimits.incidentNum, tooLong(incidentLimits.incidentNum)),
+      cfsNum: z.string().max(incidentLimits.number, tooLong(incidentLimits.number)),
+      localNum: z.string().max(incidentLimits.number, tooLong(incidentLimits.number)),
+      description:
+        mode === 'save'
+          ? z.string().max(incidentLimits.description, tooLong(incidentLimits.description))
+          : z.string().max(incidentLimits.createDescription, tooLong(incidentLimits.createDescription)),
       occurredOn: z.string(),
       occurredOnChoice: z.enum(['earlier', 'later']).optional(),
       /** The chosen location record, or null for none. */

@@ -23,7 +23,7 @@ import { formatInstant, resolveLocal, utcInstant } from '../../time/zonedTime';
 import { createIncident, incidentKeys, incidentListQuery, saveIncident, type Charge } from './api';
 import { startReport, type StartReportOutcome } from './createIncident';
 import { handOver } from './handover';
-import { incidentFormSchema, occurredOnChoices, type IncidentFormValues } from './incidentForm';
+import { incidentFormSchema, incidentLimits, occurredOnChoices, type IncidentFormValues } from './incidentForm';
 import { LocationPicker } from './LocationPicker';
 import { OffensesSection } from './OffensesSection';
 import { noStagedCharges, occurredOnDate, stageAdd, stageRemove, type StagedCharges } from './offenses';
@@ -91,7 +91,7 @@ function StartReportForm({ settings }: { settings: AgencySettings }) {
   const zone = settings.timeZoneId;
 
   const form = useForm<IncidentFormValues>({
-    resolver: zodResolver(incidentFormSchema(zone, settings, { numberRequired: false })),
+    resolver: zodResolver(incidentFormSchema(zone, settings, { mode: 'create' })),
     shouldFocusError: false,
     defaultValues: empty,
   });
@@ -235,16 +235,23 @@ function StartReportForm({ settings }: { settings: AgencySettings }) {
               label={labels.incidentNum}
               description="Leave blank for the agency's next number."
               mono
-              maxLength={30}
+              maxLength={incidentLimits.incidentNum}
             />
-            <FormTextField formId={formId} control={control} name="cfsNum" label={labels.cfsNum} mono maxLength={30} />
+            <FormTextField
+              formId={formId}
+              control={control}
+              name="cfsNum"
+              label={labels.cfsNum}
+              mono
+              maxLength={incidentLimits.number}
+            />
             <FormTextField
               formId={formId}
               control={control}
               name="localNum"
               label={labels.localNum}
               mono
-              maxLength={30}
+              maxLength={incidentLimits.number}
             />
           </div>
         </section>
@@ -299,7 +306,7 @@ function StartReportForm({ settings }: { settings: AgencySettings }) {
             label={labels.description}
             multiline
             rows={3}
-            maxLength={500}
+            maxLength={incidentLimits.createDescription}
           />
           <h3 className={styles.subTitle}>Offenses</h3>
           <OffensesSection

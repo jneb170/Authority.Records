@@ -47,6 +47,7 @@ import {
 } from './offenses';
 import {
   incidentFormSchema,
+  incidentLimits,
   occurredOnValues,
   toUpdateRequest,
   type IncidentFormValues,
@@ -337,7 +338,7 @@ function IncidentEditor({
                 isRequired
                 mono
                 isReadOnly={!editing}
-                maxLength={30}
+                maxLength={incidentLimits.incidentNum}
               />
               <FormTextField
                 formId={formId}
@@ -346,7 +347,7 @@ function IncidentEditor({
                 label={labels.cfsNum}
                 mono
                 isReadOnly={!editing}
-                maxLength={30}
+                maxLength={incidentLimits.number}
               />
               <FormTextField
                 formId={formId}
@@ -355,7 +356,7 @@ function IncidentEditor({
                 label={labels.localNum}
                 mono
                 isReadOnly={!editing}
-                maxLength={30}
+                maxLength={incidentLimits.number}
               />
             </div>
           </section>
@@ -438,7 +439,7 @@ function IncidentEditor({
               multiline
               rows={4}
               isReadOnly={!editing}
-              maxLength={500}
+              maxLength={incidentLimits.description}
             />
           </section>
         </Form>
