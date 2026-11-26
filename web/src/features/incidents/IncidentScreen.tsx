@@ -9,9 +9,10 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useBlocker, useNavigate } from '@tanstack/react-router';
 import { ExternalLink, MapPin } from 'lucide-react';
 import { useAgencySettings, type AgencySettings } from '../../api/agency';
-import { ApiProblem } from '../../api/problems';
+import { ApiProblem, ProblemCodes } from '../../api/problems';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
+import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ErrorSummary, Form, FormTextField, applyServerErrors, fieldId, serverFieldKey } from '../../components/form';
 import { PageHeader } from '../../components/PageHeader';
@@ -207,6 +208,13 @@ function IncidentEditor({
     setStaged(change);
   };
   const pending = formState.isDirty || hasStagedCharges(staged);
+  // The version the edits on screen began from (#278): the record as shown when the first change was made. While
+  // nothing is changed it follows each read; from the first change it stays, so a save over a version someone else
+  // saved meanwhile (after a lapse or a take-over) is refused with `concurrency` rather than undoing their work.
+  const baseVersion = useRef(incident.version);
+  useEffect(() => {
+    if (!pending) baseVersion.current = incident.version;
+  });
   // The record carries the holder's id only; a refused Modify (409) names them. The banner takes that name, and the
   // take-over it offers, only while the refusal names the holder the record shows (`userId`).
   const holder = incident.isLocked
@@ -214,6 +222,14 @@ function IncidentEditor({
     : undefined;
 
   /** Saves the form; true when the server took it. Releases the lock afterwards unless `keepLock`. */
+  const showNewest = async () => {
+    const fresh = await queryClient.fetchQuery({ ...incidentQuery(incident.id), staleTime: 0 });
+    reset(valuesOf(fresh, zone));
+    setStaged(noStagedCharges);
+    baseVersion.current = fresh.version;
+    setSaveError(undefined);
+  };
+
   const save = async (values: IncidentFormValues, keepLock = false): Promise<boolean> => {
     setSaveError(undefined);
     setUnplaced([]);
@@ -222,10 +238,10 @@ function IncidentEditor({
     try {
       // Untouched fields go back as the newest read has them, not as this screen first loaded them.
       const sent = withLatest(values, defaults, formState.dirtyFields);
-      const updated = await saveIncident(
-        incident.id,
-        toUpdateRequest(sent, incident, zone, settings, defaults, toChargeChanges(staged)),
-      );
+      const updated = await saveIncident(incident.id, {
+        ...toUpdateRequest(sent, incident, zone, settings, defaults, toChargeChanges(staged)),
+        expectedVersion: baseVersion.current,
+      });
       if (updated) queryClient.setQueryData(incidentKeys.detail(incident.id), updated);
       await queryClient.invalidateQueries({ queryKey: incidentKeys.all });
       reset(updated ? valuesOf(updated, zone) : values);
@@ -342,6 +358,12 @@ function IncidentEditor({
           error={saveError}
           action="Could not save the incident"
           onDismiss={() => setSaveError(undefined)}
+          actions={
+            // Someone saved a newer version: the edits stay on screen until the user chooses to start from theirs.
+            saveError instanceof ApiProblem && saveError.code === ProblemCodes.concurrency ? (
+              <Button onPress={() => void showNewest()}>Discard my changes and show the newest version</Button>
+            ) : undefined
+          }
         />
       )}
       {lifecycleDone && (

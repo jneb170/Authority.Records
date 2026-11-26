@@ -239,6 +239,11 @@ In edit mode, for the permissions the server checks (`incident.write` and `recor
 - **Focus**: Edit focuses the narrative's title; leaving the editor returns the focus to its Edit button; after a delete
   the section heading takes it.
 - **Take-over of a narrative's lock** is not offered here yet: the refusal names the holder; the classic page offers it.
+- **Record versions (#278)**: a narrative save sends the version the editor's text began from (`expectedVersion`), so
+  a save over a version someone else saved meanwhile is refused with `concurrency`; the editor then offers the newest
+  version. The incident editor does the same: its base version follows each read while nothing is changed and stays
+  from the first change, and a `concurrency` refusal keeps the edits on screen with "Discard my changes and show the
+  newest version".
 - "Save and close" on the report handles `incident.close.narrative-being-edited` by naming the narrative.
 
 ### People, arrests and citations (PR 5)

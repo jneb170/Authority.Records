@@ -435,7 +435,10 @@ function NarrativeEditor({
   const typed = useRef(false);
   // A version saved by someone else since this editor read the narrative, found when the lock was taken again after a
   // lapse: pointed out, because a save replaces the whole text.
-  const [newer, setNewer] = useState<NarrativeValues>();
+  const [newer, setNewer] = useState<NarrativeValues & { version: string | undefined }>();
+  // The version the editor's text began from (#278), sent with each save: a save over a version someone else saved
+  // meanwhile is refused with `concurrency` rather than replacing their text.
+  const baseVersion = useRef(narrative.version);
   const titleFieldId = `narrative-${narrative.id}-title`;
   useEffect(() => {
     document.getElementById(titleFieldId)?.focus();
@@ -457,8 +460,11 @@ function NarrativeEditor({
       if (!typed.current) {
         setValues(latest);
         setSaved(latest);
-      } else if (latest.title !== saved.title || latest.content !== saved.content) {
-        setNewer(latest);
+        baseVersion.current = fresh.version;
+      } else if (fresh.version !== baseVersion.current) {
+        // The text on screen began from an older version: it stays, and the save would be refused until the user
+        // starts from the newest one.
+        setNewer({ ...latest, version: fresh.version });
         setSaved(latest);
       }
     } catch (e) {
@@ -488,7 +494,12 @@ function NarrativeEditor({
     setBusy(true);
     setProblem(undefined);
     try {
-      await saveNarrative(narrative.id, { title: values.title.trim(), content: values.content });
+      const updated = await saveNarrative(narrative.id, {
+        title: values.title.trim(),
+        content: values.content,
+        expectedVersion: baseVersion.current,
+      });
+      if (updated && typeof updated === 'object' && 'version' in updated) baseVersion.current = updated.version;
       setSaved(values);
       setNewer(undefined);
       await queryClient.invalidateQueries({ queryKey: narrativeKeys.list(incidentId) });
@@ -547,7 +558,8 @@ function NarrativeEditor({
             <Button
               onPress={() => {
                 typed.current = false;
-                setValues(newer);
+                setValues({ title: newer.title, content: newer.content });
+                baseVersion.current = newer.version;
                 setNewer(undefined);
               }}
             >
@@ -555,8 +567,8 @@ function NarrativeEditor({
             </Button>
           }
         >
-          While your lock had lapsed, another user changed this narrative. Saving now replaces their version with yours;
-          show the newest version to start from theirs (copy anything of yours you need first).
+          While your lock had lapsed, another user changed this narrative, so saving your text is refused. Copy anything
+          of yours you need, then show the newest version and work from theirs.
         </StatusMessage>
       )}
       {lostLock && (

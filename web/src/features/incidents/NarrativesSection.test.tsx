@@ -49,6 +49,7 @@ async function openEditor() {
 const narrative = (over: Partial<Narrative> = {}) =>
   ({
     id: 'n1',
+    version: 'v1',
     title: 'Initial report',
     content: 'Officer arrived.',
     isSupplement: false,
@@ -147,7 +148,7 @@ describe('NarrativesSection keeps what was typed', () => {
     await userEvent.type(text, '!');
     const retry = await screen.findByRole('button', { name: 'Try to edit again' });
 
-    mock.list.mockResolvedValue([narrative({ content: 'Officer arrived. Their change.' })]);
+    mock.list.mockResolvedValue([narrative({ version: 'v2', content: 'Officer arrived. Their change.' })]);
     await userEvent.click(retry);
 
     expect(await screen.findByText('Someone saved a newer version')).toBeInTheDocument();
@@ -192,6 +193,8 @@ describe('NarrativesSection and the keyboard', () => {
       expect(mock.save).toHaveBeenCalledWith('n1', {
         title: 'Initial report',
         content: 'Officer arrived. Saved by key.',
+        // The version the edit began from (#278), so a stale save is refused.
+        expectedVersion: 'v1',
       }),
     );
     await userEvent.keyboard('{Escape}');
