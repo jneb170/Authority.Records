@@ -1,3 +1,7 @@
+using Modules.Records.Application.Charges.Queries.SearchCharges;
+using Modules.Records.Application.Charges.Commands.SeedCharges;
+using Infrastructure.IntegrationTests.Common;
+using Infrastructure.IntegrationTests.Charges;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -352,6 +356,30 @@ public sealed class PostgresBehaviorTests : IDisposable
         Assert.False(await read.Citations.AnyAsync(c => EF.Functions.Like(c.Description, "%" + term + "%")));
         Assert.False(await read.Citations.AnyAsync(c => c.Description.Contains(term)));
         Assert.True(await read.Citations.AnyAsync(c => c.Description.ToLower().Contains(term.ToLower())));
+    }
+
+    [PostgresFact]
+    public async Task TheChargeSearch_IgnoresCase_AndTakesWildcardsLiterally()
+    {
+        var tenant = new TestTenantProvider(Database.TenantId, Database.AgencyId);
+        await using (var write = Database.CreateAppContext())
+        {
+            await new SeedChargesHandler(write, tenant).Handle(
+                new SeedChargesCommand(File.ReadAllText(ChargeSearchPatternTests.SeedFilePath())), CancellationToken.None);
+        }
+
+        async Task<int> CountAsync(string term)
+        {
+            await using var read = Database.CreateAppContext();
+            return (await new SearchChargesHandler(read, tenant).Handle(new SearchChargesQuery(term), CancellationToken.None)).Count;
+        }
+
+        // PostgreSQL's LIKE is case-sensitive; the search lower-cases both sides.
+        Assert.NotEqual(0, await CountAsync("disorderly CONDUCT"));
+        Assert.NotEqual(0, await CountAsync("pc 38.02(B-1)"));
+        // _ and % are literal, as on SQLite.
+        Assert.Equal(0, await CountAsync("PC 32._1"));
+        Assert.Equal(0, await CountAsync("Dis_rderly"));
     }
 
     [PostgresFact]

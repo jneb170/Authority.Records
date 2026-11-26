@@ -93,7 +93,7 @@ worker to leave it, which the fixture does. The tests that build only the model 
 | Filtered index SQL | Brackets are accepted; the `IncidentNum` filter is dropped **[code]** | `[Column] = 0` **[code]** | Needs `"Column" = false`; the bracket form is a syntax error **[run]** | `IncidentConfiguration.cs:37`, `ChargeConfiguration.cs:92,96`, `InvolvementLinkConfigurationExtensions.cs:49` |
 | `DateTime` | Stored as text, no check; the provider reads every value back as `Unspecified` **[code]** | `datetime2`, no check; the provider reads every value back as `Unspecified` **[unverified]** | Kind must match the column type or the save throws **[run]** | See [Timestamps](#timestamps). Since PR 2 `DateTimeKindConvention` gives an instant read through `AppDbContext` the kind `Utc` on every provider **[run]** |
 | `=` on text | Case-sensitive **[unverified]** | Depends on the collation; the usual default ignores case **[unverified]** | Case-sensitive **[run]** | See [Case and sorting](#case-and-sorting) |
-| `LIKE` | Ignores case for ASCII letters **[unverified]** | Follows the collation **[unverified]** | Case-sensitive; `ILIKE` ignores case **[run]** | `SearchChargesHandler.cs` |
+| `LIKE` | Ignores case for ASCII letters **[unverified]** | Follows the collation **[unverified]** | Case-sensitive; `ILIKE` ignores case **[run]** | `SearchChargesHandler.cs` lower-cases both sides |
 | `ORDER BY` on text | By code point: `Adams, Baker, adams` **[unverified]** | By collation **[unverified]** | By the database's collation. ICU `en-US`: `adams, Adams, alvarez, Álvarez, baker, Baker`. `C`: `Adams, Baker, adams, alvarez, baker, Álvarez` **[run]** | List and search handlers |
 | Writers at once | One **[unverified]** | Many | Many | Reason for the item |
 
@@ -170,12 +170,12 @@ Server's **[run]**.
 Surveyed 2026-11-26 across `Modules.Records.Application`, `Shared.Infrastructure`,
 `Modules.Records.UI/Services`, `/Demo` and `/Api` **[code]**:
 
-- **Relies on SQLite's `LIKE` and changes on PostgreSQL:**
-  `Charges/Queries/SearchCharges/SearchChargesHandler.cs:72` and `:81-87`
+- **Lower-cased on both sides since 2026-11-26 (QA):** `Charges/Queries/SearchCharges/SearchChargesHandler.cs`
   (`EF.Functions.Like` on `StatuteCitation`, `OffenseName`, `UcrCode`, `ChargeLevel`,
-  `CrimeAgainst`, `DpsOffenseCode`, `NibrsCandidateCodes`). On PostgreSQL
-  `'Assault' LIKE '%assault%'` is false and `lower('Assault') LIKE lower('%ASSAULT%')`
-  is true **[run]**.
+  `CrimeAgainst`, `DpsOffenseCode`, `NibrsCandidateCodes`), whose `LIKE` used to rely on SQLite
+  ignoring case. On PostgreSQL `'Assault' LIKE '%assault%'` is false and
+  `lower('Assault') LIKE lower('%ASSAULT%')` is true **[run]**. The statute section and each word
+  are escaped, so `_` and `%` match only themselves; `PostgresBehaviorTests` checks both **[run]**.
 - **Already lower-case both sides, so unchanged:** the list pages
   (`GetIncidentsPageHandler`, `GetArrestsPageHandler`, `GetCitationsPageHandler`,
   `GetLocationsPageHandler`) and `Names/Queries/SearchNames/NameSearchCriteria.cs`.
