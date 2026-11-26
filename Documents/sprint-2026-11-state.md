@@ -246,3 +246,8 @@ what other decisions are needed: none block the sprint (theme pick, required che
 - 17:45 Lost-update bug in the React incident editor (`toUpdateRequest` sends untouched
   fields as first loaded), found by Locations (web): assigned to Incidents (web), with a
   test and a rule in the conventions skill; Names (web) told.
+- 18:00 Correction: the "three unverified Texas citations" are recorded as verified (V,
+  read 2026-11-22) in `.claude/skills/texas-arrest-to-court/references/`; only art.
+  39.14's later subsections are SC. The conductor had relayed the Configuration session's
+  claim without checking. Told that session to fix its spec's open item. Removed from the
+  owner's list.
