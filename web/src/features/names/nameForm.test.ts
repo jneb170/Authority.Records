@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { Name } from './api';
-import { nameFormSchema, toCreateRequest, toNameCase, toUpdateRequest, valuesOf, emptyValues } from './nameForm';
+import {
+  emptyValues,
+  nameFormResolver,
+  nameFormSchema,
+  toCreateRequest,
+  toNameCase,
+  toUpdateRequest,
+  valuesOf,
+} from './nameForm';
 
 const stored = {
   id: '11111111-1111-4111-8111-111111111111',
@@ -146,5 +154,35 @@ describe('toNameCase', () => {
     expect(toNameCase('smith-jones')).toBe('Smith-Jones');
     expect(toNameCase('  de  la cruz ')).toBe('De La Cruz');
     expect(toNameCase("d'angelo")).toBe("D'Angelo");
+  });
+});
+
+describe('nameFormResolver', () => {
+  const resolve = (values: ReturnType<typeof valuesOf>) =>
+    nameFormResolver('2026-11-26')(values, undefined, { fields: {}, shouldUseNativeValidation: false });
+
+  it('ignores a bad person-only value once the name is a business, since none is sent', async () => {
+    const result = await resolve({
+      ...valuesOf(stored),
+      nameType: 'Business',
+      weightLbs: '0',
+      dateOfBirth: '2030-01-01',
+    });
+    expect(result.errors).toEqual({});
+  });
+
+  it('still checks what a business sends', async () => {
+    const result = await resolve({
+      ...valuesOf(stored),
+      nameType: 'Business',
+      lastOrBusinessName: ' ',
+      weightLbs: '0',
+    });
+    expect(Object.keys(result.errors)).toEqual(['lastOrBusinessName']);
+  });
+
+  it('checks every field of a person', async () => {
+    const result = await resolve({ ...valuesOf(stored), weightLbs: '0' });
+    expect(Object.keys(result.errors)).toEqual(['weightLbs']);
   });
 });

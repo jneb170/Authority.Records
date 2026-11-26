@@ -7,7 +7,8 @@ import { MapPin } from 'lucide-react';
 import { isProblem, ProblemCodes } from '../../api/problems';
 import { SelectField } from '../../components/fields';
 import { locationQuery, NamePicklists, type Name } from './api';
-import { FormCheckbox, FormPicklist, FormText, SsnField } from './nameFields';
+import { fieldId } from '../../components/form';
+import { FormCheckbox, FormPicklist, FormText, SsnField, formId } from './nameFields';
 import { fingerprintMaxLength, modusOperandiMaxLength, nameFormLabels, type NameFormValues } from './nameForm';
 import { usePicklistOptions } from './picklists';
 import styles from './names.module.css';
@@ -55,6 +56,7 @@ export function NameFields({
         <div className={styles.fieldGrid}>
           {!isReadOnly && (
             <SelectField
+              id={fieldId(formId, 'nameType')}
               label="Name type"
               options={[
                 { id: 'Person', label: 'Person' },

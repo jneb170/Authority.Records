@@ -78,7 +78,13 @@ export function NameListScreen({ params, search }: { params: NameListParams; sea
     applied.current = null;
   }, [filtersJson]);
   // From the profile: the name just deleted (notice.ts).
-  const deleted = useRouterState({ select: (s) => s.location.state.nameDeleted });
+  // Shown once: the history entry's state is cleared, so Back or a reload does not say it again.
+  const deletedInState = useRouterState({ select: (s) => s.location.state.nameDeleted });
+  const [deleted, setDeleted] = useState(deletedInState);
+  useEffect(() => {
+    if (deletedInState !== undefined)
+      void navigate({ search: (prev: NameListSearch) => prev, state: {}, replace: true });
+  }, [deletedInState, navigate]);
   const searched = hasFilters(params);
 
   useEffect(() => {
@@ -177,7 +183,7 @@ export function NameListScreen({ params, search }: { params: NameListParams; sea
         }
       />
       {deleted !== undefined && (
-        <StatusMessage kind="success" dismissible>
+        <StatusMessage kind="success" dismissible onDismiss={() => setDeleted(undefined)}>
           Name No. {deleted} deleted.
         </StatusMessage>
       )}

@@ -3,6 +3,8 @@
 // Rules: CreateNameCommandValidator, UpdateNameDetailsCommandValidator, NameDetailsRules and SocialSecurityNumberRules
 // in Modules.Records.Application/Names/Validators/.
 import { z } from 'zod';
+import { zodResolver } from '@hookform/resolvers/zod';
+import type { FieldErrors, Resolver } from 'react-hook-form';
 import type { components } from '../../api/schema.gen';
 import type { Name } from './api';
 import { calendarDate } from './nameDisplay';
@@ -96,6 +98,34 @@ export function nameFormSchema(today: string) {
 }
 
 export type NameFormValues = z.infer<ReturnType<typeof nameFormSchema>>;
+
+/** The fields a business does not hold: hidden for a business, and sent as null (details). */
+const businessFields = new Set<string>([
+  'nameType',
+  'lastOrBusinessName',
+  'primaryPhone',
+  'primaryPhoneExtension',
+  'workPhone',
+  'workPhoneExtension',
+  'otherPhone',
+  'otherPhoneExtension',
+]);
+
+/**
+ * The form's resolver: the schema, except that a business is not held to the person-only fields' rules. Those fields
+ * are hidden for a business and go as null, so an error on one could neither be seen nor fixed.
+ */
+export function nameFormResolver(today: string): Resolver<NameFormValues> {
+  const inner = zodResolver(nameFormSchema(today));
+  return async (values, context, options) => {
+    const result = await inner(values, context, options);
+    if (values.nameType !== 'Business' || Object.keys(result.errors).length === 0) return result;
+    const errors = Object.fromEntries(Object.entries(result.errors).filter(([f]) => businessFields.has(f)));
+    return Object.keys(errors).length > 0
+      ? { values: {}, errors: errors as FieldErrors<NameFormValues> }
+      : { values, errors: {} };
+  };
+}
 
 export const nameFormLabels: Record<keyof NameFormValues, string> = {
   nameType: 'Name type',

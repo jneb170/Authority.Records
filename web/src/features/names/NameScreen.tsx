@@ -4,7 +4,6 @@
 // here. The SSN is shown exactly as the API returns it (masked); nothing here can show more.
 import { useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useBlocker, useNavigate } from '@tanstack/react-router';
 import { ExternalLink, Trash2 } from 'lucide-react';
@@ -15,6 +14,7 @@ import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ErrorSummary, Form, applyServerErrors, serverFieldKey } from '../../components/form';
+import { LockBadge } from '../../components/LockBadge';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
@@ -39,7 +39,7 @@ import { Addresses, Card, Fact, Facts, NameFields, phone, type LabelOf } from '.
 import { formId } from './nameFields';
 import {
   nameFormLabels,
-  nameFormSchema,
+  nameFormResolver,
   serverFields,
   toUpdateRequest,
   valuesOf,
@@ -99,7 +99,7 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
 
   const defaults = useMemo(() => valuesOf(name), [name]);
   const form = useForm<NameFormValues>({
-    resolver: zodResolver(nameFormSchema(today)),
+    resolver: nameFormResolver(today),
     // Focus goes to the error summary, which links to each field, not straight to the first field.
     shouldFocusError: false,
     defaultValues: defaults,
@@ -135,11 +135,13 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
     setDeleteError(undefined);
     try {
       await deleteName(name.id);
-      lock.markReleased();
+      // Leave first, so the deleted record is not read again (a 404) while this screen is still shown; then end
+      // the lock on this side (the delete released it on the server) and drop the record from the cache.
       reset(defaults);
+      await navigate({ to: '/names', search: lastNameSearch(user.userId), state: { nameDeleted: name.recordNumber } });
+      lock.markReleased();
       queryClient.removeQueries({ queryKey: nameKeys.detail(name.id) });
       await queryClient.invalidateQueries({ queryKey: nameKeys.all });
-      await navigate({ to: '/names', search: lastNameSearch(user.userId), state: { nameDeleted: name.recordNumber } });
     } catch (e) {
       setDeleteError(e);
     }
@@ -265,6 +267,8 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
             {age !== undefined && <span>Age {age}</span>}
             {deceased && <span>Deceased {formatDate(deceased)}</span>}
             {name.isUnidentified && <span>Unidentified person</span>}
+            {/* A merged name has no lock banner; its lock still shows here. */}
+            {merged && name.isLocked && <LockBadge isYou={name.lockedByUserId === user.userId} holder={holderName} />}
           </span>
         }
         actions={
@@ -333,7 +337,8 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
         submitCount={failedSubmits}
       />
 
-      {duplicate && (
+      {/* Only while editing: after a release, lapse or lost lock, "Save anyway" would send without the lock. */}
+      {duplicate && editing && (
         <DuplicateReviewPanel
           problem={duplicate}
           mode="save"

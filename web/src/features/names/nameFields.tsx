@@ -95,8 +95,9 @@ export function FormText({
       value={value}
       onChange={field.onChange}
       onBlur={() => {
+        // Only a value the user changed, as Blazor's @bind-Value:after: tabbing through a stored "DeLeon" keeps it.
         const changed = nameCase ? toNameCase(value) : upperCase ? value.toUpperCase() : value;
-        if (changed !== value && !props.isReadOnly) field.onChange(changed);
+        if (changed !== value && !props.isReadOnly && fieldState.isDirty) field.onChange(changed);
         field.onBlur();
       }}
       inputRef={field.ref}
