@@ -1,7 +1,8 @@
 name: Accessibility
 
 # Runs the axe-core crawl (scripts/demo-browser/a11y.js), then the React app's Playwright tests (web/e2e), on every
-# pull request to master
+# pull request to master and on every push to master, so a break made by two PRs that were each green alone shows on
+# master itself. A newer push cancels the run of an older one (the concurrency group is the ref)
 # (issue #132). It starts a local, production-equivalent instance of the app on this
 # runner (scripts/run-local-demo.sh: published UI host, Production environment, SQLite,
 # seeded demo data), signs in as a demo visitor and as the local admin, and checks the
@@ -16,6 +17,8 @@ name: Accessibility
 
 on:
   pull_request:
+    branches: [ main, master ]
+  push:
     branches: [ main, master ]
   workflow_dispatch:
 
