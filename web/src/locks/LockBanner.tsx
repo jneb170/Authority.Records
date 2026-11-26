@@ -7,7 +7,7 @@ import { LockBadge } from '../components/LockBadge';
 import { ProblemMessage } from '../components/ProblemMessage';
 import { StatusMessage } from '../components/StatusMessage';
 import { formatInstant, utcInstant } from '../time/zonedTime';
-import { TakeOverDialog } from './TakeOverDialog';
+import { NewestReadNotSeen, TakeOverDialog } from './TakeOverDialog';
 import type { RecordLockState } from './useRecordLock';
 import styles from './LockBanner.module.css';
 
@@ -78,6 +78,14 @@ export function LockBanner({
   const focusRefusalAfterTakeOver = useRef(false);
   const refusalMessage = useRef<HTMLDivElement>(null);
 
+  // Whether the record has shown a holder since the current refusal arrived (see `outOfDate` below).
+  const [refusalSeen, setRefusalSeen] = useState<{ problem: unknown; sawHolder: boolean }>({
+    problem: undefined,
+    sawHolder: false,
+  });
+  if (refusalSeen.problem !== lock.problem) setRefusalSeen({ problem: lock.problem, sawHolder: holder !== undefined });
+  else if (!refusalSeen.sawHolder && holder !== undefined) setRefusalSeen({ ...refusalSeen, sawHolder: true });
+
   // The success message belongs to the edit the take-over started; it goes when that edit ends.
   const [shownMode, setShownMode] = useState(mode);
   if (shownMode !== mode) {
@@ -85,46 +93,53 @@ export function LockBanner({
     if (mode !== 'editing') setTookOverFrom(undefined);
   }
 
-  // A fresh read of the record says someone else holds the lock while this screen edits under it: ask the server
-  // now (a renewal), so its refusal says who took it over before the user types more.
-  const heldByOtherWhileEditing = mode === 'editing' && holder !== undefined && !holder.isYou;
+  // A fresh read of the record says someone else holds the lock while this screen edits under it, after a read had
+  // shown it as this user's: ask the server now (a renewal), so its refusal says who took it over before the user
+  // types more. (Right after Modify the record may still show the previous holder until it is read again.)
+  const holderIsYou = holder?.isYou === true;
+  const holderIsOther = holder !== undefined && !holder.isYou;
   const keepEditing = useRef(lock.keepEditing);
+  const sawYouWhileEditing = useRef(false);
   useEffect(() => {
     keepEditing.current = lock.keepEditing;
   });
   useEffect(() => {
-    if (heldByOtherWhileEditing) void keepEditing.current();
-  }, [heldByOtherWhileEditing]);
+    if (mode !== 'editing') sawYouWhileEditing.current = false;
+    else if (holderIsYou) sawYouWhileEditing.current = true;
+    else if (holderIsOther && sawYouWhileEditing.current) void keepEditing.current();
+  }, [mode, holderIsYou, holderIsOther]);
 
   // After a take-over, editing starts only once the screen shows the record read again with this user holding the lock,
   // whatever the screen's onLockChanged returns: a save replaces every field, so editing older values would undo
   // what the previous holder saved. The dialog stays open, busy, until then.
-  const holderIsYou = holder?.isYou === true;
+  const holderIsYouNow = useRef(holderIsYou);
   const newestReadArrived = useRef<() => void>(undefined);
   useEffect(() => {
+    holderIsYouNow.current = holderIsYou;
     if (holderIsYou) newestReadArrived.current?.();
   }, [holderIsYou]);
-  const waitForNewestRead = () => {
+  // Called by the hook once the lock is this user's, so the time allowed starts then. Cancelled by `stop`.
+  const newestRead = () => {
     let timer = 0;
-    const promise = new Promise<void>((resolve, reject) => {
-      newestReadArrived.current = resolve;
-      timer = window.setTimeout(
-        () => reject(new Error('The record could not be read again after the take-over.')),
-        newestReadTimeoutMs,
-      );
-    });
+    const wait = () =>
+      new Promise<void>((resolve, reject) => {
+        if (holderIsYouNow.current) return resolve(); // read again already
+        newestReadArrived.current = resolve;
+        timer = window.setTimeout(() => reject(new NewestReadNotSeen()), newestReadTimeoutMs);
+      });
     return {
-      promise,
-      cancel: () => {
+      wait,
+      stop: () => {
         window.clearTimeout(timer);
         newestReadArrived.current = undefined;
       },
     };
   };
 
-  // After a refused take-over, focus goes to the refusal, once the dialog has closed (its trigger is gone).
+  // After a refused take-over, focus goes to the refusal once the dialog has closed (its trigger is gone) and the
+  // refusal is on screen: one naming a new holder shows once the record is read again.
   useEffect(() => {
-    if (!focusRefusalAfterTakeOver.current || takeOverFrom) return;
+    if (!focusRefusalAfterTakeOver.current || takeOverFrom || !refusalMessage.current) return;
     focusRefusalAfterTakeOver.current = false;
     let inner = 0;
     const outer = requestAnimationFrame(() => {
@@ -157,15 +172,15 @@ export function LockBanner({
       onConfirm={async (reason, holderId) => {
         if (!lock.takeOver) throw new Error('This record type has no take-over route.');
         focusFormAfterTakeOver.current = true;
-        const newestRead = waitForNewestRead();
+        const read = newestRead();
         try {
-          return await lock.takeOver(reason, holderId, newestRead.promise);
+          return await lock.takeOver(reason, holderId, read.wait);
         } catch (e) {
           focusFormAfterTakeOver.current = false;
           setTakeOverRefusal(e);
           throw e;
         } finally {
-          newestRead.cancel();
+          read.stop();
         }
       }}
       onDone={(outcome) => {
@@ -239,7 +254,14 @@ export function LockBanner({
 
   const modify = (label: string) =>
     canEdit && (
-      <Button variant="primary" onPress={() => void lock.startEditing()} isDisabled={mode === 'acquiring'}>
+      <Button
+        variant="primary"
+        onPress={() => {
+          focusRefusalAfterTakeOver.current = false;
+          void lock.startEditing();
+        }}
+        isDisabled={mode === 'acquiring'}
+      >
         <Pencil aria-hidden="true" />
         {mode === 'acquiring' ? 'Locking…' : label}
         {shortcuts.modify && <kbd aria-hidden="true">{shortcuts.modify}</kbd>}
@@ -249,13 +271,16 @@ export function LockBanner({
   // The refusal of Modify (or of a take-over) while viewing. When it names another holder and says this user may take
   // over, and the record still shows them holding it, take-over is offered with it.
   const shown = mode === 'view' || mode === 'acquiring' ? lock.problem : undefined;
-  // A refusal naming a holder is out of date once the record shows the lock free, held by this user, or (with
-  // `holder.userId`) held by someone else: the lock changed hands since.
+  // A refusal naming a holder is out of date once the record, read since, shows the lock changed hands: held by this
+  // user, held by someone else (with `holder.userId`), or free after it had shown a holder. Until such a read, the
+  // refusal stands (the record may not have been read again yet, or the screen may not pass `holder`).
   const lockedBy = shown?.problem.lockedBy;
   const outOfDate =
     lockedBy !== undefined &&
     lockedBy !== null &&
-    (!holder || holder.isYou || (holder.userId != null && holder.userId !== lockedBy.userId));
+    (holderIsYou ||
+      (holder?.userId != null && holder.userId !== lockedBy.userId) ||
+      (holder === undefined && refusalSeen.sawHolder));
   const refusal = outOfDate ? undefined : shown;
   const offerFrom =
     lock.takeOver &&

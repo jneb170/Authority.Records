@@ -232,7 +232,9 @@ describe('LockBanner take-over', () => {
     const r = routes({ renew: vi.fn(async () => Promise.reject(takenOverByPatel)) });
     const view = renderBanner({ routes: r, holder: undefined, canEdit: true });
     await userEvent.click(screen.getByRole('button', { name: 'Modify' }));
-    // A fresh read shows another user holding the lock while this screen edits: the banner asks the server now.
+    view.rerenderWith({ holder: { isYou: true } }); // read again after Modify: the lock is this user's
+    expect(r.renew).not.toHaveBeenCalled();
+    // A later read shows another user holding the lock while this screen edits: the banner asks the server now.
     view.rerenderWith({ holder: { isYou: false } });
     expect(await screen.findByText('S. Patel took over your lock')).toBeInTheDocument();
     expect(r.renew).toHaveBeenCalledTimes(1);
@@ -385,12 +387,53 @@ describe('LockBanner take-over', () => {
       await userEvent.type(screen.getByRole('textbox', { name: /Reason/ }), 'Officer off shift{Enter}');
       expect(r.takeOver).toHaveBeenCalled();
       await act(async () => vi.advanceTimersByTime(15_000));
-      expect(await screen.findByText(/The server could not be reached/)).toBeInTheDocument();
+      expect(
+        await screen.findByText(/could not be read, so the lock was let go again and nobody holds it now/),
+      ).toBeInTheDocument();
       expect(screen.getByRole('textbox', { name: /Reason/ })).toHaveValue('Officer off shift');
       expect(screen.queryByText(/You are editing/)).toBeNull();
       expect(r.release).toHaveBeenCalledTimes(1);
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('shows a refused Modify even before the record is read again, and only then takes it as out of date', async () => {
+    const r = routes({ acquire: vi.fn(async () => Promise.reject(heldByReyes(true))) });
+    const view = renderBanner({ routes: r, holder: undefined, canEdit: true }); // the read said free
+    await userEvent.click(screen.getByRole('button', { name: 'Modify' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('D. Reyes is editing this incident');
+    view.rerenderWith({ holder: { isYou: false } }); // read again: held
+    expect(screen.getByRole('alert')).toHaveTextContent('D. Reyes is editing this incident');
+    view.rerenderWith({ holder: undefined }); // read again: released since
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('does not renew right after Modify on a record the last read showed someone else holding', async () => {
+    const r = routes();
+    const view = renderBanner({ routes: r, holder: { isYou: false }, canEdit: true }); // they have let it go since
+    await userEvent.click(screen.getByRole('button', { name: 'Modify' }));
+    expect(await screen.findByText(/You are editing/)).toBeInTheDocument();
+    view.rerenderWith({ holder: { isYou: false } });
+    expect(r.renew).not.toHaveBeenCalled();
+  });
+
+  it('moves focus to a refusal naming a new holder once the record is read again and shows it', async () => {
+    const patel = new ApiProblem(409, {
+      code: 'record.locked',
+      detail: 'S. Patel is editing this incident. Try again when they release it.',
+      lockedBy: { userId: 'u3', displayName: 'S. Patel' },
+      canTakeOver: true,
+    });
+    const acquire = vi.fn<() => Promise<unknown>>().mockRejectedValueOnce(heldByReyes(true)).mockRejectedValue(patel);
+    const view = renderBanner({ routes: routes({ acquire }), holder: { isYou: false, userId: 'u2' }, canEdit: true });
+    await userEvent.click(screen.getByRole('button', { name: 'Modify' }));
+    await userEvent.click(await screen.findByRole('button', { name: /Take over the lock/ }));
+    await userEvent.type(screen.getByRole('textbox', { name: /Reason/ }), 'Reyes is off shift{Enter}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.queryByRole('alert')).toBeNull(); // the record still shows D. Reyes: Patel's refusal is not yet shown
+    view.rerenderWith({ holder: { isYou: false, userId: 'u3' } });
+    await waitFor(() => expect(screen.getByRole('alert').parentElement).toHaveFocus());
+    expect(screen.getByRole('alert')).toHaveTextContent('S. Patel is editing this incident');
   });
 });

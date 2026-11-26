@@ -6,12 +6,27 @@ import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
 import { ApiProblem, ProblemCodes, type LockHolder } from '../api/problems';
 import { Button } from '../components/Button';
 import { ProblemMessage } from '../components/ProblemMessage';
+import { StatusMessage } from '../components/StatusMessage';
 import { TextField } from '../components/fields';
 import { isTransient } from './useRecordLock';
 import styles from './TakeOverDialog.module.css';
 
 /** LockTakeoverRules.ReasonMaxLength (Modules.Records.Domain/Common/Primitives/LockableAggregateRoot.cs). */
 export const takeOverReasonMaxLength = 250;
+
+/**
+ * The record was not read again after a take-over, so the lock was let go: the take-over itself went through (the
+ * previous holder lost the lock, and the audit trail says so), but nobody holds the record now.
+ */
+export class NewestReadNotSeen extends Error {
+  constructor() {
+    super(
+      'You took over the lock, but the newest version of the record could not be read, so the lock was let go again and ' +
+        'nobody holds it now. Try again, or reload the page.',
+    );
+    this.name = 'NewestReadNotSeen';
+  }
+}
 
 /** The validator's message for a missing reason (LockTakeover.LockTakeoverReason), so both say the same. */
 const reasonRequired = 'Give a reason for taking over the lock.';
@@ -135,7 +150,13 @@ function TakeOverForm({
           error={error}
           description={`It goes in the audit trail with your name and theirs. Up to ${takeOverReasonMaxLength} characters.`}
         />
-        {failure !== undefined && <ProblemMessage error={failure} action="Could not take over the lock" />}
+        {failure instanceof NewestReadNotSeen ? (
+          <StatusMessage kind="error" title="Could not edit after the take-over">
+            {failure.message}
+          </StatusMessage>
+        ) : (
+          failure !== undefined && <ProblemMessage error={failure} action="Could not take over the lock" />
+        )}
       </div>
       <div className={styles.actions}>
         <Button onPress={onCancel} isDisabled={busy}>

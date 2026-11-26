@@ -388,5 +388,51 @@ describe('useRecordLock', () => {
       expect(r.takeOver).toHaveBeenCalledTimes(1);
       expect(r.release).toHaveBeenCalledTimes(1);
     });
+
+    it('does not take a lapsed lock again when it cannot ask whether it was taken over', async () => {
+      const r = routes();
+      const { result } = renderHook(() => useRecordLock('thing:1', 60, r));
+      await act(() => result.current.startEditing());
+      await act(async () => vi.advanceTimersByTime(61_000));
+      r.renew = vi.fn(async () => Promise.reject(new TypeError('Failed to fetch')));
+      await act(async () => expect(await result.current.startEditing()).toBe(false));
+      expect(r.acquire).toHaveBeenCalledTimes(1); // the first Modify only
+      expect(result.current.mode).toBe('lapsed');
+      expect(result.current.problem?.problem.detail).toMatch(/could not say whether your lock was taken over/);
+
+      r.renew = vi.fn(async () => Promise.reject(new ApiProblem(503, { code: 'server-error' })));
+      await act(async () => expect(await result.current.startEditing()).toBe(false));
+      expect(r.acquire).toHaveBeenCalledTimes(1);
+      expect(result.current.problem?.code).toBe('server-error');
+    });
+
+    it('does not send a write while the lock it is made under cannot be confirmed, and keeps editing', async () => {
+      const r = { ...routes(), releaseUrl: '/api/v1/names/n2/lock' };
+      const { result } = renderHook(() => useRecordLock('name:n2', 600, r));
+      await act(() => result.current.startEditing());
+      const offline = new TypeError('Failed to fetch');
+      r.renew = vi.fn(async () => Promise.reject(offline));
+      await act(() => expect(lockEvents.confirmBeforeWrite('http://localhost/api/v1/names/n2')).rejects.toBe(offline));
+      expect(result.current.mode).toBe('editing');
+      r.renew = vi.fn(async () => undefined);
+      await act(() => lockEvents.confirmBeforeWrite('http://localhost/api/v1/names/n2'));
+    });
+
+    it('starts waiting for the newest read only once the lock is this user’s', async () => {
+      let answer: () => void = () => {};
+      const r = { ...heldByU2(), takeOver: vi.fn(() => new Promise<void>((resolve) => (answer = resolve))) };
+      const { result } = renderHook(() => useRecordLock('thing:1', 600, r));
+      const wait = vi.fn(async () => undefined);
+      let sent: Promise<unknown> | undefined;
+      act(() => {
+        sent = result.current.takeOver?.('Off shift', 'u2', wait);
+      });
+      await act(async () => {});
+      expect(wait).not.toHaveBeenCalled(); // the take-over is still on its way
+      answer();
+      await act(async () => sent);
+      expect(wait).toHaveBeenCalledTimes(1);
+      expect(result.current.mode).toBe('editing');
+    });
   });
 });

@@ -62,16 +62,20 @@ export interface RecordLockState {
   /** After a save that released the lock on the server, or after the record left edit mode some other way. */
   markReleased: () => void;
   /**
-   * Takes over the lock `holderId` holds, with the reason the user gave, then edits from the newest read: it waits for
-   * `onLockChanged` when that returns a promise, and for `newestRead`, which LockBanner resolves once the record on
-   * screen shows this user holding the lock. If that fails, the lock is let go again and the failure thrown. The API takes over whoever holds the lock, so the lock is asked for
-   * first: free, it is simply taken (`'acquired'`); held by someone other than `holderId`, nothing is taken over and
-   * that refusal, naming the holder now, is thrown. Throws the refusal: a 400 `validation` belongs to the reason
-   * field; any other is also kept as `problem` and the record is read again. Undefined where the API has no take-over
-   * route for this record type.
+   * Takes over the lock `holderId` holds, with the reason the user gave. The API takes over whoever holds the lock, so
+   * the lock is asked for first: free, it is simply taken (`'acquired'`); held by someone other than `holderId`,
+   * nothing is taken over and that refusal, naming the holder now, is thrown. Then it edits from the newest read: it
+   * waits for `onLockChanged` when that returns a promise, and for `waitForNewestRead()`, which LockBanner resolves
+   * once the record on screen shows this user holding the lock; if that fails, the lock is let go and the failure
+   * thrown. A refusal is thrown too: a 400 `validation` belongs to the reason field; any other is also kept as
+   * `problem` and the record is read again. Undefined where the API has no take-over route for this record type.
    */
   takeOver:
-    | ((reason: string, holderId: string, newestRead?: Promise<unknown>) => Promise<'taken-over' | 'acquired'>)
+    | ((
+        reason: string,
+        holderId: string,
+        waitForNewestRead?: () => Promise<unknown>,
+      ) => Promise<'taken-over' | 'acquired'>)
     | undefined;
 }
 
@@ -80,6 +84,25 @@ const channelName = 'authority-records-locks';
 /** A failure worth trying again as it is (rate limited, the server or a proxy failing), not a refusal. */
 export function isTransient(error: unknown): boolean {
   return error instanceof ApiProblem && (error.status === 429 || error.status >= 500);
+}
+
+/** The server's answer that a lock step may not be done (a 4xx), as against a failure to get an answer. */
+function isRefusal(error: unknown): error is ApiProblem {
+  return error instanceof ApiProblem && error.status >= 400 && error.status < 500 && !isTransient(error);
+}
+
+/** What a renewal came to: nothing (renewed), the server's refusal, or a failure to reach it. */
+interface RenewOutcome {
+  refused?: ApiProblem;
+  failed?: unknown;
+}
+
+/** A lock step that got no answer, shown as a problem: the banner's messages show problems. */
+function unreachable(): ApiProblem {
+  return new ApiProblem(0, {
+    code: 'unreachable',
+    detail: 'The server could not be reached, so it could not say whether your lock was taken over. Try again.',
+  });
 }
 const warningSeconds = 60;
 
@@ -113,7 +136,7 @@ export function useRecordLock(
   const [expiresAt, setExpiresAt] = useState(0);
   const expiresAtRef = useRef(0);
   const lastRenewAt = useRef(0);
-  const renewing = useRef<Promise<ApiProblem | undefined>>(undefined);
+  const renewing = useRef<Promise<RenewOutcome>>(undefined);
   const acquiredHere = useRef(false);
   const liveRecord = useRef<object>(undefined);
   // One id per editor (per screen in a tab), so two editors of the same record, in one tab or two, protect each other.
@@ -202,7 +225,14 @@ export function useRecordLock(
           lose(error);
           return false;
         }
-        // Not taken over (it lapsed, or the server could not say): ask for the lock as usual.
+        if (!isRefusal(error)) {
+          // The server could not say (offline, 429, 5xx): taking the free lock now could save the values on screen
+          // over someone else's, and would end the server's take-over notice. Stay, and say so.
+          setProblem(error instanceof ApiProblem ? error : unreachable());
+          setMode(from);
+          return false;
+        }
+        // Refused without a take-over (the lock lapsed): ask for the lock as usual.
       }
     }
     try {
@@ -224,22 +254,21 @@ export function useRecordLock(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [extend]);
 
-  // Resolves with the refusal when the server ended editing; one renewal at a time, shared by whoever asks.
-  const renew = useCallback((): Promise<ApiProblem | undefined> => {
-    renewing.current ??= (async () => {
+  // One renewal at a time, shared by whoever asks. Resolves with the refusal when the server ended editing, or with
+  // the failure when it could not say (offline, 429, 5xx): then editing goes on, as the lock may still be ours, but a
+  // write waiting on the renewal is not sent (lockEvents.ts), since the server may no longer require the lock for it.
+  const renew = useCallback((): Promise<RenewOutcome> => {
+    renewing.current ??= (async (): Promise<RenewOutcome> => {
       try {
         await routesRef.current.renew();
         extend();
-        return undefined;
+        return {};
       } catch (error) {
-        // The server refused (a 4xx: the lock lapsed or was taken over): editing is over. A network failure, a 5xx from
-        // the proxy or a 429 is not a refusal: the lock may still be ours, so keep editing (a write then goes out and the
-        // server decides); the next input tries again and the countdown tells the truth.
-        if (error instanceof ApiProblem && error.status >= 400 && error.status < 500 && !isTransient(error)) {
-          lose(error);
-          return error;
+        if (isRefusal(error)) {
+          lose(error); // a 4xx: the lock lapsed or was taken over, editing is over
+          return { refused: error };
         }
-        return undefined;
+        return { failed: error }; // the next input tries again, and the countdown tells the truth
       }
     })().finally(() => {
       renewing.current = undefined;
@@ -283,7 +312,11 @@ export function useRecordLock(
   }, [lose, markReleased]);
 
   const takeOver = useCallback(
-    async (reason: string, holderId: string, newestRead?: Promise<unknown>): Promise<'taken-over' | 'acquired'> => {
+    async (
+      reason: string,
+      holderId: string,
+      waitForNewestRead?: () => Promise<unknown>,
+    ): Promise<'taken-over' | 'acquired'> => {
       const route = routesRef.current.takeOver ?? takeOverRouteFor(routesRef.current.releaseUrl);
       if (!route) throw new Error('This record type has no take-over route.');
       const forRecord = liveRecord.current;
@@ -329,7 +362,8 @@ export function useRecordLock(
       extend();
       // Edit from the newest read: the previous holder may have saved just before, and a save replaces every field.
       try {
-        await Promise.all([changed(), newestRead]);
+        // The wait starts now, once the lock is this user's, so a slow take-over does not use up its time.
+        await Promise.all([changed(), waitForNewestRead?.()]);
       } catch (error) {
         // The record could not be read again: hold nothing without a screen to edit it on, and let the user retry.
         acquiredHere.current = false;
@@ -361,7 +395,10 @@ export function useRecordLock(
   // While editing, another write about this record goes out only once the lock is confirmed (lockEvents.ts).
   useEffect(() => {
     if (mode !== 'editing' || !recordPath) return;
-    return lockEvents.holdWhileEditing(recordPath, renew);
+    return lockEvents.holdWhileEditing(recordPath, async () => {
+      const { refused, failed } = await renew();
+      return refused ?? failed;
+    });
   }, [mode, recordPath, renew]);
 
   // The countdown, while editing. At zero the server has let the lock go: leave edit mode, keep the values.
