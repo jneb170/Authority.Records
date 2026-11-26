@@ -2,6 +2,8 @@
 // The UI uses them only to hide what the server would refuse; the server still decides (a 403 is handled anyway).
 export const Permissions = {
   recordsRead: 'records.read',
+  recordsWrite: 'records.write',
+  recordsDelete: 'records.delete',
   incidentRead: 'incident.read',
   incidentWrite: 'incident.write',
   incidentDelete: 'incident.delete',

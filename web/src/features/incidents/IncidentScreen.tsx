@@ -38,6 +38,7 @@ import { incidentEditability } from './editability';
 import { takeHandover } from './handover';
 import { LifecycleBar } from './LifecycleBar';
 import { lifecycleActions } from './lifecycle';
+import { NarrativesSection } from './NarrativesSection';
 import { ReadinessPanel } from './ReadinessPanel';
 import { ReviewSlot } from './review/ReviewSlot';
 import { StateBanners } from './StateBanners';
@@ -402,13 +403,12 @@ function IncidentEditor({
                 : 'close this report'
               : 'submit this report for review'
           }
-          narrativeHref={`/incidents/${incident.recordNumber}`}
           targets={{
             OccurredOn: [fieldId(formId, 'occurredOn')],
             Location: [fieldId(formId, 'locationId'), 'incident-location'],
             Description: [fieldId(formId, 'description')],
             Charge: [fieldId(formId, 'charge'), 'sec-offenses'],
-            Narrative: [],
+            Narrative: ['new-narrative-title', 'sec-narratives'],
           }}
         />
       )}
@@ -422,144 +422,161 @@ function IncidentEditor({
       />
 
       <div className={styles.layout}>
-        <Form id={formId} label="Incident details" onSubmit={(e) => void submit(e)} className={styles.column}>
-          <section className={styles.card} aria-labelledby="sec-numbers">
-            <h2 id="sec-numbers" className={styles.cardTitle}>
-              Report numbers
-            </h2>
-            <div className={styles.grid3}>
-              <FormTextField
-                formId={formId}
-                control={control}
-                name="incidentNum"
-                label={labels.incidentNum}
-                isRequired
-                mono
-                isReadOnly={!editing}
-                maxLength={incidentLimits.incidentNum}
-              />
-              <FormTextField
-                formId={formId}
-                control={control}
-                name="cfsNum"
-                label={labels.cfsNum}
-                mono
-                isReadOnly={!editing}
-                maxLength={incidentLimits.number}
-              />
-              <FormTextField
-                formId={formId}
-                control={control}
-                name="localNum"
-                label={labels.localNum}
-                mono
-                isReadOnly={!editing}
-                maxLength={incidentLimits.number}
-              />
-            </div>
-          </section>
-
-          <section className={styles.card} aria-labelledby="sec-when">
-            <h2 id="sec-when" className={styles.cardTitle}>
-              When and where
-            </h2>
-            <div className={styles.grid2}>
-              <div>
+        <div className={styles.column}>
+          <Form id={formId} label="Incident details" onSubmit={(e) => void submit(e)} className={styles.column}>
+            <section className={styles.card} aria-labelledby="sec-numbers">
+              <h2 id="sec-numbers" className={styles.cardTitle}>
+                Report numbers
+              </h2>
+              <div className={styles.grid3}>
                 <FormTextField
                   formId={formId}
                   control={control}
-                  name="occurredOn"
-                  label={labels.occurredOn}
-                  type="datetime-local"
+                  name="incidentNum"
+                  label={labels.incidentNum}
+                  isRequired
+                  mono
                   isReadOnly={!editing}
-                  description={`In ${zone}`}
+                  maxLength={incidentLimits.incidentNum}
                 />
-                {editing && ambiguous && (
-                  <SelectField
-                    id={`${formId}-occurredOnChoice`}
-                    label="That time happens twice (the clocks went back). Which one?"
-                    options={occurredOnChoices}
-                    selectedKey={watch('occurredOnChoice') ?? ''}
-                    onSelectionChange={(k) =>
-                      form.setValue('occurredOnChoice', (k || undefined) as IncidentFormValues['occurredOnChoice'], {
-                        shouldDirty: true,
-                      })
-                    }
-                    error={formState.errors.occurredOnChoice?.message}
+                <FormTextField
+                  formId={formId}
+                  control={control}
+                  name="cfsNum"
+                  label={labels.cfsNum}
+                  mono
+                  isReadOnly={!editing}
+                  maxLength={incidentLimits.number}
+                />
+                <FormTextField
+                  formId={formId}
+                  control={control}
+                  name="localNum"
+                  label={labels.localNum}
+                  mono
+                  isReadOnly={!editing}
+                  maxLength={incidentLimits.number}
+                />
+              </div>
+            </section>
+
+            <section className={styles.card} aria-labelledby="sec-when">
+              <h2 id="sec-when" className={styles.cardTitle}>
+                When and where
+              </h2>
+              <div className={styles.grid2}>
+                <div>
+                  <FormTextField
+                    formId={formId}
+                    control={control}
+                    name="occurredOn"
+                    label={labels.occurredOn}
+                    type="datetime-local"
+                    isReadOnly={!editing}
+                    description={`In ${zone}`}
                   />
+                  {editing && ambiguous && (
+                    <SelectField
+                      id={`${formId}-occurredOnChoice`}
+                      label="That time happens twice (the clocks went back). Which one?"
+                      options={occurredOnChoices}
+                      selectedKey={watch('occurredOnChoice') ?? ''}
+                      onSelectionChange={(k) =>
+                        form.setValue('occurredOnChoice', (k || undefined) as IncidentFormValues['occurredOnChoice'], {
+                          shouldDirty: true,
+                        })
+                      }
+                      error={formState.errors.occurredOnChoice?.message}
+                    />
+                  )}
+                </div>
+                {editing ? (
+                  <LocationPicker
+                    id={fieldId(formId, 'locationId')}
+                    value={location.value}
+                    onChange={location.onChange}
+                    canRead={hasPermission(user, Permissions.locationRead)}
+                    canCreate={
+                      hasPermission(user, Permissions.locationWrite) && hasPermission(user, Permissions.locationRead)
+                    }
+                    canReadPicklists={hasPermission(user, Permissions.picklistRead)}
+                    agencyState={settings.state}
+                    error={formState.errors.locationId?.message}
+                  />
+                ) : (
+                  <Location id={location.value} />
                 )}
               </div>
-              {editing ? (
-                <LocationPicker
-                  id={fieldId(formId, 'locationId')}
-                  value={location.value}
-                  onChange={location.onChange}
-                  canRead={hasPermission(user, Permissions.locationRead)}
-                  canCreate={
-                    hasPermission(user, Permissions.locationWrite) && hasPermission(user, Permissions.locationRead)
-                  }
-                  canReadPicklists={hasPermission(user, Permissions.picklistRead)}
-                  agencyState={settings.state}
-                  error={formState.errors.locationId?.message}
-                />
-              ) : (
-                <Location id={location.value} />
-              )}
-            </div>
-          </section>
+            </section>
 
-          {editing && incident.status === 'Draft' && (
-            <DuplicateWarning
-              request={{
-                cfsNumber: watch('cfsNum'),
-                locationId: location.value,
-                occurredOn: occurredOnIso(watch(), zone, settings),
-                excludeIncidentId: incident.id,
-              }}
-              zone={zone}
-              clock={clock}
-            />
-          )}
-          <section className={styles.card} aria-labelledby="sec-offenses">
-            <h2 id="sec-offenses" tabIndex={-1} className={`${styles.cardTitle} ${styles.anchorTarget}`}>
-              Offenses
-            </h2>
-            {!canReadCharges && (
-              <p className={styles.muted}>Your role cannot read charges, so the offenses are not shown here.</p>
-            )}
-            {charges.error && <ProblemMessage error={charges.error} action="Could not load the offenses" />}
-            {/* Staged charges (from a handover too) stay visible when the linked ones could not be read: the save sends them. */}
-            {((canReadCharges && !charges.error) || hasStagedCharges(staged)) && (
-              <OffensesSection
-                linked={charges.error || !canReadCharges ? [] : charges.data}
-                staged={staged}
-                onAdd={(c) => stage((s) => stageAdd(s, c, charges.data ?? []))}
-                onRemove={(chargeId) => stage((s) => stageRemove(s, chargeId))}
-                onUndoRemove={(chargeId) => stage((s) => unstageRemove(s, chargeId))}
-                isEditing={editing}
-                canSearch={hasPermission(user, Permissions.chargeRead)}
-                occurredOnDate={occurredOnDate(watch('occurredOn'))}
-                pickerId={fieldId(formId, 'charge')}
+            {editing && incident.status === 'Draft' && (
+              <DuplicateWarning
+                request={{
+                  cfsNumber: watch('cfsNum'),
+                  locationId: location.value,
+                  occurredOn: occurredOnIso(watch(), zone, settings),
+                  excludeIncidentId: incident.id,
+                }}
+                zone={zone}
+                clock={clock}
               />
             )}
-          </section>
+            <section className={styles.card} aria-labelledby="sec-offenses">
+              <h2 id="sec-offenses" tabIndex={-1} className={`${styles.cardTitle} ${styles.anchorTarget}`}>
+                Offenses
+              </h2>
+              {!canReadCharges && (
+                <p className={styles.muted}>Your role cannot read charges, so the offenses are not shown here.</p>
+              )}
+              {charges.error && <ProblemMessage error={charges.error} action="Could not load the offenses" />}
+              {/* Staged charges (from a handover too) stay visible when the linked ones could not be read: the save sends them. */}
+              {((canReadCharges && !charges.error) || hasStagedCharges(staged)) && (
+                <OffensesSection
+                  linked={charges.error || !canReadCharges ? [] : charges.data}
+                  staged={staged}
+                  onAdd={(c) => stage((s) => stageAdd(s, c, charges.data ?? []))}
+                  onRemove={(chargeId) => stage((s) => stageRemove(s, chargeId))}
+                  onUndoRemove={(chargeId) => stage((s) => unstageRemove(s, chargeId))}
+                  isEditing={editing}
+                  canSearch={hasPermission(user, Permissions.chargeRead)}
+                  occurredOnDate={occurredOnDate(watch('occurredOn'))}
+                  pickerId={fieldId(formId, 'charge')}
+                />
+              )}
+            </section>
 
-          <section className={styles.card} aria-labelledby="sec-desc">
-            <h2 id="sec-desc" className={styles.cardTitle}>
-              Description
+            <section className={styles.card} aria-labelledby="sec-desc">
+              <h2 id="sec-desc" className={styles.cardTitle}>
+                Description
+              </h2>
+              <FormTextField
+                formId={formId}
+                control={control}
+                name="description"
+                label={labels.description}
+                multiline
+                rows={4}
+                isReadOnly={!editing}
+                maxLength={incidentLimits.description}
+              />
+            </section>
+          </Form>
+
+          {/* Outside the report's form: a narrative is saved by itself, under its own lock. */}
+          <section className={styles.card} aria-labelledby="sec-narratives">
+            <h2 id="sec-narratives" tabIndex={-1} className={`${styles.cardTitle} ${styles.anchorTarget}`}>
+              Narratives
             </h2>
-            <FormTextField
-              formId={formId}
-              control={control}
-              name="description"
-              label={labels.description}
-              multiline
-              rows={4}
-              isReadOnly={!editing}
-              maxLength={incidentLimits.description}
+            <NarrativesSection
+              incidentId={incident.id}
+              user={user}
+              settings={settings}
+              isEditing={editing && editability.sections.narratives}
+              onActivity={() => lock.noteActivity()}
+              addTitleId="new-narrative-title"
             />
           </section>
-        </Form>
+        </div>
 
         <aside className={styles.card} aria-labelledby="facts-title">
           <h2 id="facts-title" className={styles.cardTitle}>
