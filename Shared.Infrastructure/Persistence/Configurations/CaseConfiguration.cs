@@ -67,8 +67,10 @@ public sealed class CaseConfiguration : IEntityTypeConfiguration<Case>
             r.Property(x => x.Reason).HasMaxLength(Case.MaxReasonLength).IsRequired();
             r.Property(x => x.Outcome).HasMaxLength(20).IsRequired();
             r.Property(x => x.DecisionNote).HasMaxLength(Case.MaxReasonLength);
+            r.Property(x => x.ExceptionalClearanceCode).HasMaxLength(1);
             r.Ignore(x => x.IsPending);
             r.Ignore(x => x.WasSelfDecided);
+            r.Ignore(x => x.ExceptionalClearance);
         });
         builder.Navigation(x => x.ClosureRequests).UsePropertyAccessMode(PropertyAccessMode.Field);
     }
