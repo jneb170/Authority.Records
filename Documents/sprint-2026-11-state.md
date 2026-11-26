@@ -360,3 +360,40 @@ what other decisions are needed: none block the sprint (theme pick, required che
 - Instants now read back as `DateTimeKind.Utc`, so API responses write them with a
   trailing `Z`: asked API to check the snapshot and tell the React sessions if a shape
   changed; asked Audit and Data to check signed rows and printed times.
+
+### 20:26 hourly check
+
+- `master` green on every push run through #273 (14 merges since 19:16, none tested
+  against each other; all green).
+- Merged 19:44 to 20:20: #256 Locations (web), #266 arrests API, #242 NIBRS admin segment,
+  #270 print and export endpoints, #250 report approval (domain and application), #273
+  Arrests (web) spec.
+- Ready or in review: #248 Permissions, #263 Audit, #267 Indices, #268 Incidents (web),
+  #277 Data (last PR of 1.7), #278 API record versions, #279 Incidents review endpoints,
+  #275 NIBRS arrestees, #276 charge row 38.02(b-1), #274 Locations (web), #272 Names
+  (web), #271 Config settings page, #265 lock take-over.
+- New sessions: Persistence continuation `session_01NCKqUfZDKRwbbxSuFinMdB`
+  (`claude/sprint-postgres-16d-2`, Opus 5.5 `xhigh`; doing its PR 5, deploy plumbing,
+  first); charge row 38.02(b-1) `session_01NCKqUiBm4tnEnMZEnD1Zab`
+  (`claude/sprint-charge-3802b1`, Opus 5.5 `xhigh`); Arrests (web)
+  `session_01NCKqUjkruhf3JEf1z1h6Hh` (`claude/sprint-web-arrests`, Opus 5.5 `high`).
+- **Before the 21:30 deploy:** report approval (#250) makes opening an incident need
+  approval by default; the screens are not built. Asked Incidents and QA at 20:18 whether
+  a draft can still be opened on screen (demo agency: self-approval) and whether
+  `check-deploy.js` and the smoke crawl pass. Hold the deploy if a draft cannot be opened.
+- Owner decisions since 19:30: 38.02(b-1) row yes; draft-only delete for arrests and
+  citations, fixed (Permissions D31). Owner has an 18-item list of declined threads
+  (summarised 20:05) and has not yet said which to resolve.
+- Permissions rulings (in its spec; PR 4 unless noted): D30 deleted records hidden; D31;
+  D32 charges are per-agency; D33 restricted records absent from exports; D34 a permission
+  can require another (PR 6); D35 link counts per caller, one audit row per agency.
+- Routed this hour: cross-agency charges read (closed by #248); name-merge count leak
+  (Permissions D35); ten arrests API gaps (API; two are defects: archive impossible after
+  the closer's lock lapses, `ArrestNum` length); `canTakeOver` must be the server's full
+  answer (API); shared pickers to `web/src/components` (Incidents web).
+- To verify: a subagent said declined threads on #242, #244, #246 and #256 are marked
+  resolved although the author wrote "leaving this open for the owner". Check who resolved
+  them; a session must not resolve a thread it declined.
+- Rules now in the rule book on this branch (PR #269): declaring a setting; model changes
+  and PostgreSQL. Still to add: report approval in tests (from #250), the parent-id
+  visibility rule (when #248 merges), the audit marker rule (when #263 merges).
