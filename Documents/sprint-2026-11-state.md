@@ -29,6 +29,11 @@ current copy. The copy on `master` is only as recent as that branch's last merge
 | Indices | 1.10 property index (back end and API) | `session_01NCKqUi3ZCWTQ1zRXndHbhB` | `claude/sprint-property-110` | Opus 5.5 `high` | Started 15:37 |
 | NIBRS | 1.2 NIBRS completion | `session_01NCKqUhVJEDW9Npox9xZwym` | `claude/sprint-nibrs-12` | Opus 5.5 `xhigh` | Started 15:37 |
 | Front end | Theme prototypes and React shell | `session_01NCKqUfqDVUHnRQkcjwsrUY` | `claude/sprint-frontend-shell` | Opus 5.5 `high` | Started 15:37 |
+| Data | 1.7 prints and export | `session_01NCKqUg183zJbNoUrByRj27` | `claude/sprint-prints-17` | Opus 5.5 `high` | Started 16:01 |
+| Permissions | 1.3 remaining | `session_01NCKqUhhRUz7vUyfoB6F1LY` | `claude/sprint-permissions-13` | Opus 5.5 `xhigh` | Started 16:01 |
+| Audit | 1.4 complete audit | `session_01NCKqUjwzefAS5UFxHxf5Ni` | `claude/sprint-audit-14` | Opus 5.5 `xhigh` | Started 16:01 |
+| Configuration | 1.26 configuration and setup | `session_01NCKqUgv5DxgFfLwi2qpr2c` | `claude/sprint-config-126` | Opus 5.5 `high` | Started 16:01 |
+| Incidents | 1.1 report approval | `session_01NCKqUhUMvywEpP6JvdPhyX` | `claude/sprint-approval-11` | Opus 5.5 `high` | Started 16:01 |
 
 ## Queue (next item per track)
 
@@ -36,7 +41,7 @@ current copy. The copy on `master` is only as recent as that branch's last merge
 |---|---|
 | Permissions | 1.3 remaining → 1.3R |
 | Audit and sessions | 1.4 → 2.3 → 1.5 |
-| Configuration | 1.26 → 0.1 feature switches → 4.11 |
+| Configuration | 1.26 (running) → 4.11. "Module switched off" is built by Permissions 1.3, so 0.1's feature switches need no item of their own |
 | Persistence | 1.6D → #134 step 5 → 1.6I |
 | Incidents | 1.1 → 2.6 → 2.4 → 2.2 |
 | NIBRS | 1.2 → 1.15 → 1.10N → 1.21 |
@@ -46,9 +51,8 @@ current copy. The copy on `master` is only as recent as that branch's last merge
 | Front end | theme prototypes and shell (running) → name search in React → new-module screens |
 | QA | continuous, from the second wave |
 
-Second wave (start once the first wave's specification PRs have merged): Data 1.7,
-Permissions 1.3, Audit 1.4, Configuration 1.26, Incidents 1.1, QA.
-| Extra | 1.17, 1.18, 1.16, 1.11 |
+Second wave started 16:01, after the first specification PR (#227) merged and proved a
+track session can push, open a PR and merge. QA starts once the first code PRs have merged.
 
 Screens waiting for the React shell: none yet (1.10 property will be the first).
 
@@ -91,3 +95,11 @@ Hourly check: scheduled task `trig_01D5NeotP29EVdjGzxYNErBC`.
 - When the shell PR merges: add the OpenAPI snapshot rule (regenerate
   `web/openapi/v1.json`, never hand-merge) to the rule book's merge step and tell every
   track. For the owner: make the new "Front end" CI job a required check.
+- 16:00 Front end: #227 (specification) merged. Decisions: app in `web/`, served at `/app/`;
+  React Aria and CSS Modules over design tokens; TanStack Router and Query; types from a
+  committed `web/openapi/v1.json`. Theme prototypes are PR #229: screenshots at
+  `Documents/frontend-prototypes/{night,casefile,field}-{list,form}-{desktop,phone}-{light,dark}.png`
+  with a README comparing them. Put them on the status page once #229 is on `master`.
+- Messages to pass on as they arrive: the settings-catalog rule (Configuration), the audit
+  rule (Audit), the permission-declaration rule (Permissions), the migration-set rule
+  (Persistence), the OpenAPI snapshot rule (Front end).
