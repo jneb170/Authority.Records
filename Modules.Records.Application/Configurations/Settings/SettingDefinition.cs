@@ -1,0 +1,188 @@
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Domain.Common;
+
+namespace Modules.Records.Application.Configurations.Settings;
+
+/// <summary>The input a setting takes, which chooses its control on the settings page and its shape in the API.</summary>
+public enum SettingKind
+{
+    Text,
+    WholeNumber,
+    Choice,
+    ChoiceList,
+    NumberFormat,
+    TimeZone,
+    StateCode,
+    Coordinates,
+
+    /// <summary>A parsed list with its own syntax, such as the solvability weights.</summary>
+    Structured,
+}
+
+/// <summary>Who owns a setting's value.</summary>
+public enum SettingScope
+{
+    /// <summary>The agency's choice: shown, changed, reset and exported.</summary>
+    Agency,
+
+    /// <summary>Written by the application, not by an administrator: not shown, not exported, refused by the set command.</summary>
+    System,
+}
+
+/// <summary>One allowed value of a <see cref="SettingKind.Choice"/> or <see cref="SettingKind.ChoiceList"/> setting.</summary>
+public sealed record SettingChoice(string Code, string Label);
+
+/// <summary>
+/// What a setting's agency-dependent rules need: the agency's state (legal floors follow it) and what its
+/// roles hold (<see cref="ConfigurationKeys.LockTakeoverRoles"/> may name only roles that edit records).
+/// </summary>
+public sealed record SettingContext(StateProfile State, Guid AgencyId, IAgencyRolePermissions Roles);
+
+/// <summary>
+/// One agency setting, declared once in <see cref="SettingsCatalog"/> (roadmap 1.26): its key, where it is
+/// shown, what it accepts, its recommended default and what the application uses for a stored value.
+/// The set command's validation and the settings view are built from this declaration, and the settings page, the
+/// API, export, import and new-agency setup are to be (roadmap 1.26, PRs 3 to 5).
+/// </summary>
+public sealed record SettingDefinition
+{
+    /// <summary>The <see cref="ConfigurationKeys"/> constant. Never changes once shipped: it is the stored and exported key.</summary>
+    public required string Key { get; init; }
+
+    /// <summary>One of <see cref="SettingAreas"/>.</summary>
+    public required string Area { get; init; }
+
+    public required string Title { get; init; }
+
+    /// <summary>What the setting does, what its values mean and when a change takes effect.</summary>
+    public required string Description { get; init; }
+
+    public required SettingKind Kind { get; init; }
+
+    /// <summary>For <see cref="SettingKind.WholeNumber"/>: the lowest value any agency may set (the state may raise it).</summary>
+    public int? Minimum { get; init; }
+
+    /// <summary>For <see cref="SettingKind.WholeNumber"/>: the highest value.</summary>
+    public int? Maximum { get; init; }
+
+    /// <summary>The state's own lowest value, where the law sets one above <see cref="Minimum"/>; null otherwise.</summary>
+    public Func<StateProfile, int?>? StateMinimum { get; init; }
+
+    /// <summary>For <see cref="SettingKind.Choice"/> and <see cref="SettingKind.ChoiceList"/>.</summary>
+    public IReadOnlyList<SettingChoice> AllowedValues { get; init; } = [];
+
+    /// <summary>What an unset value means when it is not a value of its own, such as "The agency's name"; shown instead of "Not used".</summary>
+    public string? UnsetMeans { get; init; }
+
+    /// <summary>The recommended value for an agency in the state, or null when unset means "not used".</summary>
+    public required Func<StateProfile, string?> DefaultFor { get; init; }
+
+    /// <summary>Null, or why the value is refused. Gets the canonical value. Rules that need the agency go in <see cref="CheckForAgency"/>.</summary>
+    public Func<string, string?> Check { get; init; } = _ => null;
+
+    /// <summary>Rules that depend on the agency's state or roles, run by the set handler, import and setup after <see cref="Check"/>.</summary>
+    public Func<string, SettingContext, string?>? CheckForAgency { get; init; }
+
+    /// <summary>
+    /// What the application uses for a stored value (null when unset), mirroring the key's reader exactly, including
+    /// where the reader is more lenient than <see cref="Check"/>. Unset: a stored value that passes
+    /// <see cref="Check"/> (canonical), otherwise the default.
+    /// </summary>
+    public Func<string?, StateProfile, string?>? ResolveWith { get; init; }
+
+    /// <summary>
+    /// The stored form of a value: trimmed; a whole number in plain form ("060" as "60"); a code list with proper-case
+    /// codes and no duplicates (the incident and citation lists in code order, "None" when empty); coordinates written
+    /// plainly; "tx" as "TX"; a Windows zone as its IANA id. Readers parse every one of these the same as before.
+    /// </summary>
+    public Func<string, string> ToCanonical { get; init; } = v => v;
+
+    /// <summary>Can be changed but never unset: an unset value would silently fall back to Texas or Central time (#125).</summary>
+    public bool Required { get; init; }
+
+    /// <summary>The law or CJIS Security Policy section that bounds the value in the state, shown beside the input; null if none.</summary>
+    public Func<StateProfile, string?>? LegalBasisFor { get; init; }
+
+    /// <summary>The permission needed to change it.</summary>
+    public string Permission { get; init; } = Permissions.AdminConfig;
+
+    public SettingScope Scope { get; init; } = SettingScope.Agency;
+
+    /// <summary>
+    /// Whether the setting means anything for an agency in the state (null: everywhere). A setting for one state's
+    /// form, such as the Texas citation's notice, is not shown to, and cannot be set by, an agency elsewhere.
+    /// </summary>
+    public Func<StateProfile, bool>? AppliesIn { get; init; }
+
+    public bool Applies(StateProfile state) => AppliesIn?.Invoke(state) ?? true;
+
+    public string? Default(StateProfile state) => DefaultFor(state);
+
+    public string Canonical(string value) => ToCanonical(value);
+
+    /// <summary>The rules that need no agency: null when the value is accepted.</summary>
+    public string? Validate(string value) => Check(Canonical(value));
+
+    /// <summary>Every rule, the agency's included: null when the value is accepted.</summary>
+    public string? Validate(string value, SettingContext context)
+    {
+        var canonical = Canonical(value);
+        return Check(canonical) ?? NotApplicable(context.State) ?? CheckForAgency?.Invoke(canonical, context);
+    }
+
+    /// <summary>Why the setting cannot be set in the state, or null when it applies there.</summary>
+    public string? NotApplicable(StateProfile state) =>
+        Applies(state) ? null : $"{Key} is not used by an agency in {state.Name}, so it cannot be set.";
+
+    /// <summary>The value the application uses, given the stored value (null when unset).</summary>
+    public string? Resolve(string? stored, StateProfile state)
+    {
+        if (ResolveWith is not null)
+            return ResolveWith(stored, state);
+        if (stored is null)
+            return Default(state);
+        var canonical = Canonical(stored);
+        return Check(canonical) is null ? canonical : Default(state);
+    }
+
+    public string? LegalBasis(StateProfile state) => LegalBasisFor?.Invoke(state);
+
+    /// <summary>
+    /// Whether a stored value is the default for the state: the same canonical value, or for a list the same codes in
+    /// any order ("Admin,Supervisor" is the default "Supervisor,Admin").
+    /// </summary>
+    public bool IsDefault(string stored, StateProfile state)
+    {
+        var defaultValue = Default(state);
+        if (defaultValue is null)
+            return false;
+        var canonical = Canonical(stored);
+        if (Kind != SettingKind.ChoiceList)
+            return string.Equals(canonical, defaultValue, StringComparison.Ordinal);
+        static HashSet<string> Codes(string v) => v.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet(StringComparer.Ordinal);
+        return Codes(canonical).SetEquals(Codes(Canonical(defaultValue)));
+    }
+
+    /// <summary>The lowest value an agency in the state may set: the state's floor where there is one.</summary>
+    public int? MinimumFor(StateProfile state) => StateMinimum?.Invoke(state) is { } floor ? Math.Max(floor, Minimum ?? floor) : Minimum;
+}
+
+/// <summary>Where a setting is shown, in page order.</summary>
+public static class SettingAreas
+{
+    public const string AgencyAndState = "Agency and state";
+    public const string Time = "Time";
+    public const string Numbering = "Numbering";
+    public const string RecordLocks = "Record locks";
+    public const string Incidents = "Incidents";
+    public const string Names = "Names";
+    public const string Property = "Property";
+    public const string Cases = "Cases";
+    public const string Citations = "Citations";
+    public const string PrintsAndExports = "Prints and exports";
+    public const string Maps = "Maps";
+    public const string System = "System";
+
+    public static readonly IReadOnlyList<string> All =
+        [AgencyAndState, Time, Numbering, RecordLocks, Incidents, Names, Property, Cases, Citations, PrintsAndExports, Maps, System];
+}
