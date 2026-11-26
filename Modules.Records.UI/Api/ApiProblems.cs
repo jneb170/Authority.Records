@@ -4,6 +4,7 @@ using FluentValidation;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Common.Exceptions;
+using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Domain.Common.Exceptions;
 
 namespace Modules.Records.UI.Api;
@@ -25,7 +26,8 @@ namespace Modules.Records.UI.Api;
 /// the tenant query filters hide it, so the API cannot tell the two apart and does not try.</description></item>
 /// <item><term>409</term><description>A record lock held by someone else or not held by the caller (the domain's
 /// <c>record.lock*</c> code, with <c>lockedBy</c> when another user holds it), or an optimistic concurrency conflict
-/// (<c>concurrency</c>).</description></item>
+/// (<c>concurrency</c>), or a name create or edit stopped by the duplicate check (<c>name.possible-duplicate</c>,
+/// or <c>name.duplicate-blocked</c> when the existing record has to be used), with the <c>matches</c>.</description></item>
 /// <item><term>422</term><description>Any other domain rule refusal (the domain's code, e.g.
 /// <c>incident.narrative.closed</c>), or a refusal the application layer raised with a message for the user.</description></item>
 /// <item><term>429</term><description>The per-visitor demo quota (<c>demo-limit</c>) or the sign-in rate limit
@@ -49,6 +51,8 @@ public static class ApiProblems
     public const string UnsupportedMediaTypeCode = "unsupported-media-type";
     public const string SignInFailedCode = "sign-in-failed";
     public const string ServerErrorCode = "server-error";
+    public const string NamePossibleDuplicateCode = "name.possible-duplicate";
+    public const string NameDuplicateBlockedCode = "name.duplicate-blocked";
 
     /// <summary>A problem response with a code and the trace id.</summary>
     public static IResult Problem(int status, string code, string title, string? detail = null,
@@ -113,6 +117,8 @@ public static class ApiProblems
         DbUpdateConcurrencyException => Problem(StatusCodes.Status409Conflict, ConcurrencyCode, "Changed by someone else",
             "The record was changed by another user since you read it. Read it again and reapply your change."),
 
+        PossibleDuplicateNameException duplicate => PossibleDuplicate(duplicate),
+
         DomainException domain when IsLockConflict(domain) =>
             Problem(StatusCodes.Status409Conflict, domain.Code, "Record lock", domain.Message),
 
@@ -142,6 +148,24 @@ public static class ApiProblems
         "record.lock.ownership",
         "record.lock.release.denied",
     };
+
+    /// <summary>
+    /// The duplicate check that stopped a name create or edit (issue #128), with what the UI's possible-matches panel
+    /// shows: the candidates, best first, each with the evidence and what the user may do about it (<c>action</c>:
+    /// 1 confirm, 2 confirm with a reason, 3 blocked). The candidates carry no SSN or licence number. Nothing was saved.
+    /// </summary>
+    private static IResult PossibleDuplicate(PossibleDuplicateNameException duplicate) =>
+        Problem(StatusCodes.Status409Conflict,
+            duplicate.IsBlocked ? NameDuplicateBlockedCode : NamePossibleDuplicateCode,
+            duplicate.IsBlocked ? "Existing name has to be used" : "Possible duplicate name",
+            duplicate.Message,
+            new Dictionary<string, object?>
+            {
+                ["matches"] = duplicate.Matches,
+                ["blocked"] = duplicate.IsBlocked,
+                ["reasonRequired"] = duplicate.ReasonRequired,
+                ["reasonMissing"] = duplicate.ReasonMissing,
+            });
 
     public static IResult ServerError() => Problem(StatusCodes.Status500InternalServerError, ServerErrorCode,
         "Something went wrong", "The request failed on the server. Quote the trace id if you report it.");

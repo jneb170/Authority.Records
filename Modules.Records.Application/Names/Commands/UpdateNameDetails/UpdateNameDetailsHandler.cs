@@ -45,6 +45,17 @@ public sealed class UpdateNameDetailsHandler : IRequestHandler<UpdateNameDetails
         // The name as it is before this edit, for when the match index has no entry for it yet.
         var unedited = NameEditDuplicateCheck.PrimaryProfileOf(name);
 
+        // A newly chosen address must be a location in this jurisdiction (the page's picker only offers those; the
+        // HTTP API takes any id). An address the name already has is kept as it is, even if since deleted.
+        foreach (var locationId in new[] { request.PrimaryLocationId, request.SecondaryLocationId }
+                     .Where(id => id.HasValue && id != name.PrimaryLocationId && id != name.SecondaryLocationId)
+                     .Select(id => id!.Value)
+                     .Distinct())
+        {
+            if (!await _dbContext.Locations.AnyAsync(l => l.Id == locationId && l.JurisdictionId == jurisdictionId, cancellationToken))
+                throw new InvalidOperationException("The address chosen is not a location in your jurisdiction's Master Location Index.");
+        }
+
         name.SetLocations(request.PrimaryLocationId, request.SecondaryLocationId, _modificationContext);
         name.UpdateDetails(
             request.NameType,

@@ -1,10 +1,21 @@
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Locations.Commands.CreateLocation;
+using Modules.Records.Application.Locations.Commands.UpdateLocationDetails;
+using Modules.Records.Application.Names.Commands.CreateName;
+using Modules.Records.Application.Names.Commands.UpdateNameDetails;
+using Modules.Records.Application.Names.Queries.FindNameMatches;
 using Modules.Records.Domain.ValueObjects;
 
 namespace Modules.Records.UI.Api;
 
 // Request and response shapes the MediatR types cannot serve as they are. Responses are otherwise the
-// application DTOs (IncidentDto, NarrativeDto, PicklistItemDto, ChargeDto) unchanged, so the API and the UI read
-// the same thing.
+// application DTOs (IncidentDto, NarrativeDto, NameDto, LocationDto, PicklistItemDto, ChargeDto) unchanged, so the
+// API and the UI read the same thing. A request body is a record of its own where the MediatR type does not bind
+// cleanly (IncidentDetails has required members; a date of birth is read as a calendar date), where the record's id
+// comes from the route rather than the body (the saves), or where it would let a client widen a query.
 
 /// <summary>Email and password, as on the sign-in page.</summary>
 public sealed record SignInRequest(string? Email, string? Password);
@@ -87,3 +98,234 @@ public sealed record LockHolderResponse(Guid UserId, string? DisplayName);
 
 /// <summary>The body of a 201 when the new record cannot be read back by the caller (their roles may create but not read).</summary>
 public sealed record CreatedRecordResponse(long RecordNumber);
+
+/// <summary>
+/// A person or business for the Master Name Index, as on the Names create page. Only <see cref="NameType"/>
+/// (<c>Person</c> or <c>Business</c>) and <see cref="LastOrBusinessName"/> are required. The index is checked for
+/// the same person first: a strong match is a 409 (<c>name.possible-duplicate</c>) that lists the candidates. To
+/// create anyway, send the request again with their ids in <see cref="ReviewedMatchNameIds"/> and, when the 409 says
+/// <c>reasonRequired</c>, a <see cref="NotDuplicateReason"/>.
+/// </summary>
+/// <param name="DateOfBirth">A date (<c>1990-05-01</c>); a time or offset after it is ignored.</param>
+/// <param name="DeceasedDate">A date, like <see cref="DateOfBirth"/>.</param>
+public sealed record CreateNameRequest(
+    string? NameType,
+    string? LastOrBusinessName,
+    string? FirstName = null,
+    string? MiddleName = null,
+    Guid? SuffixId = null,
+    Guid? SexId = null,
+    Guid? RaceId = null,
+    Guid? EthnicityId = null,
+    [property: JsonConverter(typeof(CalendarDateJsonConverter))] DateTime? DateOfBirth = null,
+    string? PlaceOfBirth = null,
+    int? HeightInches = null,
+    int? WeightLbs = null,
+    Guid? HairColorId = null,
+    Guid? EyeColorId = null,
+    Guid? SkinToneId = null,
+    string? DriversLicenseNumber = null,
+    Guid? DriversLicenseStateId = null,
+    string? SocialSecurityNumber = null,
+    string? FbiNumber = null,
+    string? LocalNumber = null,
+    bool IsCitizen = false,
+    [property: JsonConverter(typeof(CalendarDateJsonConverter))] DateTime? DeceasedDate = null,
+    string? PrimaryPhone = null,
+    string? PrimaryPhoneExtension = null,
+    string? WorkPhone = null,
+    string? WorkPhoneExtension = null,
+    string? OtherPhone = null,
+    string? OtherPhoneExtension = null,
+    bool IsUnidentified = false,
+    string? FingerprintClassification = null,
+    string? ModusOperandi = null,
+    IReadOnlyList<Guid>? ReviewedMatchNameIds = null,
+    string? NotDuplicateReason = null)
+{
+    public CreateNameCommand ToCommand() => new(
+        NameType ?? string.Empty, LastOrBusinessName ?? string.Empty, FirstName, MiddleName,
+        SexId, RaceId, DateOfBirth,
+        DriversLicenseNumber, DriversLicenseStateId,
+        HeightInches, WeightLbs, HairColorId, EyeColorId,
+        SuffixId, PlaceOfBirth, FbiNumber, LocalNumber,
+        SocialSecurityNumber, IsCitizen, DeceasedDate,
+        PrimaryPhone, PrimaryPhoneExtension, WorkPhone, WorkPhoneExtension, OtherPhone, OtherPhoneExtension,
+        EthnicityId, SkinToneId, IsUnidentified, FingerprintClassification, ModusOperandi,
+        ReviewedMatchNameIds, NotDuplicateReason);
+
+    /// <summary>Never prints the SSN, licence or FBI number, so the request is safe in a log or exception message.</summary>
+    public override string ToString() => $"{nameof(CreateNameRequest)} {{ NameType = {NameType} }}";
+}
+
+/// <summary>
+/// A save of the name's details, as the Names page's Save. Like the incident save it replaces every field below: a
+/// field left out is cleared. The aliases, identifiers, addresses and other profile items are not touched. An edit
+/// that makes the name match another one is a 409 (<c>name.possible-duplicate</c>), answered as on create.
+/// </summary>
+/// <param name="PrimaryLocationId">The name's home address in the Master Location Index.</param>
+/// <param name="SocialSecurityNumber">A new number, or the masked value a read returned (<c>***-**-1234</c>) to keep
+/// the stored one. Left out, the stored number is cleared.</param>
+public sealed record UpdateNameRequest(
+    string? NameType,
+    string? LastOrBusinessName,
+    string? FirstName = null,
+    string? MiddleName = null,
+    Guid? SuffixId = null,
+    Guid? SexId = null,
+    Guid? RaceId = null,
+    Guid? EthnicityId = null,
+    [property: JsonConverter(typeof(CalendarDateJsonConverter))] DateTime? DateOfBirth = null,
+    string? PlaceOfBirth = null,
+    int? HeightInches = null,
+    int? WeightLbs = null,
+    Guid? HairColorId = null,
+    Guid? EyeColorId = null,
+    Guid? SkinToneId = null,
+    string? DriversLicenseNumber = null,
+    Guid? DriversLicenseStateId = null,
+    string? SocialSecurityNumber = null,
+    string? FbiNumber = null,
+    string? LocalNumber = null,
+    bool IsCitizen = false,
+    [property: JsonConverter(typeof(CalendarDateJsonConverter))] DateTime? DeceasedDate = null,
+    Guid? PrimaryLocationId = null,
+    Guid? SecondaryLocationId = null,
+    string? PrimaryPhone = null,
+    string? PrimaryPhoneExtension = null,
+    string? WorkPhone = null,
+    string? WorkPhoneExtension = null,
+    string? OtherPhone = null,
+    string? OtherPhoneExtension = null,
+    bool IsUnidentified = false,
+    string? FingerprintClassification = null,
+    string? ModusOperandi = null,
+    IReadOnlyList<Guid>? ReviewedMatchNameIds = null,
+    string? NotDuplicateReason = null)
+{
+    public UpdateNameDetailsCommand ToCommand(Guid id) => new(
+        id, NameType ?? string.Empty, LastOrBusinessName ?? string.Empty, FirstName, MiddleName,
+        SexId, RaceId, DateOfBirth,
+        DriversLicenseNumber, DriversLicenseStateId,
+        HeightInches, WeightLbs, HairColorId, EyeColorId,
+        SuffixId, PlaceOfBirth, FbiNumber, LocalNumber,
+        SocialSecurityNumber, IsCitizen, DeceasedDate,
+        PrimaryLocationId, SecondaryLocationId,
+        PrimaryPhone, PrimaryPhoneExtension, WorkPhone, WorkPhoneExtension, OtherPhone, OtherPhoneExtension,
+        EthnicityId, SkinToneId, IsUnidentified, FingerprintClassification, ModusOperandi,
+        ReviewedMatchNameIds, NotDuplicateReason);
+
+    /// <summary>Never prints the SSN, licence or FBI number, so the request is safe in a log or exception message.</summary>
+    public override string ToString() => $"{nameof(UpdateNameRequest)} {{ NameType = {NameType} }}";
+}
+
+/// <summary>
+/// The name record a create ended on. <see cref="LinkedToExisting"/> is true when the agency's automatic linking
+/// used an existing record and created nothing (a 200, not a 201); <see cref="DetailsProposed"/> then names the
+/// fields the request filled in that wait on that record as a proposed update. <see cref="Name"/> is null when the
+/// caller's roles may create names but not read them.
+/// </summary>
+public sealed record CreateNameResponse(long RecordNumber, bool LinkedToExisting, IReadOnlyList<string> DetailsProposed, NameDto? Name);
+
+/// <summary>
+/// "Search before create": what is known about the person or business about to be entered. Sent in a POST body
+/// rather than the query string, because it may carry an SSN or a licence number.
+/// </summary>
+/// <param name="ExcludeNameId">The name being edited, so it does not match itself.</param>
+/// <param name="MaxResults">1 to 100; 25 when left out.</param>
+public sealed record FindNameMatchesRequest(
+    string? NameType,
+    string? LastOrBusinessName,
+    string? FirstName = null,
+    [property: JsonConverter(typeof(CalendarDateJsonConverter))] DateTime? DateOfBirth = null,
+    Guid? SexId = null,
+    string? DriversLicenseNumber = null,
+    Guid? DriversLicenseStateId = null,
+    string? FbiNumber = null,
+    string? SocialSecurityNumber = null,
+    string? Phone = null,
+    Guid? LocationId = null,
+    Guid? ExcludeNameId = null,
+    bool IsUnidentified = false,
+    int? MaxResults = null)
+{
+    public FindNameMatchesQuery ToQuery() => new(
+        NameType ?? string.Empty, LastOrBusinessName ?? string.Empty, FirstName, DateOfBirth, SexId,
+        DriversLicenseNumber, DriversLicenseStateId, FbiNumber, SocialSecurityNumber, Phone, LocationId,
+        ExcludeNameId, IsUnidentified,
+        MaxResults ?? FindNameMatchesQuery.DefaultMaxResults);
+
+    /// <summary>Never prints the SSN, licence or FBI number, so the request is safe in a log or exception message.</summary>
+    public override string ToString() => $"{nameof(FindNameMatchesRequest)} {{ NameType = {NameType} }}";
+}
+
+/// <summary>
+/// An address for the Master Location Index, as on the Locations pages: the body of a create, and of a save, which
+/// like the incident save replaces every field (a field left out is cleared). <see cref="StreetAddress"/> (the street
+/// name) and <see cref="City"/> are required; the directions, street type, state and country are picklist item ids
+/// (<c>GET /api/v1/picklists/{type}</c>).
+/// </summary>
+/// <param name="Address">The full address as one line, when it was captured that way.</param>
+/// <param name="Coordinates">"latitude, longitude".</param>
+public sealed record LocationRequest(
+    string? StreetAddress,
+    string? City,
+    string? StreetNumber = null,
+    Guid? PreDirectionId = null,
+    Guid? StreetTypeId = null,
+    Guid? PostDirectionId = null,
+    Guid? StateId = null,
+    Guid? CountryId = null,
+    string? Zip = null,
+    string? AptSuite = null,
+    string? Coordinates = null,
+    string? CommonPlaceName = null,
+    string? Comments = null,
+    string? Address = null)
+{
+    public CreateLocationCommand ToCommand() => new(
+        StreetAddress ?? string.Empty, City ?? string.Empty, StreetNumber,
+        PreDirectionId, StreetTypeId, PostDirectionId,
+        StateId, CountryId, Zip, AptSuite,
+        Coordinates, CommonPlaceName, Comments, Address);
+
+    public UpdateLocationDetailsCommand ToUpdateCommand(Guid id) => new(
+        id, StreetAddress ?? string.Empty, City ?? string.Empty, StreetNumber,
+        PreDirectionId, StreetTypeId, PostDirectionId,
+        StateId, CountryId, Zip, AptSuite,
+        Coordinates, CommonPlaceName, Comments, Address);
+}
+
+/// <summary>
+/// Reads a date-only field (<c>1990-05-01</c>) as that calendar date, whatever time or zone follows it: a client that sends back
+/// the <c>1990-05-01T00:00:00</c> it read, or adds a zone, gets the same date, never one shifted by an offset.
+/// </summary>
+public sealed class CalendarDateJsonConverter : JsonConverter<DateTime?>
+{
+    public override DateTime? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType == JsonTokenType.Null)
+            return null;
+
+        var text = reader.TokenType == JsonTokenType.String ? reader.GetString() : null;
+        if (text is { Length: >= 10 }
+            && DateOnly.TryParseExact(text[..10], "yyyy-MM-dd", CultureInfo.InvariantCulture,
+                DateTimeStyles.None, out var date)
+            // What follows the date must be a time (and zone), not any text after a "T".
+            && (text.Length == 10
+                || (text[10] == 'T' && DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out _))))
+        {
+            return date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Unspecified);
+        }
+
+        throw new JsonException("Expected a date such as 1990-05-01.");
+    }
+
+    public override void Write(Utf8JsonWriter writer, DateTime? value, JsonSerializerOptions options)
+    {
+        if (value is { } date)
+            writer.WriteStringValue(date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        else
+            writer.WriteNullValue();
+    }
+}

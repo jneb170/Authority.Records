@@ -94,7 +94,7 @@ public static class IncidentApiEndpoints
         var recordNumber = await sender.Send(new CreateIncidentCommand(request.ToDetails()), ct);
 
         // The create has happened: whatever the read-back says, answer 201 so a client does not create it twice.
-        var incident = await ReadBackAsync(() => sender.Send(new GetIncidentByRecordNumberQuery(recordNumber), ct));
+        var incident = await ApiRecordWrites.ReadBackAsync(() => sender.Send(new GetIncidentByRecordNumberQuery(recordNumber), ct));
         return incident is null
             ? TypedResults.Created((string?)null, new CreatedRecordResponse(recordNumber))
             : TypedResults.Created(links.GetPathByName(http, GetRouteName, new { id = incident.Id }), incident);
@@ -115,36 +115,28 @@ public static class IncidentApiEndpoints
         }
         catch (DomainException ex) when (ApiProblems.IsLockConflict(ex))
         {
-            return await LockConflictAsync(id, ex, sender, users, user, ct);
+            return await ApiRecordWrites.LockConflictAsync(ex, Locked(id, sender), users, user, ct);
         }
 
         // Saved. A role that may write but not read gets 204 rather than a 403 for a change that was made.
-        return await ReadBackAsync(() => sender.Send(new GetIncidentByIdQuery(id), ct)) is { } saved
+        return await ApiRecordWrites.ReadBackAsync(() => sender.Send(new GetIncidentByIdQuery(id), ct)) is { } saved
             ? TypedResults.Ok(saved)
             : TypedResults.NoContent();
     }
 
     private static Task<IResult> AcquireLockAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
-        LockStepAsync(id, new AcquireIncidentLockCommand(id), sender, users, user, ct);
+        ApiRecordWrites.LockStepAsync(new AcquireIncidentLockCommand(id), Locked(id, sender), sender, users, user, ct);
 
     private static Task<IResult> RenewLockAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
-        LockStepAsync(id, new RenewIncidentLockCommand(id), sender, users, user, ct);
+        ApiRecordWrites.LockStepAsync(new RenewIncidentLockCommand(id), Locked(id, sender), sender, users, user, ct);
 
     private static Task<IResult> ReleaseLockAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
-        LockStepAsync(id, new ReleaseIncidentLockCommand(id), sender, users, user, ct);
+        ApiRecordWrites.LockStepAsync(new ReleaseIncidentLockCommand(id), Locked(id, sender), sender, users, user, ct);
 
-    private static async Task<IResult> LockStepAsync(Guid id, IRequest command, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct)
-    {
-        try
-        {
-            await sender.Send(command, ct);
-            return TypedResults.NoContent();
-        }
-        catch (DomainException ex) when (ApiProblems.IsLockConflict(ex))
-        {
-            return await LockConflictAsync(id, ex, sender, users, user, ct);
-        }
-    }
+    private static LockedRecord Locked(Guid id, ISender sender) => new("incident", async ct =>
+        await sender.Send(new GetIncidentByIdQuery(id), ct) is { } incident
+            ? new LockState(incident.IsLocked, incident.LockedByUserId)
+            : null);
 
     private static async Task<IResult> ListNarrativesAsync(Guid id, ISender sender, CancellationToken ct)
     {
@@ -161,7 +153,7 @@ public static class IncidentApiEndpoints
             NarrativeOwnerTypes.Incident, id, request.Title ?? string.Empty, request.Content ?? string.Empty, request.AsSupplement), ct);
 
         // The Location is the incident's narrative list; narratives have no route of their own yet.
-        var narratives = await ReadBackAsync(() => sender.Send(new GetNarrativesByOwnerQuery(NarrativeOwnerTypes.Incident, id), ct));
+        var narratives = await ApiRecordWrites.ReadBackAsync(() => sender.Send(new GetNarrativesByOwnerQuery(NarrativeOwnerTypes.Incident, id), ct));
         object body = narratives?.FirstOrDefault(n => n.RecordNumber == recordNumber) is { } narrative
             ? narrative
             : new CreatedRecordResponse(recordNumber);
@@ -174,53 +166,6 @@ public static class IncidentApiEndpoints
             return ApiProblems.NotFound("incident");
 
         return TypedResults.Ok(await sender.Send(new GetChargesByIncidentQuery(id), ct));
-    }
-
-    /// <summary>
-    /// Reads a record back after a write. Null when the caller's roles may write it but not read it (agencies edit
-    /// their roles): the write stands, so the answer must still report success rather than a 403.
-    /// </summary>
-    private static async Task<T?> ReadBackAsync<T>(Func<Task<T>> read) where T : class?
-    {
-        try
-        {
-            return await read();
-        }
-        catch (UnauthorizedAccessException)
-        {
-            return null;
-        }
-    }
-
-    /// <summary>
-    /// A 409 for a lock refusal, naming the holder when someone else holds a live lock (the read reports the lock as
-    /// it stands now, so an expired lock names nobody). A record the caller cannot see is still a 404.
-    /// </summary>
-    private static async Task<IResult> LockConflictAsync(
-        Guid id, DomainException refusal, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct)
-    {
-        IncidentDto? incident;
-        try
-        {
-            incident = await sender.Send(new GetIncidentByIdQuery(id), ct);
-        }
-        catch (UnauthorizedAccessException)
-        {
-            // May edit but not read: still the lock refusal, without the holder.
-            return ApiProblems.Problem(StatusCodes.Status409Conflict, refusal.Code, "Record lock", refusal.Message);
-        }
-
-        if (incident is null)
-            return ApiProblems.NotFound("incident");
-
-        var me = Guid.TryParse(user.FindFirstValue(ClaimTypes.NameIdentifier), out var userId) ? userId : Guid.Empty;
-        if (incident is not { IsLocked: true, LockedByUserId: { } holder } || holder == me)
-            return ApiProblems.Problem(StatusCodes.Status409Conflict, refusal.Code, "Record lock", refusal.Message);
-
-        var name = await users.GetDisplayNameAsync(holder, ct);
-        return ApiProblems.Problem(StatusCodes.Status409Conflict, refusal.Code, "Record lock",
-            $"{name ?? "Another user"} is editing this incident. Try again when they release it.",
-            new Dictionary<string, object?> { ["lockedBy"] = new LockHolderResponse(holder, name) });
     }
 }
 
