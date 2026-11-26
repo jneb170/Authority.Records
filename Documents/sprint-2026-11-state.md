@@ -226,3 +226,7 @@ The original merge rule is back: a declined thread stays open and the PR merges.
 restored in PR #253. The "waiting for the owner" table above is closed. The owner asked
 what other decisions are needed: none block the sprint (theme pick, required checks, the
 38.02(a) row, the retired Fraud row and three unverified citations are optional).
+- 17:50 Owner chose the Night shift theme (already the default; nothing to change).
+- 17:39 #243 merged (Data 1.7 PR 2), the first feature code PR; merges work with the
+  conversation rule off. Routed Incidents-in-React's questions: allowed lifecycle actions
+  with refusal reasons (API), charge in effect on the occurred-on date (NIBRS).
