@@ -110,6 +110,8 @@ public class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<CaseFiling> CaseFilings => Set<CaseFiling>();
     public DbSet<CaseFilingPacket> CaseFilingPackets => Set<CaseFilingPacket>();
     public DbSet<CaseFilingExport> CaseFilingExports => Set<CaseFilingExport>();
+    public DbSet<RecordOutput> RecordOutputs => Set<RecordOutput>();
+    public DbSet<AgencyPrintLogo> AgencyPrintLogos => Set<AgencyPrintLogo>();
     public DbSet<NameInvolvement> NameInvolvements => Set<NameInvolvement>();
     public DbSet<LocationInvolvement> LocationInvolvements => Set<LocationInvolvement>();
 
