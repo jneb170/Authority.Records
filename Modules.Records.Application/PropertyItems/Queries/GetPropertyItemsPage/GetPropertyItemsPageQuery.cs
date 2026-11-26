@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -28,6 +29,7 @@ namespace Modules.Records.Application.PropertyItems.Queries.GetPropertyItemsPage
 /// Another agency's reports never answer: the owner is what each report recorded.
 /// </param>
 [RequiresPermission(Permissions.PropertyRead)]
+[Audited(AuditKind.List)]
 public sealed record GetPropertyItemsPageQuery(
     string? PropertyDescriptionCode = null,
     string? ArticleTypeCode = null,

@@ -359,3 +359,68 @@
   margin: var(--space-5) 0 var(--space-3);
   font-size: var(--font-size-400);
 }
+
+/* Lifecycle and readiness (web-incidents PR 3). */
+.lifecycle {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+.lifecycleActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.readiness {
+  display: flex;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+.readiness > svg {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin-top: 0.125rem;
+  color: var(--color-accent-text);
+}
+
+.readiness p,
+.readiness ul {
+  margin: 0;
+}
+
+.readiness ul {
+  padding-left: var(--space-5);
+}
+
+.readinessTitle {
+  margin: 0 0 var(--space-1);
+  font-size: var(--font-size-300);
+  font-weight: 700;
+}
+
+.anchorTarget:focus {
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.listMode {
+  margin: 0 0 var(--space-3);
+  font-size: var(--font-size-200);
+  color: var(--color-text-muted);
+}
+
+.inlineIcon {
+  width: 0.875rem;
+  height: 0.875rem;
+  margin-left: var(--space-1);
+  vertical-align: -0.1em;
+}

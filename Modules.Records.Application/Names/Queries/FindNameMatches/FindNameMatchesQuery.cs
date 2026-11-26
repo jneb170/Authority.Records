@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.DTOs;
@@ -14,16 +15,17 @@ namespace Modules.Records.Application.Names.Queries.FindNameMatches;
 /// which is then matched on identifiers only.
 /// </summary>
 [RequiresPermission(Permissions.NameRead)]
+[Audited(AuditKind.Search)]
 public sealed record FindNameMatchesQuery(
     string NameType,
     string LastOrBusinessName,
     string? FirstName = null,
     DateTime? DateOfBirth = null,
     Guid? SexId = null,
-    string? DriversLicenseNumber = null,
+    [property: AuditRedact(AuditMask.Token, AuditIdentifier.DriversLicenseNumber)] string? DriversLicenseNumber = null,
     Guid? DriversLicenseStateId = null,
-    string? FbiNumber = null,
-    string? SocialSecurityNumber = null,
+    [property: AuditRedact(AuditMask.Token, AuditIdentifier.FbiNumber)] string? FbiNumber = null,
+    [property: AuditRedact(AuditMask.Token, AuditIdentifier.SocialSecurityNumber)] string? SocialSecurityNumber = null,
     string? Phone = null,
     Guid? LocationId = null,
     Guid? ExcludeNameId = null,

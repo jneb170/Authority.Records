@@ -49,12 +49,50 @@ public sealed class AgencyConfiguration : AggregateRoot, IMultiTenant
         AddDomainEvent(new AgencyConfigurationSetDomainEvent(Id, JurisdictionId, AgencyId, Key, Value, Restored: true));
     }
 
-    public override void SoftDelete(Guid userId)
+    public override void SoftDelete(Guid userId) => Reset(userId, imported: false);
+
+    /// <summary>
+    /// Applies a value from an imported configuration file (roadmap 1.26): set, restored after a reset, or reset to the
+    /// default when <paramref name="value"/> is null. Audited as an import.
+    /// </summary>
+    public void ApplyImported(string? value, Guid userId)
+    {
+        if (value is null)
+        {
+            Reset(userId, imported: true);
+            return;
+        }
+
+        var previous = Value;
+        var restored = IsDeleted;
+        if (restored)
+            Restore(userId);
+        Value = value;
+        AddDomainEvent(new AgencyConfigurationSetDomainEvent(
+            Id, JurisdictionId, AgencyId, Key, Value, restored ? null : previous, Restored: restored, Imported: true));
+    }
+
+    /// <summary>A new setting from an imported configuration file (roadmap 1.26). Audited as an import.</summary>
+    public static AgencyConfiguration Imported(Guid jurisdictionId, Guid agencyId, string key, string value)
+    {
+        var config = new AgencyConfiguration
+        {
+            Id = Guid.NewGuid(),
+            JurisdictionId = jurisdictionId,
+            AgencyId = agencyId,
+            Key = key,
+            Value = value,
+        };
+        config.AddDomainEvent(new AgencyConfigurationSetDomainEvent(config.Id, jurisdictionId, agencyId, key, value, Imported: true));
+        return config;
+    }
+
+    private void Reset(Guid userId, bool imported)
     {
         if (IsDeleted)
             return;
 
         base.SoftDelete(userId);
-        AddDomainEvent(new AgencyConfigurationDeletedDomainEvent(Id, JurisdictionId, AgencyId, Key, Value, userId));
+        AddDomainEvent(new AgencyConfigurationDeletedDomainEvent(Id, JurisdictionId, AgencyId, Key, Value, userId, imported));
     }
 }

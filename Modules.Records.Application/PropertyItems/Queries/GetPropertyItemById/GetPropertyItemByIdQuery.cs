@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -11,6 +12,7 @@ namespace Modules.Records.Application.PropertyItems.Queries.GetPropertyItemById;
 
 /// <summary>One property item, or null when it is not visible to the caller.</summary>
 [RequiresPermission(Permissions.PropertyRead)]
+[Audited(AuditKind.View, Subject = AuditSubjects.PropertyItem, SubjectKey = nameof(PropertyItemId))]
 public sealed record GetPropertyItemByIdQuery(Guid PropertyItemId) : IRequest<PropertyItemDto?>;
 
 public sealed class GetPropertyItemByIdHandler : IRequestHandler<GetPropertyItemByIdQuery, PropertyItemDto?>

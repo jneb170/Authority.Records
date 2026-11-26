@@ -1,0 +1,182 @@
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common.Audit;
+using Modules.Records.Application.ReadModels;
+using Shared.Infrastructure.Persistence;
+
+namespace Shared.Infrastructure.Audit;
+
+/// <summary>
+/// Writes an access row through a context of its own (roadmap 1.4), from <see cref="IApplicationDbContextFactory"/>,
+/// which this host maps to <see cref="OwnedAppDbContextFactory"/>: created for the write, disposed after it, and not the
+/// request's, so it never saves a failed command's unsaved changes, and not tracked by the container, so a long-lived
+/// Blazor circuit does not pile up contexts. A busy database is retried once before the write is reported failed.
+/// </summary>
+/// <remarks>
+/// Each attempt is bounded by its command timeout, not only by the caller's token: Microsoft.Data.Sqlite runs an async
+/// command synchronously and checks the token only before it starts, and waits on a locked database for the command
+/// timeout (30 s by default). Two attempts of <see cref="AttemptTimeout"/> and the delay between them fit inside
+/// <c>AuditBehavior.WriteTimeout</c>, so a long write elsewhere (a read-model rebuild) refuses a read after about four
+/// seconds, not thirty, and the retry still runs.
+/// </remarks>
+internal sealed class AppDbContextAuditWriter(
+    IApplicationDbContextFactory contexts,
+    AuditDisplayNameCache names,
+    IServiceScopeFactory scopes) : IAuditWriter
+{
+    /// <summary>How long one attempt waits for a locked database.</summary>
+    internal static readonly TimeSpan AttemptTimeout = TimeSpan.FromSeconds(2);
+
+    private static readonly TimeSpan BusyRetryDelay = TimeSpan.FromMilliseconds(200);
+
+    public async Task WriteAsync(AuditAccessEntry entry, CancellationToken cancellationToken)
+    {
+        if (!names.TryGetCached(entry.UserId, out var displayName))
+        {
+            // A scope of its own: the request's (a Blazor circuit's) AuthDbContext is scoped, and two audited reads
+            // running at once (a page loading its parts with Task.WhenAll) must not share it. Only on a cache miss, so
+            // a read whose actor's name is cached builds no Identity services.
+            await using var scope = scopes.CreateAsyncScope();
+            displayName = await names.GetAsync(entry.UserId, scope.ServiceProvider.GetService<IUserLookupService>(), cancellationToken);
+        }
+
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                await using var lease = contexts.Create();
+                BoundOnSqlite(lease.Context);
+                if (entry.Subjects.Count > 1 && lease.Context is DbContext context)
+                {
+                    await WriteWithSubjectsAsync(context, entry, displayName, cancellationToken);
+                    return;
+                }
+
+                lease.Context.AuditLogReadModels.Add(AuditLogReadModel.CreateAccess(entry, displayName));
+                await lease.Context.SaveChangesAsync(cancellationToken);
+                return;
+            }
+            catch (Exception exception) when (attempt == 1 && IsBusy(exception) && !cancellationToken.IsCancellationRequested)
+            {
+                await Task.Delay(BusyRetryDelay, cancellationToken);
+            }
+        }
+    }
+
+    /// <summary>
+    /// The row, then its listed subjects in multi-row inserts, in one transaction. A search or export may name up to
+    /// <c>AuditBehavior.MaxSubjects</c> records, and a tracked entity each would not save inside the write timeout.
+    /// Table and column names come from the model and are quoted by the provider, so the same code runs on SQLite,
+    /// SQL Server and PostgreSQL.
+    /// </summary>
+    private static async Task WriteWithSubjectsAsync(
+        DbContext context, AuditAccessEntry entry, string? displayName, CancellationToken cancellationToken)
+    {
+        await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+
+        var row = AuditLogReadModel.CreateAccess(entry, displayName, includeSubjects: false);
+        context.Set<AuditLogReadModel>().Add(row);
+        await context.SaveChangesAsync(cancellationToken);
+
+        await InsertSubjectsAsync(context, row.Id, entry.Subjects, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+    }
+
+    /// <summary>Rows per insert: few enough parameters for every provider, and for SQLite's lookup of each by name.</summary>
+    private const int RowsPerInsert = 40;
+
+    /// <summary>
+    /// Multi-row inserts through one reused ADO.NET command in the context's transaction, each value bound through the
+    /// provider's own type mapping, so a Guid or a null is stored exactly as EF Core stores it.
+    /// </summary>
+    private static async Task InsertSubjectsAsync(
+        DbContext context, Guid entryId, IReadOnlyList<AuditSubject> subjects, CancellationToken cancellationToken)
+    {
+        var mappings = context.GetService<IRelationalTypeMappingSource>();
+        RelationalTypeMapping Map(Type type) => mappings.FindMapping(type)
+            ?? throw new InvalidOperationException($"No type mapping for {type}.");
+        var guid = Map(typeof(Guid));
+        var integer = Map(typeof(int));
+        var text = Map(typeof(string));
+        var number = Map(typeof(long));
+
+        var head = SubjectInsert(context);
+        var connection = context.Database.GetDbConnection();
+        await using var command = connection.CreateCommand();
+        command.Transaction = context.Database.CurrentTransaction?.GetDbTransaction();
+        if (context.Database.GetCommandTimeout() is { } seconds)
+            command.CommandTimeout = seconds;
+
+        var rowsInText = 0;
+        for (var start = 0; start < subjects.Count; start += RowsPerInsert)
+        {
+            var count = Math.Min(RowsPerInsert, subjects.Count - start);
+            if (count != rowsInText)
+            {
+                command.CommandText = head + string.Join(", ", Enumerable.Range(0, count).Select(i =>
+                    $"(@p{i * 5}, @p{i * 5 + 1}, @p{i * 5 + 2}, @p{i * 5 + 3}, @p{i * 5 + 4})"));
+                rowsInText = count;
+            }
+
+            command.Parameters.Clear();
+            for (var i = 0; i < count; i++)
+            {
+                var subject = subjects[start + i];
+                var p = i * 5;
+                command.Parameters.Add(guid.CreateParameter(command, $"@p{p}", entryId));
+                command.Parameters.Add(integer.CreateParameter(command, $"@p{p + 1}", start + i));
+                command.Parameters.Add(text.CreateParameter(command, $"@p{p + 2}", AuditEntrySubjectReadModel.BoundRecordType(subject.RecordType)));
+                command.Parameters.Add(guid.CreateParameter(command, $"@p{p + 3}", subject.RecordId, nullable: true));
+                command.Parameters.Add(number.CreateParameter(command, $"@p{p + 4}", subject.RecordNumber, nullable: true));
+            }
+
+            await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+    }
+
+    private static string SubjectInsert(DbContext context)
+    {
+        var entity = context.Model.FindEntityType(typeof(AuditEntrySubjectReadModel))
+            ?? throw new InvalidOperationException("AuditEntrySubjectReadModel is not in the model.");
+        var table = StoreObjectIdentifier.Table(entity.GetTableName()!, entity.GetSchema());
+        var sql = context.GetService<ISqlGenerationHelper>();
+        string Column(string property) => sql.DelimitIdentifier(entity.FindProperty(property)!.GetColumnName(table)!);
+
+        return $"INSERT INTO {sql.DelimitIdentifier(table.Name, table.Schema)} (" +
+            $"{Column(nameof(AuditEntrySubjectReadModel.AuditEntryId))}, {Column(nameof(AuditEntrySubjectReadModel.Ordinal))}, " +
+            $"{Column(nameof(AuditEntrySubjectReadModel.RecordType))}, {Column(nameof(AuditEntrySubjectReadModel.RecordId))}, " +
+            $"{Column(nameof(AuditEntrySubjectReadModel.RecordNumber))}) VALUES ";
+    }
+
+    /// <summary>
+    /// On SQLite, every wait of the attempt: its commands' (the insert) and its connection's (the <c>BEGIN</c> of the
+    /// transaction a row with several subjects is saved in). SQL Server honours the token, so it keeps its own timeouts.
+    /// </summary>
+    private static void BoundOnSqlite(IApplicationDbContext db)
+    {
+        if (db is not DbContext context || context.Database.GetDbConnection() is not SqliteConnection connection)
+            return;
+
+        context.Database.SetCommandTimeout(AttemptTimeout);
+        connection.DefaultTimeout = (int)AttemptTimeout.TotalSeconds;
+    }
+
+    /// <summary>SQLite's "database is locked" or "busy", or a SQL Server deadlock: worth one more try.</summary>
+    private static bool IsBusy(Exception exception)
+    {
+        for (var e = exception; e is not null; e = e.InnerException)
+        {
+            if (e is SqliteException { SqliteErrorCode: 5 or 6 })
+                return true;
+            if (e is Microsoft.Data.SqlClient.SqlException { Number: 1205 })
+                return true;
+        }
+        return false;
+    }
+}

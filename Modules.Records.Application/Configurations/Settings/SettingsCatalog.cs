@@ -10,8 +10,8 @@ namespace Modules.Records.Application.Configurations.Settings;
 /// To add a setting: add its key to <see cref="ConfigurationKeys"/> (the constant's value is its name), then add
 /// one <see cref="SettingDefinition"/> here with its area, title, description, kind, default (from
 /// <see cref="StateProfile"/> where states differ) and range or allowed values. <c>SettingsCatalogTests</c> fails
-/// while a key is undeclared. The set command's validation and the settings view read this list, and the settings
-/// page, the API, export and new-agency setup are built on it (roadmap 1.26, PRs 3 to 5).
+/// while a key is undeclared. The set command's validation, the settings view, the settings page and the API read
+/// this list, and export, import and new-agency setup are to be built on it (roadmap 1.26, PRs 4 and 5).
 /// </para>
 /// <para>
 /// Each definition's messages are the ones the settings validator gave before the catalog, and its
@@ -84,6 +84,7 @@ public static class SettingsCatalog
         new()
         {
             Key = ConfigurationKeys.AgencyOri,
+            IdentifiesAgency = true,
             Area = SettingAreas.AgencyAndState,
             Title = "ORI",
             Description = "The agency's Originating Agency Identifier, NIBRS data element 1: nine letters and digits, for example TX0000000. " +
@@ -468,6 +469,7 @@ public static class SettingsCatalog
             Description = "Optional weights for the solvability score that sorts the screening queue, as FactorCode=weight pairs separated " +
                           "by commas. Unset, every factor present counts one.",
             Kind = SettingKind.Structured,
+            UnsetMeans = "Every factor present counts one",
             AllowedValues = SolvabilityFactors.All.Select(f => new SettingChoice(f.Code, f.Label)).ToList(),
             DefaultFor = _ => null,
             ToCanonical = Trim,
@@ -537,6 +539,7 @@ public static class SettingsCatalog
             Description = "The law the prosecutor-filing statement cites as the agency's disclosure duty, worded to follow \"required to " +
                           "be disclosed to the defendant under\". Unset, the state's law where one is known; otherwise none.",
             Kind = SettingKind.Text,
+            MaxLength = 200,
             DefaultFor = s => s.DefaultDisclosureLaw,
             ToCanonical = Trim,
             Check = v => !string.IsNullOrWhiteSpace(v) && v.Trim().Length <= 200 ? null
@@ -617,11 +620,12 @@ public static class SettingsCatalog
             Description = "The agency's wording of the notice the state's citation carries about alternatives to paying the full fine and " +
                           "costs for a person unable to pay. Unset, the state's wording. The state requires the notice, so a set value cannot be blank.",
             Kind = SettingKind.Text,
+            MaxLength = ConfigurationKeys.MaxCitationFineAlternativesNoticeLength,
             DefaultFor = s => s.DefaultCitationFineAlternativesNotice,
             ToCanonical = Trim,
             Check = v => !string.IsNullOrWhiteSpace(v) && v.Trim().Length <= ConfigurationKeys.MaxCitationFineAlternativesNoticeLength ? null
                 : "CitationFineAlternativesNotice is the notice printed on a citation about alternatives to paying the full fine and costs. " +
-                  $"It is required by law, so it cannot be blank; delete the setting to use the default. At most {ConfigurationKeys.MaxCitationFineAlternativesNoticeLength} characters.",
+                  $"It is required by law, so it cannot be blank; reset the setting to use the default. At most {ConfigurationKeys.MaxCitationFineAlternativesNoticeLength} characters.",
             LegalBasisFor = s => s.CitationFineAlternativesNoticeAuthority is { } law ? $"A citation in {s.Name} must carry this notice ({law})." : null,
             // StateProfile.CitationFineAlternativesNotice: printed only where the state has the notice.
             ResolveWith = (stored, s) => s.CitationFineAlternativesNotice(stored),
@@ -631,15 +635,17 @@ public static class SettingsCatalog
         new()
         {
             Key = ConfigurationKeys.PrintHeaderText,
+            IdentifiesAgency = true,
             Area = SettingAreas.PrintsAndExports,
             Title = "Report heading",
             Description = $"The heading at the top of every printed report, for example \"City of Example Police Department\". Unset, the agency's name. At most {ConfigurationKeys.MaxPrintHeaderTextLength} characters.",
             Kind = SettingKind.Text,
+            MaxLength = ConfigurationKeys.MaxPrintHeaderTextLength,
             UnsetMeans = "The agency's name",
             DefaultFor = _ => null,
             ToCanonical = Trim,
             Check = v => !string.IsNullOrWhiteSpace(v) && v.Trim().Length <= ConfigurationKeys.MaxPrintHeaderTextLength ? null
-                : $"PrintHeaderText is the heading printed on every report, from 1 to {ConfigurationKeys.MaxPrintHeaderTextLength} characters. Delete the setting to print the agency's name.",
+                : $"PrintHeaderText is the heading printed on every report, from 1 to {ConfigurationKeys.MaxPrintHeaderTextLength} characters. Reset the setting to print the agency's name.",
             // PrintSettings.ReadAsync: the trimmed value when it fits, otherwise the agency's name.
             ResolveWith = (stored, _state) => stored?.Trim() is { Length: > 0 } header && header.Length <= ConfigurationKeys.MaxPrintHeaderTextLength ? header : null,
         },
@@ -651,6 +657,7 @@ public static class SettingsCatalog
             Description = $"The agency's handling line on every printed report, printed after \"{ConfigurationKeys.PrintInternalCopyLine}\", which cannot be removed. " +
                           $"At most {ConfigurationKeys.MaxPrintMarkingLength} characters; set it blank to print only that line. Not printed on a citation form, which is handed to the defendant.",
             Kind = SettingKind.Text,
+            MaxLength = ConfigurationKeys.MaxPrintMarkingLength,
             DefaultFor = _ => ConfigurationKeys.DefaultPrintMarking,
             ToCanonical = Trim,
             Check = v => v.Trim().Length <= ConfigurationKeys.MaxPrintMarkingLength ? null

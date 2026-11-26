@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -13,7 +14,12 @@ namespace Modules.Records.Application.Involvements.Queries.GetReportProperty;
 /// so another agency's report and a missing one look the same. Unlinked involvements are left out.
 /// </summary>
 [RequiresPermission(Permissions.PropertyRead)]
-public sealed record GetReportPropertyQuery(string OwnerType, Guid OwnerId) : IRequest<IReadOnlyList<ReportPropertyDto>?>;
+[Audited(AuditKind.View)]
+public sealed record GetReportPropertyQuery(string OwnerType, Guid OwnerId) : IRequest<IReadOnlyList<ReportPropertyDto>?>, IAuditSubjectSource
+{
+    /// <summary>The record whose property is shown (roadmap 1.4); its type is in the request.</summary>
+    public IEnumerable<AuditSubject> GetAuditSubjects() => [AuditSubject.ById(AuditSubjects.FromOwnerType(OwnerType), OwnerId)];
+}
 
 /// <summary>One property item in one role on a report.</summary>
 public sealed record ReportPropertyDto(

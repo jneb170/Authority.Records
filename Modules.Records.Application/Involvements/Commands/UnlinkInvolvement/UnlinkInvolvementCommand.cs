@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 
@@ -8,4 +9,5 @@ namespace Modules.Records.Application.Involvements.Commands.UnlinkInvolvement;
 /// and when) and drops out of every involvement list.
 /// </summary>
 [RequiresPermission(Permissions.RecordsWrite)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.Involvement, SubjectKey = nameof(InvolvementId))]
 public sealed record UnlinkInvolvementCommand(string IndexType, Guid InvolvementId) : IRequest;

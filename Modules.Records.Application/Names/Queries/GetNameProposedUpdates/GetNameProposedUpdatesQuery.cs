@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Domain.Entities;
@@ -11,6 +12,7 @@ namespace Modules.Records.Application.Names.Queries.GetNameProposedUpdates;
 /// merges of merges) and none show on the retired record itself; an unmerge puts them back.
 /// </summary>
 [RequiresPermission(Permissions.NameRead)]
+[Audited(AuditKind.View, Subject = AuditSubjects.Name, SubjectKey = nameof(NameId))]
 public sealed record GetNameProposedUpdatesQuery(Guid NameId) : IRequest<IReadOnlyList<NameProposedUpdateDto>>;
 
 public sealed record NameProposedUpdateDto(
