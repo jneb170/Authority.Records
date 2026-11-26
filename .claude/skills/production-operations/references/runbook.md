@@ -40,11 +40,13 @@ and so on.
 A merge to `master` deploys. The workflow restores with NuGet audit failing on high and
 critical advisories, builds, runs every test project (integration tests included), builds and
 pushes the image tagged with the commit SHA, copies the compose file, Caddyfile and `.env`
-and `deploy/aws/deploy.sh` to the host, and runs `deploy.sh deploy` there: record the
-running image as the rollback target, pull (a failed pull stops here and puts `.env` back),
+and `deploy/aws/deploy.sh` to the host, and runs `deploy.sh deploy` there: check that both
+PostgreSQL credential files parse, pull (a failed pull stops here and puts `.env` back),
 create `postgres.env` and `postgres-init.env` if they are missing, start the `db` container
 and wait for it, set up the role `authority` (a database that does not become ready stops
-the deploy here, the running app untouched), stop the app, snapshot both kinds of storage
+the deploy here and puts back the compose file of the last deploy that came up, so `db` and
+the running app come back as they were), record the running image as the rollback target,
+stop the app, snapshot both kinds of storage
 (the SQLite files to `/data/db/predeploy`; each PostgreSQL database that exists to
 `<name>_predeploy`, one that does not recorded as absent in `predeploy-postgres`), start
 the new image, and wait up to about three minutes for `/health` (from inside the compose
@@ -104,7 +106,11 @@ A failed deploy rolls back by itself (see "Deploy"). By hand, three ways
   image does not use them); for a PostgreSQL image the databases. A database is put back
   by renaming it aside and the copy in, in one transaction, then dropping the old one, and
   `.env` is changed only after the restore, so a rollback stopped half way can be run
-  again. It refuses to restore a snapshot taken for another deploy, and does nothing when
+  again; one that stopped after changing `.env` finds no app running and finishes by
+  starting it. It also puts back the compose file from before the deploy
+  (`docker-compose.rollback.yml`, kept like `Caddyfile.rollback`) before it touches the
+  database, so `db` runs with its earlier settings. The `db` image is pinned by digest in the
+  compose file, so a new build never arrives with a deploy unannounced. It refuses to restore a snapshot taken for another deploy, and does nothing when
   the previous image is already running. The workflow runs it detached
   (`run-detached.sh`; log in `deploy-rollback.log`).
 - Re-run an earlier successful workflow run (**Actions, the run, Re-run all jobs**). This

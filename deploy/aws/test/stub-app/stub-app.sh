@@ -20,25 +20,39 @@ case "$kind" in
     if [ "$fail" = fail ]; then echo "broken by $rev" >> /data/db/app.db; fi
     ;;
   postgres)
-    conn="${ConnectionStrings__PostgresAppConnection:?no PostgreSQL connection string}"
-    export PGHOST=db PGUSER=authority
-    PGPASSWORD="$(sed -n 's/.*Password=\([^;]*\).*/\1/p' <<<"$conn")"
-    export PGPASSWORD
+    # Everything from the two connection strings, as Npgsql would take it, so a wrong host, role,
+    # password or database name in the postgres.env deploy.sh writes fails here too.
+    field() {
+      local part
+      IFS=';' read -ra parts <<<"$1"
+      for part in "${parts[@]}"; do
+        if [ "${part%%=*}" = "$2" ]; then printf '%s' "${part#*=}"; return; fi
+      done
+    }
+    use() { # <connection string>: sets the libpq variables and $db from it
+      export PGHOST="$(field "$1" Host)" PGPORT="$(field "$1" Port)" PGUSER="$(field "$1" Username)"
+      export PGPASSWORD="$(field "$1" Password)"
+      db="$(field "$1" Database)"
+    }
+    use "${ConnectionStrings__PostgresAppConnection:?no PostgreSQL connection string}"
+    app_db="$db"
     for i in $(seq 1 60); do
       if pg -d postgres -c 'SELECT 1' >/dev/null 2>&1; then break; fi
       sleep 1
     done
-    for db in authority_auth authority_app; do
+    for conn in "${ConnectionStrings__PostgresAuthConnection:?no accounts connection string}" "$ConnectionStrings__PostgresAppConnection"; do
+      use "$conn"
       if [ "$(pg -d postgres -c "SELECT count(*) FROM pg_database WHERE datname = '$db'")" = 0 ]; then
         pg -d postgres -c "CREATE DATABASE $db"
         pg -d "$db" -c "CREATE TABLE note (text text NOT NULL)"
         pg -d "$db" -c "INSERT INTO note VALUES ('created by $rev')"
-        [ "$db" = authority_app ] && created=1
+        [ "$db" = "$app_db" ] && created=1
       fi
     done
+    use "$ConnectionStrings__PostgresAppConnection"
     # A table only this revision's schema has, as its migrations would add.
-    pg -d authority_app -c "CREATE TABLE IF NOT EXISTS \"schema_$rev\" (id int)"
-    if [ "$fail" = fail ]; then pg -d authority_app -c "INSERT INTO note VALUES ('broken by $rev')"; fi
+    pg -d "$app_db" -c "CREATE TABLE IF NOT EXISTS \"schema_$rev\" (id int)"
+    if [ "$fail" = fail ]; then pg -d "$app_db" -c "INSERT INTO note VALUES ('broken by $rev')"; fi
     ;;
   *) say "unknown provider '$DefaultDatabaseProvider'"; exit 1 ;;
 esac

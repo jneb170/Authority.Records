@@ -15,4 +15,9 @@ ARG FAIL=
 ENV DefaultDatabaseProvider=$PROVIDER \
     App__Revision=$REVISION \
     STUB_FAIL=$FAIL
+# As the real image: the data directories belong to a non-root user, so new named volumes do too,
+# and the snippets deploy.sh runs in one-off app containers run as that user.
+RUN mkdir -p /data/db /data/keys /data/uploads/mugshots /www \
+ && chown -R 1654 /data /www
+USER 1654
 ENTRYPOINT ["/usr/local/bin/stub-app"]

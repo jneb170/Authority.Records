@@ -288,6 +288,26 @@ check "$(env_image)" "$app_repo:s2" ".env names s2"
 check "$(databases)" "" "the databases the failed cutover created are gone"
 check "$(app_db)" "$sqlite_before_cutover" "SQLite files as before"
 
+say "7a. A cutover whose app does not come up rolls itself back to SQLite"
+if deploy p3bad; then fail "the failing cutover reported success"; fi
+check "$(revision)" s2 "back on s2"
+check "$(env_image)" "$app_repo:s2" ".env names s2"
+check "$(databases)" "" "the databases the failed cutover created are dropped"
+check "$(app_db)" "$sqlite_before_cutover" "SQLite files as before"
+
+say "7b. A rollback to a SQLite image works with the database container broken"
+deploy p1 || fail "cutover"
+dc stop app >/dev/null 2>&1
+TEST_DB_IMAGE="$busybox_image" dc up -d --no-deps db >/dev/null 2>&1 || true
+run_step deploy.yml deploy "Roll back (the visitor check failed)" TEST_DB_IMAGE="$busybox_image" DB_TRIES=5 || fail "rollback"
+check "$(revision)" s2 "s2 answers without a database"
+check_has "$(cat "$host/deploy-rollback.log")" "::warning::The PostgreSQL databases could not be returned" "the rollback warns about the databases"
+check "$(app_db)" "$sqlite_before_cutover" "SQLite files as before"
+dc up -d --no-deps db >/dev/null 2>&1
+for i in $(seq 1 30); do psql_su 'SELECT 1' >/dev/null 2>&1 && break; sleep 1; done
+psql_su "DROP DATABASE authority_app WITH (FORCE)" >/dev/null
+psql_su "DROP DATABASE authority_auth WITH (FORCE)" >/dev/null
+
 say "8. Cutover again, re-run, then the rollback of the re-run"
 deploy p1 || fail "cutover"
 psql_su "INSERT INTO note VALUES ('visitor account')" authority_auth >/dev/null
@@ -339,6 +359,21 @@ check "$(revision)" p1 "p1 answers"
 check "$(databases)" "authority_app authority_auth" "the leftover database is dropped"
 check_lacks "$(notes authority_app)" "after p2 deploy" "authority_app is the copy from before the deploy"
 
+say "11a. A rollback never restores a snapshot taken for another deploy"
+deploy p2 || fail "deploy p2"
+psql_su "INSERT INTO note VALUES ('after the second p2 deploy')" authority_app >/dev/null
+echo "$app_repo:other" > "$host/predeploy-for"
+(cd "$host" && bash ./deploy.sh rollback </dev/null) >>"$log_file" 2>&1 || fail "rollback"
+check "$(revision)" p1 "p1 answers"
+check_has "$(notes authority_app)" "after the second p2 deploy" "the databases are left as they were"
+
+say "11b. A rollback that stopped after changing .env is finished by running it again"
+deploy p2 || fail "deploy p2"
+dc stop app >/dev/null 2>&1
+sed -i "s|^APP_IMAGE=.*|APP_IMAGE=$(cat "$host/previous-image")|" "$host/.env"
+(cd "$host" && bash ./deploy.sh rollback </dev/null) >>"$log_file" 2>&1 || fail "resumed rollback"
+check "$(revision)" p1 "p1 answers"
+
 # ── 6. Reset on PostgreSQL ──────────────────────────────────────────────────────────────────
 
 say "12. Reset and undo-reset on PostgreSQL"
@@ -377,6 +412,25 @@ set_env "$app_repo:s1"
 workflow_reset || fail "reset"
 check "$(revision)" p2 "the reset restarted the running image, not the one in .env"
 check "$(env_image)" "$app_repo:p2" ".env names it again"
+
+say "14a. A compose file whose database does not start is put back, with the database and the app"
+cp "$src/deploy/aws/docker-compose.yml" "$work/compose.good"
+sed -i 's/"max_connections=40"/"no_such_setting=1"/' "$src/deploy/aws/docker-compose.yml"
+if deploy p1 DB_TRIES=10; then fail "deployed with a database that does not start"; fi
+check "$(cmp -s "$host/docker-compose.yml" "$work/compose.good" && echo same)" same "the earlier compose file is back"
+check "$(psql_su 'SELECT 1')" 1 "the database answers again"
+check "$(revision)" p2 "p2 answers"
+cp "$work/compose.good" "$src/deploy/aws/docker-compose.yml"
+
+say "14b. A rollback after a failed visitor check puts back the compose file from before the deploy"
+sed -i 's/"max_connections=40"/"max_connections=41"/' "$src/deploy/aws/docker-compose.yml"
+deploy p1 || fail "deploy with a changed db service"
+check "$(psql_su 'SHOW max_connections')" 41 "the deploy applied the db change"
+workflow_rollback || fail "rollback"
+check "$(revision)" p2 "back on p2"
+check "$(cmp -s "$host/docker-compose.yml" "$work/compose.good" && echo same)" same "the earlier compose file is back"
+check "$(psql_su 'SHOW max_connections')" 40 "and the database runs with it"
+cp "$work/compose.good" "$src/deploy/aws/docker-compose.yml"
 
 # ── 7. The credential files ─────────────────────────────────────────────────────────────────
 

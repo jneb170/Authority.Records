@@ -244,17 +244,19 @@ in `/opt/authority-records`.
 The demo is public and can be opened at any time, so three things guard it, and a nightly
 reset keeps its data in the seeded state.
 
-**Automatic rollback.** `deploy/aws/deploy.sh deploy` records the running image in
-`previous-image`, pulls, starts the `db` container and waits for it, stops the app, takes a
+**Automatic rollback.** `deploy/aws/deploy.sh deploy` pulls, starts the `db` container and
+waits for it (if it does not come up, the compose file of the last deploy that came up is
+put back and `db` restarted with it), records the running image in `previous-image`, stops
+the app, takes a
 snapshot of both kinds of storage (the SQLite files are copied to `/data/db/predeploy` on the
 `app-db` volume; each PostgreSQL database that exists is copied to `<name>_predeploy`, and
 one that does not is recorded as absent), and starts the new image. If `/health` does not
 report the new commit within about three minutes, it starts the previous image again and
 restores that image's storage from the snapshot: for a SQLite image the files, and the
 PostgreSQL databases as recorded (one that did not exist before is dropped); for a
-PostgreSQL image the databases. A failed pull, or a database that does not become ready,
-stops the deploy before the running app is touched, with `.env` naming the running image
-again. The deploy job then opens the site from a GitHub runner, signs in with **Explore the
+PostgreSQL image the databases, after putting back the compose file from before the deploy.
+A failed pull, or a database that does not become ready, stops the deploy before the running
+app is stopped, with `.env` naming the running image again. The deploy job then opens the site from a GitHub runner, signs in with **Explore the
 live demo** and opens an incident (`scripts/demo-browser/check-deploy.js`). If that fails,
 the job runs `deploy.sh rollback`, detached from the SSH session so a cancelled run cannot
 stop it half way (its log is `deploy-rollback.log` on the host). Either way the workflow run

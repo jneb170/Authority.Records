@@ -222,17 +222,18 @@ ensure_postgres_env() {
   chmod 600 postgres-init.env postgres.env
 }
 
-# The role's password, from postgres.env. Prints nothing on failure and never prints a value.
+# The role's password, from postgres.env, on standard output. Explains a failure on standard
+# error (the caller captures standard output), and never prints a value.
 app_role_password() {
   local app auth
   app="$(sed -n 's/^ConnectionStrings__PostgresAppConnection=//p' postgres.env | tail -n 1 | sed -n 's/.*[;'"'"'"]Password=\([^;'"'"'"]*\).*/\1/p')"
   auth="$(sed -n 's/^ConnectionStrings__PostgresAuthConnection=//p' postgres.env | tail -n 1 | sed -n 's/.*[;'"'"'"]Password=\([^;'"'"'"]*\).*/\1/p')"
   if ! [[ "$app" =~ ^[A-Za-z0-9]{16,128}$ ]]; then
-    log "postgres.env has no usable password in ConnectionStrings__PostgresAppConnection (16 to 128 letters and digits)."
+    log "postgres.env has no usable password in ConnectionStrings__PostgresAppConnection (16 to 128 letters and digits)." >&2
     return 1
   fi
   if [ "$app" != "$auth" ]; then
-    log "The two connection strings in postgres.env carry different passwords; they must be the same."
+    log "The two connection strings in postgres.env carry different passwords; they must be the same." >&2
     return 1
   fi
   printf '%s' "$app"
@@ -586,6 +587,32 @@ restore_caddyfile() {
   return 0
 }
 
+# The compose file, kept the way the Caddyfile is (see above), because it configures the db
+# container the app's records live in from the cutover:
+#   docker-compose.applied.yml   the compose file of the last deploy or rollback that came up
+#   docker-compose.rollback.yml  the one before it, kept only when the current deploy changed it
+# A deploy whose database does not come up, and a rollback, put the earlier file back and
+# recreate db with it, so a change to the db service (or a new image under its tag) that
+# breaks the database is undone with the app.
+note_compose_file() {
+  rm -f docker-compose.rollback.yml
+  if [ -f docker-compose.applied.yml ] && ! cmp -s docker-compose.applied.yml docker-compose.yml; then
+    cp docker-compose.applied.yml docker-compose.rollback.yml
+  fi
+}
+
+compose_file_came_up() {
+  cp docker-compose.yml docker-compose.applied.yml
+}
+
+# Puts the compose file from before this deploy back. 0 when it did (so db must be recreated).
+restore_compose_file() {
+  [ -f docker-compose.rollback.yml ] || return 1
+  log "Putting back the compose file from before the deploy."
+  cat docker-compose.rollback.yml > docker-compose.yml
+  rm -f docker-compose.rollback.yml
+}
+
 # Keeps the current and previous app images and removes older ones, so the disk does not
 # fill with one image per deploy. Images still in use are skipped by docker.
 prune_images() {
@@ -603,6 +630,14 @@ do_rollback() {
   local failed_image target kind
   failed_image="$(env_image)"
   target="$(cat previous-image 2>/dev/null || true)"
+  if [ -n "$target" ] && [ "$target" = "$failed_image" ] && [ -z "$(running_image)" ]; then
+    # .env already names the target but no app runs: a rollback stopped after it restored the
+    # data and changed .env (the host went down). Finish it.
+    kind="$(image_kind "$target")"
+    log "A rollback to $target stopped before the app started; starting it."
+    finish_rollback "$target" "$kind"
+    return
+  fi
   if [ -z "$target" ] || [ "$target" = "$failed_image" ]; then
     log "No earlier image to roll back to; leaving $failed_image in place."
     return 1
@@ -611,6 +646,8 @@ do_rollback() {
 
   log "Rolling back from $failed_image to $target (storage: $kind)."
   docker compose stop app || true
+  # The compose file first, so db (recreated by the restore below) runs as before the deploy.
+  restore_compose_file || true
   # The one-off container that copies the SQLite files runs the target image, which is known
   # to start, not the failed one named in .env (the shell's APP_IMAGE wins over .env).
   if ! APP_IMAGE="$target" restore_snapshot_for "$failed_image" "$kind"; then
@@ -620,6 +657,11 @@ do_rollback() {
   # because .env still names the failed image and previous-image the target. Each restore
   # step can be repeated.
   set_env_image "$target"
+  finish_rollback "$target" "$kind"
+}
+
+finish_rollback() {
+  local target="$1" kind="$2"
   # start_app never starts db, and the restore above starts it only when it had a snapshot.
   if [ "$kind" != sqlite ] && ! prepare_db; then
     echo "::warning::The database container is not ready; starting $target anyway."
@@ -630,6 +672,7 @@ do_rollback() {
   # The earlier image may predate /health, so wait for the sign-in page instead.
   if wait_until_up /account/login; then
     printf '%s\n' "$target" > current-image
+    compose_file_came_up
     log "Rolled back to $target."
     return 0
   fi
@@ -645,6 +688,7 @@ do_deploy() {
   revision="${new_image##*:}"
   # A Caddyfile.rollback from an earlier deploy must not be restored by this one's rollback.
   rm -f Caddyfile.rollback
+  note_compose_file
 
   prev="$(running_image)"
 
@@ -666,7 +710,13 @@ do_deploy() {
   # alone. Needed whatever the new image uses, because the snapshot asks it what exists.
   if ! prepare_db; then
     if [ -n "$prev" ]; then set_env_image "$prev"; fi
-    log "The database is not ready, so the deploy stops here${prev:+; $prev keeps running}."
+    log "The database is not ready, so the deploy stops here."
+    # This deploy's compose file may have recreated db; put the earlier one back and bring db
+    # and the running app back with it (from the cutover the app's records are in db).
+    if restore_compose_file; then
+      prepare_db || echo "::warning::The database did not come back with the earlier compose file either."
+      [ -z "$prev" ] || start_app || true
+    fi
     report_memory
     exit 1
   fi
@@ -694,6 +744,7 @@ do_deploy() {
 
   if wait_until_up "/health" "$revision"; then
     printf '%s\n' "$new_image" > current-image
+    compose_file_came_up
     prune_images "$new_image" "$(cat previous-image 2>/dev/null || echo none)"
     reload_caddy
     docker compose ps

@@ -49,10 +49,13 @@ services:
         max-file: "5"
 
   db:
-    # The official image, pinned to its Debian release: deploy.sh pulls on every deploy, and a
-    # new base image could bring a new ICU version under existing text indexes. Through ECR
-    # Public, as Caddy is, so Docker Hub's rate limits do not apply.
-    image: public.ecr.aws/docker/library/postgres:16-bookworm
+    # The official image, pinned to one build by its digest (the same on ECR Public, Docker Hub
+    # and mirror.gcr.io): deploy.sh pulls on every deploy, and a new build arriving unannounced
+    # could bring a new ICU version under existing text indexes, or fail to start with nothing
+    # in the repository to roll back. Move to a newer build in a pull request of its own. The tag
+    # is kept for people reading this. Through ECR Public, as Caddy is, so Docker Hub's rate
+    # limits do not apply.
+    image: public.ecr.aws/docker/library/postgres:16-bookworm@sha256:cd0e9518bda5f2ea667ff84d22795d089720c883f288e215d97ce57437e8ef37
     restart: unless-stopped
     # Sized for the 2 GB instance beside the app (specification, section 8, "Memory"); the app
     # opens at most 15 connections per database.
