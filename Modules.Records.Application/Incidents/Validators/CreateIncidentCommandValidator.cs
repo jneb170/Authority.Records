@@ -7,10 +7,7 @@ public sealed class CreateIncidentCommandValidator : AbstractValidator<CreateInc
 {
     public CreateIncidentCommandValidator()
     {
-        RuleFor(x => x.Details.Description)
-            .MaximumLength(500).WithMessage("Description must not exceed 500 characters.");
-
-        RuleFor(x => x.Details.CFSNum)
-            .MaximumLength(30).WithMessage("CFSNum must not exceed 30 characters.");
+        // The create page limits the description to 500 characters; a later save allows the record's full length.
+        RuleFor(x => x.Details).SetValidator(new IncidentDetailsValidator(maxDescriptionLength: 500));
     }
 }

@@ -1,6 +1,7 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Services;
@@ -49,7 +50,8 @@ public sealed class CloseIncidentHandler : IRequestHandler<CloseIncidentCommand>
                 _dbContext, incident.Id, cancellationToken);
         }
 
-        incident.Close(_modificationContext, _lifecyclePolicy, request.Force);
+        var lockTimeout = await LockTimeoutResolver.ResolveAsync(_dbContext, incident.AgencyId, cancellationToken);
+        incident.Close(_modificationContext, _lifecyclePolicy, request.Force, lockTimeout);
 
         await _dbContext.SaveChangesAsync(cancellationToken);
     }

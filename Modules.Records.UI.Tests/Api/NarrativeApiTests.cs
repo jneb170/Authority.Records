@@ -1,0 +1,210 @@
+using System.Net;
+using System.Text.Json;
+using Modules.Records.Application.Abstractions;
+using static Modules.Records.UI.Tests.Api.ApiRecords;
+
+namespace Modules.Records.UI.Tests.Api;
+
+/// <summary>
+/// One narrative through the HTTP API (roadmap 1.25, slice A): read, edit under its own lock, delete and restore,
+/// sending the requests the narrative editor sends.
+/// </summary>
+public sealed class NarrativeApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
+{
+    [Fact]
+    public async Task Officer_LocksEditsAndReleases_Supervisor_DeletesAndRestores()
+    {
+        var officerAccount = await host.CreateUserAsync(RoleNames.Officer);
+        using var officer = await host.SignedInAsync(officerAccount);
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor));
+        var id = await AddNarrativeAsync(officer, await CreateIncidentAsync(officer));
+
+        var read = await JsonAsync(await officer.GetAsync($"/api/v1/narratives/{id}"));
+        Assert.Equal("Statement", read.GetProperty("title").GetString());
+
+        Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/narratives/{id}/lock")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/narratives/{id}/lock/renew")).StatusCode);
+        var saved = await JsonAsync(await officer.PutAsync($"/api/v1/narratives/{id}", new { title = "Statement (amended)", content = "The witness saw a blue car." }));
+        Assert.Equal("Statement (amended)", saved.GetProperty("title").GetString());
+        Assert.Equal("The witness saw a blue car.", saved.GetProperty("content").GetString());
+        Assert.Equal(officerAccount.UserId, saved.GetProperty("lockedByUserId").GetGuid());
+        Assert.Equal(HttpStatusCode.NoContent, (await officer.DeleteAsync($"/api/v1/narratives/{id}/lock")).StatusCode);
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await officer.DeleteAsync($"/api/v1/narratives/{id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.DeleteAsync($"/api/v1/narratives/{id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await officer.GetAsync($"/api/v1/narratives/{id}")).StatusCode);
+
+        var restored = await JsonAsync(await supervisor.PostAsync($"/api/v1/narratives/{id}/restore"));
+        Assert.Equal("The witness saw a blue car.", restored.GetProperty("content").GetString());
+    }
+
+    [Fact]
+    public async Task Save_WithTooLongATitle_Is400WithTheValidatorsFieldName()
+    {
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        var id = await AddNarrativeAsync(officer, await CreateIncidentAsync(officer));
+        Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/narratives/{id}/lock")).StatusCode);
+
+        var problem = await Problem.ReadAsync(await officer.PutAsync($"/api/v1/narratives/{id}", new { title = new string('t', 201), content = "x" }),
+            HttpStatusCode.BadRequest);
+
+        Assert.Equal("validation", Problem.Code(problem));
+        Assert.True(problem.GetProperty("errors").TryGetProperty("Title", out _), problem.GetRawText());
+    }
+
+    [Fact]
+    public async Task WhileAnotherUserHoldsTheLock_SaveIs409NamingTheHolder()
+    {
+        var holderAccount = await host.CreateUserAsync(RoleNames.Officer);
+        using var holder = await host.SignedInAsync(holderAccount);
+        using var other = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        var id = await AddNarrativeAsync(holder, await CreateIncidentAsync(holder));
+        Assert.Equal(HttpStatusCode.NoContent, (await holder.PostAsync($"/api/v1/narratives/{id}/lock")).StatusCode);
+
+        var problem = await Problem.ReadAsync(await other.PutAsync($"/api/v1/narratives/{id}", new { title = "Mine", content = "Mine" }),
+            HttpStatusCode.Conflict);
+
+        Assert.Equal(holderAccount.UserId, problem.GetProperty("lockedBy").GetProperty("userId").GetGuid());
+        Assert.Contains(holderAccount.DisplayName, problem.GetProperty("detail").GetString());
+    }
+
+    [Fact]
+    public async Task ReadOnlyRole_Gets403ForChanges()
+    {
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        using var analyst = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Analyst));
+        var id = await AddNarrativeAsync(officer, await CreateIncidentAsync(officer));
+
+        Assert.Equal(HttpStatusCode.OK, (await analyst.GetAsync($"/api/v1/narratives/{id}")).StatusCode);
+        Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(await analyst.PostAsync($"/api/v1/narratives/{id}/lock"), HttpStatusCode.Forbidden)));
+        Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(
+            await analyst.PutAsync($"/api/v1/narratives/{id}", new { title = "x", content = "x" }), HttpStatusCode.Forbidden)));
+    }
+
+    [Fact]
+    public async Task AnotherAgencysNarrative_IsNotFound_NotData()
+    {
+        using var officerA = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, ApiTestHost.AgencyA));
+        using var supervisorB = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, ApiTestHost.AgencyB));
+        var secret = $"secret-{Guid.NewGuid():N}";
+        var id = await AddNarrativeAsync(officerA, await CreateIncidentAsync(officerA), secret);
+
+        foreach (var response in new[]
+        {
+            await supervisorB.GetAsync($"/api/v1/narratives/{id}"),
+            await supervisorB.PostAsync($"/api/v1/narratives/{id}/lock"),
+            await supervisorB.PutAsync($"/api/v1/narratives/{id}", new { title = "x", content = "x" }),
+            await supervisorB.DeleteAsync($"/api/v1/narratives/{id}"),
+            await supervisorB.PostAsync($"/api/v1/narratives/{id}/restore"),
+            await supervisorB.PostAsync($"/api/v1/narratives/{id}/lock/take-over", new { reason = "Not mine" }),
+        })
+        {
+            var problem = await Problem.ReadAsync(response, HttpStatusCode.NotFound);
+            Assert.DoesNotContain(secret, problem.GetRawText());
+        }
+
+        Assert.Equal(secret, (await JsonAsync(await officerA.GetAsync($"/api/v1/narratives/{id}"))).GetProperty("content").GetString());
+    }
+
+    [Fact]
+    public async Task OnAClosedReport_ASupplementIsTheCasesAndItsAuthors()
+    {
+        // The case page is the only page that writes on a closed report: the case's investigator or a supervisor,
+        // their own supplements, never a delete. The commands now hold that rule, so the API does too.
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor));
+        using var otherSupervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor));
+        var incidentId = await CreateCompleteIncidentAsync(officer);
+        await JsonAsync(await officer.PostAsync($"/api/v1/incidents/{incidentId}/open")); // the agency's case queue opens a case
+        await JsonAsync(await officer.PostAsync($"/api/v1/incidents/{incidentId}/close"));
+
+        var notOnTheCase = await Problem.ReadAsync(await officer.PostAsync($"/api/v1/incidents/{incidentId}/narratives",
+            new { title = "Follow-up", content = "Canvass done", asSupplement = true }), HttpStatusCode.UnprocessableEntity);
+        Assert.Equal("incident.supplement.case", Problem.Code(notOnTheCase));
+
+        var supplement = await JsonAsync(await supervisor.PostAsync($"/api/v1/incidents/{incidentId}/narratives",
+            new { title = "Follow-up", content = "Canvass done", asSupplement = true }), HttpStatusCode.Created);
+        var id = supplement.GetProperty("id").GetGuid();
+
+        foreach (var (client, response, code) in new[]
+        {
+            (officer, await officer.PutAsync($"/api/v1/narratives/{id}", new { title = "Follow-up", content = "Rewritten" }), "incident.supplement.case"),
+            (officer, await officer.PostAsync($"/api/v1/narratives/{id}/lock"), "incident.supplement.case"),
+            (otherSupervisor, await otherSupervisor.PutAsync($"/api/v1/narratives/{id}", new { title = "Follow-up", content = "Rewritten" }), "incident.supplement.author"),
+            (supervisor, await supervisor.DeleteAsync($"/api/v1/narratives/{id}"), "incident.supplement.remove"),
+        })
+        {
+            Assert.Equal(code, Problem.Code(await Problem.ReadAsync(response, HttpStatusCode.UnprocessableEntity)));
+        }
+
+        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.PostAsync($"/api/v1/narratives/{id}/lock")).StatusCode);
+        var saved = await JsonAsync(await supervisor.PutAsync($"/api/v1/narratives/{id}", new { title = "Follow-up", content = "Canvass done; no witnesses" }));
+        Assert.Equal("Canvass done; no witnesses", saved.GetProperty("content").GetString());
+    }
+
+    [Fact]
+    public async Task ARoleThatMayWriteRecordsButNotIncidents_CannotChangeAnIncidentsNarratives()
+    {
+        // The incident page needs incident.write to edit a report; records.write alone is not enough there or here.
+        var agency = Guid.NewGuid();
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Officer,
+            RolePermissions.For(RoleNames.Officer).Where(p => p != Permissions.IncidentWrite).ToArray());
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
+        using var clerk = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var id = await AddNarrativeAsync(supervisor, await CreateIncidentAsync(supervisor));
+
+        foreach (var response in new[]
+        {
+            await clerk.PostAsync($"/api/v1/narratives/{id}/lock"),
+            await clerk.PutAsync($"/api/v1/narratives/{id}", new { title = "Statement", content = "Rewritten" }),
+        })
+        {
+            Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(response, HttpStatusCode.Forbidden)));
+        }
+
+        Assert.Equal("The witness saw a car.", (await JsonAsync(await clerk.GetAsync($"/api/v1/narratives/{id}"))).GetProperty("content").GetString());
+    }
+
+    [Fact]
+    public async Task ADeletedIncidentsNarratives_AreNotEdited_ButMayBeDeletedWithIt()
+    {
+        // A deleted incident is read-only on its page.
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor));
+        var incidentId = await CreateIncidentAsync(officer);
+        var id = await AddNarrativeAsync(officer, incidentId);
+        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.DeleteAsync($"/api/v1/incidents/{incidentId}")).StatusCode);
+
+        foreach (var response in new[]
+        {
+            await officer.PostAsync($"/api/v1/narratives/{id}/lock"),
+            await officer.PutAsync($"/api/v1/narratives/{id}", new { title = "Statement", content = "Rewritten after the delete" }),
+        })
+        {
+            Assert.Equal("incident.narrative.deleted", Problem.Code(await Problem.ReadAsync(response, HttpStatusCode.UnprocessableEntity)));
+        }
+
+        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.DeleteAsync($"/api/v1/narratives/{id}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task OpenApiDocument_DescribesTheNarrativeRoutes()
+    {
+        using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        var paths = (await JsonAsync(await client.GetAsync("/api/v1/openapi.json"))).GetProperty("paths");
+
+        var narrative = paths.GetProperty("/api/v1/narratives/{id}");
+        Assert.True(narrative.TryGetProperty("get", out _));
+        Assert.True(narrative.TryGetProperty("put", out _));
+        Assert.True(narrative.TryGetProperty("delete", out _));
+        Assert.True(paths.TryGetProperty("/api/v1/narratives/{id}/restore", out _));
+        Assert.True(paths.TryGetProperty("/api/v1/narratives/{id}/lock", out _));
+    }
+
+    private static async Task<Guid> AddNarrativeAsync(ApiClient client, Guid incidentId, string content = "The witness saw a car.")
+    {
+        var narrative = await JsonAsync(await client.PostAsync($"/api/v1/incidents/{incidentId}/narratives",
+            new { title = "Statement", content }), HttpStatusCode.Created);
+        return narrative.GetProperty("id").GetGuid();
+    }
+}

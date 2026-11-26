@@ -11,11 +11,13 @@ public sealed class CreateNarrativeHandler : IRequestHandler<CreateNarrativeComm
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly ICurrentUserContext _currentUser;
 
-    public CreateNarrativeHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider)
+    public CreateNarrativeHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICurrentUserContext currentUser)
     {
         _dbContext      = dbContext;
         _tenantProvider = tenantProvider;
+        _currentUser    = currentUser;
     }
 
     public async Task<long> Handle(CreateNarrativeCommand request, CancellationToken cancellationToken)
@@ -27,7 +29,7 @@ public sealed class CreateNarrativeHandler : IRequestHandler<CreateNarrativeComm
             _dbContext, request.OwnerType, request.OwnerId, cancellationToken);
 
         await IncidentNarrativeGuard.EnsureCanAddAsync(
-            _dbContext, request.OwnerType, request.OwnerId, request.AsSupplement, cancellationToken);
+            _dbContext, _currentUser, _tenantProvider.GetUserId(), request.OwnerType, request.OwnerId, request.AsSupplement, cancellationToken);
 
         var narrative = new Narrative(jurisdictionId, request.Title, request.Content);
         _dbContext.Narratives.Add(narrative);
