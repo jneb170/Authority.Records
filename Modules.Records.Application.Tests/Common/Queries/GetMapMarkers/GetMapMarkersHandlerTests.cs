@@ -268,6 +268,8 @@ public sealed class GetMapMarkersHandlerTests
         public DbSet<Name>                          Names                          => throw new NotImplementedException();
         public DbSet<Location>                      Locations                      => throw new NotImplementedException();
         public DbSet<PropertyItem> PropertyItems => throw new NotImplementedException();
+        public DbSet<PropertyInvolvement> PropertyInvolvements => throw new NotImplementedException();
+        public DbSet<PropertyReportItemNumber> PropertyReportItemNumbers => throw new NotImplementedException();
         public DbSet<PropertyItemReadModel> PropertyItemReadModels => throw new NotImplementedException();
         public DbSet<Mugshot>                       Mugshots                       => throw new NotImplementedException();
         public DbSet<MugshotLink>                   MugshotLinks                   => throw new NotImplementedException();
@@ -321,6 +323,7 @@ public sealed class GetMapMarkersHandlerTests
         {
             // The report's copy of a person is an owned value of the involvement, as in AppDbContext.
             modelBuilder.Entity<NameInvolvement>().OwnsOne(x => x.Snapshot);
+            modelBuilder.Entity<PropertyInvolvement>().OwnsOne(x => x.Snapshot);
 
             // Unused here, and its JSON-converted values need the production mapping.
 

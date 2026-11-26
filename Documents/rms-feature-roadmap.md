@@ -210,7 +210,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1.7 | Report prints and general data export | 1 | M | 4 | Done: output log, permissions, settings, CSV exports, record prints, HTTP API, screens (spec `Documents/specs/1.7-prints-and-export.md`) |
 | 1.8 | Attachments on any record | 1 | M | 4 | Mugshots only |
 | 1.9 | Vehicle index | 1 | L | 5 | Planned, master indices phase 4 |
-| 1.10 | Property index, with the NIBRS property segment | 1 | L | 5 | In progress: item index built; property on reports and API next (`Documents/specs/1.10-property-index.md`) |
+| 1.10 | Property index, with the NIBRS property segment | 1 | L | 5 | In progress: item index and property on reports built; owner links, API and screens next (`Documents/specs/1.10-property-index.md`) |
 | 1.11 | Property and evidence custody | 1 | L | 5 | Not built |
 | 1.12 | Location index upgrade: intersections, coordinates, beats, premises | 1 | M | 4 | Planned, master indices phase 3 |
 | 1.13 | Organization index | 1 | M | 3 | Planned, master indices phase 6 |
@@ -288,7 +288,9 @@ a deploy. #210 and #211 are follow-ups the owner agreed in #196. #210 is done an
 the generic Fraud row is retired in favour of rows for PC 32.31 and 32.51(c)(1), and a
 Class C row for refusing to identify after arrest (PC 38.02(a)) sits beside the Class B
 Failure to Identify row, without a DPS code because the DPS list has none for it (the owner
-chose that over the generic `48999999 OBSTRUCT POLICE CLASS C`). #211 is parked work, kept
+chose that over the generic `48999999 OBSTRUCT POLICE CLASS C`). The owner then had a second
+Class C row added the same way, for a detained driver's refusal (PC 38.02(b-1)), typically
+at a traffic stop. #211 is parked work, kept
 here so it is not lost, and does not block a demonstration. Each row says what is left; the
 issue's latest status comment has the detail.
 
@@ -668,7 +670,7 @@ towed), and turning `CitationVehicle` into a snapshot of an index record.
 
 ### 1.10 Property index
 
-Effort L · Value 5 · Status: in progress (item index built; property on reports and the API next) · See `Documents/specs/1.10-property-index.md` and `Documents/master-indices-plan.md`, phase 5 · Depends on: builds on #180
+Effort L · Value 5 · Status: in progress (item index and property on reports built; owner links, the API and the screens next) · See `Documents/specs/1.10-property-index.md` and `Documents/master-indices-plan.md`, phase 5 · Depends on: builds on #180
 
 Includes NIBRS property description codes, NCIC article and gun codes, serial numbers, and
 automatic cross-reference on serial number when an item is entered.
