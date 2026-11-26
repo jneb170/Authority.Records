@@ -171,22 +171,22 @@ test('leaving a new location with entered data asks first', async ({ page }) => 
   await expect(page.getByRole('textbox', { name: /Street name/ })).toHaveValue('Half typed');
 });
 
-test('the same address typed again is found, whatever way its street was stored', async ({ page }) => {
+test('the same address typed again is found, whatever way it is typed or was stored', async ({ page }) => {
   await signInAsVisitor(page);
   await page.goto('/app/locations/new');
-  const name = `N Zebulon${Date.now() % 100000} Ave`;
-  const fill = async () => {
+  const word = `Zebulon${Date.now() % 100000}`;
+  const fill = async (street: string) => {
     await page.getByRole('textbox', { name: /Street #/ }).fill('4521');
-    await page.getByRole('textbox', { name: /Street name/ }).fill(name);
+    await page.getByRole('textbox', { name: /Street name/ }).fill(street);
     await page.getByRole('textbox', { name: /^City/ }).fill('Plano');
     await page.getByRole('textbox', { name: /^ZIP/ }).focus();
   };
-  // Stored with the direction and type inside the street name, as typed.
-  await fill();
+  // Stored with the direction and type inside the street name, as typed; typed again the long way, with periods.
+  await fill(`N ${word} Ave`);
   await page.getByRole('button', { name: /^Save and new/ }).click();
   await expect(page.getByText(/Location #\d+/).first()).toBeVisible();
-  await fill();
+  await fill(`North ${word} Avenue.`);
   const matches = page.getByRole('region', { name: 'Already in the index' });
   await expect(matches.getByRole('status')).toContainText('1 at number 4521');
-  await expect(matches.getByRole('link', { name: new RegExp(name) })).toBeVisible();
+  await expect(matches.getByRole('link', { name: new RegExp(word) })).toBeVisible();
 });

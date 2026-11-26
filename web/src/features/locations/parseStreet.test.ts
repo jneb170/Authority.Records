@@ -26,6 +26,9 @@ describe('parseStreet (StreetParser.cs)', () => {
       { preDirectionId: 'dir-N', streetName: 'Martin Luther King', streetTypeId: 'type-Blvd' },
     ],
     ['Oak Crescent', { streetName: 'Oak Crescent' }],
+    // Not in StreetParserTests: a street named with a direction word.
+    ['North Ave', { streetName: 'North', streetTypeId: 'type-Ave' }],
+    ['South Boulevard', { streetName: 'South', streetTypeId: 'type-Blvd' }],
   ])('%s', (route, expected) => {
     expect(parse(route)).toEqual(expected);
   });

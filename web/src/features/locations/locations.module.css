@@ -40,7 +40,7 @@
 
 .filters {
   display: grid;
-  grid-template-columns: minmax(12rem, 2fr) repeat(3, minmax(9rem, 1fr)) auto;
+  grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
   align-items: end;
   gap: var(--space-3);
   margin-bottom: var(--space-4);
@@ -132,11 +132,8 @@
   height: 1rem;
 }
 
-/* The filter bar and the address grids flow: as many columns as fit, never wider than their card, so nothing
-   overflows between the breakpoints (the form column is narrow beside the Record aside). */
-.filters {
-  grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
-}
+/* The filter bar (grid-template-columns above) and the address grids flow: as many columns as fit, never wider than
+   their card, so nothing overflows between the breakpoints (the form column is narrow beside the Record aside). */
 
 .address {
   font-weight: 600;

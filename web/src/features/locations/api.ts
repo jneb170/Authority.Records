@@ -42,7 +42,8 @@ export const LocationPicklists = {
 export const locationKeys = {
   all: ['locations'] as const,
   list: (params: LocationListParams) => ['locations', 'list', params] as const,
-  matches: (addressContains: string, city: string) => ['locations', 'matches', addressContains, city] as const,
+  matches: (addressContains: string, city: string, pageSize: number) =>
+    ['locations', 'matches', addressContains, city, pageSize] as const,
   // Shared with the incident editor's location line (features/incidents/api.ts), so a save here refreshes it there.
   detail: (id: string) => ['locations', 'detail', id] as const,
 };

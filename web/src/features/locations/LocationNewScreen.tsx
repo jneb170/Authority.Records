@@ -78,9 +78,7 @@ function NewLocationForm({ agencyStateId }: { agencyStateId: string }) {
   const [criteria, setCriteria] = useState<MatchCriteria>({ streetNumber: '', streetAddress: '', city: '' });
   const leaving = useRef(false);
 
-  const directions = useQuery(picklistQuery(LocationPicklists.direction)).data ?? [];
-  const streetTypes = useQuery(picklistQuery(LocationPicklists.streetType)).data ?? [];
-  const match = matchQuery(criteria, directions, streetTypes);
+  const match = matchQuery(criteria);
 
   // The possible-match check runs when the user leaves a field that names the street or the city (a focusout
   // listener on the fields' container, which takes no input of its own).

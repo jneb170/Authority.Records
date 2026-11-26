@@ -66,8 +66,13 @@ export function parseStreet(
   let end = tokens.length - 1;
   const result: ParsedStreet = {};
 
-  // 1. Pre-direction: the first token.
-  const pre = find(directions, tokens[start] as string, directionSynonyms);
+  // 1. Pre-direction: the first token, unless every word after it is a street type ("North Ave" is a street named
+  // North, as StreetParser.cs reads it, since it does not know "North" as a direction).
+  const isType = (t: string) => find(streetTypes, t, streetTypeSynonyms) !== undefined;
+  const pre =
+    tokens.length === 1 || tokens.slice(1).some((t) => !isType(t))
+      ? find(directions, tokens[start] as string, directionSynonyms)
+      : undefined;
   if (pre) {
     result.preDirectionId = pre;
     start++;
