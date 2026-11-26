@@ -36,6 +36,7 @@ public static class ModuleCatalog
     public const string Cases = "cases";
     public const string Names = "names";
     public const string Locations = "locations";
+    public const string Property = "property";
     public const string Records = "records";
     public const string Reference = "reference";
     public const string Administration = "administration";
@@ -50,6 +51,7 @@ public static class ModuleCatalog
         new(Cases, "Cases", ["case"], Switchable: true, [Incidents], "Follow-up investigations on incidents."),
         new(Names, "Master name index", ["name"], Switchable: false, [], "People and businesses, shared by the agencies of the jurisdiction."),
         new(Locations, "Locations", ["location"], Switchable: false, [], "The location index, shared by the agencies of the jurisdiction."),
+        new(Property, "Property index", ["property"], Switchable: false, [], "The property index, shared by the agencies of the jurisdiction."),
         new(Records, "On every record", ["records"], Switchable: false, [], "Narratives, people on reports, mugshots, related records, the dashboard and map."),
         new(Reference, "Reference data", ["charge", "picklist", "config"], Switchable: false, [], "Charges, picklists and the agency's settings."),
         new(Administration, "Administration", ["admin", "demo"], Switchable: false, [], "Users, roles, settings and reference data."),

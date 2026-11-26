@@ -1142,6 +1142,30 @@
         ],
         "type": "object"
       },
+      "LocationMapSettingsDto": {
+        "properties": {
+          "mapsApiKey": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "startLatitude": {
+            "format": "double",
+            "type": "number"
+          },
+          "startLongitude": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "mapsApiKey",
+          "startLatitude",
+          "startLongitude"
+        ],
+        "type": "object"
+      },
       "LocationRequest": {
         "properties": {
           "address": {
@@ -3766,6 +3790,27 @@
         ]
       }
     },
+    "/api/v1/locations/map-settings": {
+      "get": {
+        "description": "For users who may read locations, as the location pages give it. The start point is the agency's MapStartCoordinates, else the center of the United States.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocationMapSettingsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "What a location map needs: the jurisdiction's Google Maps browser key (null: no map), and where the map starts",
+        "tags": [
+          "Locations"
+        ]
+      }
+    },
     "/api/v1/locations/{id}": {
       "delete": {
         "parameters": [
@@ -4912,6 +4957,43 @@
           "Lookups"
         ]
       }
+    },
+    "/api/v1/users/display-names": {
+      "get": {
+        "description": "Repeat ids for each user (?ids=...&ids=...), at most 100. Only users in your jurisdiction are named, by name only; anyone else, or a user with no name set, is left out.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "ids",
+            "schema": {
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "type": "array"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The names of these users, as an id-to-name map, for showing who created, changed or locks a record",
+        "tags": [
+          "Users"
+        ]
+      }
     }
   },
   "tags": [
@@ -4932,6 +5014,9 @@
     },
     {
       "name": "Lookups"
+    },
+    {
+      "name": "Users"
     },
     {
       "name": "Modules"

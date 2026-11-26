@@ -561,6 +561,8 @@ public sealed class GetRecordRelationshipsHandlerTests
         public DbSet<CitationReadModel> CitationReadModels { get; set; } = null!;
         public DbSet<NameReadModel> NameReadModels { get; set; } = null!;
         public DbSet<LocationReadModel> LocationReadModels { get; set; } = null!;
+        public DbSet<PropertyItemReadModel> PropertyItemReadModels { get; set; } = null!;
+        public DbSet<PropertyItem> PropertyItems { get; set; } = null!;
         public DbSet<MugshotReadModel> MugshotReadModels => throw new NotImplementedException();
         public DbSet<MugshotLinkReadModel> MugshotLinkReadModels => throw new NotImplementedException();
         public DbSet<IncidentArrestLinkReadModel> IncidentArrestLinkReadModels { get; set; } = null!;
