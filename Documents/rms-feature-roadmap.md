@@ -210,7 +210,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1.7 | Report prints and general data export | 1 | M | 4 | Done: output log, permissions, settings, CSV exports, record prints, HTTP API, screens (spec `Documents/specs/1.7-prints-and-export.md`) |
 | 1.8 | Attachments on any record | 1 | M | 4 | Mugshots only |
 | 1.9 | Vehicle index | 1 | L | 5 | Planned, master indices phase 4 |
-| 1.10 | Property index, with the NIBRS property segment | 1 | L | 5 | In progress: item index, property on reports and owner links built; API and screens next (`Documents/specs/1.10-property-index.md`) |
+| 1.10 | Property index, with the NIBRS property segment | 1 | L | 5 | In progress: item index, property on reports, owner links and the HTTP API built; screens next (`Documents/specs/1.10-property-index.md`) |
 | 1.11 | Property and evidence custody | 1 | L | 5 | Not built |
 | 1.12 | Location index upgrade: intersections, coordinates, beats, premises | 1 | M | 4 | Planned, master indices phase 3 |
 | 1.13 | Organization index | 1 | M | 3 | Planned, master indices phase 6 |
@@ -225,7 +225,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1.22 | Booking record | 1 | L | 3 | Not built |
 | 1.23 | Field-usable layout on tablets and phones | 1 | M | 4 | Desktop-first |
 | 1.24 | Administrative modules: personnel, equipment, fleet, permits, civil process | 1 | L each | 2 | Not built |
-| 1.25 | Authenticated HTTP API over the MediatR requests | 1 | L | 4 | In progress: sign-in, incidents with their lifecycle and report review, narratives, arrests, names, locations, lock takeover, record versions, lookups, map settings, user names |
+| 1.25 | Authenticated HTTP API over the MediatR requests | 1 | L | 4 | In progress: sign-in, incidents with their lifecycle and report review, narratives, arrests, names, locations, property (1.10), lock takeover, record versions, lookups, map settings, user names |
 | 1.26 | Agency configuration and setup: settings catalog with defaults, new-agency setup, export and import | 1 | L | 5 | Key and value settings, editable picklists |
 | 1G.1 | NCIC, TCIC and TLETS queries | 1G | XL | 5 | Not built |
 | 1G.2 | CAD interface | 1G | L per vendor | 5 | `CFSNum` field only |
@@ -670,7 +670,7 @@ towed), and turning `CitationVehicle` into a snapshot of an index record.
 
 ### 1.10 Property index
 
-Effort L · Value 5 · Status: in progress (item index, property on reports, owner links and the stolen notice built; the API and the screens next) · See `Documents/specs/1.10-property-index.md` and `Documents/master-indices-plan.md`, phase 5 · Depends on: builds on #180
+Effort L · Value 5 · Status: in progress (item index, property on reports, owner links, the stolen notice and the HTTP API built; the screens next) · See `Documents/specs/1.10-property-index.md` and `Documents/master-indices-plan.md`, phase 5 · Depends on: builds on #180
 
 Includes NIBRS property description codes, NCIC article and gun codes, serial numbers, and
 automatic cross-reference on serial number when an item is entered.
@@ -845,7 +845,7 @@ agency needs one. Personnel assignments needed by 1.3 are part of 1.3, not this 
 
 ### 1.25 Authenticated HTTP API
 
-Effort L · Value 4 · Status: in progress (sprint 2026-11, `Documents/specs/1.25-http-api-remaining.md`): `/api/v1` in the UI host with cookie sign-in (same accounts and second factor, rate-limited), antiforgery on unsafe methods, problem-details errors, an OpenAPI document for signed-in users, incidents (list, search, read, create, save under the lock, lifecycle transitions, delete and restore, the readiness and possible-duplicate checks, narratives), narratives on their own routes, arrests (list, read, create, save under the lock, the lifecycle, delete and restore, charges, incidents and narratives), names and locations (list, read, create, save under the lock, delete and restore, and name matching with the duplicate check's 409), lock takeover for every record in the API, record versions (`version` on every record, an optional `expectedVersion` on every save, a 409 when it is stale), the picklist and charge lookups, the location map's settings and the names of the users a record names, the client settings (`/agency/settings`) and sign-in options (`/auth/options`) the React front end reads, the agency's settings for administrators (`/configuration/settings`, roadmap 1.26), and TypeScript types generated from a committed OpenAPI snapshot (`web/openapi/v1.json`). Conventions in `.claude/skills/http-api-conventions/SKILL.md`. Not yet: citations, cases, name profile items, merging, mugshots, report persons and the home page (the specification's slices B to G), per-agency client credentials, and auditing beyond what the commands already record · Depends on: nothing to build; 1.3, 1.4 and 1.6 before outside systems use it with real records
+Effort L · Value 4 · Status: in progress (sprint 2026-11, `Documents/specs/1.25-http-api-remaining.md`): `/api/v1` in the UI host with cookie sign-in (same accounts and second factor, rate-limited), antiforgery on unsafe methods, problem-details errors, an OpenAPI document for signed-in users, incidents (list, search, read, create, save under the lock, lifecycle transitions, delete and restore, the readiness and possible-duplicate checks, narratives), narratives on their own routes, arrests (list, read, create, save under the lock, the lifecycle, delete and restore, charges, incidents and narratives), names and locations (list, read, create, save under the lock, delete and restore, and name matching with the duplicate check's 409), the property index and the property on an incident (1.10: list, read, cross-references, create with the duplicate check's 409, save under the lock, delete and restore, match and serial searches by POST, and link, facts, role, refresh and unlink on an incident), lock takeover for every record in the API, record versions (`version` on every record, an optional `expectedVersion` on every save, a 409 when it is stale), the picklist and charge lookups, the location map's settings and the names of the users a record names, the client settings (`/agency/settings`) and sign-in options (`/auth/options`) the React front end reads, the agency's settings for administrators (`/configuration/settings`, roadmap 1.26), and TypeScript types generated from a committed OpenAPI snapshot (`web/openapi/v1.json`). Conventions in `.claude/skills/http-api-conventions/SKILL.md`. Not yet: citations, cases, name profile items, merging, mugshots, report persons and the home page (the specification's slices B to G), per-agency client credentials, and auditing beyond what the commands already record · Depends on: nothing to build; 1.3, 1.4 and 1.6 before outside systems use it with real records
 
 **Why.** RFPs ask for a full API. An offline field client (3.10), a native app (6.1), an
 inbound CAD interface (1G.2) and any replacement front end (decision D0) all need one.
