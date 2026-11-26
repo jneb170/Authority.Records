@@ -9,17 +9,20 @@ namespace Modules.Records.Application.ModuleAccess;
 /// Only switchable modules in the catalogue can be off: a stored row for a core or unknown module is ignored, so a
 /// hand-edited row cannot switch off administration and lock the agency out.
 /// </summary>
-internal sealed class AgencyModules(IApplicationDbContextFactory contexts, AgencyModuleCache cache) : IAgencyModules
+internal sealed class AgencyModules(
+    IApplicationDbContextFactory contexts,
+    AgencyModuleCache cache,
+    IUserOrganization organization) : IAgencyModules
 {
     public bool IsSwitchedOn(Guid agencyId, string moduleKey)
-        => agencyId == Guid.Empty || !cache.Get(agencyId, Load).Contains(moduleKey);
+        => agencyId == Guid.Empty || !cache.Get(agencyId, Load).SwitchedOff.Contains(moduleKey);
 
     public bool IsEnabled(Guid agencyId, string moduleKey)
     {
         if (agencyId == Guid.Empty)
             return true;
 
-        var off = cache.Get(agencyId, Load);
+        var off = cache.Get(agencyId, Load).SwitchedOff;
         return !off.Contains(moduleKey) && ModuleCatalog.DependenciesOf(moduleKey).All(d => !off.Contains(d));
     }
 
@@ -29,31 +32,72 @@ internal sealed class AgencyModules(IApplicationDbContextFactory contexts, Agenc
     // powers are in no module.
     public bool Allows(Guid agencyId, string permission)
         => ModuleCatalog.ForPermission(permission) is not { } module
-           || (agencyId == Guid.Empty ? !module.Switchable : IsEnabled(agencyId, module.Key));
+           || (agencyId == Guid.Empty
+               ? !module.Switchable
+               : IsEnabled(agencyId, module.Key) && LimitsOf(agencyId, module.Key).Count == 0);
+
+    public bool Allows(Guid agencyId, Guid userId, string permission)
+    {
+        if (ModuleCatalog.ForPermission(permission) is not { } module)
+            return true;
+        if (agencyId == Guid.Empty)
+            return !module.Switchable;   // core modules cannot be limited to units
+        if (!IsEnabled(agencyId, module.Key))
+            return false;
+
+        var limits = LimitsOf(agencyId, module.Key);
+        if (limits.Count == 0)
+            return true;
+
+        // The module and every module it depends on that is limited: the user must be in a listed unit of each.
+        var place = organization.For(agencyId, userId).UnitsAndAncestors;
+        return limits.All(listed => listed.Overlaps(place));
+    }
+
+    public IReadOnlySet<Guid>? LimitedTo(Guid agencyId, string moduleKey)
+        => agencyId == Guid.Empty ? null : cache.Get(agencyId, Load).Limits.GetValueOrDefault(moduleKey);
 
     public void Invalidate(Guid agencyId) => cache.Invalidate(agencyId);
 
-    private IReadOnlySet<string> Load(Guid agencyId)
+    /// <summary>The unit limits that apply to <paramref name="moduleKey"/>: its own and those of the modules it depends on.</summary>
+    private List<IReadOnlySet<Guid>> LimitsOf(Guid agencyId, string moduleKey)
+    {
+        if (agencyId == Guid.Empty)
+            return [];
+
+        var limits = cache.Get(agencyId, Load).Limits;
+        return new[] { moduleKey }.Concat(ModuleCatalog.DependenciesOf(moduleKey))
+            .Select(k => limits.GetValueOrDefault(k))
+            .OfType<IReadOnlySet<Guid>>()
+            .ToList();
+    }
+
+    private AgencyModuleState Load(Guid agencyId)
     {
         using var lease = contexts.Create();
 
         // Filters off and the agency named explicitly: the result is cached for every user of the agency, so it
         // must not depend on the tenant of whoever happened to load it. Agency ids are unique across jurisdictions.
-        var switchedOff = lease.Context.AgencyModules
+        var rows = lease.Context.AgencyModules
             .IgnoreQueryFilters()
             .AsNoTracking()
-            .Where(m => m.AgencyId == agencyId && !m.IsDeleted && !m.IsEnabled)
-            .Select(m => m.ModuleKey)
+            .Where(m => m.AgencyId == agencyId && !m.IsDeleted)
+            .ToList()
+            .Where(m => ModuleCatalog.Find(m.ModuleKey) is { Switchable: true })
             .ToList();
 
-        return new HashSet<string>(
-            switchedOff.Where(k => ModuleCatalog.Find(k) is { Switchable: true }),
-            StringComparer.Ordinal);
+        return new AgencyModuleState(
+            new HashSet<string>(rows.Where(m => !m.IsEnabled).Select(m => m.ModuleKey), StringComparer.Ordinal),
+            rows.Where(m => m.LimitedToUnitIds is not null)
+                .ToDictionary(m => m.ModuleKey, m => m.LimitedToUnitIds!, StringComparer.Ordinal));
     }
 }
 
+/// <summary>An agency's module choices: the modules it switched off, and those it limited to units.</summary>
+internal sealed record AgencyModuleState(IReadOnlySet<string> SwitchedOff, IReadOnlyDictionary<string, IReadOnlySet<Guid>> Limits);
+
 /// <summary>
-/// Each agency's switched-off modules, shared by every circuit and request. An entry is replaced when the agency's
+/// Each agency's module choices, shared by every circuit and request. An entry is replaced when the agency's
 /// modules change (<see cref="Invalidate"/>, called by the command that changes them) and expires after
 /// <see cref="Lifetime"/> as a backstop for a change made by another process.
 /// </summary>
@@ -66,22 +110,22 @@ internal sealed class AgencyModuleCache(TimeProvider time)
     private readonly ConcurrentDictionary<Guid, Entry> _entries = new();
     private readonly ConcurrentDictionary<Guid, long> _generations = new();
 
-    private sealed record Entry(IReadOnlySet<string> SwitchedOff, long Generation, DateTimeOffset LoadedAt);
+    private sealed record Entry(AgencyModuleState State, long Generation, DateTimeOffset LoadedAt);
 
-    public IReadOnlySet<string> Get(Guid agencyId, Func<Guid, IReadOnlySet<string>> load)
+    public AgencyModuleState Get(Guid agencyId, Func<Guid, AgencyModuleState> load)
     {
         var generation = _generations.GetValueOrDefault(agencyId);
         if (_entries.TryGetValue(agencyId, out var entry)
             && entry.Generation == generation
             && time.GetUtcNow() - entry.LoadedAt < Lifetime)
-            return entry.SwitchedOff;
+            return entry.State;
 
-        var switchedOff = load(agencyId);
+        var state = load(agencyId);
 
         // Keep it only if no change was saved while it loaded; otherwise the next check loads again.
         if (_generations.GetValueOrDefault(agencyId) == generation)
-            _entries[agencyId] = new Entry(switchedOff, generation, time.GetUtcNow());
-        return switchedOff;
+            _entries[agencyId] = new Entry(state, generation, time.GetUtcNow());
+        return state;
     }
 
     public void Invalidate(Guid agencyId)

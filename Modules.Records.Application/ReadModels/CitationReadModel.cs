@@ -10,6 +10,8 @@ public sealed class CitationReadModel
     public long RecordNumber { get; private set; }
     public Guid JurisdictionId { get; private set; }
     public Guid AgencyId { get; private set; }
+    /// <summary>The unit the record belongs to (roadmap 1.3), copied from the record.</summary>
+    public Guid? OwningUnitId { get; private set; }
     public Guid? DefendantNameId { get; private set; }
     public string Description { get; private set; } = string.Empty;
     public DateTime IssueDate { get; private set; }
@@ -124,4 +126,7 @@ public sealed class CitationReadModel
     // Taking or releasing the lock is not an edit: UpdatedAtUtc and ModifiedBy keep describing the last change.
     public void ApplyLockAcquired(Guid userId) { IsLocked = true; LockedByUserId = userId; }
     public void ApplyLockReleased() { IsLocked = false; LockedByUserId = null; }
+
+    /// <summary>Copies the record's owning unit (roadmap 1.3).</summary>
+    public void ApplyOwningUnit(Guid? unitId) => OwningUnitId = unitId;
 }
