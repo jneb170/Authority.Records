@@ -34,7 +34,9 @@ public sealed record IncidentDto(
     // #134 step 4: OccurredOn's offset when it was entered and the zone the incident keeps. Null on an incident the
     // startup backfill has not reached; the screen then shows it in the agency's zone.
     short?          OccurredOnOffsetMinutes = null,
-    string?         OccurredOnTimeZoneId = null) : IAuditSubject
+    string?         OccurredOnTimeZoneId = null,
+    // Roadmap 1.1: where the report stands in supervisor review (ReviewStatuses).
+    string          ReviewStatus = Modules.Records.Domain.Common.ReviewStatuses.NotRequired) : IAuditSubject
 {
     /// <summary>The incident, for the audit row of a search or list that returned it (roadmap 1.4).</summary>
     public AuditSubject GetAuditSubject() => new(AuditSubjects.Incident, Id, RecordNumber);

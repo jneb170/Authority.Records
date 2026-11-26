@@ -39,7 +39,8 @@ gives it the merge, release or sealing duties the permission model assigns to it
 
 **Permissions (fixed catalogue; which role holds each is per-agency data).** `Permissions`
 (`Modules.Records.Application/Abstractions/Permissions.cs`) is the catalogue, named `area.action`:
-`incident.read`/`write`/`delete`/`reopen`/`archive`/`void`/`clear` (`clear`: the NIBRS exceptional clearance, roadmap 1.2), the same read, write and delete for
+`incident.read`/`write`/`delete`/`reopen`/`archive`/`void`/`approve`/`clear` (`approve`: approve or return a report
+submitted for review, roadmap 1.1; `clear`: the NIBRS exceptional clearance, roadmap 1.2), the same read, write and delete for
 arrests, citations, names and locations, `name.merge`, `records.read`/`write`/`delete` for what hangs off
 any record (narratives, people on reports, mugshots, related records, dashboard and map),
 `records.print` and `records.export` for printing a record and exporting a list (1.7; each one is also
@@ -233,8 +234,11 @@ and audit them.
   (`permission-model.md`): list, count, search, involvement list, read model after
   rebuild, export, audit viewer.
 - Separation of duties: author cannot approve; relaxed only when the agency setting is on. Today:
-  case closure approval, and the direct exceptional clearance by the case's own investigator
-  (`CaseExceptionalClearanceFlowTests`).
+  case closure approval, the direct exceptional clearance by the case's own investigator
+  (`CaseExceptionalClearanceFlowTests`), and incident reports (roadmap 1.1): `incident.approve`
+  (Supervisor, Admin), authors are the creator, submitter and anyone who changed the report since
+  its last approval, and `ReportApprovalMode` = `SelfApproval` is the agency setting. Scope is
+  agency-wide through `IReportReviewerScope` until units exist; 1.3 replaces that registration.
 - Deactivated user and changed role take effect on a live circuit within the validation
   interval.
 - Demo account: can do what the demo script needs and is refused `admin.*`.

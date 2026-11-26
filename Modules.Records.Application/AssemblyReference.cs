@@ -62,6 +62,9 @@ namespace Modules.Records.Application
             services.TryAddSingleton<Roles.AgencyRoleCache>();
             services.TryAddScoped<IAgencyRolePermissions, Roles.AgencyRolePermissions>();
 
+            // Who may decide a report's review beyond the permission (roadmap 1.1): agency-wide until 1.3's units.
+            services.TryAddScoped<Incidents.Review.IReportReviewerScope, Incidents.Review.AgencyWideReportReviewerScope>();
+
             // Agency wall-clock "now" for the arrest and citation future-date rules (#134).
             services.TryAddScoped<Domain.Abstractions.IAgencyTimeZoneProvider, AgencyTimeZoneProvider>();
             services.TryAddScoped<Domain.Abstractions.ILocalTimeEntryPolicyProvider, LocalTimeEntryPolicyProvider>();
