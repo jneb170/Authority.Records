@@ -279,6 +279,29 @@ public sealed class AuditBehaviorTests
         Assert.All(_writer.Entries, e => Assert.Contains("Truncated", e.Payload));
     }
 
+    [Fact]
+    public async Task Two_lists_differing_only_in_a_redacted_value_are_not_coalesced()
+    {
+        // A list filtered by an identifier: both rows say "provided"; the comparison uses an in-memory digest of each.
+        await Run(new ListThing(Ssn: "111-11-1111"), (IReadOnlyList<Item>)[]);
+        await Run(new ListThing(Ssn: "222-22-2222"), (IReadOnlyList<Item>)[]);
+        await Run(new ListThing(Ssn: "222-22-2222"), (IReadOnlyList<Item>)[]);
+
+        Assert.Equal(2, _writer.Entries.Count);
+        Assert.All(_writer.Entries, e => Assert.DoesNotContain("1111", e.Payload));
+        Assert.All(_writer.Entries, e => Assert.DoesNotContain("2222", e.Payload));
+    }
+
+    [Fact]
+    public async Task A_search_is_never_coalesced()
+    {
+        // A search is the user's act each time; only a page load's views and lists repeat themselves (D18).
+        await Run(new SearchThing("Doe", Ssn: null, Photo: null), (IReadOnlyList<Item>)[]);
+        await Run(new SearchThing("Doe", Ssn: null, Photo: null), (IReadOnlyList<Item>)[]);
+
+        Assert.Equal(2, _writer.Entries.Count);
+    }
+
     // --- Attribution (D19) --------------------------------------------------------------------------------------
 
     [Fact]
@@ -315,6 +338,20 @@ public sealed class AuditBehaviorTests
     }
 
     [Fact]
+    public async Task A_refused_search_with_long_criteria_keeps_its_error()
+    {
+        var behavior = Behavior<SearchMany, IReadOnlyList<Item>>();
+        var terms = Enumerable.Range(0, 40).Select(_ => new string('a', 150)).ToList();
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            behavior.Handle(new SearchMany(terms), _ => throw new UnauthorizedAccessException("no"), default));
+
+        using var payload = JsonDocument.Parse(Assert.Single(_writer.Entries).Payload);
+        Assert.Equal(nameof(UnauthorizedAccessException), payload.RootElement.GetProperty("Error").GetString());
+        Assert.True(payload.RootElement.GetProperty("Criteria").GetProperty("Truncated").GetBoolean());
+    }
+
+    [Fact]
     public async Task A_refusal_that_showed_the_caller_records_names_them()
     {
         // The name duplicate check refuses the create and shows the matching people.
@@ -327,6 +364,9 @@ public sealed class AuditBehaviorTests
         var entry = Assert.Single(_writer.Entries);
         Assert.Equal(AuditOutcomes.Failed, entry.Outcome);
         Assert.Contains(shown.GetAuditSubject(), entry.Subjects);
+        // Shown, not changed: the message says the refusal showed the record.
+        Assert.EndsWith("Showed name 41.", entry.Message);
+        Assert.StartsWith("Failed: change to incident", entry.Message);
     }
 
     [Fact]
@@ -345,15 +385,17 @@ public sealed class AuditBehaviorTests
     }
 
     [Fact]
-    public async Task A_search_names_at_most_a_page_of_the_records_it_returned()
+    public async Task A_search_names_every_record_it_returned_and_a_list_its_page()
     {
+        // An unpaged search (the name picker) shows everything it found; a list shows a page.
         var found = Enumerable.Range(0, 450).Select(i => new Item(Guid.NewGuid(), i)).ToList();
 
         await Run(new SearchThing("Doe", Ssn: null, Photo: null), (IReadOnlyList<Item>)found);
+        await Run(new ListThing(Ssn: null), (IReadOnlyList<Item>)found);
 
-        var entry = Assert.Single(_writer.Entries);
-        Assert.Equal(450, entry.ResultCount);
-        Assert.Equal(Modules.Records.Application.Common.Paging.ListPaging.MaxPageSize, entry.Subjects.Count);
+        Assert.Equal([450, 450], _writer.Entries.Select(e => e.ResultCount!.Value));
+        Assert.Equal(found.Select(i => i.GetAuditSubject()), _writer.Entries[0].Subjects);
+        Assert.Equal(Modules.Records.Application.Common.Paging.ListPaging.MaxPageSize, _writer.Entries[1].Subjects.Count);
     }
 
     [Fact]
@@ -450,6 +492,10 @@ public sealed class AuditBehaviorTests
 
 [Audited(AuditKind.View, Subject = AuditSubjects.Incident, SubjectKey = nameof(RecordNumber))]
 public sealed record ViewThing(long RecordNumber) : IRequest<string?>;
+
+[Audited(AuditKind.List)]
+public sealed record ListThing(
+    [property: AuditRedact(AuditMask.Token, AuditIdentifier.SocialSecurityNumber)] string? Ssn) : IRequest<IReadOnlyList<Item>>;
 
 [Audited(AuditKind.Search)]
 public sealed record SearchMany(IReadOnlyList<string> Terms) : IRequest<IReadOnlyList<Item>>;

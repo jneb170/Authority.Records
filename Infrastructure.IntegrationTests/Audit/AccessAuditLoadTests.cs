@@ -73,6 +73,11 @@ public sealed class AccessAuditLoadTests(ITestOutputHelper output) : IDisposable
             }
         })).ToList();
 
+        // The reads start once a save has gone through, so they always run beside a writer, however slow the machine.
+        var started = Stopwatch.StartNew();
+        while (Volatile.Read(ref writes) == 0 && failures.IsEmpty && started.Elapsed < TimeSpan.FromSeconds(30))
+            await Task.Delay(10);
+
         await Task.WhenAll(Enumerable.Range(0, Sessions).Select(session => Task.Run(async () =>
         {
             for (var read = 0; read < ReadsPerSession; read++)

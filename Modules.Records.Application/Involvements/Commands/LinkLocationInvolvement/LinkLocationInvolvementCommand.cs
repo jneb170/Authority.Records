@@ -16,4 +16,9 @@ public sealed record LinkLocationInvolvementCommand(
     Guid OwnerId,
     Guid LocationId,
     Guid RoleId,
-    DateTime? InvolvedOn = null) : IRequest<Guid>;
+    DateTime? InvolvedOn = null) : IRequest<Guid>, IAuditSubjectSource
+{
+    /// <summary>The record and the location being linked, so a refused link names both (roadmap 1.4).</summary>
+    public IEnumerable<AuditSubject> GetAuditSubjects() =>
+        [AuditSubject.ById(AuditSubjects.FromOwnerType(OwnerType), OwnerId), AuditSubject.ById(AuditSubjects.Location, LocationId)];
+}

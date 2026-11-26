@@ -23,6 +23,11 @@ public static class AuditMessages
         };
     }
 
+    /// <summary>"Showed name 1001 and 2 more." for records a refusal showed the caller (the name duplicate check).</summary>
+    public static string Shown(IReadOnlyList<AuditSubject> subjects) =>
+        subjects.Count == 0 ? string.Empty
+        : $"Showed {Name(subjects[0])}{(subjects.Count > 1 ? $" and {subjects.Count - 1} more" : "")}.";
+
     private static string Describe(AuditKind kind, string requestName, IReadOnlyList<AuditSubject> subjects, int? resultCount)
     {
         var subject = subjects.Count > 0 ? Name(subjects[0]) : null;

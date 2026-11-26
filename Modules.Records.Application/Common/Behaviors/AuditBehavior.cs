@@ -44,8 +44,8 @@ public sealed class AuditBehavior<TRequest, TResponse>(
     /// <summary>How long an audit write may take before the read it records is refused.</summary>
     public static readonly TimeSpan WriteTimeout = TimeSpan.FromSeconds(5);
 
-    /// <summary>The most records one row lists: a search's first page, an export's rows.</summary>
-    public const int MaxSubjects = 10_000;
+    /// <summary>The most records one row lists: the largest export an agency may allow, so an export is named whole.</summary>
+    public const int MaxSubjects = Modules.Records.Domain.Common.ConfigurationKeys.MaxExportMaxRows;
 
     private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
 
@@ -79,7 +79,7 @@ public sealed class AuditBehavior<TRequest, TResponse>(
             {
                 var outcome = RequestExceptionClassifier.Classify(exception);
                 await TryWriteAsync(
-                    Build(request, rule, scope, actor, occurredOnUtc, stopwatch.Elapsed, outcome, default, exception).Entry,
+                    Build(request, rule, scope, actor, occurredOnUtc, stopwatch.Elapsed, outcome, default, exception),
                     refuseOnFailure: false);
                 throw;
             }
@@ -93,10 +93,11 @@ public sealed class AuditBehavior<TRequest, TResponse>(
         if (!ShouldWriteSuccess(rule, scope, succeeded))
             return response;
 
-        var (entry, criteria) = Build(request, rule, scope, actor, occurredOnUtc, stopwatch.Elapsed, succeeded, response, exception: null);
+        var entry = Build(request, rule, scope, actor, occurredOnUtc, stopwatch.Elapsed, succeeded, response, exception: null);
 
-        // A Blazor page load runs its queries in prerender and again in the circuit: the second is coalesced (D18).
-        var coalesceKey = rule.IsRead && rule.Kind is not (AuditKind.Print or AuditKind.Export) ? CoalesceKey(entry, criteria) : null;
+        // A Blazor page load runs its views and lists in prerender and again in the circuit: the second is coalesced
+        // (D18). A search, an export, an administrative read and an audit read are acts of the user's, each recorded.
+        var coalesceKey = rule.Kind is AuditKind.View or AuditKind.List ? CoalesceKey(entry, ComparableCriteria(rule, request)) : null;
         if (coalesceKey is not null && coalescer.IsRecent(coalesceKey))
             return response;
 
@@ -144,8 +145,7 @@ public sealed class AuditBehavior<TRequest, TResponse>(
         _ => true,
     } || outcome != AuditOutcomes.Succeeded;
 
-    /// <returns>The row, and its criteria in full (the row's <c>Payload</c> may be cut short), for coalescing.</returns>
-    private (AuditAccessEntry Entry, string Criteria) Build(
+    private AuditAccessEntry Build(
         TRequest request,
         AuditRequestRule rule,
         AuditScope scope,
@@ -157,60 +157,62 @@ public sealed class AuditBehavior<TRequest, TResponse>(
         Exception? exception)
     {
         var subjects = new List<AuditSubject>(SafeRequestSubjects(rule, request));
-        if (exception is IAuditSubjects disclosed)
+        var named = new HashSet<AuditSubject>(subjects);
+        void Name(IEnumerable<AuditSubject> more, int cap)
         {
-            // A refusal that showed the caller records (the name duplicate check's matches) names them, as a search
-            // would (roadmap 1.4).
-            foreach (var subject in disclosed.GetAuditSubjects().Take(ListPaging.MaxPageSize))
+            foreach (var subject in more)
             {
-                if (!subjects.Contains(subject))
+                if (subjects.Count >= cap)
+                    break;
+                if (named.Add(subject))
                     subjects.Add(subject);
             }
         }
+
+        // A refusal that showed the caller records (the name duplicate check's matches) names them, as a search would.
+        var shown = 0;
+        if (exception is IAuditSubjects disclosed)
+        {
+            var before = subjects.Count;
+            Name(disclosed.GetAuditSubjects(), before + ListPaging.MaxPageSize);
+            shown = subjects.Count - before;
+        }
+
         int? resultCount = null;
         if (exception is null && rule.Kind is AuditKind.Search or AuditKind.List or AuditKind.Export or AuditKind.View or AuditKind.AuditRead)
         {
-            // A view names extra records only when its response says so (IAuditSubjects); a search's or export's items
-            // are the records it returned.
-            // A list or an audit read records only how many it returned, so it reads no items.
-            // D12: a search names the records of its first page at most; an export every record it holds.
-            var cap = rule.Kind == AuditKind.Export ? MaxSubjects : ListPaging.MaxPageSize;
+            // D12: a search or an export names every record it returned or holds (up to the largest export an agency
+            // may allow); a list the records of the page it showed; a view extra records only when its response names
+            // them (IAuditSubjects); an audit read only how many it returned.
+            var cap = rule.Kind == AuditKind.List ? ListPaging.MaxPageSize : MaxSubjects;
             var (returned, count) = AuditRequestRule.ResponseSubjects(
-                response, cap, itemsToo: rule.Kind is AuditKind.Search or AuditKind.Export);
+                response, cap, itemsToo: rule.Kind is AuditKind.Search or AuditKind.Export or AuditKind.List);
             if (rule.Kind is AuditKind.Search or AuditKind.List or AuditKind.AuditRead)
                 resultCount = count;
-            if (rule.Kind is AuditKind.Search or AuditKind.Export or AuditKind.View)
-            {
-                foreach (var subject in returned)
-                {
-                    if (subjects.Count >= cap)
-                        break;
-                    if (!subjects.Contains(subject))
-                        subjects.Add(subject);
-                }
-            }
+            if (rule.Kind is not AuditKind.AuditRead)
+                Name(returned, cap);
             if (rule.Kind == AuditKind.Export)
                 resultCount = count ?? subjects.Count;
         }
 
         var (jurisdictionId, agencyId, userId) = actor;
         // A refused or failed search keeps its criteria too, redacted as on success: what was tried matters as much.
-        var kept = rule.KeepsCriteria ? AuditCriteria.SerializeFull(request, tokenizer) : null;
-        string criteria;
+        // Bounded on their own, so a refusal's error codes are never cut away with long criteria.
+        var kept = rule.KeepsCriteria ? SafeCriteria(rule, request) : null;
+        string payload;
         if (exception is null)
         {
-            criteria = kept ?? "{}";
+            payload = kept ?? "{}";
         }
         else
         {
             var described = JsonSerializer.SerializeToNode(RequestExceptionClassifier.Describe(exception))!.AsObject();
             if (kept is not null)
                 described["Criteria"] = JsonNode.Parse(kept);
-            criteria = described.ToJsonString();
+            payload = described.ToJsonString();
         }
-        var payload = AuditCriteria.Bound(criteria);
 
-        return (new AuditAccessEntry
+        return new AuditAccessEntry
         {
             Category = AuditCategories.Of(rule.Kind),
             ActionType = rule.Kind.ToString(),
@@ -230,9 +232,45 @@ public sealed class AuditBehavior<TRequest, TResponse>(
             ResponseBytes = exception is null && rule.Kind is AuditKind.Print or AuditKind.Export ? AuditRequestRule.ResponseBytes(response) : null,
             Subjects = subjects,
             ResultCount = resultCount,
-            Message = AuditMessages.For(rule.Kind, rule.RequestName, subjects, resultCount, outcome),
+            // Records the refusal showed are not what the request was about: "Rejected: change (CreateName). Showed …".
+            Message = shown > 0
+                ? AuditMessages.For(rule.Kind, rule.RequestName, subjects[..^shown], resultCount, outcome) + " " + AuditMessages.Shown(subjects[^shown..])
+                : AuditMessages.For(rule.Kind, rule.RequestName, subjects, resultCount, outcome),
             Payload = payload,
-        }, criteria);
+        };
+    }
+
+    /// <summary>The criteria as the row keeps them; a request they cannot be read from must not lose its row.</summary>
+    private string SafeCriteria(AuditRequestRule rule, TRequest request)
+    {
+        try
+        {
+            return AuditCriteria.Serialize(request, tokenizer);
+        }
+        catch (Exception exception)
+        {
+            _logger.LogWarning(exception, "Could not read the audit criteria of {RequestName}.", rule.RequestName);
+            return """{"Unreadable":true}""";
+        }
+    }
+
+    /// <summary>
+    /// What two reads are compared by: their criteria in full, with each redacted value as an in-memory keyed digest
+    /// rather than "provided", so two searches for different numbers, or different free text, are never one read.
+    /// </summary>
+    private string ComparableCriteria(AuditRequestRule rule, TRequest request)
+    {
+        if (!rule.KeepsCriteria)
+            return "{}";
+        try
+        {
+            return AuditCriteria.SerializeForComparison(request);
+        }
+        catch (Exception)
+        {
+            // Never coalesced, then: a unique key.
+            return Guid.NewGuid().ToString();
+        }
     }
 
     private IReadOnlyList<AuditSubject> SafeRequestSubjects(AuditRequestRule rule, TRequest request)
@@ -303,7 +341,8 @@ public sealed class AuditBehavior<TRequest, TResponse>(
         // before sign-in issues a session id (PR 4).
         var who = $"{entry.SessionId ?? entry.UserId?.ToString() ?? "system"}@{entry.Source}:{entry.ClientAddress}";
         var what = string.Join('|', entry.Subjects.Select(s => $"{s.RecordType}:{s.RecordId}:{s.RecordNumber}"));
-        // The criteria in full, not the row's payload, which is only a length when they are long.
+        // The criteria in full, not the row's payload, which is only a length when they are long and "provided" for
+        // every redacted value.
         var digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(criteria + "\n" + what)));
         // The outcome too: a "not found" must never coalesce the successful read that follows it.
         return $"{who}\n{entry.RequestName}\n{entry.AgencyId}\n{entry.Outcome}\n{digest}";

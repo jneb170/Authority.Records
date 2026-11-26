@@ -1,6 +1,9 @@
 using System.Collections;
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Modules.Records.Application.Abstractions.Audit;
 
@@ -29,9 +32,22 @@ public static class AuditCriteria
     public static string Serialize(object request, IAuditIdentifierTokenizer tokenizer) =>
         Bound(SerializeFull(request, tokenizer));
 
-    /// <summary>The criteria of <paramref name="request"/> as JSON, redacted, at any length: what coalescing compares.</summary>
+    /// <summary>The criteria of <paramref name="request"/> as JSON, redacted, at any length.</summary>
     public static string SerializeFull(object request, IAuditIdentifierTokenizer tokenizer) =>
-        JsonSerializer.Serialize(Walk(request, tokenizer, 0) ?? new Dictionary<string, object?>(), Json);
+        JsonSerializer.Serialize(Walk(request, (redact, value) => Redact(redact, value, tokenizer), 0) ?? new Dictionary<string, object?>(), Json);
+
+    /// <summary>
+    /// The criteria at any length, each redacted value replaced by a keyed digest whose key lives only in this process,
+    /// for telling two requests apart in memory (coalescing). Never written anywhere.
+    /// </summary>
+    public static string SerializeForComparison(object request) =>
+        JsonSerializer.Serialize(Walk(request, static (_, value) => ComparisonDigest(value), 0) ?? new Dictionary<string, object?>(), Json);
+
+    private static readonly byte[] ComparisonKey = RandomNumberGenerator.GetBytes(32);
+
+    private static string ComparisonDigest(object value) =>
+        Convert.ToHexString(HMACSHA256.HashData(ComparisonKey, Encoding.UTF8.GetBytes(
+            Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty)));
 
     /// <summary>The criteria as the row keeps them: as they are, or a note of their length when they are too long.</summary>
     public static string Bound(string json) =>
@@ -56,7 +72,7 @@ public static class AuditCriteria
             || t == typeof(TimeSpan);
     }
 
-    private static object? Walk(object? value, IAuditIdentifierTokenizer tokenizer, int depth)
+    private static object? Walk(object? value, Func<AuditRedactAttribute, object, string> redactor, int depth)
     {
         if (value is null)
             return null;
@@ -78,7 +94,7 @@ public static class AuditCriteria
             {
                 if (items.Count == MaxItems)
                     break;
-                items.Add(Walk(item, tokenizer, depth + 1));
+                items.Add(Walk(item, redactor, depth + 1));
             }
             return items;
         }
@@ -104,8 +120,8 @@ public static class AuditCriteria
 
             var redact = property.GetCustomAttribute<AuditRedactAttribute>(inherit: true);
             result[property.Name] = redact is null
-                ? Walk(propertyValue, tokenizer, depth + 1)
-                : Redact(redact, propertyValue, tokenizer);
+                ? Walk(propertyValue, redactor, depth + 1)
+                : redactor(redact, propertyValue);
         }
 
         return result;
