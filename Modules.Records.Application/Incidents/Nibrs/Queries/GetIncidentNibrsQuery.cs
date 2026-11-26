@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -12,6 +13,7 @@ namespace Modules.Records.Application.Incidents.Nibrs.Queries;
 
 /// <summary>The incident's NIBRS offense, victim and offender segments, the problems the NIBRS check finds, and what the linked charges suggest.</summary>
 [RequiresPermission(Permissions.IncidentRead)]
+[Audited(AuditKind.View, Subject = AuditSubjects.Incident, SubjectKey = nameof(IncidentId))]
 public sealed record GetIncidentNibrsQuery(Guid IncidentId) : IRequest<IncidentNibrsDto>;
 
 public sealed record IncidentNibrsDto(

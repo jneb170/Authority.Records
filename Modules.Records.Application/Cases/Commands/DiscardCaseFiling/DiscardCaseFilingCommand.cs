@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
 using Modules.Records.Application.Abstractions;
@@ -8,6 +9,7 @@ namespace Modules.Records.Application.Cases.Commands.DiscardCaseFiling;
 
 /// <summary>Discards a draft filing that will not be sent. It stays on the case, marked discarded.</summary>
 [RequiresPermission(Permissions.CaseWork)]
+[Audited(AuditKind.Change)]
 public sealed record DiscardCaseFilingCommand(Guid FilingId) : IRequest;
 
 public sealed class DiscardCaseFilingValidator : AbstractValidator<DiscardCaseFilingCommand>

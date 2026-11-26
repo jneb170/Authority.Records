@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Abstractions;
@@ -9,6 +10,7 @@ namespace Modules.Records.Application.Locations.Queries.SearchLocations;
 /// Address search uses case-insensitive contains on StreetAddress, City, and CommonPlaceName.
 /// </summary>
 [RequiresPermission(Permissions.LocationRead)]
+[Audited(AuditKind.Search)]
 public sealed record SearchLocationsQuery(
     string? AddressContains   = null,
     string? City              = null,

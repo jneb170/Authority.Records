@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Settings;
@@ -12,6 +13,7 @@ namespace Modules.Records.Application.Configurations.Queries.GetAgencySettings;
 /// listed apart so they can be seen and deleted.
 /// </summary>
 [RequiresPermission(Permissions.ConfigRead)]
+[Audited(AuditKind.Admin)]
 public sealed record GetAgencySettingsQuery : IRequest<AgencySettingsView>;
 
 /// <summary>Where a setting stands against its default. A string in the API.</summary>

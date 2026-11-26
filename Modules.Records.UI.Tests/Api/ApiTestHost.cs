@@ -176,6 +176,20 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         await db.SaveChangesAsync();
     }
 
+    /// <summary>Test check only: the audit rows written for a user (roadmap 1.4), oldest first.</summary>
+    public async Task<List<Modules.Records.Application.ReadModels.AuditLogReadModel>> AuditRowsForAsync(Guid userId)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var db = new global::Shared.Infrastructure.Persistence.AppDbContext(
+            new Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<global::Shared.Infrastructure.Persistence.AppDbContext>()
+                .UseSqlite(connection).Options,
+            new FixedTenant(JurisdictionId, AgencyA),
+            new NoDispatch());
+        return await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.ToListAsync(
+            db.AuditLogReadModels.Where(a => a.UserId == userId).OrderBy(a => a.OccurredOnUtc));
+    }
+
     /// <summary>
     /// Test arrangement only: sets an agency setting, as the settings page would. The two test agencies start with
     /// <c>ReportApprovalRequired</c> = <c>None</c> (roadmap 1.1), so tests that open incident reports through the API

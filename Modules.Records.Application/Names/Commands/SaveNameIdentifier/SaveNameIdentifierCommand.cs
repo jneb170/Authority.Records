@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Names.Profile;
@@ -15,11 +16,12 @@ namespace Modules.Records.Application.Names.Commands.SaveNameIdentifier;
 /// </para>
 /// </summary>
 [RequiresPermission(Permissions.NameWrite)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.Name, SubjectKey = nameof(NameId))]
 public sealed record SaveNameIdentifierCommand(
     Guid NameId,
     Guid? ItemId,
     Guid IdentifierTypeId,
-    string Value,
+    [property: AuditRedact(AuditMask.Omit)] string Value,
     string? IssuingAuthority,
     string? SourceOwnerType = null,
     Guid? SourceOwnerId = null,

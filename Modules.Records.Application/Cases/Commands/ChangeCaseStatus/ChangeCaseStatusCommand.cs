@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
 using Modules.Records.Application.Abstractions;
@@ -12,6 +13,7 @@ namespace Modules.Records.Application.Cases.Commands.ChangeCaseStatus;
 /// do this on their own case; supervisors and admins on any case.
 /// </summary>
 [RequiresPermission(Permissions.CaseWork)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.Case, SubjectKey = nameof(CaseId))]
 public sealed record ChangeCaseStatusCommand(Guid CaseId, CaseStatus Status, string? Reason) : IRequest;
 
 public sealed class ChangeCaseStatusValidator : AbstractValidator<ChangeCaseStatusCommand>

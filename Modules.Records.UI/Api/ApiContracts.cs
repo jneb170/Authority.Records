@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
+using Modules.Records.Application.Configurations.Transfer;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Incidents.Queries.FindPossibleDuplicateIncidents;
 using Modules.Records.Application.Locations.Commands.CreateLocation;
@@ -710,3 +711,24 @@ public sealed record CitationOffenseDetailsRequest(
 public sealed record CitationIssueCheckResponse(
     IReadOnlyList<Modules.Records.Domain.Common.CitationIssueProblem> Problems,
     IReadOnlyList<Modules.Records.Domain.Common.CitationIssueProblem> Warnings);
+
+/// <summary>A configuration file to compare with the caller's agency.</summary>
+/// <param name="Document">The file, as <c>GET /configuration/export</c> returns it.</param>
+/// <param name="ChangeStateAndTimeZone">Take the file's state and time zone; without it the agency keeps its own.</param>
+public sealed record PreviewConfigurationImportRequest(AgencyConfigurationDocument? Document, bool ChangeStateAndTimeZone = false)
+{
+    public PreviewAgencyConfigurationImportQuery ToQuery() => new(Document!, ChangeStateAndTimeZone);
+}
+
+/// <summary>A configuration file to apply to the caller's agency, after its preview.</summary>
+/// <param name="Sections">The sections to import, each one the file lists.</param>
+/// <param name="BaseFingerprint">The preview's <c>baseFingerprint</c>.</param>
+public sealed record ImportConfigurationRequest(
+    AgencyConfigurationDocument? Document,
+    IReadOnlyList<string>? Sections,
+    string? BaseFingerprint,
+    bool ChangeStateAndTimeZone = false)
+{
+    public ImportAgencyConfigurationCommand ToCommand() =>
+        new(Document!, Sections ?? [], BaseFingerprint ?? string.Empty, ChangeStateAndTimeZone);
+}

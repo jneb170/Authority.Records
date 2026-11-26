@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -14,6 +15,7 @@ namespace Modules.Records.Application.Printing.Reports;
 /// number and the agency's handling marking, which the page prints in its footer.
 /// </summary>
 [RequiresPermission(Permissions.RecordsPrint)]
+[Audited(AuditKind.Print, Subject = AuditSubjects.Name, SubjectKey = nameof(RecordNumber))]
 public sealed record RecordNamePrintCommand(long RecordNumber) : IRequest<RecordedPrint>;
 
 /// <summary>A print the browser draws: its output number, the handling line, and who printed it, to print with it.</summary>
@@ -26,6 +28,7 @@ public sealed record RecordedPrint(string OutputNumber, string Marking, string P
 /// Returns the output number. The form itself carries no internal marking or output number.
 /// </summary>
 [RequiresPermission(Permissions.CitationRead)]
+[Audited(AuditKind.Print, Subject = AuditSubjects.Citation, SubjectKey = nameof(RecordNumber))]
 public sealed record RecordCitationFormPrintCommand(long RecordNumber) : IRequest<string>;
 
 public sealed class RecordNamePrintValidator : AbstractValidator<RecordNamePrintCommand>
