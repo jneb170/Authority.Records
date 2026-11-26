@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Arrests.Commands.SaveArrestPage;
 using Modules.Records.Application.Tests.Infrastructure;
@@ -25,6 +26,8 @@ public sealed class SaveArrestPageHandlerTests
         var locationId = location.Id;
 
         var tenantProvider = new TestTenantProvider(jurisdictionId, agencyId, userId);
+
+        db.Access = RecordAccess.AllOf(agencyId);
         var modificationContext = new UserModificationContext(userId);
         var handler = new SaveArrestPageHandler(db, tenantProvider, modificationContext);
 
@@ -119,6 +122,8 @@ public sealed class SaveArrestPageHandlerTests
         var userId = Guid.NewGuid();
 
         var tenantProvider = new TestTenantProvider(jurisdictionId, agencyId, userId);
+
+        db.Access = RecordAccess.AllOf(agencyId);
         var modificationContext = new UserModificationContext(userId);
         var handler = new SaveArrestPageHandler(db, tenantProvider, modificationContext);
 
@@ -174,6 +179,8 @@ public sealed class SaveArrestPageHandlerTests
         var userId = Guid.NewGuid();
 
         var tenantProvider = new TestTenantProvider(jurisdictionId, agencyId, userId);
+
+        db.Access = RecordAccess.AllOf(agencyId);
         var modificationContext = new UserModificationContext(userId);
         var handler = new SaveArrestPageHandler(db, tenantProvider, modificationContext);
 
@@ -233,6 +240,8 @@ public sealed class SaveArrestPageHandlerTests
         var userId = Guid.NewGuid();
 
         var tenantProvider = new TestTenantProvider(jurisdictionId, agencyId, userId);
+
+        db.Access = RecordAccess.AllOf(agencyId);
         var modificationContext = new UserModificationContext(userId);
         var handler = new SaveArrestPageHandler(db, tenantProvider, modificationContext);
 
@@ -323,6 +332,8 @@ public sealed class SaveArrestPageHandlerTests
         var userId = Guid.NewGuid();
 
         var tenantProvider = new TestTenantProvider(jurisdictionId, agencyId, userId);
+
+        db.Access = RecordAccess.AllOf(agencyId);
         var modificationContext = new UserModificationContext(userId);
         var handler = new SaveArrestPageHandler(db, tenantProvider, modificationContext);
 

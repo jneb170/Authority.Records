@@ -31,7 +31,7 @@ public sealed class GetCitationsByIncidentHandler
 
         var results = await _dbContext.CitationReadModels
             .AsNoTracking()
-            .WhereAgencyScoped(_tenantProvider.GetAgencyId())
+            .WhereVisibleTo(_dbContext.Access)
             .Where(c => citationIds.Contains(c.Id))
             .ToListAsync(cancellationToken);
 
