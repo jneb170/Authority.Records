@@ -39,7 +39,8 @@ gives it the merge, release or sealing duties the permission model assigns to it
 
 **Permissions (fixed catalogue; which role holds each is per-agency data).** `Permissions`
 (`Modules.Records.Application/Abstractions/Permissions.cs`) is the catalogue, named `area.action`:
-`incident.read`/`write`/`delete`/`reopen`/`archive`/`void`, the same read, write and delete for
+`incident.read`/`write`/`delete`/`reopen`/`archive`/`void`/`approve`/`clear` (`approve`: approve or return a report
+submitted for review, roadmap 1.1; `clear`: the NIBRS exceptional clearance, roadmap 1.2), the same read, write and delete for
 arrests, citations, names and locations, `name.merge`, `records.read`/`write`/`delete` for what hangs off
 any record (narratives, people on reports, mugshots, related records, dashboard and map),
 `records.print` and `records.export` for printing a record and exporting a list (1.7; each one is also
@@ -73,6 +74,33 @@ cannot be given to an agency role, `Super` is not editable, and `Admin` always k
 `admin.roles` (`RolePermissions.LockedFor`). Each change is audited with what was added and removed.
 Not yet: creating, renaming or retiring roles, per-agency or dated role assignments (a user's roles are
 still Identity roles, the same in every agency they belong to), units and scope.
+
+**Modules (1.3, the first build slice).** `ModuleCatalog` (`Modules.Records.Application/Abstractions`) groups the
+permissions into modules by area: incidents, arrests, citations and cases can be switched off per agency; names,
+locations, records, reference data, administration and audit are core. A switched-off module is an `AgencyModule`
+row in `app.db` (`GetAgencyModulesQuery`, `SetAgencyModuleCommand`, `GET`/`PUT /api/v1/modules`, `admin.roles`).
+`IAgencyModules` answers from a per-agency cache that the command clears; `IAgencyRolePermissions.IsGranted` asks it, so
+a module switched off, or one its module depends on (cases needs incidents), takes its permissions from everyone in
+the agency, and every guard (requests, page policies, nav links, the sign-in response's permission list) agrees. Rows
+for a core or unknown module are ignored. `Demo:DisabledModules` (comma-separated keys) switches modules off for the
+demo agency on each start, and a bad key stops the start. A new permission area must join a module:
+`ModuleCatalogTests` fails otherwise, and `RequestRolesBaseline.tsv` records each request's module. Not yet: modules
+limited to units (needs the organisation structure).
+
+**What a user may see in queries (1.3).** `IApplicationDbContext.Access` is a `RecordAccess` snapshot: the active
+agency, the user, and which record types the user can read (a case needs `case.read` and `incident.read`). Every query
+over incidents, arrests, citations, cases and involvements applies it with `WhereVisibleTo`
+(`Common/Extensions/AgencyScopeExtensions.cs`), writes included (a write that links another record needs its read
+permission); `WhereAgencyScoped` is gone. Names and locations shown on another record's page (relationships,
+involvements) are limited by `name.read` and `location.read`. So a record type the user cannot read is absent from
+lists, counts, relationships, the name profile, name links and merge preview, report persons, the dashboard, map and
+activity feed, and the case queues. `AgencyRecordAccess.CanAccessOwnerAsync` asks the owner's read permission too, so
+narratives, mugshots, involvements and charge links follow their owner; a narrative linked to no record is visible
+only to its author, a photo linked to no record only to its agency. Writes follow the same rule: linking people,
+uploading photos, linking an arrest or citation to an incident and relinking a name's records need the owner's read
+permission, so `records.write` (a core permission) never reaches a switched-off module's records. The Blazor record
+pages and the dashboard only load and show the record types the user can read. Record restrictions and scopes extend
+`RecordAccess` in later slices.
 
 **Page guards.** `Pages/_Imports.razor` applies `[Authorize]` to every page, so any
 signed-in user can reach any page that does not narrow it. Pages narrow with
@@ -131,7 +159,7 @@ log viewers. It records changes. It does not record views, searches, prints or e
 | No scope: no "own", no unit | A supervisor is a supervisor of the whole agency |
 | No organisation structure | No routing of approvals, no unit queues |
 | No record-level restriction | Juvenile, sensitive and internal records are visible to every user in the agency |
-| No separation of duties | Nothing stops approving one's own work once approval exists |
+| Separation of duties only where approval exists | Cases bar the investigator and the requester from approving a suspension or closure, and the case's own investigator from changing the incident's exceptional clearance directly (roadmap 1.2), each relaxed only by the agency's self-approval setting, which the audit trail marks. Report review (1.1) and other approvals have none yet |
 | Closed-record amendment is unreachable | A closed record can only be reopened, not corrected in place (lock takeover now exists, #127) |
 | No view, search or export auditing | Misuse cannot be investigated; falls short of the CJIS audit events in `ncic-cjis` |
 | `Admin` doubles as "sees everything" | Privileged administration is not separated from record access |
@@ -227,7 +255,12 @@ and audit them.
 - Restriction tests per surface in "Where a restricted record can leak"
   (`permission-model.md`): list, count, search, involvement list, read model after
   rebuild, export, audit viewer.
-- Separation of duties: author cannot approve; relaxed only when the agency setting is on.
+- Separation of duties: author cannot approve; relaxed only when the agency setting is on. Today:
+  case closure approval, the direct exceptional clearance by the case's own investigator
+  (`CaseExceptionalClearanceFlowTests`), and incident reports (roadmap 1.1): `incident.approve`
+  (Supervisor, Admin), authors are the creator, submitter and anyone who changed the report since
+  its last approval, and `ReportApprovalMode` = `SelfApproval` is the agency setting. Scope is
+  agency-wide through `IReportReviewerScope` until units exist; 1.3 replaces that registration.
 - Deactivated user and changed role take effect on a live circuit within the validation
   interval.
 - Demo account: can do what the demo script needs and is refused `admin.*`.

@@ -33,8 +33,8 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
 |---|---|
 | `web/src/api/` | `client.ts` (the one HTTP client), `problems.ts` (ApiProblem), `agency.ts` (agency settings), `schema.gen.ts` (generated, gitignored) |
 | `web/src/auth/` | Session (`session.ts`), cross-tab session events (`sessionEvents.ts`), the return-path check (`returnPath.ts`), permission names (`permissions.ts`) |
-| `web/src/components/` | Shared components: `Button`, `fields.tsx`, `form.tsx`, `DataTable`, `Pager`, `PageHeader`, `StatusMessage`, `ProblemMessage`, `ConfirmDialog`, `StatusBadge`, `LockBadge` |
-| `web/src/locks/` | `useRecordLock.ts` and `LockBanner.tsx` |
+| `web/src/components/` | Shared components: `Button`, `fields.tsx`, `form.tsx`, `DataTable`, `Pager`, `PageHeader`, `StatusMessage`, `ProblemMessage`, `ConfirmDialog`, `StatusBadge`, `LockBadge`, `SearchComboBox` (search-as-you-type picker over server results) |
+| `web/src/locks/` | `useRecordLock.ts`, `LockBanner.tsx`, `TakeOverDialog.tsx`, `takeOverRoutes.ts`, `lockEvents.ts` |
 | `web/src/layout/` | `AppFrame` (skip link, landmarks, drawer), `AppShell` (signed-in layout), `navigation.tsx`, `shortcuts.ts`, `focusHeading.ts` |
 | `web/src/routes/base.tsx`, `web/src/router.tsx` | Root, sign-in and signed-in routes; the route tree |
 | `web/src/theme/` | `tokens.css` (every visual value), `global.css`, `fonts.ts`, `preferences.ts` (theme and density) |
@@ -98,8 +98,14 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
   clock-change handling) comes from `useAgencySettings()`, never a literal.
 - **The request body is typed from the contract**: `toUpdateRequest(...)` returns `… satisfies UpdateIncidentRequest`,
   so a renamed contract field breaks `tsc`. A save replaces every field, so values the screen does not edit are sent
-  back as the record has them, and a field the user did not touch is sent exactly as loaded (`toUpdateRequest`,
-  `incidentForm.ts`).
+  back as the record has them, and a field the user did not touch is sent as the newest read has it, an unchanged
+  time to the second (`toUpdateRequest`, `incidentForm.ts`; the next rule).
+- **A save sends untouched fields from the newest read, not from the first load.** A lock can lapse with edits on
+  screen while another user saves the record; when this user takes the lock again and saves, every field they did not
+  edit must go back as the newest read has it, or the other user's change is silently reverted (the save request
+  carries no version, so the server cannot refuse it). Refresh the form from each new read with
+  `reset(latest, { keepDirtyValues: true })` and build the body from the dirty fields over the newest read
+  (`withLatest` in `web/src/features/incidents/incidentForm.ts`, used in `IncidentScreen.tsx`).
 - **The server is the authority.** After a 400 `validation`, `applyServerErrors` puts each error on the field it
   names, through one map from the validator's property names (`serverFields` in `IncidentScreen.tsx`); the rest go
   to the summary. Any other problem is a `ProblemMessage`, never a field error.
@@ -122,8 +128,43 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
 - Pass `onLockChanged` that invalidates the record's queries, so `isLocked` and `lockedByUserId` are re-read after
   Modify, Save and Release.
 - A 409 lock conflict keeps the user's edits on screen; the banner names the holder when the 409 does (the record
-  itself carries only the holder's id, so on load it says "another user").
-  Lock takeover is on the Blazor page until the API has it (`classicHref`).
+  itself carries only the holder's id, so on load it says "another user"). The banner shows lock refusals itself, so
+  a save's `catch` leaves them to it (`e instanceof ApiProblem && e.isLockConflict`, `IncidentScreen.tsx`) rather
+  than show the same refusal twice.
+- **Lock take-over** (issue #127) is the banner's, for every record type the API can take a lock over on
+  (incidents, arrests, names, locations, narratives: `web/src/locks/takeOverRoutes.ts`, found from the area's `releaseUrl`).
+  A screen gets it by passing what it already passes; nothing else:
+  - The banner offers **Modify** also while someone else holds the lock. The server's refusal names the holder and
+    says whether this user's roles may take over (`canTakeOver`, the agency's `LockTakeoverRoles`); only then, and
+    only when `canEdit`, does the banner offer **Take over the lock…**. It never decides who may take over itself.
+    Pass `holder.userId` (the record's `lockedByUserId`): a refusal naming someone else is then out of date, and the
+    banner neither names them nor offers to take their lock.
+  - The take-over route moves whoever's lock it finds, so the hook asks for the lock first: free, the user simply
+    gets it; held by someone other than the user the dialog named, nothing is taken and the new holder is offered.
+    (The lock can still change hands in the moment between that check and the take-over; only an expected-holder
+    parameter on the API would close it.) Editing then starts once the record on screen shows this user holding the
+    lock, whatever `onLockChanged` returns; if that read does not come, the lock is let go and the dialog says so.
+  - The dialog (`TakeOverDialog.tsx`) names whose lock it is, asks for a required reason (250 characters, the
+    domain's limit; it goes in the audit trail), focuses the reason, sends on Enter and cancels on Escape. A refused
+    reason (400) stays on the field; any other refusal (403, a lock freed or taken meanwhile) closes it and the
+    banner says why, and focus goes to that message. A transient failure (offline, 429, 5xx) keeps the dialog and
+    the reason. Returning the invalidation from `onLockChanged` (`() => queryClient.invalidateQueries(...)`) lets the
+    hook wait for it too; the banner's own wait for the newest read does not depend on it.
+  - The former holder finds out on their next save, renew or release: the HTTP client reports every lock refusal
+    (`web/src/locks/lockEvents.ts`), and while a screen edits, **any other write about the record first renews the
+    lock and is not sent if that is refused or gets no answer**. Names, locations and Draft incidents may be saved without the lock
+    when nobody holds it, so without this a former holder's save after the new holder released would put stale
+    values over the new ones. The banner then says who took the lock, when (the agency's zone and clock) and why,
+    keeps what they typed on screen read only so they can copy it, offers no Save or Modify, and offers **Show the
+    newest version**, which calls `onRelease`: the screen confirms discarding the changes and resets the form, as
+    `IncidentScreen.tsx` does. A screen with a form must pass that `onRelease`.
+  - An edit that ended unsaved (lapsed, lost) keeps its values protected: **Modify again** first renews, so a lock
+    taken over meanwhile ends in the notice rather than a fresh lock over the new holder's work (and when that
+    renewal gets no answer, it takes no lock and says so); a refused Modify again stays in that state; **Show the newest version** is always offered there; and take-over is offered only
+    from a clean view, so a take-over never starts with stale values and nothing typed is dropped without the user
+    choosing.
+  - `classicHref` (the classic page, for take-over) is shown only for a record type the API cannot take over yet
+    (citations); a screen may keep passing it.
 - The record decides who may edit: `canEdit` is the permission (`hasPermission`) and the lifecycle state, and the
   server still refuses what it must.
 
@@ -174,8 +215,14 @@ user typed (`incidentForm.ts`), and `toOffsetIso` for the API. The field's descr
 
 `useShortcuts({ new, modify, save, release })` (`web/src/layout/shortcuts.ts`) binds the jurisdiction's hotkeys from
 `/agency/settings` while the screen is mounted, and returns them to show in `<kbd>` (`showBinding`). A key pressed
-inside a dialog, menu or listbox is left to it, so Escape closes that first. Offer only the actions the screen
-currently allows (`IncidentScreen.tsx`).
+inside a dialog, menu or listbox is left to it, so Escape closes that first, and Escape typed in a combobox (a
+`SearchComboBox` picker) is left to it too: Release is Escape by default, and closing a list must not release the lock
+(`leftToControl`). Offer only the actions the screen currently allows (`IncidentScreen.tsx`).
+
+**Pickers** over server results are `SearchComboBox` (`web/src/components/SearchComboBox.tsx`): the screen owns the
+typed text and a query keyed on it (debounced, `features/incidents/LocationPicker.tsx`), the component owns the keyboard.
+Search before create is an extra option after the results ("New location…"). Its list stays closed below the search's
+minimum length, so a choice that clears the text does not leave the page hidden behind an open, empty list.
 
 ## Types from the OpenAPI document
 
@@ -198,8 +245,10 @@ currently allows (`IncidentScreen.tsx`).
 - **Playwright** (`web/e2e/`, `web/playwright.config.ts`) against the published host:
   `scripts/run-local-demo.sh --fresh`, then `cd web && npx playwright test`. Sign in with `signInAsVisitor` (each
   visitor is its own user, so two contexts can test a lock conflict) and fail on console errors and CSP violations
-  with `watchForErrors` (`web/e2e/helpers.ts`). Query by role and accessible name, as a screen reader would
-  (`web/e2e/incidents.spec.ts`).
+  with `watchForErrors` (`web/e2e/helpers.ts`; pass the statuses a test provokes on purpose, such as 409). Query by
+  role and accessible name, as a screen reader would (`web/e2e/incidents.spec.ts`). Visitors are Supervisors; for a
+  user the agency does not let do something, change the agency's setting as the admin (`signInAsAdmin`,
+  `setAgencySetting`) and put it back afterwards (`web/e2e/lock-takeover.spec.ts`).
 - **The axe crawl** (`scripts/demo-browser/a11y.js`) checks each `/app/` page at desktop and phone width in light and
   dark; add the new screens to its `/app/` entries.
 - CI: the `Front end` job (`.github/workflows/deploy.yml`) lints, typechecks, tests, audits and builds; the

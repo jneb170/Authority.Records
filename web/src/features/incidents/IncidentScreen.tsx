@@ -1,17 +1,19 @@
 // One incident, read and edited under its lock: the reference screen for forms, locks and server errors
-// (Documents/specs/frontend-shell.md). Covers the report's own fields; offenses, people, narratives, NIBRS and the
-// lifecycle actions stay on the classic page until incidents move here as a module.
-import { useEffect, useMemo, useState } from 'react';
-import { useForm } from 'react-hook-form';
+// (Documents/specs/frontend-shell.md), growing to parity with the Blazor incident page in the slices of
+// Documents/specs/web-incidents.md. People, narratives, NIBRS and the lifecycle actions stay on the classic page until
+// their slices land.
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useController, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useBlocker } from '@tanstack/react-router';
+import { Link, useBlocker, useNavigate } from '@tanstack/react-router';
 import { ExternalLink, MapPin } from 'lucide-react';
 import { useAgencySettings, type AgencySettings } from '../../api/agency';
+import { ApiProblem } from '../../api/problems';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
-import { ErrorSummary, Form, FormTextField, applyServerErrors, serverFieldKey } from '../../components/form';
+import { ErrorSummary, Form, FormTextField, applyServerErrors, fieldId, serverFieldKey } from '../../components/form';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusBadge } from '../../components/StatusBadge';
@@ -22,11 +24,34 @@ import { useRecordLock } from '../../locks/useRecordLock';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import { formatInstant, resolveLocal, utcInstant } from '../../time/zonedTime';
 import { NotFoundScreen } from '../../layout/NotFoundScreen';
-import { incidentKeys, incidentLockRoutes, incidentQuery, locationQuery, saveIncident, type Incident } from './api';
+import {
+  incidentChargesQuery,
+  incidentKeys,
+  incidentLockRoutes,
+  incidentQuery,
+  locationQuery,
+  saveIncident,
+  type Incident,
+} from './api';
+import { takeHandover } from './handover';
+import { LocationPicker, locationLine, locationSub } from './LocationPicker';
+import { OffensesSection } from './OffensesSection';
+import {
+  hasStagedCharges,
+  noStagedCharges,
+  occurredOnDate,
+  stageAdd,
+  stageRemove,
+  toChargeChanges,
+  unstageRemove,
+  type StagedCharges,
+} from './offenses';
 import {
   incidentFormSchema,
+  incidentLimits,
   occurredOnValues,
   toUpdateRequest,
+  withLatest,
   type IncidentFormValues,
   occurredOnChoices,
 } from './incidentForm';
@@ -42,6 +67,7 @@ const labels: Record<keyof IncidentFormValues, string> = {
   description: 'Description',
   occurredOn: 'Occurred on',
   occurredOnChoice: 'Which occurrence',
+  locationId: 'Location',
 };
 
 /** The validator's property names (`Details.IncidentNum`, `OccurredOnTimeZoneId`) → the form's fields. */
@@ -52,11 +78,12 @@ const serverFields: Record<string, keyof IncidentFormValues> = {
   description: 'description',
   occurredon: 'occurredOn',
   occurredontimezoneid: 'occurredOn',
+  locationid: 'locationId',
 };
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export function IncidentScreen({ id }: { id: string }) {
+export function IncidentScreen({ id, startEditing = false }: { id: string; startEditing?: boolean }) {
   const { data: incident, error } = useQuery({
     ...incidentQuery(id),
     refetchOnWindowFocus: true,
@@ -69,19 +96,29 @@ export function IncidentScreen({ id }: { id: string }) {
   if (error) return <ProblemMessage error={error} action="Could not load the incident" />;
   if (settingsError) return <ProblemMessage error={settingsError} action="Could not load your agency's settings" />;
   if (!incident || !settings) return <p aria-busy="true">Loading the incident…</p>;
-  return <IncidentEditor incident={incident} settings={settings} />;
+  return <IncidentEditor incident={incident} settings={settings} startEditing={startEditing} />;
 }
 
-function IncidentEditor({ incident, settings }: { incident: Incident; settings: AgencySettings }) {
+function IncidentEditor({
+  incident,
+  settings,
+  startEditing,
+}: {
+  incident: Incident;
+  settings: AgencySettings;
+  startEditing: boolean;
+}) {
   const user = useCurrentUser();
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const zone = incident.occurredOnTimeZoneId ?? settings.timeZoneId;
   const clock = settings.timeDisplayFormat;
   const lock = useRecordLock(
     `incident:${incident.id}`,
     settings.lockTimeoutSeconds,
     incidentLockRoutes(incident.id),
-    () => void queryClient.invalidateQueries({ queryKey: incidentKeys.all }),
+    // Returned, so that after a lock take-over editing starts from the newest read.
+    () => queryClient.invalidateQueries({ queryKey: incidentKeys.all }),
   );
 
   const editing = lock.mode === 'editing';
@@ -89,6 +126,10 @@ function IncidentEditor({ incident, settings }: { incident: Incident; settings: 
   const [unplaced, setUnplaced] = useState<string[]>([]);
   const [saved, setSaved] = useState(false);
   const [failedSubmits, setFailedSubmits] = useState(0);
+  const [staged, setStaged] = useState<StagedCharges>(noStagedCharges);
+  // The linked charges need charge.read (GetChargesByIncidentQuery); a role without it is told, not shown an error.
+  const canReadCharges = hasPermission(user, Permissions.chargeRead);
+  const charges = useQuery({ ...incidentChargesQuery(incident.id), enabled: canReadCharges });
 
   const defaults = useMemo(() => valuesOf(incident, zone), [incident, zone]);
   const form = useForm<IncidentFormValues>({
@@ -98,11 +139,15 @@ function IncidentEditor({ incident, settings }: { incident: Incident; settings: 
     defaultValues: defaults,
   });
   const { control, handleSubmit, reset, formState, watch } = form;
+  // The location is a form value without a text input: bind it, so choosing one re-renders and marks the form dirty.
+  const { field: location } = useController({ name: 'locationId', control });
 
-  // A fresh read of the record (after a save, on focus) replaces the values unless the user has unsaved edits.
+  // A fresh read of the record (after a save, on focus, after Modify) replaces every value the user has not edited, and
+  // keeps the edits: a change another user saved while this user's lock had lapsed shows up, and is not sent back as
+  // this screen first loaded it (withLatest does the same for the save itself).
   useEffect(() => {
-    if (!formState.isDirty) reset(defaults);
-  }, [defaults, formState.isDirty, reset]);
+    reset(defaults, { keepDirtyValues: true });
+  }, [defaults, reset]);
 
   // Renew the lock on input, as the Blazor page does on activity.
   useEffect(() => {
@@ -112,13 +157,48 @@ function IncidentEditor({ incident, settings }: { incident: Incident; settings: 
 
   const canEdit =
     hasPermission(user, Permissions.incidentWrite) && editable.has(incident.status) && !incident.isDeleted;
+  // Only for taking the lock on arrival below: Modify itself is offered on a held record too (the refusal names the
+  // holder and says whether this user may take over).
   const heldByOther = incident.isLocked && incident.lockedByUserId !== user.userId;
-  // The record carries the holder's id only; a refused Modify (409) names them, so use that name when there is one.
+
+  // Arriving from "Create report" (?edit=1): the values it could not save, as unsaved changes, and the lock taken
+  // on arrival so the officer lands editing. Both once; the parameter is then dropped so Back and reload do not
+  // repeat them.
+  const arrived = useRef(false);
+  // Values handed over are the only copy of what the officer entered: leaving asks even when the lock was not taken.
+  const [handedOver, setHandedOver] = useState(false);
+  useEffect(() => {
+    if (arrived.current) return;
+    arrived.current = true;
+    const handover = takeHandover(queryClient, incident.id);
+    if (handover) {
+      setHandedOver(true);
+      form.setValue('occurredOn', handover.values.occurredOn, { shouldDirty: true });
+      form.setValue('occurredOnChoice', handover.values.occurredOnChoice, { shouldDirty: true });
+      form.setValue('locationId', handover.values.locationId, { shouldDirty: true });
+      setStaged({ add: handover.charges, remove: [] });
+      setSaveError(handover.problem);
+    }
+    if (startEditing) {
+      if (canEdit && !heldByOther) void lock.startEditing();
+      void navigate({
+        to: '/incidents/$incidentId',
+        params: { incidentId: incident.id },
+        search: {},
+        replace: true,
+      });
+    }
+  }, [queryClient, incident.id, startEditing, form, canEdit, heldByOther, lock, navigate]);
+
+  const stage = (change: (s: StagedCharges) => StagedCharges) => {
+    lock.noteActivity();
+    setStaged(change);
+  };
+  const pending = formState.isDirty || hasStagedCharges(staged);
+  // The record carries the holder's id only; a refused Modify (409) names them. The banner takes that name, and the
+  // take-over it offers, only while the refusal names the holder the record shows (`userId`).
   const holder = incident.isLocked
-    ? {
-        isYou: incident.lockedByUserId === user.userId,
-        name: lock.problem?.problem.lockedBy?.displayName ?? undefined,
-      }
+    ? { isYou: incident.lockedByUserId === user.userId, userId: incident.lockedByUserId }
     : undefined;
 
   const submit = handleSubmit(
@@ -127,10 +207,16 @@ function IncidentEditor({ incident, settings }: { incident: Incident; settings: 
       setUnplaced([]);
       setSaved(false);
       try {
-        const updated = await saveIncident(incident.id, toUpdateRequest(values, incident, zone, settings, defaults));
+        // Untouched fields go back as the newest read has them, not as this screen first loaded them.
+        const sent = withLatest(values, defaults, formState.dirtyFields);
+        const updated = await saveIncident(
+          incident.id,
+          toUpdateRequest(sent, incident, zone, settings, defaults, toChargeChanges(staged)),
+        );
         if (updated) queryClient.setQueryData(incidentKeys.detail(incident.id), updated);
         await queryClient.invalidateQueries({ queryKey: incidentKeys.all });
         reset(updated ? valuesOf(updated, zone) : values);
+        setStaged(noStagedCharges);
         setSaved(true);
         // The save is done; a failed release only leaves the lock to lapse, and is not a failed save.
         await lock.stopEditing().catch(() => undefined);
@@ -139,7 +225,8 @@ function IncidentEditor({ incident, settings }: { incident: Incident; settings: 
         if (handled) {
           setUnplaced(rest);
           setFailedSubmits((n) => n + 1);
-        } else {
+        } else if (!(e instanceof ApiProblem && e.isLockConflict)) {
+          // A lock refusal is the banner's to show: it says who took the lock, when and why, and keeps the edits.
           setSaveError(e);
         }
       }
@@ -148,20 +235,23 @@ function IncidentEditor({ incident, settings }: { incident: Incident; settings: 
   );
 
   const bindings = useShortcuts({
-    modify: canEdit && !editing && !heldByOther ? () => void lock.startEditing() : undefined,
+    // New starts a report on the React screen; leaving with unsaved changes asks first (the blocker below).
+    new: hasPermission(user, Permissions.incidentWrite) ? () => void navigate({ to: '/incidents/new' }) : undefined,
+    // Also on a record someone else holds: the refusal names them and says whether this user may take over.
+    modify: canEdit && !editing && !lock.takenOver ? () => void lock.startEditing() : undefined,
     save: editing && !formState.isSubmitting ? () => void submit() : undefined,
     release: editing ? () => void release() : undefined,
   });
 
   const [confirmRelease, setConfirmRelease] = useState(false);
   const release = async () => {
-    if (formState.isDirty) setConfirmRelease(true);
+    if (pending) setConfirmRelease(true);
     else await lock.stopEditing();
   };
 
   // Leaving with unsaved edits asks first, for links inside the app and for closing the tab, also after the lock
   // lapsed or was lost (the values are still on screen, waiting for Modify again).
-  const unsaved = formState.isDirty && (editing || lock.mode === 'lapsed' || lock.mode === 'lost');
+  const unsaved = pending && (editing || handedOver || lock.mode === 'lapsed' || lock.mode === 'lost');
   const blocker = useBlocker({
     shouldBlockFn: () => unsaved,
     enableBeforeUnload: () => unsaved,
@@ -230,7 +320,6 @@ function IncidentEditor({ incident, settings }: { incident: Incident; settings: 
         holder={holder}
         canEdit={canEdit}
         isSaving={formState.isSubmitting}
-        classicHref={heldByOther ? `/incidents/${incident.recordNumber}` : undefined}
         onRelease={() => void release()}
         shortcuts={{
           modify: showBinding(bindings?.modify),
@@ -262,7 +351,7 @@ function IncidentEditor({ incident, settings }: { incident: Incident; settings: 
                 isRequired
                 mono
                 isReadOnly={!editing}
-                maxLength={30}
+                maxLength={incidentLimits.incidentNum}
               />
               <FormTextField
                 formId={formId}
@@ -271,7 +360,7 @@ function IncidentEditor({ incident, settings }: { incident: Incident; settings: 
                 label={labels.cfsNum}
                 mono
                 isReadOnly={!editing}
-                maxLength={30}
+                maxLength={incidentLimits.number}
               />
               <FormTextField
                 formId={formId}
@@ -280,7 +369,7 @@ function IncidentEditor({ incident, settings }: { incident: Incident; settings: 
                 label={labels.localNum}
                 mono
                 isReadOnly={!editing}
-                maxLength={30}
+                maxLength={incidentLimits.number}
               />
             </div>
           </section>
@@ -315,8 +404,47 @@ function IncidentEditor({ incident, settings }: { incident: Incident; settings: 
                   />
                 )}
               </div>
-              <Location id={incident.locationId} />
+              {editing ? (
+                <LocationPicker
+                  id={fieldId(formId, 'locationId')}
+                  value={location.value}
+                  onChange={location.onChange}
+                  canRead={hasPermission(user, Permissions.locationRead)}
+                  canCreate={
+                    hasPermission(user, Permissions.locationWrite) && hasPermission(user, Permissions.locationRead)
+                  }
+                  canReadPicklists={hasPermission(user, Permissions.picklistRead)}
+                  agencyState={settings.state}
+                  error={formState.errors.locationId?.message}
+                />
+              ) : (
+                <Location id={location.value} />
+              )}
             </div>
+          </section>
+
+          <section className={styles.card} aria-labelledby="sec-offenses">
+            <h2 id="sec-offenses" className={styles.cardTitle}>
+              Offenses
+            </h2>
+            {!canReadCharges && (
+              <p className={styles.muted}>Your role cannot read charges, so the offenses are not shown here.</p>
+            )}
+            {charges.error && <ProblemMessage error={charges.error} action="Could not load the offenses" />}
+            {/* Staged charges (from a handover too) stay visible when the linked ones could not be read: the save sends them. */}
+            {((canReadCharges && !charges.error) || hasStagedCharges(staged)) && (
+              <OffensesSection
+                linked={charges.error || !canReadCharges ? [] : charges.data}
+                staged={staged}
+                onAdd={(c) => stage((s) => stageAdd(s, c, charges.data ?? []))}
+                onRemove={(chargeId) => stage((s) => stageRemove(s, chargeId))}
+                onUndoRemove={(chargeId) => stage((s) => unstageRemove(s, chargeId))}
+                isEditing={editing}
+                canSearch={hasPermission(user, Permissions.chargeRead)}
+                occurredOnDate={occurredOnDate(watch('occurredOn'))}
+                pickerId={fieldId(formId, 'charge')}
+              />
+            )}
           </section>
 
           <section className={styles.card} aria-labelledby="sec-desc">
@@ -331,7 +459,7 @@ function IncidentEditor({ incident, settings }: { incident: Incident; settings: 
               multiline
               rows={4}
               isReadOnly={!editing}
-              maxLength={500}
+              maxLength={incidentLimits.description}
             />
           </section>
         </Form>
@@ -356,15 +484,18 @@ function IncidentEditor({ incident, settings }: { incident: Incident; settings: 
       <ConfirmDialog
         isOpen={confirmRelease}
         title="Discard your changes?"
-        confirmLabel="Discard and release"
+        confirmLabel={editing ? 'Discard and release' : 'Discard and show the newest version'}
         onCancel={() => setConfirmRelease(false)}
         onConfirm={() => {
           setConfirmRelease(false);
           reset(defaults);
+          setStaged(noStagedCharges);
           void lock.stopEditing();
         }}
       >
-        Releasing the lock without saving loses the changes you made.
+        {editing
+          ? 'Releasing the lock without saving loses the changes you made.'
+          : 'These changes were not saved. Copy anything you need first: the form then shows the newest saved version.'}
       </ConfirmDialog>
       <ConfirmDialog
         isOpen={blocker.status === 'blocked'}
@@ -380,7 +511,9 @@ function IncidentEditor({ incident, settings }: { incident: Incident; settings: 
 }
 
 function Location({ id }: { id: string | null | undefined }) {
-  const { data } = useQuery({ ...locationQuery(id ?? ''), enabled: Boolean(id) });
+  const user = useCurrentUser();
+  const canRead = hasPermission(user, Permissions.locationRead);
+  const { data } = useQuery({ ...locationQuery(id ?? ''), enabled: Boolean(id) && canRead });
   return (
     <div>
       <p className={styles.fakeLabel}>Location</p>
@@ -390,12 +523,16 @@ function Location({ id }: { id: string | null | undefined }) {
           {id ? (
             <>
               <p className={styles.locationLine}>
-                {data ? data.streetLine || data.streetAddress || data.address : 'Loading…'}
+                {!canRead
+                  ? 'A location is recorded; your role cannot read locations.'
+                  : data
+                    ? locationLine(data)
+                    : 'Loading…'}
               </p>
-              {data && <p className={styles.locationSub}>{[data.city, data.zip].filter(Boolean).join(' ')}</p>}
+              {data && <p className={styles.locationSub}>{locationSub(data)}</p>}
             </>
           ) : (
-            <p className={styles.locationSub}>No location. Choose one in the classic view.</p>
+            <p className={styles.locationSub}>No location yet.</p>
           )}
         </div>
       </div>
@@ -410,6 +547,7 @@ function valuesOf(incident: Incident, zone: string): IncidentFormValues {
     cfsNum: incident.details.cfsNum ?? '',
     localNum: incident.details.localNum ?? '',
     description: incident.details.description ?? '',
+    locationId: incident.locationId ?? null,
   };
 }
 

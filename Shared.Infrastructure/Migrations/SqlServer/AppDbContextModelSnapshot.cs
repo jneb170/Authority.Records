@@ -565,6 +565,13 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                     b.Property<Guid?>("ReopenedByUserId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("ReviewStatus")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasDefaultValue("NotRequired");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(50)
@@ -1444,6 +1451,58 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                         .IsUnique();
 
                     b.ToTable("AgencyConfigurations");
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.AgencyModule", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsEnabled")
+                        .HasColumnType("bit");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("ModifiedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("ModifiedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ModuleKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<long>("Version")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("JurisdictionId", "AgencyId", "ModuleKey")
+                        .IsUnique();
+
+                    b.ToTable("AgencyModules");
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.AgencyPrintLogo", b =>
@@ -3147,12 +3206,24 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                     b.Property<Guid>("AgencyId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<bool>("ApprovalWasSelf")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime?>("ApprovedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("ApprovedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<string>("CFSNum")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
                         .HasMaxLength(30)
                         .HasColumnType("nvarchar(30)")
                         .HasDefaultValue("");
+
+                    b.Property<bool?>("CargoTheft")
+                        .HasColumnType("bit");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
@@ -3163,6 +3234,13 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                     b.Property<string>("Description")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("ExceptionalClearance")
+                        .HasMaxLength(1)
+                        .HasColumnType("nvarchar(1)");
+
+                    b.Property<DateOnly?>("ExceptionalClearanceDate")
+                        .HasColumnType("date");
 
                     b.Property<string>("IncidentNum")
                         .IsRequired()
@@ -3218,6 +3296,13 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                     b.Property<Guid?>("ReopenedByUserId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("ReviewStatus")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasDefaultValue("NotRequired");
+
                     b.Property<byte[]>("RowVersion")
                         .IsConcurrencyToken()
                         .IsRequired()
@@ -3247,6 +3332,8 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
 
                     b.HasIndex("RecordNumber")
                         .IsUnique();
+
+                    b.HasIndex("AgencyId", "ReviewStatus");
 
                     b.HasIndex("JurisdictionId", "AgencyId", "IncidentNum")
                         .IsUnique()
@@ -3418,6 +3505,36 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                         .IsUnique();
 
                     b.ToTable("IncidentCitationLinks");
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.IncidentContributor", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("IncidentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("LastChangedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("IncidentId", "UserId")
+                        .IsUnique();
+
+                    b.HasIndex("JurisdictionId", "AgencyId");
+
+                    b.ToTable("IncidentContributors", (string)null);
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.Location", b =>
@@ -5066,6 +5183,151 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                     b.ToTable("PicklistSettings");
                 });
 
+            modelBuilder.Entity("Modules.Records.Domain.Entities.PropertyInvolvement", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("InvolvedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsValueUnknown")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("ItemNumber")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("LinkedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("LinkedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("LocationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("ModifiedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("ModifiedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("OwnerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("OwnerType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<Guid>("PropertyItemId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int?>("Quantity")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Remarks")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<Guid>("RoleId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsRequired()
+                        .HasColumnType("varbinary(max)");
+
+                    b.Property<int>("SequenceNumber")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("UnlinkedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("UnlinkedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<long?>("Value")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid?>("ValueSourceId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<long>("Version")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PropertyItemId");
+
+                    b.HasIndex("OwnerType", "OwnerId", "PropertyItemId");
+
+                    b.HasIndex("JurisdictionId", "OwnerType", "OwnerId", "RoleId");
+
+                    b.HasIndex("OwnerType", "OwnerId", "PropertyItemId", "RoleId")
+                        .IsUnique()
+                        .HasFilter("[IsDeleted] = 0");
+
+                    b.HasIndex("OwnerType", "OwnerId", "RoleId", "SequenceNumber")
+                        .IsUnique();
+
+                    b.ToTable("PropertyInvolvements", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.PropertyInvolvementDrug", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("DrugTypeCode")
+                        .IsRequired()
+                        .HasMaxLength(2)
+                        .HasColumnType("nvarchar(2)");
+
+                    b.Property<Guid>("DrugTypeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("LineNumber")
+                        .HasColumnType("int");
+
+                    b.Property<string>("MeasurementCode")
+                        .IsRequired()
+                        .HasMaxLength(2)
+                        .HasColumnType("nvarchar(2)");
+
+                    b.Property<Guid>("MeasurementId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("PropertyInvolvementId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal?>("Quantity")
+                        .HasPrecision(12, 3)
+                        .HasColumnType("decimal(12,3)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PropertyInvolvementId", "LineNumber")
+                        .IsUnique();
+
+                    b.ToTable("PropertyInvolvementDrugs", (string)null);
+                });
+
             modelBuilder.Entity("Modules.Records.Domain.Entities.PropertyItem", b =>
                 {
                     b.Property<Guid>("Id")
@@ -5211,6 +5473,38 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                     b.HasIndex("JurisdictionId", "SerialNumber");
 
                     b.ToTable("PropertyItems");
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.PropertyReportItemNumber", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("ItemNumber")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("OwnerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("OwnerType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<Guid>("PropertyItemId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PropertyItemId");
+
+                    b.HasIndex("OwnerType", "OwnerId", "ItemNumber")
+                        .IsUnique();
+
+                    b.HasIndex("OwnerType", "OwnerId", "PropertyItemId")
+                        .IsUnique();
+
+                    b.ToTable("PropertyReportItemNumbers", (string)null);
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.RecordOutput", b =>
@@ -5504,6 +5798,13 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                                 .IsRequired()
                                 .HasMaxLength(50)
                                 .HasColumnType("nvarchar(50)");
+
+                            b1.Property<string>("ExceptionalClearanceCode")
+                                .HasMaxLength(1)
+                                .HasColumnType("nvarchar(1)");
+
+                            b1.Property<DateOnly?>("ExceptionalClearanceDate")
+                                .HasColumnType("date");
 
                             b1.Property<string>("Kind")
                                 .IsRequired()
@@ -5976,6 +6277,56 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                                 .HasForeignKey("IncidentId");
                         });
 
+                    b.OwnsMany("Modules.Records.Domain.Entities.IncidentReview", "Reviews", b1 =>
+                        {
+                            b1.Property<Guid>("Id")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<string>("Comments")
+                                .HasMaxLength(2000)
+                                .HasColumnType("nvarchar(2000)");
+
+                            b1.Property<DateTime?>("DecidedAtUtc")
+                                .HasColumnType("datetime2");
+
+                            b1.Property<Guid?>("DecidedByUserId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<Guid>("IncidentId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<bool>("IsSelfApproval")
+                                .HasColumnType("bit");
+
+                            b1.Property<int>("NibrsErrorCount")
+                                .HasColumnType("int");
+
+                            b1.Property<int>("NibrsWarningCount")
+                                .HasColumnType("int");
+
+                            b1.Property<string>("Outcome")
+                                .IsRequired()
+                                .HasMaxLength(20)
+                                .HasColumnType("nvarchar(20)");
+
+                            b1.Property<DateTime>("SubmittedAtUtc")
+                                .HasColumnType("datetime2");
+
+                            b1.Property<Guid>("SubmittedByUserId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("IncidentId", "SubmittedAtUtc");
+
+                            b1.HasIndex("Outcome", "SubmittedAtUtc");
+
+                            b1.ToTable("IncidentReviews", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("IncidentId");
+                        });
+
                     b.OwnsMany("Modules.Records.Domain.Entities.IncidentVictim", "Victims", b1 =>
                         {
                             b1.Property<Guid>("Id")
@@ -6074,7 +6425,18 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
 
                     b.Navigation("Offenses");
 
+                    b.Navigation("Reviews");
+
                     b.Navigation("Victims");
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.IncidentContributor", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.Incident", null)
+                        .WithMany()
+                        .HasForeignKey("IncidentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.LocationInvolvement", b =>
@@ -6313,6 +6675,126 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Modules.Records.Domain.Entities.PropertyInvolvement", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.PropertyItem", null)
+                        .WithMany()
+                        .HasForeignKey("PropertyItemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.OwnsOne("Modules.Records.Domain.Entities.ReportPropertySnapshot", "Snapshot", b1 =>
+                        {
+                            b1.Property<Guid>("PropertyInvolvementId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<string>("ArticleTypeCode")
+                                .HasMaxLength(10)
+                                .HasColumnType("nvarchar(10)");
+
+                            b1.Property<decimal?>("BarrelLength")
+                                .HasPrecision(4, 1)
+                                .HasColumnType("decimal(4,1)");
+
+                            b1.Property<string>("Caliber")
+                                .HasMaxLength(4)
+                                .HasColumnType("nvarchar(4)");
+
+                            b1.Property<string>("Color")
+                                .HasMaxLength(50)
+                                .HasColumnType("nvarchar(50)");
+
+                            b1.Property<DateTime>("CopiedAtUtc")
+                                .HasColumnType("datetime2");
+
+                            b1.Property<Guid>("CopiedByUserId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<string>("Description")
+                                .HasMaxLength(2000)
+                                .HasColumnType("nvarchar(2000)");
+
+                            b1.Property<string>("GunMakeCode")
+                                .HasMaxLength(10)
+                                .HasColumnType("nvarchar(10)");
+
+                            b1.Property<string>("GunTypeCode")
+                                .HasMaxLength(10)
+                                .HasColumnType("nvarchar(10)");
+
+                            b1.Property<bool>("IsIdentifiable")
+                                .HasColumnType("bit");
+
+                            b1.Property<string>("Make")
+                                .HasMaxLength(50)
+                                .HasColumnType("nvarchar(50)");
+
+                            b1.Property<string>("Model")
+                                .HasMaxLength(50)
+                                .HasColumnType("nvarchar(50)");
+
+                            b1.Property<string>("OwnerAppliedNumber")
+                                .HasMaxLength(30)
+                                .HasColumnType("nvarchar(30)");
+
+                            b1.Property<string>("OwnerAppliedNumberAsMarked")
+                                .HasMaxLength(40)
+                                .HasColumnType("nvarchar(40)");
+
+                            b1.Property<string>("PropertyDescriptionCode")
+                                .IsRequired()
+                                .HasMaxLength(10)
+                                .HasColumnType("nvarchar(10)");
+
+                            b1.Property<string>("SerialNumber")
+                                .HasMaxLength(30)
+                                .HasColumnType("nvarchar(30)");
+
+                            b1.Property<string>("SerialNumberAsMarked")
+                                .HasMaxLength(40)
+                                .HasColumnType("nvarchar(40)");
+
+                            b1.Property<string>("SerialNumberState")
+                                .IsRequired()
+                                .HasMaxLength(10)
+                                .HasColumnType("nvarchar(10)");
+
+                            b1.Property<string>("Size")
+                                .HasMaxLength(50)
+                                .HasColumnType("nvarchar(50)");
+
+                            b1.Property<long>("SourceRecordNumber")
+                                .HasColumnType("bigint");
+
+                            b1.HasKey("PropertyInvolvementId");
+
+                            b1.ToTable("PropertyInvolvements");
+
+                            b1.WithOwner()
+                                .HasForeignKey("PropertyInvolvementId");
+                        });
+
+                    b.Navigation("Snapshot");
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.PropertyInvolvementDrug", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.PropertyInvolvement", null)
+                        .WithMany("DrugLines")
+                        .HasForeignKey("PropertyInvolvementId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.PropertyReportItemNumber", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.PropertyItem", null)
+                        .WithMany()
+                        .HasForeignKey("PropertyItemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Modules.Records.Domain.Entities.Name", b =>
                 {
                     b.Navigation("AdditionalDatesOfBirth");
@@ -6335,6 +6817,11 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
             modelBuilder.Entity("Modules.Records.Domain.Entities.NameMerge", b =>
                 {
                     b.Navigation("Entries");
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.PropertyInvolvement", b =>
+                {
+                    b.Navigation("DrugLines");
                 });
 #pragma warning restore 612, 618
         }

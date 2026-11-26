@@ -2,7 +2,7 @@
 
 This started as a proposal. **Steps 1 to 6 of the build order are now built** (see "What is
 built" below), and so are the NIBRS offense, victim and offender segments that clearance (7)
-waited for. Clearance itself is still a proposal. Check the repository before relying on any name in this file, and
+waited for. Exceptional clearance (7) is built through roadmap 1.2 (`Documents/specs/1.2-nibrs-completion.md`); clearance by arrest through arrestee segments follows in that item. Check the repository before relying on any name in this file, and
 follow `Documents/records-module-blueprint.md` and `Documents/feature-template.md` when
 turning a slice of it into a feature.
 
@@ -166,7 +166,12 @@ turning a slice of it into a feature.
 - Not built for filing: a per-offense checklist, attachments and a document store (the checklist says
   what goes separately), a structured (NIEM) export, court dispositions, co-defendant cross-references,
   the statutory release-readiness clock (art. 17.151), juvenile routing, and redaction for onward release.
-- Not built: clearance, restricted cases, assisting investigators, bulk reassignment, notifications.
+- Exceptional clearance is built (roadmap 1.2): closing as "Cleared by exceptional means" clears the
+  incident, and a holder of `incident.clear` sets or removes it directly only while the case is
+  closed (removing is also allowed on a reopened case), never as the case's own investigator unless
+  the agency allows self-approval, which the audit trail then marks. Clearance by arrest follows with
+  the arrestee segment.
+- Not built: restricted cases, assisting investigators, bulk reassignment, notifications.
 
 ### The prerequisite for clearance: NIBRS segments on the incident
 
@@ -178,10 +183,12 @@ them (owned by the `nibrs-ucr-reporting` skill; see its "Applying this in Author
   (`Entities/Incident.Nibrs.cs`), so the incident's lock and lifecycle apply. Codes are the FBI's
   (`Common/Nibrs/NibrsCodes.cs`); a victim or offender can link a name, whose descriptors and
   age on the incident date fill blank fields.
-- `NibrsIncidentCheck` reports findings keyed by FBI error number (`NibrsRules`, 47 rules); it
+- `NibrsIncidentCheck` reports findings keyed by FBI error number, DPS T- number or `RMS-` id (`NibrsRules`); it
   never blocks a save. `NibrsOffenseFields` tells the screen which fields an offense uses.
-- Not built yet for NIBRS: the Administrative Segment's clearance (DE 4, 5), property (DE 14 to
-  22), arrestees (DE 40 to 52), the export file, and running the check at approval.
+- Built for NIBRS since (roadmap 1.2): the Administrative Segment's exceptional clearance (DE 4,
+  DE 5) on the incident, with errors 155, 557 and 558, and the closing disposition "Cleared by
+  exceptional means" that sets it. Not built yet: property (DE 14 to 22), arrestees (DE 40 to 52),
+  the export file, and running the check at approval.
 
 ## Contents
 
@@ -324,6 +331,8 @@ Until permissions replace roles (see `agency-structure-and-permissions`):
 | Log activity, complete own tasks | own cases | own and assisting | yes | yes |
 | Request suspension or closure | own cases | own cases | yes | yes |
 | Approve suspension or closure | no | no | yes, not own | yes |
+| Close, or approve closure, as cleared exceptionally | no | no | yes, not own (needs `incident.clear` as well) | yes |
+| Set or remove the incident's exceptional clearance directly | no | no | yes once the case is closed (remove also when reopened), not own unless self-approval | yes, same rules |
 | Mark unfounded | no | no | yes | yes |
 | Create and mark filings | own cases | own cases | yes | yes |
 | Open a restricted case | only if named on it | only if named on it | only if named or holding the restricted-case permission | no, unless granted |
@@ -355,7 +364,10 @@ Each step is shippable and demo-able by itself.
    structures now exist (`IncidentOffense`, `IncidentVictim`, `IncidentOffender`); clearance
    adds DE 4 and DE 5 to the incident, with error 557 (no exceptional clearance with only the
    unknown offender), 558 (one offender with known age, sex and race) and 071 (not after an
-   arrest) in `NibrsRules`.
+   arrest) in `NibrsRules`. Built (roadmap 1.2): DE 4 and DE 5 on the incident, 557 and 558, and
+   `CaseDispositions.ClearedExceptionally`, whose closure request carries the reason and date and
+   whose close or approval clears the incident (needing `incident.clear`). 071 and the refusal
+   after an arrest come with the arrestee segment.
 
 ## Tests to write
 

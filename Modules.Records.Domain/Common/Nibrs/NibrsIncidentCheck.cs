@@ -5,7 +5,8 @@ namespace Modules.Records.Domain.Common.Nibrs;
 /// <summary>
 /// A problem the NIBRS check found: the FBI error number, where it is and what to do.
 /// <paramref name="ItemId"/> is the offense, victim or offender, or null for the incident.
-/// <paramref name="ErrorNumber"/> is empty for an RMS check that is not an FBI edit.
+/// <paramref name="ErrorNumber"/> is the rule's number in <see cref="NibrsRules"/> (an RMS check
+/// is numbered "RMS-001" and so on), or empty for a finding no rule numbers.
 /// </summary>
 public sealed record NibrsFinding(
     string ErrorNumber,
@@ -24,6 +25,9 @@ public sealed record NibrsFinding(
 /// </summary>
 public static class NibrsIncidentCheck
 {
+    /// <summary>DE 2 is 12 characters.</summary>
+    public const int IncidentNumberMaxLength = 12;
+
     // Offense groups named by the edits that use them.
     private static readonly HashSet<string> Homicides = ["09A", "09B", "09C"];
     internal static readonly HashSet<string> MustBeCompleted = ["09A", "09B", "09C", "13A", "13B", "13C"];
@@ -68,7 +72,11 @@ public static class NibrsIncidentCheck
     /// <summary>Edit 478: offenses that cannot both happen to one victim (mutually exclusive or lesser included).</summary>
     private static readonly HashSet<(string, string)> ExclusiveOffensePairs = BuildExclusivePairs();
 
-    public static IReadOnlyList<NibrsFinding> Run(Incident incident)
+    /// <summary>
+    /// Runs every rule that applies to the incident. <paramref name="context"/> carries the agency's
+    /// settings and the dates the date rules compare (see <see cref="NibrsCheckContext"/>).
+    /// </summary>
+    public static IReadOnlyList<NibrsFinding> Run(Incident incident, NibrsCheckContext context)
     {
         var findings = new List<NibrsFinding>();
         var offenses = incident.Offenses;
@@ -82,17 +90,97 @@ public static class NibrsIncidentCheck
             return findings;
         }
 
+        CheckAdministrative(incident, offenses, offenders, context, findings);
         CheckIncident(incident, offenses, victims, offenders, findings);
 
         foreach (var offense in offenses)
             CheckOffense(offense, findings);
 
         foreach (var victim in victims)
-            CheckVictim(victim, offenses, offenders, findings);
+            CheckVictim(victim, offenses, offenders, victims.Count, findings);
 
         CheckRelationshipsAcrossVictims(victims, offenders, findings);
 
         return findings;
+    }
+
+    // ---------------------------------------------------------------------
+    // Administrative segment: DE 1 to DE 5 and DE 2A (roadmap 1.2)
+    // ---------------------------------------------------------------------
+
+    private static void CheckAdministrative(
+        Incident incident,
+        IReadOnlyList<IncidentOffense> offenses,
+        IReadOnlyList<IncidentOffender> offenders,
+        NibrsCheckContext context,
+        List<NibrsFinding> findings)
+    {
+        void Report(string number, string message) => Add(findings, number, "Administrative", null, "Incident", message);
+
+        // DE 1 ORI: the agency's setting.
+        if (context.Ori is not { } ori)
+        {
+            Report("101", "The agency's ORI (DE 1) is not set. An administrator enters it in the agency settings (AgencyOri).");
+        }
+        else if (context.State.Code.Length == 2 && NibrsSettings.OriStatePrefix(context.State.Code) is var prefix
+                 && !ori.StartsWith(prefix, StringComparison.Ordinal))
+        {
+            Report("059", $"The agency's ORI {ori} does not start with {prefix}, the code of the agency's state. Correct the ORI or the agency's state.");
+        }
+
+        // DE 2 Incident Number (always present: IncidentDetails requires it). The agency's numbering
+        // format decides its shape.
+        var number = incident.IncidentNum.Trim();
+        if (number.Contains(' '))
+            Report("115", $"The incident number \"{number}\" has a blank inside it (DE 2). Change the agency's incident number format.");
+
+        if (number.Any(c => c != ' ' && c != '-' && !char.IsAsciiLetterOrDigit(c)))
+            Report("117", $"The incident number \"{number}\" uses a character other than A-Z, 0-9 or a hyphen (DE 2). Change the agency's incident number format.");
+
+        if (number.Length > IncidentNumberMaxLength)
+            Report("RMS-001", $"The incident number \"{number}\" is longer than {IncidentNumberMaxLength} characters, so it can't be reported (DE 2). Change the agency's incident number format.");
+
+        // DE 3 Incident Date. When it is unknown the report date is reported instead, with R.
+        if (context.IncidentDate is { } incidentDate)
+        {
+            if (incidentDate > context.Today)
+                Report("105", "The incident date (DE 3) is after today. Correct when it occurred.");
+            else if (incidentDate < NibrsCheckContext.EarliestIncidentDate)
+                Report("172", "The incident date (DE 3) is before 1 January 1991, when the FBI began accepting NIBRS data. Correct when it occurred.");
+        }
+
+        // DE 2A Cargo Theft, for an agency that reports it.
+        if (context.ReportsCargoTheft)
+        {
+            var cargoOffense = offenses.Any(o => NibrsCodes.CargoTheftOffenses.Contains(o.OffenseCode));
+            if (cargoOffense && incident.CargoTheft is null)
+                Report("122", "Say whether this was a cargo theft (DE 2A): Y = Yes or N = No.");
+            else if (!cargoOffense && incident.CargoTheft is not null)
+                Report("119", "Cargo theft (DE 2A) applies only to robbery, extortion, burglary, some larcenies, motor vehicle theft, some frauds, embezzlement and bribery. Clear it.");
+        }
+
+        // DE 4 and DE 5 Exceptional Clearance.
+        if (!incident.IsClearedExceptionally)
+            return;
+
+        if (context.IncidentDate is { } occurred && incident.ExceptionalClearanceDate < occurred)
+            Report("155", "The exceptional clearance date (DE 5) is earlier than the incident date (DE 3).");
+
+        if (offenders.Count > 0 && offenders.All(o => o.IsUnknown))
+        {
+            Add(findings, "557", "Offender", null, "Incident",
+                "An incident cleared exceptionally has an identified offender, so it can't report only the unknown offender (00). Enter the offender.");
+        }
+        else if (offenders.Count > 0 && !offenders.Any(o => o.HasKnownAgeSexAndRace))
+        {
+            Add(findings, "558", "Offender", null, "Incident",
+                "An incident cleared exceptionally needs at least one offender whose age, sex and race are all known.");
+        }
+
+        if (offenses.All(o => o.AttemptedCompleted == "U"))
+        {
+            Report("1101", "Every offense is U = Unfounded, so the incident should not be cleared exceptionally. Remove the clearance or correct the offenses.");
+        }
     }
 
     // ---------------------------------------------------------------------
@@ -255,6 +343,7 @@ public static class NibrsIncidentCheck
         IncidentVictim victim,
         IReadOnlyList<IncidentOffense> offenses,
         IReadOnlyList<IncidentOffender> offenders,
+        int victimCount,
         List<NibrsFinding> findings)
     {
         var label = $"Victim {victim.SequenceLabel}";
@@ -323,6 +412,17 @@ public static class NibrsIncidentCheck
         CheckCircumstances(victim, codes, Report);
         CheckInjuries(victim, codes, connected, isPerson, Report);
         CheckRelationships(victim, connected, offenders, isPerson, Report);
+
+        // 480 (warning): Other Felony Involved needs another felony, as another offense or another victim.
+        if (victim.CircumstanceCodes.Contains("08") && offenses.Count == 1 && victimCount == 1)
+            Report("480", "Circumstance 08 = Other Felony Involved needs another offense, or another victim, on the incident. Check the circumstance.");
+
+        // 486: a gunshot wound was made by a firearm.
+        if (victim.InjuryCodes.Contains("G") &&
+            !offenses.Where(o => codes.Contains(o.OffenseCode)).SelectMany(o => o.WeaponList).Any(w => NibrsCodes.FirearmWeapons.Contains(w.Code)))
+        {
+            Report("486", "The victim has a gunshot wound (G), but no firearm is among the weapons of the victim's offenses (DE 13). Correct the injury or the weapon.");
+        }
     }
 
     private static void CheckCircumstances(IncidentVictim victim, IReadOnlyList<string> codes, Action<string, string> report)
@@ -411,6 +511,8 @@ public static class NibrsIncidentCheck
                 report("472", $"Offender {offender.SequenceLabel}'s age, sex and race are all unknown, so the relationship is RU = Relationship Unknown.");
             }
 
+            CheckAgesFitRelationship(victim, offender, relationship.Code, report);
+
             if (relationship.Code == NibrsCodes.RelationshipSpouse)
             {
                 // DE 26 and DE 37 store a range as its truncated average, which is the age these
@@ -426,6 +528,26 @@ public static class NibrsIncidentCheck
         var victimWasOffender = relationships.Count(r => r.Code == NibrsCodes.RelationshipVictimWasOffender);
         if (victimWasOffender > 1)
             report("471", "A victim can be VO = Victim Was Offender for one offender only.");
+    }
+
+    /// <summary>Relationships that say the victim is younger (child, foster child, grandchild) or older (parent, foster parent, grandparent) than the offender (error 554).</summary>
+    private static readonly HashSet<string> VictimYounger = ["CH", "FC", "GC"];
+    private static readonly HashSet<string> VictimOlder = ["PA", "FP", "GP"];
+
+    /// <summary>
+    /// Error 554: the ages must reflect the relationship. Ages compare as the FBI stores them (an
+    /// age range by its truncated average); an unknown age is not compared.
+    /// </summary>
+    private static void CheckAgesFitRelationship(IncidentVictim victim, IncidentOffender offender, string code, Action<string, string> report)
+    {
+        if (victim.ParsedAge is not { IsUnknown: false } victimAge || offender.ParsedAge is not { IsUnknown: false } offenderAge)
+            return;
+
+        var label = NibrsCodes.Relationship.Describe(code);
+        if (VictimYounger.Contains(code) && victimAge.Years >= offenderAge.Years)
+            report("554", $"{label}: the victim should be younger than offender {offender.SequenceLabel}. Check the ages or the relationship.");
+        else if (VictimOlder.Contains(code) && victimAge.Years <= offenderAge.Years)
+            report("554", $"{label}: the victim should be older than offender {offender.SequenceLabel}. Check the ages or the relationship.");
     }
 
     private static void CheckRelationshipsAcrossVictims(

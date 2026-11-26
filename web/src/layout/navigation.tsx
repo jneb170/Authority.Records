@@ -56,7 +56,7 @@ export const navigation: NavSection[] = [
       { label: 'Home', icon: icon(Home), anyOf: [Permissions.recordsRead], href: '/' },
       { label: 'Incidents', icon: icon(FileText), anyOf: [Permissions.incidentRead], to: '/incidents' },
       { label: 'Cases', icon: icon(Briefcase), anyOf: [Permissions.caseRead], href: '/cases' },
-      { label: 'Arrests', icon: icon(Gavel), anyOf: [Permissions.arrestRead], href: '/arrests' },
+      { label: 'Arrests', icon: icon(Gavel), anyOf: [Permissions.arrestRead], to: '/arrests' },
       { label: 'Citations', icon: icon(Ticket), anyOf: [Permissions.citationRead], href: '/citations' },
       { label: 'Names', icon: icon(Users), anyOf: [Permissions.nameRead], to: '/names' },
       {
@@ -65,7 +65,7 @@ export const navigation: NavSection[] = [
         anyOf: [Permissions.nameMerge],
         href: '/names/duplicates',
       },
-      { label: 'Locations', icon: icon(MapPin), anyOf: [Permissions.locationRead], href: '/locations' },
+      { label: 'Locations', icon: icon(MapPin), anyOf: [Permissions.locationRead], to: '/locations' },
     ],
   },
   {
@@ -91,7 +91,7 @@ export const navigation: NavSection[] = [
         demoOnly: true,
       },
       {
-        label: 'Configurations',
+        label: 'Agency Settings',
         icon: icon(Settings),
         anyOf: [Permissions.adminConfig],
         href: '/admin/configurations',

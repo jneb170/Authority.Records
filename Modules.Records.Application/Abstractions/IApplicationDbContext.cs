@@ -8,6 +8,12 @@ namespace Modules.Records.Application.Abstractions;
 
 public interface IApplicationDbContext
 {
+    /// <summary>
+    /// What the current user may see of the agency's records (roadmap 1.3). Every query over agency-owned records
+    /// applies it with <c>WhereVisibleTo</c>; read it once per query.
+    /// </summary>
+    RecordAccess Access { get; }
+
     DbSet<Incident> Incidents { get; }
     /// <summary>Queryable that bypasses the global IsDeleted filter — use for rebuild/admin operations only.</summary>
     IQueryable<Incident> AllIncidentsWithDeleted { get; }
@@ -46,6 +52,8 @@ public interface IApplicationDbContext
     DbSet<AgencyPrintLogo> AgencyPrintLogos { get; }
     DbSet<NameInvolvement> NameInvolvements { get; }
     DbSet<LocationInvolvement> LocationInvolvements { get; }
+    DbSet<PropertyInvolvement> PropertyInvolvements { get; }
+    DbSet<PropertyReportItemNumber> PropertyReportItemNumbers { get; }
 
     DbSet<IncidentReadModel> IncidentReadModels { get; }
     DbSet<ArrestReadModel> ArrestReadModels { get; }
@@ -73,13 +81,25 @@ public interface IApplicationDbContext
     DbSet<AgencyConfiguration> AgencyConfigurations { get; }
     /// <summary>Roles an agency changed from the default (roadmap 1.3); one row per changed role.</summary>
     DbSet<AgencyRole> AgencyRoles { get; }
+    /// <summary>Modules an agency changed from the default (roadmap 1.3); one row per changed module.</summary>
+    DbSet<AgencyModule> AgencyModules { get; }
     DbSet<AgencySequenceCounter> AgencySequenceCounters { get; }
+
+    /// <summary>Who changed each incident report (roadmap 1.1), written at save time; read to find a report's authors.</summary>
+    DbSet<IncidentContributor> IncidentContributors { get; }
 
     DbSet<PicklistItem> PicklistItems { get; }
     DbSet<PicklistSetting> PicklistSettings { get; }
 
     /// <summary>Detaches an entity from the change tracker (used for concurrency retry scenarios).</summary>
     void Detach<TEntity>(TEntity entity) where TEntity : class;
+
+    /// <summary>
+    /// Lets the next save change children of an incident that is waiting for review (roadmap 1.1), without
+    /// counting as a change to the report. Only for the exemptions listed in <see cref="ReviewFreezeExemptions"/>,
+    /// such as a name merge moving a report's links to the surviving record.
+    /// </summary>
+    void ExemptNextSaveFromReviewFreeze(string exemption) { }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken);
 }

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
@@ -201,6 +202,26 @@ internal static class AuditLogEntryFactory
                 $"Incident voided (was {voided.PreviousStatus}). Reason: {voided.Reason}");
         }
 
+        // Supervisor review (roadmap 1.1). No comments or notes: they stay on the report, for its authors and reviewers.
+        switch (domainEvent)
+        {
+            case IncidentReviewSubmittedDomainEvent submitted:
+                return new AuditLogMetadata("Information", "Incident", "ReviewSubmitted",
+                    $"Submitted for review (NIBRS: {submitted.NibrsErrorCount} errors, {submitted.NibrsWarningCount} warnings).");
+            case IncidentReviewWithdrawnDomainEvent withdrawn:
+                return new AuditLogMetadata("Information", "Incident", "ReviewWithdrawn",
+                    withdrawn.OnVoid ? "Submission for review withdrawn when the report was voided." : "Submission for review withdrawn.");
+            case IncidentReviewApprovedDomainEvent approved:
+                var what = approved.IsSelfApproval ? "Self-approved" : "Approved";
+                var opened = approved.OpenedReport ? " and opened" : string.Empty;
+                var nibrsNote = approved.NibrsErrorCount > 0 ? $" with {approved.NibrsErrorCount} NIBRS error(s)" : string.Empty;
+                return new AuditLogMetadata(approved.IsSelfApproval ? "Warning" : "Information", "Incident", "ReviewApproved",
+                    $"{what}{opened}{nibrsNote}.");
+            case IncidentReviewReturnedDomainEvent:
+                return new AuditLogMetadata("Information", "Incident", "ReviewReturned",
+                    "Returned to the author with comments.");
+        }
+
         // The court appearance and the earlier-hearing demand live on the offense details, which raise no events of
         // their own (#219): the message names the old and new values of both, so the log alone shows how the appearance
         // time and the demand changed. The other offense details (the court location among them) are not covered.
@@ -213,11 +234,13 @@ internal static class AuditLogEntryFactory
         // Settings changes name the key and both values, e.g. TimeZoneId (#125).
         if (domainEvent is AgencyConfigurationSetDomainEvent set)
         {
+            // Roadmap 1.26: a change made by importing a configuration file says so.
+            var by = set.Imported ? " By import of a configuration file." : string.Empty;
             if (set.Restored)
-                return new AuditLogMetadata("Warning", "Configuration", "Updated", $"Configuration {set.Key} set to \"{set.Value}\" (was the default).");
+                return new AuditLogMetadata("Warning", "Configuration", "Updated", $"Configuration {set.Key} set to \"{set.Value}\" (was the default).{by}");
             return set.PreviousValue is null
-                ? new AuditLogMetadata("Information", "Configuration", "Created", $"Configuration {set.Key} set to \"{set.Value}\".")
-                : new AuditLogMetadata("Warning", "Configuration", "Updated", $"Configuration {set.Key} changed from \"{set.PreviousValue}\" to \"{set.Value}\".");
+                ? new AuditLogMetadata("Information", "Configuration", "Created", $"Configuration {set.Key} set to \"{set.Value}\".{by}")
+                : new AuditLogMetadata("Warning", "Configuration", "Updated", $"Configuration {set.Key} changed from \"{set.PreviousValue}\" to \"{set.Value}\".{by}");
         }
 
         // A print or export of records (1.7): what, how, and the output number printed on the paper.
@@ -244,6 +267,14 @@ internal static class AuditLogEntryFactory
                 Truncate($"Role {role.RoleName} changed: {change}.{reset}", AuditMessageMaxLength));
         }
 
+        // A module switched on or off names it, so the log shows when a whole area appeared or disappeared (1.3).
+        if (domainEvent is AgencyModuleChangedDomainEvent module)
+        {
+            var name = ModuleCatalog.Find(module.ModuleKey)?.Name ?? module.ModuleKey;
+            return new AuditLogMetadata("Warning", "Module", module.IsEnabled ? "SwitchedOn" : "SwitchedOff",
+                $"Module {name} switched {(module.IsEnabled ? "on" : "off")}.");
+        }
+
         if (domainEvent is PicklistCodeTableImportedDomainEvent imported)
         {
             return new AuditLogMetadata("Information", "Picklist", "Imported",
@@ -256,7 +287,33 @@ internal static class AuditLogEntryFactory
             return new AuditLogMetadata("Warning", "Configuration", "Deleted",
                 Modules.Records.Application.Configurations.Settings.SettingsCatalog.Find(deleted.Key) is null
                     ? $"Configuration {deleted.Key} deleted (was \"{deleted.PreviousValue}\"); it is not a setting."
-                    : $"Configuration {deleted.Key} reset to the default (was \"{deleted.PreviousValue}\").");
+                    : $"Configuration {deleted.Key} reset to the default (was \"{deleted.PreviousValue}\").{(deleted.Imported ? " By import of a configuration file." : string.Empty)}");
+        }
+
+        // NIBRS exceptional clearance (DE 4, DE 5): the code, date and reason, and the case behind it.
+        if (domainEvent is IncidentExceptionalClearanceChangedDomainEvent clearance)
+        {
+            // Before the free-text reason, so truncation never cuts it off.
+            var selfApproved = clearance.SelfApproved
+                ? " Self-approved: made by the case's own investigator, which the agency's self-approval setting allows."
+                : string.Empty;
+            if (clearance.Code is null)
+            {
+                return new AuditLogMetadata("Warning", "Incident", "ExceptionalClearanceRemoved", Truncate(
+                    $"Exceptional clearance removed (was {clearance.PreviousCode} on {clearance.PreviousDate:yyyy-MM-dd}).{selfApproved} Reason: {clearance.Reason}",
+                    AuditMessageMaxLength));
+            }
+
+            var label = Modules.Records.Domain.Common.Nibrs.NibrsCodes.ClearedExceptionally.Describe(clearance.Code);
+            var through = clearance.CaseId is null ? string.Empty : " by closing its case";
+            var replaced = clearance.PreviousCode is null ? string.Empty : $" (was {clearance.PreviousCode} on {clearance.PreviousDate:yyyy-MM-dd})";
+            var reason = clearance.Reason is null ? string.Empty : $" Reason: {clearance.Reason}";
+            var confirmed = clearance.ConditionsConfirmedByUserId is { } by && by != clearance.UserId
+                ? "The four conditions were confirmed by whoever asked for the case's closure."
+                : "The four conditions were confirmed.";
+            return new AuditLogMetadata("Information", "Incident", "ExceptionalClearanceSet", Truncate(
+                $"Incident cleared exceptionally{through}: {label}, {clearance.Date:yyyy-MM-dd}{replaced}. {confirmed}{selfApproved}{reason}",
+                AuditMessageMaxLength));
         }
 
         // NIBRS segments: the label names the offense code or the victim or offender number, never a descriptor.
@@ -328,6 +385,13 @@ internal static class AuditLogEntryFactory
             case ReportPersonSnapshotRefreshedDomainEvent:
                 return new AuditLogMetadata("Information", "Involvement", "PersonSnapshotRefreshed",
                     "A report's copy of a person was refreshed from the name record.");
+            // What a report says about property: changed field names only, never remarks or numbers.
+            case PropertyInvolvementDetailsUpdatedDomainEvent:
+                return new AuditLogMetadata("Information", "Involvement", "PropertyDetailsUpdated",
+                    "Details of property on a report updated.");
+            case ReportPropertySnapshotRefreshedDomainEvent:
+                return new AuditLogMetadata("Information", "Involvement", "PropertySnapshotRefreshed",
+                    "A report's copy of a property item was refreshed from the index.");
             case NameLinkMovedDomainEvent moved:
                 return new AuditLogMetadata("Information", moved.RecordType switch
                     {

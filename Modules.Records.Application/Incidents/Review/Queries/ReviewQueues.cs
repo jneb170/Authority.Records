@@ -1,0 +1,183 @@
+using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Domain.Abstractions;
+using FluentValidation;
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Paging;
+using Modules.Records.Domain.Common;
+
+namespace Modules.Records.Application.Incidents.Review.Queries;
+
+/// <summary>One report in a review queue (roadmap 1.1).</summary>
+public sealed record ReviewQueueItemDto(
+    Guid IncidentId,
+    long RecordNumber,
+    string IncidentNum,
+    string Description,
+    DateTime? OccurredOn,
+    string RecordStatus,
+    Guid ReviewId,
+    Guid CreatedByUserId,
+    string? CreatedByName,
+    Guid SubmittedByUserId,
+    string? SubmittedByName,
+    DateTime SubmittedAtUtc,
+    int NibrsErrorCount,
+    int NibrsWarningCount,
+    Guid? ReturnedByUserId,
+    string? ReturnedByName,
+    DateTime? ReturnedAtUtc,
+    string? ReturnComments);
+
+/// <summary>
+/// Incident reports waiting for review that the current user may decide, in their agency, oldest first: not
+/// one they wrote or changed (unless the agency allows self-approval), and not deleted or voided.
+/// </summary>
+[RequiresPermission(Permissions.IncidentApprove)]
+public sealed record GetReportsAwaitingReviewQuery(int PageNumber = 1, int PageSize = 25) : IRequest<PagedResult<ReviewQueueItemDto>>;
+
+/// <summary>Incident reports returned to the current user (as creator or last submitter), in their agency, newest return first.</summary>
+[RequiresPermission(Permissions.IncidentWrite)]
+public sealed record GetReportsReturnedToMeQuery(int PageNumber = 1, int PageSize = 25) : IRequest<PagedResult<ReviewQueueItemDto>>;
+
+public sealed class GetReportsAwaitingReviewValidator : AbstractValidator<GetReportsAwaitingReviewQuery>
+{
+    public GetReportsAwaitingReviewValidator() => this.AddPagingRules(x => x.PageNumber, x => x.PageSize);
+}
+
+public sealed class GetReportsReturnedToMeValidator : AbstractValidator<GetReportsReturnedToMeQuery>
+{
+    public GetReportsReturnedToMeValidator() => this.AddPagingRules(x => x.PageNumber, x => x.PageSize);
+}
+
+internal sealed record ReviewQueueRow(
+    Guid IncidentId, long RecordNumber, string IncidentNum, string Description, DateTime? OccurredOn, RecordStatus Status,
+    Guid CreatedBy, Guid ReviewId, Guid SubmittedBy, DateTime SubmittedAt, int Errors, int Warnings,
+    Guid? DecidedBy, DateTime? DecidedAt, string? Comments)
+{
+    public static ReviewQueueRow From(Domain.Entities.Incident i, Domain.Entities.IncidentReview r, string? comments) => new(
+        i.Id, i.RecordNumber, i.IncidentNum, i.Description, i.OccurredOn, i.Status, i.CreatedBy,
+        r.Id, r.SubmittedByUserId, r.SubmittedAtUtc, r.NibrsErrorCount, r.NibrsWarningCount,
+        r.DecidedByUserId, r.DecidedAtUtc, comments);
+}
+
+public sealed class GetReportsAwaitingReviewHandler(
+    IApplicationDbContext db,
+    ITenantProvider tenantProvider,
+    Domain.Abstractions.IModificationContext modificationContext,
+    IUserLookupService users,
+    IReportReviewerScope reviewerScope)
+    : IRequestHandler<GetReportsAwaitingReviewQuery, PagedResult<ReviewQueueItemDto>>
+{
+    public async Task<PagedResult<ReviewQueueItemDto>> Handle(GetReportsAwaitingReviewQuery request, CancellationToken cancellationToken)
+    {
+        var me = modificationContext.UserId;
+        var agencyId = tenantProvider.GetAgencyId();
+        var policy = await IncidentReviewSupport.GetPolicyAsync(db, agencyId, ReportApprovalTypes.Incident, cancellationToken);
+
+        // The tenant, agency and soft-delete query filters apply, and WhereVisibleTo leaves the queue empty for a
+        // user who can't read incidents (the module off, or incident.read taken from their role); the agency is also
+        // named, so a jurisdiction-wide user never sees another agency's queue.
+        var pending = db.Incidents.AsNoTracking()
+            .WhereVisibleTo(db.Access)
+            .Where(i => i.JurisdictionId == tenantProvider.GetJurisdictionId() && i.AgencyId == agencyId)
+            .Where(i => i.ReviewStatus == ReviewStatuses.Pending && i.Status != RecordStatus.Voided && i.Status != RecordStatus.Archived);
+
+        if (!policy.AllowsSelfApproval)
+        {
+            pending = pending.Where(i =>
+                i.CreatedBy != me &&
+                !db.IncidentContributors.Any(c => c.IncidentId == i.Id && c.UserId == me &&
+                                                  (i.ApprovedAtUtc == null || c.LastChangedAtUtc > i.ApprovedAtUtc)));
+        }
+
+        pending = reviewerScope.FilterReviewable(pending, me, agencyId);
+
+        // The pending submission is a row of the incident's owned history, which EF can't page over in SQL. The
+        // queue holds the agency's reports waiting right now, a short list, so the rest is done in memory.
+        var candidates = await pending.ToListAsync(cancellationToken);
+
+        // Under self-approval a writer may decide their own report, but someone who only submitted another
+        // officer's report may not (Incident.ApproveReport), so it isn't theirs to decide.
+        var ids = candidates.Select(i => i.Id).ToList();
+        var mine = policy.AllowsSelfApproval
+            ? (await db.IncidentContributors.AsNoTracking()
+                  .Where(c => ids.Contains(c.IncidentId) && c.UserId == me)
+                  .Select(c => new { c.IncidentId, c.LastChangedAtUtc })
+                  .ToListAsync(cancellationToken))
+            : [];
+        bool Wrote(Domain.Entities.Incident i) =>
+            i.CreatedBy == me || mine.Any(c => c.IncidentId == i.Id && (i.ApprovedAtUtc == null || c.LastChangedAtUtc > i.ApprovedAtUtc));
+
+        var rows = candidates
+            .Select(i => (Incident: i, Review: i.PendingReview))
+            .Where(x => x.Review is not null && (x.Review.SubmittedByUserId != me || (policy.AllowsSelfApproval && Wrote(x.Incident))))
+            .Select(x => ReviewQueueRow.From(x.Incident, x.Review!, comments: null))
+            .OrderBy(x => x.SubmittedAt).ThenBy(x => x.RecordNumber)
+            .ToList();
+
+        return await ReviewQueueReader.ReadAsync(rows, request.PageNumber, request.PageSize, users, tenantProvider.GetJurisdictionId(), cancellationToken);
+    }
+}
+
+public sealed class GetReportsReturnedToMeHandler(
+    IApplicationDbContext db,
+    ITenantProvider tenantProvider,
+    Domain.Abstractions.IModificationContext modificationContext,
+    IUserLookupService users)
+    : IRequestHandler<GetReportsReturnedToMeQuery, PagedResult<ReviewQueueItemDto>>
+{
+    public async Task<PagedResult<ReviewQueueItemDto>> Handle(GetReportsReturnedToMeQuery request, CancellationToken cancellationToken)
+    {
+        var me = modificationContext.UserId;
+        var agencyId = tenantProvider.GetAgencyId();
+
+        var returned = await db.Incidents.AsNoTracking()
+            .WhereVisibleTo(db.Access)
+            .Where(i => i.JurisdictionId == tenantProvider.GetJurisdictionId() && i.AgencyId == agencyId)
+            // Only reports that can still be resubmitted: one closed after approval was turned off cannot be.
+            .Where(i => i.ReviewStatus == ReviewStatuses.Returned && (i.Status == RecordStatus.Draft || i.Status == RecordStatus.Open))
+            .ToListAsync(cancellationToken);
+
+        // The latest submission of a returned report is the returned one.
+        var rows = returned
+            .Select(i => (Incident: i, Review: i.Reviews.Where(r => r.Outcome == ReviewOutcomes.Returned).MaxBy(r => r.SubmittedAtUtc)))
+            .Where(x => x.Review is not null && (x.Incident.CreatedBy == me || x.Review.SubmittedByUserId == me))
+            .Select(x => ReviewQueueRow.From(x.Incident, x.Review!, x.Review!.Comments))
+            .OrderByDescending(x => x.DecidedAt).ThenBy(x => x.RecordNumber)
+            .ToList();
+
+        return await ReviewQueueReader.ReadAsync(rows, request.PageNumber, request.PageSize, users, tenantProvider.GetJurisdictionId(), cancellationToken);
+    }
+}
+
+internal static class ReviewQueueReader
+{
+    public static async Task<PagedResult<ReviewQueueItemDto>> ReadAsync(
+        IReadOnlyList<ReviewQueueRow> ordered, int pageNumber, int pageSize, IUserLookupService users, Guid jurisdictionId,
+        CancellationToken cancellationToken)
+    {
+        // As ListPaging: a page past the last reads the last page.
+        var total = ordered.Count;
+        var lastPage = Math.Max(1, (int)Math.Ceiling(total / (double)pageSize));
+        var page = Math.Clamp(pageNumber, 1, lastPage);
+        var items = ordered.Skip((page - 1) * pageSize).Take(pageSize).ToList();
+
+        var ids = items.SelectMany(x => new[] { x.CreatedBy, x.SubmittedBy })
+            .Concat(items.Where(x => x.DecidedBy.HasValue).Select(x => x.DecidedBy!.Value))
+            .Where(id => id != Guid.Empty).Distinct().ToList();
+        // Names only, of users in the jurisdiction: never the e-mail address a user without a name falls back to.
+        var names = ids.Count == 0 ? new Dictionary<Guid, string>() : await users.GetNamesInJurisdictionAsync(ids, jurisdictionId, cancellationToken);
+        string? NameOf(Guid? id) => id is { } key && names.TryGetValue(key, out var n) ? n : null;
+
+        var dtos = items.Select(x => new ReviewQueueItemDto(
+            x.IncidentId, x.RecordNumber, x.IncidentNum, x.Description, x.OccurredOn, x.Status.ToString(),
+            x.ReviewId, x.CreatedBy, NameOf(x.CreatedBy), x.SubmittedBy, NameOf(x.SubmittedBy), x.SubmittedAt,
+            x.Errors, x.Warnings,
+            x.Comments is null ? null : x.DecidedBy, x.Comments is null ? null : NameOf(x.DecidedBy),
+            x.Comments is null ? null : x.DecidedAt, x.Comments)).ToList();
+
+        return new PagedResult<ReviewQueueItemDto>(dtos, total, page, pageSize);
+    }
+}

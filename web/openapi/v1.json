@@ -1,6 +1,260 @@
 {
   "components": {
     "schemas": {
+      "AgencyConfigurationDocument": {
+        "properties": {
+          "exportedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "format": {
+            "type": "string"
+          },
+          "sections": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "settings": {
+            "items": {
+              "$ref": "#/components/schemas/ExportedSetting"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "source": {
+            "$ref": "#/components/schemas/ConfigurationSource"
+          },
+          "version": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "format",
+          "version",
+          "exportedAtUtc",
+          "source",
+          "sections",
+          "settings"
+        ],
+        "type": "object"
+      },
+      "AgencyModuleDto": {
+        "properties": {
+          "dependsOn": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "description": {
+            "type": "string"
+          },
+          "isEnabled": {
+            "type": "boolean"
+          },
+          "isSwitchedOn": {
+            "type": "boolean"
+          },
+          "key": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "permissions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "switchable": {
+            "type": "boolean"
+          },
+          "version": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "description",
+          "switchable",
+          "dependsOn",
+          "permissions",
+          "isSwitchedOn",
+          "isEnabled",
+          "version"
+        ],
+        "type": "object"
+      },
+      "AgencySettingAreaDto": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "settings": {
+            "items": {
+              "$ref": "#/components/schemas/AgencySettingDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "settings"
+        ],
+        "type": "object"
+      },
+      "AgencySettingDto": {
+        "properties": {
+          "allowedValues": {
+            "items": {
+              "$ref": "#/components/schemas/SettingChoice"
+            },
+            "type": "array"
+          },
+          "canChange": {
+            "type": "boolean"
+          },
+          "changedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "defaultValue": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "description": {
+            "type": "string"
+          },
+          "effectiveValue": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "key": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/SettingKind"
+          },
+          "legalBasis": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "maxLength": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "maximum": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "minimum": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "problem": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "status": {
+            "$ref": "#/components/schemas/SettingStatus"
+          },
+          "storedValue": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "unsetMeans": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "description",
+          "kind",
+          "minimum",
+          "maximum",
+          "maxLength",
+          "allowedValues",
+          "legalBasis",
+          "required",
+          "canChange",
+          "defaultValue",
+          "unsetMeans",
+          "storedValue",
+          "effectiveValue",
+          "status",
+          "problem",
+          "changedAtUtc"
+        ],
+        "type": "object"
+      },
+      "AgencySettingsView": {
+        "properties": {
+          "areas": {
+            "items": {
+              "$ref": "#/components/schemas/AgencySettingAreaDto"
+            },
+            "type": "array"
+          },
+          "state": {
+            "type": "string"
+          },
+          "unrecognisedKeys": {
+            "items": {
+              "$ref": "#/components/schemas/UnrecognisedSettingDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "state",
+          "areas",
+          "unrecognisedKeys"
+        ],
+        "type": "object"
+      },
+      "AmbiguousTimeChoice": {
+        "type": "integer"
+      },
       "AntiforgeryTokenResponse": {
         "properties": {
           "headerName": {
@@ -15,6 +269,243 @@
           "requestToken"
         ],
         "type": "object"
+      },
+      "ArrestDto": {
+        "properties": {
+          "agencyId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "arrestNum": {
+            "default": "",
+            "type": "string"
+          },
+          "arrestTypeId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "arrestedAt": {
+            "description": "The time on the clock, with no offset (2026-11-26T14:30:00), in the zone the record was entered in, which its zone label names.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,7})?)?)?$",
+            "type": "string"
+          },
+          "arrestedAtTimeUnknown": {
+            "default": false,
+            "type": "boolean"
+          },
+          "arrestedAtZone": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "atTimeOfName": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/NameSnapshotDto"
+              }
+            ]
+          },
+          "createdAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "createdBy": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "isFinalized": {
+            "default": false,
+            "type": "boolean"
+          },
+          "isLocked": {
+            "type": "boolean"
+          },
+          "jurisdictionId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "locationId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lockedByUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "modifiedBy": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nameId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nameRecordNumber": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "primaryIncidentId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "primaryIncidentNum": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "primaryIncidentRecordNumber": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "primaryMugshotUrl": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "status": {
+            "type": "string"
+          },
+          "suspectName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "updatedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "recordNumber",
+          "jurisdictionId",
+          "agencyId",
+          "nameId",
+          "suspectName",
+          "nameRecordNumber",
+          "arrestedAt",
+          "status",
+          "isLocked",
+          "lockedByUserId",
+          "createdBy",
+          "modifiedBy",
+          "createdAtUtc",
+          "updatedAtUtc"
+        ],
+        "type": "object"
+      },
+      "ArrestExportRequest": {
+        "properties": {
+          "arrestedFrom": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "arrestedTo": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "descending": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "sort": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "suspectContains": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "CaseExportRequest": {
+        "properties": {
+          "investigatorUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "queue": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CaseQueue"
+              }
+            ]
+          },
+          "search": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "CaseQueue": {
+        "type": "integer"
       },
       "ChargeDto": {
         "properties": {
@@ -167,6 +658,55 @@
         ],
         "type": "object"
       },
+      "CitationExportRequest": {
+        "properties": {
+          "descending": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "descriptionContains": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isIssued": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "issuedFrom": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "issuedTo": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "needsCorrection": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "sort": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "ClientHotkeysDto": {
         "properties": {
           "modify": {
@@ -247,6 +787,190 @@
           "narrativeLockTimeoutSeconds",
           "incidentRequiredFields",
           "hotkeys"
+        ],
+        "type": "object"
+      },
+      "ConfigurationImportPreview": {
+        "properties": {
+          "baseFingerprint": {
+            "type": "string"
+          },
+          "canImport": {
+            "type": "boolean"
+          },
+          "changeStateAndTimeZone": {
+            "type": "boolean"
+          },
+          "currentState": {
+            "type": "string"
+          },
+          "currentTimeZone": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "incomingState": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "incomingTimeZone": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/ImportRow"
+            },
+            "type": "array"
+          },
+          "sections": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "source": {
+            "$ref": "#/components/schemas/ConfigurationSource"
+          },
+          "stateOrTimeZoneDiffers": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "baseFingerprint",
+          "source",
+          "sections",
+          "currentState",
+          "incomingState",
+          "currentTimeZone",
+          "incomingTimeZone",
+          "stateOrTimeZoneDiffers",
+          "changeStateAndTimeZone",
+          "rows",
+          "canImport"
+        ],
+        "type": "object"
+      },
+      "ConfigurationImportResult": {
+        "properties": {
+          "added": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "changed": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "reset": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "skipped": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "unchanged": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "added",
+          "changed",
+          "reset",
+          "unchanged",
+          "skipped"
+        ],
+        "type": "object"
+      },
+      "ConfigurationSource": {
+        "properties": {
+          "agencyName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "agencyName",
+          "state"
+        ],
+        "type": "object"
+      },
+      "CreateArrestRequest": {
+        "properties": {
+          "arrestNum": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "arrestedAt": {
+            "description": "The time on the clock, with no offset or Z (2026-11-26T14:30:00), in the zone named by entryTimeZoneId.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,7})?)?)?$",
+            "type": "string"
+          },
+          "arrestedAtChoice": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AmbiguousTimeChoice"
+              }
+            ]
+          },
+          "arrestedAtTimeUnknown": {
+            "default": false,
+            "type": "boolean"
+          },
+          "entryTimeZoneId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "incidentRecordNumbers": {
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "locationId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nameId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "primaryIncidentId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "nameId",
+          "arrestedAt"
         ],
         "type": "object"
       },
@@ -563,6 +1287,27 @@
         ],
         "type": "object"
       },
+      "CreateRecordNarrativeRequest": {
+        "properties": {
+          "content": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "title",
+          "content"
+        ],
+        "type": "object"
+      },
       "CurrentUserResponse": {
         "properties": {
           "agencyId": {
@@ -620,6 +1365,21 @@
           "roles",
           "permissions",
           "isDemoUser"
+        ],
+        "type": "object"
+      },
+      "ExportedSetting": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "value"
         ],
         "type": "object"
       },
@@ -717,6 +1477,142 @@
         "required": [
           "nameType",
           "lastOrBusinessName"
+        ],
+        "type": "object"
+      },
+      "IFormFile": {
+        "format": "binary",
+        "type": "string"
+      },
+      "ImportConfigurationRequest": {
+        "properties": {
+          "baseFingerprint": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "changeStateAndTimeZone": {
+            "default": false,
+            "type": "boolean"
+          },
+          "document": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AgencyConfigurationDocument"
+              }
+            ]
+          },
+          "sections": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "document",
+          "sections",
+          "baseFingerprint"
+        ],
+        "type": "object"
+      },
+      "ImportRow": {
+        "properties": {
+          "currentValue": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "incomingValue": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "key": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ImportRowKind"
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "section": {
+            "type": "string"
+          },
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "section",
+          "key",
+          "title",
+          "kind",
+          "currentValue",
+          "incomingValue",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "ImportRowKind": {
+        "enum": [
+          "Add",
+          "Change",
+          "Unchanged",
+          "ResetToDefault",
+          "Skipped",
+          "Refused"
+        ]
+      },
+      "IncidentArrestLinkDto": {
+        "properties": {
+          "arrestId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "incidentId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "incidentNum": {
+            "type": "string"
+          },
+          "incidentRecordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "linkId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "linkedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "linkId",
+          "incidentId",
+          "incidentRecordNumber",
+          "incidentNum",
+          "arrestId",
+          "linkedAtUtc"
         ],
         "type": "object"
       },
@@ -848,6 +1744,10 @@
               "string"
             ]
           },
+          "reviewStatus": {
+            "default": "NotRequired",
+            "type": "string"
+          },
           "status": {
             "type": "string"
           },
@@ -895,6 +1795,63 @@
         ],
         "type": "object"
       },
+      "IncidentListParameters": {
+        "properties": {
+          "createdFrom": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "createdTo": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "descending": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "incidentNum": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "page": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "sort": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "IncidentReadinessDto": {
         "properties": {
           "isComplete": {
@@ -913,6 +1870,217 @@
         "required": [
           "missing",
           "missingText"
+        ],
+        "type": "object"
+      },
+      "IncidentReviewActionsDto": {
+        "properties": {
+          "canApprove": {
+            "type": "boolean"
+          },
+          "canApproveNow": {
+            "type": "boolean"
+          },
+          "canReturn": {
+            "type": "boolean"
+          },
+          "canSubmit": {
+            "type": "boolean"
+          },
+          "canWithdraw": {
+            "type": "boolean"
+          },
+          "cannotApproveReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "cannotReturnReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "cannotSubmitReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isAuthor": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "canSubmit",
+          "cannotSubmitReason",
+          "canApproveNow",
+          "canWithdraw",
+          "canApprove",
+          "cannotApproveReason",
+          "canReturn",
+          "cannotReturnReason",
+          "isAuthor"
+        ],
+        "type": "object"
+      },
+      "IncidentReviewDto": {
+        "properties": {
+          "actions": {
+            "$ref": "#/components/schemas/IncidentReviewActionsDto"
+          },
+          "approvalMode": {
+            "type": "string"
+          },
+          "approvalRequired": {
+            "type": "boolean"
+          },
+          "approvalWasSelf": {
+            "type": "boolean"
+          },
+          "approvedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "approvedByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "approvedByUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/IncidentReviewEntryDto"
+            },
+            "type": "array"
+          },
+          "incidentId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "pendingReviewId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reviewStatus": {
+            "type": "string"
+          },
+          "reviewStatusLabel": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "incidentId",
+          "reviewStatus",
+          "reviewStatusLabel",
+          "approvalRequired",
+          "approvalMode",
+          "approvedAtUtc",
+          "approvedByUserId",
+          "approvedByName",
+          "approvalWasSelf",
+          "pendingReviewId",
+          "history",
+          "actions"
+        ],
+        "type": "object"
+      },
+      "IncidentReviewEntryDto": {
+        "properties": {
+          "comments": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "commentsHidden": {
+            "type": "boolean"
+          },
+          "decidedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "decidedByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "decidedByUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isSelfApproval": {
+            "type": "boolean"
+          },
+          "nibrsErrorCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "nibrsWarningCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "outcomeLabel": {
+            "type": "string"
+          },
+          "reviewId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "submittedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "submittedByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "submittedByUserId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reviewId",
+          "submittedByUserId",
+          "submittedByName",
+          "submittedAtUtc",
+          "outcome",
+          "outcomeLabel",
+          "decidedByUserId",
+          "decidedByName",
+          "decidedAtUtc",
+          "isSelfApproval",
+          "nibrsErrorCount",
+          "nibrsWarningCount",
+          "comments",
+          "commentsHidden"
         ],
         "type": "object"
       },
@@ -1090,6 +2258,68 @@
           "createdAtUtc",
           "updatedAtUtc"
         ],
+        "type": "object"
+      },
+      "LocationListParameters": {
+        "properties": {
+          "addressContains": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "city": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "commonPlaceName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "descending": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "page": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "sort": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "stateId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "zip": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
         "type": "object"
       },
       "LocationMapSettingsDto": {
@@ -1537,6 +2767,119 @@
         ],
         "type": "object"
       },
+      "NameListParameters": {
+        "properties": {
+          "dateOfBirthFrom": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "dateOfBirthTo": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "descending": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "eyeColorId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "hairColorId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "heightInchesMax": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "heightInchesMin": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "nameContains": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nameType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "page": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "raceId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sexId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sort": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "weightLbsMax": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "weightLbsMin": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "NameMatchCandidateDto": {
         "properties": {
           "dateOfBirth": {
@@ -1601,6 +2944,440 @@
           "strength",
           "hasConflicts",
           "evidence"
+        ],
+        "type": "object"
+      },
+      "NameSnapshotAddressDto": {
+        "properties": {
+          "address": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "locationId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "locationRecordNumber": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "locationId",
+          "locationRecordNumber",
+          "address"
+        ],
+        "type": "object"
+      },
+      "NameSnapshotDto": {
+        "properties": {
+          "dateOfBirth": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "deceasedDate": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "driversLicenseNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "driversLicenseStateId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "eyeColorId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fbiNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "firstName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "hairColorId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "heightInches": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "isCitizen": {
+            "default": false,
+            "type": "boolean"
+          },
+          "lastCopiedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lastCopiedByUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lastOrBusinessName": {
+            "type": "string"
+          },
+          "localNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "middleName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nameType": {
+            "type": "string"
+          },
+          "otherPhone": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "otherPhoneExtension": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "placeOfBirth": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "primaryAddress": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/NameSnapshotAddressDto"
+              }
+            ]
+          },
+          "primaryPhone": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "primaryPhoneExtension": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "raceId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "secondaryAddress": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/NameSnapshotAddressDto"
+              }
+            ]
+          },
+          "sexId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "socialSecurityNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sourceNameId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sourceNameRecordNumber": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "suffixId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "weightLbs": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "workPhone": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "workPhoneExtension": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "sourceNameId",
+          "sourceNameRecordNumber",
+          "nameType",
+          "lastOrBusinessName"
+        ],
+        "type": "object"
+      },
+      "NameSnapshotRequest": {
+        "properties": {
+          "dateOfBirth": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "deceasedDate": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "driversLicenseNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "driversLicenseStateId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "eyeColorId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fbiNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "firstName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "hairColorId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "heightInches": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "isCitizen": {
+            "default": false,
+            "type": "boolean"
+          },
+          "lastOrBusinessName": {
+            "type": "string"
+          },
+          "localNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "middleName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nameType": {
+            "type": "string"
+          },
+          "otherPhone": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "otherPhoneExtension": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "placeOfBirth": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "primaryAddress": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/NameSnapshotAddressDto"
+              }
+            ]
+          },
+          "primaryPhone": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "primaryPhoneExtension": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "raceId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "secondaryAddress": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/NameSnapshotAddressDto"
+              }
+            ]
+          },
+          "sexId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "socialSecurityNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "suffixId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "weightLbs": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "workPhone": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "workPhoneExtension": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "nameType",
+          "lastOrBusinessName"
         ],
         "type": "object"
       },
@@ -1678,6 +3455,47 @@
       },
       "OffenseLevel": {
         "type": "integer"
+      },
+      "PagedResultOfArrestDto": {
+        "properties": {
+          "firstItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ArrestDto"
+            },
+            "type": "array"
+          },
+          "lastItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalPages": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "totalCount",
+          "pageNumber",
+          "pageSize"
+        ],
+        "type": "object"
       },
       "PagedResultOfIncidentDto": {
         "properties": {
@@ -1770,6 +3588,47 @@
           "items": {
             "items": {
               "$ref": "#/components/schemas/NameDto"
+            },
+            "type": "array"
+          },
+          "lastItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalPages": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "totalCount",
+          "pageNumber",
+          "pageSize"
+        ],
+        "type": "object"
+      },
+      "PagedResultOfReviewQueueItemDto": {
+        "properties": {
+          "firstItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewQueueItemDto"
             },
             "type": "array"
           },
@@ -1956,6 +3815,48 @@
         },
         "type": "object"
       },
+      "PreviewConfigurationImportRequest": {
+        "properties": {
+          "changeStateAndTimeZone": {
+            "default": false,
+            "type": "boolean"
+          },
+          "document": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AgencyConfigurationDocument"
+              }
+            ]
+          }
+        },
+        "required": [
+          "document"
+        ],
+        "type": "object"
+      },
+      "PrintReportRequest": {
+        "properties": {
+          "recipient": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sections": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "ReasonRequest": {
         "properties": {
           "reason": {
@@ -2076,6 +3977,161 @@
         ],
         "type": "object"
       },
+      "ReturnReviewRequest": {
+        "properties": {
+          "comments": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reviewId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "reviewId",
+          "comments"
+        ],
+        "type": "object"
+      },
+      "ReviewDecisionRequest": {
+        "properties": {
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reviewId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "reviewId",
+          "note"
+        ],
+        "type": "object"
+      },
+      "ReviewQueueItemDto": {
+        "properties": {
+          "createdByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "createdByUserId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "incidentId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "incidentNum": {
+            "type": "string"
+          },
+          "nibrsErrorCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "nibrsWarningCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "occurredOn": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "recordStatus": {
+            "type": "string"
+          },
+          "returnComments": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "returnedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "returnedByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "returnedByUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reviewId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "submittedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "submittedByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "submittedByUserId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "incidentId",
+          "recordNumber",
+          "incidentNum",
+          "description",
+          "occurredOn",
+          "recordStatus",
+          "reviewId",
+          "createdByUserId",
+          "createdByName",
+          "submittedByUserId",
+          "submittedByName",
+          "submittedAtUtc",
+          "nibrsErrorCount",
+          "nibrsWarningCount",
+          "returnedByUserId",
+          "returnedByName",
+          "returnedAtUtc",
+          "returnComments"
+        ],
+        "type": "object"
+      },
       "SecondFactorRequest": {
         "properties": {
           "code": {
@@ -2093,6 +4149,88 @@
           "code"
         ],
         "type": "object"
+      },
+      "SetAgencyModuleRequest": {
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "expectedVersion": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enabled",
+          "expectedVersion"
+        ],
+        "type": "object"
+      },
+      "SetAgencyModuleResponse": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "version"
+        ],
+        "type": "object"
+      },
+      "SetSettingRequest": {
+        "properties": {
+          "value": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "type": "object"
+      },
+      "SettingChoice": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "label"
+        ],
+        "type": "object"
+      },
+      "SettingKind": {
+        "enum": [
+          "Text",
+          "WholeNumber",
+          "Choice",
+          "ChoiceList",
+          "NumberFormat",
+          "TimeZone",
+          "StateCode",
+          "Coordinates",
+          "Structured"
+        ]
+      },
+      "SettingStatus": {
+        "enum": [
+          "Default",
+          "Changed",
+          "SetToDefault",
+          "Refused"
+        ]
       },
       "SignInOptionsResponse": {
         "properties": {
@@ -2144,6 +4282,146 @@
         },
         "required": [
           "status"
+        ],
+        "type": "object"
+      },
+      "SubmitForReviewRequest": {
+        "properties": {
+          "approveNow": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        },
+        "required": [
+          "approveNow"
+        ],
+        "type": "object"
+      },
+      "UnrecognisedSettingDto": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "value"
+        ],
+        "type": "object"
+      },
+      "UpdateArrestRequest": {
+        "properties": {
+          "arrestNum": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "arrestTypeId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "arrestedAt": {
+            "description": "The time on the clock, with no offset or Z (2026-11-26T14:30:00), in the zone named by entryTimeZoneId.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,7})?)?)?$",
+            "type": "string"
+          },
+          "arrestedAtChoice": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AmbiguousTimeChoice"
+              }
+            ]
+          },
+          "atTimeOfName": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/NameSnapshotRequest"
+              }
+            ]
+          },
+          "chargeIdsToAdd": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "chargeIdsToRemove": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "entryTimeZoneId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "incidentIdsToAdd": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "incidentIdsToRemove": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "locationId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nameId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "primaryIncidentId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "nameId",
+          "arrestedAt"
         ],
         "type": "object"
       },
@@ -2487,7 +4765,7 @@
   "paths": {
     "/api/v1/agency/settings": {
       "get": {
-        "description": "Each value is the agency's own when set, otherwise its default. Read-only; settings are changed on the Configurations page.",
+        "description": "Each value is the agency's own when set, otherwise its default. Read-only; an administrator changes settings on the Agency Settings page or through /configuration/settings.",
         "responses": {
           "200": {
             "content": {
@@ -2503,6 +4781,798 @@
         "summary": "The agency's settings a client needs: time zone and time entry, lock timeouts, required incident fields, shortcuts",
         "tags": [
           "Agency"
+        ]
+      }
+    },
+    "/api/v1/arrests": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "SuspectContains",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ArrestedFrom",
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ArrestedTo",
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Status",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Descending",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Page",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "PageSize",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfArrestDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "One page of the agency's arrests, filtered and sorted as on the Arrests list",
+        "tags": [
+          "Arrests"
+        ]
+      },
+      "post": {
+        "description": "arrestedAt is the time on the clock in entryTimeZoneId (else the agency's zone), with no offset. 201 with the record; or with only { recordNumber } when your roles may create but not read it.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateArrestRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArrestDto"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Create a draft arrest",
+        "tags": [
+          "Arrests"
+        ]
+      }
+    },
+    "/api/v1/arrests/by-number/{recordNumber}": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "recordNumber",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArrestDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "One arrest, by its record number (the number in the arrest pages' addresses)",
+        "tags": [
+          "Arrests"
+        ]
+      }
+    },
+    "/api/v1/arrests/by-number/{recordNumber}/report": {
+      "post": {
+        "description": "Optional body: `sections`, the section codes to print (null for the agency's defaults, empty for the front page only), and `recipient`, who the copy is for. Needs records.print and the record's read permission; a section you may not read is left out and named on the front page. The print is logged under the output number it carries.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "recordNumber",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PrintReportRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "$ref": "#/components/schemas/IFormFile"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Print the arrest's report (PDF), by its record number",
+        "tags": [
+          "Prints and exports"
+        ]
+      }
+    },
+    "/api/v1/arrests/export": {
+      "post": {
+        "description": "Optional body: the list's filters and sort. Needs records.export and the list's read permission. Every matching row is exported, with only the columns the list shows; rows for a person under the agency's adult criminal age are withheld and counted in a note. A filter matching more rows than the agency's ExportMaxRows is a 422 `refused`, and the refusal is logged. The file ends with the agency's marking and the output number it is logged under.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ArrestExportRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv; charset=utf-8": {
+                "schema": {
+                  "$ref": "#/components/schemas/IFormFile"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Export the arrests list, as filtered and sorted, to CSV",
+        "tags": [
+          "Prints and exports"
+        ]
+      }
+    },
+    "/api/v1/arrests/{id}": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Delete the arrest (it can be restored)",
+        "tags": [
+          "Arrests"
+        ]
+      },
+      "get": {
+        "operationId": "api.v1.arrests.get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArrestDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "One arrest",
+        "tags": [
+          "Arrests"
+        ]
+      },
+      "put": {
+        "description": "Replaces every field it carries. An arrest type is required when the agency's ArrestType picklist setting says so.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateArrestRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArrestDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Save the arrest's fields, its arrestee snapshot, and its incident and charge links (requires the lock)",
+        "tags": [
+          "Arrests"
+        ]
+      }
+    },
+    "/api/v1/arrests/{id}/archive": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArrestDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Archive a closed arrest",
+        "tags": [
+          "Arrests"
+        ]
+      }
+    },
+    "/api/v1/arrests/{id}/charges": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RecordChargeDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The charges on the arrest",
+        "tags": [
+          "Arrests"
+        ]
+      }
+    },
+    "/api/v1/arrests/{id}/close": {
+      "post": {
+        "description": "Refused (422) when the agency's lifecycle rules are not met, as on the page; there is no override.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArrestDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Close an open arrest",
+        "tags": [
+          "Arrests"
+        ]
+      }
+    },
+    "/api/v1/arrests/{id}/finalize": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArrestDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Mark an open arrest final",
+        "tags": [
+          "Arrests"
+        ]
+      }
+    },
+    "/api/v1/arrests/{id}/incidents": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/IncidentArrestLinkDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The incidents the arrest is linked to",
+        "tags": [
+          "Arrests"
+        ]
+      }
+    },
+    "/api/v1/arrests/{id}/lock": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Release the edit lock you hold",
+        "tags": [
+          "Arrests"
+        ]
+      },
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Acquire the arrest's edit lock",
+        "tags": [
+          "Arrests"
+        ]
+      }
+    },
+    "/api/v1/arrests/{id}/lock/renew": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Renew the edit lock you hold",
+        "tags": [
+          "Arrests"
+        ]
+      }
+    },
+    "/api/v1/arrests/{id}/lock/take-over": {
+      "post": {
+        "description": "Allowed where the agency's lock takeover setting includes one of your roles and you may edit arrests. The former holder's next save is refused and told who took the lock and why.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Take over another user's live lock on the arrest, with the reason",
+        "tags": [
+          "Arrests"
+        ]
+      }
+    },
+    "/api/v1/arrests/{id}/narratives": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/NarrativeDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The arrest's narratives, in display order",
+        "tags": [
+          "Arrests"
+        ]
+      },
+      "post": {
+        "description": "Refused (422) once the arrest is closed, archived or deleted. 201 with the narrative; or with only { recordNumber } when your roles may add narratives but not read them.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRecordNarrativeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NarrativeDto"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Add a narrative to the arrest",
+        "tags": [
+          "Arrests"
+        ]
+      }
+    },
+    "/api/v1/arrests/{id}/open": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArrestDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Open a draft arrest",
+        "tags": [
+          "Arrests"
+        ]
+      }
+    },
+    "/api/v1/arrests/{id}/report": {
+      "post": {
+        "description": "Optional body: `sections`, the section codes to print (null for the agency's defaults, empty for the front page only), and `recipient`, who the copy is for. Needs records.print and the record's read permission; a section you may not read is left out and named on the front page. The print is logged under the output number it carries.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PrintReportRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "$ref": "#/components/schemas/IFormFile"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Print the arrest's report (PDF)",
+        "tags": [
+          "Prints and exports"
+        ]
+      }
+    },
+    "/api/v1/arrests/{id}/restore": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArrestDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Restore a deleted arrest",
+        "tags": [
+          "Arrests"
         ]
       }
     },
@@ -2641,6 +5711,91 @@
         ]
       }
     },
+    "/api/v1/cases/export": {
+      "post": {
+        "description": "`queue` is a number: 0 Mine, 1 Unassigned, 2 Open (the default), 3 Stalled, 4 Overdue, 5 Suspended, 6 Closed, 8 Screening, 9 Approvals, 10 Filing (7, all, is not offered: the page lists the tabs). At most 500 cases, as the queue shows them. Optional body: the list's filters and sort. Needs records.export and the list's read permission. Every matching row is exported, with only the columns the list shows; rows for a person under the agency's adult criminal age are withheld and counted in a note. A filter matching more rows than the agency's ExportMaxRows is a 422 `refused`, and the refusal is logged. The file ends with the agency's marking and the output number it is logged under.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/CaseExportRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv; charset=utf-8": {
+                "schema": {
+                  "$ref": "#/components/schemas/IFormFile"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Export a case queue to CSV",
+        "tags": [
+          "Prints and exports"
+        ]
+      }
+    },
+    "/api/v1/cases/{caseId}/report": {
+      "post": {
+        "description": "Optional body: `sections`, the section codes to print (null for the agency's defaults, empty for the front page only), and `recipient`, who the copy is for. Needs records.print and the record's read permission; a section you may not read is left out and named on the front page. The print is logged under the output number it carries.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "caseId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PrintReportRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "$ref": "#/components/schemas/IFormFile"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Print the case's report (PDF)",
+        "tags": [
+          "Prints and exports"
+        ]
+      }
+    },
     "/api/v1/charges": {
       "get": {
         "parameters": [
@@ -2685,6 +5840,203 @@
         "summary": "Search the agency's active charges, as the charge picker does",
         "tags": [
           "Lookups"
+        ]
+      }
+    },
+    "/api/v1/citations/export": {
+      "post": {
+        "description": "Optional body: the list's filters and sort. Needs records.export and the list's read permission. Every matching row is exported, with only the columns the list shows; rows for a person under the agency's adult criminal age are withheld and counted in a note. A filter matching more rows than the agency's ExportMaxRows is a 422 `refused`, and the refusal is logged. The file ends with the agency's marking and the output number it is logged under.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/CitationExportRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv; charset=utf-8": {
+                "schema": {
+                  "$ref": "#/components/schemas/IFormFile"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Export the citations list, as filtered and sorted, to CSV",
+        "tags": [
+          "Prints and exports"
+        ]
+      }
+    },
+    "/api/v1/configuration/export": {
+      "get": {
+        "description": "Every setting the agency stored, and the required ones (AgencyState, TimeZoneId) always, at their effective value; a setting left at its default is absent, which an import takes as the default. A stored value the rules now refuse is left out. Holds no ids, users, records, System or jurisdiction settings, or secrets. Sent as an attachment.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgencyConfigurationDocument"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The agency's configuration as a file, to import into another agency",
+        "tags": [
+          "Configuration"
+        ]
+      }
+    },
+    "/api/v1/configuration/import": {
+      "post": {
+        "description": "All or nothing. A 409 configuration-changed when the agency's configuration changed since the preview (preview again); a 400 with the refused rows under errors, keyed by setting. Every change is audited with the old and new value.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportConfigurationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigurationImportResult"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Apply a configuration file to the agency, as its preview showed",
+        "tags": [
+          "Configuration"
+        ]
+      }
+    },
+    "/api/v1/configuration/import/preview": {
+      "post": {
+        "description": "Each row is Add, Change, Unchanged, ResetToDefault (stored but absent from the file), Skipped (with the reason) or Refused (with the reason; any refused row stops the import). The file's state and time zone are taken only with changeStateAndTimeZone; otherwise the agency keeps its own and the values are checked against its state. Pass baseFingerprint to the import. A file over 1 MB is refused.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewConfigurationImportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigurationImportPreview"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "What importing a configuration file would change in the agency, without changing anything",
+        "tags": [
+          "Configuration"
+        ]
+      }
+    },
+    "/api/v1/configuration/settings": {
+      "get": {
+        "description": "status is Default (no value stored), Changed, SetToDefault (stored, equal to the default) or Refused (a stored value the rules now refuse; effectiveValue is what is used instead). canChange says whether the caller may change it. unrecognisedKeys lists stored keys that are not settings, for information: the API does not delete them (DELETE /settings/{key} refuses a key that is not a setting); an administrator removes them on the Agency Settings page.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgencySettingsView"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Every setting the agency can change, by area, with its default, the agency's value and whether it changed it",
+        "tags": [
+          "Configuration"
+        ]
+      }
+    },
+    "/api/v1/configuration/settings/{key}": {
+      "delete": {
+        "description": "Removes the agency's value, so the recommended default applies from then on. A required setting (required in the settings view) cannot be reset: a 400. Resetting a setting already at its default does nothing. Audited.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Reset one setting to its recommended default",
+        "tags": [
+          "Configuration"
+        ]
+      },
+      "put": {
+        "description": "The value is checked against the setting's kind, range and legal floor for the agency's state; a refusal is a 400 with the reason under errors.Value, and an unknown key is a 400 under errors.Key. The change is audited with the old and new value.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetSettingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Change one setting",
+        "tags": [
+          "Configuration"
         ]
       }
     },
@@ -2831,6 +6183,104 @@
         ]
       }
     },
+    "/api/v1/incidents/by-number/{recordNumber}/case/report": {
+      "post": {
+        "description": "Optional body: `sections`, the section codes to print (null for the agency's defaults, empty for the front page only), and `recipient`, who the copy is for. Needs records.print and the record's read permission; a section you may not read is left out and named on the front page. The print is logged under the output number it carries.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "recordNumber",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PrintReportRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "$ref": "#/components/schemas/IFormFile"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Print the report of the case on an incident (PDF), by the incident's record number",
+        "tags": [
+          "Prints and exports"
+        ]
+      }
+    },
+    "/api/v1/incidents/by-number/{recordNumber}/report": {
+      "post": {
+        "description": "Optional body: `sections`, the section codes to print (null for the agency's defaults, empty for the front page only), and `recipient`, who the copy is for. Needs records.print and the record's read permission; a section you may not read is left out and named on the front page. The print is logged under the output number it carries.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "recordNumber",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PrintReportRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "$ref": "#/components/schemas/IFormFile"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Print the incident's report (PDF), by its record number",
+        "tags": [
+          "Prints and exports"
+        ]
+      }
+    },
     "/api/v1/incidents/deleted": {
       "get": {
         "parameters": [
@@ -2913,6 +6363,43 @@
         ]
       }
     },
+    "/api/v1/incidents/export": {
+      "post": {
+        "description": "Optional body: the list's filters and sort. Needs records.export and the list's read permission. Every matching row is exported, with only the columns the list shows; rows for a person under the agency's adult criminal age are withheld and counted in a note. A filter matching more rows than the agency's ExportMaxRows is a 422 `refused`, and the refusal is logged. The file ends with the agency's marking and the output number it is logged under. `page` and `pageSize` are ignored.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/IncidentListParameters"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv; charset=utf-8": {
+                "schema": {
+                  "$ref": "#/components/schemas/IFormFile"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Export the incidents list, as filtered and sorted, to CSV",
+        "tags": [
+          "Prints and exports"
+        ]
+      }
+    },
     "/api/v1/incidents/possible-duplicates": {
       "post": {
         "description": "The check the incident pages run while a report is written (roadmap 2.7). Nothing is saved. At most 10 incidents, the closest first.",
@@ -2942,6 +6429,83 @@
           }
         },
         "summary": "Incidents that may be a report of the same call: the same CFS number, or the same location close in time",
+        "tags": [
+          "Incidents"
+        ]
+      }
+    },
+    "/api/v1/incidents/reviews/awaiting": {
+      "get": {
+        "description": "Needs incident.approve. Leaves out reports you wrote, changed or submitted, unless the agency allows self-approval and you wrote them.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "Page",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "PageSize",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfReviewQueueItemDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Reports waiting for review that you may decide, oldest first",
+        "tags": [
+          "Incidents"
+        ]
+      }
+    },
+    "/api/v1/incidents/reviews/returned": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "Page",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "PageSize",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfReviewQueueItemDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Reports returned to you (as creator or last submitter), newest return first, with the comments",
         "tags": [
           "Incidents"
         ]
@@ -3120,6 +6684,40 @@
         "summary": "Archive a closed incident",
         "tags": [
           "Incidents"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/arrests": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ArrestDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The arrests linked to an incident",
+        "tags": [
+          "Arrests"
         ]
       }
     },
@@ -3480,6 +7078,54 @@
         ]
       }
     },
+    "/api/v1/incidents/{id}/report": {
+      "post": {
+        "description": "Optional body: `sections`, the section codes to print (null for the agency's defaults, empty for the front page only), and `recipient`, who the copy is for. Needs records.print and the record's read permission; a section you may not read is left out and named on the front page. The print is logged under the output number it carries.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PrintReportRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "$ref": "#/components/schemas/IFormFile"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Print the incident's report (PDF)",
+        "tags": [
+          "Prints and exports"
+        ]
+      }
+    },
     "/api/v1/incidents/{id}/restore": {
       "post": {
         "parameters": [
@@ -3509,6 +7155,210 @@
           }
         },
         "summary": "Restore a deleted incident",
+        "tags": [
+          "Incidents"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/review": {
+      "get": {
+        "description": "Return comments and approval notes are given only to the report's authors, those who submitted it and holders of incident.approve.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentReviewDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The incident report's review: its state, history and what you may do now",
+        "tags": [
+          "Incidents"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/review/approve": {
+      "post": {
+        "description": "Needs incident.approve. Refused (422) for the report's authors unless the agency allows self-approval, for a reviewId that is no longer the pending one (incident.review.stale), and with NIBRS errors where the agency blocks them.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewDecisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentReviewDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Approve the pending submission reviewId; a draft is opened by it",
+        "tags": [
+          "Incidents"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/review/return": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReturnReviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentReviewDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Return the pending submission reviewId to its authors, with the comments they must address",
+        "tags": [
+          "Incidents"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/review/submit": {
+      "post": {
+        "description": "Refused (422) while required fields are missing or a report narrative is being edited. approveNow approves in the same action, only where the agency allows self-approval and only for someone who wrote the report.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/SubmitForReviewRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentReviewDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Submit the report for supervisor review",
+        "tags": [
+          "Incidents"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/review/withdraw": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewDecisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentReviewDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Withdraw the pending submission (its creator or submitter only)",
         "tags": [
           "Incidents"
         ]
@@ -3705,6 +7555,43 @@
         "summary": "One location, by its record number (the number in the Locations pages' addresses)",
         "tags": [
           "Locations"
+        ]
+      }
+    },
+    "/api/v1/locations/export": {
+      "post": {
+        "description": "Optional body: the list's filters and sort. Needs records.export and the list's read permission. Every matching row is exported, with only the columns the list shows; rows for a person under the agency's adult criminal age are withheld and counted in a note. A filter matching more rows than the agency's ExportMaxRows is a 422 `refused`, and the refusal is logged. The file ends with the agency's marking and the output number it is logged under. `page` and `pageSize` are ignored.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/LocationListParameters"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv; charset=utf-8": {
+                "schema": {
+                  "$ref": "#/components/schemas/IFormFile"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Export the locations list, as filtered and sorted, to CSV",
+        "tags": [
+          "Prints and exports"
         ]
       }
     },
@@ -3965,6 +7852,71 @@
         ]
       }
     },
+    "/api/v1/modules": {
+      "get": {
+        "description": "isSwitchedOn is the agency's own choice; isEnabled also counts the modules it depends on (cases needs incidents) and is what decides access. Send version back as expectedVersion when you change one.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AgencyModuleDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Every module, with whether the agency uses it",
+        "tags": [
+          "Modules"
+        ]
+      }
+    },
+    "/api/v1/modules/{key}": {
+      "put": {
+        "description": "Core modules (names, locations, records, reference data, administration, audit) cannot be switched off. Answers the module's new version. A change based on an old version is refused (422, refused): reload and try again.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetAgencyModuleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetAgencyModuleResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Switch a module on or off for the agency",
+        "tags": [
+          "Modules"
+        ]
+      }
+    },
     "/api/v1/names": {
       "get": {
         "description": "Every filter is optional; nameContains matches the last or business, first and middle names. pageSize defaults to 50; over 200 is a 400. Names merged into another record are left out.",
@@ -4180,6 +8132,43 @@
         "summary": "One name, by its record number (the number in the Names pages' addresses)",
         "tags": [
           "Names"
+        ]
+      }
+    },
+    "/api/v1/names/export": {
+      "post": {
+        "description": "The names list's filters; like the list endpoint, no licence-number filter. No SSN or licence number is exported. Optional body: the list's filters and sort. Needs records.export and the list's read permission. Every matching row is exported, with only the columns the list shows; rows for a person under the agency's adult criminal age are withheld and counted in a note. A filter matching more rows than the agency's ExportMaxRows is a 422 `refused`, and the refusal is logged. The file ends with the agency's marking and the output number it is logged under. `page` and `pageSize` are ignored.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/NameListParameters"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv; charset=utf-8": {
+                "schema": {
+                  "$ref": "#/components/schemas/IFormFile"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Export the names list, as filtered and sorted, to CSV",
+        "tags": [
+          "Prints and exports"
         ]
       }
     },
@@ -4860,6 +8849,12 @@
       "name": "Narratives"
     },
     {
+      "name": "Arrests"
+    },
+    {
+      "name": "Prints and exports"
+    },
+    {
       "name": "Names"
     },
     {
@@ -4872,7 +8867,13 @@
       "name": "Users"
     },
     {
+      "name": "Modules"
+    },
+    {
       "name": "Agency"
+    },
+    {
+      "name": "Configuration"
     }
   ]
 }

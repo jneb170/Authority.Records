@@ -14,15 +14,14 @@ here follows them, and `web/src/features/incidents/` is the pattern it copies.
 
 Keep this list current. A restarted session picks up from the first unchecked line.
 
-- [ ] **PR 1: this specification**, by itself. Attacked by a fresh agent on 2026-11-26; its
-      13 findings are folded in.
-- [ ] **PR 2: list, record and edit.** `/app/locations` (search, filters, sort and paging in
-      the URL) and `/app/locations/$locationId` (every field the Blazor page shows; Modify,
-      Save and Release under the record lock; links to the classic page for what the API
-      cannot do yet); the navigation entry moves to `to`; the router line; Vitest,
-      Playwright and the axe crawl entries.
-- [ ] **PR 3: new location.** `/app/locations/new` with the possible-match check and
-      "Save and new"; New (Alt+N) on the list and the record opens it; tests.
+- [x] **PR 1: this specification** (#252, merged 2026-11-26), by itself. Attacked by a fresh
+      agent on 2026-11-26; its 13 findings are folded in.
+- [x] **PR 2: list, record, edit and new** (#256). `/app/locations` (search, filters, sort
+      and paging in the URL), `/app/locations/$locationId` (every field the Blazor page shows;
+      Modify, Save and Release under the record lock; links to the classic page for what the
+      API cannot do yet) and `/app/locations/new` (the possible-match check, "Save and
+      new"); the navigation entry moves to `to`; the router line; Vitest, Playwright and the
+      axe crawl entries. The planned PR 3 (new location) was folded into this PR.
 - [ ] **PR 4: the map**, once the API serves the map key and start point (see
       [API gaps](#api-gaps)). Until then the screens show the marked gap below.
 - [ ] **Item finished**: `ARCHITECTURE.md`, the conventions skill if a pattern changed,
@@ -106,8 +105,7 @@ The navigation entry "Locations" in `web/src/layout/navigation.tsx` changes from
   server (Address sorts by street name, then number); Lock is not.
 - **Count** in the header meta ("1,204 locations"); the empty state says whether filters
   are applied and offers to clear them.
-- **New location** (header action, Alt+N) for `location.write` only. Until PR 3 it opens the
-  classic create page.
+- **New location** (header action, Alt+N) for `location.write` only, to `/app/locations/new`.
 - **Lock column**: "Locked by you" or "Locked" (`LockBadge`); the holder's name is a gap.
 
 ### Record: `/app/locations/$locationId`
@@ -140,10 +138,10 @@ The navigation entry "Locations" in `web/src/layout/navigation.tsx` changes from
   mode, so a save sends it back unchanged unless the user picks another. Without
   `picklist.read` (a 403) the fields read "Not available" and are not editable, and the
   save sends the loaded ids.
-- **Delete, restore and lock takeover** are not in the API yet. A user with
-  `location.delete` sees "To delete this location, use the classic view" with a link; the
-  lock banner's `classicHref` covers takeover, as for incidents. Nothing is offered to a
-  user the server would refuse.
+- **Delete and restore** are not in the API yet. A user with `location.delete` sees "To
+  delete this location, use the classic view" with a link. Nothing is offered to a user the
+  server would refuse. **Lock take-over** is `LockBanner`'s own, over
+  `POST /locations/{id}/lock/take-over` (PR #265); `classicHref` is no longer shown for it.
 
 ### Editing
 
@@ -166,7 +164,7 @@ The navigation entry "Locations" in `web/src/layout/navigation.tsx` changes from
   else is a `ProblemMessage`, the edits kept on screen (a 409 names the holder when the 409
   does; a 404, the location deleted in the classic view meanwhile, says so).
 
-### New: `/app/locations/new` (PR 3)
+### New: `/app/locations/new`
 
 - `location.write` only; without it the screen says so and links back to the list.
 - The same sections, editable from the start, no lock. **State defaults** to the agency's
@@ -175,14 +173,22 @@ The navigation entry "Locations" in `web/src/layout/navigation.tsx` changes from
 - **Search before create** (`rms-data-entry`: duplicate master records are the most
   expensive data-quality problem). When the user leaves the street name or city field, or
   the map fills them, and both have a value, the screen asks `GET /locations` with
-  `addressContains` set to the street name with any leading direction and trailing street
-  type or post-direction stripped (`parseStreet`, below), plus `city`, five rows, and shows
-  "Already in the index" with each match's street line, city and record #, each a link that
-  opens it. One request per field exit, never per keystroke. It never blocks the create (two
-  units at one address are separate records). The panel is a labelled region with a polite
+  `addressContains` set to the street name, with any leading direction and trailing street
+  type or post-direction stripped (`parseStreet`, below), plus `city`, 25 rows sorted by
+  address. The number is not part of the search (the server matches "number street" as one
+  string, so "4521 Maple" would miss a stored "4521 N Maple Ave"); the locations at the
+  typed number are listed first instead. The panel shows "Already in the index" right after
+  the city section, so it is seen before Save at any width, with five of them, each a link
+  that opens it. One request per field exit, never per keystroke. It never blocks the
+  create (two units at one address are separate records). The panel is a labelled region
+  with a polite
   count; a refusal (a role that may create but not read) hides it. The match is a contains
-  on the street name, so it over-matches rather than misses; a proper server-side check is
-  a gap.
+  on the street name, so it over-matches rather than misses; a proper server-side check
+  waits for roadmap 1.12. The typed address travels in the request's query string, which
+  is not logged (production logs ASP.NET Core at Warning, the API's error log writes the
+  path only, Caddy keeps no access log) and, being a `fetch`, never enters the browser's
+  history; only the "See all in the list" link, which the user follows, puts it in the
+  app's URL, as the list's own filters do.
 - **Save** (Alt+S) creates and opens the new record in read mode with "Location #n
   created." (Blazor drops into modify mode with a fresh lock nobody asked for).
 - **Save and new** (Alt+N on this screen) creates and stays on a blank form with "Location
@@ -259,15 +265,15 @@ change `/api/v1`; each goes to the conductor for the API track.
 
 | Gap | Blazor source | Needed for | Planned in |
 |---|---|---|---|
-| The map key and start point. Blazor gives the key only to the location pages and the location search modal, while `GET /agency/settings` needs only `config.read`, which every role holds. So: served to `location.read` holders only (its own route, such as `GET /locations/map-settings`, or a field filled only for them), `null` when the jurisdiction has none; the start point from `MapStartCoordinates`, code default 39.8283, -98.5795, whose validation 1.26 owns; and the map id `AdvancedMarkerElement` needs | `IGoogleMapsConfigService`, `ConfigurationKeys.MapStartCoordinates` | the map (PR 4) | not planned; asked of the conductor |
-| Response schemas on `POST /locations` (201 `LocationDto` or `CreatedRecordResponse`) and `PUT /locations/{id}` (200 `LocationDto`, 204), as `IncidentApiEndpoints.cs` has them | – | typed create and save answers; until then `api.ts` checks the answer at run time | asked of the conductor |
-| Soft delete `DELETE /locations/{id}` and `POST /{id}/restore` | `SoftDeleteLocationCommand`, `RestoreLocationCommand` | Delete on the record | 1.25 slice A |
-| Lock takeover `POST /locations/{id}/lock/take-over` | `TakeOverLocationLockCommand` | takeover in the lock banner | 1.25 slice A |
-| Read by record number `GET /locations/by-number/{n}` | `GetLocationByRecordNumberQuery` | a typed record # or a classic URL | 1.25 slice A |
+| The map key and start point. Blazor gives the key only to the location pages and the location search modal, while `GET /agency/settings` needs only `config.read`, which every role holds. So: served to `location.read` holders only (its own route, such as `GET /locations/map-settings`, or a field filled only for them), `null` when the jurisdiction has none; the start point from `MapStartCoordinates`, code default 39.8283, -98.5795, whose validation 1.26 owns; and the map id `AdvancedMarkerElement` needs | `IGoogleMapsConfigService`, `ConfigurationKeys.MapStartCoordinates` | the map (PR 4) | API track: `GET /locations/map-settings` (`location.read`), in its PR after #241 |
+| Response schemas on `POST /locations` (201 `LocationDto` or `CreatedRecordResponse`) and `PUT /locations/{id}` (200 `LocationDto`, 204), as `IncidentApiEndpoints.cs` has them | – | typed create and save answers; until then `api.ts` checks the answer at run time | On `master` (#241); the 201 that carries only `{ recordNumber }` is still undocumented, so `api.ts` keeps its run-time check |
+| Soft delete `DELETE /locations/{id}` and `POST /{id}/restore` | `SoftDeleteLocationCommand`, `RestoreLocationCommand` | Delete on the record | On `master` (#241); the screens use it in the next PR |
+| Lock takeover `POST /locations/{id}/lock/take-over` | `TakeOverLocationLockCommand` | takeover in the lock banner | On `master` (#241); the screens use it in the next PR |
+| Read by record number `GET /locations/by-number/{n}` | `GetLocationByRecordNumberQuery` | a typed record # or a classic URL | On `master` (#241); the screens use it in the next PR |
 | Relationships `GET /locations/by-number/{n}/relationships` | `GetRecordRelationshipsQuery` | the Relationships tab | 1.25 slice F |
-| A possible-duplicate check for an unsaved location (a POST, as the 1.25 spec chose for checks on unsaved forms, so typed addresses stay out of URLs and logs), matching on normalised parts | – (Blazor has none) | the search before create | not planned; asked of the conductor |
-| Users' display names: the lock holder on list rows, created by and modified by | `IUserLookupService` | names instead of "another user" | not planned; asked of the conductor |
-| Picklist labels by id across the jurisdiction (inactive and sibling agencies' items) | `GetPicklistItemsByIdsQuery` | labels instead of "Not in your agency's list" | not planned; asked of the conductor |
+| A possible-duplicate check for an unsaved location (a POST, as the 1.25 spec chose for checks on unsaved forms, so typed addresses stay out of URLs and logs), matching on normalised parts | – (Blazor has none) | the search before create | Declined by the API track: what counts as the same address is a new matching rule, so it belongs to roadmap 1.12 (Indices track). The `GET /locations` contains-match stays until then |
+| Users' display names: the lock holder on list rows, created by and modified by | `IUserLookupService` | names instead of "another user" | API track: `GET /users/display-names?ids=` (`records.read`), in its PR after #241 |
+| Picklist labels by id across the jurisdiction (inactive and sibling agencies' items) | `GetPicklistItemsByIdsQuery` | labels instead of "Not in your agency's list" | On `master` (#241): `GET /picklist-items?ids=`, labels jurisdiction-wide, retired items included. The screens use it in the next PR |
 | Filter the list by state code rather than by one agency's item id | – (Blazor has the same limit) | the state filter across the jurisdiction | not planned; noted |
 
 Each gap is shown honestly on screen: a link to the classic page where it does the job, a
@@ -313,5 +319,5 @@ at desktop and phone width, light and dark.
 ## Not in this item
 
 The location picker on other screens (incident, name), the relationships view in React,
-delete, restore and takeover (until the API has them), the location index upgrade (1.12),
+delete and restore (until the API has them), the location index upgrade (1.12),
 removing the Blazor pages.

@@ -371,13 +371,16 @@ public sealed class ProjectionUpdateHandlerTests
 internal sealed class ProjectionUpdateTestDbContext(DbContextOptions<ProjectionUpdateTestDbContext> options)
     : DbContext(options), IApplicationDbContext
 {
+    /// <summary>What the handler under test may see: every record type of this agency (roadmap 1.3).</summary>
+    public RecordAccess Access { get; set; } = RecordAccess.AllOf(Guid.Empty);
+
     public DbSet<IncidentReadModel> IncidentReadModels { get; set; } = null!;
     public DbSet<ArrestReadModel> ArrestReadModels { get; set; } = null!;
     public DbSet<CitationReadModel> CitationReadModels { get; set; } = null!;
     public DbSet<NameReadModel> NameReadModels { get; set; } = null!;
     public DbSet<Arrest> Arrests { get; set; } = null!;
 
-    public DbSet<Incident> Incidents => throw new NotImplementedException();
+    public DbSet<Incident> Incidents => Set<Incident>();
     public IQueryable<Incident> AllIncidentsWithDeleted => throw new NotImplementedException();
     public DbSet<ArrestNameSnapshot> ArrestNameSnapshots => throw new NotImplementedException();
     public DbSet<Citation> Citations => throw new NotImplementedException();
@@ -414,6 +417,8 @@ internal sealed class ProjectionUpdateTestDbContext(DbContextOptions<ProjectionU
     public DbSet<LocationReadModel> LocationReadModels => throw new NotImplementedException();
     public DbSet<PropertyItemReadModel> PropertyItemReadModels => throw new NotImplementedException();
     public DbSet<PropertyItem> PropertyItems => throw new NotImplementedException();
+    public DbSet<PropertyInvolvement> PropertyInvolvements => throw new NotImplementedException();
+    public DbSet<PropertyReportItemNumber> PropertyReportItemNumbers => throw new NotImplementedException();
     public DbSet<MugshotReadModel> MugshotReadModels => throw new NotImplementedException();
     public DbSet<MugshotLinkReadModel> MugshotLinkReadModels => throw new NotImplementedException();
     public DbSet<IncidentArrestLinkReadModel> IncidentArrestLinkReadModels => throw new NotImplementedException();
@@ -421,7 +426,9 @@ internal sealed class ProjectionUpdateTestDbContext(DbContextOptions<ProjectionU
     public DbSet<AuditLogReadModel> AuditLogReadModels => throw new NotImplementedException();
     public DbSet<AgencyConfiguration> AgencyConfigurations => throw new NotImplementedException();
     public DbSet<AgencyRole> AgencyRoles => throw new NotImplementedException();
+    public DbSet<AgencyModule> AgencyModules => throw new NotImplementedException();
     public DbSet<AgencySequenceCounter> AgencySequenceCounters => throw new NotImplementedException();
+    public DbSet<IncidentContributor> IncidentContributors => throw new NotImplementedException();
     public DbSet<PicklistItem> PicklistItems => throw new NotImplementedException();
     public DbSet<PicklistSetting> PicklistSettings => throw new NotImplementedException();
     public DbSet<NameInvolvement> NameInvolvements => throw new NotImplementedException();
@@ -442,6 +449,7 @@ internal sealed class ProjectionUpdateTestDbContext(DbContextOptions<ProjectionU
     {
         // The report's copy of a person is an owned value of the involvement, as in AppDbContext.
         modelBuilder.Entity<NameInvolvement>().OwnsOne(x => x.Snapshot);
+        modelBuilder.Entity<PropertyInvolvement>().OwnsOne(x => x.Snapshot);
 
         // Unused here, and its JSON-converted values need the production mapping.
 
@@ -454,6 +462,19 @@ internal sealed class ProjectionUpdateTestDbContext(DbContextOptions<ProjectionU
         {
             b.HasKey(x => x.Id);
             b.Ignore(x => x.DomainEvents);
+        });
+        // The projection copies the incident's review state (roadmap 1.1); only its own columns are needed.
+        modelBuilder.Entity<Incident>(b =>
+        {
+            b.HasKey(x => x.Id);
+            b.Ignore(x => x.DomainEvents);
+            b.Ignore(x => x.Details);
+            b.Ignore(x => x.Offenses);
+            b.Ignore(x => x.Victims);
+            b.Ignore(x => x.Offenders);
+            b.Ignore(x => x.Reviews);
+            b.Ignore(x => x.PendingReview);
+            b.Ignore(x => x.LatestReview);
         });
     }
 }

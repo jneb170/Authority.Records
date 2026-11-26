@@ -48,7 +48,7 @@ public sealed class CountMapMarkersHandler
 
         var incidentCount = await _dbContext.IncidentReadModels
             .AsNoTracking()
-            .WhereAgencyScoped(agencyId)
+            .WhereVisibleTo(_dbContext.Access)
             .Where(r => r.JurisdictionId == jurisdictionId
                      && !r.IsDeleted
                      && r.LocationId != null
@@ -59,7 +59,7 @@ public sealed class CountMapMarkersHandler
 
         var arrestCount = await _dbContext.ArrestReadModels
             .AsNoTracking()
-            .WhereAgencyScoped(agencyId)
+            .WhereVisibleTo(_dbContext.Access)
             .Where(r => r.JurisdictionId == jurisdictionId
                      && r.LocationId != null
                      && validLocationIds.Contains(r.LocationId.Value)
@@ -70,7 +70,7 @@ public sealed class CountMapMarkersHandler
 
         var citationCount = await _dbContext.CitationReadModels
             .AsNoTracking()
-            .WhereAgencyScoped(agencyId)
+            .WhereVisibleTo(_dbContext.Access)
             .Where(r => r.JurisdictionId == jurisdictionId
                      && r.LocationId != null
                      && validLocationIds.Contains(r.LocationId.Value)

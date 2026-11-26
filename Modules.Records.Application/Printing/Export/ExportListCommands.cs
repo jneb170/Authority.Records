@@ -3,6 +3,7 @@ using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Arrests.Queries.GetArrestsPage;
 using Modules.Records.Application.Cases.Queries.GetCases;
 using Modules.Records.Application.Citations.Queries.GetCitationsPage;
@@ -75,7 +76,14 @@ public sealed class ExportLocationListValidator : AbstractValidator<ExportLocati
 
 public sealed class ExportCaseListValidator : AbstractValidator<ExportCaseListCommand>
 {
-    public ExportCaseListValidator() => RuleFor(x => x.Query).NotNull();
+    public ExportCaseListValidator()
+    {
+        RuleFor(x => x.Query).NotNull();
+        // A queue the Cases page offers: not All (the page shows its tabs instead), nor a number that names none.
+        RuleFor(x => x.Query.Queue).IsInEnum().NotEqual(Cases.Queries.GetCases.CaseQueue.All)
+            .When(x => x.Query is not null).OverridePropertyName("Queue")
+            .WithMessage("Choose one of the Cases page's queues.");
+    }
 }
 
 /// <summary>The columns of each list, as the list page shows them, and how its filter reads in the log.</summary>
@@ -171,11 +179,13 @@ internal sealed class LinkedRecordFacts(IApplicationDbContext db)
     private Dictionary<Guid, DateTime?> _births = [];
     private Dictionary<Guid, (DateTime? On, short? Offset, string? ZoneId)> _occurred = [];
 
+    // Only what the reader can read (roadmap 1.3): a name's birth date needs name.read, an incident's date incident.read.
     public async Task LoadAsync(IEnumerable<Guid?> nameIds, IEnumerable<Guid?> incidentIds, CancellationToken cancellationToken)
     {
         var names = nameIds.OfType<Guid>().Distinct().ToList();
         if (names.Count > 0)
             _births = await db.NameReadModels.AsNoTracking()
+                .WhereVisibleTo(db.Access)
                 .Where(n => names.Contains(n.Id))
                 .Select(n => new { n.Id, n.DateOfBirth })
                 .ToDictionaryAsync(n => n.Id, n => n.DateOfBirth, cancellationToken);
@@ -183,6 +193,7 @@ internal sealed class LinkedRecordFacts(IApplicationDbContext db)
         var incidents = incidentIds.OfType<Guid>().Distinct().ToList();
         if (incidents.Count > 0)
             _occurred = await db.IncidentReadModels.AsNoTracking()
+                .WhereVisibleTo(db.Access)
                 .Where(i => incidents.Contains(i.Id))
                 .Select(i => new { i.Id, i.OccurredOn, i.OccurredOnOffsetMinutes, i.TimeZoneId })
                 .ToDictionaryAsync(i => i.Id, i => (i.OccurredOn, i.OccurredOnOffsetMinutes, i.TimeZoneId), cancellationToken);

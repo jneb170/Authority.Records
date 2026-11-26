@@ -10,8 +10,8 @@ namespace Modules.Records.Application.Configurations.Settings;
 /// To add a setting: add its key to <see cref="ConfigurationKeys"/> (the constant's value is its name), then add
 /// one <see cref="SettingDefinition"/> here with its area, title, description, kind, default (from
 /// <see cref="StateProfile"/> where states differ) and range or allowed values. <c>SettingsCatalogTests</c> fails
-/// while a key is undeclared. The set command's validation and the settings view read this list, and the settings
-/// page, the API, export and new-agency setup are built on it (roadmap 1.26, PRs 3 to 5).
+/// while a key is undeclared. The set command's validation, the settings view, the settings page and the API read
+/// this list, and export, import and new-agency setup are to be built on it (roadmap 1.26, PRs 4 and 5).
 /// </para>
 /// <para>
 /// Each definition's messages are the ones the settings validator gave before the catalog, and its
@@ -80,6 +80,36 @@ public static class SettingsCatalog
             ToCanonical = v => UsStates.Normalize(v) ?? v,
             Check = v => UsStates.Normalize(v) is not null ? null : "AgencyState must be a two-letter US state or territory code, for example TX.",
             ResolveWith = (stored, _state) => StateProfile.FromConfigValue(stored).Code,
+        },
+        new()
+        {
+            Key = ConfigurationKeys.AgencyOri,
+            IdentifiesAgency = true,
+            Area = SettingAreas.AgencyAndState,
+            Title = "ORI",
+            Description = "The agency's Originating Agency Identifier, NIBRS data element 1: nine letters and digits, for example TX0000000. " +
+                          "Every NIBRS report carries it. The NIBRS check reports error 101 while it is not set, and 059 when it does not " +
+                          "start with the state's NCIC code.",
+            Kind = SettingKind.Text,
+            UnsetMeans = "Not set: the NIBRS check reports error 101 on every incident.",
+            DefaultFor = _ => null,
+            ToCanonical = v => NibrsSettings.NormalizeOri(v) ?? v.Trim(),
+            Check = v => NibrsSettings.IsValidOri(v) ? null
+                : "AgencyOri is the agency's nine-character ORI (NIBRS data element 1): letters and digits only, for example TX0000000.",
+        },
+        new()
+        {
+            Key = ConfigurationKeys.NibrsReportsCargoTheft,
+            Area = SettingAreas.Incidents,
+            Title = "Report cargo theft (NIBRS)",
+            Description = "Whether the agency reports NIBRS data element 2A, cargo theft. When Yes, the incident asks it for the offenses it " +
+                          "applies to (FBI errors 119 and 122). Switching it off changes the segment length the state program expects: " +
+                          "agree a change with the state program first.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((NibrsSettings.Yes, "Yes"), (NibrsSettings.No, "No")),
+            DefaultFor = _ => ConfigurationKeys.DefaultNibrsReportsCargoTheft,
+            ToCanonical = v => NibrsSettings.Canonical(v) ?? v.Trim(),
+            Check = ChoiceCheck(ConfigurationKeys.NibrsReportsCargoTheft, NibrsSettings.YesNo),
         },
         new()
         {
@@ -269,6 +299,60 @@ public static class SettingsCatalog
                 $"IncidentDuplicateWindowMinutes must be a whole number of minutes between 0 (CFS number only) and {ConfigurationKeys.MaxIncidentDuplicateWindowMinutes}."),
         },
 
+        // Report review and approval (roadmap 1.1, Documents/specs/1.1-report-approval.md).
+        new()
+        {
+            Key = ConfigurationKeys.ReportApprovalRequired,
+            Area = SettingAreas.Incidents,
+            Title = "Reports that need approval",
+            Description = "Which reports a reviewer must approve before they become part of the record. Where incident reports need " +
+                          "approval, a report leaves Draft only when a reviewer approves it, and a reopened report is approved again " +
+                          "before it closes. None turns review off. Supplements and arrest reports follow in later releases.",
+            Kind = SettingKind.ChoiceList,
+            AllowedValues = Choices((ReportApprovalTypes.Incident, "Incident reports"),
+                                    (ReportApprovalTypes.Supplement, "Supplements"),
+                                    (ReportApprovalTypes.Arrest, "Arrest reports")),
+            DefaultFor = _ => ReportApprovalTypes.Default,
+            ToCanonical = v => string.Equals(v.Trim(), ReportApprovalTypes.None, StringComparison.OrdinalIgnoreCase)
+                ? ReportApprovalTypes.None
+                : ReportApprovalTypes.Parse(v) is { } types ? JoinOrNone(ReportApprovalTypes.All.Where(types.Contains), ReportApprovalTypes.None) : v,
+            Check = v => v == ReportApprovalTypes.None || ReportApprovalTypes.Parse(v) is not null
+                ? null
+                : $"ReportApprovalRequired must be \"{ReportApprovalTypes.None}\" or a comma-separated list of: {string.Join(", ", ReportApprovalTypes.All)}.",
+            // ReportApprovalTypes.FromConfigValue: the parsed list, None, or the default when unset or invalid.
+            ResolveWith = (stored, _state) =>
+                JoinOrNone(ReportApprovalTypes.All.Where(ReportApprovalTypes.FromConfigValue(stored).Contains), ReportApprovalTypes.None),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.ReportApprovalMode,
+            Area = SettingAreas.Incidents,
+            Title = "Who approves a report",
+            Description = "Supervisor: someone who did not write or change the report approves or returns it. SelfApproval: a reviewer " +
+                          "may approve a report they wrote, recorded as a self-approval, for an agency with nobody else to approve. " +
+                          "Who may review at all is the incident.approve permission, set per role on the Roles page.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((ReportApprovalModes.Supervisor, "Someone who did not write the report"),
+                                    (ReportApprovalModes.SelfApproval, "The author may approve their own report")),
+            DefaultFor = _ => ReportApprovalModes.Default,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.ReportApprovalMode, ReportApprovalModes.All),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.ReportApprovalNibrsErrors,
+            Area = SettingAreas.Incidents,
+            Title = "NIBRS errors at approval",
+            Description = "Warn: the reviewer sees the NIBRS errors the incident check finds and they are recorded with the approval. " +
+                          "Block: the report can't be approved until they are fixed. They never stop a submission.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((ReportApprovalNibrsModes.Warn, "Show them to the reviewer"),
+                                    (ReportApprovalNibrsModes.Block, "Refuse the approval")),
+            DefaultFor = _ => ReportApprovalNibrsModes.Default,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.ReportApprovalNibrsErrors, ReportApprovalNibrsModes.All),
+        },
+
         // ---- Names ----
         new()
         {
@@ -370,6 +454,7 @@ public static class SettingsCatalog
             Description = "Optional weights for the solvability score that sorts the screening queue, as FactorCode=weight pairs separated " +
                           "by commas. Unset, every factor present counts one.",
             Kind = SettingKind.Structured,
+            UnsetMeans = "Every factor present counts one",
             AllowedValues = SolvabilityFactors.All.Select(f => new SettingChoice(f.Code, f.Label)).ToList(),
             DefaultFor = _ => null,
             ToCanonical = Trim,
@@ -439,6 +524,7 @@ public static class SettingsCatalog
             Description = "The law the prosecutor-filing statement cites as the agency's disclosure duty, worded to follow \"required to " +
                           "be disclosed to the defendant under\". Unset, the state's law where one is known; otherwise none.",
             Kind = SettingKind.Text,
+            MaxLength = 200,
             DefaultFor = s => s.DefaultDisclosureLaw,
             ToCanonical = Trim,
             Check = v => !string.IsNullOrWhiteSpace(v) && v.Trim().Length <= 200 ? null
@@ -519,11 +605,12 @@ public static class SettingsCatalog
             Description = "The agency's wording of the notice the state's citation carries about alternatives to paying the full fine and " +
                           "costs for a person unable to pay. Unset, the state's wording. The state requires the notice, so a set value cannot be blank.",
             Kind = SettingKind.Text,
+            MaxLength = ConfigurationKeys.MaxCitationFineAlternativesNoticeLength,
             DefaultFor = s => s.DefaultCitationFineAlternativesNotice,
             ToCanonical = Trim,
             Check = v => !string.IsNullOrWhiteSpace(v) && v.Trim().Length <= ConfigurationKeys.MaxCitationFineAlternativesNoticeLength ? null
                 : "CitationFineAlternativesNotice is the notice printed on a citation about alternatives to paying the full fine and costs. " +
-                  $"It is required by law, so it cannot be blank; delete the setting to use the default. At most {ConfigurationKeys.MaxCitationFineAlternativesNoticeLength} characters.",
+                  $"It is required by law, so it cannot be blank; reset the setting to use the default. At most {ConfigurationKeys.MaxCitationFineAlternativesNoticeLength} characters.",
             LegalBasisFor = s => s.CitationFineAlternativesNoticeAuthority is { } law ? $"A citation in {s.Name} must carry this notice ({law})." : null,
             // StateProfile.CitationFineAlternativesNotice: printed only where the state has the notice.
             ResolveWith = (stored, s) => s.CitationFineAlternativesNotice(stored),
@@ -533,15 +620,17 @@ public static class SettingsCatalog
         new()
         {
             Key = ConfigurationKeys.PrintHeaderText,
+            IdentifiesAgency = true,
             Area = SettingAreas.PrintsAndExports,
             Title = "Report heading",
             Description = $"The heading at the top of every printed report, for example \"City of Example Police Department\". Unset, the agency's name. At most {ConfigurationKeys.MaxPrintHeaderTextLength} characters.",
             Kind = SettingKind.Text,
+            MaxLength = ConfigurationKeys.MaxPrintHeaderTextLength,
             UnsetMeans = "The agency's name",
             DefaultFor = _ => null,
             ToCanonical = Trim,
             Check = v => !string.IsNullOrWhiteSpace(v) && v.Trim().Length <= ConfigurationKeys.MaxPrintHeaderTextLength ? null
-                : $"PrintHeaderText is the heading printed on every report, from 1 to {ConfigurationKeys.MaxPrintHeaderTextLength} characters. Delete the setting to print the agency's name.",
+                : $"PrintHeaderText is the heading printed on every report, from 1 to {ConfigurationKeys.MaxPrintHeaderTextLength} characters. Reset the setting to print the agency's name.",
             // PrintSettings.ReadAsync: the trimmed value when it fits, otherwise the agency's name.
             ResolveWith = (stored, _state) => stored?.Trim() is { Length: > 0 } header && header.Length <= ConfigurationKeys.MaxPrintHeaderTextLength ? header : null,
         },
@@ -553,6 +642,7 @@ public static class SettingsCatalog
             Description = $"The agency's handling line on every printed report, printed after \"{ConfigurationKeys.PrintInternalCopyLine}\", which cannot be removed. " +
                           $"At most {ConfigurationKeys.MaxPrintMarkingLength} characters; set it blank to print only that line. Not printed on a citation form, which is handed to the defendant.",
             Kind = SettingKind.Text,
+            MaxLength = ConfigurationKeys.MaxPrintMarkingLength,
             DefaultFor = _ => ConfigurationKeys.DefaultPrintMarking,
             ToCanonical = Trim,
             Check = v => v.Trim().Length <= ConfigurationKeys.MaxPrintMarkingLength ? null

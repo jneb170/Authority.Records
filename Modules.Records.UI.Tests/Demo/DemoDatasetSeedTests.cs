@@ -1,0 +1,92 @@
+using System.Collections.Concurrent;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Modules.Records.Domain.Common;
+using Modules.Records.UI.Tests.Api;
+using Shared.Infrastructure.Persistence;
+
+namespace Modules.Records.UI.Tests.Demo;
+
+/// <summary>
+/// The demo dataset on a fresh database, through the real host (roadmap 1.1). Each seeding step only logs its
+/// failure, so a rule that refuses a step (as report review would refuse opening a report directly) leaves the
+/// demo quietly broken. Here a failed step fails the build, and the seeded reports are where review put them.
+/// </summary>
+public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.SeededHost>
+{
+    private readonly SeededHost _host;
+
+    public DemoDatasetSeedTests(SeededHost host) => _host = host;
+
+    [Fact]
+    public void Every_seeding_step_succeeds()
+    {
+        var failures = _host.Logs.Warnings
+            .Where(m => m.StartsWith("Demo dataset", StringComparison.Ordinal) || m.StartsWith("Demo seeding", StringComparison.Ordinal))
+            .ToList();
+        Assert.True(failures.Count == 0, "Demo seeding logged: " + string.Join(" | ", failures));
+    }
+
+    [Fact]
+    public async Task Seeded_reports_were_approved_and_two_wait_for_review()
+    {
+        using var scope = _host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var incidents = await db.Incidents.IgnoreQueryFilters().AsNoTracking().ToListAsync();
+
+        Assert.NotEmpty(incidents);
+        var opened = incidents.Where(i => i.Status is RecordStatus.Open or RecordStatus.Closed).ToList();
+        Assert.NotEmpty(opened);
+        Assert.All(opened, i => Assert.Equal(ReviewStatuses.Approved, i.ReviewStatus));
+        Assert.All(opened, i => Assert.True(i.ApprovalWasSelf));
+
+        var pending = incidents.Where(i => i.ReviewStatus == ReviewStatuses.Pending).ToList();
+        Assert.Equal(2, pending.Count);
+        Assert.All(pending, i => Assert.Equal(RecordStatus.Draft, i.Status));
+
+        Assert.Contains(incidents, i => i.Status == RecordStatus.Draft && i.ReviewStatus == ReviewStatuses.NotSubmitted);
+        // Every opened report has its case, opened by the approval.
+        var withCase = await db.Cases.IgnoreQueryFilters().AsNoTracking().Select(c => c.IncidentId).ToListAsync();
+        Assert.All(opened, i => Assert.Contains(i.Id, withCase));
+    }
+
+    /// <summary>The real host with the demo seeder on, capturing warnings.</summary>
+    public sealed class SeededHost : ApiTestHost
+    {
+        public CapturingLoggerProvider Logs { get; } = new();
+
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        {
+            base.ConfigureWebHost(builder);
+            builder.UseSetting("Demo:Enabled", "true");
+            builder.ConfigureLogging(logging => logging.AddProvider(Logs));
+        }
+    }
+
+    public sealed class CapturingLoggerProvider : ILoggerProvider
+    {
+        private readonly ConcurrentQueue<string> _warnings = new();
+
+        public IReadOnlyCollection<string> Warnings => _warnings.ToArray();
+
+        public ILogger CreateLogger(string categoryName) => new Logger(_warnings);
+
+        public void Dispose() { }
+
+        private sealed class Logger(ConcurrentQueue<string> warnings) : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+            public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Warning;
+
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            {
+                if (logLevel >= LogLevel.Warning)
+                    warnings.Enqueue(formatter(state, exception) + (exception is null ? string.Empty : $" ({exception.GetType().Name}: {exception.Message})"));
+            }
+        }
+    }
+}

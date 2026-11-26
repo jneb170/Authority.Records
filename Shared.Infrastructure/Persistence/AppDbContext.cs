@@ -116,11 +116,16 @@ public class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<AgencyPrintLogo> AgencyPrintLogos => Set<AgencyPrintLogo>();
     public DbSet<NameInvolvement> NameInvolvements => Set<NameInvolvement>();
     public DbSet<LocationInvolvement> LocationInvolvements => Set<LocationInvolvement>();
+    public DbSet<PropertyInvolvement> PropertyInvolvements => Set<PropertyInvolvement>();
+    public DbSet<PropertyReportItemNumber> PropertyReportItemNumbers => Set<PropertyReportItemNumber>();
 
     public DbSet<JurisdictionConfiguration> JurisdictionConfigurations => Set<JurisdictionConfiguration>();
     public DbSet<AgencyConfiguration> AgencyConfigurations => Set<AgencyConfiguration>();
     public DbSet<AgencyRole> AgencyRoles => Set<AgencyRole>();
+    public DbSet<AgencyModule> AgencyModules => Set<AgencyModule>();
     public DbSet<AgencySequenceCounter> AgencySequenceCounters => Set<AgencySequenceCounter>();
+
+    public DbSet<IncidentContributor> IncidentContributors => Set<IncidentContributor>();
 
     public DbSet<PicklistItem> PicklistItems => Set<PicklistItem>();
     public DbSet<PicklistSetting> PicklistSettings => Set<PicklistSetting>();
@@ -133,13 +138,35 @@ public class AppDbContext : DbContext, IApplicationDbContext
         ITenantProvider tenantProvider, 
         IDomainEventDispatcher domainEventDispatcher,
         ILogger<AppDbContext>? logger = null,
-        IUserLookupService? userLookupService = null)
+        IUserLookupService? userLookupService = null,
+        IRecordAccessContext? recordAccess = null)
         : base(options)
     {
         _tenantProvider = tenantProvider;
         _domainEventDispatcher = domainEventDispatcher;
         _logger = logger ?? NullLogger<AppDbContext>.Instance;
         _userLookupService = userLookupService;
+        _recordAccess = recordAccess;
+    }
+
+    private readonly IRecordAccessContext? _recordAccess;
+
+    /// <summary>
+    /// The current user's access to the agency's records. A context built without an access provider (design time,
+    /// hand-built test contexts) sees every record type of the tenant's agency; the request guard still applies.
+    /// </summary>
+    public RecordAccess Access => _recordAccess?.Current ?? RecordAccess.AllOf(SafeAgencyId());
+
+    private Guid SafeAgencyId()
+    {
+        try
+        {
+            return _tenantProvider.GetAgencyId();
+        }
+        catch (InvalidOperationException)
+        {
+            return Guid.Empty;
+        }
     }
 
     // Protected overload for derived test contexts (e.g. TestAppDbContext)
@@ -148,18 +175,30 @@ public class AppDbContext : DbContext, IApplicationDbContext
         ITenantProvider tenantProvider,
         IDomainEventDispatcher domainEventDispatcher,
         ILogger<AppDbContext>? logger = null,
-        IUserLookupService? userLookupService = null)
+        IUserLookupService? userLookupService = null,
+        IRecordAccessContext? recordAccess = null)
         : base(options)
     {
         _tenantProvider = tenantProvider;
         _domainEventDispatcher = domainEventDispatcher;
         _logger = logger ?? NullLogger<AppDbContext>.Instance;
         _userLookupService = userLookupService;
+        _recordAccess = recordAccess;
     }
 
     public override int SaveChanges()
     {
         return SaveChangesAsync().GetAwaiter().GetResult();
+    }
+
+    private string? _reviewFreezeExemption;
+
+    /// <inheritdoc />
+    public void ExemptNextSaveFromReviewFreeze(string exemption)
+    {
+        if (!ReviewFreezeExemptions.All.Contains(exemption))
+            throw new ArgumentException($"Unknown review freeze exemption: {exemption}.", nameof(exemption));
+        _reviewFreezeExemption = exemption;
     }
 
     /// <summary>
@@ -183,6 +222,13 @@ public class AppDbContext : DbContext, IApplicationDbContext
     /// written to the database.</returns>
     public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
+        // Roadmap 1.1: refuse changes to a report waiting for review and record who changed each report, before
+        // anything else so a refused save writes nothing. It does not move the incident's concurrency token (see
+        // the spec's "Built differently": a child write committing in the same instant as a submit is a known gap).
+        var exemption = _reviewFreezeExemption;
+        _reviewFreezeExemption = null;
+        await IncidentReviewFreeze.ApplyAsync(this, TryGetCurrentUserId(), exemption, cancellationToken);
+
         UpdateRowVersions();
         AssignSqliteRecordNumbers();
         Guid? tenantId = null;
@@ -668,6 +714,13 @@ public class AppDbContext : DbContext, IApplicationDbContext
         // Not an AggregateRoot either.
         modelBuilder.Entity<NameDuplicateScanState>()
             .HasQueryFilter(c => c.JurisdictionId == CurrentTenantId);
+
+        // Who changed each incident report (roadmap 1.1): not an AggregateRoot, so it gets the jurisdiction and
+        // agency filters of the incident it belongs to by hand, named as theirs are.
+        modelBuilder.Entity<IncidentContributor>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, c => c.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<IncidentContributor>()
+            .HasQueryFilter(QueryFilterNames.Agency, c => !IsAgencyScoped || c.AgencyId == CurrentAgencyId);
 
         // Property items are a shared index, but an item that cannot be told apart from others like
         // it (cash, loose drugs) is the entering agency's only (roadmap 1.10, D6). Named Agency so

@@ -349,7 +349,7 @@ else if (_incident is not null)
                          OnCleared="OnLocationCleared"
                          OnCancelled="() => _showLocationModal = false" />
 
-    @if (!_incident.IsDeleted)
+    @if (!_incident.IsDeleted && CurrentUser.HasPermission(Permissions.CaseRead))
     {
         <CasePanel IncidentId="_incident.Id" IncidentRecordNumber="RecordNumber" IncidentStatus="@_incident.Status" />
     }
@@ -689,8 +689,14 @@ else if (_incident is not null)
             if (_incident is not null)
             {
                 _incidentId = _incident.Id;
-                var t2 = ArrestService.GetByIncidentAsync(_incidentId);
-                var t3 = CitationService.GetByIncidentAsync(_incidentId);
+                // Only the record types the user can read: a module switched off, or a role without the read
+                // permission, must not turn the whole report into an error (roadmap 1.3).
+                var t2 = CurrentUser.HasPermission(Permissions.ArrestRead)
+                    ? ArrestService.GetByIncidentAsync(_incidentId)
+                    : Task.FromResult<IReadOnlyList<ArrestDto>>([]);
+                var t3 = CurrentUser.HasPermission(Permissions.CitationRead)
+                    ? CitationService.GetByIncidentAsync(_incidentId)
+                    : Task.FromResult<IReadOnlyList<CitationDto>>([]);
                 var t4 = ChargeService.GetByIncidentAsync(_incidentId);
                 await Task.WhenAll(t2, t3, t4);
                 _arrests   = t2.Result;
@@ -1009,7 +1015,18 @@ else if (_incident is not null)
     private async Task ConfirmOpenAsync()
     {
         _showOpenConfirm = false;
-        await RunActionAsync(() => IncidentService.OpenAsync(_incidentId), "Incident opened.");
+        var approved = false;
+        await RunActionAsync(async () => approved = await IncidentService.OpenAsync(_incidentId), "Incident opened.");
+        if (approved && _actionError is null)
+        {
+            // Submitting released this user's lock, so modify mode ends without releasing it again.
+            StopLockTimer();
+            _modifyMode = false;
+            ReleaseAgencySelectionLock();
+            ClearPendingChanges();
+            await LoadAsync();
+            _successMessage = "Incident approved and opened. You approved your own report, as this agency allows; it is recorded as a self-approval.";
+        }
     }
 
     private async Task ConfirmCloseAsync()

@@ -1,0 +1,431 @@
+// Start a report (Documents/specs/web-incidents.md): the first page of the incident report entered once, in the order
+// of the paper form, then handed to the editor, which takes the lock. The Blazor create page takes numbers,
+// description and charges; time and place are added here too so the officer does not have to find them again.
+import { useEffect, useRef, useState } from 'react';
+import { useController, useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link, useBlocker, useNavigate } from '@tanstack/react-router';
+import { FilePlus2 } from 'lucide-react';
+import { useAgencySettings, type AgencySettings } from '../../api/agency';
+import { ApiProblem, ProblemCodes } from '../../api/problems';
+import { Permissions } from '../../auth/permissions';
+import { hasPermission, useCurrentUser } from '../../auth/session';
+import { Button } from '../../components/Button';
+import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { ErrorSummary, Form, FormTextField, applyServerErrors, fieldId, serverFieldKey } from '../../components/form';
+import { PageHeader } from '../../components/PageHeader';
+import { ProblemMessage } from '../../components/ProblemMessage';
+import { StatusMessage } from '../../components/StatusMessage';
+import { SelectField } from '../../components/fields';
+import { showBinding, useShortcuts } from '../../layout/shortcuts';
+import { formatInstant, resolveLocal, utcInstant } from '../../time/zonedTime';
+import { createIncident, fetchIncidentList, incidentKeys, saveIncident, type Charge } from './api';
+import { startReport, type StartReportOutcome } from './createIncident';
+import { handOver } from './handover';
+import { incidentFormSchema, incidentLimits, occurredOnChoices, type IncidentFormValues } from './incidentForm';
+import { LocationPicker } from './LocationPicker';
+import { OffensesSection } from './OffensesSection';
+import { noStagedCharges, occurredOnDate, stageAdd, stageRemove, type StagedCharges } from './offenses';
+import styles from './incidents.module.css';
+
+const formId = 'new-incident';
+
+const labels: Record<keyof IncidentFormValues, string> = {
+  incidentNum: 'Incident number',
+  cfsNum: 'CFS number',
+  localNum: 'Local number',
+  description: 'Description',
+  occurredOn: 'Occurred on',
+  occurredOnChoice: 'Which occurrence',
+  locationId: 'Location',
+};
+
+/** CreateIncidentCommandValidator's property names (`Details.IncidentNum`) → the form's fields. */
+const serverFields: Record<string, keyof IncidentFormValues> = {
+  incidentnum: 'incidentNum',
+  cfsnum: 'cfsNum',
+  localnum: 'localNum',
+  description: 'description',
+};
+
+const empty: IncidentFormValues = {
+  incidentNum: '',
+  cfsNum: '',
+  localNum: '',
+  description: '',
+  occurredOn: '',
+  occurredOnChoice: undefined,
+  locationId: null,
+};
+
+export function IncidentCreateScreen() {
+  const user = useCurrentUser();
+  const { data: settings, error: settingsError } = useAgencySettings();
+  useEffect(() => {
+    document.title = 'New incident — Authority Records';
+  }, []);
+
+  if (!hasPermission(user, Permissions.incidentWrite)) {
+    return (
+      <>
+        <PageHeader title="New incident" />
+        <StatusMessage kind="info">
+          You can read incident reports but not start one.{' '}
+          <Link to="/incidents" search={{}}>
+            Back to the incidents
+          </Link>
+        </StatusMessage>
+      </>
+    );
+  }
+  if (settingsError) return <ProblemMessage error={settingsError} action="Could not load your agency's settings" />;
+  if (!settings) return <p aria-busy="true">Loading…</p>;
+  return <StartReportForm settings={settings} />;
+}
+
+function StartReportForm({ settings }: { settings: AgencySettings }) {
+  const user = useCurrentUser();
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const zone = settings.timeZoneId;
+
+  const form = useForm<IncidentFormValues>({
+    resolver: zodResolver(incidentFormSchema(zone, settings, { mode: 'create' })),
+    shouldFocusError: false,
+    defaultValues: empty,
+  });
+  const { control, handleSubmit, formState, watch, setValue } = form;
+  // The location is a form value without a text input: bind it, so choosing one re-renders and marks the form dirty.
+  const { field: location } = useController({ name: 'locationId', control });
+  const [staged, setStaged] = useState<StagedCharges>(noStagedCharges);
+  const [failedSubmits, setFailedSubmits] = useState(0);
+  const [unplaced, setUnplaced] = useState<string[]>([]);
+  const [problem, setProblem] = useState<unknown>();
+  // After a network error or a 5xx the create may have happened: no second press until the user has seen the drafts.
+  const [uncertain, setUncertain] = useState(false);
+  const [noId, setNoId] = useState<number>();
+  const [busy, setBusy] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+
+  const entered = formState.isDirty || staged.add.length > 0;
+  const blocker = useBlocker({
+    shouldBlockFn: () => entered && !leaving,
+    enableBeforeUnload: () => entered && !leaving,
+    withResolver: true,
+  });
+
+  const occurredOn = watch('occurredOn');
+  const date = occurredOnDate(occurredOn);
+  const ambiguous =
+    watch('occurredOnChoice') !== undefined ||
+    (settings.ambiguousLocalTime === 'Ask' && resolveLocal(occurredOn, zone)?.kind === 'ambiguous');
+
+  const finish = (outcome: StartReportOutcome) => {
+    void queryClient.invalidateQueries({ queryKey: incidentKeys.all });
+    if (outcome.kind === 'no-id') {
+      // The report exists: no second create, and leaving no longer asks (the message says what was not saved).
+      setNoId(outcome.recordNumber);
+      setLeaving(true);
+      return;
+    }
+    if (outcome.kind === 'partly-saved') {
+      const v = form.getValues();
+      handOver(queryClient, outcome.incident.id, {
+        values: { occurredOn: v.occurredOn, occurredOnChoice: v.occurredOnChoice, locationId: v.locationId },
+        charges: staged.add,
+        problem: outcome.problem,
+      });
+    }
+    // The report exists: leave without asking, and land editing (the editor takes the lock).
+    setLeaving(true);
+  };
+
+  const [destination, setDestination] = useState<string>();
+  useEffect(() => {
+    if (leaving && destination)
+      void navigate({ to: '/incidents/$incidentId', params: { incidentId: destination }, search: { edit: true } });
+  }, [leaving, destination, navigate]);
+
+  // Set synchronously, so a second press before the re-render (busy is state, read from this render) cannot POST again.
+  const inFlight = useRef(false);
+  const submit = handleSubmit(
+    async (values) => {
+      if (inFlight.current || busy || uncertain || noId !== undefined || leaving || destination) return;
+      inFlight.current = true;
+      let created = false;
+      setBusy(true);
+      setProblem(undefined);
+      setUnplaced([]);
+      try {
+        const outcome = await startReport({ ...values, charges: staged.add }, zone, settings, {
+          create: createIncident,
+          save: saveIncident,
+        });
+        if (outcome.kind !== 'no-id') setDestination(outcome.incident.id);
+        finish(outcome);
+        // The report exists: the guard stays set until the editor opens, so no second press creates another.
+        created = true;
+      } catch (e) {
+        const { handled, unplaced: rest } = applyServerErrors(e, form, (name) => serverFields[serverFieldKey(name)]);
+        if (handled) {
+          setUnplaced(rest);
+          setFailedSubmits((n) => n + 1);
+        } else {
+          setProblem(e);
+          // A refusal (4xx) means nothing was created; anything else might have created it.
+          if (!(e instanceof ApiProblem) || e.status >= 500 || e.code === ProblemCodes.serverError) setUncertain(true);
+        }
+      } finally {
+        if (!created) inFlight.current = false;
+        setBusy(false);
+      }
+    },
+    () => setFailedSubmits((n) => n + 1),
+  );
+
+  const bindings = useShortcuts({
+    save: !busy && !uncertain && noId === undefined && !leaving && !destination ? () => void submit() : undefined,
+  });
+
+  return (
+    <>
+      <nav aria-label="Breadcrumb" className={styles.breadcrumb}>
+        <ol>
+          <li>
+            <Link to="/incidents" search={{}}>
+              Incidents
+            </Link>
+          </li>
+          <li aria-current="page">New incident</li>
+        </ol>
+      </nav>
+      <PageHeader
+        eyebrow="Incident"
+        title="New incident"
+        meta={<span>Starts as a draft. Nothing is part of the record until the report is opened.</span>}
+      />
+
+      {noId !== undefined && (
+        <StatusMessage kind="warning" title={noId > 0 ? `Created as ID ${noId}` : 'Created'}>
+          The report was created, but it could not be read back (your roles may not allow reading it), so its time,
+          place and offenses were not saved.{' '}
+          {noId > 0 ? (
+            <>
+              <a href={`/incidents/${noId}`}>Open incident {noId}</a> and add them there.
+            </>
+          ) : (
+            'Find it among your drafts and add them there.'
+          )}
+        </StatusMessage>
+      )}
+      {problem !== undefined && (
+        <ProblemMessage
+          error={problem}
+          action="Could not create the incident"
+          onDismiss={uncertain ? undefined : () => setProblem(undefined)}
+        />
+      )}
+      {uncertain && <RecentDrafts onCheckedThem={() => setUncertain(false)} settings={settings} userId={user.userId} />}
+
+      <ErrorSummary
+        formId={formId}
+        errors={formState.errors}
+        labels={labels}
+        other={unplaced}
+        submitCount={failedSubmits}
+      />
+
+      <Form id={formId} label="New incident" onSubmit={(e) => void submit(e)} className={styles.column}>
+        <section className={styles.card} aria-labelledby="new-sec-numbers">
+          <h2 id="new-sec-numbers" className={styles.cardTitle}>
+            Report numbers
+          </h2>
+          <div className={styles.grid3}>
+            <FormTextField
+              formId={formId}
+              control={control}
+              name="incidentNum"
+              label={labels.incidentNum}
+              description="Leave blank for the agency's next number."
+              mono
+              maxLength={incidentLimits.incidentNum}
+            />
+            <FormTextField
+              formId={formId}
+              control={control}
+              name="cfsNum"
+              label={labels.cfsNum}
+              mono
+              maxLength={incidentLimits.number}
+            />
+            <FormTextField
+              formId={formId}
+              control={control}
+              name="localNum"
+              label={labels.localNum}
+              mono
+              maxLength={incidentLimits.number}
+            />
+          </div>
+        </section>
+
+        <section className={styles.card} aria-labelledby="new-sec-when">
+          <h2 id="new-sec-when" className={styles.cardTitle}>
+            When and where
+          </h2>
+          <div className={styles.grid2}>
+            <div>
+              <FormTextField
+                formId={formId}
+                control={control}
+                name="occurredOn"
+                label={labels.occurredOn}
+                type="datetime-local"
+                description={`In ${zone}`}
+              />
+              {ambiguous && (
+                <SelectField
+                  id={fieldId(formId, 'occurredOnChoice')}
+                  label="That time happens twice (the clocks went back). Which one?"
+                  options={occurredOnChoices}
+                  selectedKey={watch('occurredOnChoice') ?? ''}
+                  onSelectionChange={(k) =>
+                    setValue('occurredOnChoice', (k || undefined) as IncidentFormValues['occurredOnChoice'], {
+                      shouldDirty: true,
+                    })
+                  }
+                  error={formState.errors.occurredOnChoice?.message}
+                />
+              )}
+            </div>
+            <LocationPicker
+              id={fieldId(formId, 'locationId')}
+              value={location.value}
+              onChange={location.onChange}
+              canRead={hasPermission(user, Permissions.locationRead)}
+              canCreate={
+                hasPermission(user, Permissions.locationWrite) && hasPermission(user, Permissions.locationRead)
+              }
+              canReadPicklists={hasPermission(user, Permissions.picklistRead)}
+              agencyState={settings.state}
+              error={formState.errors.locationId?.message}
+            />
+          </div>
+        </section>
+
+        <section className={styles.card} aria-labelledby="new-sec-what">
+          <h2 id="new-sec-what" className={styles.cardTitle}>
+            What happened
+          </h2>
+          <FormTextField
+            formId={formId}
+            control={control}
+            name="description"
+            label={labels.description}
+            multiline
+            rows={3}
+            maxLength={incidentLimits.createDescription}
+          />
+          <h3 className={styles.subTitle}>Offenses</h3>
+          <OffensesSection
+            linked={[]}
+            staged={staged}
+            onAdd={(c: Charge) => setStaged((s) => stageAdd(s, c, []))}
+            onRemove={(id) => setStaged((s) => stageRemove(s, id))}
+            onUndoRemove={() => undefined}
+            isEditing
+            canSearch={hasPermission(user, Permissions.chargeRead)}
+            occurredOnDate={date}
+            pickerId={fieldId(formId, 'charge')}
+          />
+        </section>
+
+        <div className={styles.formActions}>
+          <Button
+            type="submit"
+            variant="primary"
+            isDisabled={busy || uncertain || noId !== undefined || leaving || Boolean(destination)}
+          >
+            <FilePlus2 aria-hidden="true" />
+            {busy ? 'Creating…' : 'Create report'}
+            {bindings?.save && <kbd aria-hidden="true">{showBinding(bindings.save)}</kbd>}
+          </Button>
+          <Link to="/incidents" search={{}} className={styles.secondaryLink}>
+            Cancel
+          </Link>
+        </div>
+      </Form>
+
+      <ConfirmDialog
+        isOpen={blocker.status === 'blocked'}
+        title="Leave without creating the report?"
+        confirmLabel="Leave"
+        onCancel={() => blocker.reset?.()}
+        onConfirm={() => blocker.proceed?.()}
+      >
+        What you typed here is not saved anywhere.
+      </ConfirmDialog>
+    </>
+  );
+}
+
+/**
+ * After a create that may or may not have happened (a network error, a 5xx), the user's newest drafts, so a report
+ * that was created is opened rather than created twice.
+ */
+function RecentDrafts({
+  settings,
+  userId,
+  onCheckedThem,
+}: {
+  settings: AgencySettings;
+  userId: string;
+  onCheckedThem: () => void;
+}) {
+  // Read afresh every time, under a key of its own, and shown only once that read has landed: a list cached earlier
+  // (the list filtered to drafts, an earlier uncertain attempt) would not show a draft created since.
+  const {
+    data: fresh,
+    error,
+    isFetching,
+  } = useQuery({
+    queryKey: ['incidents', 'recent-drafts', userId] as const,
+    queryFn: ({ signal }) =>
+      fetchIncidentList({ status: 'Draft', sort: 'created', desc: true, page: 1, size: 25 }, signal),
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnMount: 'always',
+  });
+  const data = isFetching ? undefined : fresh;
+  const mine = (data?.page.items ?? []).filter((i) => i.createdBy === userId).slice(0, 5);
+  return (
+    <StatusMessage
+      kind="warning"
+      title="The report may have been created"
+      actions={<Button onPress={onCheckedThem}>None of these is it: create again</Button>}
+    >
+      <p>Check your newest drafts before creating it again.</p>
+      {error ? (
+        <ProblemMessage error={error} action="Could not read your drafts" />
+      ) : !data ? (
+        <p aria-busy="true">Loading your drafts…</p>
+      ) : mine.length === 0 ? (
+        <p>You have no drafts.</p>
+      ) : (
+        <ul className={styles.matchList}>
+          {mine.map((i) => (
+            <li key={i.id}>
+              <Link to="/incidents/$incidentId" params={{ incidentId: i.id }} search={{}}>
+                {i.details.incidentNum || `ID ${i.recordNumber}`}
+              </Link>
+              <span className={styles.muted}>
+                Created {formatInstant(utcInstant(i.createdAtUtc), settings.timeZoneId, settings.timeDisplayFormat)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </StatusMessage>
+  );
+}
