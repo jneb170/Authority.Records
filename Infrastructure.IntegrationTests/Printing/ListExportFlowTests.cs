@@ -147,6 +147,26 @@ public sealed class ListExportFlowTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task An_incident_export_leaves_out_the_arrests_column_for_a_reader_who_cannot_read_arrests()
+    {
+        // Roadmap 1.3 (QA): the count is withheld from such a reader, so the file leaves the column out rather than
+        // print 0, which would say the incident has no arrests.
+        await CreateIncidentAsync(number: "26-EXPNOARR");
+        var query = new GetIncidentsPageQuery();
+
+        Assert.Contains("Arrests", Lines(await Send(new ExportIncidentListCommand(query)))[0].Split(','));
+
+        ActWith(Modules.Records.Application.Abstractions.RolePermissions.For(Modules.Records.Application.Abstractions.RoleNames.Supervisor)
+            .Where(p => p != Modules.Records.Application.Abstractions.Permissions.ArrestRead).ToHashSet());
+        var lines = Lines(await Send(new ExportIncidentListCommand(query)));
+        ActWith(null);
+
+        Assert.Equal(["Record", "Incident number", "Description", "Status", "Created"], lines[0].Split(','));
+        var row = lines.Single(l => l.Contains("26-EXPNOARR")).Split(',');
+        Assert.Equal(5, row.Length);
+    }
+
+    [Fact]
     public async Task An_arrest_export_withholds_a_juvenile_suspect_by_the_age_at_arrest()
     {
         var adultName = await CreateNameAsync("Arrestadult", "Fay", new DateTime(1990, 1, 1));

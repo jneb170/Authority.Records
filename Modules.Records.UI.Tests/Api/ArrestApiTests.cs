@@ -448,6 +448,23 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
     }
 
     [Fact]
+    public async Task TheLinkedIncidents_AreWithheld_FromARoleThatCannotReadIncidents()
+    {
+        // Roadmap 1.3 (QA): an empty list would say the arrest is linked to no incident. It is refused instead, and the
+        // primary incident is null, as for an arrest with none.
+        var agency = Guid.NewGuid();
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Officer,
+            RolePermissions.For(RoleNames.Officer).Where(p => p != Permissions.IncidentRead).ToArray());
+        using var limited = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var id = await CreateArrestAsync(limited);
+
+        Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(
+            await limited.GetAsync($"/api/v1/arrests/{id}/incidents"), HttpStatusCode.Forbidden)));
+        var arrest = await JsonAsync(await limited.GetAsync($"/api/v1/arrests/{id}"));
+        Assert.Equal(JsonValueKind.Null, arrest.GetProperty("primaryIncidentId").ValueKind);
+    }
+
+    [Fact]
     public async Task OpenApiDocument_DescribesTheArrestRoutes_AndTheTimeOnTheClock()
     {
         using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));

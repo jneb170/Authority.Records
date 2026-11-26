@@ -115,16 +115,30 @@ narratives, mugshots, involvements and charge links follow their owner; a narrat
 only to its author, a photo linked to no record only to its agency. Writes follow the same rule: linking people,
 uploading photos, linking an arrest or citation to an incident and relinking a name's records need the owner's read
 permission, so `records.write` (a core permission) never reaches a switched-off module's records. The Blazor record
-pages and the dashboard only load and show the record types the user can read. Record restrictions and scopes extend
+pages and the dashboard only load and show the record types the user can read. **A count, section, list or link for a
+record type the user cannot read is withheld, never shown as zero or none** (QA on 1.3): `IncidentDto.ArrestCount`
+and `CitationCount` and the dashboard counts are null for such a reader; the incident list drops its Arrests column
+(on screen and in the export); the incident page leaves out its Arrests or Citations section, an arrest or citation
+page its Linked Incidents section (and an arrest its Primary Incident field); `GetIncidentsByArrestQuery` and
+`GetIncidentsByCitationQuery` refuse a reader who cannot read incidents (403 on `/api/v1/arrests/{id}/incidents`);
+the name links panel and the relationships page name only the types the user can read when they find none; and a
+record print leaves out and names the section (`NotIncluded`) rather than print "none". Record restrictions and scopes extend
 `RecordAccess` in later slices.
 
 **Page guards.** `Pages/_Imports.razor` applies `[Authorize]` to every page, so any
 signed-in user can reach any page that does not narrow it. Pages narrow with
 `[Authorize(Policy = Permissions.X)]`; `PermissionPolicyProvider` makes every permission name a policy,
 and a name of several joined by `|` (`PermissionPolicyProvider.AnyOf`) is met by any of them (the
-Charges page and the nav menu's sections). The dashboard and the incident, arrest, citation, name and
-location pages do not narrow: any signed-in user can open them, and their queries refuse a user without
-the area's read permission, so a Super or role-less user sees errors rather than records.
+Charges page and the nav menu's sections). The incident, arrest and citation list, detail and relationships pages
+narrow to their read permission, as the case pages do. A signed-in user a page refuses is told why
+(`Authorization/PageRefusal`): a page of a module the agency switched off, or of one that depends on a
+switched-off module (cases on incidents), answers "{Module} is switched off for this agency", never the role message
+and never the page's own heading or filters; a page of a record type the user's role cannot read at all is a plain
+not-found page; anything else keeps the role message. The interactive router renders `Components/PageNotAuthorized`;
+a full page load gets the same answer from `PageRefusalResultHandler` (a redirect to
+`/account/access-denied?module=…`, which checks the key against the agency's modules, or a 404). The dashboard and
+the name and location pages do not narrow: any signed-in user can open them, and their queries refuse a user
+without the area's read permission.
 `NavMenu.razor` guards each link with the permission of the page it opens, or for those record pages
 with the area's read permission. `NavMenuAuthorizationTests` checks both ways: every role that sees a
 link can open its page, and every role a narrowed page admits sees its link.

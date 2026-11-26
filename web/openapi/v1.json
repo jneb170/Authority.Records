@@ -1365,11 +1365,17 @@
           },
           "arrestCount": {
             "format": "int32",
-            "type": "integer"
+            "type": [
+              "null",
+              "integer"
+            ]
           },
           "citationCount": {
             "format": "int32",
-            "type": "integer"
+            "type": [
+              "null",
+              "integer"
+            ]
           },
           "createdAtUtc": {
             "format": "date-time",
@@ -4881,6 +4887,7 @@
     },
     "/api/v1/arrests/{id}/incidents": {
       "get": {
+        "description": "Refused (403) when your roles cannot read incidents, or the agency switched incidents off: the list is withheld rather than returned empty.",
         "parameters": [
           {
             "in": "path",
