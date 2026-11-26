@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Settings;
@@ -13,7 +14,8 @@ namespace Modules.Records.Application.Configurations.Queries.GetAgencySettings;
 [RequiresPermission(Permissions.ConfigRead)]
 public sealed record GetAgencySettingsQuery : IRequest<AgencySettingsView>;
 
-/// <summary>Where a setting stands against its default.</summary>
+/// <summary>Where a setting stands against its default. A string in the API.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<SettingStatus>))]
 public enum SettingStatus
 {
     /// <summary>No stored value: the recommended default applies.</summary>
@@ -43,6 +45,7 @@ public sealed record AgencySettingDto(
     SettingKind Kind,
     int? Minimum,
     int? Maximum,
+    int? MaxLength,
     IReadOnlyList<SettingChoice> AllowedValues,
     string? LegalBasis,
     bool Required,
@@ -121,16 +124,25 @@ public sealed class GetAgencySettingsHandler : IRequestHandler<GetAgencySettings
         var state = settings.State;
         var stored = settings.StoredValue(d.Key);
         var defaultValue = d.Default(state);
-        var problem = stored is null ? null : d.Validate(stored, context) ?? StoredFormProblem(d, stored, state);
+        var problem = stored is null ? null
+            : d.Validate(stored, context) is { } refusal ? $"The stored value \"{stored}\" is no longer accepted: {refusal}"
+            : StoredFormProblem(d, stored, state);
         var status = stored is null ? SettingStatus.Default
             : problem is not null ? SettingStatus.Refused
             : d.IsDefault(stored, state) ? SettingStatus.SetToDefault
             : SettingStatus.Changed;
-        var canChange = _currentUser is not null
+        // A setting for another state's form, still stored, can only be reset: every save is refused.
+        var canChange = _currentUser is not null && d.Applies(state)
             && _currentUser.HasPermission(Permissions.AdminConfig) && _currentUser.HasPermission(d.Permission);
+        // Only the choices the agency's rules accept (a lock takeover role must edit records), so the page offers no
+        // value a save refuses.
+        var choices = d.Kind == SettingKind.ChoiceList && d.CheckForAgency is not null
+            ? d.AllowedValues.Where(c => d.CheckForAgency(c.Code, context) is null).ToList()
+            : d.AllowedValues;
+        var maxLength = d.Kind is SettingKind.Text or SettingKind.Structured ? d.MaxLength ?? Domain.Common.ConfigurationKeys.MaxValueLength : (int?)null;
 
         return new AgencySettingDto(
-            d.Key, d.Title, d.Description, d.Kind, d.MinimumFor(state), d.Maximum, d.AllowedValues, d.LegalBasis(state),
+            d.Key, d.Title, d.Description, d.Kind, d.MinimumFor(state), d.Maximum, maxLength, choices, d.LegalBasis(state),
             d.Required, canChange, defaultValue, d.UnsetMeans, stored, d.Resolve(stored, state), status, problem, settings.ChangedAt(d.Key));
     }
 }
