@@ -200,8 +200,9 @@ Workflow improvements over the page:
   first refusal and say which step failed.
 - After each transition the record and readiness are read again, and a success message that names what happened
   ("Report opened.") takes the focus.
-- **The deleted list**: a "Show deleted" toggle on the list for `incident.delete` (`?deleted=true` in the URL,
-  `GET /incidents/deleted`), with Restore on each row.
+- **The deleted list**: a "Show deleted reports" link on the list for `incident.delete` (`?deleted=true` in the URL,
+  `GET /incidents/deleted`). A row opens the report, whose lifecycle bar offers Restore (the list's rows are links,
+  so a button inside one is not offered).
 - **The possible-duplicate warning** (`POST /incidents/possible-duplicates`) runs on create (CFS number, location,
   occurred on) and on a draft in edit mode, as `IncidentDuplicateWarning` does, after the input settles. It warns
   and never blocks, except that Create report with matches on screen asks once ("It is a different call, or I have
