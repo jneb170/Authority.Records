@@ -191,7 +191,7 @@ public sealed class CitationIssueRequirementsTests
     [InlineData(21, false)]
     public void IssuedWarnings_InTexas_FlagAnAppearanceUnderTheTenDayFloor(int daysOut, bool warns)
     {
-        var warnings = CitationIssueRequirements.IssuedWarnings(IssuedAt, IssuedAt.Date.AddDays(daysOut).AddHours(9), StateProfile.Texas);
+        var warnings = CitationIssueRequirements.IssuedWarnings(IssuedAt, IssuedAt.Date.AddDays(daysOut).AddHours(9), StateProfile.Texas, defendantDemandedEarlierHearing: false);
 
         if (!warns)
         {
@@ -207,9 +207,45 @@ public sealed class CitationIssueRequirementsTests
     }
 
     [Fact]
+    public void IssuedWarnings_AreClearedOnceTheDefendantsDemandForAnEarlierHearingIsRecorded()
+    {
+        var appearance = IssuedAt.Date.AddDays(3).AddHours(9);
+
+        Assert.NotEmpty(CitationIssueRequirements.IssuedWarnings(IssuedAt, appearance, StateProfile.Texas, defendantDemandedEarlierHearing: false));
+        Assert.Empty(CitationIssueRequirements.IssuedWarnings(IssuedAt, appearance, StateProfile.Texas, defendantDemandedEarlierHearing: true));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(9)]
+    public void Evaluate_WhenTheDefendantDemandedAnEarlierHearing_DoesNotHoldTheAppearanceToTheMinimumDays(int daysOut)
+    {
+        var facts = CitationIssueTestData.CompleteFacts(IssuedAt) with { CourtAppearanceDateTime = IssuedAt.Date.AddDays(daysOut).AddHours(9) };
+        var policy = new CitationIssuePolicy(new HashSet<string>(), 14); // an agency minimum above the Texas floor
+
+        Assert.Contains(CitationIssueRequirements.AppearanceTooSoon, Codes(CitationIssueRequirements.Evaluate(Guid.NewGuid(), IssuedAt, facts, policy)));
+        Assert.Empty(CitationIssueRequirements.Evaluate(Guid.NewGuid(), IssuedAt, facts with { DefendantDemandedEarlierHearing = true }, policy));
+    }
+
+    [Fact]
+    public void Evaluate_WhenTheDefendantDemandedAnEarlierHearing_StillNeedsTheAppearanceAfterTheIssueTime()
+    {
+        var facts = CitationIssueTestData.CompleteFacts(IssuedAt) with
+        {
+            CourtAppearanceDateTime = IssuedAt.AddHours(-1),
+            DefendantDemandedEarlierHearing = true,
+        };
+
+        var problem = Assert.Single(CitationIssueRequirements.Evaluate(Guid.NewGuid(), IssuedAt, facts, CitationIssuePolicy.Default));
+
+        Assert.Equal(CitationIssueRequirements.AppearanceTooSoon, problem.Code);
+        Assert.Contains("after the citation is issued", problem.Message);
+    }
+
+    [Fact]
     public void IssuedWarnings_OutsideTexas_HaveNoFloor()
     {
-        var warnings = CitationIssueRequirements.IssuedWarnings(IssuedAt, IssuedAt.Date.AddDays(2).AddHours(9), StateProfile.FromConfigValue("OK"));
+        var warnings = CitationIssueRequirements.IssuedWarnings(IssuedAt, IssuedAt.Date.AddDays(2).AddHours(9), StateProfile.FromConfigValue("OK"), defendantDemandedEarlierHearing: false);
 
         Assert.Empty(warnings);
     }
@@ -217,9 +253,9 @@ public sealed class CitationIssueRequirementsTests
     [Fact]
     public void IssuedWarnings_LeaveAnAppearanceBeforeIssueAndAMissingOneToTheProblems()
     {
-        Assert.Empty(CitationIssueRequirements.IssuedWarnings(IssuedAt, IssuedAt.AddHours(-1), StateProfile.Texas));
-        Assert.Empty(CitationIssueRequirements.IssuedWarnings(IssuedAt, null, StateProfile.Texas));
-        Assert.Empty(CitationIssueRequirements.IssuedWarnings(default, IssuedAt.AddDays(3), StateProfile.Texas));
+        Assert.Empty(CitationIssueRequirements.IssuedWarnings(IssuedAt, IssuedAt.AddHours(-1), StateProfile.Texas, defendantDemandedEarlierHearing: false));
+        Assert.Empty(CitationIssueRequirements.IssuedWarnings(IssuedAt, null, StateProfile.Texas, defendantDemandedEarlierHearing: false));
+        Assert.Empty(CitationIssueRequirements.IssuedWarnings(default, IssuedAt.AddDays(3), StateProfile.Texas, defendantDemandedEarlierHearing: false));
     }
 
     [Fact]
@@ -233,7 +269,7 @@ public sealed class CitationIssueRequirementsTests
                     CitationIssueTestData.CompleteFacts(IssuedAt) with { CourtAppearanceDateTime = appearance },
                     new CitationIssuePolicy(new HashSet<string>(), StateProfile.Texas.MinimumCitationDaysToAppearance)))
                 .Contains(CitationIssueRequirements.AppearanceTooSoon);
-            var warned = CitationIssueRequirements.IssuedWarnings(IssuedAt, appearance, StateProfile.Texas).Count > 0;
+            var warned = CitationIssueRequirements.IssuedWarnings(IssuedAt, appearance, StateProfile.Texas, defendantDemandedEarlierHearing: false).Count > 0;
 
             Assert.Equal(refused, warned);
         }

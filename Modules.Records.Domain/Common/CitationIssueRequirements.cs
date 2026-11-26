@@ -21,7 +21,9 @@ namespace Modules.Records.Domain.Common;
 /// <see cref="ConfigurationKeys.CitationMinimumDaysToAppearance"/> days after it, never fewer than
 /// the state's floor (<see cref="StateProfile.MinimumCitationDaysToAppearance"/>: in Texas,
 /// Transportation Code sec. 543.006(a) sets 10 for a traffic notice to appear; the record cannot
-/// reliably tell a traffic citation from another, so the floor applies to all).
+/// reliably tell a traffic citation from another, so the floor applies to all). Neither minimum applies
+/// when the defendant demanded an earlier hearing (<see cref="CitationIssueFacts.DefendantDemandedEarlierHearing"/>),
+/// which is the exception the Texas statute makes: the appearance then only has to be after the issue time.
 /// </para>
 /// This is engineering, not legal advice: the agency's legal advisor and the court decide what
 /// its citations must carry.
@@ -170,7 +172,8 @@ public static class CitationIssueRequirements
             {
                 problems.Add(new CitationIssueProblem(AppearanceTooSoon, "Court appearance must be after the citation is issued"));
             }
-            else if (IsAppearanceUnderMinimum(issueDate, appearance, policy.MinimumDaysToAppearance))
+            else if (!facts.DefendantDemandedEarlierHearing
+                     && IsAppearanceUnderMinimum(issueDate, appearance, policy.MinimumDaysToAppearance))
             {
                 problems.Add(new CitationIssueProblem(AppearanceTooSoon,
                     $"Court appearance must be at least {policy.MinimumDaysToAppearance} days after the issue date"));
@@ -193,16 +196,19 @@ public static class CitationIssueRequirements
     /// <summary>
     /// What is worth flagging on a citation that has already been issued without making it invalid:
     /// today, an appearance set sooner than the state's floor
-    /// (<see cref="StateProfile.MinimumCitationDaysToAppearance"/>). Issuing refuses such a citation, but
-    /// one issued before the floor was enforced may carry it. It is a warning, not a problem: the
-    /// defendant may have demanded an earlier hearing, which the record cannot show, and the citation
-    /// the defendant holds stays as issued. An appearance at or before the issue time is a problem
-    /// (<see cref="Evaluate"/>), so it is not repeated here.
+    /// (<see cref="StateProfile.MinimumCitationDaysToAppearance"/>). Issuing refuses such a citation unless
+    /// the defendant demanded an earlier hearing, but one issued before the floor was enforced may carry it.
+    /// It is a warning, not a problem: the citation the defendant holds stays as issued. Recording that the
+    /// defendant demanded an earlier hearing (<paramref name="defendantDemandedEarlierHearing"/>) clears it.
+    /// An appearance at or before the issue time is a problem (<see cref="Evaluate"/>), so it is not repeated
+    /// here.
     /// </summary>
-    public static IReadOnlyList<CitationIssueProblem> IssuedWarnings(DateTime issueDate, DateTime? appearance, StateProfile state)
+    public static IReadOnlyList<CitationIssueProblem> IssuedWarnings(
+        DateTime issueDate, DateTime? appearance, StateProfile state, bool defendantDemandedEarlierHearing)
     {
         var floor = state.MinimumCitationDaysToAppearance;
-        if (issueDate == default || appearance is not { } at || at <= issueDate || !IsAppearanceUnderMinimum(issueDate, at, floor))
+        if (defendantDemandedEarlierHearing
+            || issueDate == default || appearance is not { } at || at <= issueDate || !IsAppearanceUnderMinimum(issueDate, at, floor))
             return [];
 
         var days = (at.Date - issueDate.Date).Days;
@@ -211,7 +217,8 @@ public static class CitationIssueRequirements
         [
             new CitationIssueProblem(AppearanceUnderStateFloor,
                 $"The court appearance is {days} day{(days == 1 ? "" : "s")} after the issue date, sooner than the {floor} days " +
-                $"{state.Name} law requires{authority} unless the defendant demanded an earlier hearing."),
+                $"{state.Name} law requires{authority} unless the defendant demanded an earlier hearing. " +
+                "If the defendant did, record it on the citation."),
         ];
     }
 }
@@ -220,6 +227,8 @@ public static class CitationIssueRequirements
 /// What a citation holds, reduced to what <see cref="CitationIssueRequirements"/> checks. Most of it
 /// lives in rows beside the <c>Citation</c> aggregate (the defendant snapshot, offense details, officer
 /// profile, vehicle), so the caller that loads those rows builds this.
+/// <see cref="DefendantDemandedEarlierHearing"/> is not an element: when set, the appearance is not held to the
+/// minimum days (see <see cref="Entities.CitationOffenseDetails.DefendantDemandedEarlierHearing"/>).
 /// </summary>
 public sealed record CitationIssueFacts(
     bool HasDefendantName,
@@ -236,7 +245,8 @@ public sealed record CitationIssueFacts(
     bool HasDriversLicense = false,
     bool HasVehiclePlate = false,
     bool HasDefendantSignature = false,
-    bool DefendantIsBusiness = false);
+    bool DefendantIsBusiness = false,
+    bool DefendantDemandedEarlierHearing = false);
 
 /// <summary>The agency's choices for <see cref="CitationIssueRequirements"/>.</summary>
 public sealed record CitationIssuePolicy(IReadOnlySet<string> AdditionalRequired, int MinimumDaysToAppearance)

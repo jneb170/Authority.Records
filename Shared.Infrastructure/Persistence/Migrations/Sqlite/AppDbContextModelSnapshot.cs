@@ -2749,6 +2749,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                     b.Property<Guid?>("CourtAppearanceLocationId")
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("DefendantDemandedEarlierHearing")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("DefendantSignatureText")
                         .HasMaxLength(150)
                         .HasColumnType("TEXT");

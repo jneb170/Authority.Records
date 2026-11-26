@@ -2749,6 +2749,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                     b.Property<Guid?>("CourtAppearanceLocationId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<bool>("DefendantDemandedEarlierHearing")
+                        .HasColumnType("bit");
+
                     b.Property<string>("DefendantSignatureText")
                         .HasMaxLength(150)
                         .HasColumnType("nvarchar(150)");

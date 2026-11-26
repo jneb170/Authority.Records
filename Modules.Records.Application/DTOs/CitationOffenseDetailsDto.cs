@@ -17,4 +17,5 @@ public sealed record CitationOffenseDetailsDto(
     string? ComplainantSignatureText = null,
     string? DefendantSignatureText = null,
     string? AcceptedBondNotes = null,
-    string? ReceiptNumber = null);
+    string? ReceiptNumber = null,
+    bool DefendantDemandedEarlierHearing = false);

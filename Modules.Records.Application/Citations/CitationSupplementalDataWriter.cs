@@ -174,7 +174,8 @@ internal static class CitationSupplementalDataWriter
                 input.ComplainantSignatureText,
                 input.DefendantSignatureText,
                 input.AcceptedBondNotes,
-                input.ReceiptNumber));
+                input.ReceiptNumber,
+                input.DefendantDemandedEarlierHearing));
             return;
         }
 
@@ -194,7 +195,8 @@ internal static class CitationSupplementalDataWriter
             input.ComplainantSignatureText,
             input.DefendantSignatureText,
             input.AcceptedBondNotes,
-            input.ReceiptNumber);
+            input.ReceiptNumber,
+            input.DefendantDemandedEarlierHearing);
     }
 
     /// <summary>
