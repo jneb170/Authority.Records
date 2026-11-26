@@ -5,14 +5,16 @@ import { createRoute } from '@tanstack/react-router';
 import { signedInRoute } from '../../routes/base';
 import { NameListScreen } from './NameListScreen';
 import { NameScreen } from './NameScreen';
-import { nameListSearch, withDefaults } from './listSearch';
+import { nameListSearch, rememberNameSearch, withDefaults } from './listSearch';
 
 const list = createRoute({
   getParentRoute: () => signedInRoute,
   path: '/names',
   validateSearch: nameListSearch,
   component: function NameListRoute() {
-    return <NameListScreen params={withDefaults(list.useSearch())} />;
+    const search = list.useSearch();
+    rememberNameSearch(search);
+    return <NameListScreen params={withDefaults(search)} />;
   },
 });
 

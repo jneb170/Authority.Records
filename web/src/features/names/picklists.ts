@@ -30,15 +30,26 @@ export const unreadLabel = 'Could not load this value';
 export function usePicklistLabels(values: { type: string; id: string | null | undefined }[]) {
   const types = [...new Set(values.filter((v) => v.id).map((v) => v.type))];
   const results = useQueries({ queries: types.map((t) => picklistQuery(t)) });
-  const byType = new Map<string, PicklistItem[] | undefined>(types.map((t, i) => [t, results[i]?.data]));
-  const failed = new Set(types.filter((_, i) => results[i]?.isError));
-  const isLoading = results.some((r) => r.isPending);
-  return (type: string, id: string | null | undefined): string | undefined => {
-    if (!id) return undefined;
-    // A list that could not be read says so, rather than claiming the value is not in it.
-    if (failed.has(type)) return unreadLabel;
-    const items = byType.get(type);
-    if (!items) return isLoading ? '…' : unlistedLabel;
-    return items.find((i) => i.id === id)?.label ?? unlistedLabel;
-  };
+  const lists = new Map<string, PicklistRead>(
+    types.map((t, i) => [
+      t,
+      { items: results[i]?.data, isError: Boolean(results[i]?.isError), isPending: Boolean(results[i]?.isPending) },
+    ]),
+  );
+  return (type: string, id: string | null | undefined) => labelFor(lists.get(type), id);
+}
+
+export interface PicklistRead {
+  items: PicklistItem[] | undefined;
+  isError: boolean;
+  isPending: boolean;
+}
+
+/** One stored value's label from the read of its picklist: never blank, never claiming more than is known. */
+export function labelFor(list: PicklistRead | undefined, id: string | null | undefined): string | undefined {
+  if (!id) return undefined;
+  // A list that could not be read says so, rather than claiming the value is not in it.
+  if (list?.isError) return unreadLabel;
+  if (!list?.items) return list?.isPending ? '…' : unlistedLabel;
+  return list.items.find((i) => i.id === id)?.label ?? unlistedLabel;
 }

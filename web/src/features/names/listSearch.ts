@@ -18,13 +18,9 @@ const measure = z.number().int().min(0).max(9999).optional().catch(undefined);
 // Every parameter is optional in the URL (a bare /names is valid); a bad value falls back to its default.
 export const nameListSearch = z.object({
   // A typed or bookmarked ?q=1234 arrives as a number; it is still text to search for.
-  // A name has no digits: a value with them (an identifier typed or pasted into the address) is dropped.
-  q: z
-    .union([z.string(), z.number()])
-    .transform(String)
-    .refine((v) => !/\d/.test(v))
-    .optional()
-    .catch(undefined),
+  // A typed or bookmarked ?q=66 arrives as a number; it is still text to search for. The form refuses an identifier
+  // before it reaches the address (NameListScreen, looksLikeIdentifier).
+  q: z.union([z.string(), z.number()]).transform(String).optional().catch(undefined),
   type: z.enum(['Person', 'Business']).optional().catch(undefined),
   sex: guid,
   race: guid,
@@ -55,3 +51,13 @@ export const nameListSearch = z.object({
 export function withDefaults(s: z.infer<typeof nameListSearch>): NameListParams {
   return { ...s, sort: s.sort ?? NameSort.recordNumber, desc: s.desc ?? true, page: s.page ?? 1, size: s.size ?? 50 };
 }
+
+/**
+ * The last name search shown, so the profile's breadcrumb returns to it. Kept in memory only (never browser storage),
+ * and only what the URL already held.
+ */
+let lastSearch: z.infer<typeof nameListSearch> = {};
+export const rememberNameSearch = (search: z.infer<typeof nameListSearch>) => {
+  lastSearch = search;
+};
+export const lastNameSearch = () => lastSearch;

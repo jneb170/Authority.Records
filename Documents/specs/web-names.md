@@ -75,10 +75,11 @@ Search-first (issue #211): the page opens on the search form, with the results b
   (`NameSearchCriteria`), so "Smith, John" finds nothing: the field's description says to
   type one name, and the screen does not split terms the server does not split (gap 13).
   Aliases are not searched, as on the Blazor list (gap 13).
-- **No digits in the name box.** A name has none, and whatever has them (an SSN, a
-  licence or FBI number typed into the wrong box) would go into the address: the screen
-  refuses it with "A name has no digits…" and points to the classic view, and the URL
-  schema drops a `q` with digits.
+- **No identifier in the name box.** An SSN shape, or a run of five or more digits (a
+  licence, FBI or local number), typed into the wrong box would go into the address: the
+  screen refuses it as an error on the field and points to the classic view. Business
+  names with digits (7-Eleven, Route 66 Diner) search as usual. A bad age, height or
+  weight is an error on its field too; nothing typed is dropped silently.
 - **Refine** (a disclosure under the search box, "Refine", open by itself whenever a
   refine filter is set, so the page stays search-first at every width): type (All, Person,
   Business), sex, race, hair, eye, date of birth from and to, **age from and to** (0 to
@@ -98,8 +99,8 @@ Search-first (issue #211): the page opens on the search form, with the results b
   Blazor list's default), titled "Recently added". Decision 1 explains why this is not
   hidden.
 - **Columns:** photo (the primary mugshot thumbnail when `primaryMugshotUrl` is set,
-  `alt` naming the person; nothing when unset), record number, type, last or business
-  name, first, middle, date of birth, age, lock ("Locked by you" or "Locked"; the API
+  `alt` naming the person; "None" when unset), last or business name, first, middle,
+  type, date of birth, age, record number, lock ("Locked by you" or "Locked"; the API
   carries the holder's id only, gap 9). Sort by record number (default,
   descending), type, last name, first name, date of birth, age (`NameListSortFields`).
   Page sizes from `Pager` (25, 50, 100, 200; default 50). A summary line says the total and how
@@ -121,9 +122,9 @@ Search-first (issue #211): the page opens on the search form, with the results b
 
 Everything the Blazor details page shows that `/api/v1` returns, read-only in PR 2:
 
-- **Header:** breadcrumb to the search (with the search it came from, through router
-  history), the name ("Last, First Middle Suffix", or the business name), the type, age
-  (from date of birth, today in the agency zone) or "Deceased", the primary mugshot, the
+- **Header:** breadcrumb to the search (with the last search shown, kept in memory only),
+  the name ("Last, First Middle Suffix", or the business name), the type, age (from date
+  of birth, today in the agency zone) and "Deceased" with the date, as the Blazor page, the primary mugshot, the
   record number, the lock badge, "Open in the classic view" (`/names/{recordNumber}`).
 - **Merged-away banner:** a name with `mergedIntoNameId` says "Merged into name
   No. {mergedIntoRecordNumber}" (or "another name" when the number is missing, as the

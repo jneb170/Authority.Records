@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { nameListSearch, withDefaults } from './listSearch';
+import { looksLikeIdentifier } from './nameDisplay';
 
 describe('the name search in the URL', () => {
   it('defaults to the newest names, 50 a page', () => {
@@ -11,15 +12,22 @@ describe('the name search in the URL', () => {
     expect(s).toEqual({});
   });
 
-  it('keeps a name and drops anything with digits, which would be an identifier', () => {
-    expect(nameListSearch.parse({ q: "O'Brien" }).q).toBe("O'Brien");
-    expect(nameListSearch.parse({ q: 1234 }).q).toBeUndefined();
-    expect(nameListSearch.parse({ q: '123-45-6789' }).q).toBeUndefined();
+  it('keeps the search as text, digits included (business names have them)', () => {
+    expect(nameListSearch.parse({ q: '7-Eleven' }).q).toBe('7-Eleven');
+    expect(nameListSearch.parse({ q: 66 }).q).toBe('66');
   });
 
   it('has no identifier parameter: an SSN or licence in the URL is dropped', () => {
     const s = nameListSearch.parse({ ssn: '123-45-6789', license: 'D1234567' }) as Record<string, unknown>;
     expect(s.ssn).toBeUndefined();
     expect(s.license).toBeUndefined();
+  });
+});
+
+describe('looksLikeIdentifier', () => {
+  it('lets names with digits through and stops identifier shapes', () => {
+    for (const name of ['7-Eleven', 'Route 66 Diner', 'A1 Towing', 'Studio 54', "O'Brien"])
+      expect(looksLikeIdentifier(name)).toBe(false);
+    for (const id of ['123-45-6789', '123456789', 'D1234567', '12 345 678']) expect(looksLikeIdentifier(id)).toBe(true);
   });
 });

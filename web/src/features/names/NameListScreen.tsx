@@ -17,7 +17,15 @@ import { ProblemMessage } from '../../components/ProblemMessage';
 import { SelectField, TextField } from '../../components/fields';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import { nameListQuery, NamePicklists, NameSort, type Name, type NameListParams } from './api';
-import { ageOn, calendarDate, dateOfBirthRange, displayName, formatDate, todayIn } from './nameDisplay';
+import {
+  ageOn,
+  calendarDate,
+  dateOfBirthRange,
+  displayName,
+  formatDate,
+  looksLikeIdentifier,
+  todayIn,
+} from './nameDisplay';
 import { usePicklistOptions } from './picklists';
 import styles from './names.module.css';
 
@@ -233,6 +241,11 @@ function wholeNumber(value: string): number | undefined {
   return Number(value.trim());
 }
 
+function inRange(value: string, min: number, max: number) {
+  const n = wholeNumber(value);
+  return n !== undefined && n >= min && n <= max;
+}
+
 /** Feet and inches as typed, to inches (the API's unit). */
 function toInches(feet: string, inches: string): number | undefined {
   const f = wholeNumber(feet);
@@ -302,16 +315,35 @@ function SearchForm({ params, onApply }: { params: NameListParams; onApply: (f: 
   const minAge = age(ageMin);
   const maxAge = age(ageMax);
 
-  // A name has no digits. Whatever has them (an SSN, a licence or an FBI number typed here) would go into the
-  // address, which browser history and proxy logs keep: refuse it rather than search (spec, "Name search").
-  const [qError, setQError] = useState<string>();
+  // What the user typed that cannot be searched, by field. Nothing is dropped silently: a bad value is an error on its
+  // field and the search waits for it (the bounds are the Blazor list's, and the validators' for height and weight).
+  const [errors, setErrors] = useState<Partial<Record<string, string>>>({});
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (/\d/.test(q)) {
-      setQError('A name has no digits. To find someone by an SSN or a license number, use the classic view.');
+    const found: Partial<Record<string, string>> = {};
+    // An identifier typed into the name box would go into the address, which browser history and proxy logs keep
+    // (spec, "Name search"). Business names may hold digits (7-Eleven, Route 66 Diner); an identifier's run of them
+    // may not be a name.
+    if (looksLikeIdentifier(q))
+      found.q = 'That looks like an SSN or a license number. To find someone by one, use the classic view.';
+    const ageError = 'A whole number from 0 to 120.';
+    if (ageMin.trim() && minAge === undefined) found.ageMin = ageError;
+    if (ageMax.trim() && maxAge === undefined) found.ageMax = ageError;
+    const weightError = 'A whole number of pounds, 1 to 1000.';
+    if (wMin.trim() && !inRange(wMin, 1, 1000)) found.wMin = weightError;
+    if (wMax.trim() && !inRange(wMax, 1, 1000)) found.wMax = weightError;
+    for (const [key, value, max] of [
+      ['hMinFt', hMinFt, 9],
+      ['hMaxFt', hMaxFt, 9],
+      ['hMinIn', hMinIn, 11],
+      ['hMaxIn', hMaxIn, 11],
+    ] as const)
+      if (value.trim() && !inRange(value, 0, max)) found[key] = `A whole number from 0 to ${max}.`;
+    setErrors(found);
+    if (Object.keys(found).length > 0) {
+      if (Object.keys(found).some((k) => k !== 'q')) setRefineOpen(true);
       return;
     }
-    setQError(undefined);
     onApply({
       q: q.trim() || undefined,
       type: type === 'Person' || type === 'Business' ? type : undefined,
@@ -348,7 +380,7 @@ function SearchForm({ params, onApply }: { params: NameListParams; onApply: (f: 
           type="search"
           value={q}
           onChange={setQ}
-          error={qError}
+          error={errors.q}
           maxLength={100}
           autoComplete="off"
         />
@@ -396,24 +428,32 @@ function SearchForm({ params, onApply }: { params: NameListParams; onApply: (f: 
           <SelectField label="Race" options={races.options} selectedKey={race} onSelectionChange={setRace} />
           <SelectField label="Hair" options={hairs.options} selectedKey={hair} onSelectionChange={setHair} />
           <SelectField label="Eyes" options={eyes.options} selectedKey={eye} onSelectionChange={setEye} />
-          <TextField label="Age from" value={ageMin} onChange={setAgeMin} maxLength={3} description="0 to 120" />
+          <TextField
+            label="Age from"
+            value={ageMin}
+            onChange={setAgeMin}
+            maxLength={3}
+            description="0 to 120"
+            error={errors.ageMin}
+          />
           <TextField
             label="Age to"
             value={ageMax}
             onChange={setAgeMax}
             maxLength={3}
+            error={errors.ageMax}
             description={
               minAge !== undefined && maxAge !== undefined && minAge > maxAge ? 'Age from is above age to' : '0 to 120'
             }
           />
           <TextField label="Born from" type="date" value={dobFrom} onChange={setDobFrom} />
           <TextField label="Born to" type="date" value={dobTo} onChange={setDobTo} />
-          <TextField label="Weight from (lb)" value={wMin} onChange={setWMin} maxLength={4} />
-          <TextField label="Weight to (lb)" value={wMax} onChange={setWMax} maxLength={4} />
-          <TextField label="Height from (ft)" value={hMinFt} onChange={setHMinFt} maxLength={1} />
-          <TextField label="Height from (in)" value={hMinIn} onChange={setHMinIn} maxLength={2} />
-          <TextField label="Height to (ft)" value={hMaxFt} onChange={setHMaxFt} maxLength={1} />
-          <TextField label="Height to (in)" value={hMaxIn} onChange={setHMaxIn} maxLength={2} />
+          <TextField label="Weight from (lb)" value={wMin} onChange={setWMin} maxLength={4} error={errors.wMin} />
+          <TextField label="Weight to (lb)" value={wMax} onChange={setWMax} maxLength={4} error={errors.wMax} />
+          <TextField label="Height from (ft)" value={hMinFt} onChange={setHMinFt} maxLength={1} error={errors.hMinFt} />
+          <TextField label="Height from (in)" value={hMinIn} onChange={setHMinIn} maxLength={2} error={errors.hMinIn} />
+          <TextField label="Height to (ft)" value={hMaxFt} onChange={setHMaxFt} maxLength={1} error={errors.hMaxFt} />
+          <TextField label="Height to (in)" value={hMaxIn} onChange={setHMaxIn} maxLength={2} error={errors.hMaxIn} />
         </div>
       </fieldset>
     </form>

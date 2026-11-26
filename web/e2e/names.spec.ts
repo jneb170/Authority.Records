@@ -8,10 +8,10 @@ test('search by part of a name, refine, and open the profile; Back restores the 
   await expect(page.getByRole('heading', { level: 1, name: 'Names' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Recently added' })).toBeVisible();
 
-  // Digits are an identifier, never a name: refused before they reach the address.
+  // An identifier is refused before it reaches the address.
   await page.getByRole('searchbox', { name: /Part of a name/ }).fill('123-45-6789');
   await page.keyboard.press('Enter');
-  await expect(page.getByText('A name has no digits.', { exact: false })).toBeVisible();
+  await expect(page.getByText('That looks like an SSN or a license number', { exact: false })).toBeVisible();
   await expect(page).not.toHaveURL(/q=/);
 
   await page.getByRole('searchbox', { name: /Part of a name/ }).fill('Carter');
@@ -31,6 +31,11 @@ test('search by part of a name, refine, and open the profile; Back restores the 
 
   await page.goBack();
   await expect(page.getByRole('searchbox', { name: /Part of a name/ })).toHaveValue('Carter');
+
+  // The breadcrumb returns to the same search too.
+  await page.goForward();
+  await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Names' }).click();
+  await expect(page).toHaveURL(/q=Carter/);
   noErrors();
 });
 

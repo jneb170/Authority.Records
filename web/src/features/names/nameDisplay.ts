@@ -102,3 +102,11 @@ export function formatDate(date: string | undefined): string | undefined {
   const { y, m, d } = parse(date);
   return `${pad(m)}/${pad(d)}/${pad(y, 4)}`;
 }
+
+/**
+ * An SSN shape, or a run of five or more digits (a licence, FBI or local number), ignoring spaces and dashes. Names,
+ * business names included, do not have one.
+ */
+export function looksLikeIdentifier(value: string) {
+  return /\d{3}[- ]?\d{2}[- ]?\d{4}/.test(value) || /\d{5,}/.test(value.replace(/[\s-]/g, ''));
+}

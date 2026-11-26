@@ -17,6 +17,7 @@ import { StatusMessage } from '../../components/StatusMessage';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
 import { locationQuery, nameQuery, NamePicklists, type Name } from './api';
 import { ageOn, calendarDate, displayName, formatDate, formatHeight, todayIn } from './nameDisplay';
+import { lastNameSearch } from './listSearch';
 import { usePicklistLabels } from './picklists';
 import styles from './names.module.css';
 
@@ -45,7 +46,7 @@ function NameNotFound() {
         title="Name not found"
         meta="There is no name at this address that you can open. It may have been deleted."
       />
-      <Link to="/names" search={{}}>
+      <Link to="/names" search={lastNameSearch()}>
         Search the names
       </Link>
     </>
@@ -58,7 +59,8 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
   const today = todayIn(settings.timeZoneId);
   const dob = calendarDate(name.dateOfBirth);
   const deceased = calendarDate(name.deceasedDate);
-  const age = deceased ? undefined : ageOn(dob, today);
+  // As the Blazor page: the age from the date of birth, and Deceased beside it.
+  const age = ageOn(dob, today);
   const label = usePicklistLabels([
     { type: NamePicklists.suffix, id: name.suffixId },
     { type: NamePicklists.sex, id: name.sexId },
@@ -84,7 +86,7 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
       <nav aria-label="Breadcrumb" className={styles.breadcrumb}>
         <ol>
           <li>
-            <Link to="/names" search={{}}>
+            <Link to="/names" search={lastNameSearch()}>
               Names
             </Link>
           </li>
@@ -97,7 +99,8 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
         meta={
           <span className={styles.headerMeta}>
             <span className={styles.typeBadge}>{name.nameType}</span>
-            {deceased ? <span>Deceased {formatDate(deceased)}</span> : age !== undefined && <span>Age {age}</span>}
+            {age !== undefined && <span>Age {age}</span>}
+            {deceased && <span>Deceased {formatDate(deceased)}</span>}
             {name.isUnidentified && <span>Unidentified person</span>}
             {name.isLocked && <LockBadge isYou={name.lockedByUserId === user.userId} />}
           </span>
