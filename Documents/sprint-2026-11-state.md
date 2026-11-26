@@ -474,3 +474,11 @@ what other decisions are needed: none block the sprint (theme pick, required che
   Permissions to provide a named decision-only read and a rule-book sentence.
 - Data: #277 follows the hidden-type rule (buttons need the type's read permission). After
   its final report: brief 1.19 (Opus 5.5 `xhigh`) in a new session.
+- 21:07 QA re-test of 6b5ec701: PASS on every point (new report opens in one step with a
+  self-approval recorded; an existing database gets the settings on start; `/app` shows
+  the reports Open; `check-deploy.js` and smoke pass). Cosmetic: audit rows are inserted
+  approved-first (timestamps right); told Incidents with the deploy result.
+- **21:08 checkpoint deploy started** (`deploy.yml` by hand on `master` 6b5ec701). Result
+  check scheduled for 21:18 (`trig_01GKu4axug8KUkWDh6BT4bLk`). The 22:30 fallback is
+  deleted. Note: times I wrote in messages between 21:00 and 21:16 run about six minutes
+  fast; the clock here is right.
