@@ -89,23 +89,23 @@ public static class IncidentApiEndpoints
         incidents.MapPost("/{id:guid}/reopen", ReopenAsync).Produces<IncidentDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Reopen a closed incident, with the reason");
 
-        incidents.MapPost("/{id:guid}/lock", AcquireLockAsync)
+        incidents.MapPost("/{id:guid}/lock", AcquireLockAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Acquire the incident's edit lock");
-        incidents.MapPost("/{id:guid}/lock/renew", RenewLockAsync)
+        incidents.MapPost("/{id:guid}/lock/renew", RenewLockAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Renew the edit lock you hold");
-        incidents.MapDelete("/{id:guid}/lock", ReleaseLockAsync)
+        incidents.MapDelete("/{id:guid}/lock", ReleaseLockAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Release the edit lock you hold");
         incidents.MapPost("/{id:guid}/lock/take-over", TakeOverLockAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Take over another user's live lock on the incident, with the reason")
             .WithDescription("Allowed where the agency's lock takeover setting includes one of your roles and you may edit incidents. "
                 + "The former holder's next save is refused and told who took the lock and why.");
 
-        incidents.MapGet("/{id:guid}/narratives", ListNarrativesAsync)
+        incidents.MapGet("/{id:guid}/narratives", ListNarrativesAsync).Produces<IReadOnlyList<NarrativeDto>>()
             .WithSummary("The incident's narratives, in display order");
         incidents.MapPost("/{id:guid}/narratives", AddNarrativeAsync).Produces<NarrativeDto>(StatusCodes.Status201Created)
             .WithSummary("Add a narrative (or a supplement) to the incident");
 
-        incidents.MapGet("/{id:guid}/charges", ListChargesAsync)
+        incidents.MapGet("/{id:guid}/charges", ListChargesAsync).Produces<IReadOnlyList<ChargeDto>>()
             .WithSummary("The charges linked to the incident");
 
         return incidents;

@@ -41,19 +41,19 @@ public static class NameApiEndpoints
             .WithSummary("One page of the jurisdiction's names, filtered and sorted as on the Names list")
             .WithDescription($"Every filter is optional; nameContains matches the last or business, first and middle names. "
                 + $"pageSize defaults to {ListPaging.DefaultPageSize}; over {ListPaging.MaxPageSize} is a 400. Names merged into another record are left out.");
-        names.MapGet("/{id:guid}", GetAsync).WithName(GetRouteName)
+        names.MapGet("/{id:guid}", GetAsync).WithName(GetRouteName).Produces<NameDto>()
             .WithSummary("One name. A name merged into another still opens and says which (mergedIntoNameId)");
         names.MapGet("/by-number/{recordNumber:long}", GetByRecordNumberAsync).Produces<NameDto>()
             .WithSummary("One name, by its record number (the number in the Names pages' addresses)");
         names.MapPost("/matches", FindMatchesAsync)
             .WithSummary("Search before create: existing names that may be this person or business, best first, with the evidence")
             .WithDescription("A POST so that an SSN or licence number never travels in a URL. Nothing is created or changed.");
-        names.MapPost("/", CreateAsync)
+        names.MapPost("/", CreateAsync).Produces<CreateNameResponse>(StatusCodes.Status201Created).Produces<CreateNameResponse>()
             .WithSummary("Create a name (201), or answer with the existing record automatic linking used (200)")
             .WithDescription("A strong match with an existing name is a 409 (name.possible-duplicate) listing the candidates; "
                 + "send again with reviewedMatchNameIds, and notDuplicateReason when reasonRequired. "
                 + "name.duplicate-blocked means the existing record has to be used.");
-        names.MapPut("/{id:guid}", SaveAsync)
+        names.MapPut("/{id:guid}", SaveAsync).Produces<NameDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Save the name's details (requires the lock while someone else may hold it)")
             .WithDescription("Replaces every field in the body; a field left out is cleared. Send back the masked SSN a read returned "
                 + "(***-**-1234) to keep the stored number; leaving socialSecurityNumber out clears it. A business holds no person-only details. "
@@ -64,11 +64,11 @@ public static class NameApiEndpoints
         names.MapPost("/{id:guid}/restore", RestoreAsync).Produces<NameDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Restore a deleted name");
 
-        names.MapPost("/{id:guid}/lock", AcquireLockAsync)
+        names.MapPost("/{id:guid}/lock", AcquireLockAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Acquire the name's edit lock");
-        names.MapPost("/{id:guid}/lock/renew", RenewLockAsync)
+        names.MapPost("/{id:guid}/lock/renew", RenewLockAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Renew the edit lock you hold");
-        names.MapDelete("/{id:guid}/lock", ReleaseLockAsync)
+        names.MapDelete("/{id:guid}/lock", ReleaseLockAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Release the edit lock you hold");
         names.MapPost("/{id:guid}/lock/take-over", TakeOverLockAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Take over another user's live lock on the name, with the reason")

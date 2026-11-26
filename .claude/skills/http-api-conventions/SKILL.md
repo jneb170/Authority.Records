@@ -264,8 +264,9 @@ treat as an unknown 4xx is not breaking.
   into `web/src/api/schema.gen.ts` (`npm run gen:api`), so `npm run typecheck` in `web/` shows every screen the
   change affects (`.claude/skills/frontend-conventions/SKILL.md`).
 - **Declare what a route returns.** A handler that returns `IResult` has no response schema unless the route says
-  `.Produces<T>()` (`AuthApiEndpoints`, `IncidentApiEndpoints` get and save); without it the client's type is
-  `never`. Numbers are described as numbers only (the schema transformer in `RecordsApi.AddRecordsApi`), although
+  `.Produces<T>()` (and a route that answers 204 says `.Produces(StatusCodes.Status204NoContent)`); without it the
+  client's type is `never`. `OpenApiContractTests` fails when an operation has no success response, or a 200 or
+  201 with no schema. Numbers are described as numbers only (the schema transformer in `RecordsApi.AddRecordsApi`), although
   the server still reads a number sent as a string.
 - **Client settings.** A setting a screen needs (a timeout, a format, a required-field list) is added to
   `GetClientSettingsQuery`, read by `GET /api/v1/agency/settings`, with its code default, not given its own route.

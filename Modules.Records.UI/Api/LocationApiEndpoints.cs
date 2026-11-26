@@ -35,9 +35,9 @@ public static class LocationApiEndpoints
             .WithSummary("One location");
         locations.MapGet("/by-number/{recordNumber:long}", GetByRecordNumberAsync).Produces<LocationDto>()
             .WithSummary("One location, by its record number (the number in the Locations pages' addresses)");
-        locations.MapPost("/", CreateAsync)
+        locations.MapPost("/", CreateAsync).Produces<LocationDto>(StatusCodes.Status201Created)
             .WithSummary("Create a location");
-        locations.MapPut("/{id:guid}", SaveAsync)
+        locations.MapPut("/{id:guid}", SaveAsync).Produces<LocationDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Save the location's details (requires the lock while someone else may hold it)")
             .WithDescription("Replaces every field in the body; a field left out is cleared.");
         locations.MapDelete("/{id:guid}", DeleteAsync).Produces(StatusCodes.Status204NoContent)
@@ -45,11 +45,11 @@ public static class LocationApiEndpoints
         locations.MapPost("/{id:guid}/restore", RestoreAsync).Produces<LocationDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Restore a deleted location");
 
-        locations.MapPost("/{id:guid}/lock", AcquireLockAsync)
+        locations.MapPost("/{id:guid}/lock", AcquireLockAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Acquire the location's edit lock");
-        locations.MapPost("/{id:guid}/lock/renew", RenewLockAsync)
+        locations.MapPost("/{id:guid}/lock/renew", RenewLockAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Renew the edit lock you hold");
-        locations.MapDelete("/{id:guid}/lock", ReleaseLockAsync)
+        locations.MapDelete("/{id:guid}/lock", ReleaseLockAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Release the edit lock you hold");
         locations.MapPost("/{id:guid}/lock/take-over", TakeOverLockAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Take over another user's live lock on the location, with the reason")

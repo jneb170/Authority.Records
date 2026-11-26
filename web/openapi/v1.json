@@ -504,6 +504,40 @@
         ],
         "type": "object"
       },
+      "CreateNameResponse": {
+        "properties": {
+          "detailsProposed": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "linkedToExisting": {
+            "type": "boolean"
+          },
+          "name": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/NameDto"
+              }
+            ]
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "recordNumber",
+          "linkedToExisting",
+          "detailsProposed",
+          "name"
+        ],
+        "type": "object"
+      },
       "CreateNarrativeRequest": {
         "properties": {
           "asSupplement": {
@@ -2467,8 +2501,8 @@
     "/api/v1/auth/sign-out": {
       "post": {
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           }
         },
         "summary": "Sign out",
@@ -2973,6 +3007,16 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ChargeDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
             "description": "OK"
           }
         },
@@ -3031,8 +3075,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           }
         },
         "summary": "Release the edit lock you hold",
@@ -3053,8 +3097,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           }
         },
         "summary": "Acquire the incident's edit lock",
@@ -3077,8 +3121,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           }
         },
         "summary": "Renew the edit lock you hold",
@@ -3137,6 +3181,16 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/NarrativeDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
             "description": "OK"
           }
         },
@@ -3472,8 +3526,15 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": "OK"
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocationDto"
+                }
+              }
+            },
+            "description": "Created"
           }
         },
         "summary": "Create a location",
@@ -3592,7 +3653,17 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocationDto"
+                }
+              }
+            },
             "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
           }
         },
         "summary": "Save the location's details (requires the lock while someone else may hold it)",
@@ -3615,8 +3686,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           }
         },
         "summary": "Release the edit lock you hold",
@@ -3637,8 +3708,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           }
         },
         "summary": "Acquire the location's edit lock",
@@ -3661,8 +3732,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           }
         },
         "summary": "Renew the edit lock you hold",
@@ -3900,7 +3971,24 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateNameResponse"
+                }
+              }
+            },
             "description": "OK"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateNameResponse"
+                }
+              }
+            },
+            "description": "Created"
           }
         },
         "summary": "Create a name (201), or answer with the existing record automatic linking used (200)",
@@ -4013,6 +4101,13 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NameDto"
+                }
+              }
+            },
             "description": "OK"
           }
         },
@@ -4046,7 +4141,17 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NameDto"
+                }
+              }
+            },
             "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
           }
         },
         "summary": "Save the name's details (requires the lock while someone else may hold it)",
@@ -4069,8 +4174,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           }
         },
         "summary": "Release the edit lock you hold",
@@ -4091,8 +4196,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           }
         },
         "summary": "Acquire the name's edit lock",
@@ -4115,8 +4220,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           }
         },
         "summary": "Renew the edit lock you hold",
