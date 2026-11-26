@@ -28,8 +28,9 @@ Wiring is in `Modules.Records.UI/Api/RecordsApi.cs`: `AddRecordsApi` (services, 
    `[AsParameters]`, defaults applied in the endpoint (`IncidentListParameters`,
    `NameListParameters`, `LocationListParameters`). Bind a body to a request record in
    `ApiContracts.cs` only when the MediatR type cannot serve as it is (see "Contracts").
-4. Return the application DTO unchanged (`IncidentDto`, `NameDto`, `LocationDto`), so the
-   API and the UI read the same thing.
+4. Return the application DTO (`IncidentDto`, `NameDto`, `LocationDto`), so the API and
+   the UI read the same thing. The one change is what the pages also hide: a name's SSN
+   is masked (see "Errors").
 5. Add tests in `Modules.Records.UI.Tests/Api/` against the real host (see "Testing").
 6. Update `ARCHITECTURE.md` ("HTTP API"), the 1.25 status line in
    `Documents/rms-feature-roadmap.md`, and this skill if a convention changed.
@@ -137,7 +138,11 @@ Rules for new errors:
 - A stored SSN never leaves the server in full (issue #121): every `NameDto` a name
   endpoint returns carries it masked (`***-**-1234`, `SsnMask`), as the pages show it, and
   a save that sends the masked value back keeps the stored number
-  (`NameApiEndpoints.SaveAsync`). A new endpoint that returns names masks them the same way.
+  (`NameApiEndpoints.SaveAsync`). That is the API's half of what the page's `SsnField`
+  does, not a business rule: the number itself is still checked by the validator. A role
+  that may save names but not read them cannot use the mask (its read is refused, so
+  nothing is kept and the mask fails the SSN rule); it sends the number, or leaves it out,
+  which clears it. A new endpoint that returns names masks them the same way.
 - Every API response is `Cache-Control: no-store` (`ApiErrorMiddleware`): responses carry
   criminal justice information.
 
@@ -155,7 +160,7 @@ tighten or loosen that.
 
 ## Contracts
 
-- **Responses** are the application DTOs unchanged. A wrapper exists only where one
+- **Responses** are the application DTOs, unchanged but for the masked SSN. A wrapper exists only where one
   response must say more than the record: `CreateNameResponse` (the create may end on an
   existing record through automatic linking: 200 with `linkedToExisting`, not 201),
   `IncidentsPage`, `CreatedRecordResponse`.
@@ -164,11 +169,20 @@ tighten or loosen that.
   from the route (every save: the body never chooses which record is changed), or where
   binding the request type would let a client widen a query. Each has a `ToCommand` or
   `ToQuery` that builds the MediatR request field for field, with no logic.
+- **The server checks what the page's controls limit.** An API client is not behind a
+  picker or a `maxlength`, so a rule the page enforces with its inputs belongs in the
+  request's validator or handler: the name type is Person or Business, a business holds
+  no person-only detail, values fit their columns, and a newly chosen address is a
+  location in the jurisdiction (`NameDetailsRules`, `UpdateLocationDetailsCommandValidator`,
+  `UpdateNameDetailsHandler`). Picklist ids are not yet checked against their picklist type.
 - **A save replaces every field it carries**, like the page's Save; a field left out is
   cleared. Say so in the request record's summary and the route's description.
 - **Date-only fields** (date of birth, deceased date) use `CalendarDateJsonConverter`:
   `1990-05-01`, and the `1990-05-01T00:00:00` a read returns, are that calendar date
-  whatever zone follows. Query-string dates bind to `DateOnly?`. Instants (when an
+  whatever zone follows, and a schema transformer in `RecordsApi.AddRecordsApi` describes
+  them in the OpenAPI document as `format: date`. Date filters in a query string bind to
+  `DateOnly?` (`NameListParameters`); the incident list's `createdFrom` and `createdTo`
+  predate this and are `DateTime?`. Instants (when an
   incident occurred) are `DateTimeOffset` with the offset, plus the IANA zone id where the
   record keeps one (`UpdateIncidentRequest`).
 - **Enums** serialize as numbers today (System.Text.Json's default, for example

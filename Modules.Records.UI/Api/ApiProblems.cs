@@ -66,9 +66,13 @@ public static class ApiProblems
         return Results.Problem(detail: detail, statusCode: status, title: title, extensions: all);
     }
 
-    public static IResult NotFound(string what = "record") =>
+    /// <param name="scope">
+    /// Where the caller looked: "agency" for incidents, arrests and citations, "jurisdiction" for the names and
+    /// locations every agency in the jurisdiction shares.
+    /// </param>
+    public static IResult NotFound(string what = "record", string scope = "agency") =>
         Problem(StatusCodes.Status404NotFound, NotFoundCode, "Not found",
-            $"No {what} with that id exists in your agency.");
+            $"No {what} with that id exists in your {scope}.");
 
     /// <summary>
     /// The body for an error status that arrived without one (a challenge, a forbid, a route that did not match,

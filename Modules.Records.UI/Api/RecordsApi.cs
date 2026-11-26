@@ -54,6 +54,17 @@ public static class RecordsApi
         {
             options.ShouldInclude = description =>
                 description.RelativePath?.StartsWith(ApiRoutes.V1.TrimStart('/') + "/", StringComparison.OrdinalIgnoreCase) == true;
+            // A property read by CalendarDateJsonConverter is a date ("1990-05-01"). The schema generator cannot see
+            // through a custom converter and would describe it as anything, so say so here.
+            options.AddSchemaTransformer((schema, context, _) =>
+            {
+                if (context.JsonPropertyInfo?.CustomConverter is CalendarDateJsonConverter)
+                {
+                    schema.Type = Microsoft.OpenApi.JsonSchemaType.String | Microsoft.OpenApi.JsonSchemaType.Null;
+                    schema.Format = "date";
+                }
+                return Task.CompletedTask;
+            });
             options.AddDocumentTransformer((document, _, _) =>
             {
                 document.Info.Title = "Authority.Records API";

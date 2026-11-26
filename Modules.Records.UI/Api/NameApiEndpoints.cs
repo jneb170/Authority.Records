@@ -79,7 +79,7 @@ public static class NameApiEndpoints
     private static async Task<IResult> GetAsync(Guid id, ISender sender, CancellationToken ct) =>
         await sender.Send(new GetNameByIdQuery(id), ct) is { } name
             ? TypedResults.Ok(MaskSsn(name))
-            : ApiProblems.NotFound("name");
+            : ApiProblems.NotFound("name", "jurisdiction");
 
     private static Task<IReadOnlyList<NameMatchCandidateDto>> FindMatchesAsync(FindNameMatchesRequest request, ISender sender, CancellationToken ct) =>
         sender.Send(request.ToQuery(), ct);
@@ -143,7 +143,7 @@ public static class NameApiEndpoints
     private static LockedRecord Locked(Guid id, ISender sender) => new("name", async ct =>
         await sender.Send(new GetNameByIdQuery(id), ct) is { } name
             ? new LockState(name.IsLocked, name.LockedByUserId)
-            : null);
+            : null, "jurisdiction");
 }
 
 /// <summary>

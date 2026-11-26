@@ -174,18 +174,210 @@ public sealed class NameApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
     }
 
     [Fact]
-    public async Task Save_WithAnAddressThatIsNotALocationInTheJurisdiction_IsRefused()
+    public async Task Save_WithAnAddressThatIsNotALocationInTheJurisdiction_IsAFieldError()
     {
         var officer = await host.CreateUserAsync(RoleNames.Officer);
+        var outsider = await host.CreateUserAsync(RoleNames.Officer, Guid.NewGuid(), jurisdictionId: Guid.NewGuid());
         using var client = await host.SignedInAsync(officer);
+        using var outside = await host.SignedInAsync(outsider);
+        var theirLocation = await CreateLocationAsync(outside, "Elsewhere St");
         var last = Unique("Address");
         var id = await CreateNameAsync(client, new { nameType = "Person", lastOrBusinessName = last, firstName = "Rae" });
 
-        var response = await client.PutAsync($"/api/v1/names/{id}", new { nameType = "Person", lastOrBusinessName = last, firstName = "Rae", primaryLocationId = Guid.NewGuid() });
+        foreach (var (field, body) in new (string, object)[]
+                 {
+                     ("PrimaryLocationId", new { nameType = "Person", lastOrBusinessName = last, firstName = "Rae", primaryLocationId = Guid.NewGuid() }),
+                     ("SecondaryLocationId", new { nameType = "Person", lastOrBusinessName = last, firstName = "Rae", secondaryLocationId = theirLocation }),
+                 })
+        {
+            var problem = await Problem.ReadAsync(await client.PutAsync($"/api/v1/names/{id}", body), HttpStatusCode.BadRequest);
+            Assert.Equal("validation", Problem.Code(problem));
+            Assert.True(problem.GetProperty("errors").TryGetProperty(field, out _), problem.GetRawText());
+        }
 
-        Assert.Equal("refused", Problem.Code(await Problem.ReadAsync(response, HttpStatusCode.UnprocessableEntity)));
         var unchanged = await (await client.GetAsync($"/api/v1/names/{id}")).Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
         Assert.Equal(JsonValueKind.Null, unchanged.GetProperty("primaryLocationId").ValueKind);
+        Assert.Equal(JsonValueKind.Null, unchanged.GetProperty("secondaryLocationId").ValueKind);
+    }
+
+    [Fact]
+    public async Task Save_KeepsAnAddressTheNameAlreadyHas_EvenIfItWasDeletedSince()
+    {
+        var officer = await host.CreateUserAsync(RoleNames.Officer);
+        using var client = await host.SignedInAsync(officer);
+        var home = await CreateLocationAsync(client, Unique("Home St"));
+        var work = await CreateLocationAsync(client, Unique("Work St"));
+        var last = Unique("Kept");
+        var id = await CreateNameAsync(client, new { nameType = "Person", lastOrBusinessName = last, firstName = "Bo" });
+        Assert.Equal(HttpStatusCode.OK, (await client.PutAsync($"/api/v1/names/{id}", new { nameType = "Person", lastOrBusinessName = last, firstName = "Bo", primaryLocationId = home, secondaryLocationId = work })).StatusCode);
+        await host.SoftDeleteLocationAsync(home);
+
+        // Swapped, and with the deleted one still held: neither is newly chosen, so the save goes through.
+        var saved = await client.PutAsync($"/api/v1/names/{id}", new { nameType = "Person", lastOrBusinessName = last, firstName = "Bo", primaryLocationId = work, secondaryLocationId = home });
+
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        var read = await saved.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
+        Assert.Equal(work, read.GetProperty("primaryLocationId").GetGuid());
+        Assert.Equal(home, read.GetProperty("secondaryLocationId").GetGuid());
+
+        // A deleted location cannot be newly chosen.
+        var other = await CreateNameAsync(client, new { nameType = "Person", lastOrBusinessName = Unique("Other"), firstName = "Cy" });
+        var refused = await Problem.ReadAsync(await client.PutAsync($"/api/v1/names/{other}", new { nameType = "Person", lastOrBusinessName = "Other", firstName = "Cy", primaryLocationId = home }), HttpStatusCode.BadRequest);
+        Assert.True(refused.GetProperty("errors").TryGetProperty("PrimaryLocationId", out _), refused.GetRawText());
+    }
+
+    [Fact]
+    public async Task Save_ThatMakesTheNameMatchAnother_Is409_ThenSavesOnceReviewed()
+    {
+        var officer = await host.CreateUserAsync(RoleNames.Officer);
+        using var client = await host.SignedInAsync(officer);
+        var last = Unique("Okonkwo");
+        var existing = await CreateNameAsync(client, new { nameType = "Person", lastOrBusinessName = last, firstName = "Chidi", dateOfBirth = "1985-06-07" });
+        var id = await CreateNameAsync(client, new { nameType = "Person", lastOrBusinessName = Unique("Placeholder"), firstName = "Chidi" });
+        var edit = new { nameType = "Person", lastOrBusinessName = last, firstName = "Chidi", dateOfBirth = "1985-06-07" };
+
+        var problem = await Problem.ReadAsync(await client.PutAsync($"/api/v1/names/{id}", edit), HttpStatusCode.Conflict);
+
+        Assert.Equal("name.possible-duplicate", Problem.Code(problem));
+        Assert.Contains(problem.GetProperty("matches").EnumerateArray(), m => m.GetProperty("candidate").GetProperty("nameId").GetGuid() == existing);
+        var unchanged = await (await client.GetAsync($"/api/v1/names/{id}")).Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
+        Assert.NotEqual(last, unchanged.GetProperty("lastOrBusinessName").GetString());
+
+        var saved = await client.PutAsync($"/api/v1/names/{id}", new { edit.nameType, edit.lastOrBusinessName, edit.firstName, edit.dateOfBirth, reviewedMatchNameIds = new[] { existing } });
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        Assert.Equal(last, (await saved.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json)).GetProperty("lastOrBusinessName").GetString());
+    }
+
+    [Fact]
+    public async Task Create_ThatAutomaticLinkingEndsOnAnExistingName_Is200_AndCreatesNothing()
+    {
+        var jurisdiction = Guid.NewGuid();
+        await host.EnableNameAutoLinkingAsync(jurisdiction);
+        var officer = await host.CreateUserAsync(RoleNames.Officer, Guid.NewGuid(), jurisdictionId: jurisdiction);
+        using var client = await host.SignedInAsync(officer);
+        var last = Unique("Linked");
+        var existing = await CreateNameAsync(client, new { nameType = "Person", lastOrBusinessName = last, firstName = "Ike", fbiNumber = "FBI7781" });
+
+        var response = await client.PostAsync("/api/v1/names", new { nameType = "Person", lastOrBusinessName = last, firstName = "Ike", fbiNumber = "FBI7781", heightInches = 70 });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Null(response.Headers.Location);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
+        Assert.True(body.GetProperty("linkedToExisting").GetBoolean());
+        Assert.Equal(existing, body.GetProperty("name").GetProperty("id").GetGuid());
+        Assert.Contains(body.GetProperty("detailsProposed").EnumerateArray(), d => d.GetString() == "Height");
+        var page = await (await client.GetAsync($"/api/v1/names?nameContains={Uri.EscapeDataString(last)}")).Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
+        Assert.Equal(1, page.GetProperty("totalCount").GetInt32());
+    }
+
+    [Fact]
+    public async Task NameType_MustBePersonOrBusiness()
+    {
+        var officer = await host.CreateUserAsync(RoleNames.Officer);
+        using var client = await host.SignedInAsync(officer);
+        var id = await CreateNameAsync(client, new { nameType = "Person", lastOrBusinessName = Unique("Typed"), firstName = "Al" });
+
+        foreach (var response in new[]
+                 {
+                     await client.PostAsync("/api/v1/names", new { nameType = "Robot", lastOrBusinessName = Unique("Typed") }),
+                     await client.PostAsync("/api/v1/names", new { lastOrBusinessName = Unique("Typed") }),
+                     await client.PostAsync("/api/v1/names", new { nameType = "person", lastOrBusinessName = Unique("Typed") }),
+                     await client.PutAsync($"/api/v1/names/{id}", new { nameType = "Robot", lastOrBusinessName = "Typed" }),
+                 })
+        {
+            var problem = await Problem.ReadAsync(response, HttpStatusCode.BadRequest);
+            Assert.Equal("Name type must be Person or Business.", problem.GetProperty("errors").GetProperty("NameType")[0].GetString());
+        }
+    }
+
+    [Fact]
+    public async Task Business_CannotHoldAPersonsDetails()
+    {
+        var officer = await host.CreateUserAsync(RoleNames.Officer);
+        using var client = await host.SignedInAsync(officer);
+        var last = Unique("Person");
+        var id = await CreateNameAsync(client, new { nameType = "Person", lastOrBusinessName = last, firstName = "Di", socialSecurityNumber = "512-66-7391" });
+
+        var create = await Problem.ReadAsync(
+            await client.PostAsync("/api/v1/names", new { nameType = "Business", lastOrBusinessName = Unique("Acme"), firstName = "Di", dateOfBirth = "1990-01-01", socialSecurityNumber = "512-66-7392", isCitizen = true, heightInches = 60 }),
+            HttpStatusCode.BadRequest);
+        var errors = create.GetProperty("errors");
+        foreach (var field in new[] { "FirstName", "DateOfBirth", "SocialSecurityNumber", "IsCitizen", "HeightInches" })
+            Assert.True(errors.TryGetProperty(field, out _), $"{field}: {create.GetRawText()}");
+
+        // A person turned into a business must drop the SSN too: sending its mask back is refused, not kept.
+        var save = await Problem.ReadAsync(
+            await client.PutAsync($"/api/v1/names/{id}", new { nameType = "Business", lastOrBusinessName = last, socialSecurityNumber = "***-**-7391" }),
+            HttpStatusCode.BadRequest);
+        Assert.True(save.GetProperty("errors").TryGetProperty("SocialSecurityNumber", out _), save.GetRawText());
+        Assert.DoesNotContain("512-66-7391", save.GetRawText());
+
+        var business = await client.PutAsync($"/api/v1/names/{id}", new { nameType = "Business", lastOrBusinessName = last, primaryPhone = "972-555-0100" });
+        Assert.Equal(HttpStatusCode.OK, business.StatusCode);
+        var read = await business.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
+        Assert.Equal("Business", read.GetProperty("nameType").GetString());
+        Assert.Equal(JsonValueKind.Null, read.GetProperty("socialSecurityNumber").ValueKind);
+    }
+
+    [Fact]
+    public async Task Create_WithValuesLongerThanTheirColumns_OrDeathBeforeBirth_Is400()
+    {
+        var officer = await host.CreateUserAsync(RoleNames.Officer);
+        using var client = await host.SignedInAsync(officer);
+
+        var problem = await Problem.ReadAsync(await client.PostAsync("/api/v1/names", new
+        {
+            nameType = "Person",
+            lastOrBusinessName = Unique("Long"),
+            fbiNumber = new string('F', 21),
+            placeOfBirth = new string('p', 101),
+            localNumber = new string('L', 21),
+            dateOfBirth = "1990-01-01",
+            deceasedDate = "1989-12-31",
+        }), HttpStatusCode.BadRequest);
+
+        var errors = problem.GetProperty("errors");
+        foreach (var field in new[] { "FbiNumber", "PlaceOfBirth", "LocalNumber", "DeceasedDate" })
+            Assert.True(errors.TryGetProperty(field, out _), $"{field}: {problem.GetRawText()}");
+    }
+
+    [Fact]
+    public async Task RoleThatMayWriteButNotRead_StillGetsSuccessForItsWrites_NotA403()
+    {
+        var agency = Guid.NewGuid();
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Officer,
+            RolePermissions.For(RoleNames.Officer).Where(p => p != Permissions.NameRead).ToArray());
+        var writer = await host.CreateUserAsync(RoleNames.Officer, agency);
+        using var client = await host.SignedInAsync(writer);
+        var last = Unique("WriteOnly");
+
+        var created = await client.PostAsync("/api/v1/names", new { nameType = "Person", lastOrBusinessName = last, firstName = "Wy" });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        Assert.Null(created.Headers.Location);
+        var body = await created.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
+        Assert.Equal(JsonValueKind.Null, body.GetProperty("name").ValueKind);
+        Assert.True(body.GetProperty("recordNumber").GetInt64() > 0);
+
+        // The id comes from someone who may read; the write-only role saves it and gets 204.
+        var reader = await host.CreateUserAsync(RoleNames.Officer);
+        using var readerClient = await host.SignedInAsync(reader);
+        var page = await (await readerClient.GetAsync($"/api/v1/names?nameContains={Uri.EscapeDataString(last)}")).Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
+        var id = Assert.Single(page.GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsync($"/api/v1/names/{id}", new { nameType = "Person", lastOrBusinessName = last, firstName = "Wyn" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync($"/api/v1/names/{id}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task DemoVisitor_CreateQuota_CountsNames()
+    {
+        var visitor = await host.CreateUserAsync(RoleNames.Supervisor, enrolMfa: false, demoVisitor: true);
+        using var client = await host.SignedInAsync(visitor);
+
+        for (var i = 0; i < ApiTestHost.DemoCreatesPerWindow; i++)
+            Assert.Equal(HttpStatusCode.Created, (await client.PostAsync("/api/v1/names", new { nameType = "Business", lastOrBusinessName = Unique("Quota") })).StatusCode);
+
+        var problem = await Problem.ReadAsync(await client.PostAsync("/api/v1/names", new { nameType = "Business", lastOrBusinessName = Unique("Quota") }), HttpStatusCode.TooManyRequests);
+        Assert.Equal("demo-limit", Problem.Code(problem));
     }
 
     [Fact]
@@ -340,14 +532,31 @@ public sealed class NameApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         var officer = await host.CreateUserAsync(RoleNames.Officer);
         using var client = await host.SignedInAsync(officer);
 
-        var paths = (await (await client.GetAsync("/api/v1/openapi.json")).Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json)).GetProperty("paths");
+        var document = await (await client.GetAsync("/api/v1/openapi.json")).Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
+        var paths = document.GetProperty("paths");
 
         foreach (var path in new[] { "/api/v1/names", "/api/v1/names/{id}", "/api/v1/names/{id}/lock", "/api/v1/names/matches",
                                      "/api/v1/locations", "/api/v1/locations/{id}", "/api/v1/locations/{id}/lock/renew" })
             Assert.True(paths.TryGetProperty(path, out _), $"{path} is missing from the OpenAPI document.");
+
+        // The calendar dates in the request bodies are described as dates, not as "anything".
+        var schemas = document.GetProperty("components").GetProperty("schemas");
+        foreach (var request in new[] { "CreateNameRequest", "UpdateNameRequest", "FindNameMatchesRequest" })
+        {
+            var dateOfBirth = schemas.GetProperty(request).GetProperty("properties").GetProperty("dateOfBirth");
+            Assert.Equal("date", dateOfBirth.GetProperty("format").GetString());
+            Assert.Contains("string", dateOfBirth.GetProperty("type").GetRawText());
+        }
     }
 
     private static string Unique(string last) => $"{last}-{Guid.NewGuid():N}"[..(last.Length + 9)];
+
+    private static async Task<Guid> CreateLocationAsync(ApiClient client, string street)
+    {
+        var response = await client.PostAsync("/api/v1/locations", new { streetAddress = street, city = "Plano" });
+        Assert.True(response.StatusCode == HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
+        return (await response.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json)).GetProperty("id").GetGuid();
+    }
 
     private static async Task<Guid> CreateNameAsync(ApiClient client, object body)
     {

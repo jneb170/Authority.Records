@@ -64,7 +64,7 @@ internal static class ApiRecordWrites
         }
 
         if (state is null)
-            return ApiProblems.NotFound(record.What);
+            return ApiProblems.NotFound(record.What, record.Scope);
 
         var me = Guid.TryParse(user.FindFirstValue(ClaimTypes.NameIdentifier), out var userId) ? userId : Guid.Empty;
         if (state is not { IsLocked: true, LockedByUserId: { } holder } || holder == me)
@@ -81,7 +81,7 @@ internal static class ApiRecordWrites
 internal sealed record LockState(bool IsLocked, Guid? LockedByUserId);
 
 /// <summary>
-/// The record a lock refusal is about: what to call it ("incident", "name") and how to read its lock, null when the
-/// caller cannot see it.
+/// The record a lock refusal is about: what to call it ("incident", "name"), how to read its lock (null when the
+/// caller cannot see it), and where it is looked up ("agency", or "jurisdiction" for the shared indices).
 /// </summary>
-internal sealed record LockedRecord(string What, Func<CancellationToken, Task<LockState?>> ReadLock);
+internal sealed record LockedRecord(string What, Func<CancellationToken, Task<LockState?>> ReadLock, string Scope = "agency");

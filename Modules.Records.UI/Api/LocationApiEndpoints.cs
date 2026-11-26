@@ -64,7 +64,7 @@ public static class LocationApiEndpoints
     private static async Task<IResult> GetAsync(Guid id, ISender sender, CancellationToken ct) =>
         await sender.Send(new GetLocationByIdQuery(id), ct) is { } location
             ? TypedResults.Ok(location)
-            : ApiProblems.NotFound("location");
+            : ApiProblems.NotFound("location", "jurisdiction");
 
     private static async Task<IResult> CreateAsync(LocationRequest request, ISender sender, LinkGenerator links, HttpContext http, CancellationToken ct)
     {
@@ -106,7 +106,7 @@ public static class LocationApiEndpoints
     private static LockedRecord Locked(Guid id, ISender sender) => new("location", async ct =>
         await sender.Send(new GetLocationByIdQuery(id), ct) is { } location
             ? new LockState(location.IsLocked, location.LockedByUserId)
-            : null);
+            : null, "jurisdiction");
 
     private static string? NullIfBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
 }

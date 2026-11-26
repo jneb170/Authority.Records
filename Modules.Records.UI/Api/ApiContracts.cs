@@ -12,8 +12,8 @@ using Modules.Records.Domain.ValueObjects;
 namespace Modules.Records.UI.Api;
 
 // Request and response shapes the MediatR types cannot serve as they are. Responses are otherwise the
-// application DTOs (IncidentDto, NarrativeDto, NameDto, LocationDto, PicklistItemDto, ChargeDto) unchanged, so the
-// API and the UI read the same thing. A request body is a record of its own where the MediatR type does not bind
+// application DTOs (IncidentDto, NarrativeDto, NameDto, LocationDto, PicklistItemDto, ChargeDto), so the API and
+// the UI read the same thing; a name's SSN is masked, as the pages show it (NameApiEndpoints). A request body is a record of its own where the MediatR type does not bind
 // cleanly (IncidentDetails has required members; a date of birth is read as a calendar date), where the record's id
 // comes from the route rather than the body (the saves), or where it would let a client widen a query.
 

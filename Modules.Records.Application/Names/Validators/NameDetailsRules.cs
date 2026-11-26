@@ -1,0 +1,57 @@
+using System.Linq.Expressions;
+using FluentValidation;
+using Modules.Records.Domain.Common;
+
+namespace Modules.Records.Application.Names.Validators;
+
+/// <summary>
+/// Rules a name create and a name save share, beyond the field lengths each validator states: the name type, the
+/// columns the pages bound with their inputs, and the details only a person can have. The pages never send a
+/// person's details for a business (they clear them when the type is Business), so these refuse only what a
+/// client other than the pages could send, such as the HTTP API.
+/// </summary>
+internal static class NameDetailsRules
+{
+    public const string NameTypeMessage = "Name type must be Person or Business.";
+
+    public static void AddNameTypeRule<T>(this AbstractValidator<T> validator, Expression<Func<T, string>> nameType) =>
+        validator.RuleFor(nameType)
+            .Must(t => t is NameTypes.Person or NameTypes.Business)
+            .WithMessage(NameTypeMessage);
+
+    public static void AddIdentityLengthRules<T>(
+        this AbstractValidator<T> validator,
+        Expression<Func<T, string?>> placeOfBirth,
+        Expression<Func<T, string?>> fbiNumber,
+        Expression<Func<T, string?>> localNumber)
+    {
+        validator.RuleFor(placeOfBirth).MaximumLength(100).WithMessage("Place of birth must not exceed 100 characters.");
+        validator.RuleFor(fbiNumber).MaximumLength(20).WithMessage("FBI number must not exceed 20 characters.");
+        validator.RuleFor(localNumber).MaximumLength(20).WithMessage("Local number must not exceed 20 characters.");
+    }
+
+    /// <summary>A date of death before the date of birth is a keying error.</summary>
+    public static void AddDeceasedAfterBirthRule<T>(
+        this AbstractValidator<T> validator, Func<T, DateTime?> dateOfBirth, Expression<Func<T, DateTime?>> deceasedDate) =>
+        validator.RuleFor(deceasedDate)
+            .Must((x, deceased) => deceased is not { } d || dateOfBirth(x) is not { } dob || d.Date >= dob.Date)
+            .WithMessage("Date of death must not be before the date of birth.");
+
+    /// <summary>
+    /// Each field must be empty (null, blank, or false) unless the name is a person. The message names the field.
+    /// </summary>
+    public static void AddPersonOnlyRule<T, TField>(
+        this AbstractValidator<T> validator, Func<T, string> nameType, Expression<Func<T, TField>> field) =>
+        validator.RuleFor(field)
+            .Must(value => IsEmpty(value))
+            .WithMessage("{PropertyName} applies to a person, not a business.")
+            .When(x => nameType(x) == NameTypes.Business);
+
+    private static bool IsEmpty<TField>(TField value) => value switch
+    {
+        null => true,
+        string s => string.IsNullOrWhiteSpace(s),
+        bool b => !b,
+        _ => false,
+    };
+}

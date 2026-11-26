@@ -9,6 +9,34 @@ public sealed class CreateNameCommandValidator : AbstractValidator<CreateNameCom
 {
     public CreateNameCommandValidator()
     {
+        this.AddNameTypeRule(x => x.NameType);
+        this.AddIdentityLengthRules(x => x.PlaceOfBirth, x => x.FbiNumber, x => x.LocalNumber);
+        this.AddDeceasedAfterBirthRule(x => x.DateOfBirth, x => x.DeceasedDate);
+
+        // Only a person has these; the pages clear them for a business (NameCreate, NameDetails).
+        this.AddPersonOnlyRule(x => x.NameType, x => x.FirstName);
+        this.AddPersonOnlyRule(x => x.NameType, x => x.MiddleName);
+        this.AddPersonOnlyRule(x => x.NameType, x => x.SuffixId);
+        this.AddPersonOnlyRule(x => x.NameType, x => x.SexId);
+        this.AddPersonOnlyRule(x => x.NameType, x => x.RaceId);
+        this.AddPersonOnlyRule(x => x.NameType, x => x.EthnicityId);
+        this.AddPersonOnlyRule(x => x.NameType, x => x.DateOfBirth);
+        this.AddPersonOnlyRule(x => x.NameType, x => x.PlaceOfBirth);
+        this.AddPersonOnlyRule(x => x.NameType, x => x.HeightInches);
+        this.AddPersonOnlyRule(x => x.NameType, x => x.WeightLbs);
+        this.AddPersonOnlyRule(x => x.NameType, x => x.HairColorId);
+        this.AddPersonOnlyRule(x => x.NameType, x => x.EyeColorId);
+        this.AddPersonOnlyRule(x => x.NameType, x => x.SkinToneId);
+        this.AddPersonOnlyRule(x => x.NameType, x => x.DriversLicenseNumber);
+        this.AddPersonOnlyRule(x => x.NameType, x => x.DriversLicenseStateId);
+        this.AddPersonOnlyRule(x => x.NameType, x => x.SocialSecurityNumber);
+        this.AddPersonOnlyRule(x => x.NameType, x => x.FbiNumber);
+        this.AddPersonOnlyRule(x => x.NameType, x => x.LocalNumber);
+        this.AddPersonOnlyRule(x => x.NameType, x => x.IsCitizen);
+        this.AddPersonOnlyRule(x => x.NameType, x => x.DeceasedDate);
+        this.AddPersonOnlyRule(x => x.NameType, x => x.FingerprintClassification);
+        this.AddPersonOnlyRule(x => x.NameType, x => x.ModusOperandi);
+
         RuleFor(x => x.LastOrBusinessName)
             .NotEmpty().WithMessage("Last name (or business name) is required.")
             .MaximumLength(250).WithMessage("Last/Business name must not exceed 250 characters.");

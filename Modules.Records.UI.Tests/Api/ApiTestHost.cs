@@ -171,6 +171,33 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         await db.SaveChangesAsync();
     }
 
+    /// <summary>Test arrangement only: turns on automatic linking of names on an FBI number for a jurisdiction.</summary>
+    public async Task EnableNameAutoLinkingAsync(Guid jurisdictionId)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var db = new global::Shared.Infrastructure.Persistence.AppDbContext(
+            new Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<global::Shared.Infrastructure.Persistence.AppDbContext>()
+                .UseSqlite(connection).Options,
+            new FixedTenant(jurisdictionId, Guid.Empty),
+            new NoDispatch());
+        var configuration = new Modules.Records.Domain.Common.JurisdictionConfiguration(jurisdictionId, false, false);
+        configuration.SetNameAutoLinking(true);
+        db.JurisdictionConfigurations.Add(configuration);
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>Test arrangement only: soft-deletes a location in the table, as the delete command would.</summary>
+    public async Task SoftDeleteLocationAsync(Guid locationId)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE Locations SET IsDeleted = 1 WHERE upper(Id) = upper($id)";
+        command.Parameters.AddWithValue("$id", locationId.ToString());
+        Assert.Equal(1, await command.ExecuteNonQueryAsync());
+    }
+
     private sealed class FixedTenant(Guid jurisdictionId, Guid agencyId) : Modules.Records.Domain.Abstractions.ITenantProvider
     {
         public Guid GetJurisdictionId() => jurisdictionId;
