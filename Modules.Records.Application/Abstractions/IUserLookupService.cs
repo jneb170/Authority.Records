@@ -24,4 +24,13 @@ public interface IUserLookupService
     /// </summary>
     Task<Guid?> GetAgencyIdAsync(Guid userId, CancellationToken cancellationToken = default)
         => Task.FromResult<Guid?>(null);
+
+    /// <summary>
+    /// The names of those of <paramref name="userIds"/> who belong to <paramref name="jurisdictionId"/>, as a client may
+    /// show them beside a record (who created, changed or locks it). Name only: a user with no name set is left out
+    /// rather than shown by e-mail address, and so is anyone outside the jurisdiction.
+    /// </summary>
+    Task<Dictionary<Guid, string>> GetNamesInJurisdictionAsync(
+        IEnumerable<Guid> userIds, Guid jurisdictionId, CancellationToken cancellationToken = default)
+        => Task.FromResult(new Dictionary<Guid, string>());
 }

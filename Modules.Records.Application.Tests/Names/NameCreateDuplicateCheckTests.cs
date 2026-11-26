@@ -2,6 +2,7 @@ using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration
 using Modules.Records.Application.Configurations.Validators;
 using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Application.Names.Validators;
+using Modules.Records.Application.Tests.Common;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Matching;
 
@@ -106,7 +107,7 @@ public sealed class NameCreateDuplicateCheckTests
     [Fact]
     public void CreateValidator_LimitsTheReason()
     {
-        var validator = new CreateNameCommandValidator();
+        var validator = new CreateNameCommandValidator(TestAgencyClocks.Central(DateTime.UtcNow));
         CreateNameCommand Command(string? reason) => new(
             NameTypes.Person, "Carter", "Marcus", null, null, null, null, null, null, null, null, null, null,
             null, null, null, null, null, false, null, NotDuplicateReason: reason);
