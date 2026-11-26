@@ -1,3 +1,4 @@
+using Authority.Records.Testing;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Names.Commands.CreateName;
@@ -181,8 +182,7 @@ public sealed class NameCreateDuplicateFlowTests : MasterIndexHarness
             () => Send(Person("Carter", "Marcus", Dob, ssn: "212551234")));
         Assert.False(refused.IsBlocked);
         Assert.True(refused.ReasonRequired);
-        Assert.DoesNotContain("55-1234", refused.Message);
-        Assert.DoesNotContain("551234", refused.Message);
+        IdentifierLeakAssert.NotInText(refused.Message, IdentifierLeakAssert.SsnFragments("212-55-1234"));
 
         await Send(Person("Carter", "Marcus", Dob, ssn: "212551234",
             reviewed: refused.Matches.Select(m => m.Candidate.NameId).ToList(), reason: "Identity theft victim's number"));
@@ -190,8 +190,7 @@ public sealed class NameCreateDuplicateFlowTests : MasterIndexHarness
 
         await using var db = CreateDb();
         var payload = (await db.AuditLogReadModels.SingleAsync(a => a.EventType == NameDuplicateOverrideAudit.EventType)).Payload;
-        Assert.DoesNotContain("55-1234", payload);
-        Assert.DoesNotContain("212551234", payload);
+        IdentifierLeakAssert.NotInJson(payload, IdentifierLeakAssert.SsnFragments("212-55-1234"));
     }
 
     [Fact]

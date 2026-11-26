@@ -1,0 +1,78 @@
+using FluentValidation;
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.DTOs;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Entities;
+
+namespace Modules.Records.Application.PropertyItems.Commands.UpdatePropertyItemDetails;
+
+/// <summary>
+/// Saves a property item's details: a correction, since what an item is does not change. A save
+/// replaces every field, so a field left out is cleared. Needs the lock while someone else may hold
+/// it, as names and locations do. When the serial, owner-applied number, make or description changed,
+/// the item is matched again and the candidates are returned; a match never refuses the save.
+/// </summary>
+[RequiresPermission(Permissions.PropertyWrite)]
+public sealed record UpdatePropertyItemDetailsCommand(Guid PropertyItemId, PropertyItemDetails Details)
+    : IRequest<UpdatePropertyItemDetailsResult>
+{
+    public override string ToString() =>
+        $"{nameof(UpdatePropertyItemDetailsCommand)} {{ PropertyItemId = {PropertyItemId} }}";
+}
+
+/// <summary>The fields that changed and, when matching fields changed, the item's candidates.</summary>
+public sealed record UpdatePropertyItemDetailsResult(
+    IReadOnlyList<string> ChangedFields,
+    IReadOnlyList<PropertyMatchCandidateDto> CrossReferences);
+
+public sealed class UpdatePropertyItemDetailsCommandValidator : AbstractValidator<UpdatePropertyItemDetailsCommand>
+{
+    public UpdatePropertyItemDetailsCommandValidator()
+    {
+        RuleFor(x => x.PropertyItemId).NotEmpty();
+        RuleFor(x => x.Details).NotNull().SetValidator(new PropertyItemDetailsValidator());
+    }
+}
+
+public sealed class UpdatePropertyItemDetailsHandler
+    : IRequestHandler<UpdatePropertyItemDetailsCommand, UpdatePropertyItemDetailsResult>
+{
+    private readonly IApplicationDbContext _dbContext;
+    private readonly ITenantProvider _tenantProvider;
+    private readonly IModificationContext _modificationContext;
+
+    public UpdatePropertyItemDetailsHandler(
+        IApplicationDbContext dbContext, ITenantProvider tenantProvider, IModificationContext modificationContext)
+    {
+        _dbContext = dbContext;
+        _tenantProvider = tenantProvider;
+        _modificationContext = modificationContext;
+    }
+
+    public async Task<UpdatePropertyItemDetailsResult> Handle(
+        UpdatePropertyItemDetailsCommand request, CancellationToken cancellationToken)
+    {
+        var item = await PropertyItemRules.FindAsync(_dbContext, _tenantProvider, request.PropertyItemId, cancellationToken);
+        await PropertyItemRules.EnsureNcicCodesAsync(_dbContext, _tenantProvider, request.Details, item, cancellationToken);
+
+        // An item that cannot be told apart is the entering agency's only (D6), so only that agency
+        // may make a shared item one: another agency would hide the item from itself and its neighbours.
+        if (item.IsIdentifiable && !request.Details.IsIdentifiable && item.AgencyId != _tenantProvider.GetAgencyId())
+            throw new InvalidOperationException(
+                "Only the agency that entered this item can record it as one that cannot be told apart from others.");
+
+        var changed = item.UpdateDetails(request.Details, _modificationContext);
+        await _dbContext.SaveChangesAsync(cancellationToken);
+
+        if (!changed.Any(PropertyItem.MatchFields.Contains))
+            return new UpdatePropertyItemDetailsResult(changed, []);
+
+        var scored = await new PropertyMatchFinder(_dbContext).FindAsync(
+            item.JurisdictionId, PropertyMatchFinder.ProfileOf(item), item.Id, cancellationToken);
+        return new UpdatePropertyItemDetailsResult(
+            changed,
+            scored.Take(PropertyMatchFinder.MaxCandidatesReturned).Select(PropertyMatchFinder.ToDto).ToList());
+    }
+}

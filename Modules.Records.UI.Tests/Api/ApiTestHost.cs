@@ -215,6 +215,33 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         await db.SaveChangesAsync();
     }
 
+    /// <summary>Test arrangement only: saves a jurisdiction's Google Maps key (a jurisdiction with no configuration yet).</summary>
+    public async Task SetGoogleMapsApiKeyAsync(Guid jurisdictionId, string key)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var db = new global::Shared.Infrastructure.Persistence.AppDbContext(
+            new Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<global::Shared.Infrastructure.Persistence.AppDbContext>()
+                .UseSqlite(connection).Options,
+            new FixedTenant(jurisdictionId, Guid.Empty),
+            new NoDispatch());
+        var configuration = new Modules.Records.Domain.Common.JurisdictionConfiguration(jurisdictionId, false, false);
+        configuration.UpdateGoogleMapsApiKey(key);
+        db.JurisdictionConfigurations.Add(configuration);
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>Test arrangement only: clears an account's first and last names, as an account created with an e-mail alone has.</summary>
+    public async Task ClearUserNamesAsync(Guid userId)
+    {
+        using var scope = Services.CreateScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var user = await users.FindByIdAsync(userId.ToString()) ?? throw new InvalidOperationException("No such user.");
+        user.FirstName = string.Empty;
+        user.LastName = string.Empty;
+        Check(await users.UpdateAsync(user));
+    }
+
     /// <summary>Test arrangement only: soft-deletes a location in the table, as the delete command would.</summary>
     public async Task SoftDeleteLocationAsync(Guid locationId)
     {

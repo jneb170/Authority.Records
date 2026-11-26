@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Authority.Records.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -219,7 +220,7 @@ public sealed class NameDuplicateScanFlowTests : MasterIndexHarness
         Assert.Equal("SSN", pair.Evidence[0].Code);
         await using var db = CreateDb();
         var stored = JsonSerializer.Serialize(await db.NameDuplicateCandidates.ToListAsync());
-        Assert.DoesNotContain("1234", stored.Replace(pair.Id.ToString(), "").Replace(pair.First.NameId.ToString(), "").Replace(pair.Second.NameId.ToString(), ""));
+        IdentifierLeakAssert.NotInJson(stored, IdentifierLeakAssert.SsnFragments("212-55-1234"));
     }
 
     [Fact]
