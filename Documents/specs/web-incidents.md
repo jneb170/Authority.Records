@@ -11,9 +11,10 @@ work and runs at Opus 5.5 `xhigh` (`CLAUDE.md`).
 Keep this list current. A restarted session picks up from the first unchecked line. Each PR goes through `/ship`
 with the rule book's changes, and re-checks `web/openapi/v1.json` after every merge of `master`.
 
-- [ ] **PR 1. This specification** (no code), by itself. Attacked by a fresh agent on 2026-11-26; its findings are
+- [x] **PR 1. This specification** (#254, merged 2026-11-26), by itself. Attacked by a fresh agent on 2026-11-26; its findings are
       folded in (see [Review of this specification](#review-of-this-specification)).
-- [ ] **PR 2. Start a report, location and charges.** `/app/incidents/new`; the location picker with search
+- [ ] **PR 2. Start a report, location and charges** (in review). Also: the stale-save fix (untouched fields from
+      the newest read) and the server's new length limits from #241. `/app/incidents/new`; the location picker with search
       before create; the charge picker; both on the editor too; New (button and hotkey) opens the React screen;
       Escape inside a picker no longer triggers Release. Uses #241's response schemas (merged).
 - [ ] **PR 3. Lifecycle and readiness.** Open, close, archive, void, reopen, delete and restore; the readiness
