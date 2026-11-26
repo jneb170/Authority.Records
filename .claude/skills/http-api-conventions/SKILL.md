@@ -72,6 +72,12 @@ Wiring is in `Modules.Records.UI/Api/RecordsApi.cs`: `AddRecordsApi` (services, 
   handler runs. Its `UnauthorizedAccessException` becomes 403 `forbidden`. The endpoint
   adds no role or permission check of its own, and no `[Authorize(Roles = ...)]`: a
   second check drifts from the first the day an agency edits its roles.
+- **A switched-off module, or one limited to units** (1.3, #284), takes its permissions away
+  from everyone it does not cover, so its routes answer 403 `forbidden`, as for a missing
+  permission: no special code, and nothing says whether the record exists. Its records leave
+  every other list and related-record view, and a count of them is `null` (withheld), never
+  0 ("Withheld counts" in the sprint rules). A client reads which modules are on from
+  `GET /api/v1/auth/me` (the permissions) and hides what it cannot use.
 - Agencies edit what their roles hold (roadmap 1.3R), so a role may write a record but
   not read it. After a write, read the record back with `ApiRecordWrites.ReadBackAsync`
   and answer success without the body (201 with `CreatedRecordResponse`, or 204) rather

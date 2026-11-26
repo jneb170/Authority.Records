@@ -1,5 +1,7 @@
 @page "/arrests/{RecordNumber:long}"
 @page "/incidents/{IncidentRecordNumber:long}/arrests/{RecordNumber:long}"
+@* Roadmap 1.3: a user who cannot read arrests is answered by PageNotAuthorized (module switched off, or not found), never this page. *@
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Modules.Records.Application.Abstractions.Permissions.ArrestRead)]
 @inject ICurrentUserContext CurrentUser
 @inject IAgencyClock Clock
 @inject IRecordLockService RecordLocks
@@ -42,7 +44,7 @@ else if (_arrest is not null)
     <nav aria-label="breadcrumb" class="record-breadcrumb">
         <ol class="breadcrumb">
             <li class="breadcrumb-item"><a href="/arrests">Arrests</a></li>
-            @if (IncidentRecordNumber.HasValue)
+            @if (IncidentRecordNumber.HasValue && _canReadIncidents)
             {
                 <li class="breadcrumb-item"><a href="/incidents/@IncidentRecordNumber">Incident</a></li>
             }
@@ -265,6 +267,10 @@ else if (_arrest is not null)
                         <p class="form-control-plaintext form-control-sm ps-0">@(_arrestTypeLabel ?? "—")</p>
                     }
                 </div>
+                @* Only for a reader of incidents (roadmap 1.3): the arrest's primary incident is withheld from anyone
+                   else, and "— None —" would be false. The saves keep it as it is for them. *@
+                @if (_canReadIncidents)
+                {
                 <div class="record-field-span-full">
                     <div class="form-label mb-1">Primary Incident</div>
                     <div class="d-flex align-items-center gap-2">
@@ -292,6 +298,7 @@ else if (_arrest is not null)
                         }
                     </div>
                 </div>
+                }
                 <div class="record-field-span-full">
                     <div class="form-label mb-1">Location</div>
                     <div class="d-flex align-items-center gap-2">
@@ -683,8 +690,10 @@ else if (_arrest is not null)
                           OnChargeSelected="LinkChargeAsync"
                           OnChargeRemoved="UnlinkChargeAsync" />
 
-    <!-- Linked Incidents -->
-    <div class="record-related-section">
+    @* Not rendered for a user who cannot read incidents, never shown empty (roadmap 1.3). *@
+    @if (_canReadIncidents)
+    {
+    <div class="record-related-section" data-section="incidents">
         <div class="record-related-header">
             <h4 class="record-related-title">Linked Incidents</h4>
         </div>
@@ -750,6 +759,7 @@ else if (_arrest is not null)
         }
         </div>
     </div>
+    }
 
     <MugshotGallery ArrestId="_arrest.Id" CanModify="_modifyMode" />
 
@@ -891,11 +901,14 @@ else if (_arrest is not null)
     private bool _canWrite;
     // Mirrors [RequiresPermission] (the record's delete permission) on the SoftDelete command.
     private bool _canDelete;
+    // Whether the user can read incidents; if not, the primary incident and the linked incidents are not shown (1.3).
+    private bool _canReadIncidents;
 
     protected override async Task OnInitializedAsync()
     {
         await ActiveAgencyContext.EnsureLoadedAsync();
         _currentUserId = TenantProvider.GetUserId();
+        _canReadIncidents = CurrentUser.HasPermission(Permissions.IncidentRead);
         await LoadAsync();
         await LoadLockTimeoutAsync();
         _canWrite = CurrentUser.HasPermission(Permissions.ArrestWrite);
@@ -992,7 +1005,8 @@ else if (_arrest is not null)
                     ? await UserLookupService.GetDisplayNameAsync(_arrest.LockedByUserId.Value)
                     : null;
 
-                _linkedIncidents = await ArrestService.GetLinkedIncidentsAsync(_arrestId);
+                // Refused to a user who cannot read incidents; their section is not rendered.
+                _linkedIncidents = _canReadIncidents ? await ArrestService.GetLinkedIncidentsAsync(_arrestId) : [];
                 _charges = await ChargeService.GetByArrestAsync(_arrestId);
 
                 if (_modifyMode)

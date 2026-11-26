@@ -55,6 +55,7 @@ public sealed class ArrestProjectionHandler :
         else if (arrest is not null)
             readModel.ApplyRecordedTime(arrest.ArrestedAtUtc, arrest.ArrestedAtOffsetMinutes, arrest.TimeZoneId, arrest.ArrestedAtTimeUnknown);
         readModel.UpdatedAtUtc = notification.OccurredOnUtc;
+        readModel.ApplyOwningUnit(arrest?.OwningUnitId);
 
         _dbContext.ArrestReadModels.Add(readModel);
         await _dbContext.SaveChangesAsync(cancellationToken);
@@ -145,6 +146,7 @@ public sealed class ArrestProjectionHandler :
         readModel.ApplyLocationChanged(arrest.LocationId);
         readModel.ApplyRecordedTime(arrest.ArrestedAtUtc, arrest.ArrestedAtOffsetMinutes, arrest.TimeZoneId, arrest.ArrestedAtTimeUnknown);
         readModel.ApplyStatusChange(arrest.Status.ToString());
+        readModel.ApplyOwningUnit(arrest.OwningUnitId);
         if (arrest.IsLocked && arrest.LockedByUserId is Guid lockedBy)
             readModel.ApplyLockAcquired(lockedBy);
         readModel.ApplyModifiedAudit(arrest.ModifiedBy, arrest.ModifiedAt, arrest.CreatedAt);
