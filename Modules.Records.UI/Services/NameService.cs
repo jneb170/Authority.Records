@@ -143,7 +143,9 @@ public sealed class NameService : INameService
         string? fingerprintClassification = null,
         string? modusOperandi = null,
         IReadOnlyList<Guid>? reviewedMatchNameIds = null,
-        string? notDuplicateReason = null) =>
+        string? notDuplicateReason = null,
+        // 1.25 PR 5: the version the page loaded the record with; a save over a newer one is refused.
+        Guid? expectedVersion = null) =>
         _sender.Send(new UpdateNameDetailsCommand(
             id, nameType, lastOrBusinessName, firstName, middleName,
             sexId, raceId, dateOfBirth,
@@ -154,7 +156,7 @@ public sealed class NameService : INameService
             primaryLocationId, secondaryLocationId,
             primaryPhone, primaryPhoneExtension, workPhone, workPhoneExtension, otherPhone, otherPhoneExtension,
             ethnicityId, skinToneId, isUnidentified, fingerprintClassification, modusOperandi,
-            reviewedMatchNameIds, notDuplicateReason));
+            reviewedMatchNameIds, notDuplicateReason, expectedVersion));
 
     public Task AcquireLockAsync(Guid id) =>
         _sender.Send(new AcquireNameLockCommand(id));

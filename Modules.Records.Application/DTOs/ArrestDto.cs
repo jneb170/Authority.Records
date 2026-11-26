@@ -30,4 +30,12 @@ public sealed record ArrestDto(
     bool ArrestedAtTimeUnknown = false,
     // Whether the arrest is marked final, which closing its incidents requires. Read from the arrest (the read model
     // has no column for it: Finalize raises no event).
-    bool IsFinalized = false);
+    bool IsFinalized = false)
+{
+    /// <summary>
+    /// The record's content version (1.25 PR 5), to send back as <c>expectedVersion</c> with a save; a save over a
+    /// newer one is refused. Read from the record itself by <c>RecordVersionBehavior</c>, so every answer that carries
+    /// the record has it.
+    /// </summary>
+    public Guid Version { get; init; }
+}

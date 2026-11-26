@@ -38,6 +38,16 @@ describe('identifier-shaped search terms', () => {
     expect(looksLikeIdentifier('Smith 3rd')).toBe(false);
   });
 
+  it('keeps back the start of an SSN typed with its separators, but not an incident number', () => {
+    for (const partial of ['123-45', '123 45', '123-45-6', '123-45-67', '123 45 678', 'x 123-45-67'])
+      expect(looksLikeSsn(partial), partial).toBe(true);
+    for (const number of ['26-000111', '10045', 'INC-2026-0042', '1234-56'])
+      expect(looksLikeSsn(number), number).toBe(false);
+    // In a name search, four digits in all are already too many.
+    expect(looksLikeIdentifier('12 34')).toBe(true);
+    expect(looksLikeIdentifier('Doe 1 2 3')).toBe(false);
+  });
+
   it('sends a name and nothing shaped like an identifier', () => {
     expect(safeNameTerm('  ')).toBeUndefined();
     expect(safeNameTerm('Garcia, Ana')).toBe('Garcia, Ana');
