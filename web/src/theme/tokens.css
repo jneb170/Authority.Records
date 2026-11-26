@@ -1,0 +1,420 @@
+/*
+ * Design tokens. Every colour, type and spacing choice in the app is one of these, so a change of
+ * visual direction is a change to this file only (Documents/specs/frontend-shell.md, "Theme prototypes").
+ *
+ * Selectors on <html>:
+ *   data-direction  night | casefile | field   (the theme direction; the app ships one, the prototypes show all three)
+ *   data-theme      light | dark               (set by the app from the user's choice or the system setting;
+ *                                              absent: the direction's own default)
+ *   data-density    comfortable | compact      (absent: comfortable)
+ *
+ * Components use only the semantic tokens below (--color-*, --font-*, --space-*, ...), never a raw value.
+ * Contrast: text tokens are at least 4.5:1 on --color-canvas and --color-surface, UI tokens (borders of
+ * controls, focus ring, status fills) at least 3:1, in both themes (WCAG 2.1 AA, issue #132).
+ */
+
+/* ── Shared scale ─────────────────────────────────────────────────────────── */
+:root {
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --space-7: 3rem;
+  --space-8: 4rem;
+
+  --font-size-100: 0.75rem;
+  --font-size-200: 0.8125rem;
+  --font-size-300: 0.875rem;
+  --font-size-400: 1rem;
+  --font-size-500: 1.125rem;
+  --font-size-600: 1.375rem;
+  --font-size-700: 1.75rem;
+
+  --sidebar-width: 15rem;
+  --header-height: 3.5rem;
+  --content-max-width: 80rem;
+  --touch-target: 2.75rem;
+  --control-height: 2.5rem;
+  --row-height: 3rem;
+  --focus-ring-width: 3px;
+  --focus-ring-offset: 2px;
+  --transition-fast: 120ms ease-out;
+}
+
+[data-density='compact'] {
+  --control-height: 2rem;
+  --row-height: 2.25rem;
+  --touch-target: 2rem;
+  --space-4: 0.75rem;
+  --space-5: 1.125rem;
+}
+
+/* ── Direction 1: Night shift ─────────────────────────────────────────────── */
+/* Dark-first dispatch console: cool slate, signal-amber accent, technical type, tight rows. */
+[data-direction='night'] {
+  --font-body: 'IBM Plex Sans', system-ui, sans-serif;
+  --font-heading: 'IBM Plex Sans', system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+  --font-label: 'IBM Plex Mono', ui-monospace, monospace;
+  --heading-weight: 600;
+  --heading-tracking: -0.01em;
+  --label-size: var(--font-size-100);
+  --label-weight: 500;
+  --label-transform: uppercase;
+  --label-tracking: 0.06em;
+  --body-size: var(--font-size-300);
+  --line-height: 1.45;
+  --record-number-font: var(--font-mono);
+
+  --radius-sm: 2px;
+  --radius-md: 3px;
+  --radius-lg: 4px;
+  --border-width: 1px;
+  --control-height: 2.25rem;
+  --row-height: 2.5rem;
+  --table-stripe: transparent;
+  --nav-item-radius: 0;
+  --nav-indicator-width: 3px;
+  --status-radius: 2px;
+  --status-transform: uppercase;
+  --status-font: var(--font-mono);
+  --shadow-raised: none;
+}
+
+[data-direction='night'],
+[data-direction='night'][data-theme='dark'] {
+  color-scheme: dark;
+  --color-canvas: #0d1117;
+  --color-surface: #141a22;
+  --color-surface-raised: #1a222c;
+  --color-surface-sunken: #0a0e13;
+  --color-border: #263040;
+  --color-border-strong: #5b6b80;
+  --color-text: #e4e9f0;
+  --color-text-muted: #9aa7b8;
+  --color-text-inverse: #0d1117;
+  --color-accent: #f5b83d;
+  --color-accent-hover: #ffc95e;
+  --color-on-accent: #1b1300;
+  --color-accent-subtle: #2b2312;
+  --color-accent-text: #f5b83d;
+  --color-focus: #ffd27a;
+  --color-nav-bg: #0a0e13;
+  --color-nav-text: #b6c1cf;
+  --color-nav-active-bg: #1a222c;
+  --color-nav-active-text: #ffffff;
+  --color-header-bg: #0d1117;
+  --color-row-hover: #18202a;
+  --color-danger: #ff7b72;
+  --color-danger-subtle: #2d1517;
+  --color-warning: #f5b83d;
+  --color-warning-subtle: #2b2312;
+  --color-success: #56d364;
+  --color-success-subtle: #12261a;
+  --color-info-subtle: #132235;
+  --color-info: #79b8ff;
+  --status-draft-bg: #263040;
+  --status-draft-fg: #d6dee8;
+  --status-open-bg: #12304f;
+  --status-open-fg: #8cc4ff;
+  --status-closed-bg: #143220;
+  --status-closed-fg: #7ee08f;
+  --status-archived-bg: #22262c;
+  --status-archived-fg: #a9b2bd;
+  --status-voided-bg: #3a1619;
+  --status-voided-fg: #ffa198;
+  --lock-bg: #2b2312;
+  --lock-fg: #ffd27a;
+}
+
+[data-direction='night'][data-theme='light'] {
+  color-scheme: light;
+  --color-canvas: #eef1f5;
+  --color-surface: #ffffff;
+  --color-surface-raised: #ffffff;
+  --color-surface-sunken: #e3e8ee;
+  --color-border: #cfd6df;
+  --color-border-strong: #6b7889;
+  --color-text: #111821;
+  --color-text-muted: #4f5b6b;
+  --color-text-inverse: #ffffff;
+  --color-accent: #f0a91c;
+  --color-accent-hover: #ffb933;
+  --color-on-accent: #1b1300;
+  --color-accent-subtle: #fdf0d3;
+  --color-accent-text: #8a5700;
+  --color-focus: #8a5700;
+  --color-nav-bg: #111821;
+  --color-nav-text: #b6c1cf;
+  --color-nav-active-bg: #222c38;
+  --color-nav-active-text: #ffffff;
+  --color-header-bg: #ffffff;
+  --color-row-hover: #f4f6f9;
+  --color-danger: #b42318;
+  --color-danger-subtle: #fdecea;
+  --color-warning: #8a5700;
+  --color-warning-subtle: #fdf0d3;
+  --color-success: #1a7f37;
+  --color-success-subtle: #e6f4ea;
+  --color-info-subtle: #e7f0fb;
+  --color-info: #0b5cad;
+  --status-draft-bg: #e3e8ee;
+  --status-draft-fg: #2c3644;
+  --status-open-bg: #dcebfb;
+  --status-open-fg: #0b4f94;
+  --status-closed-bg: #dcf2e2;
+  --status-closed-fg: #17692f;
+  --status-archived-bg: #eceef1;
+  --status-archived-fg: #4f5b6b;
+  --status-voided-bg: #fbe3e1;
+  --status-voided-fg: #a1231a;
+  --lock-bg: #fdf0d3;
+  --lock-fg: #6e4600;
+}
+
+/* ── Direction 2: Case file ───────────────────────────────────────────────── */
+/* Light-first records office: warm paper, deep ink blue, serif headings, ruled tables. */
+[data-direction='casefile'] {
+  --font-body: 'Inter Variable', system-ui, sans-serif;
+  --font-heading: 'Source Serif 4 Variable', Georgia, serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+  --font-label: 'Inter Variable', system-ui, sans-serif;
+  --heading-weight: 600;
+  --heading-tracking: -0.005em;
+  --label-size: var(--font-size-300);
+  --label-weight: 600;
+  --label-transform: none;
+  --label-tracking: 0;
+  --body-size: var(--font-size-400);
+  --line-height: 1.55;
+  --record-number-font: var(--font-heading);
+
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+  --border-width: 1px;
+  --table-stripe: transparent;
+  --nav-item-radius: 6px;
+  --nav-indicator-width: 0;
+  --status-radius: 999px;
+  --status-transform: none;
+  --status-font: var(--font-body);
+  --shadow-raised: 0 1px 2px rgb(40 30 10 / 0.06), 0 4px 16px rgb(40 30 10 / 0.06);
+}
+
+[data-direction='casefile'],
+[data-direction='casefile'][data-theme='light'] {
+  color-scheme: light;
+  --color-canvas: #f5f1e8;
+  --color-surface: #fffdf8;
+  --color-surface-raised: #ffffff;
+  --color-surface-sunken: #ede7da;
+  --color-border: #ddd3c1;
+  --color-border-strong: #7d7464;
+  --color-text: #1c2230;
+  --color-text-muted: #5a5f6b;
+  --color-text-inverse: #fffdf8;
+  --color-accent: #1f3a6e;
+  --color-accent-hover: #2b4c8a;
+  --color-on-accent: #ffffff;
+  --color-accent-subtle: #e3e8f2;
+  --color-accent-text: #1f3a6e;
+  --color-focus: #1f3a6e;
+  --color-nav-bg: #ede7da;
+  --color-nav-text: #3b4050;
+  --color-nav-active-bg: #fffdf8;
+  --color-nav-active-text: #1f3a6e;
+  --color-header-bg: #f5f1e8;
+  --color-row-hover: #f7f2e7;
+  --color-danger: #a4271d;
+  --color-danger-subtle: #f8e5e1;
+  --color-warning: #85540a;
+  --color-warning-subtle: #f7ecd5;
+  --color-success: #2c6b3c;
+  --color-success-subtle: #e3efe3;
+  --color-info-subtle: #e3e8f2;
+  --color-info: #1f3a6e;
+  --status-draft-bg: #ede7da;
+  --status-draft-fg: #4a4538;
+  --status-open-bg: #e3e8f2;
+  --status-open-fg: #1f3a6e;
+  --status-closed-bg: #e1eedf;
+  --status-closed-fg: #275e34;
+  --status-archived-bg: #ebe8e1;
+  --status-archived-fg: #575349;
+  --status-voided-bg: #f6e1dd;
+  --status-voided-fg: #92251c;
+  --lock-bg: #f7ecd5;
+  --lock-fg: #6b4307;
+}
+
+[data-direction='casefile'][data-theme='dark'] {
+  color-scheme: dark;
+  --color-canvas: #15171c;
+  --color-surface: #1c1f26;
+  --color-surface-raised: #222630;
+  --color-surface-sunken: #111317;
+  --color-border: #323744;
+  --color-border-strong: #8a8f9c;
+  --color-text: #ece6d9;
+  --color-text-muted: #a9a499;
+  --color-text-inverse: #15171c;
+  --color-accent: #9db8ee;
+  --color-accent-hover: #b6caf3;
+  --color-on-accent: #111a2e;
+  --color-accent-subtle: #222c40;
+  --color-accent-text: #9db8ee;
+  --color-focus: #b6caf3;
+  --color-nav-bg: #111317;
+  --color-nav-text: #c4bfb3;
+  --color-nav-active-bg: #222630;
+  --color-nav-active-text: #ece6d9;
+  --color-header-bg: #15171c;
+  --color-row-hover: #20242c;
+  --color-danger: #f19a8f;
+  --color-danger-subtle: #3a1d1a;
+  --color-warning: #e7b765;
+  --color-warning-subtle: #33281a;
+  --color-success: #8fcf9b;
+  --color-success-subtle: #1b2b1f;
+  --color-info-subtle: #222c40;
+  --color-info: #9db8ee;
+  --status-draft-bg: #2a2d35;
+  --status-draft-fg: #d9d3c6;
+  --status-open-bg: #222c40;
+  --status-open-fg: #b6caf3;
+  --status-closed-bg: #1d2e22;
+  --status-closed-fg: #9ad7a5;
+  --status-archived-bg: #26282d;
+  --status-archived-fg: #b0ab9f;
+  --status-voided-bg: #3a1d1a;
+  --status-voided-fg: #f5aea4;
+  --lock-bg: #33281a;
+  --lock-fg: #f0c987;
+}
+
+/* ── Direction 3: Field unit ──────────────────────────────────────────────── */
+/* Tablet in a car: hyperlegible type, big targets, maximum contrast, solid status blocks. */
+[data-direction='field'] {
+  --font-body: 'Atkinson Hyperlegible Next', system-ui, sans-serif;
+  --font-heading: 'Atkinson Hyperlegible Next', system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+  --font-label: 'Atkinson Hyperlegible Next', system-ui, sans-serif;
+  --heading-weight: 800;
+  --heading-tracking: -0.015em;
+  --label-size: var(--font-size-400);
+  --label-weight: 700;
+  --label-transform: none;
+  --label-tracking: 0;
+  --body-size: 1.0625rem;
+  --line-height: 1.5;
+  --record-number-font: var(--font-body);
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --border-width: 2px;
+  --control-height: 3rem;
+  --row-height: 3.5rem;
+  --touch-target: 3rem;
+  --table-stripe: var(--color-surface-sunken);
+  --nav-item-radius: 10px;
+  --nav-indicator-width: 0;
+  --status-radius: 6px;
+  --status-transform: none;
+  --status-font: var(--font-body);
+  --shadow-raised: none;
+}
+
+[data-direction='field'],
+[data-direction='field'][data-theme='light'] {
+  color-scheme: light;
+  --color-canvas: #ffffff;
+  --color-surface: #ffffff;
+  --color-surface-raised: #ffffff;
+  --color-surface-sunken: #f1f3f4;
+  --color-border: #b9bfc4;
+  --color-border-strong: #1d2125;
+  --color-text: #0a0c0e;
+  --color-text-muted: #3d454d;
+  --color-text-inverse: #ffffff;
+  --color-accent: #00695c;
+  --color-accent-hover: #00574c;
+  --color-on-accent: #ffffff;
+  --color-accent-subtle: #d7f0ec;
+  --color-accent-text: #00574c;
+  --color-focus: #0047ff;
+  --color-nav-bg: #0a0c0e;
+  --color-nav-text: #e8ebee;
+  --color-nav-active-bg: #00695c;
+  --color-nav-active-text: #ffffff;
+  --color-header-bg: #ffffff;
+  --color-row-hover: #e6f4f1;
+  --color-danger: #b00020;
+  --color-danger-subtle: #fde7ea;
+  --color-warning: #7a4a00;
+  --color-warning-subtle: #ffefcc;
+  --color-success: #1b6e2f;
+  --color-success-subtle: #e2f3e6;
+  --color-info-subtle: #e2ecff;
+  --color-info: #0038cc;
+  --status-draft-bg: #49525b;
+  --status-draft-fg: #ffffff;
+  --status-open-bg: #0038cc;
+  --status-open-fg: #ffffff;
+  --status-closed-bg: #1b6e2f;
+  --status-closed-fg: #ffffff;
+  --status-archived-bg: #2c3136;
+  --status-archived-fg: #ffffff;
+  --status-voided-bg: #b00020;
+  --status-voided-fg: #ffffff;
+  --lock-bg: #ffb000;
+  --lock-fg: #000000;
+}
+
+[data-direction='field'][data-theme='dark'] {
+  color-scheme: dark;
+  --color-canvas: #000000;
+  --color-surface: #101214;
+  --color-surface-raised: #181b1e;
+  --color-surface-sunken: #1c2023;
+  --color-border: #4a5158;
+  --color-border-strong: #c9ced3;
+  --color-text: #ffffff;
+  --color-text-muted: #c3c9cf;
+  --color-text-inverse: #000000;
+  --color-accent: #46d9c1;
+  --color-accent-hover: #6ee5d1;
+  --color-on-accent: #00211c;
+  --color-accent-subtle: #0d2f2a;
+  --color-accent-text: #6ee5d1;
+  --color-focus: #8fb4ff;
+  --color-nav-bg: #000000;
+  --color-nav-text: #e8ebee;
+  --color-nav-active-bg: #46d9c1;
+  --color-nav-active-text: #00211c;
+  --color-header-bg: #000000;
+  --color-row-hover: #12302b;
+  --color-danger: #ff8a95;
+  --color-danger-subtle: #3a0f15;
+  --color-warning: #ffc44d;
+  --color-warning-subtle: #332200;
+  --color-success: #7be495;
+  --color-success-subtle: #0f2a17;
+  --color-info-subtle: #0f1f40;
+  --color-info: #8fb4ff;
+  --status-draft-bg: #c3c9cf;
+  --status-draft-fg: #000000;
+  --status-open-bg: #8fb4ff;
+  --status-open-fg: #000000;
+  --status-closed-bg: #7be495;
+  --status-closed-fg: #000000;
+  --status-archived-bg: #7d868f;
+  --status-archived-fg: #000000;
+  --status-voided-bg: #ff8a95;
+  --status-voided-fg: #000000;
+  --lock-bg: #ffc44d;
+  --lock-fg: #000000;
+}
