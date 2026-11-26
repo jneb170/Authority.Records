@@ -118,6 +118,17 @@ permission, so `records.write` (a core permission) never reaches a switched-off 
 pages and the dashboard only load and show the record types the user can read. Record restrictions and scopes extend
 `RecordAccess` in later slices.
 
+**Deleted records and cross-agency hygiene (1.3 PR 4a).** A deleted record is visible only to a holder of its type's
+delete permission beside its read (`incident.delete`, `arrest.delete`, `citation.delete`, `records.delete` for
+narratives, `name.delete`, `location.delete`, `property.delete` jurisdiction-wide; a case follows its incident; a photo is
+removed for everyone), and is "not found" for anyone else: `RecordAccess.CanSeeDeleted…`, applied by `WhereVisibleTo` and
+`AgencyRecordAccess`, so its narratives, people, charges and related records go with it. `DeletedRecordCatalog` lists
+every soft-deletable entity and `DeletedRecordCatalogTests` fails for a missing one. A report keeps a person whose name
+record was deleted, from its own copy, without that record's number. Only draft arrests and citations can be deleted
+(D31, as incidents); charges link only from the agency's own catalog (D32); a name merge's link counts are the caller's
+agency's, with one audit row per agency whose links moved (D35). `ParentIdQueryGuardTests` sends every query that takes a
+parent id with another agency's ids and expects nothing back; a new one is covered automatically.
+
 **Page guards.** `Pages/_Imports.razor` applies `[Authorize]` to every page, so any
 signed-in user can reach any page that does not narrow it. Pages narrow with
 `[Authorize(Policy = Permissions.X)]`; `PermissionPolicyProvider` makes every permission name a policy,
