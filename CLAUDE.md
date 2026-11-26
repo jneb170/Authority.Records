@@ -93,12 +93,12 @@ UI service → MediatR command/query → domain aggregate(s) via IApplicationDbC
 
 ## Suggesting next steps
 
-Whenever you suggest a next step (a roadmap item, a follow-up fix, a PR to start), name the model and effort to run it with, plus a few words on why. Pick by the cost of a mistake, not the size of the change:
+Whenever you suggest a next step (a roadmap item, a follow-up fix, a PR to start), name the model and effort to run it with, plus a few words on why. Pick by the cost of a mistake, not the size of the change. Use the first rule that matches, so risk always outranks size and tier:
 
-- **Opus 5.5, `xhigh`:** legal, security or data-migration risk: permissions (1.3), audit (1.4), sessions (1.5), PostgreSQL (1.6D), production and CJIS readiness (1.6I, 1.6), NIBRS (1.2, 1.15), records release (1.19), sealing and expunction (1.20), evidence custody (1.11), and any migration that touches existing columns.
-- **Opus 5.5, `high`:** the default for other tier 1 features and anything of size M or L in `Documents/rms-feature-roadmap.md`.
-- **Fable 5.2, `high`:** planning or the first slice of the hardest cross-cutting designs (1.3, 1.6D, 3.2, 3.3); hand implementation back to Opus 5.5.
-- **Sonnet 5.5, `medium`:** size S work: tier 0 defects, tier 2 easy wins, doc updates, UI polish.
+- **Fable 5.2, `high`:** planning a new step, or building its first slice, in one of the hardest cross-cutting designs (1.3, 1.6D, 3.2, 3.3). Once the step is planned, implementation follows the rules below; for these four that means Opus 5.5 at `xhigh`.
+- **Opus 5.5, `xhigh`:** any legal, security or data-migration risk, whatever the item's size or tier. For example: permissions (1.3, 1.3R), audit (1.4), sessions (1.5), PostgreSQL (1.6D), production and CJIS readiness (1.6I, 1.6), NIBRS (1.2, 1.15), records release (1.19), sealing and expunction (1.20, 3.3), evidence custody (1.11), legacy import (3.2), state interfaces (1G.1, 1G.4), the tier 0 issues on security headers, NIBRS codes, time handling and citations (#133, #126, #134, #124), and any migration that touches existing columns.
+- **Opus 5.5, `high`:** other tier 1 and tier 1G features, and anything of size M, L or XL in `Documents/rms-feature-roadmap.md` (0.1 included).
+- **Sonnet 5.5, `medium`:** size S work with none of the risks above: the remaining tier 0 issues, tier 2 easy wins, tier 5 polish, doc updates, UI polish.
 - **Haiku 5.5 or Sonnet 5.5, `low`:** delegated search and summarizing subagents.
 
-`max` is for a single stubborn bug that `xhigh` didn't crack, not for planned work.
+Anything no rule covers, such as an architecture decision (D0 to D5), defaults to Opus 5.5 at `high`. `max` is for a single stubborn bug that `xhigh` didn't crack, not for planned work.
