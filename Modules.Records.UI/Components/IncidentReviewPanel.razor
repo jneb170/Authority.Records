@@ -5,7 +5,14 @@
 @inject IAgencyClock Clock
 @inject ICurrentUserContext CurrentUser
 
-@if (_review is not null && Shown)
+@if (_review is null && _error is not null)
+{
+    @* The review couldn't be read: say so, rather than show the page as if the report needed none. *@
+    <div class="alert alert-warning py-2 mb-3 incident-review-unavailable" role="status">
+        <i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i>The report's review couldn't be loaded: @_error
+    </div>
+}
+else if (_review is not null && Shown)
 {
     <section class="card mb-3 incident-review" aria-labelledby="incident-review-title">
         <div class="card-header d-flex flex-wrap align-items-center gap-2">
@@ -40,7 +47,10 @@
                     {
                         <span class="d-block mt-1"><strong>To fix:</strong> <span class="incident-review-comments">@_lastReturn.Comments</span></span>
                     }
-                    <span class="d-block small mt-1">Fix the report, then submit it again.</span>
+                    @if (_review.Actions.IsAuthor || _review.Actions.CanSubmit)
+                    {
+                        <span class="d-block small mt-1">Fix the report, then submit it again.</span>
+                    }
                 </div>
             }
             else if (_review.ReviewStatus == ReviewStatuses.Approved && _review.ApprovedAtUtc is { } approvedAt)
@@ -78,7 +88,7 @@
                 }
                 @if (_review.Actions.CanReturn)
                 {
-                    <button class="btn btn-sm btn-outline-warning" @onclick="() => _showReturn = true">
+                    <button class="btn btn-sm btn-outline-dark" @onclick="() => _showReturn = true">
                         <i class="bi bi-arrow-return-left me-1" aria-hidden="true"></i>Return to author
                     </button>
                 }

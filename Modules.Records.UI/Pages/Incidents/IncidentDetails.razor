@@ -587,7 +587,9 @@ else if (_incident is not null)
     /// <summary>Only drafts and open reports can be edited; closed ones are reopened first (#123).</summary>
     private bool CanModifyReport =>
         _incident is { IsDeleted: false, IsVoided: false } &&
-        _incident.Status is nameof(RecordStatus.Draft) or nameof(RecordStatus.Open);
+        _incident.Status is nameof(RecordStatus.Draft) or nameof(RecordStatus.Open) &&
+        // A report waiting for review is frozen until it is approved, returned or withdrawn (roadmap 1.1).
+        _incident.ReviewStatus != ReviewStatuses.Pending;
     private bool _canDelete;
     private bool _canReopen;
     private bool _canArchive;
