@@ -43,11 +43,11 @@ public static class IncidentApiEndpoints
             .WithSummary("One page of the incidents whose record number, incident number, description, CFS or local number contain q, newest first")
             .WithDescription($"An empty q lists the agency's newest incidents; q is at most {SearchIncidentsQueryValidator.MaxTermLength} characters. pageSize defaults to {ListPaging.DefaultPageSize}; "
                 + $"over {ListPaging.MaxPageSize} is a 400. Archived reports are included, so hiddenArchivedCount is always 0.");
-        incidents.MapGet("/{id:guid}", GetAsync).WithName(GetRouteName)
+        incidents.MapGet("/{id:guid}", GetAsync).WithName(GetRouteName).Produces<IncidentDto>()
             .WithSummary("One incident");
-        incidents.MapPost("/", CreateAsync)
+        incidents.MapPost("/", CreateAsync).Produces<IncidentDto>(StatusCodes.Status201Created)
             .WithSummary("Create a draft incident");
-        incidents.MapPut("/{id:guid}", SaveAsync)
+        incidents.MapPut("/{id:guid}", SaveAsync).Produces<IncidentDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Save the incident's fields and charge links (requires the lock)");
 
         incidents.MapPost("/{id:guid}/lock", AcquireLockAsync)

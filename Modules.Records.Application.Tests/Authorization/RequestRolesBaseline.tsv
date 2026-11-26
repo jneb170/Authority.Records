@@ -120,6 +120,7 @@ Modules.Records.Application.Configurations.Queries.GetAgencyConfiguration.GetAge
 Modules.Records.Application.Configurations.Queries.GetAgencyConfigurations.GetAgencyConfigurationsQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor
 Modules.Records.Application.Configurations.Queries.GetAgencySettings.GetAgencySettingsQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor
 Modules.Records.Application.Configurations.Queries.GetAgencyStateSettings.GetAgencyStateSettingsQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor
+Modules.Records.Application.Configurations.Queries.GetClientSettings.GetClientSettingsQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor
 Modules.Records.Application.Configurations.Queries.GetNameIndexSettings.GetNameIndexSettingsQuery	Admin
 Modules.Records.Application.Incidents.Commands.AcquireIncidentLock.AcquireIncidentLockCommand	Admin,Investigator,Officer,Records,Supervisor
 Modules.Records.Application.Incidents.Commands.ArchiveIncident.ArchiveIncidentCommand	Admin,Supervisor
@@ -248,3 +249,6 @@ Modules.Records.Application.Picklists.Queries.GetPicklistTypes.GetPicklistTypesQ
 Modules.Records.Application.Relationships.Queries.GetRecordRelationships.GetRecordRelationshipsQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor
 Modules.Records.Application.Roles.Commands.SetAgencyRolePermissions.SetAgencyRolePermissionsCommand	Admin
 Modules.Records.Application.Roles.Queries.GetAgencyRoles.GetAgencyRolesQuery	Admin
+Modules.Records.Application.Printing.Commands.SetAgencyPrintLogoCommand	Admin
+Modules.Records.Application.Printing.Commands.RemoveAgencyPrintLogoCommand	Admin
+Modules.Records.Application.Printing.Commands.GetAgencyPrintLogoQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor

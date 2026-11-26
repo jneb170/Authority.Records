@@ -1,0 +1,153 @@
+// The signed-in layout: AppFrame with the user's navigation, agency, user menu and preferences.
+import type { ReactNode } from 'react';
+import { Link, useRouterState } from '@tanstack/react-router';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { LogOut, Monitor, Moon, Sun } from 'lucide-react';
+import { useAgencySettings } from '../api/agency';
+import { signInOptionsQuery, signOut, useSession, type CurrentUser } from '../auth/session';
+import { Button } from '../components/Button';
+import { SelectField } from '../components/fields';
+import { setDensity, setTheme, usePreferences, type DensityChoice, type ThemeChoice } from '../theme/preferences';
+import { AppFrame, NavSectionList, frameStyles, useCloseNavDrawer } from './AppFrame';
+import { visibleNavigation } from './navigation';
+import styles from './AppShell.module.css';
+
+export function AppShell({ children }: { children: ReactNode }) {
+  const user = useSession().data;
+  // Signed out a moment ago (this tab or another): render nothing while the app moves to the sign-in screen.
+  if (!user) return null;
+  return <SignedInShell user={user}>{children}</SignedInShell>;
+}
+
+function SignedInShell({ user, children }: { user: CurrentUser; children: ReactNode }) {
+  const { data: settings } = useAgencySettings();
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const queryClient = useQueryClient();
+  const initials = (user.displayName ?? user.email ?? '?')
+    .split(/\s+/)
+    .map((w) => w[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase();
+
+  const { data: signInOptions } = useQuery(signInOptionsQuery);
+  const nav = visibleNavigation(user.permissions, signInOptions?.demoSignIn ?? false).map((section) => (
+    <NavSectionList key={section.title} title={section.title}>
+      {section.entries.map((entry) => (
+        <li key={entry.label}>
+          {entry.to ? (
+            <AppNavLink to={entry.to}>
+              {entry.icon}
+              <span>{entry.label}</span>
+            </AppNavLink>
+          ) : (
+            <a href={entry.href} className={frameStyles.navLink}>
+              {entry.icon}
+              <span>{entry.label}</span>
+            </a>
+          )}
+        </li>
+      ))}
+    </NavSectionList>
+  ));
+
+  return (
+    <AppFrame
+      currentPath={pathname}
+      nav={
+        <>
+          {nav}
+          <div className={styles.navPreferences}>
+            <Preferences />
+          </div>
+          <NavSectionList title="Classic view">
+            <li>
+              <a href="/" className={frameStyles.navLink}>
+                <Monitor aria-hidden="true" />
+                <span>Open the classic view</span>
+              </a>
+            </li>
+          </NavSectionList>
+        </>
+      }
+      header={
+        <>
+          <div className={frameStyles.agency}>
+            <span className={frameStyles.agencyLabel}>Agency</span>
+            <span className={frameStyles.agencyName}>{settings?.agencyName ?? '…'}</span>
+          </div>
+          <div className={`${frameStyles.user} ${styles.user}`}>
+            <span className={frameStyles.avatar} aria-hidden="true">
+              {initials}
+            </span>
+            <span className={frameStyles.userText}>
+              <span className={frameStyles.userName}>{user.displayName ?? user.email}</span>
+              <span className={frameStyles.userRole}>{user.roles.join(', ')}</span>
+            </span>
+          </div>
+          <Button variant="quiet" onPress={() => void signOut(queryClient)} aria-label="Sign out">
+            <LogOut aria-hidden="true" />
+            <span className={styles.signOutText}>Sign out</span>
+          </Button>
+        </>
+      }
+      banner={
+        user.isDemoUser && (
+          <div className={styles.demo} role="status">
+            You are using the public demo as a visitor at a fictional agency. All people and records are made up. Open a
+            record in a second browser to see record locking.
+          </div>
+        )
+      }
+    >
+      {children}
+    </AppFrame>
+  );
+}
+
+/** A navigation link to a screen in this app. It closes the phone drawer when followed. */
+function AppNavLink({ to, children }: { to: string; children: ReactNode }) {
+  const close = useCloseNavDrawer();
+  return (
+    <Link to={to} className={frameStyles.navLink} activeProps={{ 'aria-current': 'page' }} onClick={close}>
+      {children}
+    </Link>
+  );
+}
+
+const themeIcons: Record<ThemeChoice, ReactNode> = {
+  system: <Monitor aria-hidden="true" />,
+  light: <Sun aria-hidden="true" />,
+  dark: <Moon aria-hidden="true" />,
+};
+
+function Preferences() {
+  const { theme, density } = usePreferences();
+  return (
+    <div className={styles.preferences} role="group" aria-label="Display">
+      <span className={styles.themeIcon}>{themeIcons[theme]}</span>
+      <SelectField
+        label="Theme"
+        className={styles.preference}
+        options={[
+          { id: 'system', label: 'System' },
+          { id: 'light', label: 'Light' },
+          { id: 'dark', label: 'Dark' },
+        ]}
+        selectedKey={theme}
+        onSelectionChange={(k) => setTheme(k as ThemeChoice)}
+      />
+      <SelectField
+        label="Density"
+        className={styles.preference}
+        options={[
+          { id: 'standard', label: 'Standard' },
+          { id: 'comfortable', label: 'Touch' },
+          { id: 'compact', label: 'Compact' },
+        ]}
+        selectedKey={density}
+        onSelectionChange={(k) => setDensity(k as DensityChoice)}
+      />
+    </div>
+  );
+}

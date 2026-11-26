@@ -71,6 +71,9 @@ public sealed record SettingDefinition
     /// <summary>For <see cref="SettingKind.Choice"/> and <see cref="SettingKind.ChoiceList"/>.</summary>
     public IReadOnlyList<SettingChoice> AllowedValues { get; init; } = [];
 
+    /// <summary>What an unset value means when it is not a value of its own, such as "The agency's name"; shown instead of "Not used".</summary>
+    public string? UnsetMeans { get; init; }
+
     /// <summary>The recommended value for an agency in the state, or null when unset means "not used".</summary>
     public required Func<StateProfile, string?> DefaultFor { get; init; }
 
@@ -175,9 +178,10 @@ public static class SettingAreas
     public const string Names = "Names";
     public const string Cases = "Cases";
     public const string Citations = "Citations";
+    public const string PrintsAndExports = "Prints and exports";
     public const string Maps = "Maps";
     public const string System = "System";
 
     public static readonly IReadOnlyList<string> All =
-        [AgencyAndState, Time, Numbering, RecordLocks, Incidents, Names, Cases, Citations, Maps, System];
+        [AgencyAndState, Time, Numbering, RecordLocks, Incidents, Names, Cases, Citations, PrintsAndExports, Maps, System];
 }

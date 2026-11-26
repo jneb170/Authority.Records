@@ -171,6 +171,20 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         await db.SaveChangesAsync();
     }
 
+    /// <summary>Test arrangement only: sets one of an agency's configuration values.</summary>
+    public async Task SetAgencySettingAsync(Guid agencyId, string key, string value)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var db = new global::Shared.Infrastructure.Persistence.AppDbContext(
+            new Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<global::Shared.Infrastructure.Persistence.AppDbContext>()
+                .UseSqlite(connection).Options,
+            new FixedTenant(JurisdictionId, agencyId),
+            new NoDispatch());
+        db.AgencyConfigurations.Add(new Modules.Records.Domain.Entities.AgencyConfiguration(JurisdictionId, agencyId, key, value));
+        await db.SaveChangesAsync();
+    }
+
     /// <summary>Test arrangement only: turns on automatic linking of names on an FBI number for a jurisdiction.</summary>
     public async Task EnableNameAutoLinkingAsync(Guid jurisdictionId)
     {

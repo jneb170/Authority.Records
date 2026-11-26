@@ -211,6 +211,18 @@ internal static class AuditLogEntryFactory
                 : new AuditLogMetadata("Warning", "Configuration", "Updated", $"Configuration {set.Key} changed from \"{set.PreviousValue}\" to \"{set.Value}\".");
         }
 
+        // A print or export of records (1.7): what, how, and the output number printed on the paper.
+        if (domainEvent is RecordOutputRecordedDomainEvent output)
+            return DescribeOutput(output);
+
+        if (domainEvent is AgencyPrintLogoChangedDomainEvent logo)
+        {
+            return logo.Removed
+                ? new AuditLogMetadata("Warning", "Configuration", "PrintLogoRemoved", "Print logo removed.")
+                : new AuditLogMetadata("Warning", "Configuration", "PrintLogoSet",
+                    $"Print logo set ({(logo.ContentType == "image/png" ? "PNG" : "JPEG")}, {(logo.SizeBytes + 1023) / 1024} KB).");
+        }
+
         // A role change names what was added and removed, so the log alone shows who gave which powers (1.3).
         if (domainEvent is AgencyRolePermissionsChangedDomainEvent role)
         {
@@ -451,6 +463,38 @@ internal static class AuditLogEntryFactory
             ["SoftDeleted"] = ("SoftDeleted", "soft deleted", "Warning"),
             ["Restored"] = ("Restored", "restored", "Information")
         };
+
+    /// <summary>
+    /// "Incident report (record 12) printed (PDF; front, persons, narratives) for Harris County DA. Output P-2026-000045."
+    /// or "Incident list exported (CSV, 214 rows, 3 juvenile rows withheld; status Open). Output P-2026-000046."
+    /// A refused export is a warning. Cut to the column, since the filter description and recipient are free-ish text.
+    /// </summary>
+    private static AuditLogMetadata DescribeOutput(RecordOutputRecordedDomainEvent e)
+    {
+        var label = RecordOutputs.Label(e.OutputType);
+        var format = RecordOutputs.FormatLabel(e.Format);
+        var number = RecordOutputs.FormatNumber(e.Year, e.Number);
+
+        if (e.Kind == RecordOutputs.Print)
+        {
+            var subject = e.SubjectRecordNumber is { } n ? $" (record {n})" : "";
+            var sections = string.IsNullOrEmpty(e.Sections) ? "" : "; " + e.Sections.Replace(",", ", ", StringComparison.Ordinal);
+            var recipient = string.IsNullOrEmpty(e.Recipient) ? "" : $" for {e.Recipient}";
+            return new AuditLogMetadata("Information", e.SubjectRecordType ?? "Record", "Printed",
+                Truncate($"{label}{subject} printed ({format}{sections}){recipient}. Output {number}.", AuditMessageMaxLength));
+        }
+
+        var filter = string.IsNullOrEmpty(e.FilterDescription) ? "" : "; " + e.FilterDescription;
+        if (e.Outcome == RecordOutputs.Refused)
+        {
+            return new AuditLogMetadata("Warning", "Export", "ExportRefused",
+                Truncate($"{label} export refused: {e.RowCount} rows is over the agency's limit ({format}{filter}). Output {number}.", AuditMessageMaxLength));
+        }
+
+        var withheld = e.WithheldCount is > 0 ? $", {e.WithheldCount} juvenile rows withheld" : "";
+        return new AuditLogMetadata("Information", "Export", "Exported",
+            Truncate($"{label} exported ({format}, {e.RowCount} rows{withheld}{filter}). Output {number}.", AuditMessageMaxLength));
+    }
 
     private sealed record AuditLogMetadata(
         string Severity,

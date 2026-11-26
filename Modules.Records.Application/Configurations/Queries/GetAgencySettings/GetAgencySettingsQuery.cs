@@ -48,6 +48,7 @@ public sealed record AgencySettingDto(
     bool Required,
     bool CanChange,
     string? DefaultValue,
+    string? UnsetMeans,
     string? StoredValue,
     string? EffectiveValue,
     SettingStatus Status,
@@ -130,6 +131,6 @@ public sealed class GetAgencySettingsHandler : IRequestHandler<GetAgencySettings
 
         return new AgencySettingDto(
             d.Key, d.Title, d.Description, d.Kind, d.MinimumFor(state), d.Maximum, d.AllowedValues, d.LegalBasis(state),
-            d.Required, canChange, defaultValue, stored, d.Resolve(stored, state), status, problem, settings.ChangedAt(d.Key));
+            d.Required, canChange, defaultValue, d.UnsetMeans, stored, d.Resolve(stored, state), status, problem, settings.ChangedAt(d.Key));
     }
 }

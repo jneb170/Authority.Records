@@ -511,6 +511,57 @@ public static class SettingsCatalog
             ResolveWith = (stored, s) => s.CitationFineAlternativesNotice(stored),
         },
 
+        // ---- Prints and exports (1.7) ----
+        new()
+        {
+            Key = ConfigurationKeys.PrintHeaderText,
+            Area = SettingAreas.PrintsAndExports,
+            Title = "Report heading",
+            Description = $"The heading at the top of every printed report, for example \"City of Example Police Department\". Unset, the agency's name. At most {ConfigurationKeys.MaxPrintHeaderTextLength} characters.",
+            Kind = SettingKind.Text,
+            UnsetMeans = "The agency's name",
+            DefaultFor = _ => null,
+            ToCanonical = Trim,
+            Check = v => !string.IsNullOrWhiteSpace(v) && v.Trim().Length <= ConfigurationKeys.MaxPrintHeaderTextLength ? null
+                : $"PrintHeaderText is the heading printed on every report, from 1 to {ConfigurationKeys.MaxPrintHeaderTextLength} characters. Delete the setting to print the agency's name.",
+            // PrintSettings.ReadAsync: the trimmed value when it fits, otherwise the agency's name.
+            ResolveWith = (stored, _state) => stored?.Trim() is { Length: > 0 } header && header.Length <= ConfigurationKeys.MaxPrintHeaderTextLength ? header : null,
+        },
+        new()
+        {
+            Key = ConfigurationKeys.PrintMarking,
+            Area = SettingAreas.PrintsAndExports,
+            Title = "Handling marking",
+            Description = $"The agency's handling line on every printed report, printed after \"{ConfigurationKeys.PrintInternalCopyLine}\", which cannot be removed. " +
+                          $"At most {ConfigurationKeys.MaxPrintMarkingLength} characters; set it blank to print only that line. Not printed on a citation form, which is handed to the defendant.",
+            Kind = SettingKind.Text,
+            DefaultFor = _ => ConfigurationKeys.DefaultPrintMarking,
+            ToCanonical = Trim,
+            Check = v => v.Trim().Length <= ConfigurationKeys.MaxPrintMarkingLength ? null
+                : $"PrintMarking is printed after \"{ConfigurationKeys.PrintInternalCopyLine}\" on every report, at most {ConfigurationKeys.MaxPrintMarkingLength} characters. Leave it blank to print only that line.",
+            // PrintSettings.MarkingFrom: the agency's own part of the line, trimmed; too long falls back to the default.
+            ResolveWith = (stored, _state) => stored is null || stored.Trim().Length > ConfigurationKeys.MaxPrintMarkingLength
+                ? ConfigurationKeys.DefaultPrintMarking
+                : stored.Trim(),
+        },
+        PrintSectionsSetting(ConfigurationKeys.IncidentPrintSections, "Incident report sections", PrintSections.Incident),
+        PrintSectionsSetting(ConfigurationKeys.ArrestPrintSections, "Arrest report sections", PrintSections.Arrest),
+        PrintSectionsSetting(ConfigurationKeys.CasePrintSections, "Case report sections", PrintSections.CaseReport),
+        new()
+        {
+            Key = ConfigurationKeys.ExportMaxRows,
+            Area = SettingAreas.PrintsAndExports,
+            Title = "Most rows in one export",
+            Description = "The most rows one CSV export may hold. A filter that matches more is refused and the refusal logged; the file is never cut short.",
+            Kind = SettingKind.WholeNumber,
+            ToCanonical = WholeNumber,
+            Minimum = ConfigurationKeys.MinExportMaxRows,
+            Maximum = ConfigurationKeys.MaxExportMaxRows,
+            DefaultFor = _ => ConfigurationKeys.DefaultExportMaxRows.ToString(),
+            Check = WholeNumberCheck(ConfigurationKeys.MinExportMaxRows, ConfigurationKeys.MaxExportMaxRows,
+                $"ExportMaxRows must be a whole number of rows between {ConfigurationKeys.MinExportMaxRows:N0} and {ConfigurationKeys.MaxExportMaxRows:N0}."),
+        },
+
         // ---- Maps ----
         new()
         {
@@ -549,6 +600,21 @@ public static class SettingsCatalog
             DefaultFor = _ => null,
         },
     ];
+
+    private static SettingDefinition PrintSectionsSetting(string key, string title, IReadOnlyList<string> allowed) => new()
+    {
+        Key = key,
+        Area = SettingAreas.PrintsAndExports,
+        Title = title,
+        Description = "The sections ticked when someone opens the print. They can still tick or untick any section before printing.",
+        Kind = SettingKind.ChoiceList,
+        AllowedValues = allowed.Select(c => new SettingChoice(c, PrintSections.Label(c))).ToList(),
+        DefaultFor = _ => string.Join(",", allowed),
+        ToCanonical = v => PrintSections.TryParse(v, allowed, out var codes, out _) ? JoinOrNone(codes, PrintSections.None) : v,
+        Check = v => PrintSections.TryParse(v, allowed, out _, out var error) ? null : $"{key}: {error}",
+        // PrintSections.FromSetting: the parsed list, or every section when unset or invalid.
+        ResolveWith = (stored, _state) => JoinOrNone(PrintSections.FromSetting(stored, allowed), PrintSections.None),
+    };
 
     private static SettingDefinition NumberFormat(string key, string title, string defaultFormat) => new()
     {

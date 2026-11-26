@@ -1,6 +1,6 @@
 ---
 name: run-demo
-description: Start a local, production-equivalent instance of the Authority Records demo (Blazor UI host, Production env, SQLite, seeded demo agency) and drive it with Playwright. Use when asked to run, demo, smoke-test, screenshot, QA or "click through" the app, to reproduce a UI bug, or to verify a UI change in the real app. Includes cloud-session gotchas (blocked hosts, SDK install, headless browser) learned the hard way.
+description: Start a local, production-equivalent instance of the Authority Records demo (Blazor UI host and the React app at /app/, Production env, SQLite, seeded demo agency) and drive it with Playwright. Use when asked to run, demo, smoke-test, screenshot, QA or "click through" the app, to reproduce a UI bug, or to verify a UI change in the real app. Includes cloud-session gotchas (blocked hosts, SDK install, headless browser) learned the hard way.
 ---
 
 # Run and drive the local demo
@@ -41,6 +41,26 @@ const { start } = require('/home/user/Authority.Records/scripts/demo-browser/lib
 
 `start({ login: { email, password } })` signs in with credentials; `start({ login: null })` stays signed out.
 Use two `start()` calls for two independent visitors (separate browsers and cookies).
+
+## The React front end (`/app/`)
+
+`scripts/run-local-demo.sh` also builds the React app in `web/` (when its sources changed, with `npm ci` the first
+time) into `Modules.Records.UI/wwwroot/app/`, so the instance serves it at `http://127.0.0.1:8080/app/` beside the
+Blazor pages. `--no-web` skips that; without `npm` it warns and skips (in CI it fails).
+
+* **Sign in** at `/app/sign-in`: "Explore the live demo" (a new visitor each time), or email and password. The local
+  admin on a `--fresh` database has no second factor yet, so the app sends it to set one up on the Razor page
+  `/account/mfa`; after the a11y crawl has enrolled it, the app asks for the code.
+* **Drive it** with roles and names, as a screen reader would (`getByRole('button', { name: 'Modify' })`). The list
+  rows are `[role="row"][data-href]`; pick one with `:has-text("Not locked")` before testing Modify, because the demo
+  seed holds locks on some incidents.
+* **Tests:** `cd web && npx playwright test` runs the app's end-to-end tests against this instance
+  (`E2E_BASE` overrides the address). The browser is the preinstalled one; do not run `playwright install`.
+* **Quick rebuild** while iterating on `web/` only: `npm run build` in `web/`, then copy
+  `Modules.Records.UI/wwwroot/app/` over `$DEMO_WORK_DIR/pub/wwwroot/app/`; no restart needed (`index.html` is
+  never cached).
+* **`npm run dev`** in `web/` serves the app with hot reload on `http://localhost:5173/app/`, proxying everything
+  else to the instance on :8080.
 
 ## Accessibility crawl
 

@@ -50,10 +50,12 @@ public sealed class SettingsCatalogTests
     [Fact]
     public void Every_string_constant_is_a_key_or_a_default()
     {
-        // A key is found by its value being its name. So every other string constant must be a Default..., and no
-        // Default... may be spelled like its own name; a key spelled otherwise ("agency.foo") would escape every guard.
+        // A key is found by its value being its name. So every other key-shaped string constant (one word, no spaces)
+        // must be a Default..., and no Default... may be spelled like its own name; a key spelled otherwise
+        // ("agency.foo") would escape every guard. Printed text (PrintInternalCopyLine) is not key-shaped.
         var strings = typeof(ConfigurationKeys).GetFields(BindingFlags.Public | BindingFlags.Static)
-            .Where(f => f.IsLiteral && f.FieldType == typeof(string));
+            .Where(f => f.IsLiteral && f.FieldType == typeof(string))
+            .Where(f => Regex.IsMatch((string)f.GetRawConstantValue()!, @"^[A-Za-z][A-Za-z0-9._-]*$") || f.Name.StartsWith("Default", StringComparison.Ordinal));
         Assert.All(strings, f =>
         {
             var value = (string?)f.GetRawConstantValue();
@@ -200,7 +202,23 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.IncidentDuplicateWindowMinutes, null }, { ConfigurationKeys.IncidentDuplicateWindowMinutes, "090" }, { ConfigurationKeys.IncidentDuplicateWindowMinutes, "2000" },
         { ConfigurationKeys.CitationFineAlternativesNotice, null }, { ConfigurationKeys.CitationFineAlternativesNotice, " Ask the court about payment plans. " }, { ConfigurationKeys.CitationFineAlternativesNotice, "  " },
         { FilingCustodyDays, null }, { FilingCustodyDays, "5" }, { FilingCustodyDays, "45" },
+        { ConfigurationKeys.PrintHeaderText, null }, { ConfigurationKeys.PrintHeaderText, " City of Example PD " }, { ConfigurationKeys.PrintHeaderText, " " }, { ConfigurationKeys.PrintHeaderText, new string('H', 121) },
+        { ConfigurationKeys.PrintMarking, null }, { ConfigurationKeys.PrintMarking, "" }, { ConfigurationKeys.PrintMarking, " Law enforcement only. " }, { ConfigurationKeys.PrintMarking, new string('M', 201) },
+        { ConfigurationKeys.IncidentPrintSections, null }, { ConfigurationKeys.IncidentPrintSections, "NARRATIVES, persons" }, { ConfigurationKeys.IncidentPrintSections, "none" }, { ConfigurationKeys.IncidentPrintSections, "weather" },
+        { ConfigurationKeys.ArrestPrintSections, null }, { ConfigurationKeys.ArrestPrintSections, "photo" },
+        { ConfigurationKeys.CasePrintSections, null }, { ConfigurationKeys.CasePrintSections, "tasks,screening" },
+        { ConfigurationKeys.ExportMaxRows, null }, { ConfigurationKeys.ExportMaxRows, "2500" }, { ConfigurationKeys.ExportMaxRows, "99" },
     };
+
+    /// <summary>What the print reader falls back to for the heading when the agency has none and its name is unknown.</summary>
+    private const string NoHeading = "Police records";
+
+    private sealed class NoNameDirectory : Modules.Records.Application.Abstractions.ICaseAssigneeDirectory
+    {
+        public Task<IReadOnlyList<Modules.Records.Application.Abstractions.CaseAssigneeDto>> GetAssigneesAsync(Guid agencyId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<Modules.Records.Application.Abstractions.CaseAssigneeDto>>([]);
+        public Task<bool> CanHoldCasesAsync(Guid userId, Guid agencyId, CancellationToken cancellationToken = default) => Task.FromResult(false);
+    }
 
     /// <summary>Stands for <see cref="ConfigurationKeys.CaseFilingInCustodyDays"/> read by its second reader, <c>CaseFilingSupport</c>.</summary>
     private const string FilingCustodyDays = ConfigurationKeys.CaseFilingInCustodyDays + "@CaseFilingSupport";
@@ -284,6 +302,24 @@ public sealed class SettingsCatalogTests
                 return (await new Modules.Records.Application.Citations.Queries.GetCitationPrintNotices.GetCitationPrintNoticesHandler(
                         db, new TestTenantProvider(Guid.NewGuid(), agencyId, Guid.NewGuid()))
                     .Handle(new Modules.Records.Application.Citations.Queries.GetCitationPrintNotices.GetCitationPrintNoticesQuery(), ct)).FineAlternatives;
+            case ConfigurationKeys.PrintHeaderText:
+            {
+                var header = (await Modules.Records.Application.Printing.PrintSettings.ReadAsync(db, new NoNameDirectory(), agencyId, ct)).HeaderText;
+                return header == NoHeading ? null : header;
+            }
+            case ConfigurationKeys.PrintMarking:
+            {
+                var marking = (await Modules.Records.Application.Printing.PrintSettings.ReadAsync(db, new NoNameDirectory(), agencyId, ct)).Marking;
+                return marking[ConfigurationKeys.PrintInternalCopyLine.Length..].Trim();
+            }
+            case ConfigurationKeys.IncidentPrintSections:
+                return List((await Modules.Records.Application.Printing.PrintSettings.ReadAsync(db, new NoNameDirectory(), agencyId, ct)).IncidentSections, PrintSections.None);
+            case ConfigurationKeys.ArrestPrintSections:
+                return List((await Modules.Records.Application.Printing.PrintSettings.ReadAsync(db, new NoNameDirectory(), agencyId, ct)).ArrestSections, PrintSections.None);
+            case ConfigurationKeys.CasePrintSections:
+                return List((await Modules.Records.Application.Printing.PrintSettings.ReadAsync(db, new NoNameDirectory(), agencyId, ct)).CaseSections, PrintSections.None);
+            case ConfigurationKeys.ExportMaxRows:
+                return (await Modules.Records.Application.Printing.PrintSettings.ReadAsync(db, new NoNameDirectory(), agencyId, ct)).ExportMaxRows.ToString();
             case FilingCustodyDays: return (await Modules.Records.Application.Cases.Filing.CaseFilingSupport.GetSettingsAsync(db, agencyId, ct)).InCustodyDays.ToString();
             default: throw new ArgumentOutOfRangeException(nameof(key), key, "No reader test for this key.");
         }
