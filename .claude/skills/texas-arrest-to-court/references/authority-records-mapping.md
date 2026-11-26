@@ -72,15 +72,14 @@ catalog row needs"). Migration approach:
   48990031, to 90Z), no DPS code. Neither refusal row has a row of its own for its Class B grade
   ((d)(1) for a fugitive, (d-1) for a driver who gave a false name): those depend on facts shown
   at trial, the Class B row covers them, and the DPS list has codes for both. The Class B
-  "Failure to Identify" row (no statute; Class B is the
-  grade of false information, 38.02(b)) keeps its name and its links; pickers tell the three apart by the name, level and statute shown
-  beside each. Where a row has no DPS code, nothing prints one: pickers and record
-  pages leave it out, the printed incident and arrest reports leave its DPS code cell empty,
-  the filing packet shows "—" in its DPS column (or drops the column when
-  no charge has a code), and the citation prints only the statute. The seed now has 33 rows,
-  one of them retired. It runs once on an empty
-  catalog in the demo; an agency seeded earlier gets the change only when the seed is run
-  again (Admin > Test Data).
+  "Failure to Identify" row (no statute; Class B is the grade of false information,
+  38.02(b)) keeps its name and its links; pickers tell the three apart by their names and by
+  the level and statute shown beside each. Where a row has no DPS code, nothing prints one:
+  pickers and record pages leave it out, the printed incident and arrest reports leave its
+  DPS code cell empty, the filing packet shows "—" in its DPS column (or drops the column
+  when no charge has a code), and the citation prints only the statute. The seed now has 33
+  rows, one of them retired. It runs once on an empty catalog in the demo; an agency seeded
+  earlier gets the change only when the seed is run again (Admin > Test Data).
 - **Pickers search by literal, statute citation and code,** show the level, and hide
   rows not effective on the offense date.
 - `IsCitationEligible` becomes derived from fine-only plus the agency's cite-and-release
