@@ -119,7 +119,23 @@ public sealed class PostgresBehaviorTests : IDisposable
         Assert.Equal("(\"IsDeleted\" = false)", predicates["IX_LocationInvolvements_OwnerType_OwnerId_LocationId_RoleId"]);
         // Incidents with no number yet are not compared with each other.
         Assert.Equal("(\"IncidentNum\" <> ''::text)", predicates["IX_Incidents_JurisdictionId_AgencyId_IncidentNum"]);
-        Assert.Equal(5, predicates.Count);
+
+        // An index added since, with a filter already known (another involvement link, say), needs no
+        // entry here. One with a predicate not seen above is a new kind of filter, and its meaning
+        // should be written down beside the others.
+        var known = new HashSet<string>
+        {
+            "(\"DpsListVersion\" IS NULL)",
+            "(\"DpsListVersion\" IS NOT NULL)",
+            "(\"IsDeleted\" = false)",
+            "(\"IncidentNum\" <> ''::text)",
+        };
+        var unknown = predicates.Where(p => !known.Contains(p.Value)).Select(p => $"{p.Key}: {p.Value}").ToList();
+        Assert.True(
+            unknown.Count == 0,
+            "These partial indexes have a predicate this test does not know: " + string.Join("; ", unknown) + ". " +
+            "Add each to EachPartialIndex_CoversTheRowsItsSqlServerFilterDid with the rows it is meant to cover, " +
+            "so its PostgreSQL filter in AppDbContext.PostgresIndexFilters is checked against its meaning.");
     }
 
     [PostgresFact]
@@ -244,6 +260,9 @@ public sealed class PostgresBehaviorTests : IDisposable
     [PostgresFact]
     public async Task AUtcAndALocalInstant_AreStoredAsTheSameMoment()
     {
+        // On a machine whose own zone is UTC (CI is one) a Local value has the same digits as its UTC
+        // one, so this shows only that a Local kind is accepted. That it is converted, not relabelled,
+        // is shown in a fixed zone by DateTimeKindConventionTests.ALocalInstant_IsConvertedToUtc.
         var utc = new DateTime(2026, 6, 1, 12, 0, 0, DateTimeKind.Utc);
         Guid utcId, localId;
 

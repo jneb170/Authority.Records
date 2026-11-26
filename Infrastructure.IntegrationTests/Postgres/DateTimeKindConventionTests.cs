@@ -11,6 +11,7 @@ namespace Infrastructure.IntegrationTests.Postgres;
 /// shown on its own (roadmap 1.6D). No server needed. The real model is checked in
 /// <see cref="PostgresModelTests"/>.
 /// </summary>
+[Collection(LocalTimeZoneCollection.Name)]
 public sealed class DateTimeKindConventionTests
 {
     private const string NoServer = "Host=127.0.0.1;Port=1;Database=none";
@@ -80,6 +81,53 @@ public sealed class DateTimeKindConventionTests
         Assert.Equal(seen.Ticks, stored.SeenAtUtc.Ticks);
         Assert.Equal(DateTimeKind.Unspecified, stored.DateOfBirth.Kind);
         Assert.Equal(born.Ticks, stored.DateOfBirth.Ticks);
+    }
+
+    [Fact]
+    public void ALocalInstant_IsConvertedToUtc()
+    {
+        // A value of kind Local means the machine's own zone, and CI machines are in UTC, where a Local
+        // value and its UTC one have the same digits. So the zone is set for the length of this test.
+        // The class is in a collection that runs by itself for that reason.
+        var previous = Environment.GetEnvironmentVariable("TZ");
+        Environment.SetEnvironmentVariable("TZ", "America/Chicago");
+        TimeZoneInfo.ClearCachedData();
+        try
+        {
+            var local = new DateTime(2026, 6, 1, 7, 0, 0, DateTimeKind.Local);
+            if (TimeZoneInfo.Local.GetUtcOffset(local) == TimeSpan.Zero)
+            {
+                // Windows takes its zone from the system, not from TZ. Anywhere TZ applies, it must have.
+                Assert.True(OperatingSystem.IsWindows(), "TZ=America/Chicago did not change the local time zone.");
+                return;
+            }
+
+            using var connection = new SqliteConnection("DataSource=:memory:");
+            connection.Open();
+            var options = new DbContextOptionsBuilder<Probe<Stamped>>().UseSqlite(connection).Options;
+
+            using (var write = new Probe<Stamped>(options))
+            {
+                write.Database.EnsureCreated();
+                write.Add(new Stamped { Id = Guid.NewGuid(), SeenAtUtc = local, DateOfBirth = local });
+                write.SaveChanges();
+            }
+
+            using var read = new Probe<Stamped>(options);
+            var stored = read.Set<Stamped>().AsNoTracking().Single();
+
+            // 07:00 in Chicago in June is 12:00 UTC: converted, not relabelled.
+            Assert.Equal(new DateTime(2026, 6, 1, 12, 0, 0, DateTimeKind.Utc), stored.SeenAtUtc);
+            Assert.Equal(DateTimeKind.Utc, stored.SeenAtUtc.Kind);
+            // A local value keeps the digits it was given, whatever kind they arrived with.
+            Assert.Equal(new DateTime(2026, 6, 1, 7, 0, 0), stored.DateOfBirth);
+            Assert.Equal(DateTimeKind.Unspecified, stored.DateOfBirth.Kind);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("TZ", previous);
+            TimeZoneInfo.ClearCachedData();
+        }
     }
 
     private sealed class Unnamed
@@ -179,4 +227,14 @@ public sealed class DateTimeKindConventionTests
 
         Assert.Contains("CheckedOn", error.Message);
     }
+}
+
+/// <summary>
+/// Tests that change the process's local time zone. Not run in parallel with any other test, because
+/// the zone is process-wide.
+/// </summary>
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class LocalTimeZoneCollection
+{
+    public const string Name = "Local time zone";
 }

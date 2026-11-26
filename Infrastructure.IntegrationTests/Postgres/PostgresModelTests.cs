@@ -53,7 +53,7 @@ public sealed class PostgresModelTests
     }
 
     [Fact]
-    public void Instants_AreTimestampWithTimeZone_AndLocalValuesWithout()
+    public void Instants_AreTimestampWithTimeZone_AndLocalValuesAreNot()
     {
         using var app = PostgresApp();
 
@@ -61,13 +61,22 @@ public sealed class PostgresModelTests
         {
             foreach (var property in DateTimeKindConvention.DateTimeProperties(entityType))
             {
-                var expected = DateTimeKindConvention.IsInstant(property.Name) == true
-                    ? "timestamp with time zone"
-                    : "timestamp without time zone";
+                var name = $"{property.DeclaringType.DisplayName()}.{property.Name}";
+                var columnType = property.GetColumnType();
 
-                Assert.True(
-                    expected == property.GetColumnType(),
-                    $"{entityType.DisplayName()}.{property.Name} is {property.GetColumnType()}, expected {expected}.");
+                if (DateTimeKindConvention.IsInstant(property.Name) == true)
+                {
+                    Assert.True(columnType == "timestamp with time zone",
+                        $"{name} is an instant but its column is {columnType}, not timestamp with time zone.");
+                }
+                else
+                {
+                    // The convention's default, or a type a configuration chose on purpose (a PostgreSQL
+                    // "date" for a calendar date), but never the type that takes only UTC values.
+                    Assert.True(columnType is "timestamp without time zone" or "date",
+                        $"{name} is a wall-clock time or calendar date but its column is {columnType}. " +
+                        "Expected timestamp without time zone, or date. See DateTimeKindConvention.");
+                }
             }
         }
     }
