@@ -1,3 +1,4 @@
+using Authority.Records.Testing;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Configurations.Commands.UpdateNameAutoLinking;
 using Modules.Records.Application.Configurations.Queries.GetNameIndexSettings;
@@ -70,7 +71,7 @@ public sealed class NameAutoLinkingFlowTests : MasterIndexHarness
         Assert.Equal(nameId, audit.AggregateId);
         Assert.Equal(UserA, audit.UserId);
         Assert.Equal(AgencyA, audit.AgencyId);
-        Assert.DoesNotContain("123456", audit.Payload);
+        IdentifierLeakAssert.NotInJson(audit.Payload, "123456AB7", "123456-ab7", "123456");
 
         // Only the first name differed, and first names are not compared, but it was not saved.
         Assert.Equal(["First name"], result.DetailsProposed);
@@ -91,7 +92,7 @@ public sealed class NameAutoLinkingFlowTests : MasterIndexHarness
         await using var db = CreateDb();
         var audit = await db.AuditLogReadModels.SingleAsync(a => a.EventType == NameAutoLinkAudit.EventType);
         Assert.Contains("Primary phone", audit.Payload);
-        Assert.DoesNotContain("0199", audit.Payload);
+        IdentifierLeakAssert.NotInJson(audit.Payload, "(512) 555-0199", "5125550199", "0199");
 
         // Held on the record for review; the record itself is unchanged.
         var proposal = await db.NameProposedUpdates.AsNoTracking().SingleAsync();
