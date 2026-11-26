@@ -36,6 +36,11 @@ vi.mock('./api', async (original) => ({
     },
   }),
   picklistQuery: (type: string) => ({ queryKey: ['picklists', type], queryFn: () => Promise.resolve([]) }),
+  displayNamesQuery: (ids: string[]) => ({
+    queryKey: ['users', 'display-names', ids],
+    queryFn: () => Promise.resolve(Object.fromEntries(ids.map((id) => [id, 'D. Reyes']))),
+    enabled: ids.length > 0,
+  }),
 }));
 
 const { NameListScreen } = await import('./NameListScreen');
