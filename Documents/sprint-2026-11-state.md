@@ -741,3 +741,15 @@ what other decisions are needed: none block the sprint (theme pick, required che
 - **Before the 03:30 deploy, confirm on `master`: #295 (audit redaction) and #300 (role
   guard).** If #281 (deploy plumbing) is in, read the db-healthy and memory lines and
   hand-start one Demo reset afterwards.
+- 23:28 #285 merged (ea46dbab): `openNeedsApproval` and `closeNeedsApproval` on the review
+  read. Incidents next: PR 5 Blazor review screens (built, opening), then PR 5b React slot.
+- 23:33 QA round 7 on c7901bf9: #284's fixes pass on the classic pages; agency structure
+  passes; React e2e 47/46/1. Still open (sent to Permissions 23:35 for the PR after #300):
+  a route under a switched-off module answers a plain 403 with no module code, so `/app`
+  still shows the role message; three nits (visitors as "Unknown user" in unit members;
+  bad shift time gets a generic 400; Supervisor may move an owning unit). Decision: a11y
+  push runs get `cancel-in-progress` off so each merge has a result (QA, small PR).
+  #277 appears merged (QA saw its push run); QA to re-check the logo upload for 5.2.
+- 23:34 **#286 merged (9999a06e)**: owners on property involvements, stolen notice. NIBRS
+  told GO for #275 at 23:36. Indices next: `PropertyItemDetailsInput` (audit), then PR 4,
+  the `/api/v1/property` endpoints (reviewed locally).
