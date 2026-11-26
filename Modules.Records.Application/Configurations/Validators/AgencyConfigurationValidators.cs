@@ -60,6 +60,16 @@ public sealed class SetAgencyConfigurationCommandValidator : AbstractValidator<S
             .WithMessage("AgencyState must be a two-letter US state or territory code, for example TX.");
 
         RuleFor(x => x.Value)
+            .Must(NibrsSettings.IsValidOri)
+            .When(x => x.Key == ConfigurationKeys.AgencyOri)
+            .WithMessage($"AgencyOri is the agency's nine-character ORI (NIBRS data element 1): capital letters and digits, starting with the state's code, for example TX0000000.");
+
+        RuleFor(x => x.Value)
+            .Must(v => NibrsSettings.Canonical(v) is not null)
+            .When(x => x.Key == ConfigurationKeys.NibrsReportsCargoTheft)
+            .WithMessage("NibrsReportsCargoTheft must be Yes or No.");
+
+        RuleFor(x => x.Value)
             .Must(v => int.TryParse(v?.Trim(), out var age) && age is >= ConfigurationKeys.MinAdultCriminalAge and <= ConfigurationKeys.MaxAdultCriminalAge)
             .When(x => x.Key == ConfigurationKeys.AdultCriminalAge)
             .WithMessage($"AdultCriminalAge must be a whole number of years between {ConfigurationKeys.MinAdultCriminalAge} and {ConfigurationKeys.MaxAdultCriminalAge}.");

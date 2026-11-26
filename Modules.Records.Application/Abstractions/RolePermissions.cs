@@ -26,7 +26,7 @@ public static class RolePermissions
     private static readonly string[] Supervision =
     [
         Permissions.IncidentDelete, Permissions.IncidentReopen, Permissions.IncidentArchive, Permissions.IncidentVoid,
-        Permissions.ArrestDelete, Permissions.CitationDelete, Permissions.NameDelete, Permissions.LocationDelete,
+        Permissions.IncidentClear, Permissions.ArrestDelete, Permissions.CitationDelete, Permissions.NameDelete, Permissions.LocationDelete,
         Permissions.RecordsDelete, Permissions.CaseSupervise, Permissions.ChargeSeed, Permissions.AdminPicklists,
         Permissions.DemoTestData,
     ];
@@ -47,7 +47,7 @@ public static class RolePermissions
             [RoleNames.Supervisor] = Set([.. Reads, .. Writes, .. Supervision, Permissions.NameMerge, Permissions.CaseWork]),
             [RoleNames.Officer] = Set([.. Reads, .. Writes, Permissions.CaseWork]),
             [RoleNames.Investigator] = Set([.. Reads, .. Writes, Permissions.CaseWork]),
-            [RoleNames.Records] = Set([.. Reads, .. Writes, Permissions.NameMerge]),
+            [RoleNames.Records] = Set([.. Reads, .. Writes, Permissions.NameMerge, Permissions.IncidentClear]),
             [RoleNames.Dispatcher] = Set(Reads),
             [RoleNames.Analyst] = Set(Reads),
         };

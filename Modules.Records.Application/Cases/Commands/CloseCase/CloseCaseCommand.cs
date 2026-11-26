@@ -10,11 +10,13 @@ namespace Modules.Records.Application.Cases.Commands.CloseCase;
 /// <summary>
 /// Closes a case with a disposition in one step. A supervisor who is not working the case does
 /// this as the approver; the case's own investigator only where the agency allows self-approval.
-/// Otherwise the investigator uses <c>RequestCaseClosureCommand</c>. Records the disposition only:
-/// it does not set a NIBRS clearance.
+/// Otherwise the investigator uses <c>RequestCaseClosureCommand</c>. With the disposition
+/// <see cref="CaseDispositions.ClearedExceptionally"/> it also clears the incident exceptionally
+/// (NIBRS DE 4 and DE 5), which needs <see cref="Permissions.IncidentClear"/> as well; every other
+/// disposition records the agency's outcome only.
 /// </summary>
 [RequiresPermission(Permissions.CaseWork)]
-public sealed record CloseCaseCommand(Guid CaseId, string Disposition, string Reason) : IRequest;
+public sealed record CloseCaseCommand(Guid CaseId, string Disposition, string Reason, CaseClearanceInput? ExceptionalClearance = null) : IRequest;
 
 public sealed class CloseCaseValidator : AbstractValidator<CloseCaseCommand>
 {
@@ -25,10 +27,15 @@ public sealed class CloseCaseValidator : AbstractValidator<CloseCaseCommand>
             .WithMessage("Choose a closing disposition.");
         RuleFor(x => x.Reason).NotEmpty().WithMessage("Describe the outcome before closing the case.")
             .MaximumLength(Case.MaxReasonLength);
+        CaseClearanceValidation.Add(this, x => x.Disposition, x => x.ExceptionalClearance);
     }
 }
 
-public sealed class CloseCaseHandler(IApplicationDbContext db, ITenantProvider tenantProvider, ICurrentUserContext currentUser)
+public sealed class CloseCaseHandler(
+    IApplicationDbContext db,
+    ITenantProvider tenantProvider,
+    ICurrentUserContext currentUser,
+    IModificationContext modificationContext)
     : IRequestHandler<CloseCaseCommand>
 {
     public async Task Handle(CloseCaseCommand request, CancellationToken cancellationToken)
@@ -37,12 +44,17 @@ public sealed class CloseCaseHandler(IApplicationDbContext db, ITenantProvider t
         var userId = tenantProvider.GetUserId();
         var selfApproval = await CaseCommandSupport.AllowsSelfApprovalAsync(db, caseRecord.AgencyId, cancellationToken);
         CaseCommandSupport.EnsureCanEndInOneStep(caseRecord, userId, currentUser, selfApproval, "close");
+        var clearance = CaseClearance.From(request.ExceptionalClearance);
+        if (clearance is not null)
+            CaseClearance.EnsureMayClear(currentUser);
 
         var hasArrest = await CaseCommandSupport.HasLinkedArrestAsync(db, caseRecord, cancellationToken);
         var openTasks = await CaseCommandSupport.CountOpenTasksAsync(db, caseRecord.Id, cancellationToken);
         var openFilings = await Filing.CaseFilingSupport.CountOpenFilingsAsync(db, caseRecord.Id, cancellationToken);
 
-        caseRecord.Close(request.Disposition, request.Reason, hasArrest, userId, DateTime.UtcNow, openTasks, selfApproval, openFilings);
+        caseRecord.Close(request.Disposition, request.Reason, hasArrest, userId, DateTime.UtcNow, openTasks, selfApproval, openFilings, clearance);
+        if (clearance is not null)
+            await CaseClearance.ApplyAsync(db, caseRecord, clearance, request.Reason, modificationContext, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
     }
 }

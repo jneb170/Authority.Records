@@ -24,6 +24,12 @@ public static class Permissions
     public const string IncidentArchive = "incident.archive";
     /// <summary>Void a report that should never have existed, with a reason.</summary>
     public const string IncidentVoid = "incident.void";
+    /// <summary>
+    /// Set, replace or remove an incident's NIBRS exceptional clearance (DE 4 and DE 5), directly or by
+    /// closing or approving the closure of its case as cleared exceptionally. Changes the agency's
+    /// clearance statistics, so it is split from writing the report.
+    /// </summary>
+    public const string IncidentClear = "incident.clear";
 
     // Arrests
     public const string ArrestRead = "arrest.read";
@@ -99,7 +105,7 @@ public static class Permissions
     /// <summary>Every permission, in catalogue order.</summary>
     public static readonly IReadOnlyList<string> All =
     [
-        IncidentRead, IncidentWrite, IncidentDelete, IncidentReopen, IncidentArchive, IncidentVoid,
+        IncidentRead, IncidentWrite, IncidentDelete, IncidentReopen, IncidentArchive, IncidentVoid, IncidentClear,
         ArrestRead, ArrestWrite, ArrestDelete,
         CitationRead, CitationWrite, CitationDelete,
         NameRead, NameWrite, NameDelete, NameMerge,

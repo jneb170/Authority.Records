@@ -1,0 +1,149 @@
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Cases;
+using Modules.Records.Application.Cases.Commands.ApproveCaseClosure;
+using Modules.Records.Application.Cases.Commands.CloseCase;
+using Modules.Records.Application.Cases.Commands.ReopenCase;
+using Modules.Records.Application.Cases.Commands.RequestCaseClosure;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Entities;
+
+namespace Infrastructure.IntegrationTests.Cases;
+
+/// <summary>
+/// Closing a case as "Cleared by exceptional means" clears its incident exceptionally (NIBRS DE 4
+/// and DE 5) in the same save, only for someone who may set clearances (roadmap 1.2).
+/// </summary>
+public sealed partial class CaseManagementFlowTests
+{
+    private static readonly DateOnly ClearedOn = new(2026, 7, 1);
+
+    private static CaseClearanceInput Declined => new("B", ClearedOn, ConditionsConfirmed: true);
+
+    private async Task<Incident> IncidentAsync(Guid incidentId)
+    {
+        await using var db = CreateDb();
+        return await db.Incidents.IgnoreQueryFilters().AsNoTracking().SingleAsync(i => i.Id == incidentId);
+    }
+
+    [Fact]
+    public async Task A_supervisor_closing_as_cleared_exceptionally_clears_the_incident()
+    {
+        var (incident, caseId) = await AssignedToDetectiveAAsync();
+
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        await Send(new CloseCaseCommand(caseId, CaseDispositions.ClearedExceptionally, "The DA declined: the victim moved out of state.", Declined));
+
+        var cleared = await IncidentAsync(incident.Id);
+        Assert.Equal(("B", ClearedOn), (cleared.ExceptionalClearance, cleared.ExceptionalClearanceDate));
+
+        await using var db = CreateDb();
+        var request = Assert.Single((await db.Cases.IgnoreQueryFilters().AsNoTracking().SingleAsync(c => c.Id == caseId)).ClosureRequests);
+        Assert.Equal(("B", ClearedOn), (request.ExceptionalClearanceCode, request.ExceptionalClearanceDate));
+        var audit = await db.AuditLogReadModels.IgnoreQueryFilters()
+            .SingleAsync(a => a.AggregateId == incident.Id && a.ActionType == "ExceptionalClearanceSet");
+        Assert.Contains("by closing its case", audit.Message);
+        Assert.Equal(Sergeant, audit.UserId);
+    }
+
+    [Fact]
+    public async Task Cleared_exceptionally_needs_the_reason_and_date_and_no_other_disposition_takes_them()
+    {
+        var (_, caseId) = await AssignedToDetectiveAAsync();
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
+            Send(new CloseCaseCommand(caseId, CaseDispositions.ClearedExceptionally, "Declined.")));
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
+            Send(new CloseCaseCommand(caseId, CaseDispositions.ProsecutionDeclined, "Declined.", Declined)));
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
+            Send(new CloseCaseCommand(caseId, CaseDispositions.ClearedExceptionally, "Declined.", Declined with { ConditionsConfirmed = false })));
+    }
+
+    [Fact]
+    public async Task Under_self_approval_an_investigator_without_the_clearance_permission_must_ask()
+    {
+        var (incident, caseId) = await AssignedToDetectiveAAsync();
+        await using (var db = CreateDb())
+        {
+            db.AgencyConfigurations.Add(new AgencyConfiguration(JurisdictionId, AgencyA, ConfigurationKeys.CaseClosureApproval, CaseClosureApprovalModes.SelfApproval));
+            await db.SaveChangesAsync();
+        }
+
+        ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            Send(new CloseCaseCommand(caseId, CaseDispositions.ClearedExceptionally, "The offender died.", Declined with { Code = "A" })));
+        Assert.Null((await IncidentAsync(incident.Id)).ExceptionalClearance);
+
+        // Asking needs no clearance permission; approving does.
+        await Send(new RequestCaseClosureCommand(caseId, CaseDispositions.ClearedExceptionally, "The offender died.", Declined with { Code = "A" }));
+
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        await Send(new ApproveCaseClosureCommand(caseId));
+
+        var cleared = await IncidentAsync(incident.Id);
+        Assert.Equal(("A", ClearedOn), (cleared.ExceptionalClearance, cleared.ExceptionalClearanceDate));
+    }
+
+    [Fact]
+    public async Task Approving_a_request_applies_the_clearance_asked_for()
+    {
+        var (incident, caseId) = await AssignedToDetectiveAAsync();
+
+        ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
+        await Send(new RequestCaseClosureCommand(caseId, CaseDispositions.ClearedExceptionally, "The victim refused to testify.", Declined with { Code = "D" }));
+        Assert.Null((await IncidentAsync(incident.Id)).ExceptionalClearance);
+
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        await Send(new ApproveCaseClosureCommand(caseId));
+
+        var cleared = await IncidentAsync(incident.Id);
+        Assert.Equal(("D", ClearedOn), (cleared.ExceptionalClearance, cleared.ExceptionalClearanceDate));
+    }
+
+    [Fact]
+    public async Task Closing_as_cleared_exceptionally_is_refused_with_nothing_changed_when_the_incident_cannot_be_cleared()
+    {
+        var (incident, caseId) = await AssignedToDetectiveAAsync();
+
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        var future = Declined with { Date = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(3) };
+        var ex = await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new CloseCaseCommand(caseId, CaseDispositions.ClearedExceptionally, "Declined.", future)));
+        Assert.Equal("nibrs.clearance.future-date", ex.Code);
+
+        await using var db = CreateDb();
+        var unchanged = await db.Cases.IgnoreQueryFilters().AsNoTracking().SingleAsync(c => c.Id == caseId);
+        Assert.NotEqual(CaseStatus.Closed, unchanged.Status);
+        Assert.Null((await IncidentAsync(incident.Id)).ExceptionalClearance);
+    }
+
+    [Fact]
+    public async Task Asking_to_close_with_a_clearance_dated_after_today_is_refused()
+    {
+        var (_, caseId) = await AssignedToDetectiveAAsync();
+
+        ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
+        var future = Declined with { Date = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(3) };
+        var ex = await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new RequestCaseClosureCommand(caseId, CaseDispositions.ClearedExceptionally, "Declined.", future)));
+        Assert.Equal("nibrs.clearance.future-date", ex.Code);
+
+        await using var db = CreateDb();
+        var unchanged = await db.Cases.IgnoreQueryFilters().AsNoTracking().Include(c => c.ClosureRequests).SingleAsync(c => c.Id == caseId);
+        Assert.Null(unchanged.PendingClosureRequest);
+    }
+
+    [Fact]
+    public async Task Reopening_the_case_leaves_the_incident_cleared()
+    {
+        var (incident, caseId) = await AssignedToDetectiveAAsync();
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        await Send(new CloseCaseCommand(caseId, CaseDispositions.ClearedExceptionally, "Declined by the DA.", Declined));
+
+        await Send(new ReopenCaseCommand(caseId, "New witness came forward."));
+
+        Assert.Equal("B", (await IncidentAsync(incident.Id)).ExceptionalClearance);
+    }
+}

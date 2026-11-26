@@ -246,3 +246,6 @@ Modules.Records.Application.Picklists.Queries.GetPicklistTypes.GetPicklistTypesQ
 Modules.Records.Application.Relationships.Queries.GetRecordRelationships.GetRecordRelationshipsQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor
 Modules.Records.Application.Roles.Commands.SetAgencyRolePermissions.SetAgencyRolePermissionsCommand	Admin
 Modules.Records.Application.Roles.Queries.GetAgencyRoles.GetAgencyRolesQuery	Admin
+Modules.Records.Application.Incidents.Nibrs.Commands.SetIncidentCargoTheftCommand	Admin,Investigator,Officer,Records,Supervisor
+Modules.Records.Application.Incidents.Nibrs.Commands.SetExceptionalClearanceCommand	Admin,Records,Supervisor
+Modules.Records.Application.Incidents.Nibrs.Commands.RemoveExceptionalClearanceCommand	Admin,Records,Supervisor

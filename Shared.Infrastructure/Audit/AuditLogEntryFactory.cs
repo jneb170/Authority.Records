@@ -233,6 +233,25 @@ internal static class AuditLogEntryFactory
                 $"Configuration {deleted.Key} deleted (was \"{deleted.PreviousValue}\"); the default now applies.");
         }
 
+        // NIBRS exceptional clearance (DE 4, DE 5): the code, date and reason, and the case behind it.
+        if (domainEvent is IncidentExceptionalClearanceChangedDomainEvent clearance)
+        {
+            if (clearance.Code is null)
+            {
+                return new AuditLogMetadata("Warning", "Incident", "ExceptionalClearanceRemoved", Truncate(
+                    $"Exceptional clearance removed (was {clearance.PreviousCode} on {clearance.PreviousDate:yyyy-MM-dd}). Reason: {clearance.Reason}",
+                    AuditMessageMaxLength));
+            }
+
+            var label = Modules.Records.Domain.Common.Nibrs.NibrsCodes.ClearedExceptionally.Describe(clearance.Code);
+            var through = clearance.CaseId is null ? string.Empty : " by closing its case";
+            var replaced = clearance.PreviousCode is null ? string.Empty : $" (was {clearance.PreviousCode} on {clearance.PreviousDate:yyyy-MM-dd})";
+            var reason = clearance.Reason is null ? string.Empty : $" Reason: {clearance.Reason}";
+            return new AuditLogMetadata("Information", "Incident", "ExceptionalClearanceSet", Truncate(
+                $"Incident cleared exceptionally{through}: {label}, {clearance.Date:yyyy-MM-dd}{replaced}. The four conditions were confirmed.{reason}",
+                AuditMessageMaxLength));
+        }
+
         // NIBRS segments: the label names the offense code or the victim or offender number, never a descriptor.
         if (domainEvent is IncidentNibrsSegmentChangedDomainEvent nibrs)
         {

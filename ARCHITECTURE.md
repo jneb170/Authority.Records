@@ -110,6 +110,7 @@ Entity
 - Leaving Draft and closing both require the agency's `IncidentRequiredFields` (default occurred time, location and a narrative; `IncidentReportRequirements` in the domain, loaded by `IncidentReportReadiness` in the Open and Close handlers, and shown to the page by `GetIncidentReadinessQuery`).
 - Narratives follow the status (`IncidentNarrativeRules`, applied by `IncidentNarrativeGuard` in every narrative command): anything while Draft or Open; once Closed only supplements (`NarrativeLink.IsSupplement`, written from the case page); nothing once Archived or Voided.
 - Participates in relationships with `Arrest` and `Citation` through explicit association records rather than in-memory child collections on the aggregate itself.
+- Carries its NIBRS report (#181, roadmap 1.2; `Incident.Nibrs.cs`, `Incident.NibrsAdministrative.cs`): offense, victim and offender segments as owned tables, and the Administrative Segment's cargo theft (DE 2A) and exceptional clearance (DE 4, DE 5). Segment edits follow the incident's lock and lifecycle. The exceptional clearance is a deliberate exception: it takes no lock, is allowed on a draft, open or closed incident, is refused while another user holds the lock, and needs `incident.clear`. `NibrsIncidentCheck` reports findings by FBI, DPS or RMS rule number against a `NibrsCheckContext` (the agency's state, ORI, cargo theft setting and agency-local dates); it never blocks a save.
 - Cross-aggregate rules such as incident closure across linked arrests/citations are enforced through repositories, invariants, and domain/application services rather than `Incident` directly owning child entities.
 - Overrides `AcquireLock` for future extensibility.
 - Private EF Core constructor `private Incident() {}` prevents materialization from raising domain events.
@@ -143,7 +144,7 @@ Entity
 - Own lifecycle `CaseStatus` (`Unassigned → Active ⇄ Pending lab/warrant/prosecution → Suspended / Closed`, reopen back to Active or Unassigned), deliberately not the report's `RecordStatus`.
 - Inherits `AggregateRoot` (not `LockableAggregateRoot`): assignment and status changes are single-step commands guarded by `RowVersion`, so a supervisor never waits on an edit lock.
 - Agency-owned (`IAgencyOwned`), so the Agency query filter applies. Created by `CaseFactory.Open`; `OpenIncidentHandler` opens it in the same save as the incident, according to the agency's `CaseIntakeMode` setting (`Queue`, `ReportingOfficer`, `Manual`).
-- Disposition is the agency's record, not a NIBRS clearance. See `.claude/skills/investigations-case-management`.
+- Disposition is the agency's record, not a NIBRS clearance, except "Cleared by exceptional means": closing with it (directly or by approving the request, which carries the DE 4 reason and DE 5 date) clears the incident exceptionally in the same save, and needs `incident.clear`. See `.claude/skills/investigations-case-management`.
 
 #### `CaseActivity`
 - One activity-log entry on a case (type from the `CaseActivityType` picklist, when it was done, who did it, a short summary, an optional link to a supplement narrative on the incident). Created by `Case.LogActivity`, which checks the case's state without changing the case.

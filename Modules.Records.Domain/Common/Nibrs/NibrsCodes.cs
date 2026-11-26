@@ -15,6 +15,32 @@ public static class NibrsCodes
     private static NibrsCode C(string code, string meaning) => new(code, meaning);
 
     // ---------------------------------------------------------------------
+    // Administrative segment
+    // ---------------------------------------------------------------------
+
+    /// <summary>
+    /// DE 4 Cleared Exceptionally, without N = Not Applicable, which is what an incident reports
+    /// when it has no exceptional clearance. The meanings are the User Manual's.
+    /// </summary>
+    public static readonly NibrsCodeList ClearedExceptionally = new("DE 4", "Cleared Exceptionally",
+    [
+        C("A", "Death of Offender"),
+        C("B", "Prosecution Declined (by the prosecutor for a reason other than lack of probable cause)"),
+        C("C", "In Custody of Other Jurisdiction (includes extradition denied)"),
+        C("D", "Victim Refused to Cooperate (in the prosecution)"),
+        C("E", "Juvenile/No Custody (a juvenile handled by notice to the parents or guardian, without custody)"),
+    ]);
+
+    /// <summary>DE 4's value for an incident not cleared exceptionally.</summary>
+    public const string NotClearedExceptionally = "N";
+
+    /// <summary>The offenses for which DE 2A Cargo Theft applies (errors 119 and 122).</summary>
+    public static readonly IReadOnlySet<string> CargoTheftOffenses = new HashSet<string>
+    {
+        "120", "210", "220", "23D", "23F", "23H", "240", "26A", "26B", "26C", "26E", "26F", "26G", "270", "510",
+    };
+
+    // ---------------------------------------------------------------------
     // Offense segment
     // ---------------------------------------------------------------------
 

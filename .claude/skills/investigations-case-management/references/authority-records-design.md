@@ -2,7 +2,7 @@
 
 This started as a proposal. **Steps 1 to 6 of the build order are now built** (see "What is
 built" below), and so are the NIBRS offense, victim and offender segments that clearance (7)
-waited for. Clearance itself is still a proposal. Check the repository before relying on any name in this file, and
+waited for. Exceptional clearance (7) is built through roadmap 1.2 (`Documents/specs/1.2-nibrs-completion.md`); clearance by arrest through arrestee segments follows in that item. Check the repository before relying on any name in this file, and
 follow `Documents/records-module-blueprint.md` and `Documents/feature-template.md` when
 turning a slice of it into a feature.
 
@@ -180,8 +180,10 @@ them (owned by the `nibrs-ucr-reporting` skill; see its "Applying this in Author
   age on the incident date fill blank fields.
 - `NibrsIncidentCheck` reports findings keyed by FBI error number (`NibrsRules`, 47 rules); it
   never blocks a save. `NibrsOffenseFields` tells the screen which fields an offense uses.
-- Not built yet for NIBRS: the Administrative Segment's clearance (DE 4, 5), property (DE 14 to
-  22), arrestees (DE 40 to 52), the export file, and running the check at approval.
+- Built for NIBRS since (roadmap 1.2): the Administrative Segment's exceptional clearance (DE 4,
+  DE 5) on the incident, with errors 155, 557 and 558, and the closing disposition "Cleared by
+  exceptional means" that sets it. Not built yet: property (DE 14 to 22), arrestees (DE 40 to 52),
+  the export file, and running the check at approval.
 
 ## Contents
 
@@ -355,7 +357,10 @@ Each step is shippable and demo-able by itself.
    structures now exist (`IncidentOffense`, `IncidentVictim`, `IncidentOffender`); clearance
    adds DE 4 and DE 5 to the incident, with error 557 (no exceptional clearance with only the
    unknown offender), 558 (one offender with known age, sex and race) and 071 (not after an
-   arrest) in `NibrsRules`.
+   arrest) in `NibrsRules`. Built (roadmap 1.2): DE 4 and DE 5 on the incident, 557 and 558, and
+   `CaseDispositions.ClearedExceptionally`, whose closure request carries the reason and date and
+   whose close or approval clears the incident (needing `incident.clear`). 071 and the refusal
+   after an arrest come with the arrestee segment.
 
 ## Tests to write
 

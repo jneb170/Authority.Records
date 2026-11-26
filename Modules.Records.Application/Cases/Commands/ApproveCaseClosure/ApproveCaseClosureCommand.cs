@@ -9,7 +9,9 @@ namespace Modules.Records.Application.Cases.Commands.ApproveCaseClosure;
 /// <summary>
 /// Approves the suspension or closure request waiting on a case, which then suspends or closes
 /// with what the investigator asked for. A supervisor who is neither the case's investigator nor
-/// whoever asked, unless the agency allows self-approval.
+/// whoever asked, unless the agency allows self-approval. A closure as cleared by exceptional means
+/// also clears the incident with the reason and date asked for, which needs
+/// <see cref="Permissions.IncidentClear"/> as well.
 /// </summary>
 /// <param name="Note">An optional comment for the investigator.</param>
 [RequiresPermission(Permissions.CaseSupervise)]
@@ -24,18 +26,29 @@ public sealed class ApproveCaseClosureValidator : AbstractValidator<ApproveCaseC
     }
 }
 
-public sealed class ApproveCaseClosureHandler(IApplicationDbContext db, ITenantProvider tenantProvider)
+public sealed class ApproveCaseClosureHandler(
+    IApplicationDbContext db,
+    ITenantProvider tenantProvider,
+    ICurrentUserContext currentUser,
+    IModificationContext modificationContext)
     : IRequestHandler<ApproveCaseClosureCommand>
 {
     public async Task Handle(ApproveCaseClosureCommand request, CancellationToken cancellationToken)
     {
         var caseRecord = await CaseCommandSupport.LoadAsync(db, request.CaseId, cancellationToken);
+        var pending = caseRecord.PendingClosureRequest;
+        var clearance = pending?.Kind == Domain.Common.CaseClosureRequests.Close ? pending.ExceptionalClearance : null;
+        if (clearance is not null)
+            CaseClearance.EnsureMayClear(currentUser);
+
         var selfApproval = await CaseCommandSupport.AllowsSelfApprovalAsync(db, caseRecord.AgencyId, cancellationToken);
         var hasArrest = await CaseCommandSupport.HasLinkedArrestAsync(db, caseRecord, cancellationToken);
         var openTasks = await CaseCommandSupport.CountOpenTasksAsync(db, caseRecord.Id, cancellationToken);
         var openFilings = await Filing.CaseFilingSupport.CountOpenFilingsAsync(db, caseRecord.Id, cancellationToken);
 
         caseRecord.ApproveClosureRequest(request.Note, tenantProvider.GetUserId(), selfApproval, hasArrest, openTasks, DateTime.UtcNow, openFilings);
+        if (clearance is not null)
+            await CaseClearance.ApplyAsync(db, caseRecord, clearance, pending!.Reason, modificationContext, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
     }
 }
