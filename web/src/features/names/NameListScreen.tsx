@@ -1,0 +1,495 @@
+// The name search: search-first (issue #211), with the newest names shown until a search is made. Filters, sort and
+// page live in the URL (routes.tsx); the server filters, sorts and pages (GET /api/v1/names, as the Blazor NameList).
+// The URL never carries an identifier: the list has no SSN, licence or FBI number filter (Documents/specs/web-names.md).
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
+import { ExternalLink, Plus, Search, SlidersHorizontal, X } from 'lucide-react';
+import { useAgencySettings } from '../../api/agency';
+import { Permissions } from '../../auth/permissions';
+import { hasPermission, useCurrentUser } from '../../auth/session';
+import { Button } from '../../components/Button';
+import { DataTable, type DataColumn } from '../../components/DataTable';
+import { LockBadge } from '../../components/LockBadge';
+import { PageHeader } from '../../components/PageHeader';
+import { Pager } from '../../components/Pager';
+import { ProblemMessage } from '../../components/ProblemMessage';
+import { StatusMessage } from '../../components/StatusMessage';
+import { SelectField, TextField } from '../../components/fields';
+import { showBinding, useShortcuts } from '../../layout/shortcuts';
+import { rememberNameSearch, type NameListSearch } from './listSearch';
+import { nameListQuery, NamePicklists, NameSort, type Name, type NameListParams } from './api';
+import {
+  ageOn,
+  calendarDate,
+  dateOfBirthRange,
+  displayName,
+  formatDate,
+  looksLikeIdentifier,
+  todayIn,
+} from './nameDisplay';
+import { usePicklistOptions } from './picklists';
+import styles from './names.module.css';
+
+/** The classic create page, until the React create form lands (spec, PR 4). */
+const classicCreate = '/names/create';
+
+export function NameListScreen({ params, search }: { params: NameListParams; search: NameListSearch }) {
+  const navigate = useNavigate({ from: '/names' });
+  const user = useCurrentUser();
+  const { data: settings, error: settingsError } = useAgencySettings();
+  const today = settings ? todayIn(settings.timeZoneId) : undefined;
+  const range = dateOfBirthRange(params, today);
+  const usesAge = params.ageMin !== undefined || params.ageMax !== undefined;
+  // An age needs the agency's date: wait for it rather than guess the browser's.
+  const {
+    data: page,
+    error,
+    isFetching,
+  } = useQuery({
+    ...nameListQuery(params, range.from, range.to),
+    // An identifier in a bookmarked or pasted address is not searched for, so it never becomes a query key either.
+    enabled: (!usesAge || today !== undefined) && !looksLikeIdentifier(params.q ?? ''),
+  });
+  // The search waits for the agency's date; without it the list must not say that nothing matched.
+  const waitingForToday = usesAge && today === undefined;
+  const canCreate = hasPermission(user, Permissions.nameWrite);
+  // A bookmarked or pasted address may still carry an identifier: it is not searched, and the screen says so rather
+  // than showing an earlier page or "no match" for a search that never ran.
+  const identifierInAddress = looksLikeIdentifier(params.q ?? '');
+
+  const filtersJson = JSON.stringify(filterValues(params));
+  const applied = useRef<string | null>(null);
+  const [formKey, setFormKey] = useState(filtersJson);
+  useEffect(() => {
+    if (filtersJson !== applied.current) setFormKey(filtersJson);
+    applied.current = null;
+  }, [filtersJson]);
+  const searched = hasFilters(params);
+
+  useEffect(() => {
+    document.title = 'Names — Authority Records';
+  }, []);
+
+  // The profile's breadcrumb comes back to this search (listSearch.ts).
+  useEffect(() => rememberNameSearch(user.userId, search), [user.userId, search]);
+
+  const update = (change: Partial<NameListParams>) =>
+    void navigate({ search: (prev: NameListSearch) => ({ ...prev, ...change }) });
+
+  const bindings = useShortcuts({
+    new: canCreate ? () => window.location.assign(classicCreate) : undefined,
+  });
+
+  const columns: DataColumn<Name>[] = [
+    {
+      id: 'photo',
+      header: 'Photo',
+      phone: 'hidden',
+      cell: (n) =>
+        n.primaryMugshotUrl ? (
+          <img className={styles.thumb} src={n.primaryMugshotUrl} alt={displayName(n)} />
+        ) : (
+          <span className={styles.muted}>None</span>
+        ),
+    },
+    {
+      id: 'name',
+      header: 'Last or business name',
+      sortKey: NameSort.lastName,
+      isRowHeader: true,
+      phone: 'title',
+      cell: (n) => <span className={styles.name}>{n.lastOrBusinessName}</span>,
+    },
+    { id: 'first', header: 'First', sortKey: NameSort.firstName, cell: (n) => n.firstName || '—' },
+    { id: 'middle', header: 'Middle', cell: (n) => n.middleName || '—' },
+    {
+      id: 'type',
+      header: 'Type',
+      sortKey: NameSort.type,
+      phone: 'badge',
+      cell: (n) => <span className={styles.typeBadge}>{n.nameType}</span>,
+    },
+    {
+      id: 'dob',
+      header: 'Date of birth',
+      sortKey: NameSort.dateOfBirth,
+      cell: (n) => <span className={styles.nowrap}>{formatDate(calendarDate(n.dateOfBirth)) ?? '—'}</span>,
+    },
+    {
+      id: 'age',
+      header: 'Age',
+      sortKey: NameSort.age,
+      align: 'end',
+      cell: (n) => (today ? (ageOn(calendarDate(n.dateOfBirth), today) ?? '—') : '…'),
+    },
+    {
+      id: 'recordNumber',
+      header: 'Record #',
+      sortKey: NameSort.recordNumber,
+      cell: (n) => <span className={styles.recordNumber}>{n.recordNumber}</span>,
+    },
+    {
+      id: 'lock',
+      header: 'Lock',
+      cell: (n) =>
+        n.isLocked ? (
+          <LockBadge isYou={n.lockedByUserId === user.userId} />
+        ) : (
+          <span className={styles.muted}>Not locked</span>
+        ),
+    },
+  ];
+
+  const filterCount = countFilters(params);
+
+  return (
+    <>
+      <PageHeader
+        eyebrow="Master name index"
+        title="Names"
+        meta="Find a person or business before you enter one."
+        actions={
+          canCreate && (
+            <a className={styles.primaryLink} href={classicCreate}>
+              <Plus aria-hidden="true" />
+              New name
+              {bindings && <kbd aria-hidden="true">{showBinding(bindings.new)}</kbd>}
+            </a>
+          )
+        }
+      />
+      {settingsError !== undefined && settingsError !== null && (
+        <ProblemMessage error={settingsError} action="Could not load your agency's settings" />
+      )}
+      {/* Remounted only when the URL's filters change from outside the form (Back, Forward, a link), so it shows the
+          filters of the search they restore; the form's own Search keeps it, its focus and its open Refine. */}
+      <SearchForm
+        key={formKey}
+        params={params}
+        onApply={(f) => {
+          applied.current = JSON.stringify(filterValues({ ...params, ...f }));
+          update({ ...f, page: 1 });
+        }}
+      />
+      {identifierInAddress ? (
+        <StatusMessage kind="warning" title="Not searched">
+          The address holds what looks like an SSN or a license number, not a name. To find someone by one, use the
+          classic view.
+        </StatusMessage>
+      ) : error ? (
+        <ProblemMessage error={error} action="Could not search the names" />
+      ) : (
+        <section className={styles.listCard} aria-labelledby="names-results">
+          <div className={styles.summary}>
+            <h2 id="names-results" className={styles.summaryTitle}>
+              {searched ? 'Results' : 'Recently added'}
+            </h2>
+            {page && (
+              <p className={styles.muted} role="status">
+                {page.totalCount.toLocaleString()} {page.totalCount === 1 ? 'name' : 'names'}
+                {filterCount > 0 && ` · ${filterCount} ${filterCount === 1 ? 'filter' : 'filters'} applied`}
+              </p>
+            )}
+          </div>
+          <DataTable
+            label={searched ? 'Names found' : 'Recently added names'}
+            columns={columns}
+            rows={page?.items ?? []}
+            rowKey={(n) => n.id}
+            rowHref={(n) => `/app/names/${n.id}`}
+            sort={{ key: params.sort, descending: params.desc }}
+            onSortChange={(s) => update({ sort: s.key, desc: s.descending, page: 1 })}
+            isLoading={isFetching || (waitingForToday && !settingsError)}
+            empty={
+              waitingForToday
+                ? 'A search by age needs your agency’s settings, which could not be loaded.'
+                : searched
+                  ? 'No names match your search.'
+                  : 'No names yet.'
+            }
+          />
+          {page && (
+            <Pager
+              label="Name pages"
+              page={page.pageNumber}
+              pageSize={page.pageSize}
+              totalCount={page.totalCount}
+              onPageChange={(p) => update({ page: p })}
+              onPageSizeChange={(size) => update({ size, page: 1 })}
+            />
+          )}
+        </section>
+      )}
+      <p className={styles.muted}>
+        Searching by driver’s license is in the classic view, so the number never goes into an address.{' '}
+        <a href="/names">
+          Open the classic names list <ExternalLink aria-hidden="true" width="0.9em" height="0.9em" />
+        </a>
+      </p>
+    </>
+  );
+}
+
+type FilterValues = Omit<NameListParams, 'sort' | 'desc' | 'page' | 'size'>;
+const refineKeys = [
+  'type',
+  'sex',
+  'race',
+  'hair',
+  'eye',
+  'dobFrom',
+  'dobTo',
+  'ageMin',
+  'ageMax',
+  'heightMin',
+  'heightMax',
+  'weightMin',
+  'weightMax',
+] as const satisfies readonly (keyof FilterValues)[];
+
+function filterValues(p: NameListParams): FilterValues {
+  const values: FilterValues = { q: p.q };
+  for (const k of refineKeys) (values as Record<string, unknown>)[k] = p[k];
+  return values;
+}
+
+function countFilters(p: NameListParams) {
+  return [p.q, ...refineKeys.map((k) => p[k])].filter((v) => v !== undefined && v !== '').length;
+}
+
+function hasFilters(p: NameListParams) {
+  return countFilters(p) > 0;
+}
+
+/** "" or a whole number within bounds; anything else is left out of the search (the URL schema does the same). */
+function wholeNumber(value: string): number | undefined {
+  if (!/^\d{1,4}$/.test(value.trim())) return undefined;
+  return Number(value.trim());
+}
+
+function inRange(value: string, min: number, max: number) {
+  const n = wholeNumber(value);
+  return n !== undefined && n >= min && n <= max;
+}
+
+/** Feet and inches as typed, to inches (the API's unit). */
+function toInches(feet: string, inches: string): number | undefined {
+  const f = wholeNumber(feet);
+  const i = wholeNumber(inches);
+  if (f === undefined && i === undefined) return undefined;
+  return (f ?? 0) * 12 + (i ?? 0);
+}
+
+function feetPart(total: number | undefined) {
+  return total === undefined ? '' : String(Math.floor(total / 12));
+}
+function inchPart(total: number | undefined) {
+  return total === undefined ? '' : String(total % 12);
+}
+
+/**
+ * The search. It applies on Search (or Enter), not on every keystroke, so a slow in-car connection is not flooded.
+ * The name box comes first; the refine filters are one disclosure away and open by themselves when one is set.
+ */
+function SearchForm({ params, onApply }: { params: NameListParams; onApply: (f: FilterValues) => void }) {
+  const [q, setQ] = useState(params.q ?? '');
+  const [type, setType] = useState(params.type ?? '');
+  const [sex, setSex] = useState(params.sex ?? '');
+  const [race, setRace] = useState(params.race ?? '');
+  const [hair, setHair] = useState(params.hair ?? '');
+  const [eye, setEye] = useState(params.eye ?? '');
+  const [dobFrom, setDobFrom] = useState(params.dobFrom ?? '');
+  const [dobTo, setDobTo] = useState(params.dobTo ?? '');
+  const [ageMin, setAgeMin] = useState(params.ageMin?.toString() ?? '');
+  const [ageMax, setAgeMax] = useState(params.ageMax?.toString() ?? '');
+  const [hMinFt, setHMinFt] = useState(feetPart(params.heightMin));
+  const [hMinIn, setHMinIn] = useState(inchPart(params.heightMin));
+  const [hMaxFt, setHMaxFt] = useState(feetPart(params.heightMax));
+  const [hMaxIn, setHMaxIn] = useState(inchPart(params.heightMax));
+  const [wMin, setWMin] = useState(params.weightMin?.toString() ?? '');
+  const [wMax, setWMax] = useState(params.weightMax?.toString() ?? '');
+  const refineSet = refineKeys.some((k) => params[k] !== undefined);
+  const [refineOpen, setRefineOpen] = useState(refineSet);
+
+  const sexes = usePicklistOptions(NamePicklists.sex, 'Any');
+  const races = usePicklistOptions(NamePicklists.race, 'Any');
+  const hairs = usePicklistOptions(NamePicklists.hairColor, 'Any');
+  const eyes = usePicklistOptions(NamePicklists.eyeColor, 'Any');
+
+  const age = (v: string) => {
+    const n = wholeNumber(v);
+    return n !== undefined && n <= 120 ? n : undefined;
+  };
+  const typedRefine = [
+    type,
+    sex,
+    race,
+    hair,
+    eye,
+    dobFrom,
+    dobTo,
+    ageMin,
+    ageMax,
+    hMinFt,
+    hMinIn,
+    hMaxFt,
+    hMaxIn,
+    wMin,
+    wMax,
+  ].some((v) => v !== '');
+  const picklistFailed = [sexes, races, hairs, eyes].some((p) => p.error);
+  const minAge = age(ageMin);
+  const maxAge = age(ageMax);
+
+  // What the user typed that cannot be searched, by field. Nothing is dropped silently: a bad value is an error on its
+  // field and the search waits for it (the bounds are the Blazor list's, and the validators' for height and weight).
+  const [errors, setErrors] = useState<Partial<Record<string, string>>>({});
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    const found: Partial<Record<string, string>> = {};
+    // An identifier typed into the name box would go into the address, which browser history and proxy logs keep
+    // (spec, "Name search"). Business names may hold digits (7-Eleven, Route 66 Diner); an identifier's run of them
+    // may not be a name.
+    if (looksLikeIdentifier(q))
+      found.q = 'That looks like an SSN or a license number. To find someone by one, use the classic view.';
+    const ageError = 'A whole number from 0 to 120.';
+    if (ageMin.trim() && minAge === undefined) found.ageMin = ageError;
+    if (ageMax.trim() && maxAge === undefined) found.ageMax = ageError;
+    const weightError = 'A whole number of pounds, 1 to 1000.';
+    if (wMin.trim() && !inRange(wMin, 1, 1000)) found.wMin = weightError;
+    if (wMax.trim() && !inRange(wMax, 1, 1000)) found.wMax = weightError;
+    for (const [key, value, max] of [
+      ['hMinFt', hMinFt, 9],
+      ['hMaxFt', hMaxFt, 9],
+      ['hMinIn', hMinIn, 11],
+      ['hMaxIn', hMaxIn, 11],
+    ] as const)
+      if (value.trim() && !inRange(value, 0, max)) found[key] = `A whole number from 0 to ${max}.`;
+    // A height is 1 to 120 inches, as the validators.
+    for (const [key, total] of [
+      ['hMinFt', toInches(hMinFt, hMinIn)],
+      ['hMaxFt', toInches(hMaxFt, hMaxIn)],
+    ] as const)
+      if (!found[key] && total !== undefined && (total < 1 || total > 120))
+        found[key] = 'A height from 1 to 120 inches.';
+    setErrors(found);
+    if (Object.keys(found).length > 0) {
+      if (Object.keys(found).some((k) => k !== 'q')) setRefineOpen(true);
+      return;
+    }
+    onApply({
+      q: q.trim() || undefined,
+      type: type === 'Person' || type === 'Business' ? type : undefined,
+      sex: sex || undefined,
+      race: race || undefined,
+      hair: hair || undefined,
+      eye: eye || undefined,
+      dobFrom: dobFrom || undefined,
+      dobTo: dobTo || undefined,
+      ageMin: minAge,
+      ageMax: maxAge,
+      heightMin: toInches(hMinFt, hMinIn),
+      heightMax: toInches(hMaxFt, hMaxIn),
+      weightMin: wholeNumber(wMin),
+      weightMax: wholeNumber(wMax),
+    });
+  };
+  const clear = () => {
+    for (const set of [setQ, setType, setSex, setRace, setHair, setEye, setDobFrom, setDobTo, setAgeMin, setAgeMax])
+      set('');
+    for (const set of [setHMinFt, setHMinIn, setHMaxFt, setHMaxIn, setWMin, setWMax]) set('');
+    // Every key set to undefined: the route merges the change into the current search, so a missing key would keep it.
+    const empty: FilterValues = { q: undefined };
+    for (const k of refineKeys) (empty as Record<string, unknown>)[k] = undefined;
+    onApply(empty);
+  };
+
+  return (
+    <form role="search" aria-label="Search names" className={styles.search} onSubmit={submit}>
+      <div className={styles.searchMain}>
+        <TextField
+          label="Part of a name"
+          description="One last, first, middle or business name, or part of it: Garza, or Ana. Not both at once."
+          type="search"
+          value={q}
+          onChange={setQ}
+          error={errors.q}
+          maxLength={100}
+          autoComplete="off"
+        />
+        <div className={styles.searchActions}>
+          <Button type="submit" variant="primary">
+            <Search aria-hidden="true" />
+            Search
+          </Button>
+          <Button
+            variant="secondary"
+            aria-expanded={refineOpen}
+            aria-controls="names-refine"
+            onPress={() => setRefineOpen((o) => !o)}
+          >
+            <SlidersHorizontal aria-hidden="true" />
+            Refine
+          </Button>
+          {(q || refineSet || (params.q ?? '') !== '' || typedRefine) && (
+            <Button variant="quiet" onPress={clear}>
+              <X aria-hidden="true" />
+              Clear
+            </Button>
+          )}
+        </div>
+      </div>
+      <fieldset id="names-refine" className={styles.refine} hidden={!refineOpen}>
+        <legend className={styles.refineTitle}>Refine by what you know</legend>
+        {picklistFailed && (
+          <p className={styles.muted} role="status">
+            Some lists could not be loaded, so they offer only “Any”. Reload the page to try again.
+          </p>
+        )}
+        <div className={styles.refineGrid}>
+          <SelectField
+            label="Type"
+            options={[
+              { id: '', label: 'People and businesses' },
+              { id: 'Person', label: 'Person' },
+              { id: 'Business', label: 'Business' },
+            ]}
+            selectedKey={type}
+            onSelectionChange={setType}
+          />
+          <SelectField label="Sex" options={sexes.options} selectedKey={sex} onSelectionChange={setSex} />
+          <SelectField label="Race" options={races.options} selectedKey={race} onSelectionChange={setRace} />
+          <SelectField label="Hair" options={hairs.options} selectedKey={hair} onSelectionChange={setHair} />
+          <SelectField label="Eyes" options={eyes.options} selectedKey={eye} onSelectionChange={setEye} />
+          <TextField
+            label="Age from"
+            value={ageMin}
+            onChange={setAgeMin}
+            maxLength={3}
+            description="0 to 120"
+            error={errors.ageMin}
+          />
+          <TextField
+            label="Age to"
+            value={ageMax}
+            onChange={setAgeMax}
+            maxLength={3}
+            error={errors.ageMax}
+            description={
+              minAge !== undefined && maxAge !== undefined && minAge > maxAge ? 'Age from is above age to' : '0 to 120'
+            }
+          />
+          <TextField label="Born from" type="date" value={dobFrom} onChange={setDobFrom} />
+          <TextField label="Born to" type="date" value={dobTo} onChange={setDobTo} />
+          <TextField label="Weight from (lb)" value={wMin} onChange={setWMin} maxLength={4} error={errors.wMin} />
+          <TextField label="Weight to (lb)" value={wMax} onChange={setWMax} maxLength={4} error={errors.wMax} />
+          <TextField label="Height from (ft)" value={hMinFt} onChange={setHMinFt} maxLength={1} error={errors.hMinFt} />
+          <TextField label="Height from (in)" value={hMinIn} onChange={setHMinIn} maxLength={2} error={errors.hMinIn} />
+          <TextField label="Height to (ft)" value={hMaxFt} onChange={setHMaxFt} maxLength={1} error={errors.hMaxFt} />
+          <TextField label="Height to (in)" value={hMaxIn} onChange={setHMaxIn} maxLength={2} error={errors.hMaxIn} />
+        </div>
+      </fieldset>
+    </form>
+  );
+}

@@ -1,0 +1,162 @@
+using FluentValidation;
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Cases.Queries.GetCaseByIncident;
+using Modules.Records.Application.Cases.Queries.GetCaseFilings;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
+
+namespace Modules.Records.Application.Printing.Reports;
+
+/// <summary>
+/// Prints a case report (1.7): the case summary and its status history, screening and solvability, the activity
+/// log, tasks and prosecutor filings (number, status, decision; the packet has its own export). Read through the
+/// queries the case page uses. Pass the case's own id (the API) or its incident's record number (the case page).
+/// </summary>
+[RequiresPermission(Permissions.RecordsPrint)]
+public sealed record PrintCaseReportCommand(
+    Guid? CaseId = null, long? IncidentRecordNumber = null, IReadOnlyList<string>? Sections = null, string? Recipient = null)
+    : IRequest<RecordReport>;
+
+public sealed class PrintCaseReportValidator : AbstractValidator<PrintCaseReportCommand>
+{
+    public PrintCaseReportValidator()
+    {
+        RuleFor(x => x).Must(x => (x.CaseId is not null) ^ (x.IncidentRecordNumber is not null))
+            .WithMessage("Name the case by its id or its incident's record number, not both.");
+        RuleForEach(x => x.Sections).Must(code => PrintSections.CaseReport.Contains(code, StringComparer.OrdinalIgnoreCase))
+            .WithMessage(code => $"'{code}' is not a section of the case report. Use {string.Join(", ", PrintSections.CaseReport)}.");
+        RuleFor(x => x.Recipient).MaximumLength(RecordOutputs.RecipientMaxLength);
+    }
+}
+
+public sealed class PrintCaseReportHandler(
+    ISender sender,
+    IApplicationDbContext db,
+    ITenantProvider tenant,
+    ICurrentUserContext currentUser,
+    IAgencyTimeZoneProvider timeZones,
+    ICaseAssigneeDirectory directory,
+    IUserLookupService users,
+    IMugshotStorageService storage) : IRequestHandler<PrintCaseReportCommand, RecordReport>
+{
+    private static readonly IReadOnlyDictionary<string, string[]> Needs = new Dictionary<string, string[]>();
+
+    public async Task<RecordReport> Handle(PrintCaseReportCommand request, CancellationToken cancellationToken)
+    {
+        if (!currentUser.HasPermission(Permissions.CaseRead))
+            throw new UnauthorizedAccessException("Printing a case needs permission to read cases.");
+
+        // The case page reads a case by its incident; the API names the case itself. Either way through the incidents
+        // table, whose agency and soft-delete filters apply: a deleted incident's case is not printable.
+        var incidentRecordNumber = request.IncidentRecordNumber is { } byNumber
+            ? await db.Incidents.AsNoTracking().Where(i => i.RecordNumber == byNumber)
+                .Select(i => (long?)i.RecordNumber).FirstOrDefaultAsync(cancellationToken)
+            : await (from c in db.Cases.AsNoTracking()
+                     join i in db.Incidents.AsNoTracking() on c.IncidentId equals i.Id
+                     where c.Id == request.CaseId
+                     select (long?)i.RecordNumber).FirstOrDefaultAsync(cancellationToken);
+        if (incidentRecordNumber is null)
+            throw new InvalidOperationException("Case record not found.");
+
+        var detail = await sender.Send(new GetCaseByIncidentQuery(incidentRecordNumber.Value), cancellationToken)
+            ?? throw new InvalidOperationException("Case record not found.");
+        var s = detail.Summary;
+
+        var p = new ReportPrinter(db, tenant, currentUser, timeZones, directory, users, storage);
+        await p.LoadAsync(cancellationToken);
+        var notIncluded = new List<string>();
+        var sections = p.Sections(request.Sections, p.Settings.CaseSections, PrintSections.CaseReport, Needs, notIncluded);
+        var number = string.IsNullOrWhiteSpace(s.IncidentNum) ? $"#{s.IncidentRecordNumber}" : s.IncidentNum;
+
+        var built = new List<ReportSection>
+        {
+            new(PrintSections.Front, "Case", [
+                new ReportFields([
+                    new("Incident", number),
+                    new("Summary", s.IncidentSummary),
+                    new("Status", CaseStatuses.Label(s.Status)),
+                    new("Disposition", s.Disposition is null ? null : CaseDispositions.Label(s.Disposition)),
+                    new("Disposition reason", detail.DispositionReason),
+                    new("Investigator", s.PrimaryInvestigatorName ?? "Unassigned"),
+                    new("Unit", s.AssignedUnitName),
+                    new("Opened", p.Time(s.OpenedAtUtc)),
+                    new("Assigned", s.AssignedAtUtc is { } assigned ? p.Time(assigned) : null),
+                    new("Closed", s.ClosedAtUtc is { } closed ? p.Time(closed) : null),
+                    new("Top offense", s.TopOffense),
+                ]),
+                new ReportTable(["When", "What", "Detail", "By"],
+                    // Oldest first: the query's newest-first order (with its tie-breaker for events at one instant), reversed.
+                    Enumerable.Reverse(detail.History).Select(h => (IReadOnlyList<string?>)[
+                        p.Time(h.OnUtc), h.Title, Join(h.Detail, h.Reason), h.ByName]).ToList(), "No history."),
+            ]),
+        };
+
+        if (sections.Contains(PrintSections.Screening))
+        {
+            var blocks = new List<ReportBlock>();
+            if (detail.Screening is { } screening)
+                blocks.Add(new ReportFields([
+                    new("Screening decision", screening.Decision == CaseScreening.Declined ? "Screened out" : "Screened in"),
+                    new("Reason", screening.DeclineReasonLabel),
+                    new("Screened", $"{p.Time(screening.ScreenedAtUtc)}{(screening.ScreenedByName is null ? "" : ", " + screening.ScreenedByName)}"),
+                ]));
+            if (detail.Solvability?.Current is { } current)
+                blocks.Add(new ReportFields([
+                    new("Solvability score", $"{current.Score} of {detail.Solvability.MaxScore} (threshold {detail.Solvability.Threshold})"),
+                    new("Factors", current.Factors.Count == 0 ? "None" : string.Join("; ", current.Factors.Select(SolvabilityFactors.Label))),
+                    new("Assessed", $"{p.Time(current.AssessedOnUtc)}{(current.AssessedByName is null ? "" : ", " + current.AssessedByName)}"),
+                ]));
+            built.Add(new ReportSection(PrintSections.Screening, "Screening and solvability",
+                blocks.Count > 0 ? blocks : [new ReportNote("Not screened.")]));
+        }
+
+        if (sections.Contains(PrintSections.Activities))
+            built.Add(new ReportSection(PrintSections.Activities, "Activity log", [
+                new ReportTable(["Performed", "Activity", "Summary", "By"],
+                    Enumerable.Reverse(detail.Activities).Select(a => (IReadOnlyList<string?>)[
+                        p.Time(a.PerformedOnUtc), a.TypeLabel + (a.IsStruck ? " (struck)" : ""), a.Summary, a.PerformedByName]).ToList(),
+                    "No activity logged."),
+            ]));
+
+        if (sections.Contains(PrintSections.Tasks))
+            built.Add(new ReportSection(PrintSections.Tasks, "Tasks", [
+                new ReportTable(["Due", "Task", "Instructions", "Assigned to", "Status"],
+                    // In the case page's order: open tasks by due date, then those done or cancelled.
+                    detail.Tasks.Select(t => (IReadOnlyList<string?>)[
+                        t.DueOn.ToString("MM/dd/yyyy", System.Globalization.CultureInfo.InvariantCulture), t.TypeLabel,
+                        t.Instructions, t.AssigneeName, t.Status + (t.IsOverdue ? " (overdue)" : "")]).ToList(), "No tasks."),
+            ]));
+
+        var juvenile = false;
+        if (sections.Contains(PrintSections.Filings))
+        {
+            var filings = await sender.Send(new GetCaseFilingsQuery(s.Id), cancellationToken);
+            // A defendant is marked by the exports' rule, at the incident's occurred date (else the case's opening).
+            var facts = new Export.LinkedRecordFacts(db);
+            await facts.LoadAsync((filings?.Filings ?? []).Select(f => (Guid?)f.DefendantNameId), [s.IncidentId], cancellationToken);
+            var conduct = facts.OccurredOn(s.IncidentId, p.Zone)
+                ?? TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(s.OpenedAtUtc, DateTimeKind.Utc), p.Zone).Date;
+            bool IsJuvenile(Guid nameId) => Export.ExportContext.WasJuvenile([facts.BirthOf(nameId)], [conduct], p.AdultCriminalAge);
+            juvenile = (filings?.Filings ?? []).Any(f => IsJuvenile(f.DefendantNameId));
+            built.Add(new ReportSection(PrintSections.Filings, "Prosecutor filings", [
+                new ReportTable(["Filing", "Defendant", "Office", "Status", "Filed", "Decision"],
+                    (filings?.Filings ?? []).OrderBy(f => f.Number).Select(f => (IReadOnlyList<string?>)[
+                        f.Number.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                        f.DefendantName + (IsJuvenile(f.DefendantNameId) ? " (JUVENILE)" : ""), f.ProsecutorOffice,
+                        f.StatusLabel, f.FiledAtUtc is { } filed ? p.Time(filed) : null,
+                        f.DecidedAtUtc is { } decided ? Join(p.Time(decided), f.DeclineReasonLabel) : null]).ToList(), "No filings."),
+            ]));
+        }
+
+        var printed = built.Select(x => x.Code).Where(c => c != PrintSections.Front).ToList();
+        var reservation = await p.LogAsync(RecordOutputs.CaseReport, "Case", s.Id, s.IncidentRecordNumber,
+            printed, request.Recipient, cancellationToken);
+        var header = await p.HeaderAsync(reservation, request.Recipient, containsJuvenile: juvenile, cancellationToken);
+        return new RecordReport(header, "Case report", $"Case on incident {number}", null, built, notIncluded);
+    }
+
+    private static string? Join(string? a, string? b) =>
+        string.IsNullOrWhiteSpace(a) ? b : string.IsNullOrWhiteSpace(b) ? a : $"{a}. {b}";
+}
