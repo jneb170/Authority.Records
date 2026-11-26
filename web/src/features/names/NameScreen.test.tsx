@@ -1,0 +1,113 @@
+// The name profile mounted with its record and the agency settings as fixtures: the router, the session and the API
+// are replaced, so this checks what the screen shows from what the API returns.
+import type { ReactNode } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen } from '@testing-library/react';
+import { vi } from 'vitest';
+import { axe } from 'vitest-axe';
+import type { Name } from './api';
+
+const settings = {
+  agencyId: 'a',
+  agencyName: 'Demo',
+  timeZoneId: 'America/Chicago',
+  timeDisplayFormat: '24h',
+  lockTimeoutSeconds: 600,
+  narrativeLockTimeoutSeconds: 600,
+  hotkeys: {},
+};
+const user = { userId: 'me', permissions: ['name.read', 'name.write', 'name.merge'] };
+let record: Name;
+
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({ children, params }: { children: ReactNode; params?: { nameId?: string } }) => (
+    <a href={params?.nameId ? `/app/names/${params.nameId}` : '/app/names'}>{children}</a>
+  ),
+  useBlocker: () => ({ status: 'idle' }),
+  useNavigate: () => vi.fn(),
+  useRouterState: () => undefined,
+}));
+vi.mock('../../api/agency', () => ({ useAgencySettings: () => ({ data: settings, error: null }) }));
+vi.mock('../../auth/session', () => ({
+  useCurrentUser: () => user,
+  hasPermission: (u: typeof user, p: string) => u.permissions.includes(p),
+}));
+vi.mock('./api', async (original) => ({
+  ...(await original<typeof import('./api')>()),
+  nameQuery: (id: string) => ({ queryKey: ['names', 'detail', id], queryFn: () => Promise.resolve(record) }),
+  picklistQuery: (type: string) => ({ queryKey: ['picklists', type], queryFn: () => Promise.resolve([]) }),
+}));
+
+const { NameScreen } = await import('./NameScreen');
+
+const base = {
+  id: '11111111-1111-4111-8111-111111111111',
+  recordNumber: 10000,
+  jurisdictionId: 'j',
+  agencyId: 'a',
+  nameType: 'Person',
+  lastOrBusinessName: 'Carter',
+  firstName: 'Marcus',
+  dateOfBirth: '1994-03-12T00:00:00',
+  socialSecurityNumber: '***-**-6789',
+  isLocked: false,
+  lockedByUserId: null,
+  isRetired: false,
+  createdBy: 'u',
+  modifiedBy: null,
+  createdAtUtc: '2026-01-01T12:00:00',
+  updatedAtUtc: '2026-01-02T12:00:00',
+} as unknown as Name;
+
+function show(name: Name) {
+  record = name;
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <NameScreen id={name.id} />
+    </QueryClientProvider>,
+  );
+}
+
+describe('NameScreen', () => {
+  it('shows the SSN exactly as the API returns it', async () => {
+    const { container } = show(base);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Carter, Marcus' })).toBeInTheDocument();
+    expect(screen.getByText('***-**-6789')).toBeInTheDocument();
+    expect(screen.queryByText(/6789/, { selector: ':not(dd)' })).toBeNull();
+    expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('says a merged-away record was merged, links to the survivor, and offers no change', async () => {
+    show({
+      ...base,
+      isRetired: true,
+      mergedIntoNameId: '22222222-2222-4222-8222-222222222222',
+      mergedIntoRecordNumber: 10007,
+      mergedAtUtc: '2026-02-01T12:00:00',
+    } as Name);
+    expect(await screen.findByText('This record was merged away')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'name No. 10007' })).toHaveAttribute(
+      'href',
+      '/app/names/22222222-2222-4222-8222-222222222222',
+    );
+    expect(screen.queryByRole('link', { name: /Merge with another name/ })).toBeNull();
+  });
+
+  it('shows a business without the person-only cards', async () => {
+    show({ ...base, nameType: 'Business', lastOrBusinessName: 'Quick Stop, LLC', firstName: null } as Name);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Quick Stop, LLC' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Physical description' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Identification' })).toBeNull();
+    expect(screen.getByText('Secondary')).toBeInTheDocument();
+  });
+
+  it('says so when the address holds no name id', () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <NameScreen id="not-an-id" />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByRole('heading', { level: 1, name: 'Name not found' })).toBeInTheDocument();
+  });
+});
