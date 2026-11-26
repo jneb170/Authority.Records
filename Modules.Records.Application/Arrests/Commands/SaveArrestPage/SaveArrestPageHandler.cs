@@ -68,6 +68,12 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
             incidentIdsToRemove.Remove(primaryIncidentId.Value);
         }
 
+        // Linking another name, or copying the linked one afresh, needs its read permission, as linking an incident
+        // does (roadmap 1.3): the page's name picker and its "Copy current Name" read the name, and the save copies its
+        // details into the snapshot the arrest then shows. Refused as a name not found, so nothing is said about it.
+        if ((request.NameId != arrest.NameId || request.RefreshAtTimeOfName) && !_dbContext.Access.CanReadNames)
+            throw new InvalidOperationException("Linked name not found.");
+
         // A retired name resolves to the record it was merged into.
         var name = await ActiveNames.FindAsync(_dbContext, request.NameId, jurisdictionId, cancellationToken)
             ?? throw new InvalidOperationException("Linked name not found.");
@@ -124,7 +130,7 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
 
         if (request.AtTimeOfName is not null)
         {
-            await EnsureSnapshotChoicesAsync(request.AtTimeOfName, snapshot, jurisdictionId, cancellationToken);
+            await EnsureSnapshotChoicesAsync(request.AtTimeOfName, snapshot, name, jurisdictionId, cancellationToken);
 
             if (snapshot is null)
             {
@@ -244,8 +250,11 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
                 .ToListAsync(cancellationToken);
 
             // Re-sending a charge that is already linked is a no-op, even one since retired; only a new link must be
-            // to an active charge that follows the agency's state.
+            // to an active charge that follows the agency's state, from the agency's own catalog (the one the page's
+            // charge search offers, D32).
             var newCharges = charges.Where(c => !existingChargeIds.Contains(c.Id)).ToList();
+            if (newCharges.Any(c => c.AgencyId != _tenantProvider.GetAgencyId()))
+                throw new InvalidOperationException("One or more charges were not found.");
             if (newCharges.Any(c => !c.IsActive))
                 throw new InvalidOperationException("Only active charges can be linked.");
 
@@ -271,31 +280,58 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
     /// <summary>
     /// The arrestee snapshot's picklist values are the agency's active choices, and its addresses are locations in
     /// the jurisdiction with their own record numbers, as the page's pickers fill them. A value the snapshot already
-    /// holds is kept as it is.
+    /// holds is kept as it is, and so is one the linked name holds: the page's "Copy current Name" fills the snapshot
+    /// from the name, which the jurisdiction's agencies share, so its values may be another agency's items or since
+    /// deactivated, and its address locations ones the user's roles may not search for; the save copies them unchecked
+    /// when no snapshot is sent.
     /// </summary>
-    private async Task EnsureSnapshotChoicesAsync(NameSnapshotInput input, ArrestNameSnapshot? stored, Guid jurisdictionId, CancellationToken cancellationToken)
+    private async Task EnsureSnapshotChoicesAsync(NameSnapshotInput input, ArrestNameSnapshot? stored, Name name, Guid jurisdictionId, CancellationToken cancellationToken)
     {
+        static Guid? Kept(Guid? sent, Guid? stored, Guid? fromName) => sent is not null && sent == fromName ? sent : stored;
+
         foreach (var (type, value, kept, field) in new (string, Guid?, Guid?, string)[]
         {
-            (PicklistTypes.Sex, input.SexId, stored?.SexId, "sex"),
-            (PicklistTypes.Race, input.RaceId, stored?.RaceId, "race"),
-            (PicklistTypes.HairColor, input.HairColorId, stored?.HairColorId, "hair color"),
-            (PicklistTypes.EyeColor, input.EyeColorId, stored?.EyeColorId, "eye color"),
-            (PicklistTypes.Suffix, input.SuffixId, stored?.SuffixId, "suffix"),
-            (PicklistTypes.State, input.DriversLicenseStateId, stored?.DriversLicenseStateId, "driver's license state"),
+            (PicklistTypes.Sex, input.SexId, Kept(input.SexId, stored?.SexId, name.SexId), "sex"),
+            (PicklistTypes.Race, input.RaceId, Kept(input.RaceId, stored?.RaceId, name.RaceId), "race"),
+            (PicklistTypes.HairColor, input.HairColorId, Kept(input.HairColorId, stored?.HairColorId, name.HairColorId), "hair color"),
+            (PicklistTypes.EyeColor, input.EyeColorId, Kept(input.EyeColorId, stored?.EyeColorId, name.EyeColorId), "eye color"),
+            (PicklistTypes.Suffix, input.SuffixId, Kept(input.SuffixId, stored?.SuffixId, name.SuffixId), "suffix"),
+            (PicklistTypes.State, input.DriversLicenseStateId, Kept(input.DriversLicenseStateId, stored?.DriversLicenseStateId, name.DriversLicenseStateId), "driver's license state"),
         })
             await NameProfileRules.EnsurePicklistItemAsync(_dbContext, _tenantProvider, type, value, kept, field, cancellationToken);
 
-        if (input.PrimaryAddress?.LocationId is { } primary && primary != stored?.PrimaryLocationId)
-            await EnsureLocationAsync(primary, input.PrimaryAddress.LocationRecordNumber, jurisdictionId, "The primary address's location was not found.", cancellationToken);
-        if (input.SecondaryAddress?.LocationId is { } secondary && secondary != stored?.SecondaryLocationId)
-            await EnsureLocationAsync(secondary, input.SecondaryAddress.LocationRecordNumber, jurisdictionId, "The secondary address's location was not found.", cancellationToken);
+        Guid?[] namesOwn = [name.PrimaryLocationId, name.SecondaryLocationId];
+        await EnsureAddressAsync(input.PrimaryAddress, stored?.PrimaryLocationId, stored?.PrimaryLocationRecordNumber, namesOwn, "primary", jurisdictionId, cancellationToken);
+        await EnsureAddressAsync(input.SecondaryAddress, stored?.SecondaryLocationId, stored?.SecondaryLocationRecordNumber, namesOwn, "secondary", jurisdictionId, cancellationToken);
     }
 
-    /// <summary>A location in the jurisdiction, with <paramref name="recordNumber"/> when one is given.</summary>
-    private async Task EnsureLocationAsync(Guid locationId, long? recordNumber, Guid jurisdictionId, string message, CancellationToken cancellationToken)
+    /// <summary>
+    /// An address's location and its record number, checked together whenever either differs from what the snapshot
+    /// holds: a location in the jurisdiction with that record number, and no record number without a location. A
+    /// location the linked name itself has is not a new choice of the user's, so it needs no location read permission.
+    /// </summary>
+    private async Task EnsureAddressAsync(
+        NameSnapshotAddressDto? address, Guid? storedLocationId, long? storedRecordNumber, IReadOnlyCollection<Guid?> namesOwn, string which,
+        Guid jurisdictionId, CancellationToken cancellationToken)
     {
-        if (!await _dbContext.Locations.AsNoTracking().AnyAsync(
+        if (address is null || (address.LocationId == storedLocationId && address.LocationRecordNumber == storedRecordNumber))
+            return;
+
+        if (address.LocationId is { } locationId)
+            await EnsureLocationAsync(locationId, address.LocationRecordNumber, jurisdictionId, $"The {which} address's location was not found.", cancellationToken,
+                newlyChosen: !namesOwn.Contains(locationId));
+        else if (address.LocationRecordNumber is not null)
+            throw new InvalidOperationException($"The {which} address's location record number was sent without the location.");
+    }
+
+    /// <summary>
+    /// A location in the jurisdiction, with <paramref name="recordNumber"/> when one is given. One the user chose needs
+    /// the location read permission the page's location picker asks for (roadmap 1.3), refused as not found.
+    /// </summary>
+    private async Task EnsureLocationAsync(Guid locationId, long? recordNumber, Guid jurisdictionId, string message, CancellationToken cancellationToken,
+        bool newlyChosen = true)
+    {
+        if ((newlyChosen && !_dbContext.Access.CanReadLocations) || !await _dbContext.Locations.AsNoTracking().AnyAsync(
                 l => l.Id == locationId && l.JurisdictionId == jurisdictionId && (recordNumber == null || l.RecordNumber == recordNumber),
                 cancellationToken))
             throw new InvalidOperationException(message);

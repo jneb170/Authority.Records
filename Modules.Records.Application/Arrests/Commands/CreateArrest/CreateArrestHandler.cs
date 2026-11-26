@@ -50,6 +50,14 @@ public sealed class CreateArrestHandler : IRequestHandler<CreateArrestCommand, l
         if (agencyId == Guid.Empty)
             throw new InvalidOperationException("Select an active agency before creating an arrest.");
 
+        // Linking a name or a location needs its read permission, as linking an incident does (roadmap 1.3): the
+        // page's pickers read them, and the create copies the name's details into the arrestee snapshot. Refused as
+        // not found, so nothing is said about the record.
+        if (!_dbContext.Access.CanReadNames)
+            throw new InvalidOperationException("Linked name not found.");
+        if (request.LocationId.HasValue && !_dbContext.Access.CanReadLocations)
+            throw new InvalidOperationException("Linked location not found.");
+
         // A retired name resolves to the record it was merged into.
         var name = await ActiveNames.FindAsync(_dbContext, request.NameId, jurisdictionId, cancellationToken)
             ?? throw new InvalidOperationException("Linked name not found.");

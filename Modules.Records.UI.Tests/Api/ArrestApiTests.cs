@@ -489,6 +489,119 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         Assert.True(both.GetProperty("errors").TryGetProperty("RefreshAtTimeOfName", out _));
     }
 
+    /// <summary>
+    /// 1.25 PR 8 (roadmap 1.3's rule, found by the citations session): linking a name or a location to an arrest needs
+    /// its read permission, as linking an incident does, since the create and the save copy the name's details into the
+    /// snapshot the arrest shows. Refused as not found; what the arrest already links is kept and saved as before.
+    /// </summary>
+    [Fact]
+    public async Task ARoleThatCannotReadNamesOrLocations_LinksNoneToAnArrest()
+    {
+        // The agency's roles are set before anyone in it signs in, as the agency's role cache is read once.
+        var agency = Guid.NewGuid();
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Officer,
+            RolePermissions.For(RoleNames.Officer).Where(p => p is not (Permissions.NameRead or Permissions.LocationRead)).ToArray());
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var nameId = await CreatePersonAsync(supervisor);
+        var otherName = await CreatePersonAsync(supervisor);
+        var locationId = await CreateLocationAsync(supervisor);
+        var otherLocation = await CreateLocationAsync(supervisor);
+        var id = (await JsonAsync(await supervisor.PostAsync("/api/v1/arrests",
+            new { nameId, arrestedAt = "2026-11-20T14:30:00", locationId }), HttpStatusCode.Created)).GetProperty("id").GetGuid();
+
+        Assert.Equal("Linked name not found.", (await Problem.ReadAsync(await officer.PostAsync("/api/v1/arrests",
+            new { nameId, arrestedAt = "2026-11-20T14:30:00" }), HttpStatusCode.UnprocessableEntity)).GetProperty("detail").GetString());
+
+        Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/arrests/{id}/lock")).StatusCode);
+        foreach (var refused in new object[]
+        {
+            new { nameId = otherName, arrestedAt = "2026-11-20T14:30:00", locationId },
+            new { nameId, arrestedAt = "2026-11-20T14:30:00", locationId, refreshAtTimeOfName = true },
+            new { nameId, arrestedAt = "2026-11-20T14:30:00", locationId = otherLocation },
+        })
+            await Problem.ReadAsync(await officer.PutAsync($"/api/v1/arrests/{id}", refused), HttpStatusCode.UnprocessableEntity);
+
+        // What the arrest already links is kept, and the rest of the arrest saves.
+        var saved = await JsonAsync(await officer.PutAsync($"/api/v1/arrests/{id}", new { nameId, arrestedAt = "2026-11-20T15:00:00", locationId }));
+        Assert.Equal(nameId, saved.GetProperty("nameId").GetGuid());
+        Assert.Equal(locationId, saved.GetProperty("locationId").GetGuid());
+        Assert.Equal("2026-11-20T15:00:00", saved.GetProperty("arrestedAt").GetString());
+    }
+
+    /// <summary>
+    /// 1.25 PR 8 (found by the citations session): names are shared by the jurisdiction's agencies and picklist items
+    /// are not, so "Copy current Name" may fill the snapshot with another agency's item, or one since switched off. The
+    /// save keeps a value the linked name holds, as it keeps one the snapshot holds; any other must be one of the
+    /// agency's active items. An address's record number is checked with its location, and is refused without one.
+    /// </summary>
+    [Fact]
+    public async Task TheSnapshot_KeepsTheLinkedNamesOwnValues_AndChecksAnAddressWithItsRecordNumber()
+    {
+        var agencyA = Guid.NewGuid();
+        var agencyB = Guid.NewGuid();
+        using var officerA = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agencyA));
+        using var officerB = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agencyB));
+        var lastName = $"Shared{Guid.NewGuid():N}";
+        var nameId = await CreatePersonAsync(officerB, lastName);
+        var id = await CreateArrestAsync(officerA, nameId);
+
+        // Agency B describes the person afterwards, with its own items and its own address.
+        var bSex = await host.AddPicklistItemAsync(agencyB, PicklistTypes.Sex, "F", "Female (B)");
+        var bOtherSex = await host.AddPicklistItemAsync(agencyB, PicklistTypes.Sex, "M", "Male (B)");
+        var home = await CreateLocationAsync(officerB);
+        var homeNumber = (await JsonAsync(await officerB.GetAsync($"/api/v1/locations/{home}"))).GetProperty("recordNumber").GetInt64();
+        Assert.Equal(HttpStatusCode.NoContent, (await officerB.PostAsync($"/api/v1/names/{nameId}/lock")).StatusCode);
+        await JsonAsync(await officerB.PutAsync($"/api/v1/names/{nameId}", new
+        {
+            nameType = "Person", lastOrBusinessName = lastName, firstName = "Pat", sexId = bSex, primaryLocationId = home,
+        }));
+        Assert.Equal(HttpStatusCode.NoContent, (await officerB.DeleteAsync($"/api/v1/names/{nameId}/lock")).StatusCode);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await officerA.PostAsync($"/api/v1/arrests/{id}/lock")).StatusCode);
+        object Save(Guid? sexId, object? primaryAddress = null) => new
+        {
+            nameId, arrestedAt = "2026-11-20T14:30:00",
+            atTimeOfName = new { nameType = "Person", lastOrBusinessName = lastName, firstName = "Pat", sexId, primaryAddress },
+        };
+
+        // As the page sends it after "Copy current Name": the name's own sex and address, agency B's.
+        var copied = await JsonAsync(await officerA.PutAsync($"/api/v1/arrests/{id}",
+            Save(bSex, new { locationId = home, locationRecordNumber = homeNumber })));
+        Assert.Equal(bSex, copied.GetProperty("atTimeOfName").GetProperty("sexId").GetGuid());
+        Assert.Equal(home, copied.GetProperty("atTimeOfName").GetProperty("primaryAddress").GetProperty("locationId").GetGuid());
+
+        // Another of agency B's items, which the name does not hold, is not agency A's to choose.
+        await Problem.ReadAsync(await officerA.PutAsync($"/api/v1/arrests/{id}", Save(bOtherSex)), HttpStatusCode.UnprocessableEntity);
+
+        // A record number travels with its location: another number for the same location, or one with no location, is refused.
+        await Problem.ReadAsync(await officerA.PutAsync($"/api/v1/arrests/{id}",
+            Save(bSex, new { locationId = home, locationRecordNumber = homeNumber + 1000 })), HttpStatusCode.UnprocessableEntity);
+        await Problem.ReadAsync(await officerA.PutAsync($"/api/v1/arrests/{id}",
+            Save(bSex, new { locationRecordNumber = homeNumber })), HttpStatusCode.UnprocessableEntity);
+    }
+
+    /// <summary>1.25 PR 8 (D32): a save links a charge from the agency's own catalog only, as the page's charge search offers.</summary>
+    [Fact]
+    public async Task ASave_LinksOnlyTheAgencysOwnCharges()
+    {
+        var agency = Guid.NewGuid();
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var nameId = await CreatePersonAsync(officer);
+        var id = await CreateArrestAsync(officer, nameId);
+        var own = await host.AddChargeAsync(agency);
+        var anotherAgencys = await host.AddChargeAsync(Guid.NewGuid());
+        Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/arrests/{id}/lock")).StatusCode);
+
+        await Problem.ReadAsync(await officer.PutAsync($"/api/v1/arrests/{id}",
+            new { nameId, arrestedAt = "2026-11-20T14:30:00", chargeIdsToAdd = new[] { own, anotherAgencys } }), HttpStatusCode.UnprocessableEntity);
+        Assert.Empty((await JsonAsync(await officer.GetAsync($"/api/v1/arrests/{id}/charges"))).EnumerateArray());
+
+        await JsonAsync(await officer.PutAsync($"/api/v1/arrests/{id}", new { nameId, arrestedAt = "2026-11-20T14:30:00", chargeIdsToAdd = new[] { own } }));
+        Assert.Equal(own, Assert.Single((await JsonAsync(await officer.GetAsync($"/api/v1/arrests/{id}/charges"))).EnumerateArray())
+            .GetProperty("chargeId").GetGuid());
+    }
+
     [Fact]
     public async Task AnotherUsersLock_StopsTheSave_TheTransitions_AndTheDelete()
     {

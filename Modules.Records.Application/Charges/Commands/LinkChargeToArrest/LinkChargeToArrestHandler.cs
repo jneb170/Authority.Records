@@ -25,7 +25,10 @@ public sealed class LinkChargeToArrestHandler : IRequestHandler<LinkChargeToArre
         _ = await _dbContext.Arrests.FirstOrDefaultAsync(a => a.Id == request.ArrestId, cancellationToken)
             ?? throw new InvalidOperationException("Arrest not found.");
 
-        var charge = await _dbContext.Charges.FirstOrDefaultAsync(c => c.Id == request.ChargeId, cancellationToken)
+        // The agency's own catalog, the one the page's charge search offers (D32): another agency's row in the
+        // jurisdiction is not found.
+        var agencyId = _tenantProvider.GetAgencyId();
+        var charge = await _dbContext.Charges.FirstOrDefaultAsync(c => c.Id == request.ChargeId && c.AgencyId == agencyId, cancellationToken)
             ?? throw new InvalidOperationException("Charge not found.");
 
         if (!charge.IsActive)
