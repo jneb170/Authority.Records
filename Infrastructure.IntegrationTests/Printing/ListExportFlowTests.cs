@@ -261,7 +261,7 @@ public sealed class ListExportFlowTests : MasterIndexHarness
         await Send(new Modules.Records.Application.Cases.Commands.OpenCase.OpenCaseCommand(incidentId));
 
         var query = new Modules.Records.Application.Cases.Queries.GetCases.GetCasesQuery(
-            Modules.Records.Application.Cases.Queries.GetCases.CaseQueue.All);
+            Modules.Records.Application.Cases.Queries.GetCases.CaseQueue.Open);
         var listed = await Send(query);
         var export = await Send(new ExportCaseListCommand(query));
 
@@ -275,6 +275,17 @@ public sealed class ListExportFlowTests : MasterIndexHarness
         await using var db = CreateDb();
         var output = await db.RecordOutputs.IgnoreQueryFilters().SingleAsync();
         Assert.Equal(RecordOutputs.CaseList, output.OutputType);
-        Assert.Contains("queue \"All\"", output.FilterDescription);
+        Assert.Contains("queue \"Open\"", output.FilterDescription);
+    }
+
+    [Fact]
+    public async Task A_case_export_of_the_all_queue_or_an_unknown_queue_is_refused_by_validation()
+    {
+        foreach (var queue in new[] { Modules.Records.Application.Cases.Queries.GetCases.CaseQueue.All, (Modules.Records.Application.Cases.Queries.GetCases.CaseQueue)99 })
+            await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => Send(new ExportCaseListCommand(
+                new Modules.Records.Application.Cases.Queries.GetCases.GetCasesQuery(queue))));
+
+        await using var db = CreateDb();
+        Assert.Empty(await db.RecordOutputs.IgnoreQueryFilters().ToListAsync());
     }
 }

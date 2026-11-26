@@ -12,7 +12,7 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261126195738_AddRecordContentVersion")]
+    [Migration("20261126201554_AddRecordContentVersion")]
     partial class AddRecordContentVersion
     {
         /// <inheritdoc />
@@ -3163,6 +3163,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                         .HasColumnType("nvarchar(30)")
                         .HasDefaultValue("");
 
+                    b.Property<bool?>("CargoTheft")
+                        .HasColumnType("bit");
+
                     b.Property<Guid>("ContentVersion")
                         .HasColumnType("uniqueidentifier");
 
@@ -3175,6 +3178,13 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                     b.Property<string>("Description")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("ExceptionalClearance")
+                        .HasMaxLength(1)
+                        .HasColumnType("nvarchar(1)");
+
+                    b.Property<DateOnly?>("ExceptionalClearanceDate")
+                        .HasColumnType("date");
 
                     b.Property<string>("IncidentNum")
                         .IsRequired()
@@ -5528,6 +5538,13 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                                 .IsRequired()
                                 .HasMaxLength(50)
                                 .HasColumnType("nvarchar(50)");
+
+                            b1.Property<string>("ExceptionalClearanceCode")
+                                .HasMaxLength(1)
+                                .HasColumnType("nvarchar(1)");
+
+                            b1.Property<DateOnly?>("ExceptionalClearanceDate")
+                                .HasColumnType("date");
 
                             b1.Property<string>("Kind")
                                 .IsRequired()

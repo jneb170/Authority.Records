@@ -12,8 +12,8 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261126195656_AddRecordContentVersion")]
-    partial class AddRecordContentVersion
+    [Migration("20261126194103_AddNibrsAdministrativeSegment")]
+    partial class AddNibrsAdministrativeSegment
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -1576,9 +1576,6 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                     b.Property<DateTime?>("ArrestedAtUtc")
                         .HasColumnType("TEXT");
 
-                    b.Property<Guid>("ContentVersion")
-                        .HasColumnType("TEXT");
-
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("TEXT");
 
@@ -2574,9 +2571,6 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                         .HasMaxLength(50)
                         .HasColumnType("TEXT");
 
-                    b.Property<Guid>("ContentVersion")
-                        .HasColumnType("TEXT");
-
                     b.Property<string>("CourtAppearanceTimeZoneId")
                         .HasMaxLength(64)
                         .HasColumnType("TEXT");
@@ -3163,8 +3157,8 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                         .HasColumnType("TEXT")
                         .HasDefaultValue("");
 
-                    b.Property<Guid>("ContentVersion")
-                        .HasColumnType("TEXT");
+                    b.Property<bool?>("CargoTheft")
+                        .HasColumnType("INTEGER");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("TEXT");
@@ -3174,6 +3168,13 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
 
                     b.Property<string>("Description")
                         .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ExceptionalClearance")
+                        .HasMaxLength(1)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateOnly?>("ExceptionalClearanceDate")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("IncidentNum")
@@ -3459,9 +3460,6 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
 
                     b.Property<string>("CommonPlaceName")
                         .HasMaxLength(250)
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid>("ContentVersion")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Coordinates")
@@ -3787,9 +3785,6 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                         .HasColumnType("TEXT");
 
                     b.Property<Guid>("AgencyId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid>("ContentVersion")
                         .HasColumnType("TEXT");
 
                     b.Property<DateTime>("CreatedAt")
@@ -4852,9 +4847,6 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                         .IsRequired()
                         .HasColumnType("TEXT");
 
-                    b.Property<Guid>("ContentVersion")
-                        .HasColumnType("TEXT");
-
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("TEXT");
 
@@ -5126,9 +5118,6 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
 
                     b.Property<string>("Color")
                         .HasMaxLength(50)
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid>("ContentVersion")
                         .HasColumnType("TEXT");
 
                     b.Property<DateTime>("CreatedAt")
@@ -5544,6 +5533,13 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                             b1.Property<string>("Disposition")
                                 .IsRequired()
                                 .HasMaxLength(50)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("ExceptionalClearanceCode")
+                                .HasMaxLength(1)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<DateOnly?>("ExceptionalClearanceDate")
                                 .HasColumnType("TEXT");
 
                             b1.Property<string>("Kind")

@@ -12,13 +12,23 @@ internal static class NibrsTestIncident
     public static readonly Guid UserId = Guid.NewGuid();
     public static readonly IModificationContext Context = new TestContext(UserId);
 
-    public static Incident Create(DateTime? occurredOn = null)
+    /// <summary>
+    /// A Texas agency with a valid ORI, with no incident date, that does not report cargo theft: the
+    /// date and cargo theft rules stay out of the tests of other rules. Their own tests pass a context.
+    /// </summary>
+    public static readonly NibrsCheckContext CheckContext = NibrsCheckContext.ForTests(reportsCargoTheft: false);
+
+    /// <summary>Runs the NIBRS check with <paramref name="context"/>, or <see cref="CheckContext"/>.</summary>
+    public static IReadOnlyList<NibrsFinding> Check(Incident incident, NibrsCheckContext? context = null) =>
+        NibrsIncidentCheck.Run(incident, context ?? CheckContext);
+
+    public static Incident Create(DateTime? occurredOn = null, string incidentNum = "26-000100")
     {
         var incident = new IncidentFactory().Create(new CreateIncidentRequest
         {
             JurisdictionId = Guid.NewGuid(),
             AgencyId = Guid.NewGuid(),
-            Details = new IncidentDetails { IncidentNum = "26-000100", LocalNum = "", Description = "Test", CFSNum = "" },
+            Details = new IncidentDetails { IncidentNum = incidentNum, LocalNum = "", Description = "Test", CFSNum = "" },
         });
 
         if (occurredOn is not null)
