@@ -299,3 +299,24 @@ what other decisions are needed: none block the sprint (theme pick, required che
   #248, #242, #245, #244, then #262 when ready, #261, #257.
 - Audit's pipeline PR is #263 (in review). When it merges: tell Data (1.7) to mark its
   print commands; Audit itself marks the six export commands.
+
+### 19:20 Owner unticked "require branches to be up to date": queue over
+
+- Through the queue before that: #258 (18:41), #259 (18:52), #262 (19:02), #239 (19:16);
+  #254 was in its turn.
+- Told all 15 sessions: normal merge step; HOLD on model-changing PRs until #244
+  (PostgreSQL) reports merged, then release to Permissions (#248), NIBRS (#242), Config
+  (#245), Incidents (#250), Indices (property on reports), Audit (#263), API, with its
+  one-sentence rule. Free to merge now: #254, #256, #260, #264, #261, #257.
+- Backlog (not started): injectable clock for tests that cross agency midnight; Blazor
+  pages staying in Modify mode after a take-over (five pages; recommend not fixing in
+  Blazor); making `ExpectedVersion` required once all screens send it (API checklist).
+- For the owner: declined threads to read on #255 (4), #258 (2), #261 (2), #250 (3),
+  #248 (3), #260 (2), #239/#241/#243 already agreed and resolved; open question from
+  Permissions (a deleted incident stays readable, read-only, by incident readers); turn
+  "require conversation resolution" and "require branches to be up to date" back on when
+  the sprint ends.
+- QA rounds 1 and 2 clean apart from two old minor defects (raw validation text on
+  `/admin/configurations`, routed to Config; the Blazor Modify-mode one above).
+- API: record versions (optional `ExpectedVersion`, 409 on mismatch) is its PR 5, after
+  arrests; tell React sessions to send it when it is on `master`.
