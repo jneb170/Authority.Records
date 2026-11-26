@@ -63,7 +63,7 @@ public sealed class IncidentApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         var page = await (await client.GetAsync("/api/v1/incidents?incidentNum=26-API-001")).Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
         Assert.Contains(page.GetProperty("page").GetProperty("items").EnumerateArray(), i => i.GetProperty("id").GetGuid() == id);
         var found = await (await client.GetAsync("/api/v1/incidents/search?q=26-API-001")).Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
-        Assert.Contains(found.EnumerateArray(), i => i.GetProperty("id").GetGuid() == id);
+        Assert.Contains(Items(found), i => i.GetProperty("id").GetGuid() == id);
     }
 
     [Fact]
@@ -139,7 +139,8 @@ public sealed class IncidentApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         var officerA = await host.CreateUserAsync(RoleNames.Officer, ApiTestHost.AgencyA);
         var officerB = await host.CreateUserAsync(RoleNames.Officer, ApiTestHost.AgencyB); // same jurisdiction
         using var clientA = await host.SignedInAsync(officerA);
-        var id = await CreateIncidentAsync(clientA, "Agency A only");
+        var marker = $"Agency A only {Guid.NewGuid():N}";
+        var id = await CreateIncidentAsync(clientA, marker);
         using var clientB = await host.SignedInAsync(officerB);
 
         foreach (var response in new[]
@@ -157,8 +158,65 @@ public sealed class IncidentApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
             Assert.DoesNotContain("Agency A only", problem.GetRawText());
         }
 
-        var list = await (await clientB.GetAsync("/api/v1/incidents/search?q=Agency")).Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
-        Assert.DoesNotContain(list.EnumerateArray(), i => i.GetProperty("id").GetGuid() == id);
+        // The search finds it for agency A, and agency B's search does not count it, let alone list it.
+        var mine = await (await clientA.GetAsync($"/api/v1/incidents/search?q={Uri.EscapeDataString(marker)}")).Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
+        Assert.Equal(id, Assert.Single(Items(mine)).GetProperty("id").GetGuid());
+        var theirs = await (await clientB.GetAsync($"/api/v1/incidents/search?q={Uri.EscapeDataString(marker)}")).Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
+        Assert.Equal(0, theirs.GetProperty("page").GetProperty("totalCount").GetInt32());
+        Assert.Empty(Items(theirs));
+    }
+
+    [Fact]
+    public async Task Search_ReturnsPagesInTheListsShape_NewestFirst()
+    {
+        // An agency of its own, so the totals count only this test's incidents.
+        var officer = await host.CreateUserAsync(RoleNames.Officer, Guid.NewGuid());
+        using var client = await host.SignedInAsync(officer);
+        var marker = $"paging {Guid.NewGuid():N}";
+        var created = new List<Guid>();
+        for (var i = 0; i < 3; i++)
+            created.Add(await CreateIncidentAsync(client, $"{marker} {i}"));
+        await CreateIncidentAsync(client, "does not match");
+
+        var first = await (await client.GetAsync($"/api/v1/incidents/search?q={Uri.EscapeDataString(marker)}&pageSize=2")).Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
+        var second = await (await client.GetAsync($"/api/v1/incidents/search?q={Uri.EscapeDataString(marker)}&page=2&pageSize=2")).Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
+
+        var page = first.GetProperty("page");
+        Assert.Equal(3, page.GetProperty("totalCount").GetInt32());
+        Assert.Equal(1, page.GetProperty("pageNumber").GetInt32());
+        Assert.Equal(2, page.GetProperty("pageSize").GetInt32());
+        Assert.Equal(2, page.GetProperty("totalPages").GetInt32());
+        Assert.Equal(0, first.GetProperty("hiddenArchivedCount").GetInt32());
+        Assert.Equal(2, second.GetProperty("page").GetProperty("pageNumber").GetInt32());
+
+        var ids = Items(first).Concat(Items(second)).Select(i => i.GetProperty("id").GetGuid()).ToList();
+        Assert.Equal(Enumerable.Reverse(created), ids);
+
+        // No page size is the list's default page, and an empty q lists the agency's newest incidents.
+        var defaults = await (await client.GetAsync($"/api/v1/incidents/search?q={Uri.EscapeDataString(marker)}")).Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
+        Assert.Equal(Modules.Records.Application.Common.Paging.ListPaging.DefaultPageSize, defaults.GetProperty("page").GetProperty("pageSize").GetInt32());
+        foreach (var empty in new[] { "/api/v1/incidents/search", "/api/v1/incidents/search?q=", "/api/v1/incidents/search?q=%20%20" })
+        {
+            var all = await (await client.GetAsync(empty)).Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
+            Assert.Equal(4, all.GetProperty("page").GetProperty("totalCount").GetInt32());
+            Assert.Equal(created[^1], Items(all).Skip(1).First().GetProperty("id").GetGuid());
+        }
+    }
+
+    [Theory]
+    [InlineData("pageSize=201", "PageSize")]
+    [InlineData("pageSize=100000", "PageSize")]
+    [InlineData("pageSize=0", "PageSize")]
+    [InlineData("page=0", "PageNumber")]
+    public async Task Search_WithAPageOutsideTheLimit_Is400ValidationProblem(string paging, string field)
+    {
+        var officer = await host.CreateUserAsync(RoleNames.Officer);
+        using var client = await host.SignedInAsync(officer);
+
+        var problem = await Problem.ReadAsync(await client.GetAsync($"/api/v1/incidents/search?q=x&{paging}"), HttpStatusCode.BadRequest);
+
+        Assert.Equal("validation", Problem.Code(problem));
+        Assert.True(problem.GetProperty("errors").TryGetProperty(field, out _), problem.GetRawText());
     }
 
     [Fact]
@@ -279,7 +337,7 @@ public sealed class IncidentApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         Assert.Equal("antiforgery", Problem.Code(await Problem.ReadAsync(response, HttpStatusCode.BadRequest)));
         Assert.Equal("antiforgery", Problem.Code(await Problem.ReadAsync(forged, HttpStatusCode.BadRequest)));
         var page = await (await client.GetAsync("/api/v1/incidents/search?q=csrf")).Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
-        Assert.Empty(page.EnumerateArray());
+        Assert.Empty(Items(page));
     }
 
     [Fact]
@@ -381,7 +439,22 @@ public sealed class IncidentApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         Assert.True(paths.TryGetProperty("/api/v1/incidents/{id}/lock", out _));
         Assert.True(paths.TryGetProperty("/api/v1/auth/sign-in", out _));
         Assert.DoesNotContain(paths.EnumerateObject(), p => !p.Name.StartsWith("/api/v1/", StringComparison.Ordinal));
+
+        // The search answers the list's page, and takes its term and page from the query string.
+        static JsonElement Get(JsonElement paths, string path) => paths.GetProperty(path).GetProperty("get");
+        static string OkSchema(JsonElement operation) =>
+            operation.GetProperty("responses").GetProperty("200").GetProperty("content").GetProperty("application/json").GetProperty("schema").GetRawText();
+        var search = Get(paths, "/api/v1/incidents/search");
+        Assert.Equal(OkSchema(Get(paths, "/api/v1/incidents")), OkSchema(search));
+        Assert.Contains("IncidentsPage", OkSchema(search));
+        // Named after IncidentSearchParameters' properties, as the list's are; query string binding ignores case.
+        Assert.Equal(["page", "pagesize", "q"],
+            search.GetProperty("parameters").EnumerateArray().Select(p => p.GetProperty("name").GetString()!.ToLowerInvariant()).Order());
     }
+
+    /// <summary>The incidents on a page from the list or the search (<c>IncidentsPage</c>).</summary>
+    private static IEnumerable<JsonElement> Items(JsonElement incidentsPage) =>
+        incidentsPage.GetProperty("page").GetProperty("items").EnumerateArray();
 
     private static async Task<Guid> CreateIncidentAsync(ApiClient client, string description = "Created by a test")
     {

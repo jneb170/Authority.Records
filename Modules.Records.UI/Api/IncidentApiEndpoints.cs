@@ -40,7 +40,9 @@ public static class IncidentApiEndpoints
         incidents.MapGet("/", ListAsync)
             .WithSummary("One page of the agency's incidents, filtered and sorted as on the Incidents list");
         incidents.MapGet("/search", SearchAsync)
-            .WithSummary("Incidents whose record number, incident number, description, CFS or local number match");
+            .WithSummary("One page of the incidents whose record number, incident number, description, CFS or local number contain q, newest first")
+            .WithDescription($"An empty q lists the agency's newest incidents; q is at most {SearchIncidentsQueryValidator.MaxTermLength} characters. pageSize defaults to {ListPaging.DefaultPageSize}; "
+                + $"over {ListPaging.MaxPageSize} is a 400. Archived reports are included, so hiddenArchivedCount is always 0.");
         incidents.MapGet("/{id:guid}", GetAsync).WithName(GetRouteName)
             .WithSummary("One incident");
         incidents.MapPost("/", CreateAsync)
@@ -76,8 +78,11 @@ public static class IncidentApiEndpoints
             parameters.Page ?? 1,
             parameters.PageSize ?? ListPaging.DefaultPageSize), ct);
 
-    private static Task<IReadOnlyList<IncidentDto>> SearchAsync(string? q, ISender sender, CancellationToken ct) =>
-        sender.Send(new SearchIncidentsQuery(q), ct);
+    private static Task<IncidentsPage> SearchAsync([AsParameters] IncidentSearchParameters parameters, ISender sender, CancellationToken ct) =>
+        sender.Send(new SearchIncidentsQuery(
+            parameters.Q,
+            parameters.Page ?? 1,
+            parameters.PageSize ?? ListPaging.DefaultPageSize), ct);
 
     private static async Task<IResult> GetAsync(Guid id, ISender sender, CancellationToken ct) =>
         await sender.Send(new GetIncidentByIdQuery(id), ct) is { } incident
@@ -228,5 +233,14 @@ public sealed record IncidentListParameters(
     DateTime? CreatedTo = null,
     string? Sort = null,
     bool? Descending = null,
+    int? Page = null,
+    int? PageSize = null);
+
+/// <summary>The incident search's term and page as query string values. Every one is optional.</summary>
+/// <param name="Q">Contained in the record number, incident number, description, CFS or local number. Empty lists the newest incidents.</param>
+/// <param name="Page">1-based. A page past the last returns the last page.</param>
+/// <param name="PageSize">Rows per page, 1 to <see cref="ListPaging.MaxPageSize"/>.</param>
+public sealed record IncidentSearchParameters(
+    string? Q = null,
     int? Page = null,
     int? PageSize = null);

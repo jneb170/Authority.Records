@@ -1,6 +1,8 @@
 @inject IIncidentService IncidentService
 @using System.ComponentModel.DataAnnotations
+@using Modules.Records.Application.Common.Paging
 @using Modules.Records.Application.DTOs
+@using Modules.Records.Application.Incidents.Queries.SearchIncidents
 @using Modules.Records.Domain.ValueObjects
 @using Modules.Records.UI.Services
 
@@ -65,6 +67,7 @@
                                 <input class="form-control form-control-sm"
                                        @bind="_searchTerm"
                                        @bind:event="oninput"
+                                       maxlength="@SearchIncidentsQueryValidator.MaxTermLength"
                                        aria-label="Search incidents"
                                        placeholder="Incident #, description, CFS, or local #..." />
                             </div>
@@ -77,40 +80,61 @@
                         {
                             <LoadingSpinner />
                         }
-                        else if (_error is not null)
-                        {
-                            <div class="alert alert-danger py-2">@_error</div>
-                        }
-                        else if (_results is not null)
-                        {
-                            @if (_results.Count == 0)
-                            {
-                                <p class="text-muted small mb-0">No incidents found.</p>
-                            }
-                            else
-                            {
-                                <div class="list-group list-group-flush">
-                                    @foreach (var incident in _results)
-                                    {
-                                        <button type="button" class="list-group-item list-group-item-action py-2" @onclick="() => SelectAsync(incident)">
-                                            <div class="d-flex justify-content-between align-items-start">
-                                                <div>
-                                                    <span class="fw-semibold">@FormatIncident(incident)</span>
-                                                    @if (!string.IsNullOrWhiteSpace(incident.Details.Description))
-                                                    {
-                                                        <div class="text-muted small">@incident.Details.Description</div>
-                                                    }
-                                                </div>
-                                                <span class="text-muted small ms-3 text-nowrap">#@incident.RecordNumber</span>
-                                            </div>
-                                        </button>
-                                    }
-                                </div>
-                            }
-                        }
                         else
                         {
-                            <p class="text-muted small mb-0">Enter a search term to find an incident record.</p>
+                            @if (_error is not null)
+                            {
+                                <div class="alert alert-danger py-2">@_error</div>
+                            }
+                            @* A failed page load keeps the page shown under its error, so Previous or Next can try again. *@
+                            @if (_results is not null)
+                            {
+                                @if (_results.TotalCount == 0)
+                                {
+                                    <p class="text-muted small mb-0">No incidents found.</p>
+                                }
+                                else
+                                {
+                                    @if (_results.TotalPages > 1)
+                                    {
+                                        <p class="text-muted small mb-2" role="status">
+                                            <i class="bi bi-info-circle me-1" aria-hidden="true"></i>
+                                            @if (string.IsNullOrWhiteSpace(_resultsTerm))
+                                            {
+                                                @:The agency's incidents, newest first: @_results.TotalCount in all. Search for a number or words from the description to narrow them.
+                                            }
+                                            else
+                                            {
+                                                @:@_results.TotalCount incidents match. Add more of the number or description to narrow the search, or page through them below.
+                                            }
+                                        </p>
+                                    }
+                                    <div class="list-group list-group-flush">
+                                        @foreach (var incident in _results.Items)
+                                        {
+                                            <button type="button" class="list-group-item list-group-item-action py-2" @onclick="() => SelectAsync(incident)">
+                                                <div class="d-flex justify-content-between align-items-start">
+                                                    <div>
+                                                        <span class="fw-semibold">@FormatIncident(incident)</span>
+                                                        @if (!string.IsNullOrWhiteSpace(incident.Details.Description))
+                                                        {
+                                                            <div class="text-muted small">@incident.Details.Description</div>
+                                                        }
+                                                    </div>
+                                                    <span class="text-muted small ms-3 text-nowrap">#@incident.RecordNumber</span>
+                                                </div>
+                                            </button>
+                                        }
+                                    </div>
+                                    <ListPager PageNumber="@_results.PageNumber" PageSize="@_results.PageSize" TotalCount="@_results.TotalCount"
+                                               ItemCount="@_results.Items.Count" Disabled="@_paging" AriaLabel="Incident search pages"
+                                               OnPageChanged="GoToPageAsync" OnPageSizeChanged="ChangePageSizeAsync" />
+                                }
+                            }
+                            else if (_error is null)
+                            {
+                                <p class="text-muted small mb-0">Enter a search term to find an incident record, or search with nothing entered to list the newest.</p>
+                            }
                         }
                     </div>
 
@@ -145,27 +169,67 @@
 
     private string _searchTerm = string.Empty;
     private bool _loading;
+    private bool _paging;
     private bool _submitting;
     private bool _createMode;
     private string? _error;
-    private IReadOnlyList<IncidentDto>? _results;
+    // One page at a time: the server caps the page (SearchIncidentsQueryValidator), so the modal never holds every match.
+    private PagedResult<IncidentDto>? _results;
+    // The term the results are for. Paging keeps it even after the search box is edited.
+    private string? _resultsTerm;
+    private int _pageSize = ListPaging.PageSizeOptions[0];
     private readonly QuickCreateIncidentModel _createVm = new();
 
-    private async Task RunSearchAsync()
+    private Task RunSearchAsync() => LoadPageAsync(_searchTerm, 1, newSearch: true);
+
+    private Task GoToPageAsync(int page) => LoadPageAsync(_resultsTerm, page, newSearch: false);
+
+    private Task ChangePageSizeAsync(int size)
     {
-        _loading = true;
+        _pageSize = size;
+        return LoadPageAsync(_resultsTerm, 1, newSearch: false);
+    }
+
+    // Counts loads, so a slow page that comes back after a newer search is dropped rather than shown.
+    private int _loadVersion;
+
+    private async Task LoadPageAsync(string? term, int pageNumber, bool newSearch)
+    {
+        var version = ++_loadVersion;
+        // A new search replaces the list with the spinner; paging keeps the list and disables the pager.
+        if (newSearch)
+            _loading = true;
+        else
+            _paging = true;
         _error = null;
         try
         {
-            _results = await IncidentService.SearchAsync(_searchTerm);
+            var page = await IncidentService.SearchAsync(term, pageNumber, _pageSize);
+            if (version != _loadVersion)
+                return;
+            _results = page.Page;
+            _resultsTerm = term;
         }
         catch (Exception ex)
         {
-            _error = ex.Message;
+            if (version == _loadVersion)
+            {
+                _error = ex.Message;
+                // The list shown was for the previous term, so a failed new search shows none.
+                if (newSearch)
+                {
+                    _results = null;
+                    _resultsTerm = null;
+                }
+            }
         }
         finally
         {
-            _loading = false;
+            if (version == _loadVersion)
+            {
+                _loading = false;
+                _paging = false;
+            }
         }
     }
 
@@ -230,7 +294,10 @@
     {
         _searchTerm = string.Empty;
         _results = null;
+        _resultsTerm = null;
+        _loadVersion++;
         _loading = false;
+        _paging = false;
         _error = null;
     }
 
