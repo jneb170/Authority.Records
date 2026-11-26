@@ -80,3 +80,14 @@ Hourly check: scheduled task `trig_01D5NeotP29EVdjGzxYNErBC`.
   the flaky licence-scan test (QA track will look at it).
 - Branch protection: if "require conversation resolution" is on, declined threads will
   block sprint merges.
+
+## Conductor notes
+
+- 15:55 Front end: spec is PR #227. It builds `GET /api/v1/agency/settings` and
+  `GET /api/v1/auth/options` in the shell PR (told the API session; tell the Configuration
+  session about the settings endpoint when 1.26 starts). Lock takeover over HTTP (#127)
+  is the API session's. Its recommended theme is "Night shift"; three directions and
+  screenshots arrive as its PR 2, to show the owner on the status page.
+- When the shell PR merges: add the OpenAPI snapshot rule (regenerate
+  `web/openapi/v1.json`, never hand-merge) to the rule book's merge step and tell every
+  track. For the owner: make the new "Front end" CI job a required check.
