@@ -83,7 +83,8 @@ Authority.Records.sln
 Key runtime characteristics:
 
 - The Blazor UI does **not** call the HTTP API. Razor components call scoped UI services, which send MediatR commands and queries in-process.
-- The authenticated HTTP API (`/api/v1`, roadmap 1.25) is in the same host and sends the same MediatR requests, for a future front end (decision D0), a field client, CAD and outside systems. See "HTTP API" under `Modules.Records.UI`.
+- The authenticated HTTP API (`/api/v1`, roadmap 1.25) is in the same host and sends the same MediatR requests, for the React front end (decision D0), a field client, CAD and outside systems. See "HTTP API" under `Modules.Records.UI`.
+- The React front end (`web/`, served at `/app/` by the same host) calls only the HTTP API. Blazor pages and React screens run side by side until each module moves (`Documents/frontend-stack-decision.md`). See "React front end" below.
 - `AppDbContext.SaveChangesAsync` writes aggregate changes and outbox messages atomically, then dispatches domain events in-process so projections update immediately.
 - Hosted infrastructure services provide retry/replay and maintenance paths independent of the interactive request/circuit path.
 
@@ -513,9 +514,14 @@ A versioned route group, `/api/v1`, in this host rather than the `Api` project: 
 - **Sign-in.** `POST /api/v1/auth/sign-in`, then `/sign-in/mfa` for an account with an authenticator: the same accounts, lockout and second factor as the sign-in page, rate-limited per client address (`ApiOptions.SignIn`). An account that must enrol a second factor is refused without a session. The session is the web app's Identity cookie (HttpOnly, SameSite=Lax, Secure over HTTPS); an API request is answered 401 or 403, never redirected. `MfaEnforcementMiddleware` answers any other API request from a session without a second factor with 403.
 - **CSRF.** `ApiAntiforgeryFilter` requires the antiforgery request token (`GET /api/v1/auth/antiforgery`) in the `RequestVerificationToken` header on every unsafe method, sign-in included.
 - **Errors.** `ApiErrorMiddleware` and `ApiProblems` turn every error into problem details with a `code`: validation 400 (errors keyed as FluentValidation names them), unauthenticated 401, `UnauthorizedAccessException` 403, missing or another agency's record 404, lock refusals 409 (naming the holder), concurrency 409 and the name duplicate check 409, other domain refusals 422, the demo quota and the sign-in limit 429, anything else 500 with no exception detail. The app's HTML status pages are switched off for `/api`.
-- **OpenAPI.** `GET /api/v1/openapi.json` (Microsoft.AspNetCore.OpenApi). Signed-in users only, unless `Api:OpenApiAnonymous` is set (the committed Development defaults set it).
+- **For clients.** `GET /api/v1/agency/settings` (`GetClientSettingsQuery`, `config.read`) answers the settings a screen needs to behave as the caller's agency is configured: time zone and clock, clock-change handling, record and narrative lock timeouts, required incident fields, the jurisdiction's hotkeys, each with its code default. `GET /api/v1/auth/options` (anonymous) says only whether the demo sign-in is offered; the Razor demo handler refuses when `Demo:Enabled` is off.
+- **OpenAPI.** `GET /api/v1/openapi.json` (Microsoft.AspNetCore.OpenApi). Signed-in users only, unless `Api:OpenApiAnonymous` is set (the committed Development defaults set it). Numbers are described as numbers only, and routes that return `IResult` declare their response type with `.Produces<T>()`, so generated client types are exact. A committed, normalised snapshot (`web/openapi/v1.json`) is checked by `OpenApiSnapshotTests`; the React build generates its TypeScript types from it.
 - **Tests.** `Modules.Records.UI.Tests/Api` starts the real `Program` with `WebApplicationFactory` over in-memory SQLite.
 - **Conventions.** `.claude/skills/http-api-conventions/SKILL.md` records how an endpoint is added, with the file behind each rule.
+
+### React front end (`web/`, `Endpoints/WebAppEndpoints.cs`)
+
+A React and TypeScript single-page app (decision D0, `Documents/specs/frontend-shell.md`), built by Vite into `wwwroot/app/` and served at `/app/`: its hashed files as static web assets, every other path under `/app/` as `index.html` (`MapFallbackToFile`, `no-store`). The page is anonymous and holds no data; everything comes from `/api/v1` with the same Identity cookie, so sign-in, second factor, permissions, tenancy, validation and locks are the server's. The `Dockerfile` builds it in a Node stage; `scripts/run-local-demo.sh` builds it before publishing; the `Front end` CI job lints, typechecks, tests and builds it; the `Accessibility` workflow crawls `/app/` with axe and runs its Playwright tests. The Blazor navigation links to it ("New interface (preview)"). How a screen is built: `.claude/skills/frontend-conventions/SKILL.md`.
 
 ### Authentication Pages
 

@@ -9,6 +9,7 @@
 #   scripts/run-local-demo.sh --fresh    # also wipe the SQLite databases first (re-seed)
 #   scripts/run-local-demo.sh --stop     # stop the instance running from DEMO_WORK_DIR
 #   scripts/run-local-demo.sh --sdk-only # only install the .NET 10 SDK if missing; start nothing
+#   scripts/run-local-demo.sh --no-web   # do not build the React app in web/ (served at /app/)
 #
 # Environment overrides:
 #   DEMO_WORK_DIR       working dir for publish output, data, logs (default /tmp/authority-demo)
@@ -27,12 +28,14 @@ BASE="http://127.0.0.1:${PORT}"
 FRESH=0
 STOP=0
 SDK_ONLY=0
+NO_WEB=0
 for arg in "$@"; do
   case "$arg" in
     --fresh) FRESH=1 ;;
     --stop) STOP=1 ;;
     --sdk-only) SDK_ONLY=1 ;;
-    -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
+    --no-web) NO_WEB=1 ;;
+    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
     *) echo "Unknown argument: $arg" >&2; exit 2 ;;
   esac
 done
@@ -77,14 +80,33 @@ fi
 dotnet --list-sdks | grep '^10\.' | tail -1
 if [[ "$SDK_ONLY" == 1 ]]; then exit 0; fi
 
-# 2. Publish. Run the *published* output: running bin/Release with
+# 2. The React app (web/), built into Modules.Records.UI/wwwroot/app/ so the publish below serves it at /app/
+#    (Documents/specs/frontend-shell.md). Rebuilt only when a source is newer than the last build. Without npm it is
+#    skipped with a warning, except in CI (CI=true), where a missing app would make the /app checks fail obscurely.
+WEB_OUT="$ROOT/Modules.Records.UI/wwwroot/app/index.html"
+if [[ "$NO_WEB" == 0 ]]; then
+  if ! command -v npm >/dev/null 2>&1; then
+    if [[ "${CI:-}" == "true" ]]; then echo "ERROR: npm is required to build web/ (the app at /app/)." >&2; exit 1; fi
+    echo "WARNING: npm not found; /app/ will not be served. Install Node 22 or pass --no-web." >&2
+  elif [[ ! -f "$WEB_OUT" || -n "$(find "$ROOT/web/src" "$ROOT/web/openapi" "$ROOT/web/index.html" "$ROOT/web/package.json" \
+        "$ROOT/web/package-lock.json" "$ROOT/web/vite.config.ts" "$ROOT/web"/tsconfig*.json -newer "$WEB_OUT" -print -quit)" ]]; then
+    echo "Building the React app (web/)…"
+    # npm ci again whenever the lockfile is newer than the installed packages.
+    (cd "$ROOT/web" \
+      && { [[ -f node_modules/.package-lock.json && ! package-lock.json -nt node_modules/.package-lock.json ]] \
+           || npm ci --no-audit --no-fund >/dev/null; } \
+      && npm run build >/dev/null)
+  fi
+fi
+
+# 3. Publish. Run the *published* output: running bin/Release with
 #    ASPNETCORE_ENVIRONMENT=Production makes /_framework/blazor.server.js return 500
 #    (the static web assets manifest points at the source tree), so Blazor never starts.
 mkdir -p "$WORK"
 echo "Publishing Modules.Records.UI to $WORK/pub…"
 dotnet publish "$ROOT/Modules.Records.UI" -c Release -o "$WORK/pub" -nologo -v quiet >/dev/null
 
-# 3. Data directories (equivalent of the Docker volumes).
+# 4. Data directories (equivalent of the Docker volumes).
 if [[ "$FRESH" == 1 && -d "$WORK/data" ]]; then
   stop_app
   echo "Wiping $WORK/data"
@@ -92,7 +114,7 @@ if [[ "$FRESH" == 1 && -d "$WORK/data" ]]; then
 fi
 mkdir -p "$WORK/data/db" "$WORK/data/keys" "$WORK/data/uploads/mugshots"
 
-# 4. Start in the background with production-equivalent configuration.
+# 5. Start in the background with production-equivalent configuration.
 stop_app
 echo "Starting on $BASE (log: $WORK/app.log)"
 (
@@ -111,7 +133,7 @@ echo "Starting on $BASE (log: $WORK/app.log)"
   echo $! >"$WORK/app.pid"
 )
 
-# 5. Wait for readiness. Poll HTTP rather than grepping the log: at the production log
+# 6. Wait for readiness. Poll HTTP rather than grepping the log: at the production log
 #    level (Warning) the "Demo account ready" Information line is never written.
 for _ in $(seq 1 90); do
   if curl -fs -o /dev/null "$BASE/Account/Login"; then

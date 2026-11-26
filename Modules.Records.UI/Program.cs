@@ -174,6 +174,7 @@ app.UseRecordsApiErrors();
 app.UseHttpsRedirection();
 
 app.BlockLegacyUploadPaths(); // must precede UseStaticFiles
+app.UseWebAppIndexNoStore(); // likewise: /app/index.html by name is never cached
 app.UseStaticFiles();
 app.MapStaticAssets();
 
@@ -189,6 +190,7 @@ app.MapRazorPages();
 app.MapMugshotEndpoints();
 app.MapRecordsApi();
 app.MapRecordsHealthChecks();
+app.MapWebApp();
 app.MapRazorComponents<Modules.Records.UI.App>()
     .AddInteractiveServerRenderMode();
 
