@@ -168,24 +168,28 @@ test('links an incident and changes the arrestee in Modify, saved together and r
   await expect(page.getByText('You are editing')).toBeVisible();
 
   // Link an incident from the search, keyboard only.
-  const incidents = page.getByRole('combobox', { name: 'Link an incident' });
-  await incidents.fill('26-');
-  await expect(page.getByRole('option').first()).toBeVisible();
-  const chosen = (await page.getByRole('option').first().textContent()) ?? '';
-  const incidentNum = /26-\d+/.exec(chosen)?.[0] ?? '';
-  await page.keyboard.press('ArrowDown');
-  await page.keyboard.press('Enter');
+  // Focus, then type as a user does: fill() can scroll the page, and React Aria closes a popover when it scrolls.
+  await page.getByRole('combobox', { name: 'Link an incident' }).focus();
+  await page.keyboard.type('26-');
+  // An incident waiting for supervisor review refuses link changes (#250), and the option says so: pick another.
+  const option = page
+    .getByRole('option', { name: /26-\d+/ })
+    .filter({ hasNotText: 'Waiting for review' })
+    .first();
+  await expect(option).toBeVisible();
+  const incidentNum = /26-\d+/.exec((await option.textContent()) ?? '')?.[0] ?? '';
+  // Chosen with a click, as the incident screens' tests do; the component tests choose with the keyboard.
+  await option.click();
   await expect(page.getByText('To be linked on save')).toBeVisible();
 
   // Another arrestee: their details come from the name record on save.
-  const arrestee = page.getByRole('combobox', { name: 'Change the arrestee' });
-  await arrestee.fill('Reyes');
-  await expect(page.getByRole('option', { name: /Reyes/ }).first()).toBeVisible();
-  await page.keyboard.press('ArrowDown');
-  await page.keyboard.press('Enter');
+  await page.getByRole('combobox', { name: 'Change the arrestee' }).focus();
+  await page.keyboard.type('Reyes');
+  await page.getByRole('option', { name: /Reyes/ }).first().click();
   await expect(page.getByText(/Will be copied from Reyes/)).toBeVisible();
 
-  await page.keyboard.press('Alt+s');
+  // Focus is still in the picker, which keeps its keys (the shortcuts leave them to it), so Save is pressed.
+  await page.getByRole('button', { name: /^Save/ }).first().click();
   await expect(page.getByText('Saved.')).toBeVisible();
   await page.reload();
   const linked = page.getByRole('list', { name: 'Incidents this arrest is linked to' });

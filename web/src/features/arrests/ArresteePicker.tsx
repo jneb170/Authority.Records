@@ -90,7 +90,8 @@ function NameSearch({ onChoose }: { onChoose: ArresteePickerProps['onChoose'] })
           onChoose({ id: n.id, label: nameLabel(n) });
           setText('');
         }}
-        isLoading={isFetching}
+        // Still loading while the typed text waits out the pause, so "none" is never said before the search ran.
+        isLoading={isFetching || term !== (safeNameTerm(text)?.trim() ?? '')}
         emptyText="No names match. Add the person on the Names screen first."
         minLength={2}
       />

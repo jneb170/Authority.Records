@@ -147,7 +147,9 @@ function IncidentSearch({ onChoose }: { onChoose: (i: IncidentRef) => void }) {
         onInputChange={setText}
         items={items}
         getKey={(i) => i.id}
-        textValue={(i) => `${i.details.incidentNum || `Incident ${i.recordNumber}`} ${i.details.description ?? ''}`}
+        textValue={(i) =>
+          `${i.details.incidentNum || `Incident ${i.recordNumber}`} ${i.details.description ?? ''}${i.reviewStatus === 'Pending' ? ', waiting for review' : ''}`
+        }
         renderItem={(i) => (
           <span>
             <strong>{i.details.incidentNum || `Incident ${i.recordNumber}`}</strong>
@@ -156,13 +158,19 @@ function IncidentSearch({ onChoose }: { onChoose: (i: IncidentRef) => void }) {
               · ID {i.recordNumber} · {i.status}
               {i.details.description ? ` · ${i.details.description}` : ''}
             </span>
+            {/* Report approval (#250): while it waits for review the server refuses changes to its links. Said here so
+                the officer knows before choosing; the server still decides. */}
+            {i.reviewStatus === 'Pending' && (
+              <span className={styles.tag}>Waiting for review: links cannot change</span>
+            )}
           </span>
         )}
         onChoose={(i) => {
           onChoose({ id: i.id, recordNumber: i.recordNumber, incidentNum: i.details.incidentNum });
           setText('');
         }}
-        isLoading={isFetching}
+        // Still loading while the typed text waits out the pause, so "none" is never said before the search ran.
+        isLoading={isFetching || term !== (blocked ? '' : text.trim())}
         emptyText="No incidents match."
         minLength={1}
       />

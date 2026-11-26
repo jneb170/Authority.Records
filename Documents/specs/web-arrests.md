@@ -25,7 +25,7 @@ with the rule book's changes. After every merge of `master`, re-check `web/opena
     SSN keep-or-replace.
   - The charges, incidents and narratives shown read-only.
   - Navigation entry, router line, permission names, Vitest, Playwright and axe crawl entries.
-- [ ] **PR 3. The arrestee and the incidents, under the lock.**
+- [ ] **PR 3. The arrestee and the incidents, under the lock** (in review).
   - Change the arrestee (name search, `SearchComboBox`); the server copies the snapshot on save.
   - Link and unlink incidents (incident search), make one primary; staged and sent in the one save, reconciled with
     the newest read; a refusal for an incident under review shown on that incident.
