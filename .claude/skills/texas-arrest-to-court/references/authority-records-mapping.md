@@ -67,7 +67,7 @@ catalog row needs"). Migration approach:
   38.02(a), Class C, citation eligible under CCP art. 14.06(b), NIBRS 90Z, and no DPS code,
   because the DPS list has none for it and the owner chose that over the generic `48999999
   OBSTRUCT POLICE CLASS C`. On 2026-11-26 the owner decided the same for a detained driver's
-  refusal, the traffic-stop case: Failure to Identify (Refusal by Detained Driver), PC
+  refusal, typically at a traffic stop: Failure to Identify (Refusal by Detained Driver), PC
   38.02(b-1), Class C, citation eligible, NIBRS 90Z (the Texas UCR table maps its Class B grade,
   48990031, to 90Z), no DPS code. (b-1) took effect 2023-09-01 (S.B. 1551), but seed rows carry
   no effective date, so pickers offer the row for an earlier offense date too; effective dates on
