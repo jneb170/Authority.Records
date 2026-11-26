@@ -64,14 +64,16 @@ public sealed class GetCasesHandler(
         var clock = await CaseCommandSupport.GetClockAsync(db, tenantProvider.GetAgencyId(), DateTime.UtcNow, cancellationToken);
         var screening = await CaseCommandSupport.GetScreeningSettingsAsync(db, tenantProvider.GetAgencyId(), cancellationToken);
 
+        var access = db.Access;
         var query = CaseQueues.Filter(
             db.CaseReadModels.AsNoTracking()
                 .Where(c => c.JurisdictionId == tenantProvider.GetJurisdictionId())
-                .WhereVisibleTo(db.Access)
+                .WhereVisibleTo(access)
                 .Listed(),
             request.Queue,
             tenantProvider.GetUserId(),
-            clock);
+            clock,
+            access.CanReadArrests);
 
         if (request.InvestigatorUserId is { } investigator)
             query = query.Where(c => c.PrimaryInvestigatorUserId == investigator);
@@ -114,6 +116,15 @@ public sealed class GetCasesHandler(
                 .ThenBy(c => c.OpenedAtUtc)
                 .Take(MaxRows)
                 .ToList();
+        }
+        else if (request.Queue == CaseQueue.Filing && !access.CanReadArrests)
+        {
+            // Custody and unfiled arrests are arrest facts (roadmap 1.3): a reader who cannot read arrests gets the
+            // drafts and refilings in the order the cases were opened, so the order tells nothing about arrests.
+            rows = await query
+                .OrderBy(c => c.OpenedAtUtc)
+                .Take(MaxRows)
+                .ToListAsync(cancellationToken);
         }
         else if (request.Queue == CaseQueue.Filing)
         {
@@ -159,12 +170,13 @@ public sealed class GetCaseQueueCountsHandler(IApplicationDbContext db, ITenantP
 
         // Each count runs in the database with the same filter as its queue, so a tab never
         // disagrees with the list it opens.
+        var access = db.Access;
         var cases = db.CaseReadModels.AsNoTracking()
             .Where(c => c.JurisdictionId == tenantProvider.GetJurisdictionId())
-            .WhereVisibleTo(db.Access)
+            .WhereVisibleTo(access)
             .Listed();
         Task<int> CountAsync(CaseQueue queue) =>
-            CaseQueues.Filter(cases, queue, userId, clock).CountAsync(cancellationToken);
+            CaseQueues.Filter(cases, queue, userId, clock, access.CanReadArrests).CountAsync(cancellationToken);
 
         // One context, so the counts run one after another.
         var mine        = await CountAsync(CaseQueue.Mine);
@@ -177,8 +189,9 @@ public sealed class GetCaseQueueCountsHandler(IApplicationDbContext db, ITenantP
         var toScreen    = await CountAsync(CaseQueue.Screening);
         var approvals   = await CountAsync(CaseQueue.Approvals);
         var toFile      = await CountAsync(CaseQueue.Filing);
-        var custodyOverdue = clock.InCustodyFilingCutoffUtc is { } custodyCutoff
-            ? await CaseQueues.Filter(cases, CaseQueue.Filing, userId, clock)
+        // Time in custody is measured from the arrest, so a reader who cannot read arrests is not given it.
+        var custodyOverdue = clock.InCustodyFilingCutoffUtc is { } custodyCutoff && access.CanReadArrests
+            ? await CaseQueues.Filter(cases, CaseQueue.Filing, userId, clock, arrestsReadable: true)
                 .CountAsync(c => c.FilingInCustodySinceUtc != null && c.FilingInCustodySinceUtc < custodyCutoff, cancellationToken)
             : 0;
         var myReturned  = await cases
@@ -217,7 +230,12 @@ internal static class CaseQueues
     private static readonly string Unassigned = nameof(CaseStatus.Unassigned);
     private static readonly string Active = nameof(CaseStatus.Active);
 
-    public static IQueryable<CaseReadModel> Filter(IQueryable<CaseReadModel> query, CaseQueue queue, Guid userId, CaseClock clock)
+    /// <param name="arrestsReadable">
+    /// Whether the reader can read arrests. An arrest waiting to be filed puts a case in the filing queue only for a
+    /// reader who can (roadmap 1.3); drafts and refilings are the case's own and count for everyone who sees the case.
+    /// </param>
+    public static IQueryable<CaseReadModel> Filter(
+        IQueryable<CaseReadModel> query, CaseQueue queue, Guid userId, CaseClock clock, bool arrestsReadable)
     {
         var stalledCutoffUtc = clock.StalledCutoffUtc;
         return queue switch
@@ -236,7 +254,8 @@ internal static class CaseQueues
             CaseQueue.Approvals  => query.Where(c => c.PendingRequestKind != null),
             CaseQueue.Filing     => query.Where(c =>
                                         c.Status != Suspended && c.Status != Closed &&
-                                        (c.FilingDraftCount > 0 || c.FilingNeedsRefiling || c.UnfiledArrestAtUtc != null)),
+                                        (c.FilingDraftCount > 0 || c.FilingNeedsRefiling ||
+                                         (arrestsReadable && c.UnfiledArrestAtUtc != null))),
             _                    => query,
         };
     }

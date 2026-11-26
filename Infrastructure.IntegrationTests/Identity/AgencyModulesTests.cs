@@ -189,12 +189,19 @@ public sealed class AgencyModulesTests : IDisposable
     }
 
     [Fact]
-    public void A_user_with_no_agency_holds_no_module_permission()
+    public void A_user_with_no_agency_holds_no_switchable_module_permission()
     {
-        // "No agency" must not mean "every module on" (roadmap 1.3): there is no agency to hold the permission in.
+        // "No agency" must not mean "every module on" (roadmap 1.3): no agency chose to use them.
         ActAs(RoleNames.Officer, Guid.Empty);
         Assert.False(CurrentUserHas(Permissions.IncidentRead));
-        Assert.False(CurrentUserHas(Permissions.NameRead));
+        Assert.False(CurrentUserHas(Permissions.ArrestWrite));
+
+        // Core modules stay as the roles give them: a new jurisdiction's first administrator has no agency yet and
+        // must still be able to create one.
+        ActAs(RoleNames.Admin, Guid.Empty);
+        Assert.True(CurrentUserHas(Permissions.AdminAgencies));
+        Assert.True(CurrentUserHas(Permissions.AdminUsers));
+        Assert.False(CurrentUserHas(Permissions.CaseRead));
 
         // The Super role's powers belong to no module and do not depend on an agency.
         ActAs(RoleNames.Super, Guid.Empty);

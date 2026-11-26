@@ -23,13 +23,14 @@ public sealed class GetIncidentsByJurisdictionHandler
         GetIncidentsByJurisdictionQuery request,
         CancellationToken cancellationToken)
     {
+        var access = _dbContext.Access;
         var items = await _dbContext.IncidentReadModels
             .AsNoTracking()
-            .WhereVisibleTo(_dbContext.Access)
+            .WhereVisibleTo(access)
             .Where(i => i.JurisdictionId == request.JurisdictionId && !i.IsDeleted)
             .OrderByDescending(i => i.UpdatedAtUtc)
             .ToListAsync(cancellationToken);
 
-        return items.Select(rm => rm.ToDto(_dbContext.Access)).ToList();
+        return items.Select(rm => rm.ToDto(access)).ToList();
     }
 }

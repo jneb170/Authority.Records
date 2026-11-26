@@ -90,6 +90,35 @@ public sealed partial class CaseManagementFlowTests
     private async Task<CaseFilingsDto> FilingsAsync(Guid caseId) => (await Send(new GetCaseFilingsQuery(caseId)))!;
 
     [Fact]
+    public async Task A_reader_who_cannot_read_arrests_is_not_told_of_them_in_To_file_nor_given_a_packet_without_one()
+    {
+        var s = await FilingSetupAsync();
+
+        // An agency can take arrest.read from a role (roadmap 1.3). The arrest waiting to be filed is then not the
+        // reader's to see, so it puts nothing in their "To file" queue or its count.
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        _actor.Withheld = [Permissions.ArrestRead];
+        Assert.Empty(await Send(new GetCasesQuery(CaseQueue.Filing)));
+        Assert.Equal(0, (await Send(new GetCaseQueueCountsQuery())).ToFile);
+
+        // A draft is the case's own, so the case is listed, without the custody clock that runs from the arrest.
+        ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
+        var filingId = await StartFilingAsync(s);
+        _actor.Withheld = [Permissions.ArrestRead];
+        var row = Assert.Single(await Send(new GetCasesQuery(CaseQueue.Filing)));
+        Assert.Equal((1, (DateTime?)null, (DateTime?)null, (int?)null, false),
+            (row.FilingDraftCount, row.UnfiledArrestAtUtc, row.FilingInCustodySinceUtc, row.DaysInCustodyUnfiled, row.IsInCustodyFilingOverdue));
+        Assert.Null(Assert.Single((await FilingsAsync(s.CaseId)).Filings).DaysInCustody);
+
+        // Filing stores the packet the prosecutor is given: it is refused rather than built without the arrest it names.
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => Send(new FileCaseCommand(filingId, CaseFilings.Email, Certified: true, "CR-26-0413")));
+        Assert.Contains("cannot read arrests", refused.Message);
+        _actor.Withheld = [];
+        Assert.Equal(CaseFilings.Draft, Assert.Single((await FilingsAsync(s.CaseId)).Filings).Status);
+    }
+
+    [Fact]
     public async Task An_arrest_puts_the_case_in_To_file_and_filing_sends_the_packet_and_moves_the_case()
     {
         var s = await FilingSetupAsync();

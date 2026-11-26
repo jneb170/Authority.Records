@@ -81,8 +81,12 @@ public static class FilingPacketBuilder
             .ToListAsync(cancellationToken);
 
         var arrest = filing.ArrestId is { } arrestId
-            ? await db.Arrests.AsNoTracking().WhereVisibleTo(db.Access).FirstOrDefaultAsync(a => a.Id == arrestId, cancellationToken)
+            ? await db.Arrests.AsNoTracking().FirstOrDefaultAsync(a => a.Id == arrestId, cancellationToken)
             : null;
+        // The packet is what the prosecutor is given, so it is never built without an arrest it names: a user who
+        // cannot read arrests (roadmap 1.3) is refused rather than handed a packet that silently leaves it out.
+        if (arrest is not null && !db.Access.CanReadArrests)
+            throw new InvalidOperationException("This filing names an arrest, and you cannot read arrests. Ask someone who can to build its packet.");
 
         var nameIds = involvements.Select(i => i.NameId).Append(filing.DefendantNameId).Distinct().ToList();
         var names = await db.Names.AsNoTracking()

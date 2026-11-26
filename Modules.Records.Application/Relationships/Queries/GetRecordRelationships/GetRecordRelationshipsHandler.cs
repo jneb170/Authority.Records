@@ -13,6 +13,10 @@ public sealed class GetRecordRelationshipsHandler(
     ITenantProvider tenantProvider)
     : IRequestHandler<GetRecordRelationshipsQuery, RecordRelationshipsDto?>
 {
+    // One snapshot of what the reader may see for the whole request, so every group is filtered alike.
+    private RecordAccess? _access;
+    private RecordAccess Access => _access ??= dbContext.Access;
+
     public Task<RecordRelationshipsDto?> Handle(
         GetRecordRelationshipsQuery request,
         CancellationToken cancellationToken)
@@ -39,7 +43,7 @@ public sealed class GetRecordRelationshipsHandler(
     {
         var incident = await dbContext.IncidentReadModels
             .AsNoTracking()
-            .WhereVisibleTo(dbContext.Access)
+            .WhereVisibleTo(Access)
             .FirstOrDefaultAsync(
                 x => x.JurisdictionId == jurisdictionId && x.RecordNumber == recordNumber,
                 cancellationToken);
@@ -53,7 +57,7 @@ public sealed class GetRecordRelationshipsHandler(
         {
             var location = await dbContext.LocationReadModels
                 .AsNoTracking()
-                .WhereVisibleTo(dbContext.Access)
+                .WhereVisibleTo(Access)
                 .FirstOrDefaultAsync(
                     x => x.JurisdictionId == jurisdictionId && x.Id == incident.LocationId.Value,
                     cancellationToken);
@@ -67,7 +71,7 @@ public sealed class GetRecordRelationshipsHandler(
             .AsNoTracking()
             .Where(x => x.JurisdictionId == jurisdictionId && x.IncidentId == incident.Id)
             .Join(
-                dbContext.ArrestReadModels.AsNoTracking().WhereVisibleTo(dbContext.Access),
+                dbContext.ArrestReadModels.AsNoTracking().WhereVisibleTo(Access),
                 link => link.ArrestId,
                 arrest => arrest.Id,
                 (_, arrest) => arrest)
@@ -87,7 +91,7 @@ public sealed class GetRecordRelationshipsHandler(
             .AsNoTracking()
             .Where(x => x.JurisdictionId == jurisdictionId && x.IncidentId == incident.Id)
             .Join(
-                dbContext.CitationReadModels.AsNoTracking().WhereVisibleTo(dbContext.Access),
+                dbContext.CitationReadModels.AsNoTracking().WhereVisibleTo(Access),
                 link => link.CitationId,
                 citation => citation.Id,
                 (_, citation) => citation)
@@ -111,7 +115,7 @@ public sealed class GetRecordRelationshipsHandler(
     {
         var arrest = await dbContext.ArrestReadModels
             .AsNoTracking()
-            .WhereVisibleTo(dbContext.Access)
+            .WhereVisibleTo(Access)
             .FirstOrDefaultAsync(
                 x => x.JurisdictionId == jurisdictionId && x.RecordNumber == recordNumber,
                 cancellationToken);
@@ -125,7 +129,7 @@ public sealed class GetRecordRelationshipsHandler(
         {
             var primaryIncident = await dbContext.IncidentReadModels
                 .AsNoTracking()
-                .WhereVisibleTo(dbContext.Access)
+                .WhereVisibleTo(Access)
                 .FirstOrDefaultAsync(
                     x => x.JurisdictionId == jurisdictionId && x.Id == arrest.PrimaryIncidentId.Value,
                     cancellationToken);
@@ -139,7 +143,7 @@ public sealed class GetRecordRelationshipsHandler(
             .AsNoTracking()
             .Where(x => x.JurisdictionId == jurisdictionId && x.ArrestId == arrest.Id)
             .Join(
-                dbContext.IncidentReadModels.AsNoTracking().WhereVisibleTo(dbContext.Access),
+                dbContext.IncidentReadModels.AsNoTracking().WhereVisibleTo(Access),
                 link => link.IncidentId,
                 incident => incident.Id,
                 (_, incident) => incident)
@@ -154,7 +158,7 @@ public sealed class GetRecordRelationshipsHandler(
         {
             var name = await dbContext.NameReadModels
                 .AsNoTracking()
-                .WhereVisibleTo(dbContext.Access)
+                .WhereVisibleTo(Access)
                 .FirstOrDefaultAsync(
                     x => x.JurisdictionId == jurisdictionId && x.Id == arrest.NameId.Value,
                     cancellationToken);
@@ -168,7 +172,7 @@ public sealed class GetRecordRelationshipsHandler(
         {
             var location = await dbContext.LocationReadModels
                 .AsNoTracking()
-                .WhereVisibleTo(dbContext.Access)
+                .WhereVisibleTo(Access)
                 .FirstOrDefaultAsync(
                     x => x.JurisdictionId == jurisdictionId && x.Id == arrest.LocationId.Value,
                     cancellationToken);
@@ -195,7 +199,7 @@ public sealed class GetRecordRelationshipsHandler(
     {
         var citation = await dbContext.CitationReadModels
             .AsNoTracking()
-            .WhereVisibleTo(dbContext.Access)
+            .WhereVisibleTo(Access)
             .FirstOrDefaultAsync(
                 x => x.JurisdictionId == jurisdictionId && x.RecordNumber == recordNumber,
                 cancellationToken);
@@ -209,7 +213,7 @@ public sealed class GetRecordRelationshipsHandler(
             .AsNoTracking()
             .Where(x => x.JurisdictionId == jurisdictionId && x.CitationId == citation.Id)
             .Join(
-                dbContext.IncidentReadModels.AsNoTracking().WhereVisibleTo(dbContext.Access),
+                dbContext.IncidentReadModels.AsNoTracking().WhereVisibleTo(Access),
                 link => link.IncidentId,
                 incident => incident.Id,
                 (_, incident) => incident)
@@ -224,7 +228,7 @@ public sealed class GetRecordRelationshipsHandler(
         {
             var location = await dbContext.LocationReadModels
                 .AsNoTracking()
-                .WhereVisibleTo(dbContext.Access)
+                .WhereVisibleTo(Access)
                 .FirstOrDefaultAsync(
                     x => x.JurisdictionId == jurisdictionId && x.Id == citation.LocationId.Value,
                     cancellationToken);
@@ -249,7 +253,7 @@ public sealed class GetRecordRelationshipsHandler(
         // only the arrests and citations below are limited to the active agency (#118).
         var name = await dbContext.NameReadModels
             .AsNoTracking()
-            .WhereVisibleTo(dbContext.Access)
+            .WhereVisibleTo(Access)
             .FirstOrDefaultAsync(
                 x => x.JurisdictionId == jurisdictionId && x.RecordNumber == recordNumber,
                 cancellationToken);
@@ -261,7 +265,7 @@ public sealed class GetRecordRelationshipsHandler(
 
         var arrests = await dbContext.ArrestReadModels
             .AsNoTracking()
-            .WhereVisibleTo(dbContext.Access)
+            .WhereVisibleTo(Access)
             .Where(x => x.JurisdictionId == jurisdictionId && x.NameId == name.Id)
             .OrderBy(x => x.RecordNumber)
             .ToListAsync(cancellationToken);
@@ -272,7 +276,7 @@ public sealed class GetRecordRelationshipsHandler(
 
         var citations = await dbContext.CitationReadModels
             .AsNoTracking()
-            .WhereVisibleTo(dbContext.Access)
+            .WhereVisibleTo(Access)
             .Where(x => x.JurisdictionId == jurisdictionId && x.DefendantNameId == name.Id)
             .OrderBy(x => x.RecordNumber)
             .ToListAsync(cancellationToken);
@@ -285,7 +289,7 @@ public sealed class GetRecordRelationshipsHandler(
         {
             var primaryLocation = await dbContext.LocationReadModels
                 .AsNoTracking()
-                .WhereVisibleTo(dbContext.Access)
+                .WhereVisibleTo(Access)
                 .FirstOrDefaultAsync(
                     x => x.JurisdictionId == jurisdictionId && x.Id == name.PrimaryLocationId.Value,
                     cancellationToken);
@@ -299,7 +303,7 @@ public sealed class GetRecordRelationshipsHandler(
         {
             var secondaryLocation = await dbContext.LocationReadModels
                 .AsNoTracking()
-                .WhereVisibleTo(dbContext.Access)
+                .WhereVisibleTo(Access)
                 .FirstOrDefaultAsync(
                     x => x.JurisdictionId == jurisdictionId && x.Id == name.SecondaryLocationId.Value,
                     cancellationToken);
@@ -322,7 +326,7 @@ public sealed class GetRecordRelationshipsHandler(
     {
         var location = await dbContext.LocationReadModels
             .AsNoTracking()
-            .WhereVisibleTo(dbContext.Access)
+            .WhereVisibleTo(Access)
             .FirstOrDefaultAsync(
                 x => x.JurisdictionId == jurisdictionId && x.RecordNumber == recordNumber,
                 cancellationToken);
@@ -334,7 +338,7 @@ public sealed class GetRecordRelationshipsHandler(
 
         var incidents = await dbContext.IncidentReadModels
             .AsNoTracking()
-            .WhereVisibleTo(dbContext.Access)
+            .WhereVisibleTo(Access)
             .Where(x => x.JurisdictionId == jurisdictionId && x.LocationId == location.Id)
             .OrderBy(x => x.RecordNumber)
             .ToListAsync(cancellationToken);
@@ -345,7 +349,7 @@ public sealed class GetRecordRelationshipsHandler(
 
         var arrests = await dbContext.ArrestReadModels
             .AsNoTracking()
-            .WhereVisibleTo(dbContext.Access)
+            .WhereVisibleTo(Access)
             .Where(x => x.JurisdictionId == jurisdictionId && x.LocationId == location.Id)
             .OrderBy(x => x.RecordNumber)
             .ToListAsync(cancellationToken);
@@ -361,7 +365,7 @@ public sealed class GetRecordRelationshipsHandler(
 
         var citations = await dbContext.CitationReadModels
             .AsNoTracking()
-            .WhereVisibleTo(dbContext.Access)
+            .WhereVisibleTo(Access)
             .Where(x => x.JurisdictionId == jurisdictionId && x.LocationId == location.Id)
             .OrderBy(x => x.RecordNumber)
             .ToListAsync(cancellationToken);
@@ -372,7 +376,7 @@ public sealed class GetRecordRelationshipsHandler(
 
         var names = await dbContext.NameReadModels
             .AsNoTracking()
-            .WhereVisibleTo(dbContext.Access)
+            .WhereVisibleTo(Access)
             .Where(x => x.JurisdictionId == jurisdictionId &&
                 (x.PrimaryLocationId == location.Id || x.SecondaryLocationId == location.Id))
             .OrderBy(x => x.RecordNumber)
@@ -400,7 +404,7 @@ public sealed class GetRecordRelationshipsHandler(
     {
         return await dbContext.NameReadModels
             .AsNoTracking()
-            .WhereVisibleTo(dbContext.Access)
+            .WhereVisibleTo(Access)
             .Where(x => x.JurisdictionId == jurisdictionId && nameIds.Contains(x.Id))
             .ToDictionaryAsync(x => x.Id, FormatName, cancellationToken);
     }

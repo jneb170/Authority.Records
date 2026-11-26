@@ -219,7 +219,8 @@ public sealed class GetCaseByIncidentHandler(
             : null;
 
         return new CaseDetailDto(
-            CaseListMapper.Map(row, names, units, clock, screening, offenses.GetValueOrDefault(source.IncidentId)),
+            CaseListMapper.ForReader(
+                CaseListMapper.Map(row, names, units, clock, screening, offenses.GetValueOrDefault(source.IncidentId)), db.Access),
             source.DispositionReason,
             hasArrest,
             history.OrderByDescending(h => h.On).ThenByDescending(h => h.Order).Select(h => h.Entry).ToList(),

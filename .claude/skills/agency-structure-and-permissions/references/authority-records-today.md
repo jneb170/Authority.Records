@@ -79,8 +79,8 @@ limited to units (needs the organisation structure).
 **What a user may see in queries (1.3).** `IApplicationDbContext.Access` is a `RecordAccess` snapshot: the active
 agency, the user, and which record types the user can read (a case needs `case.read` and `incident.read`). Every query
 over incidents, arrests, citations, cases and involvements applies it with `WhereVisibleTo`
-(`Common/Extensions/AgencyScopeExtensions.cs`); `WhereAgencyScoped` is gone, and `WhereInAgency` is only for a write
-that already passed its permission check. Names and locations shown on another record's page (relationships,
+(`Common/Extensions/AgencyScopeExtensions.cs`), writes included (a write that links another record needs its read
+permission); `WhereAgencyScoped` is gone. Names and locations shown on another record's page (relationships,
 involvements) are limited by `name.read` and `location.read`. So a record type the user cannot read is absent from
 lists, counts, relationships, the name profile, name links and merge preview, report persons, the dashboard, map and
 activity feed, and the case queues. `AgencyRecordAccess.CanAccessOwnerAsync` asks the owner's read permission too, so
