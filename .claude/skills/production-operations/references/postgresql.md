@@ -175,12 +175,13 @@ Surveyed 2026-11-26 across `Modules.Records.Application`, `Shared.Infrastructure
   `CrimeAgainst`, `DpsOffenseCode`, `NibrsCandidateCodes`), whose `LIKE` used to rely on SQLite
   ignoring case. On PostgreSQL `'Assault' LIKE '%assault%'` is false and
   `lower('Assault') LIKE lower('%ASSAULT%')` is true **[run]**. The statute section and each word
-  are escaped, so `_` and `%` match only themselves; `PostgresBehaviorTests` checks both **[run]**.
+  are escaped, so `_` and `%` match only themselves; `PostgresBehaviorTests` checks the case, both wildcards, and a section stored in capitals **[run]**.
   The term is lower-cased A to Z only, as SQLite's `lower()` does, so a name such as "DAÑO"
   typed as stored still matches on SQLite. PostgreSQL's `lower()` follows the database's
   collation and folds Ñ too, so there "DAÑO" typed as stored does not match (only "daño"
   does): a gap for the cutover to close, for example by folding the term per provider
-  **[code]**. A non-ASCII letter typed in the other case matches on neither.
+  **[run]**. A name stored with a lower-case non-ASCII letter ("daño") matches a term with
+  that letter in capitals ("DAÑO") on neither.
 - **Already lower-case both sides, so unchanged:** the list pages
   (`GetIncidentsPageHandler`, `GetArrestsPageHandler`, `GetCitationsPageHandler`,
   `GetLocationsPageHandler`) and `Names/Queries/SearchNames/NameSearchCriteria.cs`.
