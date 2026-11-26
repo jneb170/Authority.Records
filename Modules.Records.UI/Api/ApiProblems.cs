@@ -1,0 +1,161 @@
+using System.Diagnostics;
+using System.Text.RegularExpressions;
+using FluentValidation;
+using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Common.Exceptions;
+using Modules.Records.Domain.Common.Exceptions;
+
+namespace Modules.Records.UI.Api;
+
+/// <summary>
+/// How the API reports a refusal or failure: always an RFC 9457 problem details body
+/// (<c>application/problem+json</c>) with a stable <c>code</c> a client can switch on and the request's
+/// <c>traceId</c>. Never a stack trace, an exception type or a framework message.
+/// </summary>
+/// <remarks>
+/// <list type="table">
+/// <item><term>400</term><description>FluentValidation failure (<c>validation</c>, with <c>errors</c> keyed by the
+/// validator's property names, as the UI receives them), a body that is not valid JSON, or a missing antiforgery
+/// token (<c>antiforgery</c>).</description></item>
+/// <item><term>401</term><description>Not signed in (<c>unauthenticated</c>). Never a redirect to the sign-in page.</description></item>
+/// <item><term>403</term><description><see cref="UnauthorizedAccessException"/> from <c>AuthorizationBehavior</c>
+/// (<c>forbidden</c>), or a session that has not passed a required second factor (<c>mfa-required</c>).</description></item>
+/// <item><term>404</term><description>No such record, or one in another agency or jurisdiction (<c>not-found</c>):
+/// the tenant query filters hide it, so the API cannot tell the two apart and does not try.</description></item>
+/// <item><term>409</term><description>A record lock held by someone else or not held by the caller (the domain's
+/// <c>record.lock*</c> code, with <c>lockedBy</c> when another user holds it), or an optimistic concurrency conflict
+/// (<c>concurrency</c>).</description></item>
+/// <item><term>422</term><description>Any other domain rule refusal (the domain's code, e.g.
+/// <c>incident.narrative.closed</c>), or a refusal the application layer raised with a message for the user.</description></item>
+/// <item><term>429</term><description>The per-visitor demo quota (<c>demo-limit</c>) or the sign-in rate limit
+/// (<c>rate-limited</c>).</description></item>
+/// <item><term>500</term><description>Anything else (<c>server-error</c>), logged with the trace id.</description></item>
+/// </list>
+/// </remarks>
+public static class ApiProblems
+{
+    public const string ValidationCode = "validation";
+    public const string UnauthenticatedCode = "unauthenticated";
+    public const string ForbiddenCode = "forbidden";
+    public const string MfaRequiredCode = "mfa-required";
+    public const string NotFoundCode = "not-found";
+    public const string ConcurrencyCode = "concurrency";
+    public const string DemoLimitCode = "demo-limit";
+    public const string RateLimitedCode = "rate-limited";
+    public const string AntiforgeryCode = "antiforgery";
+    public const string BadRequestCode = "bad-request";
+    public const string MethodNotAllowedCode = "method-not-allowed";
+    public const string UnsupportedMediaTypeCode = "unsupported-media-type";
+    public const string SignInFailedCode = "sign-in-failed";
+    public const string ServerErrorCode = "server-error";
+
+    /// <summary>A problem response with a code and the trace id.</summary>
+    public static IResult Problem(int status, string code, string title, string? detail = null,
+        IDictionary<string, object?>? extensions = null)
+    {
+        var all = new Dictionary<string, object?>(extensions ?? new Dictionary<string, object?>())
+        {
+            ["code"] = code,
+            ["traceId"] = Activity.Current?.Id,
+        };
+        return Results.Problem(detail: detail, statusCode: status, title: title, extensions: all);
+    }
+
+    public static IResult NotFound(string what = "record") =>
+        Problem(StatusCodes.Status404NotFound, NotFoundCode, "Not found",
+            $"No {what} with that id exists in your agency.");
+
+    /// <summary>
+    /// The body for an error status that arrived without one (a challenge, a forbid, a route that did not match,
+    /// a body that failed to bind), so a client always gets problem details.
+    /// </summary>
+    public static IResult ForStatus(int status) => status switch
+    {
+        StatusCodes.Status401Unauthorized => Problem(status, UnauthenticatedCode, "Not signed in",
+            "Sign in first. API requests use the same account, password and second factor as the web app."),
+        StatusCodes.Status403Forbidden => Problem(status, ForbiddenCode, "Forbidden", "You don't have permission to do this."),
+        StatusCodes.Status404NotFound => Problem(status, NotFoundCode, "Not found"),
+        StatusCodes.Status400BadRequest => Problem(status, BadRequestCode, "Bad request",
+            "The request could not be read. Check the JSON body and the route and query values."),
+        StatusCodes.Status429TooManyRequests => Problem(status, RateLimitedCode, "Too many requests", "Wait a minute and try again."),
+        StatusCodes.Status405MethodNotAllowed => Problem(status, MethodNotAllowedCode, "Method not allowed",
+            "This route does not accept that HTTP method."),
+        StatusCodes.Status415UnsupportedMediaType => Problem(status, UnsupportedMediaTypeCode, "Unsupported media type",
+            "Send the body as application/json."),
+        _ => Problem(status, status >= 500 ? ServerErrorCode : $"http-{status}",
+            ReasonPhrases.GetReasonPhrase(status) is { Length: > 0 } phrase ? phrase : "Error"),
+    };
+
+    /// <summary>
+    /// The problem for an exception a MediatR request threw, or null for one that is not the client's doing and
+    /// must be reported as a server error.
+    /// </summary>
+    public static IResult? ForException(Exception exception) => exception switch
+    {
+        ValidationException validation => Results.ValidationProblem(
+            validation.Errors
+                .GroupBy(e => e.PropertyName ?? string.Empty)
+                .ToDictionary(g => g.Key, g => g.Select(e => e.ErrorMessage).Distinct().ToArray()),
+            detail: "One or more fields are not valid.",
+            title: "Validation failed",
+            extensions: new Dictionary<string, object?> { ["code"] = ValidationCode, ["traceId"] = Activity.Current?.Id }),
+
+        // Thrown instead of answered when RouteHandlerOptions.ThrowOnBadRequest is on (Development).
+        BadHttpRequestException bad => ForStatus(bad.StatusCode),
+
+        // AuthorizationBehavior's message is for the user; one the framework throws (file access) may name a path.
+        UnauthorizedAccessException denied => Problem(StatusCodes.Status403Forbidden, ForbiddenCode, "Forbidden",
+            IsOurs(denied) ? denied.Message : "You don't have permission to do this."),
+
+        DemoLimitExceededException limit => Problem(StatusCodes.Status429TooManyRequests, DemoLimitCode, "Demo limit reached", limit.Message),
+
+        DbUpdateConcurrencyException => Problem(StatusCodes.Status409Conflict, ConcurrencyCode, "Changed by someone else",
+            "The record was changed by another user since you read it. Read it again and reapply your change."),
+
+        DomainException domain when IsLockConflict(domain) =>
+            Problem(StatusCodes.Status409Conflict, domain.Code, "Record lock", domain.Message),
+
+        AggregateDomainException many => Problem(StatusCodes.Status422UnprocessableEntity, many.Code, "Refused",
+            string.Join(" ", many.Errors.Select(e => e.Message))),
+
+        DomainException domain => Problem(StatusCodes.Status422UnprocessableEntity, domain.Code, "Refused", domain.Message),
+
+        InvalidOperationException invalid when IsOurs(invalid) && IsNotFound(invalid) => NotFound(),
+
+        InvalidOperationException invalid when IsOurs(invalid) =>
+            Problem(StatusCodes.Status422UnprocessableEntity, "refused", "Refused", invalid.Message),
+
+        _ => null,
+    };
+
+    /// <summary>
+    /// The domain's lock refusals: held by another user, or not held by the caller. Not the takeover codes
+    /// (<c>record.lock.takeover.*</c>), which are a missing reason or a permission refusal, not a conflict.
+    /// </summary>
+    public static bool IsLockConflict(DomainException exception) => LockConflictCodes.Contains(exception.Code);
+
+    private static readonly HashSet<string> LockConflictCodes = new(StringComparer.Ordinal)
+    {
+        "record.locked",
+        "record.lock.required",
+        "record.lock.ownership",
+        "record.lock.release.denied",
+    };
+
+    public static IResult ServerError() => Problem(StatusCodes.Status500InternalServerError, ServerErrorCode,
+        "Something went wrong", "The request failed on the server. Quote the trace id if you report it.");
+
+    /// <summary>
+    /// Handlers throw <see cref="InvalidOperationException"/> with a message written for the user (the UI shows it).
+    /// Only those are passed on: one thrown by the framework (EF Core, the container) may name internals.
+    /// </summary>
+    private static bool IsOurs(Exception exception) =>
+        exception.TargetSite?.DeclaringType?.Assembly.GetName().Name?.StartsWith("Modules.Records.", StringComparison.Ordinal) == true;
+
+    /// <summary>"Incident not found.", "Incident record not found.": the record is gone or in another agency.</summary>
+    /// <remarks>Not "One or more charges were not found.", which is about the request, not the record addressed.</remarks>
+    private static bool IsNotFound(Exception exception) => NotFoundMessage.IsMatch(exception.Message);
+
+    private static readonly Regex NotFoundMessage = new(@"^\w+( record)? not found\.$", RegexOptions.CultureInvariant);
+}

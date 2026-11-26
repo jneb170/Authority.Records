@@ -1,0 +1,306 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text.Json;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common;
+using Shared.Infrastructure.Identity;
+
+namespace Modules.Records.UI.Tests.Api;
+
+/// <summary>
+/// The real UI host (<c>Program</c>), started in the Production environment over in-memory SQLite. Everything is the
+/// production wiring: Identity and its cookie, the MFA middleware, the MediatR pipeline with its authorization,
+/// validation, lock-expiry and demo-quota behaviors, the tenant query filters and the migrations. Only the databases
+/// (named shared-cache in-memory SQLite, kept alive by one open connection each) and the background services
+/// (removed, so nothing races the test) differ. The demo seeder is off; each test class seeds its own users.
+/// </summary>
+public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
+{
+    public const string Password = "Api-Test-Pass-1!";
+
+    public static readonly Guid JurisdictionId = Guid.NewGuid();
+    public static readonly Guid AgencyA = Guid.NewGuid();
+    public static readonly Guid AgencyB = Guid.NewGuid();
+
+    private readonly string _name = Guid.NewGuid().ToString("N");
+    private SqliteConnection? _appKeepAlive;
+    private SqliteConnection? _authKeepAlive;
+
+    /// <summary>Sign-in attempts allowed per minute. High by default, so tests that sign in often never meet it.</summary>
+    protected virtual int SignInPermitLimit => 10_000;
+
+    /// <summary>The demo quota the visitor test meets: records per window for a demo account.</summary>
+    public const int DemoCreatesPerWindow = 2;
+
+    private string AppConnection => $"Data Source=api-app-{_name};Mode=Memory;Cache=Shared;Foreign Keys=True";
+    private string AuthConnection => $"Data Source=api-auth-{_name};Mode=Memory;Cache=Shared;Foreign Keys=True";
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        // Held open for the host's lifetime: a shared-cache in-memory database lives while any connection is open.
+        _appKeepAlive ??= Open(AppConnection);
+        _authKeepAlive ??= Open(AuthConnection);
+
+        builder.UseEnvironment(Environments.Production);
+        builder.UseSetting("DefaultDatabaseProvider", "Sqlite");
+        builder.UseSetting("ConnectionStrings:SqliteAppConnection", AppConnection);
+        builder.UseSetting("ConnectionStrings:SqliteAuthConnection", AuthConnection);
+        builder.UseSetting("Demo:Enabled", "false");
+        builder.UseSetting("Demo:RateLimit:MaxCreatesPerWindow", DemoCreatesPerWindow.ToString());
+        builder.UseSetting("Api:SignIn:PermitLimit", SignInPermitLimit.ToString());
+        builder.UseSetting("About:Enabled", "false");
+
+        builder.ConfigureTestServices(services => services.RemoveAll<IHostedService>());
+    }
+
+    private static SqliteConnection Open(string connectionString)
+    {
+        var connection = new SqliteConnection(connectionString);
+        connection.Open();
+        return connection;
+    }
+
+    public async Task InitializeAsync()
+    {
+        // Starts the host: migrations run in Program, as on a first deploy.
+        _ = Services;
+
+        using var scope = Services.CreateScope();
+        var roles = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
+        foreach (var role in RoleNames.All)
+        {
+            if (!await roles.RoleExistsAsync(role))
+                await roles.CreateAsync(new IdentityRole(role));
+        }
+    }
+
+    /// <summary>A new account in <paramref name="agencyId"/>. With an authenticator key unless <paramref name="enrolMfa"/> is false.</summary>
+    public async Task<TestAccount> CreateUserAsync(string role, Guid? agencyId = null, bool enrolMfa = true, bool demoVisitor = false, bool active = true)
+    {
+        using var scope = Services.CreateScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+
+        var email = $"{role.ToLowerInvariant()}-{Guid.NewGuid():N}@api-tests.example";
+        var user = new ApplicationUser
+        {
+            UserName = email,
+            Email = email,
+            EmailConfirmed = true,
+            FirstName = role,
+            LastName = "Tester",
+            IsActive = active,
+            JurisdictionId = JurisdictionId,
+            AgencyId = agencyId ?? AgencyA,
+        };
+        Check(await users.CreateAsync(user, Password));
+        Check(await users.AddToRoleAsync(user, role));
+        if (demoVisitor)
+            Check(await users.AddClaimAsync(user, new System.Security.Claims.Claim(DemoUserMatching.DemoVisitorClaimType, "true")));
+
+        string? key = null;
+        if (enrolMfa)
+        {
+            Check(await users.ResetAuthenticatorKeyAsync(user));
+            key = await users.GetAuthenticatorKeyAsync(user);
+            Check(await users.SetTwoFactorEnabledAsync(user, true));
+        }
+
+        return new TestAccount(Guid.Parse(user.Id), email, $"{role} Tester", key);
+    }
+
+    /// <summary>A client on HTTPS with its own cookie jar, so the Secure session cookie is kept and sent.</summary>
+    public ApiClient NewClient() => new(CreateClient(new WebApplicationFactoryClientOptions
+    {
+        BaseAddress = new Uri("https://localhost"),
+        AllowAutoRedirect = false,
+        HandleCookies = true,
+    }));
+
+    /// <summary>A client signed in as <paramref name="account"/>, second factor included, holding a fresh antiforgery token.</summary>
+    public async Task<ApiClient> SignedInAsync(TestAccount account)
+    {
+        var client = NewClient();
+        var response = await client.SignInAsync(account);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return client;
+    }
+
+    /// <summary>
+    /// Test arrangement only: moves an incident out of Draft in the incident table. Opening goes through the agency's
+    /// required fields and is not part of this API slice; the lock rule under test applies to every status but Draft.
+    /// </summary>
+    public async Task SetIncidentStatusAsync(Guid incidentId, Modules.Records.Domain.Common.RecordStatus status)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE Incidents SET Status = $status WHERE upper(Id) = upper($id)";
+        command.Parameters.AddWithValue("$status", (int)status);
+        command.Parameters.AddWithValue("$id", incidentId.ToString());
+        Assert.Equal(1, await command.ExecuteNonQueryAsync());
+    }
+
+    /// <summary>Changes what <paramref name="role"/> holds in <paramref name="agencyId"/>, as an agency does on its Roles page.</summary>
+    public async Task SetAgencyRolePermissionsAsync(Guid agencyId, string role, IReadOnlyCollection<string> permissions)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var db = new global::Shared.Infrastructure.Persistence.AppDbContext(
+            new Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<global::Shared.Infrastructure.Persistence.AppDbContext>()
+                .UseSqlite(connection).Options,
+            new FixedTenant(JurisdictionId, agencyId),
+            new NoDispatch());
+        var agencyRole = Modules.Records.Domain.Entities.AgencyRole.Create(JurisdictionId, agencyId, role);
+        agencyRole.SetPermissions(permissions, RolePermissions.For(role));
+        db.AgencyRoles.Add(agencyRole);
+        await db.SaveChangesAsync();
+    }
+
+    private sealed class FixedTenant(Guid jurisdictionId, Guid agencyId) : Modules.Records.Domain.Abstractions.ITenantProvider
+    {
+        public Guid GetJurisdictionId() => jurisdictionId;
+        public Guid GetAgencyId() => agencyId;
+        public Guid GetUserId() => Guid.Empty;
+        public void SetJurisdictionId(Guid id) { }
+    }
+
+    private sealed class NoDispatch : Modules.Records.Domain.DomainEvents.IDomainEventDispatcher
+    {
+        public Task DispatchAsync(Modules.Records.Domain.DomainEvents.IDomainEvent domainEvent, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task DispatchAsync(IEnumerable<Modules.Records.Domain.DomainEvents.IDomainEvent> domainEvents, CancellationToken cancellationToken = default) => Task.CompletedTask;
+    }
+
+    private static void Check(IdentityResult result) =>
+        Assert.True(result.Succeeded, string.Join("; ", result.Errors.Select(e => e.Description)));
+
+    async Task IAsyncLifetime.DisposeAsync()
+    {
+        await DisposeAsync();
+        _appKeepAlive?.Dispose();
+        _authKeepAlive?.Dispose();
+    }
+}
+
+public sealed record TestAccount(Guid UserId, string Email, string DisplayName, string? AuthenticatorKey);
+
+/// <summary>
+/// An API client as a browser app would be: it keeps the antiforgery request token in memory and sends it on every
+/// unsafe request, and fetches a new one after each sign-in step, because the token is bound to the user.
+/// </summary>
+public sealed class ApiClient(HttpClient http) : IDisposable
+{
+    public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    public HttpClient Http { get; } = http;
+
+    public string? AntiforgeryToken { get; set; }
+
+    public async Task RefreshAntiforgeryTokenAsync()
+    {
+        var response = await Http.GetAsync("/api/v1/auth/antiforgery");
+        response.EnsureSuccessStatusCode();
+        AntiforgeryToken = (await response.Content.ReadFromJsonAsync<JsonElement>(Json)).GetProperty("requestToken").GetString();
+    }
+
+    /// <summary>Password, then the authenticator code when the account has one. Returns the last step's response.</summary>
+    public async Task<HttpResponseMessage> SignInAsync(TestAccount account, string? password = null)
+    {
+        await RefreshAntiforgeryTokenAsync();
+        var response = await PostAsync("/api/v1/auth/sign-in", new { email = account.Email, password = password ?? ApiTestHost.Password });
+        if (response.StatusCode == HttpStatusCode.OK && await StatusOfAsync(response) == "second-factor-required")
+        {
+            await RefreshAntiforgeryTokenAsync();
+            response = await PostAsync("/api/v1/auth/sign-in/mfa", new { code = Totp.Code(account.AuthenticatorKey!) });
+        }
+
+        await RefreshAntiforgeryTokenAsync();
+        return response;
+    }
+
+    public static async Task<string?> StatusOfAsync(HttpResponseMessage response)
+    {
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>(Json);
+        return body.TryGetProperty("status", out var status) ? status.GetString() : null;
+    }
+
+    public Task<HttpResponseMessage> GetAsync(string url) => Http.GetAsync(url);
+
+    public Task<HttpResponseMessage> PostAsync(string url, object? body = null) => SendAsync(HttpMethod.Post, url, body);
+
+    public Task<HttpResponseMessage> PutAsync(string url, object body) => SendAsync(HttpMethod.Put, url, body);
+
+    public Task<HttpResponseMessage> DeleteAsync(string url) => SendAsync(HttpMethod.Delete, url, null);
+
+    public Task<HttpResponseMessage> SendAsync(HttpMethod method, string url, object? body, bool withToken = true)
+    {
+        var request = new HttpRequestMessage(method, url);
+        if (body is not null)
+            request.Content = JsonContent.Create(body, options: Json);
+        if (withToken && AntiforgeryToken is not null)
+            request.Headers.Add("RequestVerificationToken", AntiforgeryToken);
+        return Http.SendAsync(request);
+    }
+
+    public void Dispose() => Http.Dispose();
+}
+
+/// <summary>Reads a problem details body.</summary>
+public static class Problem
+{
+    public static async Task<JsonElement> ReadAsync(HttpResponseMessage response, HttpStatusCode expected)
+    {
+        var text = await response.Content.ReadAsStringAsync();
+        Assert.True(expected == response.StatusCode, $"Expected {(int)expected}, got {(int)response.StatusCode}: {text}");
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        Assert.DoesNotContain("   at ", text); // never a stack trace
+        return JsonDocument.Parse(text).RootElement;
+    }
+
+    public static string? Code(JsonElement problem) => problem.GetProperty("code").GetString();
+}
+
+/// <summary>RFC 6238 codes (HMAC-SHA1, 30-second step, 6 digits) from a base32 key, as an authenticator app computes them.</summary>
+public static class Totp
+{
+    public static string Code(string base32Key)
+    {
+        var key = Base32Decode(base32Key);
+        var step = DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 30;
+        Span<byte> counter = stackalloc byte[8];
+        System.Buffers.Binary.BinaryPrimitives.WriteInt64BigEndian(counter, step);
+        var hash = HMACSHA1.HashData(key, counter);
+        var offset = hash[^1] & 0x0F;
+        var binary = ((hash[offset] & 0x7F) << 24) | (hash[offset + 1] << 16) | (hash[offset + 2] << 8) | hash[offset + 3];
+        return (binary % 1_000_000).ToString("D6");
+    }
+
+    private static byte[] Base32Decode(string input)
+    {
+        const string alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+        var clean = input.Replace(" ", string.Empty).TrimEnd('=').ToUpperInvariant();
+        var output = new List<byte>();
+        int buffer = 0, bits = 0;
+        foreach (var c in clean)
+        {
+            buffer = (buffer << 5) | alphabet.IndexOf(c);
+            bits += 5;
+            if (bits >= 8)
+            {
+                output.Add((byte)(buffer >> (bits - 8)));
+                bits -= 8;
+            }
+        }
+        return [.. output];
+    }
+}

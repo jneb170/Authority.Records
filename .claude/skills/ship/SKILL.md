@@ -130,7 +130,7 @@ without.
 
 1. Check each finding yourself against the code, reproducing it where that is cheap.
    Judge each on its merits: a reviewer can be wrong about this repo's conventions
-   (transient `AppDbContext`, no HTTP endpoints, configuration over hard-coded rules).
+   (transient `AppDbContext`, the HTTP API as thin endpoints over the same MediatR requests, configuration over hard-coded rules).
 2. Post all of them as one PR review on the head commit the reviewer read:
    - `pull_request_review_write` `create` (with that `commitID`), then
      `add_comment_to_pending_review` once for each finding on a line in the diff, then
