@@ -5,6 +5,7 @@ using Modules.Records.Application.Common;
 using Modules.Records.Application.Configurations;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Entities;
 
@@ -24,6 +25,43 @@ internal static class CaseClearance
 {
     /// <summary>The reason recorded when a case's closure replaces an earlier exceptional clearance.</summary>
     public const string ReplacedByCaseClosure = "Replaced by the closure of the incident's case as cleared by exceptional means.";
+
+    /// <summary>
+    /// Separation of duties for a clearance set or removed on the incident directly rather than by
+    /// closing its case. While the incident's case is still being worked (anything but closed), its
+    /// end, clearance included, goes through the case, where a supervisor approves; and the case's
+    /// own investigator does not clear or unclear it directly unless the agency allows
+    /// self-approval (<see cref="ConfigurationKeys.CaseClosureApproval"/>). An incident with no case,
+    /// or whose case is closed, is cleared directly by a holder of <see cref="Permissions.IncidentClear"/>.
+    /// </summary>
+    /// <param name="removing">
+    /// Removing a clearance is allowed while the case is open (a reopened case can show the
+    /// clearance no longer holds); setting one is not.
+    /// </param>
+    public static async Task EnsureDirectChangeAllowedAsync(
+        IApplicationDbContext db, Incident incident, Guid userId, bool removing, CancellationToken cancellationToken)
+    {
+        var caseRecord = await db.Cases.AsNoTracking()
+            .Where(c => c.IncidentId == incident.Id)
+            .Select(c => new { c.Status, c.PrimaryInvestigatorUserId })
+            .FirstOrDefaultAsync(cancellationToken);
+        if (caseRecord is null)
+            return;
+
+        if (!removing && caseRecord.Status != CaseStatus.Closed)
+        {
+            throw new DomainException("nibrs.clearance.case-open",
+                $"Incident {incident.IncidentNum} has a case that is still open. Clear it exceptionally by closing the case as "
+                + "\"Cleared by exceptional means\", which a supervisor approves.");
+        }
+
+        if (caseRecord.PrimaryInvestigatorUserId == userId &&
+            !await CaseCommandSupport.AllowsSelfApprovalAsync(db, incident.AgencyId, cancellationToken))
+        {
+            throw new DomainException("nibrs.clearance.own-case",
+                "You are the investigator on this incident's case, so someone else changes its exceptional clearance.");
+        }
+    }
 
     /// <summary>The clearance to record with the closure, or null for any other disposition.</summary>
     public static CaseExceptionalClearance? From(CaseClearanceInput? input) =>
@@ -76,7 +114,8 @@ internal static class CaseClearance
         Case caseRecord,
         CaseExceptionalClearance clearance,
         IModificationContext context,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Guid? conditionsConfirmedByUserId = null)
     {
         var incident = await db.Incidents.FirstOrDefaultAsync(i => i.Id == caseRecord.IncidentId, cancellationToken)
                        ?? throw new InvalidOperationException("The case's incident was not found, so it can't be cleared.");
@@ -86,7 +125,7 @@ internal static class CaseClearance
         var reason = incident.IsClearedExceptionally ? ReplacedByCaseClosure : null;
         incident.ClearExceptionally(
             clearance.Code, clearance.Date, conditionsConfirmed: true, reason, caseRecord.Id,
-            settings.Today(DateTime.UtcNow), context, lockTimeout);
+            settings.Today(DateTime.UtcNow), context, lockTimeout, conditionsConfirmedByUserId);
     }
 }
 

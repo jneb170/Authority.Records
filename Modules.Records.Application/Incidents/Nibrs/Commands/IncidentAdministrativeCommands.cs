@@ -1,6 +1,7 @@
 using FluentValidation;
 using MediatR;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Cases;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Configurations;
 using Modules.Records.Domain.Abstractions;
@@ -36,20 +37,22 @@ public sealed class SetIncidentCargoTheftHandler(
 
 /// <summary>
 /// Clears an incident by exceptional means (NIBRS DE 4 and DE 5), or replaces its exceptional
-/// clearance. Needs <see cref="Permissions.IncidentClear"/>, not the incident's lock: see
-/// <see cref="Incident.ClearExceptionally"/> for why, and for the rules it enforces.
+/// clearance, with a reason. Needs <see cref="Permissions.IncidentClear"/>, not the incident's lock:
+/// see <see cref="Incident.ClearExceptionally"/> for why, and for the rules it enforces. An incident
+/// whose case is still open is cleared by closing the case instead, and the case's investigator
+/// does not clear it here (<c>CaseClearance.EnsureDirectChangeAllowedAsync</c>).
 /// </summary>
 /// <param name="Code">DE 4: A Death of Offender, B Prosecution Declined, C In Custody of Other Jurisdiction, D Victim Refused to Cooperate, E Juvenile/No Custody.</param>
 /// <param name="Date">DE 5, the agency-local date the incident was cleared.</param>
 /// <param name="ConditionsConfirmed">The user confirmed all four conditions for an exceptional clearance.</param>
-/// <param name="Reason">Why; required when the incident is already cleared exceptionally.</param>
+/// <param name="Reason">Why: what the four conditions rest on, or why an earlier clearance is replaced.</param>
 [RequiresPermission(Permissions.IncidentClear)]
 public sealed record SetExceptionalClearanceCommand(
     Guid IncidentId,
     string Code,
     DateOnly Date,
     bool ConditionsConfirmed,
-    string? Reason = null) : IRequest;
+    string Reason) : IRequest;
 
 public sealed class SetExceptionalClearanceValidator : AbstractValidator<SetExceptionalClearanceCommand>
 {
@@ -61,7 +64,8 @@ public sealed class SetExceptionalClearanceValidator : AbstractValidator<SetExce
         RuleFor(x => x.Date).NotEmpty().WithMessage("Enter the date the incident was cleared.");
         RuleFor(x => x.ConditionsConfirmed).Equal(true)
             .WithMessage("Confirm all four conditions for an exceptional clearance.");
-        RuleFor(x => x.Reason).MaximumLength(Incident.ClearanceReasonMaxLength);
+        RuleFor(x => x.Reason).NotEmpty().WithMessage("Say why the incident is cleared exceptionally.")
+            .MaximumLength(Incident.ClearanceReasonMaxLength);
     }
 }
 
@@ -73,6 +77,7 @@ public sealed class SetExceptionalClearanceHandler(
     public async Task Handle(SetExceptionalClearanceCommand request, CancellationToken cancellationToken)
     {
         var incident = await IncidentNibrsSupport.LoadAsync(db, tenant, request.IncidentId, cancellationToken);
+        await CaseClearance.EnsureDirectChangeAllowedAsync(db, incident, context.UserId, removing: false, cancellationToken);
         var settings = await AgencyNibrsSettings.GetAsync(db, incident.AgencyId, cancellationToken);
         var lockTimeout = await LockTimeoutResolver.ResolveAsync(db, incident.AgencyId, cancellationToken);
 
@@ -105,6 +110,7 @@ public sealed class RemoveExceptionalClearanceHandler(
     public async Task Handle(RemoveExceptionalClearanceCommand request, CancellationToken cancellationToken)
     {
         var incident = await IncidentNibrsSupport.LoadAsync(db, tenant, request.IncidentId, cancellationToken);
+        await CaseClearance.EnsureDirectChangeAllowedAsync(db, incident, context.UserId, removing: true, cancellationToken);
         var lockTimeout = await LockTimeoutResolver.ResolveAsync(db, incident.AgencyId, cancellationToken);
 
         incident.RemoveExceptionalClearance(request.Reason, context, lockTimeout);

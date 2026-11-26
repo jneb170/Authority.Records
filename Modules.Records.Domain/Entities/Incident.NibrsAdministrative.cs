@@ -38,7 +38,8 @@ public sealed partial class Incident
             return;
 
         CargoTheft = cargoTheft;
-        RaiseNibrsChanged(IncidentNibrsSegments.Administrative, Id, IncidentNibrsChanges.Updated, "Cargo theft (DE 2A)", context);
+        var answer = cargoTheft switch { true => "Y", false => "N", _ => "not answered" };
+        RaiseNibrsChanged(IncidentNibrsSegments.Administrative, Id, IncidentNibrsChanges.Updated, $"Cargo theft (DE 2A) {answer}", context);
     }
 
     /// <summary>
@@ -64,6 +65,10 @@ public sealed partial class Incident
     /// </param>
     /// <param name="reason">Why; required when an existing clearance is replaced.</param>
     /// <param name="caseId">The case whose closure clears the incident, if any.</param>
+    /// <param name="conditionsConfirmedByUserId">
+    /// Who confirmed the four conditions, when not the user making the change: the investigator who
+    /// asked for the case's closure, which a supervisor approves.
+    /// </param>
     public void ClearExceptionally(
         string code,
         DateOnly date,
@@ -72,7 +77,8 @@ public sealed partial class Incident
         Guid? caseId,
         DateOnly agencyToday,
         IModificationContext context,
-        TimeSpan lockTimeout)
+        TimeSpan lockTimeout,
+        Guid? conditionsConfirmedByUserId = null)
     {
         EnsureCanChangeClearance(context, lockTimeout);
 
@@ -114,7 +120,8 @@ public sealed partial class Incident
         ExceptionalClearanceDate = date;
 
         AddDomainEvent(new IncidentExceptionalClearanceChangedDomainEvent(
-            Id, previousCode, previousDate, normalized, date, ConditionsConfirmed: true, text, caseId, context.UserId));
+            Id, previousCode, previousDate, normalized, date, ConditionsConfirmed: true, text, caseId, context.UserId,
+            conditionsConfirmedByUserId ?? context.UserId));
     }
 
     /// <summary>
@@ -137,7 +144,7 @@ public sealed partial class Incident
         ExceptionalClearanceDate = null;
 
         AddDomainEvent(new IncidentExceptionalClearanceChangedDomainEvent(
-            Id, previousCode, previousDate, null, null, ConditionsConfirmed: false, text, null, context.UserId));
+            Id, previousCode, previousDate, null, null, ConditionsConfirmed: false, text, null, context.UserId, null));
     }
 
     private void EnsureCanChangeClearance(IModificationContext context, TimeSpan lockTimeout)

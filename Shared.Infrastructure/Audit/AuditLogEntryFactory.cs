@@ -247,8 +247,11 @@ internal static class AuditLogEntryFactory
             var through = clearance.CaseId is null ? string.Empty : " by closing its case";
             var replaced = clearance.PreviousCode is null ? string.Empty : $" (was {clearance.PreviousCode} on {clearance.PreviousDate:yyyy-MM-dd})";
             var reason = clearance.Reason is null ? string.Empty : $" Reason: {clearance.Reason}";
+            var confirmed = clearance.ConditionsConfirmedByUserId is { } by && by != clearance.UserId
+                ? "The four conditions were confirmed by whoever asked for the case's closure."
+                : "The four conditions were confirmed.";
             return new AuditLogMetadata("Information", "Incident", "ExceptionalClearanceSet", Truncate(
-                $"Incident cleared exceptionally{through}: {label}, {clearance.Date:yyyy-MM-dd}{replaced}. The four conditions were confirmed.{reason}",
+                $"Incident cleared exceptionally{through}: {label}, {clearance.Date:yyyy-MM-dd}{replaced}. {confirmed}{reason}",
                 AuditMessageMaxLength));
         }
 

@@ -5,6 +5,7 @@ using Modules.Records.Application.Cases.Commands.ApproveCaseClosure;
 using Modules.Records.Application.Cases.Commands.CloseCase;
 using Modules.Records.Application.Cases.Commands.ReopenCase;
 using Modules.Records.Application.Cases.Commands.RequestCaseClosure;
+using Modules.Records.Application.Incidents.Nibrs.Commands;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
@@ -149,6 +150,56 @@ public sealed partial class CaseManagementFlowTests
         var audit = await db.AuditLogReadModels.IgnoreQueryFilters()
             .SingleAsync(a => a.AggregateId == incident.Id && a.ActionType == "ExceptionalClearanceSet");
         Assert.DoesNotContain("district attorney", audit.Message);
+    }
+
+    [Fact]
+    public async Task While_the_case_is_open_the_incident_is_cleared_through_the_case_not_directly()
+    {
+        var (incident, caseId) = await AssignedToDetectiveAAsync();
+
+        ActAs(Sergeant, AgencyA, RoleNames.Records);
+        var ex = await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new SetExceptionalClearanceCommand(incident.Id, "D", ClearedOn, true, "The victim refused to testify.")));
+        Assert.Equal("nibrs.clearance.case-open", ex.Code);
+
+        // Once the case is closed, the records unit can correct the clearance directly.
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        await Send(new CloseCaseCommand(caseId, CaseDispositions.ProsecutionDeclined, "The DA declined."));
+        ActAs(Sergeant, AgencyA, RoleNames.Records);
+        await Send(new SetExceptionalClearanceCommand(incident.Id, "B", ClearedOn, true, "The DA declined for a reason other than probable cause."));
+        Assert.Equal("B", (await IncidentAsync(incident.Id)).ExceptionalClearance);
+    }
+
+    [Fact]
+    public async Task The_cases_own_investigator_does_not_change_the_clearance_directly()
+    {
+        var (incident, caseId) = await AssignedToDetectiveAAsync();
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        await Send(new CloseCaseCommand(caseId, CaseDispositions.ClearedExceptionally, "Declined by the DA.", Declined));
+
+        // Detective A holds incident.clear as well as working the case.
+        ActAs(DetectiveA, AgencyA, RoleNames.Supervisor);
+        var ex = await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new RemoveExceptionalClearanceCommand(incident.Id, "Changed my mind.")));
+        Assert.Equal("nibrs.clearance.own-case", ex.Code);
+        Assert.Equal("B", (await IncidentAsync(incident.Id)).ExceptionalClearance);
+    }
+
+    [Fact]
+    public async Task Approving_records_that_the_requester_confirmed_the_conditions()
+    {
+        var (incident, caseId) = await AssignedToDetectiveAAsync();
+        ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
+        await Send(new RequestCaseClosureCommand(caseId, CaseDispositions.ClearedExceptionally, "The victim refused to testify.", Declined with { Code = "D" }));
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        await Send(new ApproveCaseClosureCommand(caseId));
+
+        await using var db = CreateDb();
+        var audit = await db.AuditLogReadModels.IgnoreQueryFilters()
+            .SingleAsync(a => a.AggregateId == incident.Id && a.ActionType == "ExceptionalClearanceSet");
+        Assert.Equal(Sergeant, audit.UserId);
+        Assert.Contains("confirmed by whoever asked for the case's closure", audit.Message);
+        Assert.Contains(DetectiveA.ToString(), audit.Payload);
     }
 
     [Fact]

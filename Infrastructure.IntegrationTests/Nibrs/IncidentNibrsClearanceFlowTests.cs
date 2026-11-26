@@ -112,7 +112,7 @@ public sealed class IncidentNibrsClearanceFlowTests : MasterIndexHarness
         var incidentId = await RobberyAsync();
         await Send(new SetIncidentCargoTheftCommand(incidentId, false));
 
-        await Send(new SetExceptionalClearanceCommand(incidentId, "d", new DateOnly(2026, 7, 1), ConditionsConfirmed: true));
+        await Send(new SetExceptionalClearanceCommand(incidentId, "d", new DateOnly(2026, 7, 1), ConditionsConfirmed: true, Reason: "The victim declined to testify."));
 
         var dto = await NibrsAsync(incidentId);
         Assert.Equal(("D", new DateOnly(2026, 7, 1)), (dto.Administrative.ExceptionalClearance, dto.Administrative.ExceptionalClearanceDate));
@@ -143,7 +143,7 @@ public sealed class IncidentNibrsClearanceFlowTests : MasterIndexHarness
         var incidentId = await RobberyAsync(knownOffender: false);
         await Send(new SetIncidentCargoTheftCommand(incidentId, false));
 
-        await Send(new SetExceptionalClearanceCommand(incidentId, "A", new DateOnly(2026, 7, 1), ConditionsConfirmed: true));
+        await Send(new SetExceptionalClearanceCommand(incidentId, "A", new DateOnly(2026, 7, 1), ConditionsConfirmed: true, Reason: "The victim declined to testify."));
 
         var dto = await NibrsAsync(incidentId);
         Assert.Equal(["557"], dto.Findings.Select(f => f.ErrorNumber));
@@ -155,7 +155,7 @@ public sealed class IncidentNibrsClearanceFlowTests : MasterIndexHarness
         var incidentId = await RobberyAsync();
 
         await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
-            Send(new SetExceptionalClearanceCommand(incidentId, "D", new DateOnly(2026, 7, 1), ConditionsConfirmed: false)));
+            Send(new SetExceptionalClearanceCommand(incidentId, "D", new DateOnly(2026, 7, 1), ConditionsConfirmed: false, Reason: "The victim declined to testify.")));
     }
 
     [Fact]
@@ -166,7 +166,7 @@ public sealed class IncidentNibrsClearanceFlowTests : MasterIndexHarness
 
         ActAs(UserB, AgencyA);
         var ex = await Assert.ThrowsAsync<DomainException>(() =>
-            Send(new SetExceptionalClearanceCommand(incidentId, "D", new DateOnly(2026, 7, 1), ConditionsConfirmed: true)));
+            Send(new SetExceptionalClearanceCommand(incidentId, "D", new DateOnly(2026, 7, 1), ConditionsConfirmed: true, Reason: "The victim declined to testify.")));
         Assert.Equal("record.locked", ex.Code);
     }
 
@@ -177,7 +177,7 @@ public sealed class IncidentNibrsClearanceFlowTests : MasterIndexHarness
 
         ActAs(UserB, AgencyB);
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            Send(new SetExceptionalClearanceCommand(incidentId, "D", new DateOnly(2026, 7, 1), ConditionsConfirmed: true)));
+            Send(new SetExceptionalClearanceCommand(incidentId, "D", new DateOnly(2026, 7, 1), ConditionsConfirmed: true, Reason: "The victim declined to testify.")));
     }
 
     private async Task SetOccurredOnAsync(Guid incidentId, DateTime occurredOn)
