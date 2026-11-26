@@ -604,3 +604,25 @@ what other decisions are needed: none block the sprint (theme pick, required che
   Next rule-book PR opened from this branch with the audit and crawl-check rules.
 - Still to announce: `ReadToDecide` (when #284 merges); the shell file for the "switched
   off" page (Incidents (web)); API lock additions 1, 3, 4 (API PR 7).
+
+### 22:26 hourly check
+
+- `master` green on push runs through #269 (e6311e83); #282's run in progress. Note: push
+  runs do not include the Accessibility workflow (pull requests only), which is why
+  `master` looked green while the crawl check was red for every PR. Asked QA (22:32) to
+  add `push` on `master` to `a11y.yml` and to check that run first in every round.
+- Merged since 21:26: #267, #271, #265, #288, #263 (22:21), #269 (22:24), #282 (22:25).
+- Open: #278, #277, #285, #284, #286, #283, #290 ready; #274, #275, #281, #287, #289,
+  #291, #292, #293 in review or draft. Merge order asked for: #278 (snapshot), #284 then
+  #286 then #275 (migrations).
+- No session stalled. Three new sessions are producing: 1.18 spec PR #290 (ready), 1.9
+  spec PR #291, API citations writing handlers.
+- 22:24 Audit admitted hand-merging the two model snapshots in #263 (against the runbook);
+  both match the model and neither is deployed. Ruling: leave it; Audit tells Persistence
+  about the ordering and adds a pending-model-changes check in its PR 4; the settings
+  export moves to `AuditKind.Export` there.
+- 22:25 #282 merged (b47b2dc8): lifecycle, readiness, banners, deleted list, by-number in
+  `/app`. File names for the review slot sent to Incidents; shared pickers now in
+  `web/src/components/`, told Arrests (web).
+- Owner's list: D37 (role grants), the declined findings (about 25 across twelve PRs; to
+  recount exactly when asked), ruleset settings to re-enable at the end.
