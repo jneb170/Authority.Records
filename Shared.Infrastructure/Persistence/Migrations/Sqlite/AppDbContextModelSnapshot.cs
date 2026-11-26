@@ -1770,6 +1770,42 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                     b.Property<Guid?>("NameId")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("NibrsAge")
+                        .HasMaxLength(4)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("NibrsArmedWith")
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("NibrsArrestOffenseCode")
+                        .HasMaxLength(3)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("NibrsEthnicity")
+                        .HasMaxLength(1)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("NibrsJuvenileDisposition")
+                        .HasMaxLength(1)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("NibrsRace")
+                        .HasMaxLength(1)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("NibrsResidentStatus")
+                        .HasMaxLength(1)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("NibrsSex")
+                        .HasMaxLength(1)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("NibrsTypeOfArrest")
+                        .HasMaxLength(1)
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid?>("OwningUnitId")
                         .HasColumnType("TEXT");
 
@@ -2797,6 +2833,38 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                     b.Property<Guid?>("ModifiedBy")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("NibrsAge")
+                        .HasMaxLength(4)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("NibrsArmedWith")
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("NibrsArrestOffenseCode")
+                        .HasMaxLength(3)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("NibrsEthnicity")
+                        .HasMaxLength(1)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("NibrsJuvenileDisposition")
+                        .HasMaxLength(1)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("NibrsRace")
+                        .HasMaxLength(1)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("NibrsResidentStatus")
+                        .HasMaxLength(1)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("NibrsSex")
+                        .HasMaxLength(1)
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid?>("OwningUnitId")
                         .HasColumnType("TEXT");
 
@@ -3497,6 +3565,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                     b.Property<Guid?>("ModifiedBy")
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("ReportAsArrestee")
+                        .HasColumnType("INTEGER");
+
                     b.Property<byte[]>("RowVersion")
                         .IsConcurrencyToken()
                         .IsRequired()
@@ -3608,6 +3679,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
 
                     b.Property<Guid?>("ModifiedBy")
                         .HasColumnType("TEXT");
+
+                    b.Property<bool>("ReportAsArrestee")
+                        .HasColumnType("INTEGER");
 
                     b.Property<byte[]>("RowVersion")
                         .IsConcurrencyToken()

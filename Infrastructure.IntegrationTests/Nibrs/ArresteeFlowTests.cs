@@ -436,6 +436,32 @@ public sealed class ArresteeFlowTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task The_arrestee_fields_and_link_flag_leave_the_records_versions_as_they_were()
+    {
+        var incidentId = await RobberyAsync();
+        var arrestId = await ArrestAsync(await CreateNameAsync("Diaz", "Rosa", Dob), "AR-26-001", open: false, incidentId);
+        var citationId = await IssuedCitationAsync(await CreateNameAsync("Diaz", "Rosa", Dob), "CT-26-001", [incidentId]);
+        var (arrestVersion, citationVersion) = await ContentVersionsAsync(arrestId, citationId);
+        Assert.NotEqual(Guid.Empty, arrestVersion);
+
+        await Send(new UpdateArrestNibrsCommand(arrestId, Complete));
+        await Send(new SetArrestLinkReportingCommand(arrestId, incidentId, ReportAsArrestee: false));
+        await Send(new AcquireCitationLockCommand(citationId));
+        await Send(new UpdateCitationNibrsCommand(citationId, Complete with { TypeOfArrest = null }));
+        await Send(new SetCitationLinkReportingCommand(citationId, incidentId, ReportAsArrestee: false));
+
+        Assert.Equal((arrestVersion, citationVersion), await ContentVersionsAsync(arrestId, citationId));
+    }
+
+    private async Task<(Guid Arrest, Guid Citation)> ContentVersionsAsync(Guid arrestId, Guid citationId)
+    {
+        await using var db = CreateDb();
+        var arrest = await db.Arrests.IgnoreQueryFilters().Where(a => a.Id == arrestId).Select(a => a.ContentVersion).SingleAsync();
+        var citation = await db.Citations.IgnoreQueryFilters().Where(c => c.Id == citationId).Select(c => c.ContentVersion).SingleAsync();
+        return (arrest, citation);
+    }
+
+    [Fact]
     public async Task Two_arrests_with_the_same_number_are_both_flagged()
     {
         await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.AgencyOri, "TX0000000"));

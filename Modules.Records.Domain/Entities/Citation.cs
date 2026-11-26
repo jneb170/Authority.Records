@@ -350,9 +350,6 @@ namespace Modules.Records.Domain.Entities
         }
 
         // -------------------------------------------------------
-        // Soft delete overrides
-        // -------------------------------------------------------
-        // -------------------------------------------------------
         // NIBRS arrestee (roadmap 1.2): DE 45 to 52 as at the citation
         // -------------------------------------------------------
 
@@ -372,7 +369,6 @@ namespace Modules.Records.Domain.Entities
         /// <summary>The NIBRS arrestee fields as one value. DE 43 is blank: a citation is always S.</summary>
         public NibrsArresteeDetails NibrsArrestee => new()
         {
-            
             ArrestOffenseCode = NibrsArrestOffenseCode,
             ArmedWith = NibrsArresteeDetails.ParseArmedWith(NibrsArmedWith),
             Age = NibrsAge,
@@ -398,8 +394,9 @@ namespace Modules.Records.Domain.Entities
 
         /// <summary>
         /// Changes the NIBRS arrestee fields, under the citation's own edit rules: free on a draft, the
-        /// editor's lock afterwards; an issued citation can still be corrected here, since these are reporting data, not the printed charging document. Refuses only what the FBI could
-        /// never accept (<see cref="NibrsArresteeDetails.Normalized"/>); blanks are the check's to report.
+        /// editor's lock afterwards; an issued citation can still be corrected here, since these are
+        /// reporting data, not the printed charging document. Refuses only what the FBI could never
+        /// accept (<see cref="NibrsArresteeDetails.Normalized"/>); blanks are the check's to report.
         /// </summary>
         public void UpdateNibrsArrestee(NibrsArresteeDetails details, IModificationContext context)
         {
@@ -421,7 +418,23 @@ namespace Modules.Records.Domain.Entities
                 AddDomainEvent(new CitationNibrsArresteeUpdatedDomainEvent(Id, changed, context.UserId));
         }
 
+        /// <summary>
+        /// The arrestee fields' columns: saved by their own command (the NIBRS section), or refilled by the page's
+        /// save along with the change that prompted it, so on their own they do not move the citation's content
+        /// version (1.25 PR 5), as for the incident's administrative segment.
+        /// </summary>
+        private static readonly HashSet<string> NibrsArresteeColumns =
+        [
+            nameof(NibrsArrestOffenseCode), nameof(NibrsArmedWith), nameof(NibrsAge), nameof(NibrsSex), nameof(NibrsRace),
+            nameof(NibrsEthnicity), nameof(NibrsResidentStatus), nameof(NibrsJuvenileDisposition),
+        ];
 
+        /// <inheritdoc />
+        public override bool IsSavedSeparately(string column) => NibrsArresteeColumns.Contains(column);
+
+        // -------------------------------------------------------
+        // Soft delete overrides
+        // -------------------------------------------------------
         public override void SoftDelete(Guid userId)
         {
             base.SoftDelete(userId);

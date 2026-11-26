@@ -348,6 +348,20 @@ namespace Modules.Records.Domain.Entities
                 AddDomainEvent(new ArrestNibrsArresteeUpdatedDomainEvent(Id, changed, context.UserId));
         }
 
+        /// <summary>
+        /// The arrestee fields' columns: saved by their own command (the NIBRS section), or refilled by the page's
+        /// save along with the change that prompted it, so on their own they do not move the arrest's content
+        /// version (1.25 PR 5), as for the incident's administrative segment.
+        /// </summary>
+        private static readonly HashSet<string> NibrsArresteeColumns =
+        [
+            nameof(NibrsTypeOfArrest), nameof(NibrsArrestOffenseCode), nameof(NibrsArmedWith), nameof(NibrsAge), nameof(NibrsSex),
+            nameof(NibrsRace), nameof(NibrsEthnicity), nameof(NibrsResidentStatus), nameof(NibrsJuvenileDisposition),
+        ];
+
+        /// <inheritdoc />
+        public override bool IsSavedSeparately(string column) => NibrsArresteeColumns.Contains(column);
+
         // -------------------------------------------------------
         // Soft delete overrides
         // -------------------------------------------------------

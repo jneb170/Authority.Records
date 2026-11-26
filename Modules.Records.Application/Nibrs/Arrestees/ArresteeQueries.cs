@@ -2,6 +2,7 @@ using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Configurations;
 using Modules.Records.Domain.Abstractions;
@@ -15,6 +16,7 @@ namespace Modules.Records.Application.Nibrs.Arrestees;
 /// Report, waiting for its incident, or not reported), and the findings.
 /// </summary>
 [RequiresPermission(Permissions.ArrestRead)]
+[Audited(AuditKind.View, Subject = AuditSubjects.Arrest, SubjectKey = nameof(ArrestId))]
 public sealed record GetArrestNibrsQuery(Guid ArrestId) : IRequest<NibrsArrestReportDto>;
 
 public sealed class GetArrestNibrsValidator : AbstractValidator<GetArrestNibrsQuery>
@@ -40,6 +42,7 @@ public sealed class GetArrestNibrsHandler(IApplicationDbContext db, ITenantProvi
 
 /// <summary>As <see cref="GetArrestNibrsQuery"/>, for a citation.</summary>
 [RequiresPermission(Permissions.CitationRead)]
+[Audited(AuditKind.View, Subject = AuditSubjects.Citation, SubjectKey = nameof(CitationId))]
 public sealed record GetCitationNibrsQuery(Guid CitationId) : IRequest<NibrsArrestReportDto>;
 
 public sealed class GetCitationNibrsValidator : AbstractValidator<GetCitationNibrsQuery>
