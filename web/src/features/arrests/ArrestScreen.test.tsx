@@ -26,6 +26,9 @@ let user = {
 };
 let record: Arrest;
 const saved: unknown[] = [];
+const incA = 'aaaa0000-0000-4000-8000-000000000001';
+const incB = 'aaaa0000-0000-4000-8000-000000000002';
+let linkedIncidents: unknown[] = [];
 /** The next save's answer: undefined is a 204, an Error is a refusal. */
 let saveAnswer: unknown;
 
@@ -64,7 +67,40 @@ vi.mock('./api', async (original) => ({
   }),
   arrestIncidentsQuery: (id: string) => ({
     queryKey: ['arrests', 'detail', id, 'incidents'],
-    queryFn: () => Promise.resolve([]),
+    queryFn: () => Promise.resolve(linkedIncidents),
+  }),
+  incidentSearchQuery: (term: string) => ({
+    queryKey: ['incidents', 'search', term],
+    queryFn: () =>
+      Promise.resolve({
+        page: {
+          items: [
+            {
+              id: incB,
+              recordNumber: 10022,
+              status: 'Open',
+              details: { incidentNum: '26-000222', description: 'Theft' },
+            },
+          ],
+        },
+      }),
+    enabled: term.length > 0,
+  }),
+  nameSearchQuery: (term: string) => ({
+    queryKey: ['names', 'search', term],
+    queryFn: () =>
+      Promise.resolve({
+        items: [
+          {
+            id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+            recordNumber: 10050,
+            lastOrBusinessName: 'Roe',
+            firstName: 'Rick',
+            socialSecurityNumber: '***-**-9999',
+          },
+        ],
+      }),
+    enabled: term.length > 0,
   }),
   arrestNarrativesQuery: (id: string) => ({
     queryKey: ['arrests', 'detail', id, 'narratives'],
@@ -144,10 +180,20 @@ function mount() {
 describe('the arrest record', () => {
   beforeEach(() => {
     saveAnswer = undefined;
+    linkedIncidents = [
+      {
+        linkId: 'l1',
+        incidentId: incA,
+        incidentRecordNumber: 10011,
+        incidentNum: '26-000111',
+        arrestId: id,
+        linkedAtUtc: '2026-11-20T20:31:00',
+      },
+    ];
     record = base;
     user = {
       userId: 'me',
-      permissions: ['arrest.read', 'arrest.write', 'charge.read', 'records.read', 'incident.read'],
+      permissions: ['arrest.read', 'arrest.write', 'charge.read', 'records.read', 'incident.read', 'name.read'],
     };
   });
 
@@ -183,10 +229,15 @@ describe('the arrest record', () => {
     expect(screen.queryByText('Arrestee', { selector: 'dt' })).toBeNull();
   });
 
-  it('cannot edit an arrest with no linked name, and points to where it can be fixed', async () => {
+  it('lets an arrest with no linked name get one here, or points elsewhere without the name search', async () => {
     record = { ...base, nameId: null };
+    const { unmount } = mount();
+    expect(await screen.findByText(/Choose the arrestee in Modify/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Modify/ })).toBeInTheDocument();
+    unmount();
+    user = { userId: 'me', permissions: ['arrest.read', 'arrest.write'] };
     mount();
-    expect(await screen.findByText(/has no linked name/)).toBeInTheDocument();
+    expect(await screen.findByText(/cannot search names/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Modify/ })).toBeNull();
   });
 
@@ -299,5 +350,77 @@ describe('the arrest record', () => {
     expect(screen.queryByRole('heading', { name: 'Incidents' })).toBeNull();
     expect(screen.queryByText('Primary incident')).toBeNull();
     expect(screen.queryByText('26-000123')).toBeNull();
+  });
+
+  it('links an incident, makes it primary and unlinks the old one, all in the one save', async () => {
+    saved.length = 0;
+    record = { ...base, primaryIncidentId: incA, primaryIncidentNum: '26-000111' };
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    // The primary has no Unlink.
+    expect(screen.queryByRole('button', { name: 'Unlink 26-000111' })).toBeNull();
+    await userEvent.type(screen.getByRole('combobox', { name: 'Link an incident' }), '222');
+    await screen.findByRole('option', { name: /26-000222/ });
+    await userEvent.keyboard('{ArrowDown}{Enter}');
+    await userEvent.click(screen.getByRole('button', { name: 'Make 26-000222 primary' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Unlink 26-000111' }));
+    expect(screen.getByText('To be unlinked on save')).toBeInTheDocument();
+    await userEvent.click(firstSave());
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({
+      primaryIncidentId: incB,
+      incidentIdsToAdd: [incB],
+      incidentIdsToRemove: [incA],
+      atTimeOfName: null,
+    });
+  });
+
+  it('changes the arrestee: the server copies their details, and none of their identifiers are shown', async () => {
+    saved.length = 0;
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    await userEvent.type(screen.getByRole('combobox', { name: 'Change the arrestee' }), 'Roe');
+    const option = await screen.findByRole('option', { name: /Roe, Rick/ });
+    expect(option).not.toHaveTextContent('9999');
+    await userEvent.keyboard('{ArrowDown}{Enter}');
+    expect(screen.getByText(/Will be copied from Roe, Rick/)).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Place of birth' })).toHaveAttribute('readonly');
+    await userEvent.click(firstSave());
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({ nameId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', atTimeOfName: null });
+  });
+
+  it('asks before discarding snapshot edits for another arrestee', async () => {
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    await userEvent.type(screen.getByRole('textbox', { name: 'Place of birth' }), 'Plano');
+    await userEvent.type(screen.getByRole('combobox', { name: 'Change the arrestee' }), 'Roe');
+    await screen.findByRole('option', { name: /Roe, Rick/ });
+    await userEvent.keyboard('{ArrowDown}{Enter}');
+    const dialog = await screen.findByRole('alertdialog', { name: 'Change the arrestee?' });
+    expect(dialog).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Discard and change' }));
+    expect(screen.getByRole('textbox', { name: 'Place of birth' })).toHaveValue('');
+  });
+
+  it('shows a refusal for an incident under review on the incidents, keeping what was staged', async () => {
+    saveAnswer = new ApiProblem(422, {
+      status: 422,
+      code: 'incident.review.pending',
+      title: 'Incident under review',
+      detail: 'Incident 26-000222 is waiting for supervisor review, so its links cannot change.',
+    });
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    await userEvent.type(screen.getByRole('combobox', { name: 'Link an incident' }), '222');
+    await screen.findByRole('option', { name: /26-000222/ });
+    await userEvent.keyboard('{ArrowDown}{Enter}');
+    await userEvent.click(firstSave());
+    expect(await screen.findByText(/waiting for supervisor review/)).toBeInTheDocument();
+    expect(screen.getByText('To be linked on save')).toBeInTheDocument();
   });
 });

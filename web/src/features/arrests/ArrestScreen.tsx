@@ -28,6 +28,7 @@ import { formatInstant, resolveLocal, utcInstant } from '../../time/zonedTime';
 import {
   ArrestPicklists,
   arrestByNumberQuery,
+  arrestIncidentsQuery,
   arrestKeys,
   arrestLockRoutes,
   arrestQuery,
@@ -48,7 +49,10 @@ import {
   type SnapshotField,
 } from './arrestForm';
 import { PicklistField } from './PicklistField';
-import { ChargesSection, IncidentsSection, NarrativesSection } from './RelatedSections';
+import { ArresteePicker } from './ArresteePicker';
+import { IncidentLinks } from './IncidentLinks';
+import { hasLinkChanges, noLinks, reconcileLinks, type StagedLinks } from './links';
+import { ChargesSection, NarrativesSection } from './RelatedSections';
 import { SnapshotSection } from './SnapshotSection';
 import { formatWallClock, formatWallDate } from './wallClock';
 import styles from './arrests.module.css';
@@ -125,6 +129,15 @@ function ArrestEditor({
   const arrestTypeRequired = typeSetting.data?.isRequired ?? false;
 
   const [saveError, setSaveError] = useState<unknown>();
+  // The links staged in edit mode (links.ts), sent with Save.
+  const [links, setLinks] = useState<StagedLinks>(noLinks);
+  const [linkConflicts, setLinkConflicts] = useState<string[]>([]);
+  const [linkRefusal, setLinkRefusal] = useState<unknown>();
+  // The linked incidents as last read, which the staged links are reconciled with (the section reads the same query).
+  const linkedIncidents = useQuery({
+    ...arrestIncidentsQuery(arrest.id),
+    enabled: hasPermission(user, Permissions.incidentRead),
+  });
   const [unplaced, setUnplaced] = useState<string[]>([]);
   const [saved, setSaved] = useState(false);
   const [blocked, setBlocked] = useState<'arrestee-changed' | undefined>();
@@ -189,9 +202,11 @@ function ArrestEditor({
   }, [watch, lock, form]);
 
   // Mirrors [RequiresPermission(arrest.write)] on the lock and save commands, and the server's refusal to lock or save
-  // a closed or archived arrest. An arrest with no linked name cannot be saved (NameId is required).
+  // a closed or archived arrest. An arrest with no linked name can be saved only once one is chosen (NameId is
+  // required), which needs the name search (name.read).
   const mayWrite = hasPermission(user, Permissions.arrestWrite);
-  const canEdit = mayWrite && editableStatuses.includes(arrest.status) && Boolean(arrest.nameId);
+  const canChooseArrestee = hasPermission(user, Permissions.nameRead);
+  const canEdit = mayWrite && editableStatuses.includes(arrest.status) && (Boolean(arrest.nameId) || canChooseArrestee);
   const heldByOther = arrest.isLocked && arrest.lockedByUserId !== user.userId;
 
   const people = [arrest.createdBy, arrest.modifiedBy, arrest.lockedByUserId, arrest.atTimeOfName?.lastCopiedByUserId]
@@ -220,16 +235,24 @@ function ArrestEditor({
     setUnplaced([]);
     setSaved(false);
     setBlocked(undefined);
-    const built = toUpdateRequest(values, arrest, startedNameId, (f) => Boolean(formState.dirtyFields[f]), {
-      zone,
-      modes,
-    });
+    setLinkRefusal(undefined);
+    // The staged links against the newest read of the arrest and of its incidents.
+    const reconciled = reconcileLinks(links, arrest, linkedIncidents.data?.map((l) => l.incidentId) ?? []);
+    setLinkConflicts(reconciled.primaryConflicts);
+    const built = toUpdateRequest(
+      values,
+      arrest,
+      startedNameId,
+      (f) => Boolean(formState.dirtyFields[f]),
+      { zone, modes },
+      reconciled,
+    );
     if (built.kind === 'arrestee-changed') {
       setBlocked('arrestee-changed');
       return;
     }
     if (built.kind === 'no-name') {
-      setSaveError(new Error('This arrest has no linked name, so it cannot be saved here.'));
+      setSaveError(new Error('Choose the arrestee before saving: an arrest needs a linked name.'));
       return;
     }
     try {
@@ -241,8 +264,14 @@ function ArrestEditor({
         updated ? arrestValues(updated, zone) : { ...values, sSsn: values.sSsnMode === 'replace' ? '' : values.sSsn },
       );
       setStartedNameId(updated?.nameId ?? arrest.nameId);
+      setLinks(noLinks);
       setSaved(true);
     } catch (e) {
+      // An incident waiting for supervisor review refuses link changes (#250): shown on the incidents, all kept.
+      if (e instanceof ApiProblem && e.code === 'incident.review.pending') {
+        setLinkRefusal(e);
+        return;
+      }
       const { handled, unplaced: rest } = applyServerErrors(
         e,
         form,
@@ -270,14 +299,34 @@ function ArrestEditor({
   );
 
   const [confirmRelease, setConfirmRelease] = useState(false);
+  const dirty = formState.isDirty || hasLinkChanges(links);
   const release = async () => {
-    if (formState.isDirty) setConfirmRelease(true);
+    if (dirty) setConfirmRelease(true);
     else await lock.stopEditing();
   };
   const showNewest = () => {
     reset(defaults);
     setStartedNameId(arrest.nameId);
     setBlocked(undefined);
+    setLinks(noLinks);
+    setLinkConflicts([]);
+    setLinkRefusal(undefined);
+  };
+
+  // Another arrestee: their snapshot is copied by the server on save, so edits to the current one are discarded
+  // first, with the user's word when there are any.
+  const [pendingArrestee, setPendingArrestee] = useState<{ id: string; label: string }>();
+  const snapshotDirty = snapshotFields.some((f) => formState.dirtyFields[f]);
+  const chooseArrestee = (name: { id: string; label: string }) => {
+    if (name.id === arrest.nameId) {
+      setLinks((l) => ({ ...l, arrestee: undefined }));
+      return;
+    }
+    if (snapshotDirty) setPendingArrestee(name);
+    else setLinks((l) => ({ ...l, arrestee: name }));
+  };
+  const discardSnapshotEdits = () => {
+    for (const f of snapshotFields) form.resetField(f, { defaultValue: baseline[f] });
   };
 
   const classic = `/arrests/${arrest.recordNumber}`;
@@ -290,7 +339,7 @@ function ArrestEditor({
   });
 
   // Leaving with unsaved edits asks first, also after the lock lapsed or was lost (the values wait for Modify again).
-  const unsaved = formState.isDirty && (editing || lock.mode === 'lapsed' || lock.mode === 'lost');
+  const unsaved = dirty && (editing || lock.mode === 'lapsed' || lock.mode === 'lost');
   const blocker = useBlocker({ shouldBlockFn: () => unsaved, enableBeforeUnload: () => unsaved, withResolver: true });
 
   const snapshot = arrest.atTimeOfName;
@@ -412,8 +461,14 @@ function ArrestEditor({
       )}
       {mayWrite && editableStatuses.includes(arrest.status) && !arrest.nameId && (
         <StatusMessage kind="warning">
-          This arrest has no linked name, so it cannot be saved here. Choose the arrestee on{' '}
-          <a href={classic}>the classic view</a>.
+          This arrest has no linked name, so it cannot be saved until one is chosen.{' '}
+          {canChooseArrestee ? (
+            'Choose the arrestee in Modify.'
+          ) : (
+            <>
+              Your role cannot search names; choose the arrestee on <a href={classic}>the classic view</a>.
+            </>
+          )}
         </StatusMessage>
       )}
 
@@ -500,13 +555,17 @@ function ArrestEditor({
                   <>
                     <dt>Arrestee</dt>
                     <dd>
-                      {arrest.nameId ? (
-                        <Link to="/names/$nameId" params={{ nameId: arrest.nameId }}>
-                          {arrest.suspectName ?? `Name #${arrest.nameRecordNumber ?? ''}`}
-                        </Link>
-                      ) : (
-                        'None linked'
-                      )}
+                      <ArresteePicker
+                        current={{
+                          id: arrest.nameId,
+                          label: arrest.suspectName,
+                          recordNumber: arrest.nameRecordNumber,
+                        }}
+                        staged={links.arrestee}
+                        editing={editing}
+                        onChoose={chooseArrestee}
+                        onUndo={() => setLinks((l) => ({ ...l, arrestee: undefined }))}
+                      />
                     </dd>
                   </>
                 )}
@@ -540,16 +599,17 @@ function ArrestEditor({
                 )}
               </dl>
               <p className={styles.asideNote}>
-                To change the arrestee, the primary incident or the location for now, use{' '}
-                <a href={classic}>the classic view</a>.
+                To change the location for now, use <a href={classic}>the classic view</a>. The arrestee and the
+                incidents are changed here in Modify, and saved with the arrest.
               </p>
             </section>
 
             <SnapshotSection
               formId={formId}
               control={control}
-              isReadOnly={!editing}
+              isReadOnly={!editing || Boolean(links.arrestee)}
               loaded={baseline}
+              replacedBy={links.arrestee?.label}
               snapshot={snapshot}
               arrestedOn={typed && resolveLocal(typed, zone) ? typed : arrest.arrestedAt}
               name={{ id: arrest.nameId, recordNumber: arrest.nameRecordNumber }}
@@ -559,7 +619,17 @@ function ArrestEditor({
             />
           </Form>
           {can.charges && <ChargesSection arrest={arrest} classicHref={classic} time={time} />}
-          {can.incidents && <IncidentsSection arrest={arrest} classicHref={classic} time={time} />}
+          {can.incidents && (
+            <IncidentLinks
+              arrest={arrest}
+              time={time}
+              editing={editing}
+              staged={links}
+              onStage={setLinks}
+              conflicts={linkConflicts}
+              refusal={linkRefusal}
+            />
+          )}
           {can.narratives && <NarrativesSection arrest={arrest} classicHref={classic} time={time} />}
         </div>
 
@@ -610,6 +680,20 @@ function ArrestEditor({
         }}
       >
         This arrest will have no arrest number. A blank number is generated only when an arrest is created.
+      </ConfirmDialog>
+      <ConfirmDialog
+        isOpen={pendingArrestee !== undefined}
+        title="Change the arrestee?"
+        confirmLabel="Discard and change"
+        onCancel={() => setPendingArrestee(undefined)}
+        onConfirm={() => {
+          discardSnapshotEdits();
+          setLinks((l) => ({ ...l, arrestee: pendingArrestee }));
+          setPendingArrestee(undefined);
+        }}
+      >
+        Your changes to the arrestee details will be discarded. {pendingArrestee?.label}&rsquo;s details are copied from
+        the name record when you save.
       </ConfirmDialog>
       <ConfirmDialog
         isOpen={confirmRelease}

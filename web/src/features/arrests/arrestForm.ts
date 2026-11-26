@@ -6,6 +6,7 @@ import { z } from 'zod';
 import type { AgencySettings } from '../../api/agency';
 import { resolveLocal, toLocalInput } from '../../time/zonedTime';
 import type { Arrest, NameSnapshot, NameSnapshotRequest, UpdateArrestRequest } from './api';
+import type { ReconciledLinks } from './links';
 import { toWallInput, wallClockParts } from './wallClock';
 
 type TimeModes = Pick<AgencySettings, 'ambiguousLocalTime' | 'nonexistentLocalTime'> | undefined;
@@ -338,7 +339,8 @@ export type BuiltSave = { kind: 'ok'; body: UpdateArrestRequest } | SaveBlock;
  * - The snapshot: untouched, it is left out, so the server keeps it (SaveArrestPageHandler). Edited, every field goes,
  *   the untouched ones as `latest` has them; the SSN goes back as the mask (the stored number is kept for the same
  *   arrestee) or as typed. When `latest` names another arrestee than the one the user started from, nothing is sent.
- * - No incident or charge changes: this screen does not stage any yet.
+ * - The links: the staged arrestee, primary and incident changes (links.ts), reconciled with the newest read; no charge
+ *   changes yet.
  */
 export function toUpdateRequest(
   values: ArrestFormValues,
@@ -346,9 +348,15 @@ export function toUpdateRequest(
   loadedNameId: string | null | undefined,
   changed: (field: keyof ArrestFormValues) => boolean,
   ctx: Pick<FormContext, 'zone' | 'modes'>,
+  /** The staged links, reconciled with the newest read (links.ts). Left out, the links go back as `latest` has them. */
+  links?: ReconciledLinks,
 ): BuiltSave {
-  if (!latest.nameId) return { kind: 'no-name' };
-  const snapshotEdited = snapshotFields.some((f) => changed(f));
+  const nameId = links?.nameId ?? latest.nameId;
+  if (!nameId) return { kind: 'no-name' };
+  // Another arrestee chosen here: the server copies the new person's snapshot (the screen discards snapshot edits
+  // before the change), so no snapshot is sent.
+  const newArrestee = Boolean(links && links.nameId && links.nameId !== latest.nameId);
+  const snapshotEdited = !newArrestee && snapshotFields.some((f) => changed(f));
   if (snapshotEdited && latest.nameId !== loadedNameId) return { kind: 'arrestee-changed' };
 
   // A changed choice alone re-sends the time on screen only while it is still the newest read's: answered for a time
@@ -375,16 +383,16 @@ export function toUpdateRequest(
   return {
     kind: 'ok',
     body: {
-      nameId: latest.nameId,
+      nameId,
       arrestedAt,
       arrestedAtChoice,
       entryTimeZoneId: ctx.zone,
       arrestNum: text('arrestNum', latest.arrestNum),
       arrestTypeId: text('arrestTypeId', latest.arrestTypeId),
       locationId: latest.locationId ?? null,
-      primaryIncidentId: latest.primaryIncidentId ?? null,
-      incidentIdsToAdd: [],
-      incidentIdsToRemove: [],
+      primaryIncidentId: links ? links.primaryIncidentId : (latest.primaryIncidentId ?? null),
+      incidentIdsToAdd: links?.incidentIdsToAdd ?? [],
+      incidentIdsToRemove: links?.incidentIdsToRemove ?? [],
       chargeIdsToAdd: [],
       chargeIdsToRemove: [],
       atTimeOfName: snapshotEdited ? toSnapshotRequest(values, latest.atTimeOfName ?? undefined, changed) : null,

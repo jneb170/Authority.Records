@@ -158,3 +158,38 @@ test('a closed arrest cannot be modified', async ({ page }) => {
   await expect(page.getByRole('button', { name: /^Modify/ })).toHaveCount(0);
   noErrors();
 });
+
+test('links an incident and changes the arrestee in Modify, saved together and read back', async ({ page }) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  const arrest = await createArrest(page);
+  await page.goto(`/app/arrests/${arrest.id}`);
+  await page.getByRole('button', { name: /^Modify/ }).click();
+  await expect(page.getByText('You are editing')).toBeVisible();
+
+  // Link an incident from the search, keyboard only.
+  const incidents = page.getByRole('combobox', { name: 'Link an incident' });
+  await incidents.fill('26-');
+  await expect(page.getByRole('option').first()).toBeVisible();
+  const chosen = (await page.getByRole('option').first().textContent()) ?? '';
+  const incidentNum = /26-\d+/.exec(chosen)?.[0] ?? '';
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('To be linked on save')).toBeVisible();
+
+  // Another arrestee: their details come from the name record on save.
+  const arrestee = page.getByRole('combobox', { name: 'Change the arrestee' });
+  await arrestee.fill('Reyes');
+  await expect(page.getByRole('option', { name: /Reyes/ }).first()).toBeVisible();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(page.getByText(/Will be copied from Reyes/)).toBeVisible();
+
+  await page.keyboard.press('Alt+s');
+  await expect(page.getByText('Saved.')).toBeVisible();
+  await page.reload();
+  const linked = page.getByRole('list', { name: 'Incidents this arrest is linked to' });
+  await expect(linked.getByRole('link', { name: incidentNum })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Reyes');
+  noErrors();
+});

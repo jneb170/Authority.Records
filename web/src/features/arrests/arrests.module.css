@@ -285,3 +285,13 @@
     display: none;
   }
 }
+
+.arrestee {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.arrestee > p {
+  margin: 0;
+}

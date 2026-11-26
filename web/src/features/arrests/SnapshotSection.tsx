@@ -29,6 +29,8 @@ export interface SnapshotSectionProps {
   canReadNames: boolean;
   /** location.read: likewise for the locations the addresses were copied from. */
   canReadLocations: boolean;
+  /** Another arrestee staged in edit mode: the snapshot will be copied from them on save. */
+  replacedBy?: string | undefined;
 }
 
 export function SnapshotSection({
@@ -42,6 +44,7 @@ export function SnapshotSection({
   lastCopied,
   canReadNames,
   canReadLocations,
+  replacedBy,
 }: SnapshotSectionProps) {
   const common = { formId, control, isReadOnly };
   const nameType = useWatch({ control, name: 'sNameType' });
@@ -79,7 +82,12 @@ export function SnapshotSection({
           )}
         </div>
       )}
-      {!snapshot && isReadOnly && (
+      {replacedBy && (
+        <p className={styles.cardIntro} role="status">
+          Will be copied from {replacedBy}&rsquo;s name record when you save. Edit it after saving.
+        </p>
+      )}
+      {!snapshot && isReadOnly && !replacedBy && (
         <p className={styles.muted}>
           No details were recorded for the arrestee at the time. Saving the arrest copies them from the name record.
         </p>

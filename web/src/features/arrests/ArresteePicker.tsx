@@ -1,0 +1,100 @@
+// The arrestee, and in edit mode a search of the name index to choose another (as the classic NameSearchModal: people
+// only). Choosing one stages it; the server copies the new person's snapshot when the arrest is saved, so the screen
+// never handles that person's SSN. Shown only to a user who may read names (ArrestScreen decides). A name's masked
+// SSN and other identifiers are never shown in the results: name, date of birth and record number are enough to
+// tell people apart here.
+import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
+import { Undo2 } from 'lucide-react';
+import { Button } from '../../components/Button';
+import { ProblemMessage } from '../../components/ProblemMessage';
+import { SearchComboBox } from '../../components/SearchComboBox';
+import { nameSearchQuery, type NameResult } from './api';
+import { identifierNotSearched, looksLikeIdentifier, safeNameTerm } from './searchTerm';
+import { useDebouncedValue } from './useDebouncedValue';
+import { formatWallDate } from './wallClock';
+import styles from './arrests.module.css';
+
+export interface ArresteePickerProps {
+  current: { id: string | null | undefined; label: string | null | undefined; recordNumber: number | null | undefined };
+  staged: { id: string; label: string } | undefined;
+  editing: boolean;
+  onChoose: (name: { id: string; label: string }) => void;
+  onUndo: () => void;
+}
+
+/** "Doe, John Q" for a person; the business name for a business. */
+export function nameLabel(n: Pick<NameResult, 'lastOrBusinessName' | 'firstName' | 'middleName'>): string {
+  const given = [n.firstName, n.middleName].filter(Boolean).join(' ');
+  return given ? `${n.lastOrBusinessName}, ${given}` : n.lastOrBusinessName;
+}
+
+export function ArresteePicker({ current, staged, editing, onChoose, onUndo }: ArresteePickerProps) {
+  return (
+    <div className={styles.arrestee}>
+      <p className={styles.linkRow}>
+        {staged ? (
+          <>
+            <span>
+              <del>{current.label ?? 'No name linked'}</del> → <strong>{staged.label}</strong>
+              <span className={styles.tag}>
+                Replaces the arrestee on save; their details are copied from the name record
+              </span>
+            </span>
+            <Button variant="quiet" onPress={onUndo}>
+              <Undo2 aria-hidden="true" />
+              Keep {current.label ?? 'no arrestee'}
+            </Button>
+          </>
+        ) : current.id ? (
+          <Link to="/names/$nameId" params={{ nameId: current.id }}>
+            {current.label ?? `Name #${current.recordNumber ?? ''}`}
+          </Link>
+        ) : (
+          <span>None linked</span>
+        )}
+      </p>
+      {editing && <NameSearch onChoose={onChoose} />}
+    </div>
+  );
+}
+
+function NameSearch({ onChoose }: { onChoose: ArresteePickerProps['onChoose'] }) {
+  const [text, setText] = useState('');
+  const blocked = looksLikeIdentifier(text);
+  const term = useDebouncedValue(safeNameTerm(text)?.trim() ?? '');
+  const { data, isFetching, error } = useQuery(nameSearchQuery(term));
+  // No results once the box is cleared (after a choice): the last search's results would reopen the list.
+  const items: NameResult[] = text.trim() && !blocked ? (data?.items ?? []) : [];
+  return (
+    <>
+      <SearchComboBox<NameResult>
+        id="arrest-arrestee-search"
+        label="Change the arrestee"
+        description={blocked ? identifierNotSearched : 'Search the name index by last name, or "Last, First".'}
+        inputValue={text}
+        onInputChange={setText}
+        items={items}
+        getKey={(n) => n.id}
+        textValue={(n) => nameLabel(n)}
+        renderItem={(n) => (
+          <span>
+            <strong>{nameLabel(n)}</strong>
+            <span className={styles.rowMeta}>
+              {n.dateOfBirth ? ` · born ${formatWallDate(n.dateOfBirth)}` : ''} · #{n.recordNumber}
+            </span>
+          </span>
+        )}
+        onChoose={(n) => {
+          onChoose({ id: n.id, label: nameLabel(n) });
+          setText('');
+        }}
+        isLoading={isFetching}
+        emptyText="No names match. Add the person on the Names screen first."
+        minLength={2}
+      />
+      {error && <ProblemMessage error={error} action="Could not search names" />}
+    </>
+  );
+}
