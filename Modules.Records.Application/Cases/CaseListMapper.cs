@@ -196,8 +196,9 @@ internal static class CaseListMapper
         if (ids.Count == 0)
             return new Dictionary<Guid, string>();
 
-        return await db.PicklistItems.AsNoTracking()
-            .Where(p => ids.Contains(p.Id) && p.PicklistType == PicklistTypes.InvestigativeUnit)
-            .ToDictionaryAsync(p => p.Id, p => p.Label, cancellationToken);
+        // Inactive units too: a case keeps the name of the unit it was routed to.
+        return await db.OrgUnits.AsNoTracking()
+            .Where(u => ids.Contains(u.Id))
+            .ToDictionaryAsync(u => u.Id, u => u.Name, cancellationToken);
     }
 }

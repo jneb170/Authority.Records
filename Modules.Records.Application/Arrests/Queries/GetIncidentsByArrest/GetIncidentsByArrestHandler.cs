@@ -23,6 +23,11 @@ public sealed class GetIncidentsByArrestHandler
         GetIncidentsByArrestQuery request,
         CancellationToken cancellationToken)
     {
+        // A reader who cannot read incidents (the module switched off, or the permission missing) is refused rather
+        // than told the arrest is linked to none (roadmap 1.3): the list is withheld, never shown empty.
+        if (!_dbContext.Access.CanReadIncidents)
+            throw new UnauthorizedAccessException("You don't have permission to do this.");
+
         var results = await _dbContext.IncidentArrestLinkReadModels
             .AsNoTracking()
             .Where(l => l.ArrestId == request.ArrestId)
