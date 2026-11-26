@@ -1,0 +1,79 @@
+using Modules.Records.Application.Cases.Filing;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Policies;
+using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Factories;
+using Modules.Records.Domain.ValueObjects;
+
+namespace Modules.Records.Application.Tests.Cases;
+
+/// <summary>
+/// The fingerprint that says whether an activity-log entry has changed since it was sent to the
+/// prosecutor. It is stored on the filing and compared later, so it must not depend on anything
+/// that is not the entry's content.
+/// </summary>
+public sealed class CaseDisclosableItemsTests
+{
+    private static readonly Guid Sergeant = Guid.NewGuid();
+    private static readonly Guid Detective = Guid.NewGuid();
+
+    private static Case OpenCase(DateTime nowUtc)
+    {
+        var incident = new IncidentFactory().Create(new CreateIncidentRequest
+        {
+            JurisdictionId = Guid.NewGuid(),
+            AgencyId = Guid.NewGuid(),
+            Details = new IncidentDetails { IncidentNum = "26-000001", LocalNum = "", Description = "Burglary of a business", CFSNum = "" },
+        });
+        incident.Open(new Context(Sergeant), new DefaultLifecyclePolicy<Incident>(new DefaultClosePolicy<Incident>()));
+
+        var opened = CaseFactory.Open(incident, Sergeant, nowUtc);
+        opened.Assign(Detective, unitId: null, reason: null, Sergeant, nowUtc);
+        return opened;
+    }
+
+    private sealed class Context(Guid userId) : IModificationContext
+    {
+        public Guid UserId => userId;
+        public bool CanOverrideLocks => false;
+        public bool CanModifyClosedRecords => false;
+        public bool IsSystem => false;
+    }
+
+    [Theory]
+    [InlineData(DateTimeKind.Unspecified)]
+    [InlineData(DateTimeKind.Utc)]
+    public void AnActivitysFingerprint_DoesNotDependOnTheKindOfItsTimes(DateTimeKind kind)
+    {
+        // Before DateTimeKindConvention (roadmap 1.6D) an entry read from the database had times of kind
+        // Unspecified; now they are Utc. A fingerprint stored then must still match the same entry now.
+        var performed = new DateTime(2026, 11, 20, 15, 0, 0, DateTimeKind.Unspecified).AddTicks(1234567);
+        var struck = performed.AddHours(2);
+        var now = DateTime.SpecifyKind(performed.AddDays(1), DateTimeKind.Utc);
+        var caseRecord = OpenCase(now);
+
+        var asStored = caseRecord.LogActivity("Canvass", performed, "Spoke to the neighbours.", null, Detective, now);
+        var asRead = caseRecord.LogActivity("Canvass", DateTime.SpecifyKind(performed, kind), "Spoke to the neighbours.", null, Detective, now);
+
+        Assert.Equal(CaseDisclosableItems.ActivityFingerprint(asStored), CaseDisclosableItems.ActivityFingerprint(asRead));
+
+        asStored.Strike("Entered on the wrong case.", Sergeant, struck);
+        asRead.Strike("Entered on the wrong case.", Sergeant, DateTime.SpecifyKind(struck, kind));
+
+        Assert.Equal(CaseDisclosableItems.ActivityFingerprint(asStored), CaseDisclosableItems.ActivityFingerprint(asRead));
+    }
+
+    [Fact]
+    public void AnActivitysFingerprint_ChangesWhenItsTimeDoes()
+    {
+        var performed = new DateTime(2026, 11, 20, 15, 0, 0, DateTimeKind.Utc);
+        var now = performed.AddDays(1);
+        var caseRecord = OpenCase(now);
+
+        var first = caseRecord.LogActivity("Canvass", performed, "Spoke to the neighbours.", null, Detective, now);
+        var later = caseRecord.LogActivity("Canvass", performed.AddMinutes(1), "Spoke to the neighbours.", null, Detective, now);
+
+        Assert.NotEqual(CaseDisclosableItems.ActivityFingerprint(first), CaseDisclosableItems.ActivityFingerprint(later));
+    }
+}

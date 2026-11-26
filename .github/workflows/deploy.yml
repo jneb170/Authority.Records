@@ -20,6 +20,23 @@ jobs:
     name: Build & Test
     runs-on: ubuntu-latest
 
+    # A real PostgreSQL for the tests in Infrastructure.IntegrationTests/Postgres (roadmap 1.6D,
+    # Documents/specs/1.6D-postgresql.md). It lives for this job only and is reachable only from
+    # the runner, so it trusts local connections instead of having a password in a tracked file.
+    # The image is the one the demo will run, from ECR Public (no Docker Hub rate limits).
+    services:
+      postgres:
+        image: public.ecr.aws/docker/library/postgres:16-bookworm
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+
     steps:
       - uses: actions/checkout@v7
 
@@ -38,9 +55,13 @@ jobs:
 
       # No continue-on-error: a failing test must stop publish and deploy (issue #120).
       # Runs every test project, Infrastructure.IntegrationTests included: those tests
-      # use in-memory SQLite with real DI wiring, need no external services, and take
-      # about a minute, so they gate every deploy alongside the unit tests.
-      - name: Run tests (unit and integration)
+      # use in-memory SQLite with real DI wiring and take about a minute, so they gate
+      # every deploy alongside the unit tests. The PostgreSQL tests among them use the
+      # service above; without this variable they would be skipped, and one test fails
+      # in CI when it is missing, so a green run always includes them.
+      - name: Run tests (unit and integration, SQLite and PostgreSQL)
+        env:
+          AUTHORITY_TEST_POSTGRES: Host=localhost;Port=5432;Username=postgres
         run: dotnet test --no-build -c Release
 
   # ─────────────────────────────────────────────
