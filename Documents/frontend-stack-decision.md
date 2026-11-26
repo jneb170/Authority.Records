@@ -166,6 +166,13 @@ does records entry.
 2. **Design the theme and prototype the key workflows** (above).
 3. **Build the front-end shell:** sign-in, layout, navigation, the shared form and table
    components. This is the "front-end shell" item (effort L) named under Decision D0.
+   The same PR adds `.claude/skills/frontend-conventions/SKILL.md`, so later screens
+   follow what the shell establishes: folder layout; the component and styling approach;
+   forms with React Hook Form and Zod while the server stays the authority; server data
+   and record locks with TanStack Query; routing; the accessibility rules carried over
+   from the Blazor pages; and how a screen is tested with Playwright. Each statement
+   names the file that shows the pattern. It also updates the `run-demo` skill for
+   whatever changes in starting and driving the app.
 4. **Move one read-heavy module first**, such as name search, behind the same Caddy host.
 5. **Build new entry screens in React only** (1.9, 1.11, 1.13, 1.16, 1.17, 1.18, 1.20), so
    nothing is built twice.
