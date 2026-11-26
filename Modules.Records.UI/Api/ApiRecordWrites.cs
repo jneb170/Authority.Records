@@ -49,6 +49,24 @@ internal static class ApiRecordWrites
     }
 
     /// <summary>
+    /// Sends a command that answers something of its own (a property item's save or restore, which answer its
+    /// cross-references): 200 with that answer, the lock conflict when the domain refuses it for the lock, and any
+    /// other refusal as <see cref="ApiProblems"/> maps it.
+    /// </summary>
+    public static async Task<IResult> SendAsync<TResult>(
+        IRequest<TResult> command, LockedRecord record, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct)
+    {
+        try
+        {
+            return TypedResults.Ok(await sender.Send(command, ct));
+        }
+        catch (DomainException ex) when (ApiProblems.IsLockConflict(ex))
+        {
+            return await LockConflictAsync(ex, record, sender, users, user, ct);
+        }
+    }
+
+    /// <summary>
     /// Sends a change to a record (a save, a lifecycle transition, a restore) and reads the record back: 200 with it,
     /// or 204 when the caller's roles may make the change but not read the record. A lock refusal is the lock
     /// conflict; any other refusal is mapped by <see cref="ApiProblems"/>.

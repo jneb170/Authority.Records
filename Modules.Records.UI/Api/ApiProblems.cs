@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Common.Exceptions;
 using Modules.Records.Application.Configurations.Transfer;
 using Modules.Records.Application.Names.Commands.CreateName;
+using Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
 using Modules.Records.Domain.Common.Exceptions;
 
 namespace Modules.Records.UI.Api;
@@ -32,7 +33,9 @@ namespace Modules.Records.UI.Api;
 /// <c>takenOver</c> when the caller's own lock was taken over), a lock takeover that lost a race
 /// (<c>record.lock.takeover.conflict</c>), or an optimistic concurrency conflict
 /// (<c>concurrency</c>), or a name create or edit stopped by the duplicate check (<c>name.possible-duplicate</c>,
-/// or <c>name.duplicate-blocked</c> when the existing record has to be used), with the <c>matches</c>, or a configuration
+/// or <c>name.duplicate-blocked</c> when the existing record has to be used), with the <c>matches</c>, a property
+/// item create stopped by the duplicate check (<c>property.possible-duplicate</c>, roadmap 1.10), with the
+/// <c>matches</c>, <c>reasonRequired</c> and <c>reasonMissing</c>, or a configuration
 /// import whose agency changed after its preview (<c>configuration-changed</c>).</description></item>
 /// <item><term>413</term><description>A body over the route's size limit (<c>too-large</c>), such as a configuration
 /// file over 1 MB.</description></item>
@@ -67,6 +70,7 @@ public static class ApiProblems
     public const string AuditUnavailableCode = "audit-unavailable";
     public const string NamePossibleDuplicateCode = "name.possible-duplicate";
     public const string NameDuplicateBlockedCode = "name.duplicate-blocked";
+    public const string PropertyPossibleDuplicateCode = "property.possible-duplicate";
     public const string LockTakeoverConflictCode = "record.lock.takeover.conflict";
     public const string ConfigurationChangedCode = ImportAgencyConfigurationCommand.ConfigurationChangedCode;
 
@@ -148,6 +152,8 @@ public static class ApiProblems
 
         PossibleDuplicateNameException duplicate => PossibleDuplicate(duplicate),
 
+        PossibleDuplicatePropertyException duplicate => PossibleDuplicate(duplicate),
+
         DomainException domain when IsLockConflict(domain) =>
             Problem(StatusCodes.Status409Conflict, domain.Code, "Record lock", domain.Message),
 
@@ -206,6 +212,22 @@ public static class ApiProblems
                 ["reasonMissing"] = duplicate.ReasonMissing,
             });
 
+    /// <summary>
+    /// The duplicate check that stopped a property item create (roadmap 1.10, D9): the strong candidates, best first,
+    /// with the evidence. The candidates carry no serial or owner-applied number, only that they match. Send the
+    /// create again naming every candidate in <c>reviewedMatchItemIds</c>, and with <c>notDuplicateReason</c> when
+    /// <c>reasonRequired</c> (<c>reasonMissing</c>: every candidate was reviewed, the reason was not given). Nothing was saved.
+    /// </summary>
+    private static IResult PossibleDuplicate(PossibleDuplicatePropertyException duplicate) =>
+        Problem(StatusCodes.Status409Conflict, PropertyPossibleDuplicateCode, "Possible duplicate property item",
+            duplicate.Message,
+            new Dictionary<string, object?>
+            {
+                ["matches"] = duplicate.Matches,
+                ["reasonRequired"] = duplicate.ReasonRequired,
+                ["reasonMissing"] = duplicate.ReasonMissing,
+            });
+
     public static IResult ServerError() => Problem(StatusCodes.Status500InternalServerError, ServerErrorCode,
         "Something went wrong", "The request failed on the server. Quote the trace id if you report it.");
 
@@ -217,15 +239,15 @@ public static class ApiProblems
 
     /// <summary>
     /// The 404 for a handler's "Name record not found.": the record named, looked up in the caller's agency, or in
-    /// the jurisdiction for the names and locations its agencies share.
+    /// the jurisdiction for the names, locations and property items its agencies share.
     /// </summary>
     private static IResult NotFoundFrom(string message)
     {
         var what = RequestExceptionClassifier.NotFoundRecordType(message);
-        return NotFound(what, what is "name" or "location" ? "jurisdiction" : "agency");
+        return NotFound(what, what is "name" or "location" or "property item" ? "jurisdiction" : "agency");
     }
 
-    /// <summary>"Incident not found.", "Incident record not found.": the record is gone or in another agency.</summary>
+    /// <summary>"Incident not found.", "Incident record not found.", "Property item not found.": the record is gone or out of reach.</summary>
     /// <remarks>Not "One or more charges were not found.", which is about the request, not the record addressed.</remarks>
     private static bool IsNotFound(Exception exception) => RequestExceptionClassifier.IsNotFound(exception.Message);
 }
