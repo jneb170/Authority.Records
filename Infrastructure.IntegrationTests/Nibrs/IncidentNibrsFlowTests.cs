@@ -31,9 +31,18 @@ public sealed class IncidentNibrsFlowTests : MasterIndexHarness
 
     private Task<IncidentNibrsDto> NibrsAsync(Guid incidentId) => Send(new GetIncidentNibrsQuery(incidentId));
 
+    /// <summary>Every NIBRS segment carries the agency's ORI (DE 1): without it the check reports error 101.</summary>
+    private async Task SetAgencyOriAsync(string ori)
+    {
+        await using var db = CreateDb();
+        db.AgencyConfigurations.Add(new AgencyConfiguration(JurisdictionId, AgencyA, ConfigurationKeys.AgencyOri, ori));
+        await db.SaveChangesAsync();
+    }
+
     [Fact]
     public async Task A_complete_assault_round_trips_and_passes_the_check()
     {
+        await SetAgencyOriAsync("TX0000000");
         var incidentId = await CreateIncidentAsync(open: false);
         await SetOccurredOnAsync(incidentId, new DateTime(2026, 6, 15, 22, 30, 0));
 

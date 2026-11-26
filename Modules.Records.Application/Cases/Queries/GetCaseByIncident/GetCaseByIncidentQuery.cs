@@ -181,7 +181,7 @@ public sealed class GetCaseByIncidentHandler(
             r.Id, r.Kind, r.Disposition, CaseDispositions.Label(r.Disposition), r.Reason,
             r.RequestedByUserId, names.GetValueOrDefault(r.RequestedByUserId), r.RequestedAtUtc,
             r.Outcome, r.DecidedByUserId, r.DecidedByUserId is { } decider ? names.GetValueOrDefault(decider) : null,
-            r.DecidedAtUtc, r.DecisionNote);
+            r.DecidedAtUtc, r.DecisionNote, r.ExceptionalClearanceCode, r.ExceptionalClearanceDate);
         var returned = source.ReturnedClosureRequest;
         var approval = new CaseApprovalDto(
             source.PendingClosureRequest is { } waiting ? ToRequestDto(waiting) : null,
