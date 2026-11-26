@@ -36,6 +36,7 @@ export function IncidentListScreen({ params }: { params: IncidentListParams }) {
   const canCreate = hasPermission(user, Permissions.incidentWrite);
   // The deleted list is for incident.delete, as on the classic list; the server refuses it to anyone else.
   const canSeeDeleted = hasPermission(user, Permissions.incidentDelete);
+  const canReadArrests = hasPermission(user, Permissions.arrestRead);
   const deleted = Boolean(params.deleted) && canSeeDeleted;
   const current = useQuery({ ...incidentListQuery(params), enabled: !deleted });
   const removed = useQuery({ ...deletedIncidentListQuery(params), enabled: deleted });
@@ -91,7 +92,18 @@ export function IncidentListScreen({ params }: { params: IncidentListParams }) {
       phone: 'badge',
       cell: (i) => <StatusBadge status={i.status} />,
     },
-    { id: 'arrests', header: 'Arrests', sortKey: IncidentSort.arrests, align: 'end', cell: (i) => i.arrestCount },
+    // A count of a record type the user cannot read is withheld, never shown as zero (rule of 2026-11-26).
+    ...(canReadArrests
+      ? [
+          {
+            id: 'arrests',
+            header: 'Arrests',
+            sortKey: IncidentSort.arrests,
+            align: 'end',
+            cell: (i) => i.arrestCount ?? '—',
+          } satisfies DataColumn<Incident>,
+        ]
+      : []),
     {
       id: 'lock',
       header: 'Lock',

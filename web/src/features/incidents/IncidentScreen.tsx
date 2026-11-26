@@ -566,10 +566,19 @@ function IncidentEditor({
           <dl className={styles.facts}>
             <dt>Status</dt>
             <dd>{incident.status}</dd>
-            <dt>Arrests</dt>
-            <dd>{incident.arrestCount}</dd>
-            <dt>Citations</dt>
-            <dd>{incident.citationCount}</dd>
+            {/* A count of a record type the user cannot read is withheld, never shown as zero (rule of 2026-11-26). */}
+            {hasPermission(user, Permissions.arrestRead) && incident.arrestCount != null && (
+              <>
+                <dt>Arrests</dt>
+                <dd>{incident.arrestCount}</dd>
+              </>
+            )}
+            {hasPermission(user, Permissions.citationRead) && incident.citationCount != null && (
+              <>
+                <dt>Citations</dt>
+                <dd>{incident.citationCount}</dd>
+              </>
+            )}
             <dt>Updated</dt>
             <dd>{formatInstant(utcInstant(incident.updatedAtUtc), zone, clock)}</dd>
           </dl>
