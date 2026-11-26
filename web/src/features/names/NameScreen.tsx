@@ -48,6 +48,7 @@ import {
 } from './nameForm';
 import { lastNameSearch } from './listSearch';
 import { usePicklistLabels } from './picklists';
+import { nameProfileSections } from './profileSections';
 import styles from './names.module.css';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -414,6 +415,11 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
           onConfirm={(review) => void handleSubmit((values) => send(values, review))()}
         />
       )}
+
+      {/* Other areas' sections about this person (profileSections.tsx), each shown only to who may read it. */}
+      {nameProfileSections.map((Section, i) => (
+        <Section key={i} nameId={name.id} />
+      ))}
 
       <div className={styles.layout}>
         {showForm ? (
