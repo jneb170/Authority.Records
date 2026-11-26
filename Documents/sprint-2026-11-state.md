@@ -211,6 +211,7 @@ PRs waiting for the owner because of declined threads:
 | PR | Track | Declined threads |
 |---|---|---|
 | #239 | Indices 1.10 | (1) a shared item's audit history stays jurisdiction-wide, like names and locations; (2) the lock holder is visible across agencies, like `LocationDto` and `NameDto`; (3) earlier audit rows keep their scope when an item is made non-identifiable |
+| #243 | Data 1.7 | Four declined threads, linked at the top of the PR body; a fresh agent agreed with each |
 
 When the owner answers: tell every track, update the merge step, and clear this table.
 
