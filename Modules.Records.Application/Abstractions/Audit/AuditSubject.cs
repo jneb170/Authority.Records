@@ -33,8 +33,8 @@ public static class AuditSubjects
     };
 
     /// <summary>
-    /// The audit record type for an owner or index type a request carries as text ("Incident", "Name", ...), or the
-    /// text itself when it names none of them, so an unexpected value is still recorded rather than lost.
+    /// The audit record type for an owner or index type a request carries as text ("Incident", "Name", ...), or
+    /// <c>Unknown</c> when it names none of them; the row still holds the record's id.
     /// </summary>
     public static string FromOwnerType(string? ownerType)
     {
@@ -47,7 +47,8 @@ public static class AuditSubjects
                 return known;
         }
 
-        return ownerType.Trim();
+        // Never the caller's text: it would reach the row's record type and message ("Incident 10023").
+        return "Unknown";
     }
 }
 

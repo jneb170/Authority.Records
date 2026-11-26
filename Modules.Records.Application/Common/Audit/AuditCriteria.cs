@@ -25,12 +25,17 @@ public static class AuditCriteria
     private static readonly ConcurrentDictionary<Type, PropertyInfo[]> Properties = new();
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = false };
 
-    /// <summary>The criteria of <paramref name="request"/> as JSON, redacted.</summary>
-    public static string Serialize(object request, IAuditIdentifierTokenizer tokenizer)
-    {
-        var json = JsonSerializer.Serialize(Walk(request, tokenizer, 0) ?? new Dictionary<string, object?>(), Json);
-        return json.Length <= MaxJsonLength ? json : JsonSerializer.Serialize(new { Truncated = true, Length = json.Length }, Json);
-    }
+    /// <summary>The criteria of <paramref name="request"/> as JSON, redacted, bounded for the row (<see cref="Bound"/>).</summary>
+    public static string Serialize(object request, IAuditIdentifierTokenizer tokenizer) =>
+        Bound(SerializeFull(request, tokenizer));
+
+    /// <summary>The criteria of <paramref name="request"/> as JSON, redacted, at any length: what coalescing compares.</summary>
+    public static string SerializeFull(object request, IAuditIdentifierTokenizer tokenizer) =>
+        JsonSerializer.Serialize(Walk(request, tokenizer, 0) ?? new Dictionary<string, object?>(), Json);
+
+    /// <summary>The criteria as the row keeps them: as they are, or a note of their length when they are too long.</summary>
+    public static string Bound(string json) =>
+        json.Length <= MaxJsonLength ? json : JsonSerializer.Serialize(new { Truncated = true, Length = json.Length }, Json);
 
     /// <summary>The public properties the criteria read for <paramref name="type"/>: what the coverage test checks.</summary>
     public static IReadOnlyList<PropertyInfo> PropertiesOf(Type type) => Properties.GetOrAdd(type, static t => t

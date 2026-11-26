@@ -2,11 +2,13 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using MediatR;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Audit;
+using Modules.Records.Application.Common.Paging;
 using Modules.Records.Domain.Abstractions;
 
 namespace Modules.Records.Application.Common.Behaviors;
@@ -60,6 +62,9 @@ public sealed class AuditBehavior<TRequest, TResponse>(
         }
 
         var scope = new AuditScope(Guid.NewGuid(), origin.Source, origin.ClientAddress, origin.SessionId);
+        // Who acts, read before the handler runs: a principal revalidated away mid-request must not lose the row its
+        // agency or user.
+        var actor = Actor();
         var occurredOnUtc = TruncateToMilliseconds(DateTime.UtcNow);
         var stopwatch = Stopwatch.StartNew();
 
@@ -74,7 +79,7 @@ public sealed class AuditBehavior<TRequest, TResponse>(
             {
                 var outcome = RequestExceptionClassifier.Classify(exception);
                 await TryWriteAsync(
-                    Build(request, rule, scope, occurredOnUtc, stopwatch.Elapsed, outcome, default, exception),
+                    Build(request, rule, scope, actor, occurredOnUtc, stopwatch.Elapsed, outcome, default, exception).Entry,
                     refuseOnFailure: false);
                 throw;
             }
@@ -88,10 +93,10 @@ public sealed class AuditBehavior<TRequest, TResponse>(
         if (!ShouldWriteSuccess(rule, scope, succeeded))
             return response;
 
-        var entry = Build(request, rule, scope, occurredOnUtc, stopwatch.Elapsed, succeeded, response, exception: null);
+        var (entry, criteria) = Build(request, rule, scope, actor, occurredOnUtc, stopwatch.Elapsed, succeeded, response, exception: null);
 
         // A Blazor page load runs its queries in prerender and again in the circuit: the second is coalesced (D18).
-        var coalesceKey = rule.IsRead && rule.Kind is not (AuditKind.Print or AuditKind.Export) ? CoalesceKey(entry) : null;
+        var coalesceKey = rule.IsRead && rule.Kind is not (AuditKind.Print or AuditKind.Export) ? CoalesceKey(entry, criteria) : null;
         if (coalesceKey is not null && coalescer.IsRecent(coalesceKey))
             return response;
 
@@ -139,10 +144,12 @@ public sealed class AuditBehavior<TRequest, TResponse>(
         _ => true,
     } || outcome != AuditOutcomes.Succeeded;
 
-    private AuditAccessEntry Build(
+    /// <returns>The row, and its criteria in full (the row's <c>Payload</c> may be cut short), for coalescing.</returns>
+    private (AuditAccessEntry Entry, string Criteria) Build(
         TRequest request,
         AuditRequestRule rule,
         AuditScope scope,
+        (Guid? JurisdictionId, Guid? AgencyId, Guid? UserId) actor,
         DateTime occurredOnUtc,
         TimeSpan elapsed,
         string outcome,
@@ -150,19 +157,33 @@ public sealed class AuditBehavior<TRequest, TResponse>(
         Exception? exception)
     {
         var subjects = new List<AuditSubject>(SafeRequestSubjects(rule, request));
+        if (exception is IAuditSubjects disclosed)
+        {
+            // A refusal that showed the caller records (the name duplicate check's matches) names them, as a search
+            // would (roadmap 1.4).
+            foreach (var subject in disclosed.GetAuditSubjects().Take(ListPaging.MaxPageSize))
+            {
+                if (!subjects.Contains(subject))
+                    subjects.Add(subject);
+            }
+        }
         int? resultCount = null;
         if (exception is null && rule.Kind is AuditKind.Search or AuditKind.List or AuditKind.Export or AuditKind.View or AuditKind.AuditRead)
         {
-            // A view names extra records only when its response says so (a mugshot's owner); a search's or export's
-            // items are the records it returned.
-            var (returned, count) = AuditRequestRule.ResponseSubjects(response, MaxSubjects, itemsToo: rule.Kind != AuditKind.View);
+            // A view names extra records only when its response says so (IAuditSubjects); a search's or export's items
+            // are the records it returned.
+            // A list or an audit read records only how many it returned, so it reads no items.
+            // D12: a search names the records of its first page at most; an export every record it holds.
+            var cap = rule.Kind == AuditKind.Export ? MaxSubjects : ListPaging.MaxPageSize;
+            var (returned, count) = AuditRequestRule.ResponseSubjects(
+                response, cap, itemsToo: rule.Kind is AuditKind.Search or AuditKind.Export);
             if (rule.Kind is AuditKind.Search or AuditKind.List or AuditKind.AuditRead)
                 resultCount = count;
             if (rule.Kind is AuditKind.Search or AuditKind.Export or AuditKind.View)
             {
                 foreach (var subject in returned)
                 {
-                    if (subjects.Count >= MaxSubjects)
+                    if (subjects.Count >= cap)
                         break;
                     if (!subjects.Contains(subject))
                         subjects.Add(subject);
@@ -172,12 +193,24 @@ public sealed class AuditBehavior<TRequest, TResponse>(
                 resultCount = count ?? subjects.Count;
         }
 
-        var (jurisdictionId, agencyId, userId) = Actor();
-        var payload = exception is not null
-            ? JsonSerializer.Serialize(RequestExceptionClassifier.Describe(exception))
-            : rule.KeepsCriteria ? AuditCriteria.Serialize(request, tokenizer) : "{}";
+        var (jurisdictionId, agencyId, userId) = actor;
+        // A refused or failed search keeps its criteria too, redacted as on success: what was tried matters as much.
+        var kept = rule.KeepsCriteria ? AuditCriteria.SerializeFull(request, tokenizer) : null;
+        string criteria;
+        if (exception is null)
+        {
+            criteria = kept ?? "{}";
+        }
+        else
+        {
+            var described = JsonSerializer.SerializeToNode(RequestExceptionClassifier.Describe(exception))!.AsObject();
+            if (kept is not null)
+                described["Criteria"] = JsonNode.Parse(kept);
+            criteria = described.ToJsonString();
+        }
+        var payload = AuditCriteria.Bound(criteria);
 
-        return new AuditAccessEntry
+        return (new AuditAccessEntry
         {
             Category = AuditCategories.Of(rule.Kind),
             ActionType = rule.Kind.ToString(),
@@ -199,7 +232,7 @@ public sealed class AuditBehavior<TRequest, TResponse>(
             ResultCount = resultCount,
             Message = AuditMessages.For(rule.Kind, rule.RequestName, subjects, resultCount, outcome),
             Payload = payload,
-        };
+        }, criteria);
     }
 
     private IReadOnlyList<AuditSubject> SafeRequestSubjects(AuditRequestRule rule, TRequest request)
@@ -264,11 +297,14 @@ public sealed class AuditBehavior<TRequest, TResponse>(
         }
     }
 
-    private static string CoalesceKey(AuditAccessEntry entry)
+    private static string CoalesceKey(AuditAccessEntry entry, string criteria)
     {
-        var who = entry.SessionId ?? entry.UserId?.ToString() ?? "system";
+        // Where from too: the same user on two devices, or the API beside a page, is two reads with a row each, even
+        // before sign-in issues a session id (PR 4).
+        var who = $"{entry.SessionId ?? entry.UserId?.ToString() ?? "system"}@{entry.Source}:{entry.ClientAddress}";
         var what = string.Join('|', entry.Subjects.Select(s => $"{s.RecordType}:{s.RecordId}:{s.RecordNumber}"));
-        var digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(entry.Payload + "\n" + what)));
+        // The criteria in full, not the row's payload, which is only a length when they are long.
+        var digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(criteria + "\n" + what)));
         // The outcome too: a "not found" must never coalesce the successful read that follows it.
         return $"{who}\n{entry.RequestName}\n{entry.AgencyId}\n{entry.Outcome}\n{digest}";
     }

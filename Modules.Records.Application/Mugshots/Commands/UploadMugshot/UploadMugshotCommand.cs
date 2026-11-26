@@ -17,4 +17,8 @@ public sealed record UploadMugshotCommand(
     string ContentType,
     byte[] Content,
     bool MakePrimary = false,
-    DateTime? CapturedAtUtc = null) : IRequest<Guid>, IRateLimitedCommand, IExemptFromDemoWriteSizeLimit;
+    DateTime? CapturedAtUtc = null) : IRequest<Guid>, IRateLimitedCommand, IExemptFromDemoWriteSizeLimit, IAuditSubjectSource
+{
+    /// <summary>The record the photo is for, so a refused upload names it (roadmap 1.4).</summary>
+    public IEnumerable<AuditSubject> GetAuditSubjects() => [AuditSubject.ById(AuditSubjects.FromOwnerType(OwnerType), OwnerId)];
+}

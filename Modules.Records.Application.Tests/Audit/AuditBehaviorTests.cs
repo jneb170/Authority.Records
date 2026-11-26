@@ -255,6 +255,30 @@ public sealed class AuditBehaviorTests
         Assert.Single(_writer.Entries);
     }
 
+    [Fact]
+    public async Task The_same_read_from_another_address_is_not_coalesced()
+    {
+        await Run(new ViewThing(1), "x");
+        await new AuditBehavior<ViewThing, string?>(_writer, new AddressOrigin("198.51.100.7"), new Tenant(Jurisdiction, Agency, User),
+            new NoAuditIdentifierTokenizer(), _coalescer).Handle(new ViewThing(1), _ => Task.FromResult<string?>("x"), default);
+
+        Assert.Equal(["203.0.113.9", "198.51.100.7"], _writer.Entries.Select(e => e.ClientAddress));
+    }
+
+    [Fact]
+    public async Task Two_long_searches_of_the_same_length_are_not_coalesced()
+    {
+        // Both are cut to the same "Truncated, Length" note on the row; coalescing compares them in full.
+        var terms = Enumerable.Range(0, 40).Select(i => new string('a', 150)).ToList();
+        var other = terms.Take(39).Append(new string('b', 150)).ToList();
+
+        await Run(new SearchMany(terms), (IReadOnlyList<Item>)[]);
+        await Run(new SearchMany(other), (IReadOnlyList<Item>)[]);
+
+        Assert.Equal(2, _writer.Entries.Count);
+        Assert.All(_writer.Entries, e => Assert.Contains("Truncated", e.Payload));
+    }
+
     // --- Attribution (D19) --------------------------------------------------------------------------------------
 
     [Fact]
@@ -269,6 +293,81 @@ public sealed class AuditBehaviorTests
         Assert.Null(entry.AgencyId);
         Assert.Null(entry.JurisdictionId);
         Assert.Equal(User, entry.UserId);
+    }
+
+    // --- Refusals ------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task A_refused_search_keeps_its_criteria_redacted()
+    {
+        var behavior = Behavior<SearchThing, IReadOnlyList<Item>>();
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => behavior.Handle(
+            new SearchThing("Doe", Ssn: "123-45-6789", Photo: null), _ => throw new UnauthorizedAccessException("no"), default));
+
+        var entry = Assert.Single(_writer.Entries);
+        Assert.Equal(AuditOutcomes.Denied, entry.Outcome);
+        using var payload = JsonDocument.Parse(entry.Payload);
+        Assert.Equal(nameof(UnauthorizedAccessException), payload.RootElement.GetProperty("Error").GetString());
+        Assert.Equal("Doe", payload.RootElement.GetProperty("Criteria").GetProperty("Name").GetString());
+        Assert.Equal(AuditCriteria.Provided, payload.RootElement.GetProperty("Criteria").GetProperty("Ssn").GetString());
+        Assert.DoesNotContain("6789", entry.Payload);
+    }
+
+    [Fact]
+    public async Task A_refusal_that_showed_the_caller_records_names_them()
+    {
+        // The name duplicate check refuses the create and shows the matching people.
+        var shown = new Item(Guid.NewGuid(), 41);
+        var behavior = Behavior<ChangeThing, Unit>();
+
+        await Assert.ThrowsAsync<DisclosingRefusal>(() => behavior.Handle(
+            new ChangeThing(Guid.NewGuid()), _ => throw new DisclosingRefusal([shown.GetAuditSubject()]), default));
+
+        var entry = Assert.Single(_writer.Entries);
+        Assert.Equal(AuditOutcomes.Failed, entry.Outcome);
+        Assert.Contains(shown.GetAuditSubject(), entry.Subjects);
+    }
+
+    [Fact]
+    public async Task The_actor_is_the_one_who_sent_the_request_even_if_it_changes_while_it_runs()
+    {
+        var tenant = new MutableTenant(Jurisdiction, Agency, User);
+        var behavior = new AuditBehavior<ViewThing, string?>(_writer, new Origin(), tenant, new NoAuditIdentifierTokenizer(), _coalescer);
+
+        await behavior.Handle(new ViewThing(1), _ =>
+        {
+            tenant.User = Guid.Empty; // the circuit's principal revalidated away
+            return Task.FromResult<string?>("x");
+        }, default);
+
+        Assert.Equal(User, Assert.Single(_writer.Entries).UserId);
+    }
+
+    [Fact]
+    public async Task A_search_names_at_most_a_page_of_the_records_it_returned()
+    {
+        var found = Enumerable.Range(0, 450).Select(i => new Item(Guid.NewGuid(), i)).ToList();
+
+        await Run(new SearchThing("Doe", Ssn: null, Photo: null), (IReadOnlyList<Item>)found);
+
+        var entry = Assert.Single(_writer.Entries);
+        Assert.Equal(450, entry.ResultCount);
+        Assert.Equal(Modules.Records.Application.Common.Paging.ListPaging.MaxPageSize, entry.Subjects.Count);
+    }
+
+    [Fact]
+    public async Task A_refused_view_releases_the_file_it_opened()
+    {
+        _writer.FailWith = new InvalidOperationException("audit store down");
+        var file = new MemoryStream([1, 2, 3]);
+        var behavior = Behavior<ViewFile, Modules.Records.Application.Mugshots.Queries.GetMugshotContent.MugshotContent?>();
+
+        await Assert.ThrowsAsync<AuditUnavailableException>(() => behavior.Handle(new ViewFile(Guid.NewGuid()),
+            _ => Task.FromResult<Modules.Records.Application.Mugshots.Queries.GetMugshotContent.MugshotContent?>(new(file, "image/png")),
+            default));
+
+        Assert.False(file.CanRead);
     }
 
     // --- Helpers ------------------------------------------------------------------------------------------------
@@ -307,6 +406,27 @@ public sealed class AuditBehaviorTests
         }
     }
 
+    private sealed class AddressOrigin(string address) : IAuditOrigin
+    {
+        public string Source => AuditSources.Web;
+        public string? ClientAddress => address;
+        public string? SessionId => null;
+    }
+
+    private sealed class MutableTenant(Guid jurisdiction, Guid agency, Guid user) : ITenantProvider
+    {
+        public Guid User { get; set; } = user;
+        public Guid GetJurisdictionId() => jurisdiction;
+        public Guid GetAgencyId() => agency;
+        public Guid GetUserId() => User;
+        public void SetJurisdictionId(Guid jurisdictionId) { }
+    }
+
+    private sealed class DisclosingRefusal(IReadOnlyList<AuditSubject> shown) : Exception("refused"), IAuditSubjects
+    {
+        public IEnumerable<AuditSubject> GetAuditSubjects() => shown;
+    }
+
     private sealed class Origin : IAuditOrigin
     {
         public string Source => AuditSources.Web;
@@ -330,6 +450,12 @@ public sealed class AuditBehaviorTests
 
 [Audited(AuditKind.View, Subject = AuditSubjects.Incident, SubjectKey = nameof(RecordNumber))]
 public sealed record ViewThing(long RecordNumber) : IRequest<string?>;
+
+[Audited(AuditKind.Search)]
+public sealed record SearchMany(IReadOnlyList<string> Terms) : IRequest<IReadOnlyList<Item>>;
+
+[Audited(AuditKind.View, Subject = AuditSubjects.Mugshot, SubjectKey = nameof(Id))]
+public sealed record ViewFile(Guid Id) : IRequest<Modules.Records.Application.Mugshots.Queries.GetMugshotContent.MugshotContent?>;
 
 [Audited(AuditKind.Search)]
 public sealed record SearchThing(

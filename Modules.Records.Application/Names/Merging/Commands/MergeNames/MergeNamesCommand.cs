@@ -22,7 +22,12 @@ public sealed record MergeNamesCommand(
     Guid RetiredNameId,
     IReadOnlyList<string> FieldsFromRetired,
     string Reason,
-    Guid? DuplicateCandidateId = null) : IRequest<MergeNamesResult>;
+    Guid? DuplicateCandidateId = null) : IRequest<MergeNamesResult>, IAuditSubjectSource
+{
+    /// <summary>Both names, so a refused merge names them (roadmap 1.4).</summary>
+    public IEnumerable<AuditSubject> GetAuditSubjects() =>
+        [AuditSubject.ById(AuditSubjects.Name, SurvivorNameId), AuditSubject.ById(AuditSubjects.Name, RetiredNameId)];
+}
 
 /// <summary>What a merge moved. Counts cover every agency, since the reviewer moved them all.</summary>
 /// <param name="InvolvementsLeft">

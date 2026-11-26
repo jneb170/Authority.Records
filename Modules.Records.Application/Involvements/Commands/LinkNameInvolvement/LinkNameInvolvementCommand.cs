@@ -19,4 +19,9 @@ public sealed record LinkNameInvolvementCommand(
     Guid OwnerId,
     Guid NameId,
     Guid RoleId,
-    DateTime? InvolvedOn = null) : IRequest<Guid>;
+    DateTime? InvolvedOn = null) : IRequest<Guid>, IAuditSubjectSource
+{
+    /// <summary>The record and the name being linked, so a refused link names both (roadmap 1.4).</summary>
+    public IEnumerable<AuditSubject> GetAuditSubjects() =>
+        [AuditSubject.ById(AuditSubjects.FromOwnerType(OwnerType), OwnerId), AuditSubject.ById(AuditSubjects.Name, NameId)];
+}

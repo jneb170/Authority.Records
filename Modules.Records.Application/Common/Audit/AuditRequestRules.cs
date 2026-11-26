@@ -91,6 +91,8 @@ public sealed class AuditRequestRule
                     return (all.Take(max).ToList(), all.Count);
                 }
             case string:
+            case byte[]:
+                // Text and file content are not records.
                 return ([], null);
             case IEnumerable sequence:
                 return itemsToo ? FromItems(sequence, max) : ([], Count(sequence));

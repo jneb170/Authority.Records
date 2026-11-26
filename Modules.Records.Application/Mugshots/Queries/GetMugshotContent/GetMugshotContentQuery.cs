@@ -12,5 +12,13 @@ namespace Modules.Records.Application.Mugshots.Queries.GetMugshotContent;
 [Audited(AuditKind.View, Subject = AuditSubjects.Mugshot, SubjectKey = nameof(MugshotId))]
 public sealed record GetMugshotContentQuery(Guid MugshotId) : IRequest<MugshotContent?>;
 
-/// <summary>An open mugshot image. The caller owns <see cref="Content"/> and must dispose it.</summary>
-public sealed record MugshotContent(Stream Content, string ContentType);
+/// <summary>
+/// An open mugshot image. The caller owns <see cref="Content"/> and must dispose it; disposing this disposes it, which
+/// is how a read refused after the file was opened (its audit row could not be written, roadmap 1.4) releases it.
+/// </summary>
+public sealed record MugshotContent(Stream Content, string ContentType) : IDisposable, IAsyncDisposable
+{
+    public void Dispose() => Content.Dispose();
+
+    public ValueTask DisposeAsync() => Content.DisposeAsync();
+}
