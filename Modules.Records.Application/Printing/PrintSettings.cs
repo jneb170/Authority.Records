@@ -46,6 +46,20 @@ public sealed record PrintSettings(
             ExportRows(Value(ConfigurationKeys.ExportMaxRows)));
     }
 
+    /// <summary>What an export needs: the agency's row cap and the full handling line (internal-copy line, then the agency's marking).</summary>
+    public static async Task<(int MaxRows, string Marking)> ExportSettingsAsync(
+        IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken)
+    {
+        string[] keys = [ConfigurationKeys.ExportMaxRows, ConfigurationKeys.PrintMarking];
+        var values = await db.AgencyConfigurations.AsNoTracking()
+            .Where(c => c.AgencyId == agencyId && keys.Contains(c.Key))
+            .Select(c => new { c.Key, c.Value })
+            .ToListAsync(cancellationToken);
+        string? Value(string key) => values.FirstOrDefault(v => v.Key == key)?.Value;
+
+        return (ExportRows(Value(ConfigurationKeys.ExportMaxRows)), MarkingFrom(Value(ConfigurationKeys.PrintMarking)));
+    }
+
     /// <summary>The internal-copy line, which cannot be removed, then the agency's marking or the default.</summary>
     internal static string MarkingFrom(string? setting)
     {
