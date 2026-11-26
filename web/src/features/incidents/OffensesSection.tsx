@@ -1,14 +1,11 @@
 // The report's offenses: the linked charges and the ones staged on screen, and the charge picker to add more
 // (RecordChargesSection and ChargeSearchModal on the Blazor page). What a row shows comes from the server's charge
 // catalogue; the screen holds no state's code list of its own (Documents/specs/web-incidents.md, "Charge picker").
-import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
 import { Trash2, Undo2 } from 'lucide-react';
 import { Button } from '../../components/Button';
-import { SearchComboBox } from '../../components/SearchComboBox';
-import { chargeSearchQuery, type Charge, type RecordCharge } from './api';
-import { inEffectOn, isOnReport, offenseRows, type OffenseRow, type StagedCharges } from './offenses';
-import { useDebounced } from './useDebounced';
+import { ChargePicker, chargeSummary } from '../../components/ChargePicker';
+import type { Charge, RecordCharge } from './api';
+import { inEffectOn, isOnReport, offenseRows, type StagedCharges } from './offenses';
 import styles from './incidents.module.css';
 
 export interface OffensesSectionProps {
@@ -27,20 +24,6 @@ export interface OffensesSectionProps {
   pickerId: string;
 }
 
-/** "Felony 2 · PC 22.02 · DPS 13150008 · NIBRS 13A Aggravated Assault", as ChargeSummary.razor joins it. */
-export function chargeSummary(
-  c: Partial<Pick<OffenseRow, 'levelLabel' | 'statuteCitation' | 'dpsOffenseCode' | 'nibrsLabel'>>,
-) {
-  return [
-    c.levelLabel,
-    c.statuteCitation,
-    c.dpsOffenseCode ? `DPS ${c.dpsOffenseCode}` : undefined,
-    c.nibrsLabel ? `NIBRS ${c.nibrsLabel}` : undefined,
-  ]
-    .filter(Boolean)
-    .join(' · ');
-}
-
 export function OffensesSection({
   linked,
   staged,
@@ -52,11 +35,6 @@ export function OffensesSection({
   occurredOnDate,
   pickerId,
 }: OffensesSectionProps) {
-  const [text, setText] = useState('');
-  const term = useDebounced(text.trim());
-  const search = useQuery({ ...chargeSearchQuery(term, occurredOnDate), enabled: canSearch && term.length >= 2 });
-  // Only results for what is typed now: an earlier term's answer is never listed, so Enter cannot choose it.
-  const results = term.length >= 2 && term === text.trim() && !search.isPlaceholderData ? (search.data ?? []) : [];
   const rows = offenseRows(linked ?? [], staged);
 
   return (
@@ -103,38 +81,11 @@ export function OffensesSection({
         </ul>
       )}
       {isEditing && canSearch && (
-        <SearchComboBox<Charge>
+        <ChargePicker
           id={pickerId}
-          label="Add an offense"
-          description={
-            search.isError
-              ? 'Could not search the charges. Try again.'
-              : occurredOnDate
-                ? `Words, a statute or a code. Charges in effect on ${occurredOnDate}.`
-                : 'Words, a statute or a code. Enter the occurred-on time to see the charges in effect then.'
-          }
-          inputValue={text}
-          onInputChange={setText}
-          items={results}
-          isLoading={search.isFetching || term !== text.trim()}
-          emptyText={search.isError ? 'Could not search the charges. Try again.' : 'No charge matches.'}
-          getKey={(c) => c.id}
-          textValue={(c) =>
-            `${c.offenseName}, ${chargeSummary(c)}${isOnReport(c.id, linked ?? [], staged) ? ', already on the report' : ''}`
-          }
-          renderItem={(c) => (
-            <span className={styles.option}>
-              <span>
-                {c.offenseName}
-                {isOnReport(c.id, linked ?? [], staged) && <span className={styles.tag}>On the report</span>}
-              </span>
-              <span className={styles.optionSub}>{chargeSummary(c)}</span>
-            </span>
-          )}
-          onChoose={(c) => {
-            onAdd(c);
-            setText('');
-          }}
+          effectiveOn={occurredOnDate}
+          isChosen={(chargeId) => isOnReport(chargeId, linked ?? [], staged)}
+          onChoose={onAdd}
         />
       )}
     </>
