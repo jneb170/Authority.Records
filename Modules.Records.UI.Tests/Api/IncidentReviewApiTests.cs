@@ -240,4 +240,19 @@ public sealed class IncidentReviewApiTests(ApiTestHost host) : IClassFixture<Api
         Assert.True(entry.GetProperty("commentsHidden").GetBoolean());
         Assert.DoesNotContain("victim's age", seenByDispatcher.GetRawText());
     }
+
+    [Fact]
+    public async Task A_reviewer_who_cannot_read_incidents_gets_an_empty_queue()
+    {
+        var agency = Guid.NewGuid();
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Supervisor,
+            RolePermissions.For(RoleNames.Supervisor).Where(p => p != Permissions.IncidentRead).ToList());
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
+        var id = await CreateCompleteIncidentAsync(officer);
+        await JsonAsync(await officer.PostAsync($"/api/v1/incidents/{id}/review/submit", new { }));
+
+        // incident.approve alone shows nothing of a report: no row, so no description or number.
+        Assert.Empty((await JsonAsync(await supervisor.GetAsync("/api/v1/incidents/reviews/awaiting"))).GetProperty("items").EnumerateArray());
+    }
 }

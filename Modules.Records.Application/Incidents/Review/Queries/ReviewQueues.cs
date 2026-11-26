@@ -1,3 +1,4 @@
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Domain.Abstractions;
 using FluentValidation;
 using MediatR;
@@ -75,9 +76,11 @@ public sealed class GetReportsAwaitingReviewHandler(
         var agencyId = tenantProvider.GetAgencyId();
         var policy = await IncidentReviewSupport.GetPolicyAsync(db, agencyId, ReportApprovalTypes.Incident, cancellationToken);
 
-        // The tenant, agency and soft-delete query filters apply; the agency is also named, so a jurisdiction-wide
-        // user never sees another agency's queue.
+        // The tenant, agency and soft-delete query filters apply, and WhereVisibleTo leaves the queue empty for a
+        // user who can't read incidents (the module off, or incident.read taken from their role); the agency is also
+        // named, so a jurisdiction-wide user never sees another agency's queue.
         var pending = db.Incidents.AsNoTracking()
+            .WhereVisibleTo(db.Access)
             .Where(i => i.JurisdictionId == tenantProvider.GetJurisdictionId() && i.AgencyId == agencyId)
             .Where(i => i.ReviewStatus == ReviewStatuses.Pending && i.Status != RecordStatus.Voided && i.Status != RecordStatus.Archived);
 
@@ -131,6 +134,7 @@ public sealed class GetReportsReturnedToMeHandler(
         var agencyId = tenantProvider.GetAgencyId();
 
         var returned = await db.Incidents.AsNoTracking()
+            .WhereVisibleTo(db.Access)
             .Where(i => i.JurisdictionId == tenantProvider.GetJurisdictionId() && i.AgencyId == agencyId)
             // Only reports that can still be resubmitted: one closed after approval was turned off cannot be.
             .Where(i => i.ReviewStatus == ReviewStatuses.Returned && (i.Status == RecordStatus.Draft || i.Status == RecordStatus.Open))

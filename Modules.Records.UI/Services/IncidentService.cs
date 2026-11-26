@@ -67,6 +67,15 @@ public sealed class IncidentService : IIncidentService
             return true;
         }
 
+        // The open command would refuse with "Submit the report for review", which this page can't do yet.
+        if (review.ApprovalRequired && review.Actions.CanSubmit)
+        {
+            throw new Domain.Common.Exceptions.DomainException(
+                "incident.review.required",
+                "This agency has incident reports approved before they open, and the screens to submit a report for review are still to come. " +
+                "Until then you can open a report here only if you wrote or changed it, you may approve reports, and the agency lets authors approve their own.");
+        }
+
         await _sender.Send(new OpenIncidentCommand(id));
         return false;
     }
