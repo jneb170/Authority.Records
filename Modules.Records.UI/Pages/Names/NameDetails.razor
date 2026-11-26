@@ -276,7 +276,9 @@ else if (_name is not null)
             <i class="bi bi-exclamation-triangle-fill"></i>
             <div>
                 Switch this record to <strong>@(_editNameType == NameTypes.Person ? "Business" : "Person")</strong>?
-                Person-specific and Business-specific fields will be retained but may not apply.
+                @(_editNameType == NameTypes.Person
+                    ? "Saving it as a business clears the details only a person has, such as date of birth, SSN, driver's license and physical description."
+                    : "The business name is kept as the last name.")
                 This change will take effect when you save.
             </div>
             <div class="ms-auto d-flex gap-2 flex-shrink-0">

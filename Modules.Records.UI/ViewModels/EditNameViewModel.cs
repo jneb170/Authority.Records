@@ -26,7 +26,6 @@ public sealed class EditNameViewModel
     public string? DlNumber { get; set; }
 
     [System.ComponentModel.DataAnnotations.StringLength(100, ErrorMessage = "Place of birth must not exceed 100 characters.")]
-
     public string? PlaceOfBirth { get; set; }
     public string? Ssn { get; set; }
     [System.ComponentModel.DataAnnotations.StringLength(20, ErrorMessage = "FBI number must not exceed 20 characters.")]

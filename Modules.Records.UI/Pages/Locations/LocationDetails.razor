@@ -131,7 +131,7 @@ else if (_location is not null)
                 <div class="row g-3">
                     <div class="col-sm-6 col-md-2">
                         <FormField Label="Street #" For="loc-streetnumber">
-                            <InputText id="loc-streetnumber" readonly="@(!_modifyMode)"
+                            <InputText id="loc-streetnumber" maxlength="20" readonly="@(!_modifyMode)"
                                        class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
                                        @bind-Value="_editVm.StreetNumber" placeholder="e.g. 123" />
                             <ValidationMessage For="() => _editVm.StreetNumber" />
@@ -180,7 +180,7 @@ else if (_location is not null)
                     </div>
                     <div class="col-sm-6 col-md-2">
                         <FormField Label="Apt / Suite" For="loc-aptsuite">
-                            <InputText id="loc-aptsuite" readonly="@(!_modifyMode)"
+                            <InputText id="loc-aptsuite" maxlength="50" readonly="@(!_modifyMode)"
                                        class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
                                        @bind-Value="_editVm.AptSuite" placeholder="Apt, Suite…" />
                             <ValidationMessage For="() => _editVm.AptSuite" />
@@ -248,7 +248,7 @@ else if (_location is not null)
                 <div class="row g-3">
                     <div class="col-sm-6 col-md-4">
                         <FormField Label="Common Place Name" For="loc-commonplace">
-                            <InputText id="loc-commonplace" readonly="@(!_modifyMode)"
+                            <InputText id="loc-commonplace" maxlength="250" readonly="@(!_modifyMode)"
                                        class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
                                        @bind-Value="_editVm.CommonPlaceName" placeholder="Park, school, business…" />
                             <ValidationMessage For="() => _editVm.CommonPlaceName" />
@@ -256,7 +256,7 @@ else if (_location is not null)
                     </div>
                     <div class="col-sm-6 col-md-4">
                         <FormField Label="GPS Coordinates" For="loc-coordinates">
-                            <InputText id="loc-coordinates" readonly="@(!_modifyMode)"
+                            <InputText id="loc-coordinates" maxlength="100" readonly="@(!_modifyMode)"
                                        class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
                                        @bind-Value="_editVm.Coordinates" placeholder="lat,lng" />
                             <ValidationMessage For="() => _editVm.Coordinates" />
@@ -264,7 +264,7 @@ else if (_location is not null)
                     </div>
                     <div class="col-12">
                         <FormField Label="Full Address" For="loc-address" Help="(auto-filled from map)">
-                            <InputText id="loc-address" readonly="@(!_modifyMode)"
+                            <InputText id="loc-address" maxlength="500" readonly="@(!_modifyMode)"
                                        class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
                                        @bind-Value="_editVm.Address" placeholder="e.g. 3001 E Plano Pkwy #400, Plano, TX 75074, USA" />
                             <ValidationMessage For="() => _editVm.Address" />
@@ -272,7 +272,7 @@ else if (_location is not null)
                     </div>
                     <div class="col-12">
                         <FormField Label="Comments" For="loc-comments">
-                            <InputTextArea id="loc-comments" readonly="@(!_modifyMode)"
+                            <InputTextArea id="loc-comments" maxlength="500" readonly="@(!_modifyMode)"
                                            class="@(_modifyMode ? "form-control form-control-sm" : "form-control-plaintext form-control-sm ps-0")"
                                            @bind-Value="_editVm.Comments" rows="3" />
                             <ValidationMessage For="() => _editVm.Comments" />
@@ -835,6 +835,12 @@ else if (_location is not null)
             _editSnapshot = ComputeEditSnapshot();
             _saveSuccessMessage = "Record saved successfully.";
             return true;
+        }
+        catch (FluentValidation.ValidationException ex) when (ex.Errors.Any())
+        {
+            // A rule the form does not check itself. Nothing was saved and the edits are still in the form.
+            _actionError = string.Join(" ", ex.Errors.Select(e => e.ErrorMessage).Distinct());
+            return false;
         }
         catch (Exception ex)
         {
