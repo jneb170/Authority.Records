@@ -21,19 +21,36 @@ export interface LocationPickerProps {
   id: string;
   value: string | null;
   onChange: (locationId: string | null) => void;
-  /** Whether "New location…" is offered (location.write; the server refuses it otherwise). */
+  /** location.read: the search and the chosen location's read need it. */
+  canRead: boolean;
+  /** Whether "New location…" is offered (location.write and location.read: its duplicate search runs first). */
   canCreate: boolean;
+  /** picklist.read: the new location's State list needs it. */
+  canReadPicklists: boolean;
   /** The agency's state code (settings.state), the new location's default state. */
   agencyState: string;
   error?: string | undefined;
 }
 
-export function LocationPicker({ id, value, onChange, canCreate, agencyState, error }: LocationPickerProps) {
+export function LocationPicker(props: LocationPickerProps) {
+  if (!props.canRead)
+    return (
+      <div>
+        <p className={styles.fakeLabel}>Location</p>
+        <p className={styles.locationSub}>Your role cannot search or read locations, so one cannot be chosen here.</p>
+      </div>
+    );
+  return <LocationSearch {...props} />;
+}
+
+function LocationSearch({ id, value, onChange, canCreate, canReadPicklists, agencyState, error }: LocationPickerProps) {
   const [text, setText] = useState('');
   const [creating, setCreating] = useState(false);
   const term = useDebounced(text.trim());
   const search = useQuery({ ...locationSearchQuery(term), enabled: term.length >= 2 });
-  const results = term.length >= 2 ? (search.data?.items ?? []) : [];
+  // Only results for what is typed now: an earlier term's answer is never listed, so Enter cannot choose it.
+  const results =
+    term.length >= 2 && term === text.trim() && !search.isPlaceholderData ? (search.data?.items ?? []) : [];
 
   return (
     <div className={styles.picker}>
@@ -76,6 +93,7 @@ export function LocationPicker({ id, value, onChange, canCreate, agencyState, er
         <NewLocationDialog
           typed={text.trim()}
           agencyState={agencyState}
+          canReadPicklists={canReadPicklists}
           onCancel={() => setCreating(false)}
           onChosen={(location) => {
             setCreating(false);

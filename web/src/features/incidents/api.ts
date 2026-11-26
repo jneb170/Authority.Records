@@ -56,26 +56,29 @@ export type PossibleDuplicatesRequest = components['schemas']['PossibleDuplicate
 export const incidentListQuery = (params: IncidentListParams) =>
   queryOptions({
     queryKey: incidentKeys.list(params),
-    queryFn: ({ signal }) =>
-      unwrap(() =>
-        api.GET('/api/v1/incidents', {
-          signal,
-          params: {
-            query: {
-              IncidentNum: params.q || undefined,
-              Status: params.status || undefined,
-              CreatedFrom: params.from || undefined,
-              CreatedTo: params.to || undefined,
-              Sort: params.sort,
-              Descending: params.desc,
-              Page: params.page,
-              PageSize: params.size,
-            },
-          },
-        }),
-      ),
+    queryFn: ({ signal }) => fetchIncidentList(params, signal),
     placeholderData: keepPreviousData,
   });
+
+/** One page of the agency's incidents (GET /incidents), for a query under another key. */
+export const fetchIncidentList = (params: IncidentListParams, signal?: AbortSignal) =>
+  unwrap(() =>
+    api.GET('/api/v1/incidents', {
+      signal,
+      params: {
+        query: {
+          IncidentNum: params.q || undefined,
+          Status: params.status || undefined,
+          CreatedFrom: params.from || undefined,
+          CreatedTo: params.to || undefined,
+          Sort: params.sort,
+          Descending: params.desc,
+          Page: params.page,
+          PageSize: params.size,
+        },
+      },
+    }),
+  );
 
 export const incidentQuery = (id: string) =>
   queryOptions({
@@ -202,7 +205,6 @@ export const chargeSearchQuery = (q: string, effectiveOn: string | undefined) =>
     queryFn: ({ signal }) =>
       unwrap(() => api.GET('/api/v1/charges', { signal, params: { query: { q, effectiveOn } } })),
     staleTime: 60_000,
-    placeholderData: keepPreviousData,
   });
 
 /** Locations whose address or common place name contains the text: the picker's first page. */
@@ -217,7 +219,6 @@ export const locationSearchQuery = (text: string, pageSize = 25) =>
         }),
       ),
     staleTime: 30_000,
-    placeholderData: keepPreviousData,
   });
 
 export const createLocation = (body: LocationRequest) => unwrap(() => api.POST('/api/v1/locations', { body }));

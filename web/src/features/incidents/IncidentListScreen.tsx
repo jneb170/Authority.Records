@@ -51,7 +51,8 @@ export function IncidentListScreen({ params }: { params: IncidentListParams }) {
     applied.current = null;
   }, [filtersJson]);
 
-  const update = (change: Partial<IncidentListParams>) => void navigate({ search: (prev: IncidentListSearch) => ({ ...prev, ...change }) });
+  const update = (change: Partial<IncidentListParams>) =>
+    void navigate({ search: (prev: IncidentListSearch) => ({ ...prev, ...change }) });
 
   const bindings = useShortcuts({
     new: canCreate ? () => void navigate({ to: '/incidents/new' }) : undefined,

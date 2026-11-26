@@ -102,15 +102,14 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
   clock-change handling) comes from `useAgencySettings()`, never a literal.
 - **The request body is typed from the contract**: `toUpdateRequest(...)` returns `… satisfies UpdateIncidentRequest`,
   so a renamed contract field breaks `tsc`. A save replaces every field, so values the screen does not edit are sent
-  back as the record has them, and a field the user did not touch is sent exactly as loaded (`toUpdateRequest`,
-  `incidentForm.ts`).
+  back as the record has them, and a field the user did not touch is sent as the newest read has it, an unchanged
+  time to the second (`toUpdateRequest`, `incidentForm.ts`; the next rule).
 - **A save sends untouched fields from the newest read, not from the first load.** A lock can lapse with edits on
   screen while another user saves the record; when this user takes the lock again and saves, every field they did not
   edit must go back as the newest read has it, or the other user's change is silently reverted (the save request
   carries no version, so the server cannot refuse it). Refresh the form from each new read with
   `reset(latest, { keepDirtyValues: true })` and build the body from the dirty fields over the newest read
-  (`withLatest` in `web/src/features/incidents/incidentForm.ts`, `IncidentScreen.tsx`; `toLocationRequest` in
-  `features/locations/locationForm.ts` does the same).
+  (`withLatest` in `web/src/features/incidents/incidentForm.ts`, used in `IncidentScreen.tsx`).
 - **The server is the authority.** After a 400 `validation`, `applyServerErrors` puts each error on the field it
   names, through one map from the validator's property names (`serverFields` in `IncidentScreen.tsx`); the rest go
   to the summary. Any other problem is a `ProblemMessage`, never a field error.

@@ -38,5 +38,4 @@ export function withDefaults(s: z.infer<typeof listSearch>): IncidentListParams 
   return { ...s, sort: s.sort ?? IncidentSort.created, desc: s.desc ?? true, page: s.page ?? 1, size: s.size ?? 50 };
 }
 
-
 export type IncidentListSearch = z.infer<typeof listSearch>;

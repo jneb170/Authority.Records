@@ -55,7 +55,8 @@ export function OffensesSection({
   const [text, setText] = useState('');
   const term = useDebounced(text.trim());
   const search = useQuery({ ...chargeSearchQuery(term, occurredOnDate), enabled: canSearch && term.length >= 2 });
-  const results = term.length >= 2 ? (search.data ?? []) : [];
+  // Only results for what is typed now: an earlier term's answer is never listed, so Enter cannot choose it.
+  const results = term.length >= 2 && term === text.trim() && !search.isPlaceholderData ? (search.data ?? []) : [];
   const rows = offenseRows(linked ?? [], staged);
 
   return (
