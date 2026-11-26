@@ -1,6 +1,7 @@
 // One location of the Master Location Index, read and edited under its lock, as LocationDetails.razor does
-// (Documents/specs/web-locations.md). Delete, restore, lock takeover and the related-records view are not in the API
-// yet; for those the screen links to the classic page, and only for users who hold the permission the server checks.
+// (Documents/specs/web-locations.md). Delete is here, with Undo on the list it returns to. Lock takeover and the
+// related-records view are not in the API yet; for those the screen links to the classic page, and only for users who
+// hold the permission the server checks.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -126,7 +127,7 @@ function LocationEditor({
   const canReadNames = hasPermission(user, Permissions.recordsRead);
   const { data: names } = useQuery({
     ...displayNamesQuery([location.lockedByUserId, location.createdBy, location.modifiedBy]),
-    enabled: canReadNames,
+    enabled: canReadNames && Boolean(location.lockedByUserId || location.createdBy || location.modifiedBy),
   });
   const holderName =
     lock.problem?.problem.lockedBy?.displayName ??
@@ -174,12 +175,16 @@ function LocationEditor({
     setConfirmDelete(false);
     setSaveError(undefined);
     try {
+      // SoftDeleteLocationCommand leaves a lock in place, and a deleted record cannot be released (it reads as 404),
+      // so let this user's own lock go first; otherwise an Undo brings the record back locked until the timeout.
+      if (editing) await lock.stopEditing().catch(() => undefined);
       await deleteLocation(location.id);
       leaving.current = true;
       setDeletedNotice({ id: location.id, recordNumber: location.recordNumber });
+      // Leave first: dropping the detail query while this screen still observes it would refetch the deleted record.
+      await navigate({ to: '/locations', search: {} });
       queryClient.removeQueries({ queryKey: locationKeys.detail(location.id) });
       await queryClient.invalidateQueries({ queryKey: locationKeys.all });
-      await navigate({ to: '/locations', search: {} });
     } catch (e) {
       setSaveError(e);
     }
@@ -364,7 +369,7 @@ function LocationEditor({
         onCancel={() => setConfirmDelete(false)}
         onConfirm={() => void remove()}
       >
-        {title} leaves the Master Location Index{editing ? ', and the changes you have not saved are lost' : ''}. The
+        {title} leaves the Master Location Index{unsaved ? ', and the changes you have not saved are lost' : ''}. The
         Locations list offers to undo it straight after.
       </ConfirmDialog>
       <ConfirmDialog

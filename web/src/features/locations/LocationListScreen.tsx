@@ -38,9 +38,11 @@ export function LocationListScreen({ params }: { params: LocationListParams }) {
   const { data: page, error, isFetching } = useQuery(locationListQuery(params));
   const canCreate = hasPermission(user, Permissions.locationWrite);
   // Who holds each lock on this page, by name (records.read), as the classic list shows it.
+  const lockHolders = (page?.items ?? []).filter((l) => l.isLocked && l.lockedByUserId).map((l) => l.lockedByUserId);
   const { data: holders } = useQuery({
-    ...displayNamesQuery((page?.items ?? []).filter((l) => l.isLocked).map((l) => l.lockedByUserId)),
-    enabled: hasPermission(user, Permissions.recordsRead),
+    ...displayNamesQuery(lockHolders),
+    // Spreading the query's own `enabled` away would ask for no ids on every page without a lock.
+    enabled: hasPermission(user, Permissions.recordsRead) && lockHolders.length > 0,
   });
 
   useEffect(() => {

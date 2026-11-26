@@ -40,6 +40,16 @@ describe('a place picked on the map', () => {
       streetAddress: 'Plano',
       preDirectionId: 'dir-E',
       streetTypeId: 'type-Pkwy',
+      postDirectionId: '',
+    });
+  });
+
+  it('clears a direction or street type the picked street does not have', () => {
+    expect(placeFields({ components: [c(['route'], 'Elm Avenue')] }, lists)).toEqual({
+      streetAddress: 'Elm',
+      preDirectionId: '',
+      streetTypeId: 'type-Ave',
+      postDirectionId: '',
     });
   });
 

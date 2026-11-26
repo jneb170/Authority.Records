@@ -209,7 +209,25 @@ function LocationMap({
   }, [open]);
 
   if (failed) {
-    return <StatusMessage kind="error">The map could not be loaded. The address fields work without it.</StatusMessage>;
+    return (
+      <StatusMessage
+        kind="error"
+        actions={
+          <Button
+            variant="secondary"
+            onPress={() => {
+              // The loader forgets a failed load, so opening the map again tries afresh.
+              setFailed(false);
+              setOpen(false);
+            }}
+          >
+            Try again
+          </Button>
+        }
+      >
+        The map could not be loaded. The address fields work without it.
+      </StatusMessage>
+    );
   }
 
   return (

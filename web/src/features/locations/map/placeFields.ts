@@ -55,9 +55,11 @@ export function placeFields(place: PickedPlace, lists: Picklists): Partial<Locat
   if (route) {
     const parsed = parseStreet(route, lists.directions, lists.streetTypes);
     set('streetAddress', parsed.streetName);
-    set('preDirectionId', parsed.preDirectionId);
-    set('streetTypeId', parsed.streetTypeId);
-    set('postDirectionId', parsed.postDirectionId);
+    // The route is the whole street: a direction or type it does not have is cleared, not left from the old street
+    // ("N Main St" picked as "Elm Ave" must not read "N Elm Ave"). A word that matched no item stays in the name.
+    set('preDirectionId', parsed.preDirectionId ?? '');
+    set('streetTypeId', parsed.streetTypeId ?? '');
+    set('postDirectionId', parsed.postDirectionId ?? '');
   }
   return out;
 }

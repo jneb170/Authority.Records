@@ -4,15 +4,12 @@
 // No inline script: the script element is created here and Google calls back a named function on window.
 
 let loading: Promise<typeof google.maps> | undefined;
-let loadedKey: string | undefined;
 
 const callbackName = '__authorityRecordsMapsReady';
 
 export function loadGoogleMaps(apiKey: string): Promise<typeof google.maps> {
   // A key changed mid-session (an administrator edited it) needs a page load; the first key stays in use until then.
-  if (loading && loadedKey === apiKey) return loading;
   if (loading) return loading;
-  loadedKey = apiKey;
   loading = new Promise((resolve, reject) => {
     const w = window as unknown as Record<string, unknown>;
     w[callbackName] = () => resolve(google.maps);
@@ -27,7 +24,9 @@ export function loadGoogleMaps(apiKey: string): Promise<typeof google.maps> {
     script.src = `https://maps.googleapis.com/maps/api/js?${params.toString()}`;
     script.async = true;
     script.onerror = () => {
+      // Let a later opening try again with a fresh script element.
       loading = undefined;
+      script.remove();
       reject(new Error('The map could not be loaded.'));
     };
     document.head.appendChild(script);

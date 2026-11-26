@@ -203,6 +203,9 @@ test('deleting a location returns to the list, where Undo restores it', async ({
   await page.keyboard.press('Alt+s');
   await expect(page.getByRole('heading', { level: 1, name: street })).toBeVisible();
 
+  // Deleted while editing: the lock is released first, so the restored record is not left locked.
+  await page.keyboard.press('F2');
+  await expect(page.getByText('You are editing')).toBeVisible();
   await page.getByRole('button', { name: 'Delete location' }).click();
   const dialog = page.getByRole('alertdialog', { name: /Delete location #\d+\?/ });
   await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
@@ -212,5 +215,7 @@ test('deleting a location returns to the list, where Undo restores it', async ({
 
   await page.getByRole('button', { name: 'Undo' }).click();
   await expect(page.getByRole('heading', { level: 1, name: street })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Modify/ })).toBeVisible();
+  await expect(page.getByText('Locked by you')).toHaveCount(0);
   noErrors();
 });
