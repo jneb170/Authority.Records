@@ -69,6 +69,7 @@ public static class DeletedRecordCatalog
         new("IncidentCitationLink", Kind.PartOf, null, null, "Incident and Citation", "A link between two records: seen only when both ends are."),
         new("NameInvolvement", Kind.PartOf, null, null, "Incident, Arrest or Citation", "A person on a report, seen with the report (its owner)."),
         new("LocationInvolvement", Kind.PartOf, null, null, "Incident, Arrest or Citation", "A place on a report, seen with the report (its owner)."),
+        new("PropertyInvolvement", Kind.PartOf, null, null, "Incident, Arrest or Citation", "Property on a report, seen with the report (its owner)."),
         new("NarrativeLink", Kind.PartOf, null, null, "Narrative", "Where a narrative is attached; seen with the narrative and its owner."),
         new("MugshotLink", Kind.PartOf, null, null, "Mugshot", "Where a photo is attached; removed with the link."),
         new("NameProposedUpdate", Kind.PartOf, null, null, "Name", "A proposed update to a name record."),
