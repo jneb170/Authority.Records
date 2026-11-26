@@ -6,7 +6,7 @@ import { lifecycleActions } from './lifecycle';
 const all = ['incident.write', 'incident.delete', 'incident.reopen', 'incident.archive', 'incident.void'];
 const user = (permissions = all) => ({ userId: 'u', permissions, roles: [] }) as unknown as CurrentUser;
 const incident = (over: Partial<Incident> = {}) =>
-  ({ id: 'i', status: 'Draft', isDeleted: false, isVoided: false, ...over }) as Incident;
+  ({ id: 'i', status: 'Draft', isDeleted: false, isVoided: false, reviewStatus: 'NotRequired', ...over }) as Incident;
 const ids = (i: Incident, editing: boolean, u = user()) => lifecycleActions(i, u, editing).map((a) => a.id);
 
 describe('lifecycle actions offered, as the classic page offers them', () => {
@@ -48,7 +48,30 @@ describe('lifecycle actions offered, as the classic page offers them', () => {
   });
 });
 
+describe('lifecycle actions where the agency requires report approval (1.1)', () => {
+  it('never offers Open on a draft that needs approval: a reviewer opens it', () => {
+    expect(ids(incident({ reviewStatus: 'NotSubmitted' }), true)).toEqual(['delete']);
+    expect(ids(incident({ reviewStatus: 'Returned' }), true)).toEqual(['delete']);
+  });
+
+  it('offers Close only once the report is approved', () => {
+    expect(ids(incident({ status: 'Open', reviewStatus: 'Approved' }), true)).toEqual(['close']);
+    expect(ids(incident({ status: 'Open', reviewStatus: 'Reopened' }), true)).toEqual([]);
+  });
+
+  it('offers nothing that edits a report waiting for review, and still offers Void', () => {
+    expect(ids(incident({ reviewStatus: 'Pending' }), true)).toEqual([]);
+    expect(ids(incident({ status: 'Open', reviewStatus: 'Pending' }), true)).toEqual(['void']);
+  });
+});
+
 describe('incident editability', () => {
+  it('makes a report waiting for review read only, and says why', () => {
+    const e = incidentEditability(incident({ reviewStatus: 'Pending' }), user());
+    expect(e.canModify).toBe(false);
+    expect(e.reason).toMatch(/waiting for review/);
+  });
+
   it('lets a writer modify a draft or open report', () => {
     expect(incidentEditability(incident(), user()).canModify).toBe(true);
     expect(incidentEditability(incident({ status: 'Open' }), user()).sections.offenses).toBe(true);

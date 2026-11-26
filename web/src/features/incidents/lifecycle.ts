@@ -132,9 +132,15 @@ export function lifecycleActions(
   if (heldByOther && !editing) return [];
   const list: LifecycleAction[] = [];
   const s = incident.status;
+  // Report approval (1.1): where the agency requires it, a draft is opened by a reviewer's approval, never directly
+  // (OpenIncidentHandler refuses `incident.review.required`), and a report is closed only once approved. Nothing changes
+  // while it waits for review. The review actions themselves are the approval screens' (review/ReviewSlot.tsx).
+  const review = incident.reviewStatus;
+  if (review === 'Pending') editing = false;
   if (editing) {
-    if (s === 'Draft' && may(Permissions.incidentWrite)) list.push(action('open'));
-    if (s === 'Open' && may(Permissions.incidentWrite)) list.push(action('close'));
+    if (s === 'Draft' && review === 'NotRequired' && may(Permissions.incidentWrite)) list.push(action('open'));
+    if (s === 'Open' && (review === 'NotRequired' || review === 'Approved') && may(Permissions.incidentWrite))
+      list.push(action('close'));
     if (s === 'Draft' && may(Permissions.incidentDelete)) list.push(action('delete'));
   } else {
     if (s === 'Closed' && may(Permissions.incidentReopen)) list.push(action('reopen'));

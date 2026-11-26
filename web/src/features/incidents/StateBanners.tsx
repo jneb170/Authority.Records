@@ -33,6 +33,32 @@ export function StateBanners({ incident, zone, clock }: { incident: Incident; zo
         Archived reports are final and cannot be reopened or changed.
       </StatusMessage>
     );
+  const classic = <a href={`/incidents/${incident.recordNumber}`}>the classic view</a>;
+  if (incident.reviewStatus === 'Pending')
+    return (
+      <StatusMessage kind="info" title="Waiting for review">
+        This report is read only until a reviewer approves it or returns it with comments. Review it in {classic}.
+      </StatusMessage>
+    );
+  if (incident.reviewStatus === 'Returned')
+    return (
+      <StatusMessage kind="warning" title="Returned for changes">
+        A reviewer returned this report. Read their comments and submit it again in {classic}.
+      </StatusMessage>
+    );
+  if (incident.status === 'Draft' && incident.reviewStatus === 'NotSubmitted')
+    return (
+      <StatusMessage kind="info" title="Needs approval">
+        Your agency opens a report when a reviewer approves it. Submit it for review in {classic}.
+      </StatusMessage>
+    );
+  if (incident.status === 'Open' && incident.reviewStatus === 'Reopened')
+    return (
+      <StatusMessage kind="info" title="Reopened: needs approval again">
+        {incident.reopenReason ? `Reason: ${sentence(incident.reopenReason)} ` : ''}It is closed again once a reviewer
+        approves it. Submit it for review in {classic}.
+      </StatusMessage>
+    );
   if (incident.reopenedAtUtc)
     return (
       <StatusMessage kind="info" title="Reopened report">

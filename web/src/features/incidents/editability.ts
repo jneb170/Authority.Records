@@ -37,7 +37,9 @@ export function incidentEditability(incident: Incident, user: CurrentUser): Inci
       ? 'This report is voided and cannot be changed.'
       : !modifiable.has(incident.status)
         ? `A report in ${incident.status} status cannot be edited.`
-        : undefined;
+        : incident.reviewStatus === 'Pending'
+          ? 'This report is waiting for review. Nothing about it can change until a reviewer approves or returns it.'
+          : undefined;
   const canModify = mayWrite && state === undefined;
   return {
     canModify,
