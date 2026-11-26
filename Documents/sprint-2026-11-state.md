@@ -105,7 +105,7 @@ Hourly check: scheduled task `trig_01D5NeotP29EVdjGzxYNErBC`.
 
 ## For the owner
 
-- Open from before the sprint: the PC 38.02(a) Class C row (#210); whether to deactivate the
+- (Settled 18:05: #210 decided and closed by #261.) Was open before the sprint: the PC 38.02(a) Class C row (#210); whether to deactivate the
   retired "Fraud" row in existing databases; making "Accessibility crawl" a required check;
   the flaky licence-scan test (QA track will look at it).
 - Branch protection: if "require conversation resolution" is on, declined threads will
@@ -339,3 +339,9 @@ what other decisions are needed: none block the sprint (theme pick, required che
   whichever PR merges second fixes it (told both sides).
 - Declined threads for the owner now also on #260 (two: profile waits for settings;
   `?q=1.50` read as a number by the router).
+- 19:31 to 19:35 merged: #264 (record prints; "Entered by" replaces "Arresting officer",
+  told the owner), #261 (Class C PC 38.02(a) row; #210 closed; follow-up offered to the
+  owner: a row for 38.02(b-1), Opus 5.5 `xhigh` if yes), #245 (settings catalog; rule
+  sent to API, Persistence, Indices, NIBRS, Data, Permissions, Audit, Incidents and now
+  in the rule book). #267 (property on reports) is clean and held with the model PRs.
+- Asked Persistence at 19:36 where #244 stands; release the hold at 19:46 if not merged.
