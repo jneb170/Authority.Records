@@ -175,9 +175,13 @@ public sealed class PropertyItem : LockableAggregateRoot<PropertyItem>, IMultiTe
         LockedByAgencyId = null;
     }
 
+    /// <summary>Deletes the item. A lock the deleter held goes with it, so a restored item is not still locked.</summary>
     public override void SoftDelete(Guid userId)
     {
         base.SoftDelete(userId);
+        LockedByUserId = null;
+        LockedAtUtc = null;
+        LockedByAgencyId = null;
         DeletedBy = userId;
         DeletedAtUtc = DateTime.UtcNow;
         AddDomainEvent(new PropertyItemSoftDeletedDomainEvent(Id, userId));

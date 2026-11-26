@@ -51,7 +51,8 @@ public sealed class CreatePropertyItemHandler : IRequestHandler<CreatePropertyIt
 
     /// <summary>
     /// D9: under Confirm or RequireReason, a strong or very strong candidate the user has not
-    /// reviewed stops the create; so does a missing reason under RequireReason. A candidate that has
+    /// reviewed stops the create; so does a missing reason under RequireReason. Under Advise nothing
+    /// stops it, but creating past a strong candidate is audited all the same. A candidate that has
     /// appeared since the user looked (another user's entry) is shown before anything is created.
     /// Returns the strong candidates created past, for the audit entry.
     /// </summary>
@@ -76,7 +77,7 @@ public sealed class CreatePropertyItemHandler : IRequestHandler<CreatePropertyIt
             .FirstOrDefaultAsync(cancellationToken);
         var mode = PropertyDuplicateMatchModes.Resolve(setting);
         if (mode == PropertyDuplicateMatchModes.Advise)
-            return [];
+            return gated; // created at once, and audited as created past these matches
 
         var reasonRequired = mode == PropertyDuplicateMatchModes.RequireReason;
         var reviewed = request.ReviewedMatchItemIds ?? [];

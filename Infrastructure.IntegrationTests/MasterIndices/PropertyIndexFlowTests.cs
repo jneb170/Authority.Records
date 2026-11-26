@@ -79,6 +79,7 @@ public sealed class PropertyIndexFlowTests : MasterIndexHarness
         Assert.Equal(created.Id, audit.AggregateId);
         Assert.Contains("SERIAL_AND_MAKE", audit.Payload);
         Assert.DoesNotContain("C02XK1234", audit.Payload);
+        Assert.DoesNotContain("c02-xk-1234", audit.Payload, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -106,6 +107,10 @@ public sealed class PropertyIndexFlowTests : MasterIndexHarness
         var second = await Send(new CreatePropertyItemCommand(Laptop()));
 
         Assert.Equal(first.Id, Assert.Single(second.CrossReferences).PropertyItemId);
+        // Not stopped, but still audited as created past a strong match.
+        await using var db = CreateDb();
+        Assert.True(await db.AuditLogReadModels.AnyAsync(
+            a => a.EventType == PropertyDuplicateOverrideAudit.EventType && a.AggregateId == second.Id));
     }
 
     [Fact]
@@ -183,6 +188,50 @@ public sealed class PropertyIndexFlowTests : MasterIndexHarness
         await Send(new UpdatePropertyItemDetailsCommand(item.Id, bag with { IsIdentifiable = false }));
         ActAs(UserB, AgencyB);
         Assert.Null(await Send(new GetPropertyItemByIdQuery(item.Id)));
+    }
+
+    [Fact]
+    public async Task AHiddenItemsHistory_StaysInItsAgencysAuditTrail()
+    {
+        ActAs(UserA, AgencyA);
+        var cash = await Send(new CreatePropertyItemCommand(Cash()));
+        await Send(new AcquirePropertyItemLockCommand(cash.Id));
+        await Send(new UpdatePropertyItemDetailsCommand(cash.Id, Cash() with { Description = "Counted: 400 dollars" }));
+        await Send(new ReleasePropertyItemLockCommand(cash.Id));
+        await Send(new SoftDeletePropertyItemCommand(cash.Id));
+        await Send(new RestorePropertyItemCommand(cash.Id));
+
+        await using var db = CreateDb();
+        var rows = await db.AuditLogReadModels.Where(a => a.AggregateId == cash.Id).ToListAsync();
+        Assert.True(rows.Count >= 6, $"expected a row per change, got {rows.Count}");
+        Assert.All(rows, r => Assert.Equal(AgencyA, r.AgencyId));
+    }
+
+    [Fact]
+    public async Task AnotherAgency_CannotRestoreAHiddenItem()
+    {
+        ActAs(UserA, AgencyA);
+        var cash = await Send(new CreatePropertyItemCommand(Cash()));
+        await Send(new SoftDeletePropertyItemCommand(cash.Id));
+
+        ActAs(UserB, AgencyB);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new RestorePropertyItemCommand(cash.Id)));
+
+        await using var db = CreateDb();
+        Assert.True((await db.PropertyItems.IgnoreQueryFilters().SingleAsync(p => p.Id == cash.Id)).IsDeleted);
+    }
+
+    [Fact]
+    public async Task DeletingAnItemYouHaveLocked_ReleasesTheLock()
+    {
+        ActAs(UserA, AgencyA);
+        var item = await Send(new CreatePropertyItemCommand(Laptop()));
+        await Send(new AcquirePropertyItemLockCommand(item.Id));
+
+        await Send(new SoftDeletePropertyItemCommand(item.Id));
+        await Send(new RestorePropertyItemCommand(item.Id));
+
+        Assert.False((await Send(new GetPropertyItemByIdQuery(item.Id)))!.IsLocked);
     }
 
     [Fact]
@@ -318,14 +367,21 @@ public sealed class PropertyIndexFlowTests : MasterIndexHarness
         var cash = await Send(new CreatePropertyItemCommand(Cash()));
         ActAs(UserA, AgencyA);
         var laptop = await Send(new CreatePropertyItemCommand(Laptop()));
+        var deleted = await Send(new CreatePropertyItemCommand(Laptop("DELETED99") with { PropertyDescriptionCode = "26" }));
+        await Send(new SoftDeletePropertyItemCommand(deleted.Id));
+
+        // Start from a lost read model, so the rebuild has to write every row itself.
+        await using (var lost = CreateDb())
+            await lost.PropertyItemReadModels.IgnoreQueryFilters().ExecuteDeleteAsync();
 
         var result = await Send(new RebuildReadModelsCommand());
 
-        Assert.Equal(2, result.PropertyItemsRebuilt);
+        Assert.Equal(2, result.PropertyItemsRebuilt); // the deleted item has no row
         await using var db = CreateDb();
         var ids = await db.PropertyItemReadModels.IgnoreQueryFilters().Select(r => r.Id).ToListAsync();
         Assert.Contains(cash.Id, ids);
         Assert.Contains(laptop.Id, ids);
+        Assert.DoesNotContain(deleted.Id, ids);
         var row = await db.PropertyItemReadModels.SingleAsync(r => r.Id == laptop.Id);
         Assert.Equal("C02XK1234", row.SerialNumber);
         Assert.Equal("APPLE", row.MakeKey);
