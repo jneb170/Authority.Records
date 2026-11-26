@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Domain.Common;
@@ -12,4 +13,5 @@ namespace Modules.Records.Application.Citations.Queries.GetCitationIssueProblems
 /// Null when the citation is not found.
 /// </summary>
 [RequiresPermission(Permissions.CitationRead)]
+[Audited(AuditKind.View, Subject = AuditSubjects.Citation, SubjectKey = nameof(CitationId))]
 public sealed record GetCitationIssueProblemsQuery(Guid CitationId) : IRequest<IReadOnlyList<CitationIssueProblem>?>;

@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 
@@ -9,4 +10,5 @@ namespace Modules.Records.Application.Configurations.Commands.UpdateNameAutoLink
 /// instead of being created again. Off by default (master indices specification, section 11).
 /// </summary>
 [RequiresPermission(Permissions.AdminNameIndex)]
+[Audited(AuditKind.Admin)]
 public sealed record UpdateNameAutoLinkingCommand(bool Enabled) : IRequest;

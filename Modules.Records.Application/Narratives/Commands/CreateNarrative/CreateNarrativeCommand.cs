@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Abstractions;
@@ -10,9 +11,14 @@ namespace Modules.Records.Application.Narratives.Commands.CreateNarrative;
 /// page writes and which is still allowed once the report is closed (issue #123).
 /// </summary>
 [RequiresPermission(Permissions.RecordsWrite)]
+[Audited(AuditKind.Change)]
 public sealed record CreateNarrativeCommand(
     string OwnerType,
     Guid OwnerId,
     string Title,
     string Content,
-    bool AsSupplement = false) : IRequest<long>, IRateLimitedCommand;
+    bool AsSupplement = false) : IRequest<long>, IRateLimitedCommand, IAuditSubjectSource
+{
+    /// <summary>The record the narrative is for, so a refused one names it (roadmap 1.4).</summary>
+    public IEnumerable<AuditSubject> GetAuditSubjects() => [AuditSubject.ById(AuditSubjects.FromOwnerType(OwnerType), OwnerId)];
+}

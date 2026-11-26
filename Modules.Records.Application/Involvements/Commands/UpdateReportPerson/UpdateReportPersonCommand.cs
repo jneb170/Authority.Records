@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 
@@ -13,6 +14,7 @@ namespace Modules.Records.Application.Involvements.Commands.UpdateReportPerson;
 /// report's lock.
 /// </summary>
 [RequiresPermission(Permissions.RecordsWrite)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.Involvement, SubjectKey = nameof(InvolvementId))]
 public sealed record UpdateReportPersonCommand(
     Guid InvolvementId,
     Guid RoleId,

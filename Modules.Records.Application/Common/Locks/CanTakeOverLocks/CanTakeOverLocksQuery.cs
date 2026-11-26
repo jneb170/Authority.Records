@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Domain.Abstractions;
@@ -9,6 +10,7 @@ namespace Modules.Records.Application.Common.Locks.CanTakeOverLocks;
 /// Pages use it to show "Take over lock"; the TakeOver*Lock handlers check the same setting again.
 /// </summary>
 [RequiresPermission(Permissions.RecordsRead)]
+[Audited(AuditKind.Reference)]
 public sealed record CanTakeOverLocksQuery : IRequest<bool>;
 
 public sealed class CanTakeOverLocksHandler(
