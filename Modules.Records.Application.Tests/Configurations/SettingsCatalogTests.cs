@@ -118,6 +118,7 @@ public sealed class SettingsCatalogTests
     [InlineData(ConfigurationKeys.CaseIntakeMode)]
     [InlineData(ConfigurationKeys.CaseClosureApproval)]
     [InlineData(ConfigurationKeys.CaseFilingChecklistMode)]
+    [InlineData(ConfigurationKeys.PropertyDuplicateMatch)]
     public void A_choice_offers_exactly_its_modes(string key)
     {
         IReadOnlyList<string> modes = key switch
@@ -129,6 +130,7 @@ public sealed class SettingsCatalogTests
             ConfigurationKeys.NameDuplicateStrongMatch => NameDuplicateStrongMatchModes.All,
             ConfigurationKeys.CaseIntakeMode => CaseIntakeModes.All,
             ConfigurationKeys.CaseClosureApproval => CaseClosureApprovalModes.All,
+            ConfigurationKeys.PropertyDuplicateMatch => PropertyDuplicateMatchModes.All,
             _ => CaseFilingChecklistModes.All,
         };
         var definition = SettingsCatalog.Get(key);
@@ -333,6 +335,7 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.NameDuplicateIdentifierMatch, "RequireReason" }, { ConfigurationKeys.NameDuplicateIdentifierMatch, "Allow" },
         { ConfigurationKeys.NameDuplicateStrongMatch, "RequireReason" }, { ConfigurationKeys.NameDuplicateStrongMatch, "Skip" },
         { ConfigurationKeys.CaseFilingChecklistMode, "Block" }, { ConfigurationKeys.CaseFilingChecklistMode, "Stop" },
+        { ConfigurationKeys.PropertyDuplicateMatch, null }, { ConfigurationKeys.PropertyDuplicateMatch, " Advise " }, { ConfigurationKeys.PropertyDuplicateMatch, "Block" },
         { ConfigurationKeys.MapStartCoordinates, null }, { ConfigurationKeys.MapStartCoordinates, "30.1,-97.5" },
         { ConfigurationKeys.MapStartCoordinates, "130.1,-97.5" }, { ConfigurationKeys.MapStartCoordinates, "Austin" },
         { ConfigurationKeys.CaseSolvabilityWeights, null }, { ConfigurationKeys.CaseSolvabilityWeights, "WitnessExists=3" }, { ConfigurationKeys.CaseSolvabilityWeights, "Luck=9" },
@@ -354,6 +357,7 @@ public sealed class SettingsCatalogTests
             case ConfigurationKeys.NameDuplicateStrongMatch:
                 Assert.Equal(NameDuplicateStrongMatchModes.RequiresReason(stored), resolved == NameDuplicateStrongMatchModes.RequireReason); break;
             case ConfigurationKeys.CaseFilingChecklistMode: Assert.Equal(CaseFilingChecklistModes.Blocks(stored), resolved == CaseFilingChecklistModes.Block); break;
+            case ConfigurationKeys.PropertyDuplicateMatch: Assert.Equal(PropertyDuplicateMatchModes.Resolve(stored), resolved); break;
             case ConfigurationKeys.MapStartCoordinates: Assert.Equal(MapCoordinates.FromConfigValue(stored), MapCoordinates.FromConfigValue(resolved)); break;
             case ConfigurationKeys.CaseSolvabilityWeights:
                 Assert.Equal(SolvabilityWeights.TryParse(stored, out _, out _) && stored is not null, resolved is not null); break;

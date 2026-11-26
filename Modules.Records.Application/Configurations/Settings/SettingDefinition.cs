@@ -176,6 +176,7 @@ public static class SettingAreas
     public const string RecordLocks = "Record locks";
     public const string Incidents = "Incidents";
     public const string Names = "Names";
+    public const string Property = "Property";
     public const string Cases = "Cases";
     public const string Citations = "Citations";
     public const string PrintsAndExports = "Prints and exports";
@@ -183,5 +184,5 @@ public static class SettingAreas
     public const string System = "System";
 
     public static readonly IReadOnlyList<string> All =
-        [AgencyAndState, Time, Numbering, RecordLocks, Incidents, Names, Cases, Citations, PrintsAndExports, Maps, System];
+        [AgencyAndState, Time, Numbering, RecordLocks, Incidents, Names, Property, Cases, Citations, PrintsAndExports, Maps, System];
 }

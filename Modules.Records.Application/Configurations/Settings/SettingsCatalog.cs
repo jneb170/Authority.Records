@@ -301,6 +301,24 @@ public static class SettingsCatalog
             Check = ChoiceCheck(ConfigurationKeys.NameDuplicateStrongMatch, NameDuplicateStrongMatchModes.All),
         },
 
+        // ---- Property (1.10) ----
+        new()
+        {
+            Key = ConfigurationKeys.PropertyDuplicateMatch,
+            Area = SettingAreas.Property,
+            Title = "New property item matching an existing one",
+            Description = "What creating a property item does when an existing item in the jurisdiction is a strong match on serial number or " +
+                          "owner-applied number. Advise creates it and lists the matches; Confirm creates once the user has reviewed them; " +
+                          "RequireReason also asks why. Creating past a match is audited.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((PropertyDuplicateMatchModes.Advise, "Create and list the matches"),
+                                    (PropertyDuplicateMatchModes.Confirm, "Create once the matches are reviewed"),
+                                    (PropertyDuplicateMatchModes.RequireReason, "Review the matches and give a reason")),
+            DefaultFor = _ => PropertyDuplicateMatchModes.Default,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.PropertyDuplicateMatch, PropertyDuplicateMatchModes.All),
+        },
+
         // ---- Cases ----
         new()
         {
