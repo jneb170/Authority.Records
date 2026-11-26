@@ -56,9 +56,10 @@ Blazor pages. `--no-web` skips that; without `npm` it warns and skips (in CI it 
   seed holds locks on some incidents.
 * **Tests:** `cd web && npx playwright test` runs the app's end-to-end tests against this instance
   (`E2E_BASE` overrides the address). The browser is the preinstalled one; do not run `playwright install`.
-* **Quick rebuild** while iterating on `web/` only: `npm run build` in `web/`, then copy
-  `Modules.Records.UI/wwwroot/app/` over `$DEMO_WORK_DIR/pub/wwwroot/app/`; no restart needed (`index.html` is
-  never cached).
+* **Rebuild** after changing `web/`: `scripts/run-local-demo.sh --stop`, then start it again (`--fresh` for clean
+  data). Copying a new build over `$DEMO_WORK_DIR/pub/wwwroot/app/` is not enough: the published static-asset
+  manifest does not know the new hashed file names, so the new CSS is not served. For quick iteration use
+  `npm run dev` (below).
 * **`npm run dev`** in `web/` serves the app with hot reload on `http://localhost:5173/app/`, proxying everything
   else to the instance on :8080.
 
