@@ -259,7 +259,7 @@ else
                             </FormField>
                             <FormField Label="@($"Done on ({PerformedZoneLabel})")" For="case-activity-when" Required="true">
                                 <input id="case-activity-when" type="datetime-local" class="form-control"
-                                       value="@DateTimeLocalInputHelper.Format(_performedLocal)" @onchange="OnPerformedChanged" max="@Clock.Now.ToString("yyyy-MM-ddTHH:mm")" />
+                                       value="@(_performedLocal is { } performed ? DateTimeLocalInputHelper.Format(performed) : string.Empty)" @onchange="OnPerformedChanged" max="@Clock.Now.ToString("yyyy-MM-ddTHH:mm")" />
                                 <EnteredTimePrompt IdPrefix="case-activity-when" Local="_performedLocal" Choice="_performedChoice"
                                                    ChoiceChanged="OnPerformedChoiceChanged" UseSuggested="OnPerformedSuggestionUsed" />
                             </FormField>
@@ -623,7 +623,7 @@ else
                                             <div class="record-grid-3">
                                                 <FormField Label="@($"Done on ({PerformedZoneLabel})")" For="case-task-done-when" Required="true">
                                                     <input id="case-task-done-when" type="datetime-local" class="form-control form-control-sm"
-                                                           value="@DateTimeLocalInputHelper.Format(_performedLocal)" @onchange="OnPerformedChanged" max="@Clock.Now.ToString("yyyy-MM-ddTHH:mm")" />
+                                                           value="@(_performedLocal is { } performed ? DateTimeLocalInputHelper.Format(performed) : string.Empty)" @onchange="OnPerformedChanged" max="@Clock.Now.ToString("yyyy-MM-ddTHH:mm")" />
                                                     <EnteredTimePrompt IdPrefix="case-task-done-when" Local="_performedLocal" Choice="_performedChoice"
                                                                        ChoiceChanged="OnPerformedChoiceChanged" UseSuggested="OnPerformedSuggestionUsed" />
                                                 </FormField>
@@ -862,7 +862,8 @@ else
     private IReadOnlyList<PicklistItemDto> _activityTypes = [];
     private IReadOnlyList<NarrativeDto> _narratives = [];
     private string? _activityType;
-    private DateTime _performedLocal;
+    // Null while "Done on" is empty or unreadable, so a cleared field is refused rather than saved with the last time.
+    private DateTime? _performedLocal;
     // #134: the answer when _performedLocal happened twice as the clocks went back. Cleared whenever the time changes.
     private AmbiguousTimeChoice? _performedChoice;
     private string _narrativeRaw = string.Empty;
@@ -1297,23 +1298,31 @@ else
     private static DateTime TrimToMinute(DateTime t) => new(t.Year, t.Month, t.Day, t.Hour, t.Minute, 0, t.Kind);
 
     /// <summary>The zone "Done on" is labelled with (#134), following the user's answer for a repeated hour.</summary>
-    private string PerformedZoneLabel => DateTimeLocalInputHelper.EntryZoneLabel(_performedLocal, _performedChoice, Clock);
+    private string PerformedZoneLabel => _performedLocal is { } performed
+        ? DateTimeLocalInputHelper.EntryZoneLabel(performed, _performedChoice, Clock)
+        : Clock.ZoneLabel(Clock.Now);
 
     // Read by hand, as the arrest, citation and incident inputs are: the browser sends a datetime-local value with
     // seconds ("2026-11-01T01:30:00"), which a @bind:format of "yyyy-MM-ddTHH:mm" refuses, so the edit was dropped.
+    // A changed time or answer also clears a refusal about the previous one.
     private void OnPerformedChanged(ChangeEventArgs e)
     {
-        if (DateTimeLocalInputHelper.TryParse(e.Value?.ToString(), out var value))
-            _performedLocal = value;
+        _performedLocal = DateTimeLocalInputHelper.TryParse(e.Value?.ToString(), out var value) ? value : null;
         _performedChoice = null;
+        _actionError = null;
     }
 
-    private void OnPerformedChoiceChanged(AmbiguousTimeChoice? choice) => _performedChoice = choice;
+    private void OnPerformedChoiceChanged(AmbiguousTimeChoice? choice)
+    {
+        _performedChoice = choice;
+        _actionError = null;
+    }
 
     private void OnPerformedSuggestionUsed(DateTime suggested)
     {
         _performedLocal = suggested;
         _performedChoice = null;
+        _actionError = null;
     }
 
     /// <summary>
@@ -1323,7 +1332,14 @@ else
     /// </summary>
     private bool TryReadPerformed(out DateTime utc)
     {
-        if (DateTimeLocalInputHelper.TryReadEntry(_performedLocal, _performedChoice, Clock, out utc, out var problem))
+        if (_performedLocal is not { } performed)
+        {
+            utc = default;
+            _actionError = "Enter when it was done.";
+            return false;
+        }
+
+        if (DateTimeLocalInputHelper.TryReadEntry(performed, _performedChoice, Clock, out utc, out var problem))
             return true;
 
         _actionError = problem;

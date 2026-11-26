@@ -22,6 +22,7 @@ public sealed partial class CaseManagementFlowTests
         var preview = await Send(new ExportFilingPacketCommand(await StartFilingAsync(s), null));
 
         Assert.Matches(new Regex(@"^\d{2}/\d{2}/\d{4} \d{2}:\d{2} C[DS]T$"), preview.GeneratedAt);
+        Assert.Equal("Central Time (America/Chicago)", preview.TimeZoneName); // a name that holds all year, since each time carries CST or CDT
         Assert.Matches(new Regex(@"^\d{2}/\d{2}/\d{4} \d{2}:\d{2} C[DS]T$"), preview.Arrest!.ArrestedAt);
     }
 
