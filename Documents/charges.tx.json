@@ -379,6 +379,9 @@
        its 43 Class C codes are generic, by subject, with no statute. The owner chose a row without a
        code over 48999999 OBSTRUCT POLICE CLASS C, which the Texas UCR Offense Code Table leaves to the
        agency (LAD). NIBRS 90Z, as the table maps the fugitive refusal, 48990008, PC 38.02(d)(1).
+       The Class B row keeps 90Z too, although the table maps the false-information codes 48990015
+       and 48990009 to "26A, 26C": the owner decided in #196 to keep 90Z, because 26A and 26C are
+       fraud codes and need something of value obtained.
        Citation eligible: CCP art. 14.06(b) allows a citation for any Class C misdemeanor except
        public intoxication. */
     {

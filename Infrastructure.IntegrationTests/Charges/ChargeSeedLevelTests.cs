@@ -13,6 +13,7 @@ using Modules.Records.Application.Charges.Queries.SearchCharges;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Arrests.Commands.SaveArrestPage;
 using Modules.Records.Application.Citations.Commands.SaveCitationPage;
+using Modules.Records.Application.Citations.Queries.GetCitationChargeStatute;
 using Modules.Records.Application.Incidents.Commands.SaveIncidentPage;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -127,6 +128,8 @@ public sealed class ChargeSeedLevelTests : IDisposable
         Assert.Equal(offense.GroupName, refusal.NibrsGroup);
         Assert.Equal("Society", refusal.CrimeAgainst);
 
+        // The Class B row stays 90Z although the Texas UCR table maps the DPS false-information codes to "26A, 26C":
+        // the owner decided in #196 that those fraud codes need something of value obtained.
         var classB = await db.Charges.SingleAsync(c => c.OffenseName == "Failure to Identify");
         Assert.Equal(("90Z", "Group B", "Society"), (classB.UcrCode, classB.NibrsGroup, classB.CrimeAgainst));
 
@@ -136,6 +139,27 @@ public sealed class ChargeSeedLevelTests : IDisposable
             [("Failure to Identify", "Class B misdemeanor"), (RefusalAfterArrest, "Class C misdemeanor")],
             offered.Select(c => (c.OffenseName, c.LevelLabel)).ToList());
         Assert.Contains(await SearchAsync(new SearchChargesQuery(Term: "PC 38.02")), c => c.Id == refusal.Id);
+    }
+
+    [Fact]
+    public async Task RefusalAfterArrestRow_GoesOnACitation_WhichPrintsItsStatute()
+    {
+        await SeedAsync(File.ReadAllText(SeedFilePath()));
+        Guid refusalId;
+        await using (var db = NewDb())
+            refusalId = (await db.Charges.SingleAsync(c => c.OffenseName == RefusalAfterArrest)).Id;
+        var citationId = await AddCitationAsync("CT-1");
+
+        // The citation link takes it: an active Texas row that is eligible for citation use.
+        await SaveCitationAsync(citationId, [refusalId]);
+
+        await using var check = NewDb();
+        Assert.Equal([refusalId], await check.CitationChargeLinks.Where(l => l.CitationId == citationId).Select(l => l.ChargeId).ToListAsync());
+        // What the Texas citation prints in its "Sec." blank when the officer leaves it empty: the statute alone,
+        // since the citation never prints a DPS code and this row has none.
+        var statute = await new GetCitationChargeStatuteHandler(check, new TestTenantProvider(_jurisdictionId, _agencyId))
+            .Handle(new GetCitationChargeStatuteQuery(citationId), CancellationToken.None);
+        Assert.Equal("PC 38.02(a)", statute?.Text);
     }
 
     [Fact]
