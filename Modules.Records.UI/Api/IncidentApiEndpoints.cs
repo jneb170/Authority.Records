@@ -60,6 +60,10 @@ public static class IncidentApiEndpoints
             .WithSummary("One page of the incidents whose record number, incident number, description, CFS or local number contain q, newest first")
             .WithDescription($"An empty q lists the agency's newest incidents; q is at most {SearchIncidentsQueryValidator.MaxTermLength} characters. pageSize defaults to {ListPaging.DefaultPageSize}; "
                 + $"over {ListPaging.MaxPageSize} is a 400. Archived reports are included, so hiddenArchivedCount is always 0.");
+        incidents.MapPost("/search", (IncidentSearchParameters? search, ISender sender, CancellationToken ct) => SearchAsync(search ?? new(), sender, ct))
+            .WithSummary("The incident search, with the term in the body: what to send for anything a person typed")
+            .WithDescription("The same search, limits and answer as GET /incidents/search. A POST so that what a person types (which may be the start of an SSN) "
+                + "never travels in a URL, which proxy logs and browser history keep. Nothing is changed.");
         incidents.MapGet("/deleted", ListDeletedAsync)
             .WithSummary("One page of the agency's deleted incidents, filtered and sorted as the list, for finding one to restore");
         incidents.MapPost("/possible-duplicates", FindPossibleDuplicatesAsync)
@@ -337,7 +341,10 @@ public sealed record IncidentListParameters(
     int? Page = null,
     int? PageSize = null);
 
-/// <summary>The incident search's term and page as query string values. Every one is optional.</summary>
+/// <summary>
+/// The incident search's term and page: query string values for <c>GET /incidents/search</c>, or the JSON body of
+/// <c>POST /incidents/search</c>, which a client uses for anything a person typed. Every one is optional.
+/// </summary>
 /// <param name="Q">Contained in the record number, incident number, description, CFS or local number. Empty lists the newest incidents.</param>
 /// <param name="Page">1-based. A page past the last returns the last page.</param>
 /// <param name="PageSize">Rows per page, 1 to <see cref="ListPaging.MaxPageSize"/>.</param>

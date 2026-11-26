@@ -62,6 +62,14 @@ Wiring is in `Modules.Records.UI/Api/RecordsApi.cs`: `AddRecordsApi` (services, 
   headers keep URLs. A query on an SSN, licence or FBI number takes it in a POST body and
   needs the token too (`POST /api/v1/names/matches`); that is why the names list has no
   licence-number filter although the Names page does (`NameListParameters`).
+- **Typed search text never travels in a URL either** (1.25 PR 9). A box a person types into can
+  hold anything, a name or the start of an SSN typed without separators among them. So a list or
+  search that takes free text about a person or a place has a POST form that takes the same
+  parameters record as its JSON body, answers the same, and needs the token: `POST
+  /incidents/search`, `/arrests/search`, `/names/search`, `/locations/search`. A client sends
+  typed text there; the GET stays for links and filters that carry none (an empty incident
+  search, a status, a date). Free text about no one, such as the charge catalog's `q`, stays a
+  GET. A new list or search with such a filter gets both forms from the start.
 - **Not built yet:** per-agency client credentials for systems (CAD, other agencies).
   When they come, the tenant comes from the credential, never from the request.
 
