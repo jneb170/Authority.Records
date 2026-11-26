@@ -84,6 +84,7 @@ public static class SettingsCatalog
         new()
         {
             Key = ConfigurationKeys.AgencyOri,
+            IdentifiesAgency = true,
             Area = SettingAreas.AgencyAndState,
             Title = "ORI",
             Description = "The agency's Originating Agency Identifier, NIBRS data element 1: nine letters and digits, for example TX0000000. " +
@@ -619,6 +620,7 @@ public static class SettingsCatalog
         new()
         {
             Key = ConfigurationKeys.PrintHeaderText,
+            IdentifiesAgency = true,
             Area = SettingAreas.PrintsAndExports,
             Title = "Report heading",
             Description = $"The heading at the top of every printed report, for example \"City of Example Police Department\". Unset, the agency's name. At most {ConfigurationKeys.MaxPrintHeaderTextLength} characters.",
