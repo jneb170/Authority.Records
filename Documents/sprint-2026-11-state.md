@@ -407,4 +407,9 @@ what other decisions are needed: none block the sprint (theme pick, required che
 - 20:31 relayed to Arrests (web): shared pickers move to `web/src/components/` in
   Incidents (web) PR 3; it must tell me when its `/app/arrests/new` and
   `/app/arrests/by-number/{n}` routes are on master (#280), to pass on to Incidents (web).
-- A subagent is checking #242, #244, #246, #256 for declined threads marked resolved.
+- Checked #242, #244, #246, #256 (20:35): no thread is both resolved and declined; all 45
+  threads resolved with a "Fixed" or "Recorded" reply naming a commit. Five were fixed in
+  part with the rest documented or deferred (#242 ORI prefix check left to error 059;
+  #244 fingerprint precision documented with a PR 3 check, unknown provider names still
+  fall to SQL Server until PR 7, re-link-after-soft-delete test deferred to PR 3,
+  `NameDuplicateScanState` not tested separately on PostgreSQL). Nothing to undo.
