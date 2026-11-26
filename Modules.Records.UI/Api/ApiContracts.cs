@@ -36,6 +36,10 @@ public sealed record SignInResponse(string Status, CurrentUserResponse? User = n
 /// <summary>The antiforgery request token for the <see cref="HeaderName"/> header of every unsafe request.</summary>
 public sealed record AntiforgeryTokenResponse(string HeaderName, string RequestToken);
 
+/// <summary>What the sign-in screen may offer. Anonymous, so it carries nothing else.</summary>
+/// <param name="DemoSignIn">Whether the public demo sign-in (a visitor account at the demo agency) is offered.</param>
+public sealed record SignInOptionsResponse(bool DemoSignIn);
+
 /// <summary>Who is signed in, in which agency, and what they may do there.</summary>
 public sealed record CurrentUserResponse(
     Guid UserId,

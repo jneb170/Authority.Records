@@ -88,6 +88,13 @@ public class LoginModel : PageModel
     {
         returnUrl ??= Url.Content("~/");
 
+        // A server with the demo switched off signs no one in without a password, whoever posts here.
+        if (!Demo.DemoSignIn.IsOffered(_configuration))
+        {
+            ModelState.AddModelError(string.Empty, "Demo account is not available.");
+            return Page();
+        }
+
         // The passwordless login target is configurable so an admin can point
         // "Try the demo" at any curated account (set "Demo:LoginEmail" in app
         // config / the Demo__LoginEmail environment variable). It is intentionally separate from the

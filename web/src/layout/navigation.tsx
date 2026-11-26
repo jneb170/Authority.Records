@@ -1,0 +1,149 @@
+// The primary navigation: the same entries, order and permissions as the Blazor NavMenu (Test data, like there, only
+// where the demo is on)
+// (Modules.Records.UI/Shared/NavMenu.razor). An entry with `to` is a screen in this app; one with `href` is still a
+// Blazor page, opened with a full page load (same cookie). When a module's React screen lands, its entry changes
+// from `href` to `to` — the only shared line a track edits here.
+import type { ReactNode } from 'react';
+import {
+  BookOpen,
+  Briefcase,
+  Building2,
+  Database,
+  FlaskConical,
+  FileText,
+  Gavel,
+  Home,
+  KeyRound,
+  ListChecks,
+  MapPin,
+  MapPinned,
+  ScrollText,
+  Settings,
+  ShieldCheck,
+  SlidersHorizontal,
+  Tags,
+  Ticket,
+  UserCog,
+  Users,
+  UsersRound,
+} from 'lucide-react';
+import { Permissions } from '../auth/permissions';
+
+export interface NavEntry {
+  label: string;
+  icon: ReactNode;
+  /** Shown when the user holds any of these. */
+  anyOf: string[];
+  /** A route in this app. */
+  to?: string;
+  /** A Blazor page, until it moves here. */
+  href?: string;
+  /** Shown only where the server offers the demo (the Test Data page refuses otherwise). */
+  demoOnly?: boolean;
+}
+
+export interface NavSection {
+  title: string;
+  entries: NavEntry[];
+}
+
+const icon = (Icon: typeof Home) => <Icon aria-hidden="true" />;
+
+export const navigation: NavSection[] = [
+  {
+    title: 'Operations',
+    entries: [
+      { label: 'Home', icon: icon(Home), anyOf: [Permissions.recordsRead], href: '/' },
+      { label: 'Incidents', icon: icon(FileText), anyOf: [Permissions.incidentRead], to: '/incidents' },
+      { label: 'Cases', icon: icon(Briefcase), anyOf: [Permissions.caseRead], href: '/cases' },
+      { label: 'Arrests', icon: icon(Gavel), anyOf: [Permissions.arrestRead], href: '/arrests' },
+      { label: 'Citations', icon: icon(Ticket), anyOf: [Permissions.citationRead], href: '/citations' },
+      { label: 'Names', icon: icon(Users), anyOf: [Permissions.nameRead], href: '/names' },
+      {
+        label: 'Possible duplicate names',
+        icon: icon(UsersRound),
+        anyOf: [Permissions.nameMerge],
+        href: '/names/duplicates',
+      },
+      { label: 'Locations', icon: icon(MapPin), anyOf: [Permissions.locationRead], href: '/locations' },
+    ],
+  },
+  {
+    title: 'Administration',
+    entries: [
+      {
+        label: 'Picklist items',
+        icon: icon(ListChecks),
+        anyOf: [Permissions.adminPicklists],
+        href: '/admin/picklists',
+      },
+      {
+        label: 'Charges',
+        icon: icon(BookOpen),
+        anyOf: [Permissions.chargeSeed, Permissions.adminCharges],
+        href: '/admin/charges',
+      },
+      {
+        label: 'Test data',
+        icon: icon(FlaskConical),
+        anyOf: [Permissions.demoTestData],
+        href: '/admin/test-data',
+        demoOnly: true,
+      },
+      {
+        label: 'Configurations',
+        icon: icon(Settings),
+        anyOf: [Permissions.adminConfig],
+        href: '/admin/configurations',
+      },
+      {
+        label: 'Read model rebuild',
+        icon: icon(Database),
+        anyOf: [Permissions.adminMaintenance],
+        href: '/admin/read-model-rebuild',
+      },
+      { label: 'Agencies', icon: icon(Building2), anyOf: [Permissions.adminAgencies], href: '/admin/agencies' },
+      { label: 'Users', icon: icon(UserCog), anyOf: [Permissions.adminUsers], href: '/admin/users' },
+      { label: 'Roles', icon: icon(ShieldCheck), anyOf: [Permissions.adminRoles], href: '/admin/roles' },
+      { label: 'Hotkey settings', icon: icon(KeyRound), anyOf: [Permissions.adminConfig], href: '/admin/hotkeys' },
+      { label: 'Nicknames', icon: icon(Tags), anyOf: [Permissions.adminNameIndex], href: '/admin/nicknames' },
+      {
+        label: 'Name index settings',
+        icon: icon(SlidersHorizontal),
+        anyOf: [Permissions.adminNameIndex],
+        href: '/admin/name-index-settings',
+      },
+      {
+        label: 'Location settings',
+        icon: icon(MapPinned),
+        anyOf: [Permissions.adminConfig],
+        href: '/admin/location-settings',
+      },
+      { label: 'Logs', icon: icon(ScrollText), anyOf: [Permissions.auditRead], href: '/admin/logs' },
+    ],
+  },
+  {
+    title: 'System',
+    entries: [
+      {
+        label: 'Jurisdictions',
+        icon: icon(Building2),
+        anyOf: [Permissions.superJurisdictions],
+        href: '/super/jurisdictions',
+      },
+      { label: 'System logs', icon: icon(ScrollText), anyOf: [Permissions.superAuditRead], href: '/super/logs' },
+    ],
+  },
+];
+
+/** The sections and entries this user may see; empty sections are dropped. */
+export function visibleNavigation(permissions: readonly string[], demoOffered: boolean): NavSection[] {
+  return navigation
+    .map((section) => ({
+      ...section,
+      entries: section.entries.filter(
+        (e) => e.anyOf.some((p) => permissions.includes(p)) && (!e.demoOnly || demoOffered),
+      ),
+    }))
+    .filter((section) => section.entries.length > 0);
+}
