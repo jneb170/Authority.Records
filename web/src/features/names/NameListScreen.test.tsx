@@ -1,0 +1,132 @@
+// The name search mounted with its URL parameters as props: the router, the session, the settings and the API are
+// replaced, so this checks what the screen does with what it is given and what it asks the router for.
+import type { ReactNode } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { vi } from 'vitest';
+import { axe } from 'vitest-axe';
+import type { NameListParams } from './api';
+import { withDefaults, type NameListSearch } from './listSearch';
+
+const navigate = vi.fn();
+let settingsState: { data: unknown; error: unknown } = {
+  data: { timeZoneId: 'America/Chicago', timeDisplayFormat: '24h', lockTimeoutSeconds: 600, hotkeys: {} },
+  error: null,
+};
+const listCalls: unknown[] = [];
+
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({ children }: { children: ReactNode }) => <a href="/app/names">{children}</a>,
+  useNavigate: () => navigate,
+  useRouterState: () => undefined,
+}));
+vi.mock('../../api/agency', () => ({ useAgencySettings: () => settingsState }));
+vi.mock('../../auth/session', () => ({
+  useCurrentUser: () => ({ userId: 'me', permissions: ['name.read'] }),
+  hasPermission: (u: { permissions: string[] }, p: string) => u.permissions.includes(p),
+}));
+vi.mock('./api', async (original) => ({
+  ...(await original<typeof import('./api')>()),
+  nameListQuery: (params: NameListParams, from?: string, to?: string) => ({
+    queryKey: ['names', 'list', params, from, to],
+    queryFn: () => {
+      listCalls.push({ params, from, to });
+      return Promise.resolve({ items: [], pageNumber: 1, pageSize: 50, totalCount: 0 });
+    },
+  }),
+  picklistQuery: (type: string) => ({ queryKey: ['picklists', type], queryFn: () => Promise.resolve([]) }),
+}));
+
+const { NameListScreen } = await import('./NameListScreen');
+
+function show(search: NameListSearch) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const ui = (s: NameListSearch) => (
+    <QueryClientProvider client={client}>
+      <NameListScreen params={withDefaults(s)} search={s} />
+    </QueryClientProvider>
+  );
+  const result = render(ui(search));
+  return { ...result, show: (s: NameListSearch) => result.rerender(ui(s)) };
+}
+
+/** What the screen's last navigate call would make of the current search. */
+function lastSearch(prev: NameListSearch = {}) {
+  const call = navigate.mock.calls.at(-1)?.[0] as { search: (p: NameListSearch) => NameListSearch };
+  return call.search(prev);
+}
+
+beforeEach(() => {
+  navigate.mockReset();
+  listCalls.length = 0;
+  settingsState = {
+    data: { timeZoneId: 'America/Chicago', timeDisplayFormat: '24h', lockTimeoutSeconds: 600, hotkeys: {} },
+    error: null,
+  };
+});
+
+describe('NameListScreen', () => {
+  it('leads with the search and shows the newest names before one is made', async () => {
+    const { container } = show({});
+    expect(screen.getByRole('searchbox', { name: /Part of a name/ })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Recently added' })).toBeInTheDocument();
+    expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('keeps the search box, its focus and an open Refine when its own search changes the address', async () => {
+    const view = show({});
+    const box = screen.getByRole('searchbox', { name: /Part of a name/ });
+    await userEvent.click(screen.getByRole('button', { name: 'Refine' }));
+    await userEvent.type(box, 'Carter{Enter}');
+    expect(lastSearch()).toMatchObject({ q: 'Carter', page: 1 });
+    // The router answers with the new address: the same form stays, focused, with Refine open.
+    view.show({ q: 'Carter', page: 1 });
+    expect(screen.getByRole('searchbox', { name: /Part of a name/ })).toBe(box);
+    expect(box).toHaveFocus();
+    expect(screen.getByRole('group', { name: 'Refine by what you know' })).toBeVisible();
+  });
+
+  it('shows the filters of a search restored from outside the form (Back, a link)', () => {
+    const view = show({ q: 'Carter' });
+    view.show({ q: 'Nguyen' });
+    expect(screen.getByRole('searchbox', { name: /Part of a name/ })).toHaveValue('Nguyen');
+  });
+
+  it('refuses an identifier typed as a name, and a value it cannot search, on their fields', async () => {
+    show({});
+    await userEvent.type(screen.getByRole('searchbox', { name: /Part of a name/ }), '123-45-6789');
+    await userEvent.click(screen.getByRole('button', { name: 'Refine' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Age from' }), '150');
+    await userEvent.click(screen.getByRole('button', { name: 'Search' }));
+    expect(navigate).not.toHaveBeenCalled();
+    expect(screen.getByRole('searchbox', { name: /Part of a name/ })).toHaveAccessibleDescription(
+      /looks like an SSN or a license number/,
+    );
+    expect(screen.getByRole('textbox', { name: 'Age from' })).toHaveAccessibleDescription(/0 to 120/);
+  });
+
+  it('does not search an identifier that arrives in the address, and says so', async () => {
+    show({ q: '123-45-6789' });
+    expect(screen.getByText('Not searched')).toBeInTheDocument();
+    expect(screen.queryByRole('grid')).toBeNull();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(listCalls).toEqual([]);
+  });
+
+  it('Clear sends every filter as empty', async () => {
+    show({ q: 'Carter', sex: '11111111-1111-4111-8111-111111111111', ageMin: 18 });
+    await userEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    const next = lastSearch({ q: 'Carter', sex: '11111111-1111-4111-8111-111111111111', ageMin: 18 });
+    expect(next.q).toBeUndefined();
+    expect(next.sex).toBeUndefined();
+    expect(next.ageMin).toBeUndefined();
+  });
+
+  it('turns an age into dates in the agency zone, and waits for the settings to do it', async () => {
+    settingsState = { data: undefined, error: new Error('down') };
+    show({ ageMin: 18 });
+    expect(await screen.findByText(/A search by age needs your agency’s settings/)).toBeInTheDocument();
+    expect(listCalls).toEqual([]);
+  });
+});
