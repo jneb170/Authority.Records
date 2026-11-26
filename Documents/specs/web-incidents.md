@@ -19,7 +19,7 @@ with the rule book's changes, and re-checks `web/openapi/v1.json` after every me
       is read only, Open only where no approval is needed, Close once approved; the shared pickers move to `components/`). Open, close, archive, void, reopen, delete and restore; the readiness
       checklist; the status banners; the deleted list; the possible-duplicate warning on create and on a draft;
       `/app/incidents/by-number/{n}`; the Relationships view if slice F has landed, else a classic link. #241 merged.
-- [ ] **PR 4. Narratives.** List, add, edit under the narrative's own lock, delete; supplements shown, never
+- [ ] **PR 4. Narratives** (in review). List, add, edit under the narrative's own lock, delete; supplements shown, never
       edited here (they belong to the case page). #241's narrative routes merged.
 - [ ] **PR 5. People, arrests and citations on the report.** Report persons (find or create a name, role, the
       details at the time, refresh, remove); the linked arrests and citations with "Add arrest" and "Add citation".
