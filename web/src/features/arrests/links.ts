@@ -9,6 +9,8 @@ export interface IncidentRef {
   id: string;
   recordNumber: number;
   incidentNum: string;
+  /** The report waits for supervisor review (reviewStatus Pending): the server refuses to change its links. */
+  awaitingReview?: boolean | undefined;
 }
 
 export interface StagedLinks {
@@ -23,13 +25,20 @@ export interface StagedLinks {
 export const noLinks: StagedLinks = { addIncidents: [], removeIncidentIds: [] };
 
 /**
- * Whether anything staged would still change the arrest. With `linkedIds` (the linked incidents as last read), an add
- * someone else has linked meanwhile and a remove someone else has unlinked no longer count.
+ * Whether anything staged would still change the arrest. With the newest read (`latest`, and `linkedIds`, its linked
+ * incidents), what someone else has already done meanwhile no longer counts: an add they linked, a remove they
+ * unlinked, an arrestee or a primary they chose too.
  */
-export function hasLinkChanges(s: StagedLinks, linkedIds?: readonly string[]): boolean {
+export function hasLinkChanges(
+  s: StagedLinks,
+  linkedIds?: readonly string[],
+  latest?: { nameId: string | null; primaryIncidentId?: string | null | undefined },
+): boolean {
   const adds = linkedIds ? s.addIncidents.filter((i) => !linkedIds.includes(i.id)) : s.addIncidents;
   const removes = linkedIds ? s.removeIncidentIds.filter((id) => linkedIds.includes(id)) : s.removeIncidentIds;
-  return Boolean(s.arrestee || s.primaryIncidentId !== undefined || adds.length > 0 || removes.length > 0);
+  const arrestee = s.arrestee !== undefined && s.arrestee.id !== latest?.nameId;
+  const primary = s.primaryIncidentId !== undefined && s.primaryIncidentId !== latest?.primaryIncidentId;
+  return arrestee || primary || adds.length > 0 || removes.length > 0;
 }
 
 /** Stage an incident to link. Choosing one staged for removal undoes the removal instead. */

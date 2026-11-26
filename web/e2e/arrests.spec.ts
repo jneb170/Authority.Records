@@ -167,6 +167,12 @@ test('links an incident and changes the arrestee in Modify, saved together and r
   await page.getByRole('button', { name: /^Modify/ }).click();
   await expect(page.getByText('You are editing')).toBeVisible();
 
+  // Another arrestee first (the page is read top to bottom): their details come from the name record on save.
+  await page.getByRole('combobox', { name: 'Change the arrestee' }).focus();
+  await page.keyboard.type('Reyes');
+  await page.getByRole('option', { name: /Reyes/ }).first().click();
+  await expect(page.getByText(/Will be copied from Reyes/)).toBeVisible();
+
   // Link an incident from the search.
   // Focus, then type as a user does: fill() can scroll the page, and React Aria closes a popover when it scrolls.
   await page.getByRole('combobox', { name: 'Link an incident' }).focus();
@@ -182,12 +188,6 @@ test('links an incident and changes the arrestee in Modify, saved together and r
   // Chosen with a click, as the incident screens' tests do; the component tests choose with the keyboard.
   await option.click();
   await expect(page.getByText('To be linked on save')).toBeVisible();
-
-  // Another arrestee: their details come from the name record on save.
-  await page.getByRole('combobox', { name: 'Change the arrestee' }).focus();
-  await page.keyboard.type('Reyes');
-  await page.getByRole('option', { name: /Reyes/ }).first().click();
-  await expect(page.getByText(/Will be copied from Reyes/)).toBeVisible();
 
   // Focus is still in the picker, which keeps its keys (the shortcuts leave them to it), so Save is pressed.
   await page.getByRole('button', { name: /^Save/ }).first().click();

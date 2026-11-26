@@ -63,4 +63,11 @@ describe('staged links', () => {
     const r = reconcileLinks(stageAdd(s, inc('b'), ['a']), { nameId: 'n1', primaryIncidentId: 'a' }, ['a']);
     expect(r).toMatchObject({ nameId: 'n2', primaryIncidentId: 'b', incidentIdsToAdd: ['b'] });
   });
+
+  it('does not count what another user has already done as a change', () => {
+    const latest = { nameId: 'n2', primaryIncidentId: 'b' };
+    expect(hasLinkChanges({ ...noLinks, arrestee: { id: 'n2', label: 'Roe' } }, [], latest)).toBe(false);
+    expect(hasLinkChanges({ ...noLinks, primaryIncidentId: 'b' }, ['b'], latest)).toBe(false);
+    expect(hasLinkChanges({ ...noLinks, primaryIncidentId: 'c' }, ['b'], latest)).toBe(true);
+  });
 });

@@ -43,6 +43,7 @@ import {
   arrestServerFields,
   arrestValues,
   arrestedAtChoices,
+  blankSnapshot,
   snapshotFields,
   toUpdateRequest,
   type ArrestFormValues,
@@ -237,7 +238,20 @@ function ArrestEditor({
     setBlocked(undefined);
     setLinkRefusal(undefined);
     // The staged links against the newest read of the arrest and of its incidents.
-    const reconciled = reconcileLinks(links, arrest, linkedIncidents.data?.map((l) => l.incidentId) ?? []);
+    // The linked incidents read again now, so the save is reconciled with the newest read, never an empty list from
+    // a first load that failed.
+    let linkedIds: string[] = [];
+    if (hasPermission(user, Permissions.incidentRead) && hasLinkChanges(links)) {
+      try {
+        linkedIds = (await queryClient.fetchQuery({ ...arrestIncidentsQuery(arrest.id), staleTime: 0 })).map(
+          (l) => l.incidentId,
+        );
+      } catch (e) {
+        setSaveError(e);
+        return;
+      }
+    }
+    const reconciled = reconcileLinks(links, arrest, linkedIds);
     setLinkConflicts(reconciled.primaryConflicts);
     const built = toUpdateRequest(
       values,
@@ -261,7 +275,12 @@ function ArrestEditor({
       await queryClient.invalidateQueries({ queryKey: arrestKeys.all });
       // A 204 (a role that may save but not read) has no masked copy to show: a typed SSN is not kept on screen.
       reset(
-        updated ? arrestValues(updated, zone) : { ...values, sSsn: values.sSsnMode === 'replace' ? '' : values.sSsn },
+        updated
+          ? arrestValues(updated, zone)
+          : built.body.nameId !== arrest.nameId
+            ? // A 204 after another arrestee was chosen: the details on screen are the previous person's, so they go.
+              { ...values, ...blankSnapshot }
+            : { ...values, sSsn: values.sSsnMode === 'replace' ? '' : values.sSsn },
       );
       // The arrestee just saved (a 204 has no arrest to read it from, and `arrest` is the read before the save).
       setStartedNameId(updated?.nameId ?? built.body.nameId);
@@ -299,12 +318,22 @@ function ArrestEditor({
     () => setFailedSubmits((n) => n + 1),
   );
 
+  const stagedPrimaryLabel = (() => {
+    const id = links.primaryIncidentId;
+    if (!id) return undefined;
+    const added = links.addIncidents.find((i) => i.id === id);
+    if (added) return added.incidentNum || `Incident ${added.recordNumber}`;
+    const l = linkedIncidents.data?.find((x) => x.incidentId === id);
+    return l ? l.incidentNum || `Incident ${l.incidentRecordNumber}` : undefined;
+  })();
+
   const [confirmRelease, setConfirmRelease] = useState(false);
   const dirty =
     formState.isDirty ||
     hasLinkChanges(
       links,
       linkedIncidents.data?.map((l) => l.incidentId),
+      arrest,
     );
   const release = async () => {
     if (dirty) setConfirmRelease(true);
@@ -438,9 +467,15 @@ function ArrestEditor({
           }
         />
       )}
-      {saved && (
+      {saved && linkConflicts.length === 0 && (
         <StatusMessage kind="success" dismissible onDismiss={() => setSaved(false)}>
           Saved.
+        </StatusMessage>
+      )}
+      {saved && linkConflicts.length > 0 && (
+        <StatusMessage kind="warning" dismissible onDismiss={() => setSaved(false)}>
+          Saved, except one change: an incident you were unlinking is now the primary incident, so it stays linked. The
+          Incidents section marks it.
         </StatusMessage>
       )}
       {saveError !== undefined && (
@@ -465,7 +500,7 @@ function ArrestEditor({
           This arrest is {arrest.status.toLowerCase()}, so it can no longer be edited.
         </StatusMessage>
       )}
-      {mayWrite && editableStatuses.includes(arrest.status) && !arrest.nameId && (
+      {mayWrite && editableStatuses.includes(arrest.status) && !arrest.nameId && !links.arrestee && (
         <StatusMessage kind="warning">
           This arrest has no linked name, so it cannot be saved until one is chosen.{' '}
           {canChooseArrestee ? (
@@ -579,7 +614,13 @@ function ArrestEditor({
                   <>
                     <dt>Primary incident</dt>
                     <dd>
-                      {arrest.primaryIncidentId ? (
+                      {links.primaryIncidentId ? (
+                        // Another primary staged in the Incidents section: said here too, until the save.
+                        <span>
+                          {stagedPrimaryLabel ?? 'Another incident'}
+                          <span className={styles.tag}>Becomes the primary on save</span>
+                        </span>
+                      ) : arrest.primaryIncidentId ? (
                         <Link to="/incidents/$incidentId" params={{ incidentId: arrest.primaryIncidentId }}>
                           {arrest.primaryIncidentNum || `Incident ${arrest.primaryIncidentRecordNumber ?? ''}`}
                         </Link>
@@ -631,7 +672,11 @@ function ArrestEditor({
               time={time}
               editing={editing}
               staged={links}
-              onStage={setLinks}
+              onStage={(next) => {
+                setLinks(next);
+                // A refusal was about what was staged then; once that changes it no longer describes the screen.
+                setLinkRefusal(undefined);
+              }}
               conflicts={linkConflicts}
               refusal={linkRefusal}
             />

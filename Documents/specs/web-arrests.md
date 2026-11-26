@@ -28,7 +28,8 @@ with the rule book's changes. After every merge of `master`, re-check `web/opena
 - [ ] **PR 3. The arrestee and the incidents, under the lock** (in review).
   - Change the arrestee (name search, `SearchComboBox`); the server copies the snapshot on save.
   - Link and unlink incidents (incident search), make one primary; staged and sent in the one save, reconciled with
-    the newest read; a refusal for an incident under review shown on that incident.
+    the newest read; a refusal for an incident under review shown on the Incidents section, naming the staged
+    incidents that wait for review.
 - [ ] **PR 3b. Location and charges, under the lock**, once the incident session's PR 3 has moved `LocationPicker`,
   `ChargePicker` and `useDebounced` to `web/src/components/` (until then nothing is imported from `features/incidents`).
   - Charges staged as adds and removes, with undo, filtered to the arrest date, marked when not in effect.
@@ -260,8 +261,11 @@ arrest, using the incident branch's `withLatest` and `reset(latest, { keepDirtyV
   while you were editing. Your changes to the arrestee details were made for {old name}." It offers "Show the newest
   version". The edits are never merged into another person's snapshot.
 - **An incident waiting for supervisor review** (report approval, #250) refuses any change to its links: an arrest
-  save that adds or removes a link to it answers 422 `incident.review.pending`. The screen shows that refusal on the
-  incident row the user tried to change, in the server's words, and keeps everything else they typed and staged.
+  save that adds or removes a link to it answers 422 `incident.review.pending`, whose detail names no incident. The
+  screen shows the refusal in the Incidents section, in the server's words, and names the staged incidents whose
+  report waits for review (the incident search reports `reviewStatus`; a linked incident's is not in the API, so
+  for an unlink the refusal says one of the changed incidents waits). The search marks such incidents before they
+  are chosen. Everything typed and staged is kept, and the refusal goes once the staged links change.
 - **The staged incident and charge adds and removes are reconciled with the newest read.** An add that is already
   linked, or a remove that is no longer linked, is dropped. A remove of the incident that is now the primary is shown
   as a conflict on that row and not sent. Nothing else is sent.

@@ -79,6 +79,7 @@ vi.mock('./api', async (original) => ({
               id: incB,
               recordNumber: 10022,
               status: 'Open',
+              reviewStatus: 'Pending',
               details: { incidentNum: '26-000222', description: 'Theft' },
             },
           ],
@@ -411,7 +412,7 @@ describe('the arrest record', () => {
       status: 422,
       code: 'incident.review.pending',
       title: 'Incident under review',
-      detail: 'Incident 26-000222 is waiting for supervisor review, so its links cannot change.',
+      detail: "This report is waiting for review, so it can't be changed. Its author can withdraw the submission.",
     });
     mount();
     await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
@@ -420,7 +421,70 @@ describe('the arrest record', () => {
     await screen.findByRole('option', { name: /26-000222/ });
     await userEvent.keyboard('{ArrowDown}{Enter}');
     await userEvent.click(firstSave());
-    expect(await screen.findByText(/waiting for supervisor review/)).toBeInTheDocument();
+    // The server names no incident: the screen says which staged link waits for review.
+    expect(await screen.findByText(/Waiting for review: 26-000222/)).toBeInTheDocument();
     expect(screen.getByText('To be linked on save')).toBeInTheDocument();
+  });
+
+  it('keeps keyboard focus on the row a staging button changed, and announces it', async () => {
+    record = { ...base, primaryIncidentId: incA, primaryIncidentNum: '26-000111' };
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    await userEvent.type(screen.getByRole('combobox', { name: 'Link an incident' }), '222');
+    await screen.findByRole('option', { name: /26-000222/ });
+    await userEvent.keyboard('{ArrowDown}{Enter}');
+    await userEvent.click(screen.getByRole('button', { name: 'Unlink 26-000222' }));
+    // The row is gone (an unstaged add): focus goes to the search box, which stays.
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Link an incident' })).toHaveFocus());
+    expect(screen.getByText('26-000222 will not be linked.')).toBeInTheDocument();
+  });
+
+  it('says beside "Saved" that an unlink was not sent because it became the primary', async () => {
+    saved.length = 0;
+    linkedIncidents = [
+      {
+        linkId: 'l1',
+        incidentId: incA,
+        incidentRecordNumber: 10011,
+        incidentNum: '26-000111',
+        arrestId: id,
+        linkedAtUtc: '2026-11-20T20:31:00',
+      },
+      {
+        linkId: 'l2',
+        incidentId: incB,
+        incidentRecordNumber: 10022,
+        incidentNum: '26-000222',
+        arrestId: id,
+        linkedAtUtc: '2026-11-20T20:31:00',
+      },
+    ];
+    record = { ...base, primaryIncidentId: incA };
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    await userEvent.click(await screen.findByRole('button', { name: 'Unlink 26-000222' }));
+    // Another user makes 26-000222 the primary before this save.
+    client.setQueryData(['arrests', 'detail', id], { ...base, primaryIncidentId: incB });
+    await userEvent.click(firstSave());
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({ primaryIncidentId: incB, incidentIdsToRemove: [] });
+    expect(await screen.findByText(/Saved, except one change/)).toBeInTheDocument();
+  });
+
+  it('gives an arrest with no linked name its arrestee', async () => {
+    saved.length = 0;
+    record = { ...base, nameId: null, suspectName: null, atTimeOfName: null };
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    await userEvent.type(screen.getByRole('combobox', { name: 'Change the arrestee' }), 'Roe');
+    await screen.findByRole('option', { name: /Roe, Rick/ });
+    await userEvent.keyboard('{ArrowDown}{Enter}');
+    expect(screen.queryByText(/has no linked name/)).toBeNull();
+    await userEvent.click(firstSave());
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({ nameId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', atTimeOfName: null });
   });
 });

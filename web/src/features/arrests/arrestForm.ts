@@ -82,6 +82,39 @@ const snapshotWidths: Partial<Record<keyof typeof snapshotShape, number>> = {
 };
 
 export type SnapshotField = keyof typeof snapshotShape;
+
+/** The snapshot fields' values for an arrest with no snapshot (as arrestValues gives them for atTimeOfName null). */
+export const blankSnapshot = {
+  sNameType: 'Person',
+  sLastOrBusinessName: '',
+  sFirstName: '',
+  sMiddleName: '',
+  sSuffixId: '',
+  sPlaceOfBirth: '',
+  sDateOfBirth: '',
+  sSexId: '',
+  sRaceId: '',
+  sIsCitizen: 'no',
+  sDeceasedDate: '',
+  sHeightInches: '',
+  sWeightLbs: '',
+  sHairColorId: '',
+  sEyeColorId: '',
+  sSsnMode: 'replace',
+  sSsn: '',
+  sFbiNumber: '',
+  sLocalNumber: '',
+  sDriversLicenseNumber: '',
+  sDriversLicenseStateId: '',
+  sPrimaryPhone: '',
+  sPrimaryPhoneExtension: '',
+  sWorkPhone: '',
+  sWorkPhoneExtension: '',
+  sOtherPhone: '',
+  sOtherPhoneExtension: '',
+  sPrimaryAddress: '',
+  sSecondaryAddress: '',
+} as const satisfies Record<keyof typeof snapshotShape, string>;
 export const snapshotFields = Object.keys(snapshotShape) as SnapshotField[];
 
 export interface FormContext {

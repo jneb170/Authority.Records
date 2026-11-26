@@ -1,6 +1,8 @@
 // The incidents the arrest is linked to. Read mode lists them; edit mode stages links and unlinks, and another
 // primary, sent with the arrest's Save (links.ts). The primary has no Unlink: the server refuses to unlink it. Shown
 // only to a user who may read incidents (ArrestScreen decides).
+// Each staging button replaces itself (Unlink becomes Undo, Make primary disappears), so focus moves to the row it
+// acted on, which says what changed, and a polite status announces it.
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
@@ -28,14 +30,23 @@ export interface IncidentLinksProps {
 }
 
 const label = (i: { incidentNum: string; recordNumber: number }) => i.incidentNum || `Incident ${i.recordNumber}`;
+const rowId = (id: string) => `arrest-incident-${id}`;
+const searchId = 'arrest-incident-search';
+
+/** Focus the row an action changed once it has re-rendered; the search box when the row is gone. */
+function focusRow(id: string) {
+  requestAnimationFrame(() => (document.getElementById(rowId(id)) ?? document.getElementById(searchId))?.focus());
+}
 
 export function IncidentLinks({ arrest, time, editing, staged, onStage, conflicts, refusal }: IncidentLinksProps) {
   const { data, error, isPending } = useQuery(arrestIncidentsQuery(arrest.id));
+  const [announcement, setAnnouncement] = useState('');
   const linked = (data ?? []).map((l) => ({
     id: l.incidentId,
     recordNumber: l.incidentRecordNumber,
     incidentNum: l.incidentNum,
     linkedAtUtc: l.linkedAtUtc as string | undefined,
+    awaitingReview: undefined as boolean | undefined,
   }));
   const linkedIds = linked.map((l) => l.id);
   const primaryId = staged.primaryIncidentId ?? arrest.primaryIncidentId ?? undefined;
@@ -44,6 +55,16 @@ export function IncidentLinks({ arrest, time, editing, staged, onStage, conflict
     ...linked,
     ...staged.addIncidents.filter((i) => !linkedIds.includes(i.id)).map((i) => ({ ...i, linkedAtUtc: undefined })),
   ];
+  const onArrest = (id: string) => rows.some((r) => r.id === id) && !staged.removeIncidentIds.includes(id);
+  // The staged links whose report waits for review: what the server's refusal is about. Linked incidents carry no
+  // review status in the API, so the refusal may instead concern one being unlinked or made primary.
+  const awaiting = rows.filter((r) => r.awaitingReview).map(label);
+
+  const act = (next: StagedLinks, id: string, said: string) => {
+    onStage(next);
+    setAnnouncement(said);
+    focusRow(id);
+  };
 
   return (
     <section className={styles.card} aria-labelledby="arrest-sec-incidents">
@@ -51,7 +72,14 @@ export function IncidentLinks({ arrest, time, editing, staged, onStage, conflict
         Incidents
       </h2>
       {refusal !== undefined && refusal !== null && (
-        <ProblemMessage error={refusal} action="The incident links were not saved" />
+        <ProblemMessage
+          error={refusal}
+          action={
+            awaiting.length > 0
+              ? `The incident links were not saved. Waiting for review: ${awaiting.join(', ')}`
+              : 'The incident links were not saved. One of the incidents you are linking, unlinking or making primary is waiting for review'
+          }
+        />
       )}
       {error ? (
         <ProblemMessage error={error} action="Could not load the incidents" />
@@ -66,7 +94,7 @@ export function IncidentLinks({ arrest, time, editing, staged, onStage, conflict
             const added = row.linkedAtUtc === undefined;
             const isPrimary = row.id === primaryId;
             return (
-              <li key={row.id} className={removed ? styles.inactive : undefined}>
+              <li key={row.id} id={rowId(row.id)} tabIndex={-1} className={removed ? styles.inactive : undefined}>
                 <span className={styles.rowTitle}>
                   {removed ? (
                     <del>{label(row)}</del>
@@ -78,41 +106,58 @@ export function IncidentLinks({ arrest, time, editing, staged, onStage, conflict
                   {isPrimary && <span className={styles.tag}>Primary</span>}
                   {added && <span className={styles.tag}>To be linked on save</span>}
                   {removed && <span className={styles.tag}>To be unlinked on save</span>}
+                  {row.awaitingReview && <span className={styles.tag}>Waiting for review: links cannot change</span>}
                 </span>
                 <span className={styles.rowMeta}>
                   ID {row.recordNumber}
                   {row.linkedAtUtc && ` · linked ${formatInstant(utcInstant(row.linkedAtUtc), time.zone, time.clock)}`}
                 </span>
                 {conflicts.includes(row.id) && (
-                  <span className={styles.rowMeta} role="alert">
+                  <span className={styles.rowMeta}>
                     This is now the primary incident, so it cannot be unlinked; the unlink was not sent.
                   </span>
                 )}
                 {editing && (
                   <span className={styles.linkRow}>
                     {removed ? (
-                      <Button variant="quiet" onPress={() => onStage(undoRemove(staged, row.id))}>
+                      <Button
+                        variant="quiet"
+                        onPress={() => act(undoRemove(staged, row.id), row.id, `${label(row)} stays linked.`)}
+                      >
                         <Undo2 aria-hidden="true" />
                         Undo unlink of {label(row)}
                       </Button>
                     ) : (
-                      <>
-                        {!isPrimary && (
+                      !isPrimary && (
+                        <>
                           <Button
                             variant="quiet"
-                            onPress={() => onStage(stagePrimary(staged, row.id, arrest.primaryIncidentId))}
+                            onPress={() =>
+                              act(
+                                stagePrimary(staged, row.id, arrest.primaryIncidentId),
+                                row.id,
+                                `${label(row)} will be the primary incident on save.`,
+                              )
+                            }
                           >
                             <Star aria-hidden="true" />
                             Make {label(row)} primary
                           </Button>
-                        )}
-                        {!isPrimary && (
-                          <Button variant="quiet" onPress={() => onStage(stageRemove(staged, row.id))}>
+                          <Button
+                            variant="quiet"
+                            onPress={() =>
+                              act(
+                                stageRemove(staged, row.id),
+                                row.id,
+                                added ? `${label(row)} will not be linked.` : `${label(row)} will be unlinked on save.`,
+                              )
+                            }
+                          >
                             <Trash2 aria-hidden="true" />
                             Unlink {label(row)}
                           </Button>
-                        )}
-                      </>
+                        </>
+                      )
                     )}
                   </span>
                 )}
@@ -121,7 +166,19 @@ export function IncidentLinks({ arrest, time, editing, staged, onStage, conflict
           })}
         </ul>
       )}
-      {editing && <IncidentSearch onChoose={(i) => onStage(stageAdd(staged, i, linkedIds))} />}
+      <p role="status" className="sr-only">
+        {announcement}
+      </p>
+      {editing && (
+        <IncidentSearch
+          isOnArrest={onArrest}
+          onChoose={(i) => {
+            const already = onArrest(i.id);
+            onStage(stageAdd(staged, i, linkedIds));
+            setAnnouncement(already ? `${label(i)} is already linked.` : `${label(i)} will be linked on save.`);
+          }}
+        />
+      )}
       {editing && (
         <p className={styles.asideNote}>Links and unlinks are saved with the arrest. The primary cannot be unlinked.</p>
       )}
@@ -129,7 +186,13 @@ export function IncidentLinks({ arrest, time, editing, staged, onStage, conflict
   );
 }
 
-function IncidentSearch({ onChoose }: { onChoose: (i: IncidentRef) => void }) {
+function IncidentSearch({
+  onChoose,
+  isOnArrest,
+}: {
+  onChoose: (i: IncidentRef) => void;
+  isOnArrest: (id: string) => boolean;
+}) {
   const [text, setText] = useState('');
   // An SSN-shaped term is never sent: it would travel in the search's URL (searchTerm.ts).
   const blocked = looksLikeSsn(text);
@@ -137,10 +200,11 @@ function IncidentSearch({ onChoose }: { onChoose: (i: IncidentRef) => void }) {
   const { data, isFetching, error } = useQuery(incidentSearchQuery(term));
   // No results once the box is cleared (after a choice): the last search's results would reopen the list.
   const items: IncidentResult[] = text.trim() && !blocked ? (data?.page.items ?? []) : [];
+  const name = (i: IncidentResult) => i.details.incidentNum || `Incident ${i.recordNumber}`;
   return (
     <>
       <SearchComboBox<IncidentResult>
-        id="arrest-incident-search"
+        id={searchId}
         label="Link an incident"
         description={
           blocked
@@ -152,16 +216,24 @@ function IncidentSearch({ onChoose }: { onChoose: (i: IncidentRef) => void }) {
         items={items}
         getKey={(i) => i.id}
         textValue={(i) =>
-          `${i.details.incidentNum || `Incident ${i.recordNumber}`} ${i.details.description ?? ''}${i.reviewStatus === 'Pending' ? ', waiting for review' : ''}`
+          [
+            name(i),
+            i.details.description ?? '',
+            isOnArrest(i.id) ? 'already linked' : '',
+            i.reviewStatus === 'Pending' ? 'waiting for review' : '',
+          ]
+            .filter(Boolean)
+            .join(', ')
         }
         renderItem={(i) => (
           <span>
-            <strong>{i.details.incidentNum || `Incident ${i.recordNumber}`}</strong>
+            <strong>{name(i)}</strong>
             <span className={styles.rowMeta}>
               {' '}
               · ID {i.recordNumber} · {i.status}
               {i.details.description ? ` · ${i.details.description}` : ''}
             </span>
+            {isOnArrest(i.id) && <span className={styles.tag}>Already linked</span>}
             {/* Report approval (#250): while it waits for review the server refuses changes to its links. Said here so
                 the officer knows before choosing; the server still decides. */}
             {i.reviewStatus === 'Pending' && (
@@ -170,7 +242,12 @@ function IncidentSearch({ onChoose }: { onChoose: (i: IncidentRef) => void }) {
           </span>
         )}
         onChoose={(i) => {
-          onChoose({ id: i.id, recordNumber: i.recordNumber, incidentNum: i.details.incidentNum });
+          onChoose({
+            id: i.id,
+            recordNumber: i.recordNumber,
+            incidentNum: i.details.incidentNum,
+            awaitingReview: i.reviewStatus === 'Pending',
+          });
           setText('');
         }}
         // Still loading while the typed text waits out the pause, so "none" is never said before the search ran.

@@ -30,6 +30,8 @@ export function nameLabel(n: Pick<NameResult, 'lastOrBusinessName' | 'firstName'
   return given ? `${n.lastOrBusinessName}, ${given}` : n.lastOrBusinessName;
 }
 
+const searchId = 'arrest-arrestee-search';
+
 export function ArresteePicker({ current, staged, editing, onChoose, onUndo }: ArresteePickerProps) {
   return (
     <div className={styles.arrestee}>
@@ -42,9 +44,16 @@ export function ArresteePicker({ current, staged, editing, onChoose, onUndo }: A
                 Replaces the arrestee on save; their details are copied from the name record
               </span>
             </span>
-            <Button variant="quiet" onPress={onUndo}>
+            <Button
+              variant="quiet"
+              onPress={() => {
+                onUndo();
+                // The button goes with the staged change: focus moves to the search, which stays.
+                requestAnimationFrame(() => document.getElementById(searchId)?.focus());
+              }}
+            >
               <Undo2 aria-hidden="true" />
-              Keep {current.label ?? 'no arrestee'}
+              Undo the change of arrestee
             </Button>
           </>
         ) : current.id ? (
@@ -70,7 +79,7 @@ function NameSearch({ onChoose }: { onChoose: ArresteePickerProps['onChoose'] })
   return (
     <>
       <SearchComboBox<NameResult>
-        id="arrest-arrestee-search"
+        id={searchId}
         label="Change the arrestee"
         description={blocked ? identifierNotSearched : 'Search the name index by last name, or "Last, First".'}
         inputValue={text}
