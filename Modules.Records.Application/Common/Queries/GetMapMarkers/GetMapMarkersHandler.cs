@@ -47,7 +47,7 @@ public sealed class GetMapMarkersHandler
         // Incidents — filter by OccurredOn; fall back to CreatedAtUtc when OccurredOn is null
         var incidents = await _dbContext.IncidentReadModels
             .AsNoTracking()
-            .WhereAgencyScoped(agencyId)
+            .WhereVisibleTo(_dbContext.Access)
             .Where(r => r.JurisdictionId == jurisdictionId
                      && !r.IsDeleted
                      && r.LocationId != null
@@ -72,7 +72,7 @@ public sealed class GetMapMarkersHandler
         // Arrests — filter by the arrest's instant
         var arrests = await _dbContext.ArrestReadModels
             .AsNoTracking()
-            .WhereAgencyScoped(agencyId)
+            .WhereVisibleTo(_dbContext.Access)
             .Where(r => r.JurisdictionId == jurisdictionId
                      && r.LocationId != null
                      // #134: compared as UTC instants. A row the startup backfill has not reached yet has no instant
@@ -96,7 +96,7 @@ public sealed class GetMapMarkersHandler
         // Citations — filter by the issue instant
         var citations = await _dbContext.CitationReadModels
             .AsNoTracking()
-            .WhereAgencyScoped(agencyId)
+            .WhereVisibleTo(_dbContext.Access)
             .Where(r => r.JurisdictionId == jurisdictionId
                      && r.LocationId != null
                      && (since == null || (r.IssuedAtUtc != null ? r.IssuedAtUtc >= since : r.IssueDate >= sinceLocal)))

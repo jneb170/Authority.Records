@@ -8,6 +8,12 @@ namespace Modules.Records.Application.Abstractions;
 
 public interface IApplicationDbContext
 {
+    /// <summary>
+    /// What the current user may see of the agency's records (roadmap 1.3). Every query over agency-owned records
+    /// applies it with <c>WhereVisibleTo</c>; read it once per query.
+    /// </summary>
+    RecordAccess Access { get; }
+
     DbSet<Incident> Incidents { get; }
     /// <summary>Queryable that bypasses the global IsDeleted filter — use for rebuild/admin operations only.</summary>
     IQueryable<Incident> AllIncidentsWithDeleted { get; }
@@ -75,6 +81,8 @@ public interface IApplicationDbContext
     DbSet<AgencyConfiguration> AgencyConfigurations { get; }
     /// <summary>Roles an agency changed from the default (roadmap 1.3); one row per changed role.</summary>
     DbSet<AgencyRole> AgencyRoles { get; }
+    /// <summary>Modules an agency changed from the default (roadmap 1.3); one row per changed module.</summary>
+    DbSet<AgencyModule> AgencyModules { get; }
     DbSet<AgencySequenceCounter> AgencySequenceCounters { get; }
 
     /// <summary>Who changed each incident report (roadmap 1.1), written at save time; read to find a report's authors.</summary>

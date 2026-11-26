@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -10,12 +11,15 @@ internal static class CaseTaskQueries
 {
     /// <summary>
     /// Open tasks assigned to <paramref name="userId"/>, on cases whose incident has not been deleted
-    /// or voided. The agency query filter limits them to the user's agency.
+    /// or voided and that the user can see (<see cref="RecordAccess"/>, roadmap 1.3), in the user's agency.
     /// </summary>
-    public static IQueryable<CaseTask> OpenTasksFor(IApplicationDbContext db, Guid userId) =>
-        db.CaseTasks.AsNoTracking()
+    public static IQueryable<CaseTask> OpenTasksFor(IApplicationDbContext db, Guid userId)
+    {
+        var visibleCases = db.CaseReadModels.WhereVisibleTo(db.Access);
+        return db.CaseTasks.AsNoTracking()
             .Where(t => t.AssigneeUserId == userId && t.Status == CaseTaskStatus.Open)
-            .Where(t => db.CaseReadModels.Any(c => c.Id == t.CaseId && !c.IncidentRemoved));
+            .Where(t => visibleCases.Any(c => c.Id == t.CaseId && !c.IncidentRemoved));
+    }
 
     /// <summary>Maps tasks to DTOs, resolving type labels and user names in bulk.</summary>
     public static async Task<IReadOnlyList<CaseTaskDto>> ToDtosAsync(
