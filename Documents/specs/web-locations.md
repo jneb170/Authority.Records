@@ -105,8 +105,7 @@ The navigation entry "Locations" in `web/src/layout/navigation.tsx` changes from
   server (Address sorts by street name, then number); Lock is not.
 - **Count** in the header meta ("1,204 locations"); the empty state says whether filters
   are applied and offers to clear them.
-- **New location** (header action, Alt+N) for `location.write` only. Until PR 3 it opens the
-  classic create page.
+- **New location** (header action, Alt+N) for `location.write` only, to `/app/locations/new`.
 - **Lock column**: "Locked by you" or "Locked" (`LockBadge`); the holder's name is a gap.
 
 ### Record: `/app/locations/$locationId`
@@ -174,12 +173,15 @@ The navigation entry "Locations" in `web/src/layout/navigation.tsx` changes from
 - **Search before create** (`rms-data-entry`: duplicate master records are the most
   expensive data-quality problem). When the user leaves the street name or city field, or
   the map fills them, and both have a value, the screen asks `GET /locations` with
-  `addressContains` set to the street number and the street name, the name with any leading
-  direction and trailing street type or post-direction stripped (`parseStreet`, below), plus
-  `city`, five rows, and shows
-  "Already in the index" with each match's street line, city and record #, each a link that
-  opens it. One request per field exit, never per keystroke. It never blocks the create (two
-  units at one address are separate records). The panel is a labelled region with a polite
+  `addressContains` set to the street name, with any leading direction and trailing street
+  type or post-direction stripped (`parseStreet`, below), plus `city`, 25 rows sorted by
+  address. The number is not part of the search (the server matches "number street" as one
+  string, so "4521 Maple" would miss a stored "4521 N Maple Ave"); the locations at the
+  typed number are listed first instead. The panel shows "Already in the index" right after
+  the city section, so it is seen before Save at any width, with five of them, each a link
+  that opens it. One request per field exit, never per keystroke. It never blocks the
+  create (two units at one address are separate records). The panel is a labelled region
+  with a polite
   count; a refusal (a role that may create but not read) hides it. The match is a contains
   on the street name, so it over-matches rather than misses; a proper server-side check
   waits for roadmap 1.12. The typed address travels in the request's query string, which

@@ -1,6 +1,7 @@
 // The location form's sections, shared by the record screen and the new-location screen. One <section> with its own
 // heading per part of the address, in the order of locationSections (locationForm.ts), so the location index upgrade
 // (roadmap 1.12) adds a section here and in locationForm.ts without touching the others.
+import type { ReactNode } from 'react';
 import { useWatch, type Control } from 'react-hook-form';
 import { FormTextField } from '../../components/form';
 import { StatusMessage } from '../../components/StatusMessage';
@@ -18,9 +19,11 @@ export interface LocationFieldsProps {
   isReadOnly: boolean;
   /** The values the record was loaded with (a retired picklist item stays an option). */
   loaded: LocationFormValues;
+  /** Shown right after the city section: the new form's possible matches, seen before Save on any width. */
+  afterCity?: ReactNode;
 }
 
-export function LocationFields({ formId, control, isReadOnly, loaded }: LocationFieldsProps) {
+export function LocationFields({ formId, control, isReadOnly, loaded, afterCity }: LocationFieldsProps) {
   const common = { formId, control, isReadOnly };
   const street = streetSection.labels;
   const city = citySection.labels;
@@ -102,6 +105,8 @@ export function LocationFields({ formId, control, isReadOnly, loaded }: Location
           />
         </div>
       </section>
+
+      {afterCity}
 
       <section className={styles.card} aria-labelledby={`${formId}-sec-place`}>
         <h2 id={`${formId}-sec-place`} className={styles.cardTitle}>

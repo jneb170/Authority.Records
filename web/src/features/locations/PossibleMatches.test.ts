@@ -1,4 +1,4 @@
-import { matchQuery } from './PossibleMatches';
+import { matchQuery, rankMatches } from './PossibleMatches';
 import { setCreatedNotice, takeCreatedNotice } from './createdNotice';
 
 const directions = [{ id: 'dir-N', value: 'N' }];
@@ -12,20 +12,44 @@ describe('the possible-match check', () => {
     expect(q('4521', 'Maple', '  ')).toBeNull();
   });
 
-  it('looks for "number street", with directions and the street type taken off the name', () => {
-    expect(q('4521', 'N Maple Avenue', ' Plano ')).toEqual({ addressContains: '4521 Maple', city: 'Plano' });
-    expect(q('', 'Maple Ave', 'Plano')).toEqual({ addressContains: 'Maple', city: 'Plano' });
+  it('looks for the street name, with directions and the street type taken off, and keeps the number apart', () => {
+    expect(q('4521', 'N Maple Avenue', ' Plano ')).toEqual({
+      addressContains: 'Maple',
+      city: 'Plano',
+      streetNumber: '4521',
+    });
+    expect(q('', 'Maple Ave', 'Plano')).toEqual({ addressContains: 'Maple', city: 'Plano', streetNumber: '' });
+  });
+
+  it('finds a stored street name that keeps its direction and type: the search text is inside it', () => {
+    // The server matches contains on the street name, or on "number street" as one string. A stored
+    // "4521" / "N Maple Ave" must be found for the same address typed again.
+    const search = q('4521', 'N Maple Ave', 'Plano')?.addressContains ?? '';
+    expect('n maple ave').toContain(search.toLowerCase());
+    expect('4521 n maple ave').toContain(search.toLowerCase());
   });
 
   it('keeps a street that is only a direction or a type as typed', () => {
-    expect(q('', 'Ave', 'Plano')).toEqual({ addressContains: 'Ave', city: 'Plano' });
+    expect(q('', 'Ave', 'Plano')).toEqual({ addressContains: 'Ave', city: 'Plano', streetNumber: '' });
   });
 
   it('stays within the list filter lengths', () => {
     expect(q('1', 'x'.repeat(300), 'y'.repeat(150))).toEqual({
-      addressContains: `1 ${'x'.repeat(198)}`,
+      addressContains: 'x'.repeat(200),
       city: 'y'.repeat(100),
+      streetNumber: '1',
     });
+  });
+
+  it('lists the locations at the typed number first, keeping the server order otherwise', () => {
+    const items = [
+      { streetNumber: '100' },
+      { streetNumber: '4521' },
+      { streetNumber: null },
+      { streetNumber: ' 4521 ' },
+    ];
+    expect(rankMatches(items, '4521').map((l) => l.streetNumber)).toEqual(['4521', ' 4521 ', '100', null]);
+    expect(rankMatches(items, '')).toEqual(items);
   });
 });
 

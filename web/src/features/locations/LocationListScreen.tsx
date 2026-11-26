@@ -1,7 +1,7 @@
 // The Locations list (Master Location Index): filters, sort and page live in the URL (routes.tsx), the server
 // filters, sorts and pages (GET /api/v1/locations, as the Blazor LocationList does since #130), and each row opens
 // the location. The index is the jurisdiction's, shared by its agencies (#118); the server decides what is listed.
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { Plus, Search, X } from 'lucide-react';
@@ -32,6 +32,10 @@ export function LocationListScreen({ params }: { params: LocationListParams }) {
   const user = useCurrentUser();
   const { data: page, error, isFetching } = useQuery(locationListQuery(params));
   const canCreate = hasPermission(user, Permissions.locationWrite);
+
+  useEffect(() => {
+    document.title = 'Locations — Authority Records';
+  }, []);
 
   const update = (change: Partial<LocationListParams>) => void navigate({ search: (prev) => ({ ...prev, ...change }) });
 
@@ -84,7 +88,7 @@ export function LocationListScreen({ params }: { params: LocationListParams }) {
         title="Locations"
         meta={
           page
-            ? `${page.totalCount.toLocaleString()} ${page.totalCount === 1 ? 'location' : 'locations'}${filtered ? ' match your filters' : ''}`
+            ? `${page.totalCount.toLocaleString()} ${page.totalCount === 1 ? 'location' : 'locations'}${filtered ? (page.totalCount === 1 ? ' matches your filters' : ' match your filters') : ''}`
             : 'Addresses and places'
         }
         actions={

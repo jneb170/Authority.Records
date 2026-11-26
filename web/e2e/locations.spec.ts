@@ -128,7 +128,7 @@ test('a new location: the index is searched first, then Save and new keeps the c
   await page.getByRole('textbox', { name: /^City/ }).fill('Plano');
   await page.getByRole('textbox', { name: /^ZIP/ }).focus();
   const matches = page.getByRole('region', { name: 'Already in the index' });
-  await expect(matches.getByRole('status')).toContainText('may be this one');
+  await expect(matches.getByRole('status')).toContainText('at number 1200');
   await expect(matches.getByRole('link', { name: /1200 E 15th St/ }).first()).toBeVisible();
 
   // A different unit at that address is still its own record.
@@ -169,4 +169,24 @@ test('leaving a new location with entered data asks first', async ({ page }) => 
   await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(page.getByRole('textbox', { name: /Street name/ })).toHaveValue('Half typed');
+});
+
+test('the same address typed again is found, whatever way its street was stored', async ({ page }) => {
+  await signInAsVisitor(page);
+  await page.goto('/app/locations/new');
+  const name = `N Zebulon${Date.now() % 100000} Ave`;
+  const fill = async () => {
+    await page.getByRole('textbox', { name: /Street #/ }).fill('4521');
+    await page.getByRole('textbox', { name: /Street name/ }).fill(name);
+    await page.getByRole('textbox', { name: /^City/ }).fill('Plano');
+    await page.getByRole('textbox', { name: /^ZIP/ }).focus();
+  };
+  // Stored with the direction and type inside the street name, as typed.
+  await fill();
+  await page.getByRole('button', { name: /^Save and new/ }).click();
+  await expect(page.getByText(/Location #\d+/).first()).toBeVisible();
+  await fill();
+  const matches = page.getByRole('region', { name: 'Already in the index' });
+  await expect(matches.getByRole('status')).toContainText('1 at number 4521');
+  await expect(matches.getByRole('link', { name: new RegExp(name) })).toBeVisible();
 });

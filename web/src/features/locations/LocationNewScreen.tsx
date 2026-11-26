@@ -202,7 +202,7 @@ function NewLocationForm({ agencyStateId }: { agencyStateId: string }) {
         submitCount={failedSubmits}
       />
 
-      <div className={styles.layout}>
+      <div className={styles.newLayout}>
         <Form
           id={formId}
           label="New location"
@@ -214,7 +214,13 @@ function NewLocationForm({ agencyStateId }: { agencyStateId: string }) {
         >
           {/* Leaving the street or city field runs the possible-match check (PossibleMatches.tsx). */}
           <div ref={fields} className={styles.column}>
-            <LocationFields formId={formId} control={control} isReadOnly={false} loaded={blank} />
+            <LocationFields
+              formId={formId}
+              control={control}
+              isReadOnly={false}
+              loaded={blank}
+              afterCity={<PossibleMatches query={match} />}
+            />
           </div>
           <div className={styles.formActions}>
             <Button type="submit" variant="primary" isDisabled={formState.isSubmitting}>
@@ -234,9 +240,6 @@ function NewLocationForm({ agencyStateId }: { agencyStateId: string }) {
             </Button>
           </div>
         </Form>
-        <aside className={styles.matchesAside}>
-          <PossibleMatches query={match} />
-        </aside>
       </div>
 
       <ConfirmDialog
