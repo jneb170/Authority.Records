@@ -167,3 +167,7 @@ Hourly check: scheduled task `trig_01D5NeotP29EVdjGzxYNErBC`.
 - Tell Data (1.7) when Audit's pipeline PR (its PR 3) merges: `[Audited]` on print
   commands, `IAuditSubjects` on export responses.
 - QA track: start at the 18:26 check, once code PRs beyond the shell have merged.
+- 17:16 Early checkpoint deploy started by hand (`deploy.yml` on `master`, at or after
+  54cf35d) to verify the image build with the new Node stage. Check its result at the
+  17:26 check; if the image build fails, the Front end shell session fixes it first.
+  Rule-book PR is #249 (draft): add the rules that arrive, then merge.
