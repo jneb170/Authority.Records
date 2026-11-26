@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
 using Modules.Records.Application.Abstractions;
@@ -8,6 +9,7 @@ namespace Modules.Records.Application.Cases.Commands.UnassignCase;
 
 /// <summary>Returns a case to the unassigned queue. Supervisors and admins only.</summary>
 [RequiresPermission(Permissions.CaseSupervise)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.Case, SubjectKey = nameof(CaseId))]
 public sealed record UnassignCaseCommand(Guid CaseId, string Reason) : IRequest;
 
 public sealed class UnassignCaseValidator : AbstractValidator<UnassignCaseCommand>

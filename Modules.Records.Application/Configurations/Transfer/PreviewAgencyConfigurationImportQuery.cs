@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
 using Modules.Records.Application.Abstractions;
@@ -12,7 +13,11 @@ namespace Modules.Records.Application.Configurations.Transfer;
 /// </summary>
 /// <param name="ChangeStateAndTimeZone">Take the file's state and time zone. Without it the agency keeps its own, and the other values are checked against its state.</param>
 [RequiresPermission(Permissions.AdminConfig)]
-public sealed record PreviewAgencyConfigurationImportQuery(AgencyConfigurationDocument Document, bool ChangeStateAndTimeZone = false)
+[Audited(AuditKind.Admin)]
+public sealed record PreviewAgencyConfigurationImportQuery(
+    // A file's content is never written to the audit trail (roadmap 1.4); the import's change rows say what it set.
+    [property: AuditRedact(AuditMask.Omit)] AgencyConfigurationDocument Document,
+    bool ChangeStateAndTimeZone = false)
     : IRequest<ConfigurationImportPreview>;
 
 public sealed class PreviewAgencyConfigurationImportQueryValidator : AbstractValidator<PreviewAgencyConfigurationImportQuery>

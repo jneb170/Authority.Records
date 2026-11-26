@@ -43,6 +43,6 @@ public sealed class GetJurisdictionAuditLogsHandler : IRequestHandler<GetJurisdi
             .Where(x => x.JurisdictionId == jurisdictionId)
             .Where(x => x.AgencyId == null || x.AgencyId == agencyId);
 
-        return AuditLogQueryExecutor.ExecuteAsync(_db, query, scopedRequest, _userLookupService, cancellationToken);
+        return AuditLogQueryExecutor.ExecuteAsync(_db, query, scopedRequest, _userLookupService, cancellationToken, linkAccess: _db.Access);
     }
 }

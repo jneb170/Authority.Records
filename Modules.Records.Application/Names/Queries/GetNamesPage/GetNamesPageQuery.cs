@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Paging;
@@ -12,6 +13,7 @@ namespace Modules.Records.Application.Names.Queries.GetNamesPage;
 /// Ties in the chosen sort are broken by record number, then id, so pages never overlap.
 /// </summary>
 [RequiresPermission(Permissions.NameRead)]
+[Audited(AuditKind.List)]
 public sealed record GetNamesPageQuery(
     NameSearchCriteria? Criteria = null,
     string SortField = NameListSortFields.RecordNumber,

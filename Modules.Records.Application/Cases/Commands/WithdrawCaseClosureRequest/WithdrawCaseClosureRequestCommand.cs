@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
 using Modules.Records.Application.Abstractions;
@@ -10,6 +11,7 @@ namespace Modules.Records.Application.Cases.Commands.WithdrawCaseClosureRequest;
 /// investigator. A supervisor who disagrees returns it instead.
 /// </summary>
 [RequiresPermission(Permissions.CaseWork)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.Case, SubjectKey = nameof(CaseId))]
 public sealed record WithdrawCaseClosureRequestCommand(Guid CaseId) : IRequest;
 
 public sealed class WithdrawCaseClosureRequestValidator : AbstractValidator<WithdrawCaseClosureRequestCommand>

@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Names.Profile;
@@ -11,6 +12,7 @@ namespace Modules.Records.Application.Names.Commands.RecordNameDescriptors;
 /// description in effect was already the same.
 /// </summary>
 [RequiresPermission(Permissions.NameWrite)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.Name, SubjectKey = nameof(NameId))]
 public sealed record RecordNameDescriptorsCommand(
     Guid NameId,
     DateTime EffectiveDate,

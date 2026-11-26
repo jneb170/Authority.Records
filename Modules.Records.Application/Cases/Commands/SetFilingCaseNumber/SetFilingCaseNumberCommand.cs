@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
 using Modules.Records.Application.Abstractions;
@@ -9,6 +10,7 @@ namespace Modules.Records.Application.Cases.Commands.SetFilingCaseNumber;
 
 /// <summary>Records or corrects the prosecutor's case or cause number on a filing that has gone to them.</summary>
 [RequiresPermission(Permissions.CaseWork)]
+[Audited(AuditKind.Change)]
 public sealed record SetFilingCaseNumberCommand(Guid FilingId, string? ProsecutorCaseNumber) : IRequest;
 
 public sealed class SetFilingCaseNumberValidator : AbstractValidator<SetFilingCaseNumberCommand>

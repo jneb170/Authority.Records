@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using System.Text.Json;
 using Authority.Records.Testing;
 using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.ReadModels;
 using Modules.Records.Application.Admin.Commands.RebuildReadModels;
 using Modules.Records.Application.Names.Commands.AcquireNameLock;
 using Modules.Records.Application.Names.Commands.RestoreName;
@@ -82,9 +83,19 @@ public sealed class NameMatchingFlowTests : MasterIndexHarness
         var ssnFragments = IdentifierLeakAssert.SsnFragments(ssn);
         IdentifierLeakAssert.NotInJson(JsonSerializer.Serialize(matches), ssnFragments);
 
-        // Nothing about the search is written: no audit row, no outbox message, no stored key with the SSN.
+        // The search is audited (roadmap 1.4: who searched, for what, and which names it returned), but the SSN is
+        // written nowhere: not in the audit row, which records only that one was given, not in an outbox message,
+        // not in a stored key.
         await using var db = CreateDb();
-        IdentifierLeakAssert.NotInJson(JsonSerializer.Serialize(await db.AuditLogReadModels.ToListAsync()), ssnFragments);
+        var search = Assert.Single(await db.AuditLogReadModels.Where(a => a.RequestName == nameof(FindNameMatchesQuery)).ToListAsync());
+        Assert.Contains("\"SocialSecurityNumber\":\"provided\"", search.Payload);
+        Assert.Equal(nameId, search.AggregateId); // the one name it returned is the row's own subject
+        // Every field of every audit row but DurationMs: elapsed milliseconds are a random number, which the check
+        // would match at random (a search taking 1212 ms holds "212"), as IdentifierLeakAssert says to avoid.
+        var auditRows = JsonNode.Parse(JsonSerializer.Serialize(await db.AuditLogReadModels.ToListAsync()))!.AsArray();
+        foreach (var row in auditRows)
+            row!.AsObject().Remove(nameof(AuditLogReadModel.DurationMs));
+        IdentifierLeakAssert.NotInJson(auditRows.ToJsonString(), ssnFragments);
         IdentifierLeakAssert.NotInJson(JsonSerializer.Serialize(await db.OutboxMessages.Select(o => o.Content).ToListAsync()), ssnFragments);
         IdentifierLeakAssert.NotInJson(JsonSerializer.Serialize(await db.NameMatchKeyReadModels.ToListAsync()), ssnFragments);
     }
