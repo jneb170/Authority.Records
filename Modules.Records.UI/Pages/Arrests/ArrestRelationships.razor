@@ -4,6 +4,8 @@
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Modules.Records.Application.Abstractions.Permissions.ArrestRead)]
 @using Modules.Records.Application.Relationships.Queries.GetRecordRelationships
 
+<PrintUseReportNotice RecordName="arrest" />
+
 <RecordRelationshipsPanel RecordType="@RecordRelationshipRecordTypes.Arrest"
                           RecordNumber="@RecordNumber"
                           ListUrl="/arrests"

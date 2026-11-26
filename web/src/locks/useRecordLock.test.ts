@@ -162,6 +162,32 @@ describe('useRecordLock', () => {
     expect(result.current.mode).toBe('view');
   });
 
+  it('releases a lock that is granted after the screen went away', async () => {
+    const r = routes();
+    let grant!: () => void;
+    r.acquire = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          grant = () => {
+            r.calls.push('acquire');
+            resolve();
+          };
+        }),
+    );
+    const { result, unmount } = renderHook(() => useRecordLock('thing:1', 600, r));
+    let started!: Promise<boolean>;
+    act(() => {
+      started = result.current.startEditing();
+    });
+    unmount(); // left while the lock was being asked for: nothing to release yet
+    expect(r.release).not.toHaveBeenCalled();
+    await act(async () => {
+      grant();
+      expect(await started).toBe(false);
+    });
+    expect(r.calls).toEqual(['acquire', 'release']);
+  });
+
   it('does not release on leaving while another tab is editing the same record', async () => {
     const r = routes();
     const other = renderHook(() => useRecordLock('thing:2', 600, routes()));

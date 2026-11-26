@@ -15,11 +15,13 @@ public sealed class CreatePropertyItemHandler : IRequestHandler<CreatePropertyIt
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly ICaseAssigneeDirectory _directory;
 
-    public CreatePropertyItemHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider)
+    public CreatePropertyItemHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICaseAssigneeDirectory directory)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
+        _directory = directory;
     }
 
     public async Task<CreatePropertyItemResult> Handle(CreatePropertyItemCommand request, CancellationToken cancellationToken)
@@ -46,7 +48,9 @@ public sealed class CreatePropertyItemHandler : IRequestHandler<CreatePropertyIt
         return new CreatePropertyItemResult(
             item.Id,
             item.RecordNumber,
-            scored.Take(PropertyMatchFinder.MaxCandidatesReturned).Select(PropertyMatchFinder.ToDto).ToList());
+            await PropertyStolenNotices.WithNoticesAsync(_dbContext, _directory,
+                scored.Take(PropertyMatchFinder.MaxCandidatesReturned).Select(PropertyMatchFinder.ToDto),
+                _tenantProvider.GetAgencyId(), cancellationToken));
     }
 
     /// <summary>
@@ -79,6 +83,8 @@ public sealed class CreatePropertyItemHandler : IRequestHandler<CreatePropertyIt
         if (mode == PropertyDuplicateMatchModes.Advise)
             return gated; // created at once, and audited as created past these matches
 
+        // The candidates shown to stop the create carry the D10 notice, as every cross-reference does.
+        gated = await PropertyStolenNotices.WithNoticesAsync(_dbContext, _directory, gated, agencyId, cancellationToken);
         var reasonRequired = mode == PropertyDuplicateMatchModes.RequireReason;
         var reviewed = request.ReviewedMatchItemIds ?? [];
         if (gated.Any(m => !reviewed.Contains(m.PropertyItemId)))
