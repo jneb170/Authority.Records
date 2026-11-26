@@ -144,7 +144,8 @@ public sealed class GetIncidentReviewHandler(
             .Concat(incident.Reviews.Where(r => r.DecidedByUserId.HasValue).Select(r => r.DecidedByUserId!.Value))
             .Concat(incident.ApprovedByUserId is { } a ? [a] : [])
             .Distinct().ToList();
-        var names = userIds.Count == 0 ? new Dictionary<Guid, string>() : await users.GetDisplayNamesAsync(userIds, cancellationToken);
+        // Names only, of users in the jurisdiction: never the e-mail address a user without a name falls back to.
+        var names = userIds.Count == 0 ? new Dictionary<Guid, string>() : await users.GetNamesInJurisdictionAsync(userIds, incident.JurisdictionId, cancellationToken);
         string? NameOf(Guid? id) => id is { } key && names.TryGetValue(key, out var n) ? n : null;
 
         var history = incident.Reviews
