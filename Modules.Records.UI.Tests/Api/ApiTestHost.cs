@@ -171,8 +171,8 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         await db.SaveChangesAsync();
     }
 
-    /// <summary>Sets one of the agency's settings (<c>ConfigurationKeys</c>), as the Configurations page would.</summary>
-    public async Task SetAgencyConfigurationAsync(Guid agencyId, string key, string value)
+    /// <summary>Test arrangement only: sets one of an agency's configuration values.</summary>
+    public async Task SetAgencySettingAsync(Guid agencyId, string key, string value)
     {
         await using var connection = new SqliteConnection(AppConnection);
         await connection.OpenAsync();

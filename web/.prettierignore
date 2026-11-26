@@ -1,0 +1,3 @@
+openapi/
+src/api/schema.gen.ts
+node_modules/

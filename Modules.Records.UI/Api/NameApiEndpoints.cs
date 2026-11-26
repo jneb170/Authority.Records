@@ -43,7 +43,7 @@ public static class NameApiEndpoints
                 + $"pageSize defaults to {ListPaging.DefaultPageSize}; over {ListPaging.MaxPageSize} is a 400. Names merged into another record are left out.");
         names.MapGet("/{id:guid}", GetAsync).WithName(GetRouteName)
             .WithSummary("One name. A name merged into another still opens and says which (mergedIntoNameId)");
-        names.MapGet("/by-number/{recordNumber:long}", GetByRecordNumberAsync)
+        names.MapGet("/by-number/{recordNumber:long}", GetByRecordNumberAsync).Produces<NameDto>()
             .WithSummary("One name, by its record number (the number in the Names pages' addresses)");
         names.MapPost("/matches", FindMatchesAsync)
             .WithSummary("Search before create: existing names that may be this person or business, best first, with the evidence")
@@ -59,9 +59,9 @@ public static class NameApiEndpoints
                 + "(***-**-1234) to keep the stored number; leaving socialSecurityNumber out clears it. A business holds no person-only details. "
                 + "An edit that makes the name match another is a 409, as on create.");
 
-        names.MapDelete("/{id:guid}", DeleteAsync)
+        names.MapDelete("/{id:guid}", DeleteAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Delete the name (it can be restored)");
-        names.MapPost("/{id:guid}/restore", RestoreAsync)
+        names.MapPost("/{id:guid}/restore", RestoreAsync).Produces<NameDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Restore a deleted name");
 
         names.MapPost("/{id:guid}/lock", AcquireLockAsync)
@@ -70,7 +70,7 @@ public static class NameApiEndpoints
             .WithSummary("Renew the edit lock you hold");
         names.MapDelete("/{id:guid}/lock", ReleaseLockAsync)
             .WithSummary("Release the edit lock you hold");
-        names.MapPost("/{id:guid}/lock/take-over", TakeOverLockAsync)
+        names.MapPost("/{id:guid}/lock/take-over", TakeOverLockAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Take over another user's live lock on the name, with the reason")
             .WithDescription("Allowed where the agency's lock takeover setting includes one of your roles and you may edit names.");
 

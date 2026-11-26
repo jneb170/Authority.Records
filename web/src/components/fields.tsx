@@ -1,0 +1,172 @@
+import type React from 'react';
+import type { ReactNode } from 'react';
+import {
+  Button as AriaButton,
+  FieldError,
+  Input,
+  Label,
+  ListBox,
+  ListBoxItem,
+  Popover,
+  Select,
+  SelectValue,
+  Text,
+  TextArea,
+  TextField as AriaTextField,
+} from 'react-aria-components';
+import { ChevronDown } from 'lucide-react';
+import styles from './fields.module.css';
+
+interface FieldChrome {
+  label: string;
+  description?: ReactNode;
+  /** A server or client error for this field. Marks the control invalid and is announced with it. */
+  error?: string;
+  isRequired?: boolean;
+  className?: string;
+  /** The control's id, for links to it (an error summary). Generated when absent. */
+  id?: string;
+}
+
+/** The label with its required marker: hidden from screen readers and spelled out for them instead. */
+function FieldLabel({ label, isRequired }: { label: string; isRequired?: boolean | undefined }) {
+  return (
+    <Label className={styles.label}>
+      {label}
+      {isRequired && (
+        <>
+          <span aria-hidden="true" className={styles.required}>
+            *
+          </span>
+          <span className="sr-only">&nbsp;(required)</span>
+        </>
+      )}
+    </Label>
+  );
+}
+
+export interface TextFieldProps extends FieldChrome {
+  value?: string;
+  defaultValue?: string;
+  onChange?: (value: string) => void;
+  onBlur?: () => void;
+  /** For React Hook Form: focus moves here when the field is invalid. */
+  inputRef?: React.Ref<HTMLInputElement & HTMLTextAreaElement>;
+  isReadOnly?: boolean;
+  isDisabled?: boolean;
+  type?: 'text' | 'search' | 'date' | 'datetime-local' | 'email' | 'password';
+  placeholder?: string;
+  autoComplete?: string;
+  maxLength?: number;
+  mono?: boolean;
+  multiline?: boolean;
+  rows?: number;
+  name?: string;
+}
+
+export function TextField({
+  label,
+  description,
+  error,
+  isRequired,
+  className,
+  type = 'text',
+  mono,
+  multiline,
+  rows = 4,
+  placeholder,
+  autoComplete,
+  id,
+  inputRef,
+  ...props
+}: TextFieldProps) {
+  return (
+    <AriaTextField
+      {...props}
+      type={type}
+      isRequired={isRequired}
+      isInvalid={Boolean(error)}
+      validationBehavior="aria"
+      className={[styles.field, className].filter(Boolean).join(' ')}
+    >
+      <FieldLabel label={label} isRequired={isRequired} />
+      {multiline ? (
+        <TextArea
+          ref={inputRef}
+          id={id}
+          className={`${styles.control} ${styles.textarea}`}
+          rows={rows}
+          placeholder={placeholder}
+        />
+      ) : (
+        <Input
+          ref={inputRef}
+          id={id}
+          className={[styles.control, mono ? styles.mono : ''].join(' ')}
+          placeholder={placeholder}
+          autoComplete={autoComplete}
+        />
+      )}
+      {description && (
+        <Text slot="description" className={styles.description}>
+          {description}
+        </Text>
+      )}
+      <FieldError className={styles.error}>{error}</FieldError>
+    </AriaTextField>
+  );
+}
+
+export interface SelectFieldProps extends FieldChrome {
+  options: { id: string; label: string }[];
+  selectedKey?: string;
+  defaultSelectedKey?: string;
+  onSelectionChange?: (key: string) => void;
+  placeholder?: string;
+}
+
+export function SelectField({
+  label,
+  description,
+  error,
+  isRequired,
+  className,
+  options,
+  onSelectionChange,
+  placeholder,
+  id,
+  ...props
+}: SelectFieldProps) {
+  return (
+    <Select
+      {...props}
+      placeholder={placeholder}
+      isRequired={isRequired}
+      isInvalid={Boolean(error)}
+      validationBehavior="aria"
+      onSelectionChange={(key) => onSelectionChange?.(String(key))}
+      className={[styles.field, className].filter(Boolean).join(' ')}
+    >
+      <FieldLabel label={label} isRequired={isRequired} />
+      <AriaButton id={id} className={`${styles.control} ${styles.selectButton}`}>
+        <SelectValue />
+        <ChevronDown aria-hidden="true" className={styles.chevron} />
+      </AriaButton>
+      {description && (
+        <Text slot="description" className={styles.description}>
+          {description}
+        </Text>
+      )}
+      <FieldError className={styles.error}>{error}</FieldError>
+      <Popover className={styles.popover}>
+        <ListBox className={styles.listbox}>
+          {options.map((o) => (
+            <ListBoxItem key={o.id} id={o.id} className={styles.option}>
+              {o.label}
+            </ListBoxItem>
+          ))}
+        </ListBox>
+      </Popover>
+    </Select>
+  );
+}

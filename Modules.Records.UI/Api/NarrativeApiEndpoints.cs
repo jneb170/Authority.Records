@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using MediatR;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Narratives.Commands.AcquireNarrativeLock;
 using Modules.Records.Application.Narratives.Commands.ReleaseNarrativeLock;
 using Modules.Records.Application.Narratives.Commands.RenewNarrativeLock;
@@ -29,23 +30,23 @@ public static class NarrativeApiEndpoints
     {
         var narratives = api.MapGroup("/narratives").WithTags("Narratives");
 
-        narratives.MapGet("/{id:guid}", GetAsync)
+        narratives.MapGet("/{id:guid}", GetAsync).Produces<NarrativeDto>()
             .WithSummary("One narrative");
-        narratives.MapPut("/{id:guid}", SaveAsync)
-            .WithSummary("Save the narrative's title and text (requires the lock)")
+        narratives.MapPut("/{id:guid}", SaveAsync).Produces<NarrativeDto>().Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Save the narrative's title and text (requires the lock while someone else may hold it)")
             .WithDescription("Replaces both. The title is required; text left out is cleared.");
-        narratives.MapDelete("/{id:guid}", DeleteAsync)
+        narratives.MapDelete("/{id:guid}", DeleteAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Delete the narrative (it can be restored)");
-        narratives.MapPost("/{id:guid}/restore", RestoreAsync)
+        narratives.MapPost("/{id:guid}/restore", RestoreAsync).Produces<NarrativeDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Restore a deleted narrative");
 
-        narratives.MapPost("/{id:guid}/lock", AcquireLockAsync)
+        narratives.MapPost("/{id:guid}/lock", AcquireLockAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Acquire the narrative's edit lock");
-        narratives.MapPost("/{id:guid}/lock/renew", RenewLockAsync)
+        narratives.MapPost("/{id:guid}/lock/renew", RenewLockAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Renew the edit lock you hold");
-        narratives.MapDelete("/{id:guid}/lock", ReleaseLockAsync)
+        narratives.MapDelete("/{id:guid}/lock", ReleaseLockAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Release the edit lock you hold");
-        narratives.MapPost("/{id:guid}/lock/take-over", TakeOverLockAsync)
+        narratives.MapPost("/{id:guid}/lock/take-over", TakeOverLockAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Take over another user's live lock on the narrative, with the reason")
             .WithDescription("Allowed where the agency's lock takeover setting includes one of your roles and you may edit records.");
 

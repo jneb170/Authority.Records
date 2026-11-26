@@ -63,6 +63,15 @@ public static class RecordsApi
                     schema.Type = Microsoft.OpenApi.JsonSchemaType.String | Microsoft.OpenApi.JsonSchemaType.Null;
                     schema.Format = "date";
                 }
+                // The web JSON defaults also read a number sent as a string, so the generator describes every number
+                // as "integer or string" with a digits pattern. The API always writes numbers, and a client should
+                // send them: describe them as numbers only, so generated client types are numbers (frontend-shell).
+                const Microsoft.OpenApi.JsonSchemaType numeric = Microsoft.OpenApi.JsonSchemaType.Integer | Microsoft.OpenApi.JsonSchemaType.Number;
+                if (schema.Type is { } type && (type & numeric) != 0 && type.HasFlag(Microsoft.OpenApi.JsonSchemaType.String))
+                {
+                    schema.Type = type & ~Microsoft.OpenApi.JsonSchemaType.String;
+                    schema.Pattern = null;
+                }
                 return Task.CompletedTask;
             });
             options.AddDocumentTransformer((document, _, _) =>
@@ -165,6 +174,7 @@ public static class RecordsApi
         api.MapNameApi();
         api.MapLocationApi();
         api.MapLookupApi();
+        api.MapAgencyApi();
 
         var document = endpoints.MapOpenApi(ApiRoutes.OpenApiDocumentPattern);
         if (!endpoints.ServiceProvider.GetRequiredService<IOptions<ApiOptions>>().Value.OpenApiAnonymous)

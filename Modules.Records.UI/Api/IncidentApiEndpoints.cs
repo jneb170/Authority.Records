@@ -62,31 +62,31 @@ public static class IncidentApiEndpoints
             .WithSummary("Incidents that may be a report of the same call: the same CFS number, or the same location close in time")
             .WithDescription($"The check the incident pages run while a report is written (roadmap 2.7). Nothing is saved. "
                 + $"At most {FindPossibleDuplicateIncidentsQuery.MaxResults} incidents, the closest first.");
-        incidents.MapGet("/{id:guid}", GetAsync).WithName(GetRouteName)
+        incidents.MapGet("/{id:guid}", GetAsync).WithName(GetRouteName).Produces<IncidentDto>()
             .WithSummary("One incident. A deleted incident still opens, read-only, with isDeleted set");
-        incidents.MapGet("/by-number/{recordNumber:long}", GetByRecordNumberAsync)
+        incidents.MapGet("/by-number/{recordNumber:long}", GetByRecordNumberAsync).Produces<IncidentDto>()
             .WithSummary("One incident, by its record number (the number in the incident pages' addresses)");
-        incidents.MapPost("/", CreateAsync)
+        incidents.MapPost("/", CreateAsync).Produces<IncidentDto>(StatusCodes.Status201Created)
             .WithSummary("Create a draft incident");
-        incidents.MapPut("/{id:guid}", SaveAsync)
+        incidents.MapPut("/{id:guid}", SaveAsync).Produces<IncidentDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Save the incident's fields and charge links (requires the lock)");
-        incidents.MapDelete("/{id:guid}", DeleteAsync)
+        incidents.MapDelete("/{id:guid}", DeleteAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Delete the incident (it can be restored)");
-        incidents.MapPost("/{id:guid}/restore", RestoreAsync)
+        incidents.MapPost("/{id:guid}/restore", RestoreAsync).Produces<IncidentDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Restore a deleted incident");
 
         incidents.MapGet("/{id:guid}/readiness", GetReadinessAsync)
             .WithSummary("What the incident still needs before it can be opened or closed, under the agency's required-fields setting");
-        incidents.MapPost("/{id:guid}/open", OpenAsync)
+        incidents.MapPost("/{id:guid}/open", OpenAsync).Produces<IncidentDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Open a draft incident");
-        incidents.MapPost("/{id:guid}/close", CloseAsync)
+        incidents.MapPost("/{id:guid}/close", CloseAsync).Produces<IncidentDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Close the incident")
             .WithDescription("Refused (422) while the incident's arrests or citations are not ready, as on the page; there is no override.");
-        incidents.MapPost("/{id:guid}/archive", ArchiveAsync)
+        incidents.MapPost("/{id:guid}/archive", ArchiveAsync).Produces<IncidentDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Archive a closed incident");
-        incidents.MapPost("/{id:guid}/void", VoidAsync)
+        incidents.MapPost("/{id:guid}/void", VoidAsync).Produces<IncidentDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Void the incident, with the reason");
-        incidents.MapPost("/{id:guid}/reopen", ReopenAsync)
+        incidents.MapPost("/{id:guid}/reopen", ReopenAsync).Produces<IncidentDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Reopen a closed incident, with the reason");
 
         incidents.MapPost("/{id:guid}/lock", AcquireLockAsync)
@@ -95,14 +95,14 @@ public static class IncidentApiEndpoints
             .WithSummary("Renew the edit lock you hold");
         incidents.MapDelete("/{id:guid}/lock", ReleaseLockAsync)
             .WithSummary("Release the edit lock you hold");
-        incidents.MapPost("/{id:guid}/lock/take-over", TakeOverLockAsync)
+        incidents.MapPost("/{id:guid}/lock/take-over", TakeOverLockAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Take over another user's live lock on the incident, with the reason")
             .WithDescription("Allowed where the agency's lock takeover setting includes one of your roles and you may edit incidents. "
                 + "The former holder's next save is refused and told who took the lock and why.");
 
         incidents.MapGet("/{id:guid}/narratives", ListNarrativesAsync)
             .WithSummary("The incident's narratives, in display order");
-        incidents.MapPost("/{id:guid}/narratives", AddNarrativeAsync)
+        incidents.MapPost("/{id:guid}/narratives", AddNarrativeAsync).Produces<NarrativeDto>(StatusCodes.Status201Created)
             .WithSummary("Add a narrative (or a supplement) to the incident");
 
         incidents.MapGet("/{id:guid}/charges", ListChargesAsync)

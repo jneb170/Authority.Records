@@ -86,7 +86,7 @@ public sealed class LockTakeoverApiTests(ApiTestHost host) : IClassFixture<ApiTe
     public async Task AgencyThatTurnsTakeoverOff_RefusesSupervisorsToo()
     {
         var agency = Guid.NewGuid();
-        await host.SetAgencyConfigurationAsync(agency, "LockTakeoverRoles", "None");
+        await host.SetAgencySettingAsync(agency, "LockTakeoverRoles", "None");
         using var holder = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
         using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
         var id = await CreateCompleteIncidentAsync(holder);

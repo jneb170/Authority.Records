@@ -1,0 +1,99 @@
+// The one HTTP client for /api/v1, typed from the committed OpenAPI snapshot (web/openapi/v1.json → schema.gen.ts).
+// Same origin, the Identity cookie (HttpOnly) does the authentication; this file adds the antiforgery header on
+// unsafe methods and turns every error into an ApiProblem. Session-wide reactions (expired session, second factor
+// required) are in auth/sessionEvents.ts.
+import createClient, { type Middleware } from 'openapi-fetch';
+import type { paths } from './schema.gen';
+import { ApiProblem, ProblemCodes, readProblem } from './problems';
+import { sessionEvents } from '../auth/sessionEvents';
+
+const unsafeMethods = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+// The antiforgery request token, in memory only. Bound to the signed-in user, so it is dropped on every sign-in and
+// sign-out (forgetAntiforgeryToken) and fetched again on the next unsafe request.
+let antiforgery: { header: string; token: string } | undefined;
+let pending: Promise<{ header: string; token: string }> | undefined;
+
+/** The token if one is held now, for a request that cannot wait (a lock release while the page unloads). */
+export function cachedAntiforgeryToken(): { header: string; token: string } | undefined {
+  return antiforgery;
+}
+
+export function forgetAntiforgeryToken() {
+  antiforgery = undefined;
+  pending = undefined;
+}
+
+export async function antiforgeryToken(): Promise<{ header: string; token: string }> {
+  if (antiforgery) return antiforgery;
+  pending ??= fetch('/api/v1/auth/antiforgery', { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+    .then(async (response) => {
+      if (!response.ok) throw await readProblem(response);
+      const body = (await response.json()) as { headerName: string; requestToken: string };
+      antiforgery = { header: body.headerName, token: body.requestToken };
+      return antiforgery;
+    })
+    .finally(() => {
+      pending = undefined;
+    });
+  return pending;
+}
+
+const middleware: Middleware = {
+  async onRequest({ request }) {
+    if (unsafeMethods.has(request.method)) {
+      const { header, token } = await antiforgeryToken();
+      request.headers.set(header, token);
+    }
+    return request;
+  },
+};
+
+export const api = createClient<paths>({
+  // Absolute, so the Request objects are valid wherever they are built (the browser resolves it to the same origin).
+  baseUrl: window.location.origin,
+  // Looked up on each call, not captured once, so a test (or a service worker shim) can replace fetch.
+  fetch: (request: Request) => globalThis.fetch(request),
+  credentials: 'same-origin',
+  headers: { Accept: 'application/json' },
+});
+api.use(middleware);
+
+interface Result<T> {
+  data?: T;
+  error?: unknown;
+  response: Response;
+}
+
+/**
+ * Sends a request and returns its data, or throws an ApiProblem. `send` must be repeatable: after an `antiforgery`
+ * refusal it is sent once more with a fresh token, but only if the signed-in user is still the same one
+ * (another tab may have signed in as someone else; the action is never replayed as a different user).
+ */
+export async function unwrap<T>(send: () => Promise<Result<T>>): Promise<T> {
+  let result = await send();
+  if (!result.response.ok) {
+    let problem = await problemOf(result);
+    if (problem.code === ProblemCodes.antiforgery) {
+      forgetAntiforgeryToken();
+      if (await sessionEvents.sameUserStillSignedIn()) {
+        result = await send();
+        if (result.response.ok) return result.data as T;
+        problem = await problemOf(result);
+      }
+    }
+    sessionEvents.reportProblem(problem, result.response.url);
+    throw problem;
+  }
+  return result.data as T;
+}
+
+async function problemOf<T>(result: Result<T>): Promise<ApiProblem> {
+  // openapi-fetch has already read the body into `error` (parsed JSON when it was JSON).
+  if (result.error && typeof result.error === 'object') {
+    return new ApiProblem(result.response.status, { status: result.response.status, ...(result.error as object) });
+  }
+  return readProblem(result.response.clone()).catch(
+    () => new ApiProblem(result.response.status, { status: result.response.status }),
+  );
+}

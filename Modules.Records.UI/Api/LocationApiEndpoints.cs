@@ -31,18 +31,18 @@ public static class LocationApiEndpoints
             .WithSummary("One page of the jurisdiction's locations, filtered and sorted as on the Locations list")
             .WithDescription($"Every filter is optional and ignores case: addressContains matches the street, \"number street\" or the common place name, "
                 + $"city and commonPlaceName are contains, zip is starts-with. pageSize defaults to {ListPaging.DefaultPageSize}; over {ListPaging.MaxPageSize} is a 400.");
-        locations.MapGet("/{id:guid}", GetAsync).WithName(GetRouteName)
+        locations.MapGet("/{id:guid}", GetAsync).WithName(GetRouteName).Produces<LocationDto>()
             .WithSummary("One location");
-        locations.MapGet("/by-number/{recordNumber:long}", GetByRecordNumberAsync)
+        locations.MapGet("/by-number/{recordNumber:long}", GetByRecordNumberAsync).Produces<LocationDto>()
             .WithSummary("One location, by its record number (the number in the Locations pages' addresses)");
         locations.MapPost("/", CreateAsync)
             .WithSummary("Create a location");
         locations.MapPut("/{id:guid}", SaveAsync)
             .WithSummary("Save the location's details (requires the lock while someone else may hold it)")
             .WithDescription("Replaces every field in the body; a field left out is cleared.");
-        locations.MapDelete("/{id:guid}", DeleteAsync)
+        locations.MapDelete("/{id:guid}", DeleteAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Delete the location (it can be restored)");
-        locations.MapPost("/{id:guid}/restore", RestoreAsync)
+        locations.MapPost("/{id:guid}/restore", RestoreAsync).Produces<LocationDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Restore a deleted location");
 
         locations.MapPost("/{id:guid}/lock", AcquireLockAsync)
@@ -51,7 +51,7 @@ public static class LocationApiEndpoints
             .WithSummary("Renew the edit lock you hold");
         locations.MapDelete("/{id:guid}/lock", ReleaseLockAsync)
             .WithSummary("Release the edit lock you hold");
-        locations.MapPost("/{id:guid}/lock/take-over", TakeOverLockAsync)
+        locations.MapPost("/{id:guid}/lock/take-over", TakeOverLockAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Take over another user's live lock on the location, with the reason")
             .WithDescription("Allowed where the agency's lock takeover setting includes one of your roles and you may edit locations.");
 

@@ -8,11 +8,12 @@ is built in. Sprint track: API and front end (`Documents/sprint-2026-11.md`).
 
 Keep this list current. A restarted session picks up from the first unchecked line.
 
-- [ ] **PR 1: this specification**, by itself. Attacked by a fresh agent on 2026-11-26;
+- [x] **PR 1: this specification** (#227, merged 2026-11-26), by itself. Attacked by a fresh agent on 2026-11-26;
       its 15 findings are folded in.
-- [ ] **PR 2: `web/` scaffold and the three theme prototypes.** Vite, TypeScript, lint,
+- [x] **PR 2: `web/` scaffold and the three theme prototypes** (#229, merged 2026-11-26). Vite, TypeScript, lint,
       Vitest, design tokens, the prototype pages over fixture data, 24 screenshots in
-      `Documents/frontend-prototypes/`, a `Front end` CI job. Not served by the .NET host yet.
+      `Documents/frontend-prototypes/` (with `README.md` and the recommendation, Night
+      shift), a `Front end` CI job. Not served by the .NET host yet.
       Report the three directions and the recommendation to the conductor, then continue.
 - [ ] **PR 3: the shell.** Served by `Modules.Records.UI` at `/app/`; `Dockerfile`, CI and
       `scripts/run-local-demo.sh`; the committed OpenAPI snapshot and generated types;
@@ -53,7 +54,7 @@ change later; none is a domain rule.
 | Component approach | **React Aria Components** (headless, accessible primitives) styled by our own CSS | Its combobox, table, date field, dialog and focus management meet WCAG 2.1 AA and keyboard use out of the box; headless keeps the theme ours |
 | Styling | **CSS Modules** per component over **design tokens as CSS custom properties** (`web/src/theme/tokens.css`), light and dark, two densities | A change of direction is a token change; no runtime CSS-in-JS (CSP-friendly), no utility-class churn |
 | Fonts and icons | Self-hosted from npm (`@fontsource/*`, `lucide-react`), bundled by Vite | No CDN, so the CSP stays `'self'` for the app's own assets |
-| Router | **TanStack Router**, file-based routes under `web/src/routes/` (Vite plugin), `basepath: '/app'` | Typed path and search parameters (list filters, sort and page live in the URL), loaders that prefetch with TanStack Query |
+| Router | **TanStack Router**, code-based routes, one `routes.tsx` per area added on one line in `web/src/router.tsx`, `basepath: '/app'` | Typed path and search parameters (list filters, sort and page live in the URL). Code-based rather than file-based (changed while building the shell): no generated route tree for parallel tracks to conflict over |
 | Server data | **TanStack Query** over a typed **`openapi-fetch`** client | Caching, retries, background refresh; one client that adds the antiforgery header and maps problem details |
 | Forms | **React Hook Form** with **Zod** schemas | As decided in D0. The server stays the authority (see [Validation](#forms-and-validation)) |
 | Types from `/api/v1/openapi.json` | A committed snapshot, `web/openapi/v1.json`, checked by a .NET test; `openapi-typescript` turns it into `web/src/api/schema.gen.ts` on every build | A renamed C# record fails `dotnet test` (snapshot stale), and once regenerated fails `tsc` where a screen used the old name. No running server needed to build the front end |
@@ -83,7 +84,7 @@ web/
     theme/                     tokens.css (one block per direction, light and dark), density, global.css
     components/                shared components (form fields, data table, pager, lock banner, status message, dialog)
     layout/                    app frame, navigation, header, skip link, page header
-    routes/                    TanStack Router file routes (__root.tsx, sign-in, incidents/...)
+    routes/base.tsx            root, sign-in and signed-in routes; router.tsx adds each area's routes
     features/incidents/        the reference screens' forms, columns and hooks
     prototypes/                the three theme prototypes and their fixture data
   e2e/                         Playwright tests against the published host
@@ -193,14 +194,15 @@ All of it goes through the existing API and pages; the shell adds no authenticat
   `sign-in-failed`, and is shown on the form.) The app then clears the query cache
   (records must not linger on a shared car computer) and shows the sign-in screen with the
   current path as the return path.
-- **Shared computers**: the cache is also cleared on every sign-in and whenever `/me`
-  answers a different `userId`; sign-out in one tab is broadcast to the others
+- **Shared computers**: the cache is also cleared on every sign-in, and whenever `/me`
+  answers a different `userId` the page reloads from scratch (nothing in memory survives); sign-out in one tab is broadcast to the others
   (`BroadcastChannel`), which clear and show sign-in; on `pageshow` with `persisted` (a page
   restored from the back/forward cache) the app clears the cache and re-checks `/me`.
 - **No background keep-alive**: nothing polls on a timer while the user is idle, so an
   unattended screen lets the 8-hour sliding cookie run out and does not count as activity
   (`ActivityCircuitHandler`, `ApplicationMaintenanceMiddleware`). TanStack Query refetches
-  on window focus, on reconnect and after the user's own actions only. Idle-session lock
+  on window focus and after the user's own actions only, not on reconnect (a car computer on patchy coverage
+  reconnects often). Idle-session lock
   (CJIS AC-11) is item 1.5's.
 - **Sign-out**: `POST /api/v1/auth/sign-out`, clear the cache, broadcast, go to the
   sign-in screen.
@@ -215,7 +217,8 @@ All of it goes through the existing API and pages; the shell adds no authenticat
 ## Layout and navigation
 
 - Skip link first, to `<main id="main-content">`; focus moves to the page's `h1` after each
-  route change (as `FocusOnNavigate` does in Blazor); `document.title` is
+  route change inside the app (as `FocusOnNavigate` does in Blazor), but not on the first load, so the skip link is
+  the first Tab stop and a screen reader starts at the top; `document.title` is
   "{Page} — Authority Records".
 - Header: agency, user and role, theme (light, dark, system) and density (comfortable,
   compact) controls, sign-out. Theme and density are per-browser preferences in

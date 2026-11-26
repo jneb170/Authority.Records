@@ -21,3 +21,9 @@ tools/
 *Tests/
 Api/
 Dockerfile
+# The React app is built in the image from web/, never copied from a local build.
+Modules.Records.UI/wwwroot/app/
+web/node_modules/
+web/dist-prototypes/
+web/test-results/
+web/playwright-report/
