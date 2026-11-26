@@ -33,6 +33,8 @@ namespace Modules.Records.UI.Api;
 /// (<c>concurrency</c>), or a name create or edit stopped by the duplicate check (<c>name.possible-duplicate</c>,
 /// or <c>name.duplicate-blocked</c> when the existing record has to be used), with the <c>matches</c>, or a configuration
 /// import whose agency changed after its preview (<c>configuration-changed</c>).</description></item>
+/// <item><term>413</term><description>A body over the route's size limit (<c>too-large</c>), such as a configuration
+/// file over 1 MB.</description></item>
 /// <item><term>422</term><description>Any other domain rule refusal (the domain's code, e.g.
 /// <c>incident.narrative.closed</c>), or a refusal the application layer raised with a message for the user.</description></item>
 /// <item><term>429</term><description>The per-visitor demo quota (<c>demo-limit</c>) or the sign-in rate limit
@@ -54,6 +56,7 @@ public static class ApiProblems
     public const string BadRequestCode = "bad-request";
     public const string MethodNotAllowedCode = "method-not-allowed";
     public const string UnsupportedMediaTypeCode = "unsupported-media-type";
+    public const string TooLargeCode = "too-large";
     public const string SignInFailedCode = "sign-in-failed";
     public const string ServerErrorCode = "server-error";
     public const string NamePossibleDuplicateCode = "name.possible-duplicate";
@@ -98,6 +101,8 @@ public static class ApiProblems
             "This route does not accept that HTTP method."),
         StatusCodes.Status415UnsupportedMediaType => Problem(status, UnsupportedMediaTypeCode, "Unsupported media type",
             "Send the body as application/json."),
+        StatusCodes.Status413PayloadTooLarge => Problem(status, TooLargeCode, "Too large",
+            "The request body is larger than this route accepts."),
         _ => Problem(status, status >= 500 ? ServerErrorCode : $"http-{status}",
             ReasonPhrases.GetReasonPhrase(status) is { Length: > 0 } phrase ? phrase : "Error"),
     };

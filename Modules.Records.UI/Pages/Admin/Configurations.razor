@@ -167,6 +167,8 @@ else if (_view is not null)
         </section>
     }
 
+    <ConfigurationTransferPanel OnImported="OnImportedAsync" />
+
     <div class="mt-4">
         <h3 class="h6">Number format tokens</h3>
         <table class="table table-sm w-auto">
@@ -224,6 +226,12 @@ else if (_view is not null)
         {
             _loading = false;
         }
+    }
+
+    private async Task OnImportedAsync(string message)
+    {
+        await LoadAsync();
+        _successMessage = message;
     }
 
     private static string AreaId(string area) => "area-" + new string(area.Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant();

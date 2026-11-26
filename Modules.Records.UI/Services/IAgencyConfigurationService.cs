@@ -1,4 +1,5 @@
 using Modules.Records.Application.Configurations.Queries.GetAgencySettings;
+using Modules.Records.Application.Configurations.Transfer;
 using Modules.Records.Application.DTOs;
 
 namespace Modules.Records.UI.Services;
@@ -15,6 +16,12 @@ public interface IAgencyConfigurationService
 
     /// <summary>Returns a setting to its recommended default; a required setting cannot be reset.</summary>
     Task ResetAsync(string key);
+
+    /// <summary>What importing a configuration file would change in the agency, without changing it (roadmap 1.26).</summary>
+    Task<ConfigurationImportPreview> PreviewImportAsync(AgencyConfigurationDocument document, bool changeStateAndTimeZone);
+
+    /// <summary>Applies a configuration file as its preview showed, all or nothing.</summary>
+    Task<ConfigurationImportResult> ImportAsync(AgencyConfigurationDocument document, string baseFingerprint, bool changeStateAndTimeZone);
 
     /// <summary>
     /// Atomically reserves and returns the next formatted IncidentNum for the current agency.
