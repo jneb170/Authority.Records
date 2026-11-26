@@ -196,7 +196,8 @@ internal static class ExportShapes
 /// <c>incident.read</c> still has a juvenile's row withheld or marked. They decide the marking and are never put in the
 /// output. The read stays as narrow as it can: only the dates, only for the ids on rows the caller was already given,
 /// through the aggregates' jurisdiction filter (names, the shared index) and jurisdiction and agency filters
-/// (incidents). Deleted records count too, since more known dates only ever make the test stricter.
+/// (incidents). A deleted name or incident counts too, since more known dates only ever make the test stricter;
+/// the arrests are the caller's own rows, so the arrest read keeps every filter.
 /// </remarks>
 internal sealed class LinkedRecordFacts(IApplicationDbContext db)
 {
@@ -216,7 +217,6 @@ internal sealed class LinkedRecordFacts(IApplicationDbContext db)
         var arrests = (arrestIds ?? []).Distinct().ToList();
         if (arrests.Count > 0)
             _arrestIncidents = await db.Arrests.AsNoTracking()
-                .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
                 .Where(a => arrests.Contains(a.Id))
                 .Select(a => new { a.Id, a.PrimaryIncidentId })
                 .ToDictionaryAsync(a => a.Id, a => a.PrimaryIncidentId, cancellationToken);
