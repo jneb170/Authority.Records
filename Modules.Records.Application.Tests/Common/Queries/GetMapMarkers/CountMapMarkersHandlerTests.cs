@@ -261,6 +261,7 @@ public sealed class CountMapMarkersHandlerTests
         public DbSet<AgencyRole> AgencyRoles => throw new NotImplementedException();
         public DbSet<AgencyModule> AgencyModules => throw new NotImplementedException();
         public DbSet<AgencySequenceCounter>         AgencySequenceCounters         => throw new NotImplementedException();
+        public DbSet<IncidentContributor> IncidentContributors => throw new NotImplementedException();
         public DbSet<PicklistItem>                  PicklistItems                  => throw new NotImplementedException();
         public DbSet<PicklistSetting>               PicklistSettings               => throw new NotImplementedException();
         public DbSet<NameInvolvement> NameInvolvements => throw new NotImplementedException();

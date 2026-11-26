@@ -68,6 +68,7 @@ internal sealed class RecordPageSaveTestDbContext(DbContextOptions<RecordPageSav
     public DbSet<AgencyRole> AgencyRoles { get; set; } = null!;
     public DbSet<AgencyModule> AgencyModules { get; set; } = null!;
     public DbSet<AgencySequenceCounter> AgencySequenceCounters => throw new NotImplementedException();
+    public DbSet<IncidentContributor> IncidentContributors { get; set; } = null!;
     public DbSet<PicklistItem> PicklistItems { get; set; } = null!;
     public DbSet<PicklistSetting> PicklistSettings => throw new NotImplementedException();
     public DbSet<NameInvolvement> NameInvolvements => throw new NotImplementedException();

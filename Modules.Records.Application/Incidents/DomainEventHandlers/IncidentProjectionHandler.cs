@@ -16,7 +16,11 @@ public sealed class IncidentProjectionHandler :
     INotificationHandler<IncidentReopenedDomainEvent>,
     INotificationHandler<IncidentDetailsUpdatedDomainEvent>,
     INotificationHandler<LockAcquiredDomainEvent<Incident>>,
-    INotificationHandler<LockReleasedDomainEvent<Incident>>
+    INotificationHandler<LockReleasedDomainEvent<Incident>>,
+    INotificationHandler<IncidentReviewSubmittedDomainEvent>,
+    INotificationHandler<IncidentReviewWithdrawnDomainEvent>,
+    INotificationHandler<IncidentReviewApprovedDomainEvent>,
+    INotificationHandler<IncidentReviewReturnedDomainEvent>
 {
     private readonly IApplicationDbContext _dbContext;
 
@@ -49,6 +53,7 @@ public sealed class IncidentProjectionHandler :
             createdAtUtc: notification.OccurredOnUtc,
             createdBy: incident.CreatedBy);
         readModel.ApplyRecordedTime(incident.OccurredOnOffsetMinutes, incident.TimeZoneId);
+        readModel.ApplyReviewStatus(incident.ReviewStatus);
 
         _dbContext.IncidentReadModels.Add(readModel);
         await _dbContext.SaveChangesAsync(cancellationToken);
@@ -142,7 +147,44 @@ public sealed class IncidentProjectionHandler :
             return;
 
         readModel.ApplyStatusChange(status);
+        // Opening, closing and reopening also move the review state (roadmap 1.1).
+        await CopyReviewStatusAsync(readModel, cancellationToken);
         await _dbContext.SaveChangesAsync(cancellationToken);
+    }
+
+    // Review events (roadmap 1.1) carry no state of their own: the read model copies the incident's current
+    // review state, which makes replaying any of them idempotent.
+    public Task Handle(IncidentReviewSubmittedDomainEvent notification, CancellationToken cancellationToken)
+        => RefreshReviewStatusAsync(notification.IncidentId, cancellationToken);
+
+    public Task Handle(IncidentReviewWithdrawnDomainEvent notification, CancellationToken cancellationToken)
+        => RefreshReviewStatusAsync(notification.IncidentId, cancellationToken);
+
+    public Task Handle(IncidentReviewApprovedDomainEvent notification, CancellationToken cancellationToken)
+        => RefreshReviewStatusAsync(notification.IncidentId, cancellationToken);
+
+    public Task Handle(IncidentReviewReturnedDomainEvent notification, CancellationToken cancellationToken)
+        => RefreshReviewStatusAsync(notification.IncidentId, cancellationToken);
+
+    private async Task RefreshReviewStatusAsync(Guid incidentId, CancellationToken cancellationToken)
+    {
+        var readModel = await _dbContext.IncidentReadModels
+            .FirstOrDefaultAsync(i => i.Id == incidentId, cancellationToken);
+        if (readModel is null)
+            return;
+
+        await CopyReviewStatusAsync(readModel, cancellationToken);
+        await _dbContext.SaveChangesAsync(cancellationToken);
+    }
+
+    private async Task CopyReviewStatusAsync(IncidentReadModel readModel, CancellationToken cancellationToken)
+    {
+        var reviewStatus = await _dbContext.Incidents.AsNoTracking().IgnoreQueryFilters()
+            .Where(i => i.Id == readModel.Id)
+            .Select(i => i.ReviewStatus)
+            .FirstOrDefaultAsync(cancellationToken);
+        if (reviewStatus is not null)
+            readModel.ApplyReviewStatus(reviewStatus);
     }
 
     public async Task Handle(LockAcquiredDomainEvent<Incident> notification, CancellationToken cancellationToken)
