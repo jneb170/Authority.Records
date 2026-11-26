@@ -7,6 +7,7 @@ using Modules.Records.Application;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Citations.Commands.CreateCitation;
 using Modules.Records.Application.Citations.Commands.SaveCitationPage;
+using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Abstractions;
@@ -70,10 +71,10 @@ public sealed class CitationCourtAppearanceAuditFlowTests : IDisposable
 
         var rows = await AppearanceRowsAsync(citationId);
         Assert.Equal(2, rows.Count);
-        Assert.Equal($"Court appearance set to {Format(FirstAppearance)}.", rows[0].Message);
+        Assert.Equal($"Court appearance set to {Central(FirstAppearance)}.", rows[0].Message);
 
         var changed = rows[1];
-        Assert.Equal($"Court appearance changed from {Format(FirstAppearance)} to {Format(SecondAppearance)}.", changed.Message);
+        Assert.Equal($"Court appearance changed from {Central(FirstAppearance)} to {Central(SecondAppearance)}.", changed.Message);
         Assert.Equal("Citation", changed.RecordType);
         Assert.Equal(_userId, changed.UserId);
         Assert.Equal(_agencyId, changed.AgencyId);
@@ -117,7 +118,52 @@ public sealed class CitationCourtAppearanceAuditFlowTests : IDisposable
 
         var rows = await AppearanceRowsAsync(citationId);
         Assert.Equal(2, rows.Count);
-        Assert.Equal($"Court appearance removed (was {Format(FirstAppearance)}).", rows[1].Message);
+        Assert.Equal($"Court appearance removed (was {Central(FirstAppearance)}).", rows[1].Message);
+    }
+
+    [Fact]
+    public async Task ClearingTheOffenseDetails_WithADemand_NamesBoth()
+    {
+        var citationId = await CreateCitationAsync();
+        await Send(Save(citationId, FirstAppearance, demandedEarlierHearing: true));
+
+        await Send(Save(citationId, FirstAppearance) with { OffenseDetails = null });
+
+        var rows = await AppearanceRowsAsync(citationId);
+        Assert.Equal(
+            $"Court appearance removed (was {Central(FirstAppearance)}). Defendant's demand for an earlier hearing no longer recorded (minimum days to appearance apply).",
+            rows[1].Message);
+    }
+
+    [Fact]
+    public async Task InAStateWhereTheDemandWaivesNothing_ADemandWritesNoRow()
+    {
+        // Only a state whose law lets the demand lift the minimum days keeps it (StateProfile), so elsewhere the
+        // audit must not say "minimum days to appearance waived".
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.AgencyState, "OK"));
+        var citationId = await CreateCitationAsync();
+        await Send(Save(citationId, FirstAppearance));
+
+        await Send(Save(citationId, FirstAppearance, demandedEarlierHearing: true));
+
+        var row = Assert.Single(await AppearanceRowsAsync(citationId));
+        Assert.DoesNotContain("earlier hearing", row.Message);
+    }
+
+    [Fact]
+    public async Task ADemandKeptUnderTexasLaw_IsRecordedAsNoLongerKept_WhenTheAgencyMovesState()
+    {
+        var citationId = await CreateCitationAsync();
+        await Send(Save(citationId, FirstAppearance, demandedEarlierHearing: true));
+
+        // The next save drops the demand, because the new state's law does not let it waive the minimum. Nobody
+        // withdrew it, so the entry says it is no longer recorded.
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.AgencyState, "OK"));
+        await Send(Save(citationId, FirstAppearance, demandedEarlierHearing: true));
+
+        var rows = await AppearanceRowsAsync(citationId);
+        Assert.Equal(2, rows.Count);
+        Assert.Equal("Defendant's demand for an earlier hearing no longer recorded (minimum days to appearance apply).", rows[1].Message);
     }
 
     [Fact]
@@ -136,7 +182,7 @@ public sealed class CitationCourtAppearanceAuditFlowTests : IDisposable
         }
 
         var row = Assert.Single(await AppearanceRowsAsync(citationId));
-        Assert.Equal($"Court appearance set to {Format(FirstAppearance)}.", row.Message);
+        Assert.StartsWith($"Court appearance set to {FirstAppearance:yyyy-MM-dd HH:mm}", row.Message);
     }
 
     private SaveCitationPageCommand Save(Guid citationId, DateTime appearance, bool demandedEarlierHearing = false) => new(
@@ -156,8 +202,16 @@ public sealed class CitationCourtAppearanceAuditFlowTests : IDisposable
             CourtAppearanceLocationId: _courtLocationId,
             DefendantDemandedEarlierHearing: demandedEarlierHearing));
 
-    private static string Format(DateTime wallClock) =>
-        wallClock.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+    /// <summary>
+    /// The appearance as the audit entry shows it for an agency in the default zone, US Central: the wall-clock time as
+    /// stored, then "CST" or "CDT" for that date.
+    /// </summary>
+    private static string Central(DateTime wallClock)
+    {
+        var zone = TimeZoneInfo.FindSystemTimeZoneById("America/Chicago");
+        var abbreviation = zone.IsDaylightSavingTime(DateTime.SpecifyKind(wallClock, DateTimeKind.Unspecified)) ? "CDT" : "CST";
+        return $"{wallClock.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture)} {abbreviation}";
+    }
 
     private async Task<List<AuditLogReadModel>> AppearanceRowsAsync(Guid citationId)
     {

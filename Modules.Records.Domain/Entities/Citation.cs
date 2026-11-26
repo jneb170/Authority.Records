@@ -292,7 +292,9 @@ namespace Modules.Records.Domain.Entities
         /// Records, for the audit trail, that the court appearance time or the defendant's demand for an earlier
         /// hearing changed in this save (#219). Both are kept on <see cref="CitationOffenseDetails"/>, which is saved
         /// beside the citation and raises no events, so the change would otherwise leave no trace of what it was.
-        /// Raises nothing when neither changed. Times are the agency's wall-clock times as entered, compared as stored.
+        /// Raises nothing when neither changed. Times are wall-clock times as entered, compared as stored; the event
+        /// names the zone they are read in (<see cref="CourtAppearanceTimeZoneId"/>, else <see cref="TimeZoneId"/>), so
+        /// the audit entry can show it. Call it after <see cref="UpdateDetails"/>, which may set that zone.
         /// </summary>
         public void RecordCourtAppearanceChange(
             DateTime? previousAppearance,
@@ -304,7 +306,8 @@ namespace Modules.Records.Domain.Entities
                 return;
 
             AddDomainEvent(new CitationCourtAppearanceChangedDomainEvent(
-                Id, previousAppearance, appearance, previousDemandedEarlierHearing, demandedEarlierHearing));
+                Id, previousAppearance, appearance, previousDemandedEarlierHearing, demandedEarlierHearing,
+                CourtAppearanceTimeZoneId ?? TimeZoneId));
         }
 
         /// <summary>Sets or clears the linked Master Location Index record for this citation.</summary>
