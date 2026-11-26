@@ -71,7 +71,7 @@ Check the current code before relying on this list.
 | Height and weight | `Name.HeightInches`, `Name.WeightLbs` | Stored as integers; convert to NCIC's three-character forms only at the interface |
 | Identifiers | `Name.FbiNumber`, `DriversLicenseNumber`, `DriversLicenseStateId`, `SocialSecurityNumber`, `LocalNumber` | SSN and licence numbers are personally identifiable; FBI and state ID numbers come from fingerprint processing |
 | Authentication | ASP.NET Core Identity under `Shared.Infrastructure/Identity`, login pages under `Modules.Records.UI/Pages/Account` | MFA, password rules, lockout, session lock and system-use notification against the IA and AC controls |
-| Audit | `Shared.Infrastructure/Audit` (`AuditInterceptor`, `AuditTrailDomainEventHandler`, `AuditTrailEntry`) and the Logs pages | Whether reads of sensitive records are audited, not only writes; retention; protection from modification; review |
+| Audit | `Shared.Infrastructure/Audit` (`AuditInterceptor`, `AuditTrailDomainEventHandler`, `AuditLogEntryFactory`; rows are `AuditLogReadModel`, table `AuditTrailEntries`) and the Logs pages | Whether reads of sensitive records are audited, not only writes; retention; protection from modification; review |
 | Tenant isolation | EF Core global query filters, `ITenantProvider` | Agency separation is an access-control requirement, and one agency's CJI must not leak to another |
 | Data at rest and in transit | `deploy/aws/`, `Dockerfile`, Caddy configuration, SQLite and SQL Server providers, Data Protection keys, mugshot storage | Encryption with FIPS-validated modules, key handling, backups |
 | Secrets and personal data in events | Outbox and domain events | Identifiers such as SSNs must not be written into event payloads or logs |

@@ -397,8 +397,8 @@ Rows are written in two places, both through `AuditLogEntryFactory`:
 #### `AuditInterceptor`
 EF Core `SaveChangesInterceptor`, registered scoped and added to `AppDbContext`. It does **not** write audit rows: it stamps `CreatedBy`/`CreatedAt` (and the modified pair) on added `AggregateRoot` entities and `ModifiedBy`/`ModifiedAt` on modified ones, except for a save that only takes, renews, releases or takes over a lock (opening a record for editing is not an edit).
 
-#### `AuditTrailEntry`
-Unused. `Shared.Infrastructure/Audit/AuditTrailEntry.cs` is not referenced anywhere in the code and is scheduled for removal; the table it once described is now mapped to `AuditLogReadModel`.
+#### Table name
+The table is called `AuditTrailEntries` for historical reasons. An earlier `AuditTrailEntry` class in `Audit/` mapped nothing and was removed.
 
 ### Identity (`Identity/`)
 
