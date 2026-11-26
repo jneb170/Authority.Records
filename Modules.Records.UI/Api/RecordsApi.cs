@@ -63,6 +63,14 @@ public static class RecordsApi
                     schema.Type = Microsoft.OpenApi.JsonSchemaType.String | Microsoft.OpenApi.JsonSchemaType.Null;
                     schema.Format = "date";
                 }
+                // A time on the clock (WallClockDateTimeJsonConverter): no offset, so not an RFC 3339 date-time.
+                if (context.JsonPropertyInfo?.CustomConverter is WallClockDateTimeJsonConverter)
+                {
+                    schema.Type = Microsoft.OpenApi.JsonSchemaType.String;
+                    schema.Format = null;
+                    schema.Pattern = @"^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d{1,7})?)?)?$";
+                    schema.Description = "The time on the clock, with no offset or Z (2026-11-26T14:30:00), in the zone named by entryTimeZoneId.";
+                }
                 // The web JSON defaults also read a number sent as a string, so the generator describes every number
                 // as "integer or string" with a digits pattern. The API always writes numbers, and a client should
                 // send them: describe them as numbers only, so generated client types are numbers (frontend-shell).
@@ -171,6 +179,7 @@ public static class RecordsApi
         api.MapAuthApi();
         api.MapIncidentApi();
         api.MapNarrativeApi();
+        api.MapArrestApi();
         api.MapNameApi();
         api.MapLocationApi();
         api.MapLookupApi();

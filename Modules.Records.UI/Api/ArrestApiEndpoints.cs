@@ -1,0 +1,275 @@
+using System.Security.Claims;
+using FluentValidation;
+using FluentValidation.Results;
+using MediatR;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Arrests.Commands.AcquireArrestLock;
+using Modules.Records.Application.Arrests.Commands.ArchiveArrest;
+using Modules.Records.Application.Arrests.Commands.CloseArrest;
+using Modules.Records.Application.Arrests.Commands.FinalizeArrest;
+using Modules.Records.Application.Arrests.Commands.OpenArrest;
+using Modules.Records.Application.Arrests.Commands.ReleaseArrestLock;
+using Modules.Records.Application.Arrests.Commands.RenewArrestLock;
+using Modules.Records.Application.Arrests.Commands.RestoreArrest;
+using Modules.Records.Application.Arrests.Commands.SoftDeleteArrest;
+using Modules.Records.Application.Arrests.Commands.TakeOverArrestLock;
+using Modules.Records.Application.Arrests.Queries.GetArrestById;
+using Modules.Records.Application.Arrests.Queries.GetArrestByRecordNumber;
+using Modules.Records.Application.Arrests.Queries.GetArrestsByIncident;
+using Modules.Records.Application.Arrests.Queries.GetArrestsPage;
+using Modules.Records.Application.Arrests.Queries.GetIncidentsByArrest;
+using Modules.Records.Application.Charges.Queries.GetChargesByArrest;
+using Modules.Records.Application.Common.Paging;
+using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Incidents.Queries.GetIncidentById;
+using Modules.Records.Application.Narratives.Commands.CreateNarrative;
+using Modules.Records.Application.Narratives.Queries.GetNarrativesByOwner;
+using Modules.Records.Domain.Common;
+
+namespace Modules.Records.UI.Api;
+
+/// <summary>
+/// Arrests over HTTP (roadmap 1.25 slice B): list, read, create, save under the record lock, the lifecycle (open,
+/// finalize, close, archive), delete and restore, the arrest's charges, incidents and narratives, and the arrests on an
+/// incident. Each endpoint sends the MediatR request the arrest pages send (see <c>ArrestService</c> and
+/// <c>NarrativeService</c>), so permissions, validation, the demo quota, lock ownership and lifecycle rules are the
+/// server's. The tenant query filters decide what exists: another agency's arrest is a 404.
+/// </summary>
+/// <remarks>
+/// <para>Editing follows the page: acquire the lock, save (renewing it while the edit takes longer than the agency's
+/// lock timeout), release it. The transitions and the delete are the page's while it edits the arrest, so they are
+/// refused while another user holds a live lock on it.</para>
+/// <para>Times are the time on the clock with the IANA zone it was entered in (#134 step 4), as the commands take them;
+/// see <see cref="WallClockDateTimeJsonConverter"/>. An arrest's incidents are linked and unlinked through the save, as
+/// on the page, which does so under the arrest's lock: the stand-alone link commands, which check neither the lock nor
+/// the arrest's status, are not exposed.</para>
+/// <para>A deleted arrest leaves the arrest read model, so every route but restore answers 404 for it.</para>
+/// <para>The arrestee snapshot's SSN is masked in every answer (<c>***-**-1234</c>); a save that sends the mask back
+/// keeps the stored number.</para>
+/// </remarks>
+public static class ArrestApiEndpoints
+{
+    public static RouteGroupBuilder MapArrestApi(this RouteGroupBuilder api)
+    {
+        var arrests = api.MapGroup("/arrests").WithTags("Arrests");
+
+        arrests.MapGet("/", ListAsync).Produces<PagedResult<ArrestDto>>()
+            .WithSummary("One page of the agency's arrests, filtered and sorted as on the Arrests list");
+        arrests.MapGet("/{id:guid}", GetAsync).WithName(GetRouteName).Produces<ArrestDto>()
+            .WithSummary("One arrest");
+        arrests.MapGet("/by-number/{recordNumber:long}", GetByRecordNumberAsync).Produces<ArrestDto>()
+            .WithSummary("One arrest, by its record number (the number in the arrest pages' addresses)");
+        arrests.MapPost("/", CreateAsync).Produces<ArrestDto>(StatusCodes.Status201Created)
+            .WithSummary("Create a draft arrest")
+            .WithDescription("arrestedAt is the time on the clock in entryTimeZoneId (else the agency's zone), with no offset. "
+                + "201 with the record; or with only { recordNumber } when your roles may create but not read it.");
+        arrests.MapPut("/{id:guid}", SaveAsync).Produces<ArrestDto>().Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Save the arrest's fields, its arrestee snapshot, and its incident and charge links (requires the lock)")
+            .WithDescription("Replaces every field it carries. An arrest type is required when the agency's ArrestType picklist setting says so.");
+        arrests.MapDelete("/{id:guid}", DeleteAsync).Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Delete the arrest (it can be restored)");
+        arrests.MapPost("/{id:guid}/restore", RestoreAsync).Produces<ArrestDto>().Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Restore a deleted arrest");
+
+        arrests.MapPost("/{id:guid}/open", OpenAsync).Produces<ArrestDto>().Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Open a draft arrest");
+        arrests.MapPost("/{id:guid}/finalize", FinalizeAsync).Produces<ArrestDto>().Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Mark an open arrest final");
+        arrests.MapPost("/{id:guid}/close", CloseAsync).Produces<ArrestDto>().Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Close an open arrest")
+            .WithDescription("Refused (422) when the agency's lifecycle rules are not met, as on the page; there is no override.");
+        arrests.MapPost("/{id:guid}/archive", ArchiveAsync).Produces<ArrestDto>().Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Archive a closed arrest");
+
+        arrests.MapPost("/{id:guid}/lock", AcquireLockAsync).Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Acquire the arrest's edit lock");
+        arrests.MapPost("/{id:guid}/lock/renew", RenewLockAsync).Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Renew the edit lock you hold");
+        arrests.MapDelete("/{id:guid}/lock", ReleaseLockAsync).Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Release the edit lock you hold");
+        arrests.MapPost("/{id:guid}/lock/take-over", TakeOverLockAsync).Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Take over another user's live lock on the arrest, with the reason")
+            .WithDescription("Allowed where the agency's lock takeover setting includes one of your roles and you may edit arrests. "
+                + "The former holder's next save is refused and told who took the lock and why.");
+
+        arrests.MapGet("/{id:guid}/charges", ListChargesAsync).Produces<IReadOnlyList<RecordChargeDto>>()
+            .WithSummary("The charges on the arrest");
+        arrests.MapGet("/{id:guid}/incidents", ListIncidentsAsync).Produces<IReadOnlyList<IncidentArrestLinkDto>>()
+            .WithSummary("The incidents the arrest is linked to");
+        arrests.MapGet("/{id:guid}/narratives", ListNarrativesAsync).Produces<IReadOnlyList<NarrativeDto>>()
+            .WithSummary("The arrest's narratives, in display order");
+        arrests.MapPost("/{id:guid}/narratives", AddNarrativeAsync).Produces<NarrativeDto>(StatusCodes.Status201Created)
+            .WithSummary("Add a narrative to the arrest")
+            .WithDescription("Refused (422) once the arrest is closed, archived or deleted. "
+                + "201 with the narrative; or with only { recordNumber } when your roles may add narratives but not read them.");
+
+        api.MapGet("/incidents/{id:guid}/arrests", ListByIncidentAsync).WithTags("Arrests").Produces<IReadOnlyList<ArrestDto>>()
+            .WithSummary("The arrests linked to an incident");
+
+        return arrests;
+    }
+
+    private const string GetRouteName = "api.v1.arrests.get";
+
+    private static async Task<PagedResult<ArrestDto>> ListAsync([AsParameters] ArrestListParameters parameters, ISender sender, CancellationToken ct)
+    {
+        var page = await sender.Send(new GetArrestsPageQuery(
+            NullIfBlank(parameters.SuspectContains),
+            parameters.ArrestedFrom?.ToDateTime(TimeOnly.MinValue),
+            parameters.ArrestedTo?.ToDateTime(TimeOnly.MinValue),
+            NullIfBlank(parameters.Status),
+            parameters.Sort ?? ArrestListSortFields.RecordNumber,
+            parameters.Descending ?? true,
+            parameters.Page ?? 1,
+            parameters.PageSize ?? ListPaging.DefaultPageSize), ct);
+        return page with { Items = page.Items.Select(ApiSnapshots.Mask).ToList() };
+    }
+
+    private static async Task<IResult> GetAsync(Guid id, ISender sender, CancellationToken ct) =>
+        await sender.Send(new GetArrestByIdQuery(id), ct) is { } arrest
+            ? TypedResults.Ok(ApiSnapshots.Mask(arrest))
+            : ApiProblems.NotFound("arrest");
+
+    private static async Task<IResult> GetByRecordNumberAsync(long recordNumber, ISender sender, CancellationToken ct) =>
+        await sender.Send(new GetArrestByRecordNumberQuery(recordNumber), ct) is { } arrest
+            ? TypedResults.Ok(ApiSnapshots.Mask(arrest))
+            : ApiProblems.NotFound("arrest");
+
+    private static async Task<IResult> CreateAsync(CreateArrestRequest request, ISender sender, LinkGenerator links, HttpContext http, CancellationToken ct)
+    {
+        var recordNumber = await sender.Send(request.ToCommand(), ct);
+
+        // The create has happened: whatever the read-back says, answer 201 so a client does not create it twice.
+        var arrest = await ApiRecordWrites.ReadBackAsync(() => sender.Send(new GetArrestByRecordNumberQuery(recordNumber), ct));
+        return arrest is null
+            ? TypedResults.Created((string?)null, new CreatedRecordResponse(recordNumber))
+            : TypedResults.Created(links.GetPathByName(http, GetRouteName, new { id = arrest.Id }), ApiSnapshots.Mask(arrest));
+    }
+
+    private static async Task<IResult> SaveAsync(Guid id, UpdateArrestRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct)
+    {
+        var ssn = request.AtTimeOfName?.SocialSecurityNumber;
+        if (ApiSnapshots.IsMasked(ssn))
+        {
+            // The masked value a read returned, sent back: keep the stored number. A mask that is not this arrestee's,
+            // or that a role which may save but not read sends, cannot be turned back into a number.
+            ArrestDto? stored;
+            try
+            {
+                stored = await sender.Send(new GetArrestByIdQuery(id), ct);
+                if (stored is null)
+                    return ApiProblems.NotFound("arrest"); // as the save itself would answer
+            }
+            catch (UnauthorizedAccessException)
+            {
+                stored = null;
+            }
+
+            ssn = ApiSnapshots.Unmask(ssn, stored?.AtTimeOfName?.SocialSecurityNumber);
+            if (ssn is null)
+                return ApiProblems.ForException(new ValidationException(
+                [
+                    new ValidationFailure("AtTimeOfName.SocialSecurityNumber",
+                        "Send a new number, or the masked number a read of this arrest returned to keep the stored one."),
+                ]))!;
+        }
+
+        return await ChangeAsync(request.ToCommand(id, ssn), id, sender, users, user, ct);
+    }
+
+    private static Task<IResult> OpenAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ChangeAsync(new OpenArrestCommand(id), id, sender, users, user, ct);
+
+    private static Task<IResult> FinalizeAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ChangeAsync(new FinalizeArrestCommand(id), id, sender, users, user, ct);
+
+    // Force stays false: no page closes past the lifecycle checks, so neither does the API.
+    private static Task<IResult> CloseAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ChangeAsync(new CloseArrestCommand(id, Force: false), id, sender, users, user, ct);
+
+    private static Task<IResult> ArchiveAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ChangeAsync(new ArchiveArrestCommand(id), id, sender, users, user, ct);
+
+    private static Task<IResult> RestoreAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ChangeAsync(new RestoreArrestCommand(id), id, sender, users, user, ct);
+
+    private static Task<IResult> DeleteAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ApiRecordWrites.SendAsync(new SoftDeleteArrestCommand(id), Locked(id, sender), sender, users, user, ct);
+
+    /// <summary>A change, then the arrest read back (204 for a role that may change arrests but not read them).</summary>
+    private static Task<IResult> ChangeAsync(IRequest command, Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ApiRecordWrites.ChangeAsync(command, Locked(id, sender), c => sender.Send(new GetArrestByIdQuery(id), c), sender, users, user, ct, ApiSnapshots.Mask);
+
+    private static Task<IResult> AcquireLockAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ApiRecordWrites.SendAsync(new AcquireArrestLockCommand(id), Locked(id, sender), sender, users, user, ct);
+
+    private static Task<IResult> RenewLockAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ApiRecordWrites.SendAsync(new RenewArrestLockCommand(id), Locked(id, sender), sender, users, user, ct);
+
+    private static Task<IResult> ReleaseLockAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ApiRecordWrites.SendAsync(new ReleaseArrestLockCommand(id), Locked(id, sender), sender, users, user, ct);
+
+    private static Task<IResult> TakeOverLockAsync(Guid id, ReasonRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ApiRecordWrites.SendAsync(new TakeOverArrestLockCommand(id, request.Reason ?? string.Empty), Locked(id, sender), sender, users, user, ct);
+
+    private static LockedRecord Locked(Guid id, ISender sender) => new("arrest", id, async ct =>
+        await sender.Send(new GetArrestByIdQuery(id), ct) is { } arrest
+            ? new LockState(arrest.IsLocked, arrest.LockedByUserId)
+            : null);
+
+    // The lists under an arrest answer an empty list for one the caller cannot see; the API reads it first and says 404.
+    private static async Task<IResult> ListChargesAsync(Guid id, ISender sender, CancellationToken ct) =>
+        await sender.Send(new GetArrestByIdQuery(id), ct) is null
+            ? ApiProblems.NotFound("arrest")
+            : TypedResults.Ok(await sender.Send(new GetChargesByArrestQuery(id), ct));
+
+    private static async Task<IResult> ListIncidentsAsync(Guid id, ISender sender, CancellationToken ct) =>
+        await sender.Send(new GetArrestByIdQuery(id), ct) is null
+            ? ApiProblems.NotFound("arrest")
+            : TypedResults.Ok(await sender.Send(new GetIncidentsByArrestQuery(id), ct));
+
+    private static async Task<IResult> ListNarrativesAsync(Guid id, ISender sender, CancellationToken ct) =>
+        await sender.Send(new GetArrestByIdQuery(id), ct) is null
+            ? ApiProblems.NotFound("arrest")
+            : TypedResults.Ok(await sender.Send(new GetNarrativesByOwnerQuery(NarrativeOwnerTypes.Arrest, id), ct));
+
+    private static async Task<IResult> AddNarrativeAsync(Guid id, CreateRecordNarrativeRequest request, ISender sender, CancellationToken ct)
+    {
+        var recordNumber = await sender.Send(new CreateNarrativeCommand(
+            NarrativeOwnerTypes.Arrest, id, request.Title ?? string.Empty, request.Content ?? string.Empty), ct);
+
+        var narratives = await ApiRecordWrites.ReadBackAsync(() => sender.Send(new GetNarrativesByOwnerQuery(NarrativeOwnerTypes.Arrest, id), ct));
+        return narratives?.FirstOrDefault(n => n.RecordNumber == recordNumber) is { } narrative
+            ? TypedResults.Created($"{ApiRoutes.V1}/narratives/{narrative.Id}", narrative)
+            : TypedResults.Created($"{ApiRoutes.V1}/arrests/{id}/narratives", new CreatedRecordResponse(recordNumber));
+    }
+
+    private static async Task<IResult> ListByIncidentAsync(Guid id, ISender sender, CancellationToken ct)
+    {
+        if (await sender.Send(new GetIncidentByIdQuery(id), ct) is null)
+            return ApiProblems.NotFound("incident");
+
+        var arrests = await sender.Send(new GetArrestsByIncidentQuery(id), ct);
+        return TypedResults.Ok(arrests.Select(ApiSnapshots.Mask).ToList());
+    }
+
+    private static string? NullIfBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
+}
+
+/// <summary>The Arrests list's filters, sort and page as query string values. Every one is optional.</summary>
+/// <param name="SuspectContains">Contained in the arrestee's last or business name, first name, or "Last, First", ignoring case.</param>
+/// <param name="ArrestedFrom">Arrested on or after this date (<c>2026-11-01</c>).</param>
+/// <param name="ArrestedTo">Arrested on or before this date (the whole day).</param>
+/// <param name="Status">Contained in the status, ignoring case.</param>
+/// <param name="Sort">One of <see cref="ArrestListSortFields"/>: num (the default), arrestnum, suspect, arrestedat, status.</param>
+/// <param name="Page">1-based. A page past the last returns the last page.</param>
+/// <param name="PageSize">Rows per page, 1 to <see cref="ListPaging.MaxPageSize"/>.</param>
+public sealed record ArrestListParameters(
+    string? SuspectContains = null,
+    DateOnly? ArrestedFrom = null,
+    DateOnly? ArrestedTo = null,
+    string? Status = null,
+    string? Sort = null,
+    bool? Descending = null,
+    int? Page = null,
+    int? PageSize = null);

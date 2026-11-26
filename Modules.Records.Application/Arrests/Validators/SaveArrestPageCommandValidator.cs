@@ -3,6 +3,7 @@ using FluentValidation;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Arrests.Commands.SaveArrestPage;
 using Modules.Records.Application.Common;
+using Microsoft.EntityFrameworkCore;
 
 namespace Modules.Records.Application.Arrests.Validators;
 
@@ -26,6 +27,13 @@ public sealed class SaveArrestPageCommandValidator : AbstractValidator<SaveArres
                 if (await EntryTimeValidation.IsEnteredAsync(dbFactory, db => db.Arrests.Where(a => a.Id == cmd.ArrestId).Select(a => new StoredRecordTime(a.ArrestedAt, a.ArrestedAtUtc, a.ArrestedAtOffsetMinutes)), at, cmd.ArrestedAtChoice, cancellationToken))
                     EntryTimeValidation.AddFailures(context, agencyClock, at, cmd.EntryTimeZoneId, cmd.ArrestedAtChoice, "Arrest time cannot be in the future.");
             });
+
+        // The arrest page marks the arrest type required when the agency's picklist setting says so (1.25 slice B:
+        // the page's rule, held here so every client meets it).
+        RuleFor(x => x.ArrestTypeId)
+            .MustAsync(async (cmd, typeId, cancellationToken) =>
+                typeId is not null || dbFactory is null || !await ArrestTypeRequiredAsync(dbFactory, cmd.ArrestId, cancellationToken))
+            .WithMessage("Arrest type is required.");
 
         RuleFor(x => x.IncidentIdsToAdd)
             .Must(ids => ids is null || ids.All(id => id != Guid.Empty))
@@ -59,5 +67,18 @@ public sealed class SaveArrestPageCommandValidator : AbstractValidator<SaveArres
         RuleFor(x => x.EntryTimeZoneId)
             .Must(EntryTimeZone.IsValid)
             .WithMessage(EntryTimeZone.InvalidMessage);
+    }
+
+    /// <summary>Whether the agency the arrest belongs to requires an arrest type (its <see cref="PicklistTypes.ArrestType"/> setting).</summary>
+    private static async Task<bool> ArrestTypeRequiredAsync(IApplicationDbContextFactory dbFactory, Guid arrestId, CancellationToken cancellationToken)
+    {
+        await using var lease = dbFactory.Create();
+        var db = lease.Context;
+        return await (
+            from arrest in db.Arrests
+            where arrest.Id == arrestId
+            join setting in db.PicklistSettings on arrest.AgencyId equals setting.AgencyId
+            where setting.PicklistType == PicklistTypes.ArrestType && setting.IsRequired
+            select setting.Id).AnyAsync(cancellationToken);
     }
 }

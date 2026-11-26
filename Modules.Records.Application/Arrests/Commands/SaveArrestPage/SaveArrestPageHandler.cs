@@ -1,5 +1,6 @@
 using Modules.Records.Domain.Common;
 using Modules.Records.Application.Names.Merging;
+using Modules.Records.Application.Names.Profile;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -56,9 +57,18 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
             .FirstOrDefaultAsync(a => a.Id == request.ArrestId && a.JurisdictionId == jurisdictionId, cancellationToken)
             ?? throw new InvalidOperationException("Arrest not found.");
 
+        // The page offers the agency's active arrest types; a value left as it was is kept even once deactivated.
+        await NameProfileRules.EnsurePicklistItemAsync(
+            _dbContext, _tenantProvider, PicklistTypes.ArrestType, request.ArrestTypeId, arrest.ArrestTypeId, "arrest type", cancellationToken);
+
         // A retired name resolves to the record it was merged into.
         var name = await ActiveNames.FindAsync(_dbContext, request.NameId, jurisdictionId, cancellationToken)
             ?? throw new InvalidOperationException("Linked name not found.");
+
+        // A new location must be one of the jurisdiction's, as on create; the page offers only those.
+        if (request.LocationId is { } locationId && locationId != arrest.LocationId
+            && !await _dbContext.Locations.AsNoTracking().AnyAsync(l => l.Id == locationId && l.JurisdictionId == jurisdictionId, cancellationToken))
+            throw new InvalidOperationException("Linked location not found.");
 
         if (request.PrimaryIncidentId.HasValue)
         {

@@ -371,3 +371,128 @@ public sealed class CalendarDateJsonConverter : JsonConverter<DateTime?>
             writer.WriteNullValue();
     }
 }
+
+/// <summary>
+/// Reads a time as the arrest and citation screens enter it: the time on the clock (<c>2026-11-26T14:30:00</c>, with or
+/// without seconds, or a date alone), read in the zone named beside it (<c>entryTimeZoneId</c>, else the agency's).
+/// A value with an offset or <c>Z</c> is refused: the commands take the time on the clock, not an instant, and the
+/// JSON reader would otherwise move it into the server's own zone. Written the same way, as the record keeps it.
+/// </summary>
+public sealed class WallClockDateTimeJsonConverter : JsonConverter<DateTime>
+{
+    private static readonly string[] Formats =
+        ["yyyy-MM-dd'T'HH:mm", "yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd'T'HH:mm:ss.FFFFFFF", "yyyy-MM-dd"];
+
+    public override DateTime Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType == JsonTokenType.String
+            && DateTime.TryParseExact(reader.GetString(), Formats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var value))
+            return DateTime.SpecifyKind(value, DateTimeKind.Unspecified);
+
+        throw new JsonException("Expected the time on the clock, such as 2026-11-26T14:30:00, with no offset or Z; name its zone in entryTimeZoneId.");
+    }
+
+    public override void Write(Utf8JsonWriter writer, DateTime value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(value.ToString("yyyy-MM-dd'T'HH:mm:ss.FFFFFFF", CultureInfo.InvariantCulture));
+}
+
+/// <summary>
+/// A new arrest, as the Arrest create page sends it. <c>arrestedAt</c> is the time on the clock in
+/// <c>entryTimeZoneId</c> (an IANA id such as <c>America/Chicago</c>; left out, the agency's zone).
+/// </summary>
+/// <param name="IncidentRecordNumbers">The incidents the arrest is linked to, by record number (every incident read carries it).</param>
+/// <param name="PrimaryIncidentId">The incident the arrest is made on; it is linked too.</param>
+/// <param name="ArrestedAtChoice">For a time that happened twice as the clocks went back: 0 the second (standard time), 1 the first (daylight time). Left out, such a time is a 400.</param>
+/// <param name="ArrestedAtTimeUnknown">Only the date is known; the time of day is not.</param>
+public sealed record CreateArrestRequest(
+    Guid NameId,
+    [property: JsonConverter(typeof(WallClockDateTimeJsonConverter))] DateTime ArrestedAt,
+    IReadOnlyList<long>? IncidentRecordNumbers = null,
+    string? ArrestNum = null,
+    Guid? PrimaryIncidentId = null,
+    Guid? LocationId = null,
+    string? EntryTimeZoneId = null,
+    Modules.Records.Domain.Common.AmbiguousTimeChoice? ArrestedAtChoice = null,
+    bool ArrestedAtTimeUnknown = false)
+{
+    public Modules.Records.Application.Arrests.Commands.CreateArrest.CreateArrestCommand ToCommand() => new(
+        NameId, ArrestedAt, IncidentRecordNumbers ?? [], ArrestNum ?? string.Empty, PrimaryIncidentId, LocationId,
+        EntryTimeZoneId, ArrestedAtChoice, ArrestedAtTimeUnknown);
+}
+
+/// <summary>
+/// A save of the arrest page, sent while holding the arrest's lock. Like the page's Save it replaces every field it
+/// carries: a field left out is cleared. Incidents and charges are linked and unlinked by the lists to add and remove;
+/// the primary incident is always linked. <c>arrestedAt</c> is the time on the clock in <c>entryTimeZoneId</c>; sent
+/// back as a read returned it, the arrest keeps its time and zone.
+/// </summary>
+/// <param name="AtTimeOfName">The arrestee as they were at the arrest. Left out, it is copied from the linked name when
+/// the name changes or the arrest has none yet, and otherwise kept.</param>
+/// <param name="ArrestedAtChoice">For a time that happened twice as the clocks went back: 0 the second (standard time), 1 the first (daylight time).</param>
+public sealed record UpdateArrestRequest(
+    Guid NameId,
+    [property: JsonConverter(typeof(WallClockDateTimeJsonConverter))] DateTime ArrestedAt,
+    Guid? ArrestTypeId = null,
+    string? ArrestNum = null,
+    Guid? LocationId = null,
+    Guid? PrimaryIncidentId = null,
+    IReadOnlyList<Guid>? IncidentIdsToAdd = null,
+    IReadOnlyList<Guid>? IncidentIdsToRemove = null,
+    IReadOnlyList<Guid>? ChargeIdsToAdd = null,
+    IReadOnlyList<Guid>? ChargeIdsToRemove = null,
+    NameSnapshotRequest? AtTimeOfName = null,
+    string? EntryTimeZoneId = null,
+    Modules.Records.Domain.Common.AmbiguousTimeChoice? ArrestedAtChoice = null)
+{
+    public Modules.Records.Application.Arrests.Commands.SaveArrestPage.SaveArrestPageCommand ToCommand(Guid arrestId, string? socialSecurityNumber) => new(
+        arrestId, NameId, ArrestedAt, ArrestTypeId, ArrestNum ?? string.Empty, LocationId, PrimaryIncidentId,
+        IncidentIdsToAdd, IncidentIdsToRemove, ChargeIdsToAdd, ChargeIdsToRemove,
+        AtTimeOfName?.ToInput(socialSecurityNumber), EntryTimeZoneId, ArrestedAtChoice);
+}
+
+/// <summary>
+/// A person or business as they were on a record (an arrest, a citation): the snapshot the record keeps beside the
+/// linked name. Dates of birth and death are calendar dates.
+/// </summary>
+/// <param name="SocialSecurityNumber">A new number, or the masked value a read returned (<c>***-**-1234</c>) to keep
+/// the stored one. Left out, the stored number is cleared.</param>
+public sealed record NameSnapshotRequest(
+    string NameType,
+    string LastOrBusinessName,
+    string? FirstName = null,
+    string? MiddleName = null,
+    Guid? SexId = null,
+    Guid? RaceId = null,
+    [property: JsonConverter(typeof(CalendarDateJsonConverter))] DateTime? DateOfBirth = null,
+    string? DriversLicenseNumber = null,
+    Guid? DriversLicenseStateId = null,
+    int? HeightInches = null,
+    int? WeightLbs = null,
+    Guid? HairColorId = null,
+    Guid? EyeColorId = null,
+    Guid? SuffixId = null,
+    string? PlaceOfBirth = null,
+    string? FbiNumber = null,
+    string? LocalNumber = null,
+    string? PrimaryPhone = null,
+    string? PrimaryPhoneExtension = null,
+    string? WorkPhone = null,
+    string? WorkPhoneExtension = null,
+    string? OtherPhone = null,
+    string? OtherPhoneExtension = null,
+    string? SocialSecurityNumber = null,
+    bool IsCitizen = false,
+    [property: JsonConverter(typeof(CalendarDateJsonConverter))] DateTime? DeceasedDate = null,
+    NameSnapshotAddressDto? PrimaryAddress = null,
+    NameSnapshotAddressDto? SecondaryAddress = null)
+{
+    /// <param name="socialSecurityNumber">The number to store: the one sent, or the stored one its mask stood for.</param>
+    public NameSnapshotInput ToInput(string? socialSecurityNumber) => new(
+        NameType, LastOrBusinessName, FirstName, MiddleName, SexId, RaceId, DateOfBirth, DriversLicenseNumber,
+        DriversLicenseStateId, HeightInches, WeightLbs, HairColorId, EyeColorId, SuffixId, PlaceOfBirth, FbiNumber,
+        LocalNumber, PrimaryPhone, PrimaryPhoneExtension, WorkPhone, WorkPhoneExtension, OtherPhone, OtherPhoneExtension,
+        socialSecurityNumber, IsCitizen, DeceasedDate, PrimaryAddress, SecondaryAddress);
+}
+
+/// <summary>A narrative to add to an arrest or a citation (they have no supplements).</summary>
+public sealed record CreateRecordNarrativeRequest(string? Title, string? Content);
