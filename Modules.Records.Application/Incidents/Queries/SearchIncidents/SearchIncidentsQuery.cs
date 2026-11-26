@@ -14,7 +14,8 @@ namespace Modules.Records.Application.Incidents.Queries.SearchIncidents;
 /// <param name="Term">
 /// What to look for. Empty or whitespace matches every incident, so the first page is the agency's newest incidents:
 /// what someone attaching an arrest to the report they just wrote wants to see. Paging through it shows nothing the
-/// Incidents list (<see cref="GetIncidentsPageQuery"/>, the same permission) does not.
+/// Incidents list (<see cref="GetIncidentsPageQuery"/>, the same permission) does not: the list leaves archived reports
+/// out until its status filter asks for them, and the search includes them.
 /// </param>
 /// <remarks>
 /// Unlike the Incidents list, the search includes archived reports, so <see cref="IncidentsPage.HiddenArchivedCount"/>

@@ -80,57 +80,61 @@
                         {
                             <LoadingSpinner />
                         }
-                        else if (_error is not null)
-                        {
-                            <div class="alert alert-danger py-2">@_error</div>
-                        }
-                        else if (_results is not null)
-                        {
-                            @if (_results.TotalCount == 0)
-                            {
-                                <p class="text-muted small mb-0">No incidents found.</p>
-                            }
-                            else
-                            {
-                                @if (_results.TotalPages > 1)
-                                {
-                                    <p class="text-muted small mb-2" role="status">
-                                        <i class="bi bi-info-circle me-1" aria-hidden="true"></i>
-                                        @if (string.IsNullOrWhiteSpace(_resultsTerm))
-                                        {
-                                            @:The agency's incidents, newest first: @_results.TotalCount in all. Search for a number or words from the description to narrow them.
-                                        }
-                                        else
-                                        {
-                                            @:@_results.TotalCount incidents match. Add more of the number or description to narrow the search, or page through them below.
-                                        }
-                                    </p>
-                                }
-                                <div class="list-group list-group-flush">
-                                    @foreach (var incident in _results.Items)
-                                    {
-                                        <button type="button" class="list-group-item list-group-item-action py-2" @onclick="() => SelectAsync(incident)">
-                                            <div class="d-flex justify-content-between align-items-start">
-                                                <div>
-                                                    <span class="fw-semibold">@FormatIncident(incident)</span>
-                                                    @if (!string.IsNullOrWhiteSpace(incident.Details.Description))
-                                                    {
-                                                        <div class="text-muted small">@incident.Details.Description</div>
-                                                    }
-                                                </div>
-                                                <span class="text-muted small ms-3 text-nowrap">#@incident.RecordNumber</span>
-                                            </div>
-                                        </button>
-                                    }
-                                </div>
-                                <ListPager PageNumber="@_results.PageNumber" PageSize="@_results.PageSize" TotalCount="@_results.TotalCount"
-                                           ItemCount="@_results.Items.Count" Disabled="@_paging" AriaLabel="Incident search pages"
-                                           OnPageChanged="GoToPageAsync" OnPageSizeChanged="ChangePageSizeAsync" />
-                            }
-                        }
                         else
                         {
-                            <p class="text-muted small mb-0">Enter a search term to find an incident record, or search with nothing entered to list the newest.</p>
+                            @if (_error is not null)
+                            {
+                                <div class="alert alert-danger py-2">@_error</div>
+                            }
+                            @* A failed page load keeps the page shown under its error, so Previous or Next can try again. *@
+                            @if (_results is not null)
+                            {
+                                @if (_results.TotalCount == 0)
+                                {
+                                    <p class="text-muted small mb-0">No incidents found.</p>
+                                }
+                                else
+                                {
+                                    @if (_results.TotalPages > 1)
+                                    {
+                                        <p class="text-muted small mb-2" role="status">
+                                            <i class="bi bi-info-circle me-1" aria-hidden="true"></i>
+                                            @if (string.IsNullOrWhiteSpace(_resultsTerm))
+                                            {
+                                                @:The agency's incidents, newest first: @_results.TotalCount in all. Search for a number or words from the description to narrow them.
+                                            }
+                                            else
+                                            {
+                                                @:@_results.TotalCount incidents match. Add more of the number or description to narrow the search, or page through them below.
+                                            }
+                                        </p>
+                                    }
+                                    <div class="list-group list-group-flush">
+                                        @foreach (var incident in _results.Items)
+                                        {
+                                            <button type="button" class="list-group-item list-group-item-action py-2" @onclick="() => SelectAsync(incident)">
+                                                <div class="d-flex justify-content-between align-items-start">
+                                                    <div>
+                                                        <span class="fw-semibold">@FormatIncident(incident)</span>
+                                                        @if (!string.IsNullOrWhiteSpace(incident.Details.Description))
+                                                        {
+                                                            <div class="text-muted small">@incident.Details.Description</div>
+                                                        }
+                                                    </div>
+                                                    <span class="text-muted small ms-3 text-nowrap">#@incident.RecordNumber</span>
+                                                </div>
+                                            </button>
+                                        }
+                                    </div>
+                                    <ListPager PageNumber="@_results.PageNumber" PageSize="@_results.PageSize" TotalCount="@_results.TotalCount"
+                                               ItemCount="@_results.Items.Count" Disabled="@_paging" AriaLabel="Incident search pages"
+                                               OnPageChanged="GoToPageAsync" OnPageSizeChanged="ChangePageSizeAsync" />
+                                }
+                            }
+                            else if (_error is null)
+                            {
+                                <p class="text-muted small mb-0">Enter a search term to find an incident record, or search with nothing entered to list the newest.</p>
+                            }
                         }
                     </div>
 
@@ -209,7 +213,15 @@
         catch (Exception ex)
         {
             if (version == _loadVersion)
+            {
                 _error = ex.Message;
+                // The list shown was for the previous term, so a failed new search shows none.
+                if (newSearch)
+                {
+                    _results = null;
+                    _resultsTerm = null;
+                }
+            }
         }
         finally
         {
