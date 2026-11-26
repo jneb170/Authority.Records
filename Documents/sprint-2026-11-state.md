@@ -421,3 +421,11 @@ what other decisions are needed: none block the sprint (theme pick, required che
   Permissions PR 3 (agency structure) opens next.
 - 20:34 NIBRS #275: review freeze applied to everything 1.2 writes on an incident; arrest
   and citation arrestee fields are not frozen; merges when CI is green.
+- 20:42 **Demo fix changed.** Incidents answered (messages crossed): no seed change;
+  on #279 the Blazor Open action submits and approves in one step when `CanApproveNow`
+  (mode SelfApproval, holds `incident.approve`, wrote or changed the report). Accepted.
+  Limit: a visitor cannot open a seeded draft they have not changed. #279 aims to merge by
+  21:15; QA re-tests (new steps sent), then deploy. Asked Incidents whether the seeder
+  writes `ReportApprovalMode=SelfApproval` on an existing database; if not, hand-start
+  "Demo reset" after the deploy. Board text still says "demo agency set to open reports
+  without review"; correct it at the deploy.
