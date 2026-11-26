@@ -23,13 +23,15 @@ namespace Infrastructure.IntegrationTests.Audit;
 
 /// <summary>
 /// Roadmap 1.4: every read now writes its access row, and on the production SQLite provider writes are serialized.
-/// Many sessions reading at once against a file database, with the production writer (a context of its own per row),
-/// must all be audited and none refused for want of the audit log (D9).
+/// Many sessions reading at once against a file database while others save reports, with the production writer (a
+/// context of its own per row), must all be audited and none refused for want of the audit log (D9).
 /// </summary>
 public sealed class AccessAuditLoadTests(ITestOutputHelper output) : IDisposable
 {
     private const int Sessions = 20;
     private const int ReadsPerSession = 10;
+    // One: concurrent creates race for the next record number, which is not what this measures.
+    private const int Writers = 1;
 
     private readonly string _directory = Directory.CreateTempSubdirectory("audit-load-").FullName;
     private readonly Guid _jurisdictionId = Guid.NewGuid();
@@ -52,6 +54,25 @@ public sealed class AccessAuditLoadTests(ITestOutputHelper output) : IDisposable
         var failures = new System.Collections.Concurrent.ConcurrentBag<Exception>();
         var watch = Stopwatch.StartNew();
 
+        // Officers saving reports while others read: SQLite has one writer, so the access rows queue behind these.
+        using var stopWriting = new CancellationTokenSource();
+        var writes = 0;
+        var writers = Enumerable.Range(0, Writers).Select(writer => Task.Run(async () =>
+        {
+            while (!stopWriting.IsCancellationRequested)
+            {
+                try
+                {
+                    await Send(provider, new CreateIncidentCommand(new IncidentDetails { Description = $"Burglary {writer}", IncidentNum = "", LocalNum = "" }));
+                    Interlocked.Increment(ref writes);
+                }
+                catch (Exception exception)
+                {
+                    failures.Add(exception);
+                }
+            }
+        })).ToList();
+
         await Task.WhenAll(Enumerable.Range(0, Sessions).Select(session => Task.Run(async () =>
         {
             for (var read = 0; read < ReadsPerSession; read++)
@@ -70,11 +91,19 @@ public sealed class AccessAuditLoadTests(ITestOutputHelper output) : IDisposable
         })));
 
         watch.Stop();
+        await stopWriting.CancelAsync();
+        await Task.WhenAll(writers);
+
         var ordered = latencies.Order().ToList();
-        output.WriteLine($"{ordered.Count} reads in {watch.ElapsedMilliseconds} ms; p50 {ordered[ordered.Count / 2]:F1} ms, " +
-                         $"p95 {ordered[(int)(ordered.Count * 0.95)]:F1} ms, max {ordered[^1]:F1} ms");
+        var p95 = ordered[(int)(ordered.Count * 0.95)];
+        output.WriteLine($"{ordered.Count} reads in {watch.ElapsedMilliseconds} ms beside {writes} saves; " +
+                         $"p50 {ordered[ordered.Count / 2]:F1} ms, p95 {p95:F1} ms, max {ordered[^1]:F1} ms");
 
         Assert.Empty(failures);
+        Assert.True(writes > 0, "the writers never ran");
+        // A guard against waits of seconds (a lock held for the provider's 30 s default), not the target, which the
+        // output above reports: a shared CI runner is slower than the server.
+        Assert.True(p95 < 1000, $"p95 {p95:F1} ms");
         using var check = provider.CreateScope();
         var db = check.ServiceProvider.GetRequiredService<AppDbContext>();
         Assert.Equal(Sessions * ReadsPerSession, await db.AuditLogReadModels.CountAsync(a => a.Category == "View"));
