@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Domain.Abstractions;
@@ -11,6 +12,7 @@ namespace Modules.Records.Application.Cases.Queries.GetCaseAssignees;
 /// tasks to colleagues.
 /// </summary>
 [RequiresPermission(Permissions.CaseWork)]
+[Audited(AuditKind.Reference)]
 public sealed record GetCaseAssigneesQuery : IRequest<IReadOnlyList<CaseAssigneeDto>>;
 
 public sealed class GetCaseAssigneesHandler(

@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
 using Modules.Records.Application.Abstractions;
@@ -11,6 +12,7 @@ namespace Modules.Records.Application.Cases.Commands.ReopenCase;
 /// cases, otherwise to the unassigned queue. Supervisors and admins only.
 /// </summary>
 [RequiresPermission(Permissions.CaseSupervise)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.Case, SubjectKey = nameof(CaseId))]
 public sealed record ReopenCaseCommand(Guid CaseId, string Reason) : IRequest;
 
 public sealed class ReopenCaseValidator : AbstractValidator<ReopenCaseCommand>

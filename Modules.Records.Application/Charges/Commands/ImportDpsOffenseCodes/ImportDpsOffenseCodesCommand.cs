@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 
@@ -12,6 +13,7 @@ namespace Modules.Records.Application.Charges.Commands.ImportDpsOffenseCodes;
 /// Use the revision date when importing a corrected reissue of a version already loaded.
 /// </param>
 [RequiresPermission(Permissions.AdminCharges)]
+[Audited(AuditKind.Admin)]
 public sealed record ImportDpsOffenseCodesCommand(byte[] Content, DateOnly? EffectiveFrom = null)
     : IRequest<DpsOffenseCodeImportResult>;
 

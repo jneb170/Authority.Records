@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using System.Globalization;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -17,6 +18,7 @@ namespace Modules.Records.Application.Locations.Queries.GetLocationMapSettings;
 /// default (39.5, -98.35). Its React screen gets its own answer when it is built; this one is the location pages'.
 /// </remarks>
 [RequiresPermission(Permissions.LocationRead)]
+[Audited(AuditKind.Reference)]
 public sealed record GetLocationMapSettingsQuery : IRequest<LocationMapSettingsDto>;
 
 /// <param name="MapsApiKey">The jurisdiction's Google Maps browser key; null when none is set, and the map is not shown.</param>

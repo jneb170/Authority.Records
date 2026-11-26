@@ -4,8 +4,10 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import {
   agencySetting,
+  type AgencySetting,
   displayNameOf,
   openFreeIncident,
+  restoreAgencySetting,
   setAgencySetting,
   signInAsAdmin,
   signInAsVisitor,
@@ -135,20 +137,20 @@ test('the former holder hears of the take-over on Release too', async ({ browser
 
 test.describe('where the agency lets only administrators take over', () => {
   let admin: Page;
-  let before: string | undefined;
+  let before: AgencySetting | undefined;
 
   test.beforeAll(async ({ browser }) => {
     admin = await (await browser.newContext()).newPage();
     await signInAsAdmin(admin);
     // Read before changing, so afterAll restores it even if the change itself fails half way. A run that was killed
-    // before afterAll left 'Admin': put back the demo's seeded value (LockTakeoverRoles.DefaultValue) instead.
+    // before afterAll left 'Admin' stored: put back the default (LockTakeoverRoles.DefaultValue) instead.
     const current = await agencySetting(admin, 'LockTakeoverRoles');
-    before = current === 'Admin' ? 'Supervisor,Admin' : current;
+    before = current.storedValue === 'Admin' ? { ...current, storedValue: null } : current;
     await setAgencySetting(admin, 'LockTakeoverRoles', 'Admin');
   });
 
   test.afterAll(async () => {
-    if (before !== undefined) await setAgencySetting(admin, 'LockTakeoverRoles', before);
+    if (before !== undefined) await restoreAgencySetting(admin, before);
     await admin.context().close();
   });
 

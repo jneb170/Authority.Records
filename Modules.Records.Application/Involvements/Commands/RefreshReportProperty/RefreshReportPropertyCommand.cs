@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -11,6 +12,7 @@ namespace Modules.Records.Application.Involvements.Commands.RefreshReportPropert
 /// while the report was still being written (roadmap 1.10, D12). Refused once the incident is closed.
 /// </summary>
 [RequiresPermission(Permissions.RecordsWrite)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.Involvement, SubjectKey = nameof(InvolvementId))]
 public sealed record RefreshReportPropertyCommand(Guid InvolvementId) : IRequest;
 
 public sealed class RefreshReportPropertyHandler : IRequestHandler<RefreshReportPropertyCommand>

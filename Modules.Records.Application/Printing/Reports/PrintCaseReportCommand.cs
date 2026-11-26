@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -15,9 +16,17 @@ namespace Modules.Records.Application.Printing.Reports;
 /// queries the case page uses. Pass the case's own id (the API) or its incident's record number (the case page).
 /// </summary>
 [RequiresPermission(Permissions.RecordsPrint)]
+[Audited(AuditKind.Print)]
 public sealed record PrintCaseReportCommand(
     Guid? CaseId = null, long? IncidentRecordNumber = null, IReadOnlyList<string>? Sections = null, string? Recipient = null)
-    : IRequest<RecordReport>;
+    : IRequest<RecordReport>, IAuditSubjectSource
+{
+    /// <summary>The case printed, or the incident whose case it is (roadmap 1.4).</summary>
+    public IEnumerable<AuditSubject> GetAuditSubjects() =>
+        CaseId is { } id ? [AuditSubject.ById(AuditSubjects.Case, id)]
+        : IncidentRecordNumber is { } number ? [AuditSubject.ByNumber(AuditSubjects.Incident, number)]
+        : [];
+}
 
 public sealed class PrintCaseReportValidator : AbstractValidator<PrintCaseReportCommand>
 {
