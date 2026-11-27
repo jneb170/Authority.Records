@@ -66,6 +66,7 @@ internal sealed class TestAppDbContext : DbContext, IApplicationDbContext
     public DbSet<ReleaseRequest> ReleaseRequests => throw new NotImplementedException();
     public DbSet<VictimPseudonym> VictimPseudonyms => throw new NotImplementedException();
     public DbSet<ReleaseCopy> ReleaseCopies => throw new NotImplementedException();
+    public DbSet<ReleaseCopyFile> ReleaseCopyFiles => throw new NotImplementedException();
     public DbSet<CaseReadModel> CaseReadModels => throw new NotImplementedException();
     public DbSet<IncidentReadModel>             IncidentReadModels             => throw new NotImplementedException();
     public DbSet<ArrestReadModel>               ArrestReadModels               => throw new NotImplementedException();

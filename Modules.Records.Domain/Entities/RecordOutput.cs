@@ -123,6 +123,44 @@ public sealed class RecordOutput : AggregateRoot, IMultiTenant, IAgencyOwned
         return output;
     }
 
+    /// <summary>
+    /// Records a public release copy of one record (roadmap 1.19): the record released, the request it answers as the
+    /// recipient (never the requester's name), and how many elements were included and withheld.
+    /// </summary>
+    /// <param name="prepared">True when the audit row that records the request confirms it (<see cref="RecordOutputs.Prepared"/>).</param>
+    public static RecordOutput Release(
+        Guid jurisdictionId, Guid agencyId, int year, long number, string subjectRecordType, Guid subjectId,
+        long? subjectRecordNumber, IReadOnlyCollection<string> sections, string requestNumber, int included, int withheld,
+        Guid byUserId, DateTime atUtc, bool prepared = false)
+    {
+        if (string.IsNullOrWhiteSpace(subjectRecordType) || subjectRecordType.Length > RecordOutputs.SubjectRecordTypeMaxLength)
+            throw new ArgumentException("A release names the type of record released.", nameof(subjectRecordType));
+        if (subjectId == Guid.Empty)
+            throw new ArgumentException("A release names the record released.", nameof(subjectId));
+        if (string.IsNullOrWhiteSpace(requestNumber))
+            throw new ArgumentException("A release names the request it answers.", nameof(requestNumber));
+        if (included < 0) throw new ArgumentOutOfRangeException(nameof(included));
+        if (withheld < 0) throw new ArgumentOutOfRangeException(nameof(withheld));
+        ArgumentNullException.ThrowIfNull(sections);
+        var joined = sections.Count == 0 ? null : string.Join(",", sections);
+        if (joined is { Length: > RecordOutputs.SectionsMaxLength })
+            throw new ArgumentException("Too many sections.", nameof(sections));
+
+        var output = new RecordOutput(jurisdictionId, agencyId, year, number, RecordOutputs.Release,
+            prepared ? RecordOutputs.Prepared : RecordOutputs.Completed, RecordOutputs.IncidentRelease, RecordOutputs.Pdf, byUserId, atUtc)
+        {
+            SubjectRecordType = subjectRecordType,
+            SubjectId = subjectId,
+            SubjectRecordNumber = subjectRecordNumber,
+            Sections = joined,
+            Recipient = $"Request {requestNumber.Trim()}",
+            RowCount = included,
+            WithheldCount = withheld,
+        };
+        output.Raise();
+        return output;
+    }
+
     /// <summary>Records an export of a list that was handed to the user.</summary>
     /// <param name="prepared">True when the audit row that records the request confirms it (<see cref="RecordOutputs.Prepared"/>).</param>
     public static RecordOutput Export(

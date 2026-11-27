@@ -26,7 +26,7 @@ namespace Infrastructure.IntegrationTests.Release;
 /// section queries, the protections read to decide (juveniles, children, pseudonyms, ages and locations), free text and
 /// its automatic withholding, the preparer's permissions, and the audit trail.
 /// </summary>
-public sealed class ReleaseCopyFlowTests : MasterIndexHarness
+public sealed partial class ReleaseCopyFlowTests : MasterIndexHarness
 {
     private static readonly IReadOnlySet<string> Clerk = new HashSet<string>(Permissions.Agency);
     private static readonly DateTime Adult = new(1980, 6, 1);

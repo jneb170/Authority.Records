@@ -402,6 +402,28 @@ public sealed class ReleaseCopy : AggregateRoot, IMultiTenant, IAgencyOwned, ICo
     /// <summary>True when <paramref name="userId"/> prepared the copy (D19).</summary>
     public bool WasPreparedBy(Guid userId) => _preparers.Any(p => p.UserId == userId);
 
+    /// <summary>
+    /// Refuses to issue unless every element is decided as it stands now (D20): no element the issuer cannot read, none
+    /// undecided, no inclusion the element no longer allows, and every person's age confirmed that needs it.
+    /// </summary>
+    public void EnsureIssuable(IReadOnlyDictionary<string, ReleaseElementFacts> elements, IReadOnlyCollection<string> requiredAgeConfirmations)
+    {
+        EnsureDraft();
+        ArgumentNullException.ThrowIfNull(elements);
+        ArgumentNullException.ThrowIfNull(requiredAgeConfirmations);
+        foreach (var facts in elements.Values)
+        {
+            if (facts.Protection == ReleaseProtection.Unreadable)
+                throw new DomainException("release.unreadable", "Part of this record is one you cannot read. Someone who can must decide and issue it.");
+            if (_decisions.FirstOrDefault(d => d.ElementKey == facts.Key) is not { } decision)
+                throw new DomainException("release.undecided", "Every item must be included or withheld before the copy is issued.");
+            if (InclusionLapsed(decision, facts))
+                throw new DomainException("release.changed", "The record changed since an item was decided. Decide it again before issuing.");
+        }
+        if (requiredAgeConfirmations.Any(key => _confirmations.All(c => c.Kind != ReleaseCopies.AgeConfirmation || c.Key != key)))
+            throw new DomainException("release.confirmation-needed", "A person's age must be confirmed before the copy is issued.");
+    }
+
     /// <summary>Marks the copy issued: called by the issue command once the file is rendered and the output logged.</summary>
     public void MarkIssued(Guid outputId, string sha256, int included, int withheld, bool withholdsUnderRuling, Guid byUserId, DateTime nowUtc)
     {

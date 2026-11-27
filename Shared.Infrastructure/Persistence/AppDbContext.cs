@@ -125,6 +125,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<ReleaseRequest> ReleaseRequests => Set<ReleaseRequest>();
     public DbSet<VictimPseudonym> VictimPseudonyms => Set<VictimPseudonym>();
     public DbSet<ReleaseCopy> ReleaseCopies => Set<ReleaseCopy>();
+    public DbSet<ReleaseCopyFile> ReleaseCopyFiles => Set<ReleaseCopyFile>();
     public DbSet<NameInvolvement> NameInvolvements => Set<NameInvolvement>();
     public DbSet<LocationInvolvement> LocationInvolvements => Set<LocationInvolvement>();
     public DbSet<PropertyInvolvement> PropertyInvolvements => Set<PropertyInvolvement>();
@@ -885,6 +886,13 @@ public class AppDbContext : DbContext, IApplicationDbContext
         // Not an AggregateRoot either.
         modelBuilder.Entity<NameDuplicateScanState>()
             .HasQueryFilter(c => c.JurisdictionId == CurrentTenantId);
+
+        // An issued release copy's file (roadmap 1.19): not an AggregateRoot, so it gets the jurisdiction and agency
+        // filters by hand, named as theirs are.
+        modelBuilder.Entity<ReleaseCopyFile>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, c => c.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<ReleaseCopyFile>()
+            .HasQueryFilter(QueryFilterNames.Agency, c => !IsAgencyScoped || c.AgencyId == CurrentAgencyId);
 
         // Who changed each incident report (roadmap 1.1): not an AggregateRoot, so it gets the jurisdiction and
         // agency filters of the incident it belongs to by hand, named as theirs are.

@@ -350,12 +350,29 @@ public sealed class ReleaseRequest : AggregateRoot, IMultiTenant, IAgencyOwned, 
         Changed(userId is null ? "unassigned" : "assigned");
     }
 
-    /// <summary>Closes the request with its disposition and a summary of what was released.</summary>
-    public void Close(string disposition, string summary, Guid byUserId, DateTime nowUtc)
+    /// <summary>
+    /// A ruling is needed and not yet asked for (D8): an issued copy withholds something under a code that needs one,
+    /// and neither a ruling request nor a previous determination is recorded.
+    /// </summary>
+    public bool RulingOutstanding(bool issuedCopiesWithholdUnderRuling) =>
+        issuedCopiesWithholdUnderRuling && !RulingWasRequested && _entries.All(e => e.Kind != ReleaseRequests.PreviousDetermination);
+
+    /// <summary>The ruling was asked for after the law's date (Texas: the 10th business day, 552.301(b)), if one was.</summary>
+    public bool RulingRequestedLate =>
+        StatutoryDueOn is { } due && _entries.Any(e => e.Kind == ReleaseRequests.RulingRequestedEntry && e.OnDate > due);
+
+    /// <summary>
+    /// Closes the request with its disposition and a summary of what was released. Closing as released in part or
+    /// withheld is refused while a ruling is outstanding (D8): withholding without one presumes the information public.
+    /// </summary>
+    public void Close(string disposition, string summary, Guid byUserId, DateTime nowUtc, bool issuedCopiesWithholdUnderRuling = false)
     {
         EnsureNotClosed();
         if (!ReleaseRequests.Dispositions.Contains(disposition))
             throw new DomainException("release.disposition", $"'{disposition}' is not a disposition.");
+        if (disposition is ReleaseRequests.ReleasedInPart or ReleaseRequests.Withheld && RulingOutstanding(issuedCopiesWithholdUnderRuling))
+            throw new DomainException("release.ruling.needed",
+                "A copy withholds information under an exception that needs a ruling. Record the ruling request or the previous determination relied on first.");
         var trimmed = Trim(summary, ReleaseRequests.SummaryMaxLength)
             ?? throw new DomainException("release.summary", "Say what was released or why nothing was.");
 

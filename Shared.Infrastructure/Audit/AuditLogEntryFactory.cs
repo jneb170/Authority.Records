@@ -777,6 +777,15 @@ internal static class AuditLogEntryFactory
         // A Prepared output is handed over only with the access row that records the request (roadmap 1.4), which
         // says it was printed or exported; this row, written with the output, says only that it was prepared.
         var prepared = e.Outcome == RecordOutputs.Prepared;
+        if (e.Kind == RecordOutputs.Release)
+        {
+            // Roadmap 1.19, D20: the record, the counts and the request; never the requester's details or a withheld value.
+            var subject = e.SubjectRecordNumber is { } n ? $" (record {n})" : "";
+            var request = string.IsNullOrEmpty(e.Recipient) ? "" : $" {e.Recipient}.";
+            return new AuditLogMetadata("Information", e.SubjectRecordType ?? "Record", "Released",
+                Truncate($"{label}{subject} {(prepared ? "prepared for release" : "released")} ({format}; {e.RowCount} included, " +
+                         $"{e.WithheldCount} withheld). Output {number}.{request}", AuditMessageMaxLength));
+        }
         if (e.Kind == RecordOutputs.Print)
         {
             var subject = e.SubjectRecordNumber is { } n ? $" (record {n})" : "";

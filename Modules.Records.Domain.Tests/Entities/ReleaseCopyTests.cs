@@ -231,4 +231,47 @@ public sealed class ReleaseCopyTests
         Assert.DoesNotContain(copy.Decisions, d => d.ElementKey == "narrative.1");
         Assert.True(Assert.Single(copy.Decisions, d => d.ElementKey == "person.4.name").IsIncluded);
     }
+
+    [Fact]
+    public void A_copy_is_issuable_only_when_every_item_is_decided_as_it_stands_and_every_age_is_confirmed()
+    {
+        var elements = new Dictionary<string, ReleaseElementFacts>
+        {
+            ["incident.number"] = new("incident.number", ReleaseProtection.None, false, 0, "f-number", null),
+            ["person.1.name"] = new("person.1.name", ReleaseProtection.Withheld, false, 0, "f-child", null),
+        };
+        var copy = ReleaseCopy.Create(Request(), 1, ReleaseCopies.Report, Guid.NewGuid(), 10023, [], elements, Texas, Clerk, Now);
+
+        Assert.Equal("release.undecided", Assert.Throws<DomainException>(() => copy.EnsureIssuable(elements, [])).Code);
+        copy.Decide([Include("incident.number")], [], elements, Texas, Clerk, Now);
+        copy.EnsureIssuable(elements, []);
+
+        // A person whose age the copy needs confirmed, and the record changed since the number was decided.
+        Assert.Equal("release.confirmation-needed", Assert.Throws<DomainException>(() => copy.EnsureIssuable(elements, ["arrest.1"])).Code);
+        var changed = new Dictionary<string, ReleaseElementFacts>(elements)
+        {
+            ["incident.number"] = new("incident.number", ReleaseProtection.None, false, 0, "f-number-2", null),
+        };
+        Assert.Equal("release.changed", Assert.Throws<DomainException>(() => copy.EnsureIssuable(changed, [])).Code);
+        var unreadable = new Dictionary<string, ReleaseElementFacts>(elements)
+        {
+            [ReleaseCopies.NarrativesSection] = new(ReleaseCopies.NarrativesSection, ReleaseProtection.Unreadable, false, 0, "", null),
+        };
+        Assert.Equal("release.unreadable", Assert.Throws<DomainException>(() => copy.EnsureIssuable(unreadable, [])).Code);
+
+        copy.MarkIssued(Guid.NewGuid(), "ab12", 1, 1, false, Supervisor, Now);
+        Assert.Equal("release.copy.not-draft", Assert.Throws<DomainException>(() => copy.EnsureIssuable(elements, [])).Code);
+    }
+
+    [Fact]
+    public void A_release_output_names_the_request_and_its_counts_never_the_requester()
+    {
+        var output = RecordOutput.Release(Guid.NewGuid(), Guid.NewGuid(), 2026, 99, "Incident", Guid.NewGuid(), 10023,
+            ["offense-report", "withheld"], "R-2026-000012", 5, 3, Clerk, Now, prepared: true);
+
+        Assert.Equal((RecordOutputs.Release, RecordOutputs.IncidentRelease, RecordOutputs.Prepared), (output.Kind, output.OutputType, output.Outcome));
+        Assert.Equal(("Request R-2026-000012", 5, 3), (output.Recipient, output.RowCount, output.WithheldCount));
+        Assert.Throws<ArgumentException>(() => RecordOutput.Release(Guid.NewGuid(), Guid.NewGuid(), 2026, 99, "Incident", Guid.NewGuid(), 10023,
+            [], " ", 5, 3, Clerk, Now));
+    }
 }

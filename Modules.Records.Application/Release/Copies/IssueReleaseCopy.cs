@@ -1,0 +1,130 @@
+using FluentValidation;
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.Printing;
+using Modules.Records.Application.Printing.Reports;
+using Modules.Records.Application.Release.Requests;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Entities;
+
+namespace Modules.Records.Application.Release.Copies;
+
+/// <summary>
+/// Issues a decided release copy (roadmap 1.19, D19 to D21). The elements are built again with the issuer's
+/// permissions and the protections read again; the copy is refused if anything is undecided, unreadable to the
+/// issuer, changed since it was decided, newly protected, or a juvenile now makes the report unreleasable. The copy
+/// is drawn here, before the save, and stored as issued; the output log row, the copy, its file and the request's
+/// entry are saved together. With the agency's default separation, nobody who prepared the copy may issue it.
+/// </summary>
+[RequiresPermission(Permissions.ReleaseIssue)]
+[Audited(AuditKind.Print, Subject = AuditSubjects.ReleaseCopy, SubjectKey = nameof(Id))]
+public sealed record IssueReleaseCopyCommand(Guid Id, Guid? ExpectedVersion) : IRequest<IssuedReleaseCopyDto>;
+
+/// <summary>An issued copy: its output number, the SHA-256 of the stored file, and what it included and withheld.</summary>
+public sealed record IssuedReleaseCopyDto(Guid Id, string OutputNumber, string Sha256, int Included, int Withheld, string Version);
+
+/// <summary>The stored file of an issued copy, exactly as it was issued (D21). Null when there is none to read.</summary>
+[RequiresPermission(Permissions.ReleaseRead)]
+[Audited(AuditKind.View, Subject = AuditSubjects.ReleaseCopy, SubjectKey = nameof(Id))]
+public sealed record GetReleaseCopyFileQuery(Guid Id) : IRequest<ReleaseCopyFileDto?>;
+
+public sealed record ReleaseCopyFileDto(string FileName, [property: AuditRedact(AuditMask.Omit)] byte[] Content, string Sha256);
+
+public sealed class IssueReleaseCopyValidator : AbstractValidator<IssueReleaseCopyCommand>
+{
+    public IssueReleaseCopyValidator() => RuleFor(x => x.Id).NotEmpty();
+}
+
+public sealed class GetReleaseCopyFileValidator : AbstractValidator<GetReleaseCopyFileQuery>
+{
+    public GetReleaseCopyFileValidator() => RuleFor(x => x.Id).NotEmpty();
+}
+
+public sealed class IssueReleaseCopyHandler(
+    IApplicationDbContext db,
+    ITenantProvider tenant,
+    ICurrentUserContext currentUser,
+    IAgencyTimeZoneProvider timeZones,
+    ICaseAssigneeDirectory directory,
+    IUserLookupService users,
+    IMugshotStorageService storage,
+    IncidentReleaseBuilder builder,
+    IReleaseCopyRenderer renderer)
+    : IRequestHandler<IssueReleaseCopyCommand, IssuedReleaseCopyDto>
+{
+    public async Task<IssuedReleaseCopyDto> Handle(IssueReleaseCopyCommand request, CancellationToken cancellationToken)
+    {
+        var agencyId = RequestRules.RequireAgency(tenant);
+        CopyRules.RequireIncidentRead(currentUser);
+        var copy = await CopyRules.FindAsync(db, request.Id, cancellationToken);
+        copy.EnsureVersion(request.ExpectedVersion);
+        await CopyRules.EnsureRequestOpenAsync(db, copy, cancellationToken);
+        if (!copy.IsDraft)
+            throw new DomainException("release.copy.not-draft", copy.IsIssued ? "The copy was already issued." : "The copy was discarded.");
+
+        // D19: a release cannot be recalled, so by default someone other than its preparers issues it.
+        var userId = tenant.GetUserId();
+        var settings = await ReleaseSettings.ReadAsync(db, agencyId, cancellationToken);
+        if (settings.RequiresAnotherIssuer && copy.WasPreparedBy(userId))
+            throw new DomainException("release.separation",
+                "You prepared this copy. Another user must issue it (the agency's release separation setting).");
+
+        // D20: the elements as they stand now, with the issuer's permissions, and the protections read again.
+        var build = await builder.BuildAsync(copy.RecordId, cancellationToken);
+        CopyRules.EnsureReleasable(build);
+        copy.EnsureIssuable(build.FactsFor(copy.Kind), build.RequiredAgeConfirmations.Select(c => c.Key).ToList());
+        var found = await RequestRules.FindAsync(db, copy.RequestId, cancellationToken);
+
+        // The number first, in its own save (nothing else has changed on the context yet).
+        var log = new RecordOutputLog(db, tenant, timeZones);
+        var reservation = await log.ReserveAsync(cancellationToken);
+
+        var printer = new ReportPrinter(db, tenant, currentUser, timeZones, directory, users, storage);
+        await printer.LoadAsync(cancellationToken);
+        var marking = string.Join(" ", new[] { ReleaseSettings.PublicCopyLine, settings.CopyMarking }
+            .Where(m => !string.IsNullOrWhiteSpace(m)).Select(m => m.Trim()));
+        var header = await printer.PublicHeaderAsync(reservation, marking, $"Records request {found.DisplayNumber}", cancellationToken);
+        var composed = ReleaseCopyReport.Compose(build, copy, settings.State, settings.RedactionNotice, header);
+
+        // Drawn before the save: a copy that cannot be drawn is never recorded as issued.
+        var content = renderer.Render(composed.Report);
+        var now = reservation.AtUtc;
+        var file = ReleaseCopyFile.For(copy, content, now);
+        var output = log.AddRelease(reservation, ReleaseCopies.IncidentRecord, build.IncidentId, build.RecordNumber,
+            composed.Report.Sections.Select(s => s.Code).ToList(), found.DisplayNumber, composed.Included, composed.Withheld);
+        copy.MarkIssued(output.Id, file.Sha256, composed.Included, composed.Withheld, composed.WithholdsUnderRuling, userId, now);
+        found.RecordCopyIssued(copy.Sequence, reservation.DisplayNumber, RequestRules.Today(timeZones, agencyId, now), userId, now);
+        db.ReleaseCopyFiles.Add(file);
+        await db.SaveChangesAsync(cancellationToken);
+
+        return new IssuedReleaseCopyDto(copy.Id, reservation.DisplayNumber, file.Sha256, composed.Included, composed.Withheld,
+            copy.ContentVersion.ToString());
+    }
+}
+
+public sealed class GetReleaseCopyFileHandler(IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser)
+    : IRequestHandler<GetReleaseCopyFileQuery, ReleaseCopyFileDto?>
+{
+    public async Task<ReleaseCopyFileDto?> Handle(GetReleaseCopyFileQuery request, CancellationToken cancellationToken)
+    {
+        RequestRules.RequireAgency(tenant);
+        CopyRules.RequireIncidentRead(currentUser);
+        var copy = await CopyRules.Visible(db).AsNoTracking()
+            .Where(c => c.Id == request.Id && c.Status == ReleaseCopies.Issued)
+            .Select(c => new { c.Id, c.RequestId, c.Sequence })
+            .FirstOrDefaultAsync(cancellationToken);
+        if (copy is null)
+            return null;
+        var number = await db.ReleaseRequests.AsNoTracking().WhereVisibleTo(db.Access)
+            .Where(r => r.Id == copy.RequestId).Select(r => new { r.Year, r.Number }).FirstOrDefaultAsync(cancellationToken);
+        var file = await db.ReleaseCopyFiles.AsNoTracking().FirstOrDefaultAsync(f => f.CopyId == copy.Id, cancellationToken);
+        if (number is null || file is null)
+            return null;
+        return new ReleaseCopyFileDto($"{ReleaseRequests.FormatNumber(number.Year, number.Number)}-{copy.Sequence}.pdf", file.Content, file.Sha256);
+    }
+}

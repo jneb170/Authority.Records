@@ -420,4 +420,28 @@ public sealed class ReleaseRequestTests
                 new ReleaseReceipt(Now.AddHours(1), Wednesday, ReleaseRequests.Mail, new DateOnly(2026, 11, 20)), "x", [], null,
                 TexasPolicy(), Today, Clerk, Now)).Code);
     }
+
+    [Fact]
+    public void Closing_with_withholding_that_needs_a_ruling_waits_for_the_ruling_request_or_a_previous_determination()
+    {
+        var request = Log();
+
+        Assert.Equal("release.ruling.needed", Assert.Throws<DomainException>(() =>
+            request.Close(ReleaseRequests.ReleasedInPart, "Narrative withheld.", Clerk, Now, issuedCopiesWithholdUnderRuling: true)).Code);
+        Assert.True(request.RulingOutstanding(true));
+
+        request.RecordStep(ReleaseRequests.PreviousDetermination, new DateOnly(2026, 12, 1), "Open Records Decision No. 684 (2009).", Today, Clerk, Now);
+        Assert.False(request.RulingOutstanding(true));
+        request.Close(ReleaseRequests.ReleasedInPart, "Narrative withheld.", Clerk, Now, issuedCopiesWithholdUnderRuling: true);
+        Assert.True(request.IsClosed);
+    }
+
+    [Fact]
+    public void A_ruling_requested_after_the_tenth_business_day_is_marked_late()
+    {
+        var request = Log();
+        request.RecordRulingRequested(new DateOnly(2026, 12, 14), null, TexasPolicy(), new DateOnly(2026, 12, 14), Clerk, Now);
+
+        Assert.True(request.RulingRequestedLate); // due 11 December
+    }
 }
