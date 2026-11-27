@@ -113,8 +113,9 @@ export function NewLocationDialog({
     try {
       if (matches === undefined) {
         const existing = await unwrap(() =>
-          api.GET('/api/v1/locations', {
-            params: { query: { AddressContains: values.streetAddress.trim(), City: values.city.trim(), PageSize: 10 } },
+          // POST /locations/search, so an address never travels in a URL (#342).
+          api.POST('/api/v1/locations/search', {
+            body: { addressContains: values.streetAddress.trim(), city: values.city.trim(), pageSize: 10 },
           }),
         );
         if (existing.items.length > 0) {

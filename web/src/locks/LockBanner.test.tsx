@@ -118,6 +118,22 @@ describe('LockBanner take-over', () => {
     expect(takeOverButton()).toBeNull();
   });
 
+  it('names no holder and offers no take-over to a user without records.read, whom the server tells neither (#342)', async () => {
+    const unnamed = new ApiProblem(409, {
+      code: 'record.locked',
+      detail: 'Another user is editing this incident. Try again when they release it.',
+      lockedBy: null,
+      canTakeOver: false,
+    });
+    const r = routes({ acquire: vi.fn(async () => Promise.reject(unnamed)) });
+    renderBanner({ routes: r, holder: { isYou: false }, canEdit: true });
+    await userEvent.click(screen.getByRole('button', { name: 'Modify' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Another user is editing this incident');
+    expect(screen.getByText('Read only while another user edits it.')).toBeInTheDocument();
+    expect(takeOverButton()).toBeNull();
+    expect(r.takeOver).not.toHaveBeenCalled();
+  });
+
   it('offers take-over only to a user who may edit the record, and not where the API cannot take over', async () => {
     const r = routes({ acquire: vi.fn(async () => Promise.reject(heldByReyes(true))) });
     const view = renderBanner({ routes: r, holder: { isYou: false }, canEdit: true });

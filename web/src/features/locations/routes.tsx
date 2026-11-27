@@ -1,14 +1,16 @@
-// The Locations screens' routes. Filters, sort and page are search parameters, so a list view can be bookmarked,
-// shared and restored with Back. A user who cannot read locations (location.read not in their role) gets "Page not
+// The Locations screens' routes. The state filter, sort and page are search parameters, so a list view can be
+// bookmarked and restored with Back; the typed address filters are kept in the history entry's state, so Back restores
+// them too but an address is never in a URL (listSearch.ts). A user who cannot read locations (location.read not in their role) gets "Page not
 // found" on every one of them (requireRead, layout/areas.ts).
 import { createRoute } from '@tanstack/react-router';
+import { useTypedSearch } from '../../components/typedSearch';
 import { Permissions } from '../../auth/permissions';
 import { requireRead } from '../../layout/areas';
 import { signedInRoute } from '../../routes/base';
 import { LocationListScreen } from './LocationListScreen';
 import { LocationNewScreen } from './LocationNewScreen';
 import { LocationScreen } from './LocationScreen';
-import { locationListSearch, withDefaults } from './listSearch';
+import { locationListSearch, readLocationTyped, typedLocationList, withDefaults } from './listSearch';
 
 const readable = ({ context }: { context: { user: Parameters<typeof requireRead>[0] } }) =>
   requireRead(context.user, Permissions.locationRead);
@@ -19,7 +21,8 @@ const list = createRoute({
   beforeLoad: readable,
   validateSearch: locationListSearch,
   component: function LocationListRoute() {
-    return <LocationListScreen params={withDefaults(list.useSearch())} />;
+    const typed = readLocationTyped(useTypedSearch(typedLocationList));
+    return <LocationListScreen params={withDefaults({ ...list.useSearch(), ...typed })} />;
   },
 });
 

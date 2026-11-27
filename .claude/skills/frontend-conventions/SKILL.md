@@ -89,6 +89,18 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
   in which every value is optional and a bad value falls back to its default (`listSearch` and `withDefaults` in
   `web/src/features/incidents/listSearch.ts`, kept out of `routes.tsx` so the screen can type its search callbacks
   without a circular import). A list can be bookmarked, shared and restored with Back.
+- **Typed search text never goes in a URL** (#342): a name, an address, a date of birth, an age, height or weight, or
+  a description is sent in the `POST /…/search` body, never a GET's query string, and the list keeps it in its
+  history entry's state, never its search parameters, so Back and Forward still restore it but the address bar,
+  browser history and the server's logs never hold it. Codes (status, a picklist id), dates of a record (not of a
+  person), the sort and the page stay in the URL. Use `components/typedSearch.ts`: `useTypedSearch(list)` reads the
+  page's own entry (not the next one while a navigation away is pending), `typedSearchState(list, values)` is the
+  `state` for a `navigate` or `Link` (no `values` keeps the search: a sort or page change), and `sameBurst` decides
+  whether a typing pause replaces the entry of the burst's first pause (`burstGapMs`, after #365). Check a typed
+  field again when it is read back (`readNameTyped` in `features/names/listSearch.ts`), as the URL's are. A link that
+  opens a list with a search (a breadcrumb, "See all", a seed for a new record) passes it in `state` too. Pickers
+  send their text in the body (`nameSearchQuery`, `incidentSearchQuery`, `locationSearchQuery`). The incident list's
+  incident number stays a URL parameter: it is a record's number, and `GET /incidents` has no POST twin.
 - **A filter form keeps its focus.** Do not key it on the URL's filters: every search would remount it and drop the
   keyboard focus to the page. Remount it only when the filters change from outside it (Back, Forward, a link), and
   after Clear put the focus back in the form (`formKey` and `filterKey` in
