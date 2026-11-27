@@ -68,15 +68,16 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
             incidentIdsToRemove.Remove(primaryIncidentId.Value);
         }
 
-        // Linking another name, or copying the linked one afresh, needs its read permission, as linking an incident
-        // does (roadmap 1.3): the page's name picker and its "Copy current Name" read the name, and the save copies its
-        // details into the snapshot the arrest then shows. Refused as a name not found, so nothing is said about it.
-        if ((request.NameId != arrest.NameId || request.RefreshAtTimeOfName) && !_dbContext.Access.CanReadNames)
-            throw new InvalidOperationException("Linked name not found.");
-
         // A retired name resolves to the record it was merged into.
         var name = await ActiveNames.FindAsync(_dbContext, request.NameId, jurisdictionId, cancellationToken)
             ?? throw new InvalidOperationException("Linked name not found.");
+
+        // Linking another name, or copying the linked one afresh, needs its read permission, as linking an incident
+        // does (roadmap 1.3): the page's name picker and its "Copy current Name" read the name, and the save copies its
+        // details into the snapshot the arrest then shows. Refused as a name not found, the answer for an unknown id.
+        var canReadNames = _dbContext.Access.CanReadNames;
+        if ((name.Id != arrest.NameId || request.RefreshAtTimeOfName) && !canReadNames)
+            throw new InvalidOperationException("Linked name not found.");
 
         // A new primary incident must be one the user can read (roadmap 1.3); an unchanged one is kept.
         if (primaryIncidentId.HasValue && primaryIncidentId != arrest.PrimaryIncidentId)
@@ -130,7 +131,9 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
 
         if (request.AtTimeOfName is not null)
         {
-            await EnsureSnapshotChoicesAsync(request.AtTimeOfName, snapshot, name, jurisdictionId, cancellationToken);
+            // The linked name's own values are kept only for a user who could read them: otherwise sending one would
+            // tell them what the name holds (found by the access review).
+            await EnsureSnapshotChoicesAsync(request.AtTimeOfName, snapshot, canReadNames ? name : null, jurisdictionId, cancellationToken);
 
             if (snapshot is null)
             {
@@ -259,6 +262,9 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
                 throw new InvalidOperationException("Only active charges can be linked.");
 
             await ChargeAvailability.EnsureOfferedAsync(_dbContext, _tenantProvider.GetAgencyId(), newCharges, cancellationToken);
+            // In effect on the arrest's date, as the page's charge picker offers them (and as the create checks).
+            await ChargeAvailability.EnsureInEffectAsync(
+                _dbContext, jurisdictionId, _tenantProvider.GetAgencyId(), newCharges, DateOnly.FromDateTime(arrest.ArrestedAt), cancellationToken);
 
             foreach (var chargeId in chargeIdsToAdd.Except(existingChargeIds))
             {
@@ -285,22 +291,22 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
     /// deactivated, and its address locations ones the user's roles may not search for; the save copies them unchecked
     /// when no snapshot is sent.
     /// </summary>
-    private async Task EnsureSnapshotChoicesAsync(NameSnapshotInput input, ArrestNameSnapshot? stored, Name name, Guid jurisdictionId, CancellationToken cancellationToken)
+    private async Task EnsureSnapshotChoicesAsync(NameSnapshotInput input, ArrestNameSnapshot? stored, Name? name, Guid jurisdictionId, CancellationToken cancellationToken)
     {
         static Guid? Kept(Guid? sent, Guid? stored, Guid? fromName) => sent is not null && sent == fromName ? sent : stored;
 
         foreach (var (type, value, kept, field) in new (string, Guid?, Guid?, string)[]
         {
-            (PicklistTypes.Sex, input.SexId, Kept(input.SexId, stored?.SexId, name.SexId), "sex"),
-            (PicklistTypes.Race, input.RaceId, Kept(input.RaceId, stored?.RaceId, name.RaceId), "race"),
-            (PicklistTypes.HairColor, input.HairColorId, Kept(input.HairColorId, stored?.HairColorId, name.HairColorId), "hair color"),
-            (PicklistTypes.EyeColor, input.EyeColorId, Kept(input.EyeColorId, stored?.EyeColorId, name.EyeColorId), "eye color"),
-            (PicklistTypes.Suffix, input.SuffixId, Kept(input.SuffixId, stored?.SuffixId, name.SuffixId), "suffix"),
-            (PicklistTypes.State, input.DriversLicenseStateId, Kept(input.DriversLicenseStateId, stored?.DriversLicenseStateId, name.DriversLicenseStateId), "driver's license state"),
+            (PicklistTypes.Sex, input.SexId, Kept(input.SexId, stored?.SexId, name?.SexId), "sex"),
+            (PicklistTypes.Race, input.RaceId, Kept(input.RaceId, stored?.RaceId, name?.RaceId), "race"),
+            (PicklistTypes.HairColor, input.HairColorId, Kept(input.HairColorId, stored?.HairColorId, name?.HairColorId), "hair color"),
+            (PicklistTypes.EyeColor, input.EyeColorId, Kept(input.EyeColorId, stored?.EyeColorId, name?.EyeColorId), "eye color"),
+            (PicklistTypes.Suffix, input.SuffixId, Kept(input.SuffixId, stored?.SuffixId, name?.SuffixId), "suffix"),
+            (PicklistTypes.State, input.DriversLicenseStateId, Kept(input.DriversLicenseStateId, stored?.DriversLicenseStateId, name?.DriversLicenseStateId), "driver's license state"),
         })
             await NameProfileRules.EnsurePicklistItemAsync(_dbContext, _tenantProvider, type, value, kept, field, cancellationToken);
 
-        Guid?[] namesOwn = [name.PrimaryLocationId, name.SecondaryLocationId];
+        Guid?[] namesOwn = name is null ? [] : [name.PrimaryLocationId, name.SecondaryLocationId];
         await EnsureAddressAsync(input.PrimaryAddress, stored?.PrimaryLocationId, stored?.PrimaryLocationRecordNumber, namesOwn, "primary", jurisdictionId, cancellationToken);
         await EnsureAddressAsync(input.SecondaryAddress, stored?.SecondaryLocationId, stored?.SecondaryLocationRecordNumber, namesOwn, "secondary", jurisdictionId, cancellationToken);
     }

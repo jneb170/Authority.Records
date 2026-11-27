@@ -540,7 +540,11 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
     {
         var agencyA = Guid.NewGuid();
         var agencyB = Guid.NewGuid();
-        using var officerA = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agencyA));
+        // In agency A, officers cannot read names (set before anyone there signs in: the role cache is read once).
+        await host.SetAgencyRolePermissionsAsync(agencyA, RoleNames.Officer,
+            RolePermissions.For(RoleNames.Officer).Where(p => p is not Permissions.NameRead).ToArray());
+        using var officerA = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agencyA));
+        using var cannotReadNames = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agencyA));
         using var officerB = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agencyB));
         var lastName = $"Shared{Guid.NewGuid():N}";
         var nameId = await CreatePersonAsync(officerB, lastName);
@@ -574,6 +578,14 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         // Another of agency B's items, which the name does not hold, is not agency A's to choose.
         await Problem.ReadAsync(await officerA.PutAsync($"/api/v1/arrests/{id}", Save(bOtherSex)), HttpStatusCode.UnprocessableEntity);
 
+        // A user who cannot read names gets no such allowance: what the name holds is not theirs to probe for.
+        Assert.Equal(HttpStatusCode.NoContent, (await officerA.DeleteAsync($"/api/v1/arrests/{id}/lock")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await cannotReadNames.PostAsync($"/api/v1/arrests/{id}/lock")).StatusCode);
+        await JsonAsync(await cannotReadNames.PutAsync($"/api/v1/arrests/{id}", Save(null)));
+        await Problem.ReadAsync(await cannotReadNames.PutAsync($"/api/v1/arrests/{id}", Save(bSex)), HttpStatusCode.UnprocessableEntity);
+        Assert.Equal(HttpStatusCode.NoContent, (await cannotReadNames.DeleteAsync($"/api/v1/arrests/{id}/lock")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await officerA.PostAsync($"/api/v1/arrests/{id}/lock")).StatusCode);
+
         // A record number travels with its location: another number for the same location, or one with no location, is refused.
         await Problem.ReadAsync(await officerA.PutAsync($"/api/v1/arrests/{id}",
             Save(bSex, new { locationId = home, locationRecordNumber = homeNumber + 1000 })), HttpStatusCode.UnprocessableEntity);
@@ -600,6 +612,16 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         await JsonAsync(await officer.PutAsync($"/api/v1/arrests/{id}", new { nameId, arrestedAt = "2026-11-20T14:30:00", chargeIdsToAdd = new[] { own } }));
         Assert.Equal(own, Assert.Single((await JsonAsync(await officer.GetAsync($"/api/v1/arrests/{id}/charges"))).EnumerateArray())
             .GetProperty("chargeId").GetGuid());
+
+        // A new link is to a charge in effect on the arrest's date, as on create; one already linked stays linked.
+        var ended = await host.AddChargeAsync(agency, "Ended before the arrest");
+        await host.SetChargeEffectivePeriodAsync(ended, new DateOnly(2020, 1, 1), new DateOnly(2026, 11, 1));
+        await Problem.ReadAsync(await officer.PutAsync($"/api/v1/arrests/{id}",
+            new { nameId, arrestedAt = "2026-11-20T14:30:00", chargeIdsToAdd = new[] { ended } }), HttpStatusCode.UnprocessableEntity);
+        await JsonAsync(await officer.PutAsync($"/api/v1/arrests/{id}",
+            new { nameId, arrestedAt = "2026-10-20T14:30:00", chargeIdsToAdd = new[] { ended } }));
+        Assert.Equal(2, (await JsonAsync(await officer.GetAsync($"/api/v1/arrests/{id}/charges"))).GetArrayLength());
+        await JsonAsync(await officer.PutAsync($"/api/v1/arrests/{id}", new { nameId, arrestedAt = "2026-11-20T14:30:00", chargeIdsToAdd = new[] { ended } }));
     }
 
     [Fact]

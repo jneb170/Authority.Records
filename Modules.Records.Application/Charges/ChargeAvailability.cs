@@ -47,9 +47,24 @@ internal static class ChargeAvailability
         if (charges.Any(c => !c.IsActive))
             throw new InvalidOperationException("Only active charges can be linked.");
         await EnsureOfferedAsync(db, agencyId, charges, cancellationToken);
+        await EnsureInEffectAsync(db, jurisdictionId, agencyId, charges, offenseDate, cancellationToken);
+    }
+
+    /// <summary>
+    /// Each newly linked charge was in effect on the offense date (<see cref="Charge.IsEffectiveOn"/>), read as the charge
+    /// picker reads it (<see cref="EffectiveDateAsync"/>): a DPS row closed before the offense, or opened after it, is
+    /// not the law that applied. A charge already linked is not checked again.
+    /// </summary>
+    public static async Task EnsureInEffectAsync(
+        IApplicationDbContext db, Guid jurisdictionId, Guid agencyId, IReadOnlyCollection<Charge> charges, DateOnly offenseDate,
+        CancellationToken cancellationToken)
+    {
+        if (charges.Count == 0)
+            return;
 
         var state = (await AgencyStateSettings.GetAsync(db, agencyId, cancellationToken)).State.Code;
-        var on = await EffectiveDateAsync(catalog.Where(c => c.State == state), offenseDate, cancellationToken);
+        var catalog = db.Charges.AsNoTracking().Where(c => c.JurisdictionId == jurisdictionId && c.AgencyId == agencyId && c.State == state);
+        var on = await EffectiveDateAsync(catalog, offenseDate, cancellationToken);
         if (charges.FirstOrDefault(c => !c.IsEffectiveOn(on)) is { } outOfEffect)
             throw new InvalidOperationException(
                 $"\"{outOfEffect.OffenseName}\" was not in effect on {offenseDate:yyyy-MM-dd}, the date of the offense. Choose the charge in effect that day.");
