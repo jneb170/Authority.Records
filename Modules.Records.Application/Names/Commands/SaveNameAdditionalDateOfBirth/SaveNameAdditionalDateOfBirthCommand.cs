@@ -15,6 +15,6 @@ namespace Modules.Records.Application.Names.Commands.SaveNameAdditionalDateOfBir
 public sealed record SaveNameAdditionalDateOfBirthCommand(
     Guid NameId,
     Guid? ItemId,
-    DateTime DateOfBirth,
+    [property: AuditRedact(AuditMask.Token, AuditIdentifier.DateOfBirth)] DateTime DateOfBirth,
     string? SourceOwnerType = null,
     Guid? SourceOwnerId = null) : IRequest<Guid>, INameProfileCommand;

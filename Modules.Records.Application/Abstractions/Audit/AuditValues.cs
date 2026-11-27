@@ -39,3 +39,50 @@ public static class AuditSources
     public const string Api = "Api";
     public const string System = "System";
 }
+
+/// <summary>The claims the audit trail reads from a signed-in principal.</summary>
+public static class AuditClaims
+{
+    /// <summary>
+    /// The session's id (D16): a random 128-bit value issued with each new session, kept when the same user's cookie is
+    /// re-issued or its security stamp re-checked, and written on every row of that session (CJIS AU-3(1)).
+    /// </summary>
+    public const string SessionId = "sid";
+}
+
+/// <summary>
+/// The <c>ActionType</c> of an <see cref="AuditCategories.Authentication"/> row (CJIS AU-2 c (1): successful and
+/// unsuccessful log-on attempts). Its <c>EventType</c> names the sign-in step that wrote it.
+/// </summary>
+public static class AuthenticationActions
+{
+    /// <summary>A new session was issued.</summary>
+    public const string SignIn = "SignIn";
+
+    /// <summary>The same user's session cookie was issued again (a second factor enrolled or reset), keeping its id.</summary>
+    public const string SessionReissued = "SessionReissued";
+
+    /// <summary>The password was accepted, and a second factor must follow before a session is issued.</summary>
+    public const string SecondFactorRequired = "SecondFactorRequired";
+
+    /// <summary>A wrong password, or a user name no account has.</summary>
+    public const string SignInFailed = "SignInFailed";
+
+    /// <summary>The account is locked out, or this attempt locked it.</summary>
+    public const string LockedOut = "LockedOut";
+
+    /// <summary>The account may not sign in (deactivated).</summary>
+    public const string NotAllowed = "NotAllowed";
+
+    /// <summary>A wrong authenticator or recovery code, or a second step whose first step had expired.</summary>
+    public const string SecondFactorFailed = "SecondFactorFailed";
+
+    /// <summary>The agency requires a second factor and the account has none, so no session was issued.</summary>
+    public const string SecondFactorNotEnrolled = "SecondFactorNotEnrolled";
+
+    /// <summary>The user signed out.</summary>
+    public const string SignOut = "SignOut";
+
+    /// <summary>The session was ended by the server: its security stamp changed, or the account can no longer sign in.</summary>
+    public const string SessionRevoked = "SessionRevoked";
+}

@@ -17,6 +17,7 @@ public sealed class PropertyItemValidationTests
     private static PropertyItemDetailsInput Valid() => new()
     {
         PropertyDescriptionCode = "07",
+        IsIdentifiable = true,
         SerialNumberState = PropertySerialStates.Known,
         SerialNumber = "C02-XK-1234"
     };
@@ -39,6 +40,11 @@ public sealed class PropertyItemValidationTests
     [InlineData("99")]
     public void TheDescription_MustBeANibrsCode(string? code) =>
         AssertRefused(Valid() with { PropertyDescriptionCode = code! }, nameof(PropertyItemDetailsInput.PropertyDescriptionCode));
+
+    [Fact]
+    public void WhetherTheItemCanBeToldApart_MustBeSaid() =>
+        Assert.Contains(new PropertyItemDetailsValidator().Validate(Valid() with { IsIdentifiable = null }).Errors,
+            e => e.PropertyName == nameof(PropertyItemDetailsInput.IsIdentifiable));
 
     [Fact]
     public void AKnownSerial_MustHaveLettersOrDigits() =>

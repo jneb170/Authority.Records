@@ -1,0 +1,155 @@
+using System.Text.Json;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common.Audit;
+using Modules.Records.Application.Names.Queries.FindNameMatches;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
+
+namespace Modules.Records.Application.Tests.Audit;
+
+/// <summary>
+/// Roadmap 1.4, CJIS AU-3(3): what <see cref="AuditCriteria"/> writes for values nobody marked. A value of a type from
+/// another assembly is never walked, an identifier-named value is masked by its name, and a tokenized date of birth or
+/// phone number is never written as given.
+/// </summary>
+public sealed class AuditCriteriaTests
+{
+    [Fact]
+    public void A_domain_record_inside_a_request_is_not_recorded()
+    {
+        // PropertyItemDetails is a Domain record, which cannot carry [AuditRedact]: its serial number must not come out.
+        // (The property commands now take an Application input with tokens; any request holding a Domain record is meant.)
+        var command = new HoldsADomainRecord(new PropertyItemDetails
+        {
+            PropertyDescriptionCode = "13",
+            SerialNumberState = PropertySerialStates.Known,
+            SerialNumber = "C02XK1234",
+            OwnerAppliedNumber = "TX12345678",
+        });
+
+        var json = AuditCriteria.Serialize(command, new NoAuditIdentifierTokenizer());
+
+        Assert.DoesNotContain("C02XK1234", json);
+        Assert.DoesNotContain("TX12345678", json);
+        Assert.Equal(AuditCriteria.NotRecorded, JsonDocument.Parse(json).RootElement.GetProperty("Details").GetString());
+    }
+
+    [Fact]
+    public void An_identifier_named_value_without_the_attribute_is_masked_by_its_name()
+    {
+        var json = AuditCriteria.Serialize(new Unmarked("512-555-0147", "jane@example.com", "Smith"), new NoAuditIdentifierTokenizer());
+
+        var criteria = JsonDocument.Parse(json).RootElement;
+        Assert.Equal(AuditCriteria.Provided, criteria.GetProperty("HomePhone").GetString());
+        Assert.Equal(AuditCriteria.Provided, criteria.GetProperty("Email").GetString());
+        // A name is kept: who searched for which name is what the trail is for.
+        Assert.Equal("Smith", criteria.GetProperty("LastName").GetString());
+    }
+
+    [Fact]
+    public void A_phone_and_a_date_of_birth_are_tokenized_by_kind_never_written_as_given()
+    {
+        var tokenizer = new RecordingTokenizer();
+        var query = new FindNameMatchesQuery(
+            NameType: NameTypes.Person, LastOrBusinessName: "Doyle", FirstName: "Kevin",
+            DateOfBirth: new DateTime(1985, 3, 7), Phone: "512-555-0147");
+
+        var json = AuditCriteria.Serialize(query, tokenizer);
+
+        Assert.DoesNotContain("512-555-0147", json);
+        Assert.DoesNotContain("1985-03-07", json);
+        Assert.Contains((AuditIdentifier.Phone, "512-555-0147"), tokenizer.Calls);
+        Assert.Contains((AuditIdentifier.DateOfBirth, "1985-03-07"), tokenizer.Calls);
+        var criteria = JsonDocument.Parse(json).RootElement;
+        Assert.Equal("token:Phone", criteria.GetProperty("Phone").GetString());
+        Assert.Equal("token:DateOfBirth", criteria.GetProperty("DateOfBirth").GetString());
+    }
+
+    [Theory]
+    [InlineData("212-55-1234", "[SSN]")]
+    [InlineData("212 55 1234", "[SSN]")]
+    // A bare nine-digit run is always taken as an SSN, even where it might be a record number.
+    [InlineData("212551234", "[SSN]")]
+    [InlineData("(512) 555-0147", "[PHONE]")]
+    [InlineData("512.555.0147", "[PHONE]")]
+    [InlineData("5125550147", "[PHONE]")]
+    [InlineData("+1 512-555-0147", "[PHONE]")]
+    [InlineData("Smith 24-000123 CFS-77", "Smith 24-000123 CFS-77")]
+    [InlineData("10023", "10023")]
+    [InlineData("1234567890123", "1234567890123")]
+    [InlineData("Doyle 212-55-1234 call 5125550147", "Doyle [SSN] call [PHONE]")]
+    // Separators a number copied from a PDF or a signature carries: en dash, non-breaking hyphen, no-break space, dot, slash.
+    [InlineData("212\u201355\u20131234", "[SSN]")]
+    [InlineData("212\u201155\u20111234", "[SSN]")]
+    [InlineData("212\u00A055\u00A01234", "[SSN]")]
+    [InlineData("212.55.1234", "[SSN]")]
+    [InlineData("212/55/1234", "[SSN]")]
+    [InlineData("(512) 555\u20130147", "[PHONE]")]
+    [InlineData("512\u00A0555\u00A00147", "[PHONE]")]
+    [InlineData("512/555-0147", "[PHONE]")]
+    // Full-width digits.
+    [InlineData("\uFF12\uFF11\uFF12\uFF15\uFF15\uFF11\uFF12\uFF13\uFF14", "[SSN]")]
+    // A ZIP+4 is not an SSN.
+    [InlineData("78701-1234", "78701-1234")]
+    public void Free_text_keeps_the_words_and_masks_ssn_and_phone_shapes(string typed, string kept) =>
+        Assert.Equal(kept, AuditCriteria.ScrubFreeText(typed, new NoAuditIdentifierTokenizer()));
+
+    [Fact]
+    public void Free_text_tokenizes_what_it_masks_by_its_digits_and_kind()
+    {
+        var tokenizer = new RecordingTokenizer();
+
+        var kept = AuditCriteria.ScrubFreeText("212-55-1234 / (512) 555-0147", tokenizer);
+
+        Assert.Equal("[SSN:token:SocialSecurityNumber] / [PHONE:token:Phone]", kept);
+        Assert.Equal([(AuditIdentifier.SocialSecurityNumber, "212551234"), (AuditIdentifier.Phone, "5125550147")], tokenizer.Calls);
+    }
+
+    [Fact]
+    public void A_full_width_ssn_is_tokenized_by_its_digits()
+    {
+        var tokenizer = new RecordingTokenizer();
+
+        AuditCriteria.ScrubFreeText("\uFF12\uFF11\uFF12-55-1234", tokenizer);
+
+        Assert.Equal([(AuditIdentifier.SocialSecurityNumber, "212551234")], tokenizer.Calls);
+    }
+
+    [Fact]
+    public void A_run_across_the_length_cut_is_masked_whole()
+    {
+        var term = new string('a', 191) + " 212551234 tail";
+
+        var json = AuditCriteria.Serialize(
+            new Modules.Records.Application.Incidents.Queries.SearchIncidents.SearchIncidentsQuery(term),
+            new NoAuditIdentifierTokenizer());
+
+        Assert.DoesNotContain("2125", json);
+        Assert.DoesNotContain("1255", json);
+    }
+
+    [Fact]
+    public void A_search_term_keeps_its_words_but_not_an_ssn_typed_into_it()
+    {
+        var json = AuditCriteria.Serialize(
+            new Modules.Records.Application.Incidents.Queries.SearchIncidents.SearchIncidentsQuery("Doyle 212551234"),
+            new NoAuditIdentifierTokenizer());
+
+        Assert.Equal("Doyle [SSN]", JsonDocument.Parse(json).RootElement.GetProperty("Term").GetString());
+    }
+
+    private sealed record Unmarked(string HomePhone, string Email, string LastName);
+
+    private sealed record HoldsADomainRecord(PropertyItemDetails Details);
+
+    private sealed class RecordingTokenizer : IAuditIdentifierTokenizer
+    {
+        public List<(AuditIdentifier, string)> Calls { get; } = [];
+
+        public string? Tokenize(AuditIdentifier identifier, string value)
+        {
+            Calls.Add((identifier, value));
+            return $"token:{identifier}";
+        }
+    }
+}

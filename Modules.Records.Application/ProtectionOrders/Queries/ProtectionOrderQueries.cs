@@ -47,7 +47,7 @@ public sealed record GetProtectionOrdersPageQuery(
     DateOnly? IssuedTo = null,
     DateOnly? ReceivedFromDate = null,
     DateOnly? ReceivedToDate = null,
-    string? Search = null,
+    [property: AuditRedact(AuditMask.FreeText)] string? Search = null,
     string SortField = ProtectionOrderSortFields.Expires,
     bool SortDescending = false,
     int PageNumber = 1,
