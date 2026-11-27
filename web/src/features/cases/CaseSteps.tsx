@@ -536,7 +536,11 @@ export function CaseSteps({ detail, user, ctx }: { detail: CaseDetail; user: Cur
     if (dirty.current) setSwitchTo(next);
     else start(next);
   };
+  // One withdrawal at a time: a second press while the first is on its way sends nothing.
+  const withdrawSent = useRef(false);
   const withdraw = async () => {
+    if (withdrawSent.current) return;
+    withdrawSent.current = true;
     setWithdrawProblem(undefined);
     try {
       const answer = await caseStepRoutes.withdraw(detail.summary.id);
@@ -547,6 +551,8 @@ export function CaseSteps({ detail, user, ctx }: { detail: CaseDetail; user: Cur
     } catch (e) {
       setWithdrawing(false);
       setWithdrawProblem(e);
+    } finally {
+      withdrawSent.current = false;
     }
   };
 
@@ -918,7 +924,8 @@ export async function afterCaseChange(
     caseKeys.queues,
     caseKeys.myTasks,
     caseKeys.caseload,
-    caseKeys.filings(caseId),
+    // The filings are read under the case's key: rereading the case rereads them, once.
+    ...(rereadCase ? [] : [caseKeys.filings(caseId)]),
     // The case read by its incident's number (the incident screen's case card, the by-incident route).
     ['cases', 'by-incident'],
     ...(rereadCase ? [caseKeys.detail(caseId)] : []),
