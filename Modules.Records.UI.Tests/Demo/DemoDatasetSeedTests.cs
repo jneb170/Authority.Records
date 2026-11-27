@@ -54,6 +54,30 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
     }
 
     [Fact]
+    public async Task The_stolen_pickup_names_its_vehicle_record_which_holds_its_VIN()
+    {
+        using var scope = _host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var truck = await db.PropertyItems.IgnoreQueryFilters().AsNoTracking().SingleAsync(p => p.PropertyDescriptionCode == "37");
+
+        // Roadmap 1.9 D24: the VIN, make and model are the vehicle's, recorded once.
+        Assert.NotNull(truck.VehicleId);
+        Assert.Null(truck.SerialNumber);
+        Assert.Null(truck.Make);
+        var vehicle = await db.Vehicles.IgnoreQueryFilters().AsNoTracking().Include(v => v.Plates).SingleAsync(v => v.Id == truck.VehicleId);
+        Assert.Equal("1FTEW1E56KFA12345", vehicle.Vin);
+        Assert.Null(vehicle.VinWarnings);
+        Assert.Equal((2019, "FORD", "F-150", "PK", "WHI"),
+            (vehicle.ModelYear!.Value, vehicle.MakeCode, vehicle.Model, vehicle.StyleCode, vehicle.PrimaryColorCode));
+
+        // Only its description: the vehicle index's own demo seed finds it by VIN and adds its plate and owner.
+        Assert.Empty(vehicle.Plates);
+        Assert.Null(vehicle.OwnerAppliedNumber);
+        Assert.Null(vehicle.CreatedFromOwnerId);
+        Assert.Single(await db.Vehicles.IgnoreQueryFilters().AsNoTracking().Where(v => v.Vin == vehicle.Vin).ToListAsync());
+    }
+
+    [Fact]
     public async Task Six_protection_orders_are_seeded_one_of_each_kind_a_reader_meets()
     {
         using var scope = _host.Services.CreateScope();
