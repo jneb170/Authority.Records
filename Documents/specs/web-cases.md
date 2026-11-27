@@ -271,9 +271,9 @@ whether or not the user is also a supervisor. Every step on a `case.work` route 
 
 A supervisor who is also the primary investigator asks, as on the classic page, unless the agency allows
 self-approval (the domain refuses the one-step form with `case.approve.own-case`). Approve and Return
-name the request they act on, and the screen reads the case again just before sending: if the waiting
-request is no longer the one on screen, nothing is sent and the new one is shown (gap 5 asks the API to
-refuse it itself). The open-filings warning names the drafts and filings awaiting a decision, which
+send the id of the request on screen (`requestId`, #352 after gap 5): when another request is waiting
+now, the server refuses with 409 `concurrency`, and the screen keeps the form, says so in the server's
+words and reads the case again. The open-filings warning names the drafts and filings awaiting a decision, which
 block suspending and closing (`case.open-filings`). Forms use
 `FormTextField` and `SelectField`, the error summary, server errors on their fields (`serverFields`), and
 the unsaved-changes guard while a form has input.
@@ -375,10 +375,8 @@ written until the endpoint is on `master`.
    `POST /filings/{id}/packet` answers the packet as JSON, and the PDF is the classic Razor page.
 4. **The allowed steps on `CaseDetailDto`** (nice to have): the screen mirrors the classic page's rules in
    `caseActions.ts`; the server's own list would remove the copy, as API PR 9 does for arrests.
-5. **Approve and return name the request** (`requestId` or the case's `version` on `approve-closure` and
-   `return-closure`, refused 409 when stale): today a supervisor's approval of a request withdrawn and
-   asked again with another disposition approves one they never saw. The screen re-reads before sending
-   meanwhile; only the server can close the gap (the sprint's "Record versions" rule).
+5. **Approve and return name the request**: done in #352 (`requestId` on `approve-closure` and
+   `return-closure`, 409 `concurrency` when another request is waiting now).
 
 ## Accessibility and keyboard
 

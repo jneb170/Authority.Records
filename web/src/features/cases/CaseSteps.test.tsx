@@ -1,5 +1,5 @@
 // The case's steps with the API replaced: which form opens and with what, the request each sends (asking or doing,
-// by the user's role and the agency's setting), errors on their fields, the re-read before an approval, and the
+// by the user's role and the agency's setting), errors on their fields, the request an approval names, and the
 // choices a Close offers.
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -20,7 +20,6 @@ vi.mock('@tanstack/react-router', () => ({
 
 const sent: { route: string; caseId: string; body?: unknown }[] = [];
 let answer: CaseDetail | undefined | Error;
-let reread: CaseDetail;
 const route = (name: string) => (caseId: string, body?: unknown) => {
   sent.push({ route: name, caseId, body });
   return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer);
@@ -44,7 +43,6 @@ vi.mock('./api', async (original) => ({
       'screenOut',
     ].map((n) => [n, route(n)]),
   ),
-  caseQuery: (id: string) => ({ queryKey: ['cases', 'detail', id], queryFn: () => Promise.resolve(reread) }),
   assigneesQuery: {
     queryKey: ['cases', 'assignees'],
     queryFn: () =>
@@ -150,33 +148,41 @@ describe('the case steps', () => {
     expect(reason).toHaveValue('   x');
   });
 
-  it('sends nothing when the request waiting is no longer the one on screen', async () => {
+  it('names the request it approves, as shown', async () => {
     const shown = active('inv', { approval: { pending: pending(), returned: null, selfApprovalAllowed: false } });
-    reread = active('inv', {
-      approval: {
-        pending: pending({ id: 'r2', dispositionLabel: 'Handled by patrol' }),
-        returned: null,
-        selfApprovalAllowed: false,
-      },
-    });
     const { u } = mount(shown, supervisor);
     await u.click(screen.getByRole('button', { name: 'Approve closure' }));
     await u.click(
       within(screen.getByRole('form', { name: 'Approve closure' })).getByRole('button', { name: 'Approve closure' }),
     );
-    expect(await screen.findByText(/The request changed while you were reading it/)).toBeInTheDocument();
-    expect(sent).toHaveLength(0);
+    await waitFor(() =>
+      expect(sent[0]).toEqual({ route: 'approve', caseId: 'c1', body: { requestId: 'r1', note: null } }),
+    );
   });
 
-  it('approves the request on screen once the re-read finds it still waiting', async () => {
+  it('keeps the form and reads the case again when the request changed meanwhile', async () => {
+    answer = new ApiProblem(409, {
+      code: 'concurrency',
+      title: 'Changed',
+      detail: 'Another request is waiting on this case now. Read it before you decide.',
+    });
     const shown = active('inv', { approval: { pending: pending(), returned: null, selfApprovalAllowed: false } });
-    reread = shown;
-    const { u } = mount(shown, supervisor);
-    await u.click(screen.getByRole('button', { name: 'Approve closure' }));
+    const { u, client } = mount(shown, supervisor);
+    client.setQueryData(['cases', 'detail', 'c1'], shown);
+    await u.click(screen.getByRole('button', { name: 'Return request' }));
+    await u.type(screen.getByRole('textbox', { name: /What still has to be done/ }), 'Interview the neighbour.');
     await u.click(
-      within(screen.getByRole('form', { name: 'Approve closure' })).getByRole('button', { name: 'Approve closure' }),
+      within(screen.getByRole('form', { name: 'Return request' })).getByRole('button', {
+        name: 'Return to investigator',
+      }),
     );
-    await waitFor(() => expect(sent[0]).toEqual({ route: 'approve', caseId: 'c1', body: { note: null } }));
+    expect(await screen.findByText(/Another request is waiting on this case now/)).toBeInTheDocument();
+    expect(sent[0]).toMatchObject({
+      route: 'returnRequest',
+      body: { requestId: 'r1', note: 'Interview the neighbour.' },
+    });
+    expect(screen.getByRole('textbox', { name: /What still has to be done/ })).toHaveValue('Interview the neighbour.');
+    expect(client.getQueryState(['cases', 'detail', 'c1'])?.isInvalidated).toBe(true);
   });
 
   it('prefills a request asked again after a return', async () => {

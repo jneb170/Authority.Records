@@ -19,7 +19,7 @@ import { StatusMessage } from '../../components/StatusMessage';
 import { SelectField } from '../../components/fields';
 import { applyServerErrors, ErrorSummary, fieldId, Form, FormTextField, serverFieldKey } from '../../components/form';
 import { claimFocus } from '../../layout/focusHeading';
-import { assigneesQuery, caseKeys, caseloadQuery, caseQuery, caseStepRoutes, unitsQuery, type CaseDetail } from './api';
+import { assigneesQuery, caseKeys, caseloadQuery, caseStepRoutes, unitsQuery, type CaseDetail } from './api';
 import { caseRoles, caseSteps, type CaseStep } from './caseActions';
 import {
   closeChoices,
@@ -239,13 +239,16 @@ export function initialValues(step: CaseStep, detail: CaseDetail, userId: string
 }
 
 /** The request each step sends, typed by its route. */
-export async function sendStep(step: CaseStep, caseId: string, v: StepValues, mustAsk: boolean) {
+export async function sendStep(step: CaseStep, detail: CaseDetail, v: StepValues, mustAsk: boolean) {
+  const caseId = detail.summary.id;
+  // Approve and return name the request they decide, as shown: another one waiting now is a 409 concurrency.
+  const requestId = detail.approval?.pending?.id ?? '';
   const blank = (x: string) => (x.trim() ? x.trim() : null);
   switch (step) {
     case 'approve':
-      return caseStepRoutes.approve(caseId, { note: blank(v.text) });
+      return caseStepRoutes.approve(caseId, { requestId, note: blank(v.text) });
     case 'returnRequest':
-      return caseStepRoutes.returnRequest(caseId, { note: v.text.trim() });
+      return caseStepRoutes.returnRequest(caseId, { requestId, note: v.text.trim() });
     case 'withdraw':
       return caseStepRoutes.withdraw(caseId);
     case 'screenIn':
@@ -437,7 +440,6 @@ function StepForm({ step, spec, detail, user, mustAsk, onCancel, onDone }: StepF
   const { control, handleSubmit, formState } = form;
   const [problem, setProblem] = useState<unknown>();
   const [unplaced, setUnplaced] = useState<string[]>([]);
-  const [changed, setChanged] = useState<string>();
   const [sending, setSending] = useState(false);
 
   // Leaving with something typed asks first (frontend-conventions, "Unsaved changes").
@@ -453,25 +455,9 @@ function StepForm({ step, spec, detail, user, mustAsk, onCancel, onDone }: StepF
   const submit = handleSubmit(async (values) => {
     setProblem(undefined);
     setUnplaced([]);
-    setChanged(undefined);
     setSending(true);
     try {
-      // Approve and return name no request (API gap 5): read the case again and send only if the request waiting is
-      // still the one on screen.
-      if (step === 'approve' || step === 'returnRequest') {
-        const shown = detail.approval?.pending?.id;
-        const now = await queryClient.fetchQuery({ ...caseQuery(caseId), staleTime: 0 });
-        if (now.approval?.pending?.id !== shown) {
-          setChanged(
-            now.approval?.pending
-              ? 'The request changed while you were reading it. Read the new one above before you decide.'
-              : 'The request was decided or withdrawn meanwhile. Nothing was sent.',
-          );
-          setSending(false);
-          return;
-        }
-      }
-      const answer = await sendStep(step, caseId, values, mustAsk);
+      const answer = await sendStep(step, detail, values, mustAsk);
       if (answer) queryClient.setQueryData(caseKeys.detail(caseId), answer);
       await afterCaseChange(queryClient, caseId, !answer);
       onDone(doneMessage(step, detail, values, mustAsk));
@@ -480,7 +466,8 @@ function StepForm({ step, spec, detail, user, mustAsk, onCancel, onDone }: StepF
       const placed = applyServerErrors(e, form, (name) => serverFields[serverFieldKey(name)]);
       if (placed.handled) setUnplaced(placed.unplaced);
       else setProblem(e);
-      // Someone changed the case meanwhile: read it again; the form and its values stay.
+      // Someone changed the case meanwhile (for an approval or a return, the request waiting is no longer the one on
+      // screen): read it again; the form and its values stay, and the server's words say what happened.
       if (isProblem(e, ProblemCodes.concurrency))
         void queryClient.invalidateQueries({ queryKey: caseKeys.detail(caseId) });
     }
@@ -562,11 +549,6 @@ function StepForm({ step, spec, detail, user, mustAsk, onCancel, onDone }: StepF
             rows={3}
             maxLength={reasonMaxLength}
           />
-        )}
-        {changed && (
-          <StatusMessage kind="warning" title="Nothing was sent">
-            {changed}
-          </StatusMessage>
         )}
         {problem !== undefined && <ProblemMessage error={problem} action={`Could not ${spec.submit.toLowerCase()}`} />}
         <div className={styles.stepButtons}>
