@@ -284,6 +284,14 @@ internal static class AuditLogEntryFactory
                     $"Victim pseudonym recorded ({VictimPseudonyms.Label(recorded.Basis)}; form received {recorded.FormReceivedOn:MM/dd/yyyy}).");
             case VictimPseudonymWithdrawnDomainEvent:
                 return new AuditLogMetadata("Warning", AuditSubjects.VictimPseudonym, "PseudonymWithdrawn", "Victim pseudonym withdrawn.");
+            case ReleaseCopyCreatedDomainEvent created:
+                return new AuditLogMetadata("Information", AuditSubjects.ReleaseCopy, "Prepared",
+                    $"Release copy {created.Sequence} ({(created.Kind == ReleaseCopies.BasicInformation ? "basic information" : "report")}) of incident record {created.RecordNumber} started under records request {ReleaseRequests.FormatNumber(created.RequestYear, created.RequestNumber)}.");
+            case ReleaseCopyDecidedDomainEvent decided:
+                return new AuditLogMetadata("Information", AuditSubjects.ReleaseCopy, "Decided",
+                    $"Release copy {decided.Sequence}: {decided.Decisions} decision(s) and {decided.Confirmations} confirmation(s) recorded.");
+            case ReleaseCopyDiscardedDomainEvent discarded:
+                return new AuditLogMetadata("Information", AuditSubjects.ReleaseCopy, "Discarded", $"Release copy {discarded.Sequence} discarded.");
             case VictimPseudonymChangedDomainEvent duty:
                 return new AuditLogMetadata("Information", AuditSubjects.VictimPseudonym, "PseudonymDuty", Truncate($"Victim pseudonym: {duty.What}.", AuditMessageMaxLength));
         }

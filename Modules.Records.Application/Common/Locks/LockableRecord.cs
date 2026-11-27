@@ -10,4 +10,5 @@ public enum LockableRecord
     Location,
     Narrative,
     PropertyItem,
+    ProtectionOrder,
 }

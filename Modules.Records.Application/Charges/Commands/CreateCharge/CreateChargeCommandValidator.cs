@@ -8,7 +8,9 @@ namespace Modules.Records.Application.Charges.Commands.CreateCharge;
 
 public sealed class CreateChargeCommandValidator : AbstractValidator<CreateChargeCommand>
 {
-    public CreateChargeCommandValidator(IApplicationDbContext dbContext, ITenantProvider tenantProvider)
+    // A context per validation, not one injected: validators are scoped, so a circuit keeps this one, and two commands
+    // it sends at once would share the context (roadmap 1.6D, ScopedContextHolderTests).
+    public CreateChargeCommandValidator(IApplicationDbContextFactory contexts, ITenantProvider tenantProvider)
     {
         RuleFor(x => x.OffenseName).NotEmpty().MaximumLength(200);
         // NIBRS fields are blank for a charge NIBRS does not collect (traffic offenses other than DUI).
@@ -20,7 +22,8 @@ public sealed class CreateChargeCommandValidator : AbstractValidator<CreateCharg
             // The new row follows the law of the agency's state (CreateChargeHandler), which may not use Texas levels.
             .CustomAsync(async (level, context, cancellationToken) =>
             {
-                var state = (await AgencyStateSettings.GetAsync(dbContext, tenantProvider.GetAgencyId(), cancellationToken)).State;
+                await using var lease = contexts.Create();
+                var state = (await AgencyStateSettings.GetAsync(lease.Context, tenantProvider.GetAgencyId(), cancellationToken)).State;
                 if (!state.AllowsOffenseLevel(level))
                     context.AddFailure(
                         $"\"{level.Label()}\" is a Texas offense level. A {state.Name} charge records only felony or misdemeanor.");

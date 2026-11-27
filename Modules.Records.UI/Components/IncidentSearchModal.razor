@@ -204,7 +204,9 @@
         _error = null;
         try
         {
-            var page = await IncidentService.SearchAsync(term, pageNumber, _pageSize);
+            // The modal picks an incident to link an arrest to, so it leaves out the voided and archived ones no arrest
+            // is linked to (1.25 PR 8 and 15).
+            var page = await IncidentService.SearchAsync(term, pageNumber, _pageSize, excludeVoidedAndArchived: true);
             if (version != _loadVersion)
                 return;
             _results = page.Page;
