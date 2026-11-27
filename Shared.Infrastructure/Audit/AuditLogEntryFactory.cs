@@ -776,13 +776,17 @@ internal static class AuditLogEntryFactory
         var format = RecordOutputs.FormatLabel(e.Format);
         var number = RecordOutputs.FormatNumber(e.Year, e.Number);
 
+        // A Prepared output is handed over only with the access row that records the request (roadmap 1.4), which
+        // says it was printed or exported; this row, written with the output, says only that it was prepared.
+        var prepared = e.Outcome == RecordOutputs.Prepared;
         if (e.Kind == RecordOutputs.Print)
         {
             var subject = e.SubjectRecordNumber is { } n ? $" (record {n})" : "";
             var sections = string.IsNullOrEmpty(e.Sections) ? "" : "; " + e.Sections.Replace(",", ", ", StringComparison.Ordinal);
             var recipient = string.IsNullOrEmpty(e.Recipient) ? "" : $" for {e.Recipient}";
             return new AuditLogMetadata("Information", e.SubjectRecordType ?? "Record", "Printed",
-                Truncate($"{label}{subject} printed ({format}{sections}){recipient}. Output {number}.", AuditMessageMaxLength));
+                Truncate($"{label}{subject} {(prepared ? "prepared for printing" : "printed")} ({format}{sections}){recipient}. Output {number}.",
+                    AuditMessageMaxLength));
         }
 
         var filter = string.IsNullOrEmpty(e.FilterDescription) ? "" : "; " + e.FilterDescription;
@@ -794,7 +798,8 @@ internal static class AuditLogEntryFactory
 
         var withheld = e.WithheldCount is > 0 ? $", {e.WithheldCount} juvenile {(e.WithheldCount == 1 ? "row" : "rows")} withheld" : "";
         return new AuditLogMetadata("Information", "Export", "Exported",
-            Truncate($"{label} exported ({format}, {e.RowCount} rows{withheld}{filter}). Output {number}.", AuditMessageMaxLength));
+            Truncate($"{label} {(prepared ? "export prepared" : "exported")} ({format}, {e.RowCount} rows{withheld}{filter}). Output {number}.",
+                AuditMessageMaxLength));
     }
 
     private sealed record AuditLogMetadata(
