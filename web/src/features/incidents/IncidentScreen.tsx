@@ -37,12 +37,13 @@ import {
   type Incident,
 } from './api';
 import { DuplicateWarning } from './DuplicateWarning';
-import { focusAfterDialog } from './focusAfterDialog';
+import { focusAfterDialog } from '../../components/focusAfterDialog';
 import { incidentEditability } from './editability';
 import { takeHandover } from './handover';
 import { LifecycleBar } from './LifecycleBar';
 import { lifecycleActions, readinessStep } from './lifecycle';
-import { NarrativesSection } from './NarrativesSection';
+import { NarrativesSection } from '../../components/NarrativesSection';
+import { incidentNarrativeOwner } from './incidentNarratives';
 import { incidentApproval } from './review/approval';
 import { ReadinessPanel } from './ReadinessPanel';
 import { ReviewSlot } from './review/ReviewSlot';
@@ -596,11 +597,11 @@ function IncidentEditor({
               Narratives
             </h2>
             <NarrativesSection
-              incidentId={incident.id}
+              owner={incidentNarrativeOwner(incident.id, user, editing && editability.sections.narratives, () =>
+                lock.noteActivity(),
+              )}
               user={user}
               settings={settings}
-              isEditing={editing && editability.sections.narratives}
-              onActivity={() => lock.noteActivity()}
               addTitleId="new-narrative-title"
               headingId="sec-narratives"
             />

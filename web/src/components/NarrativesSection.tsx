@@ -1,44 +1,35 @@
-// The report's narratives (NarrativesSection on the Blazor page), over /api/v1/incidents/{id}/narratives and
-// /api/v1/narratives/{id}. A narrative is added at once, as the page does, and edited under its own lock
-// (narrativeLockTimeoutSeconds), so two people can write different narratives of one report. Supplements are written
-// on the case page; while the report is being edited here they can be changed or deleted like any narrative, as on
-// the classic page. Who may write is the server's (IncidentNarrativeGuard): the screen offers add and edit for
-// incident.write with records.write, delete for incident.write with records.delete, and shows any refusal as the
-// server words it. Lost text is the worst failure (rms-data-entry): on any refusal, a lapsed lock or a failed refresh
-// of the list the text stays in the box, a narrative being added stays on screen when the report leaves edit mode, a
-// newer version saved meanwhile is pointed out before a save would replace it, and leaving with unsaved text asks
-// first. Nothing goes to browser storage. The report's hotkeys do not reach through a narrative: Save there saves the
-// narrative, and Release (Escape by default) does nothing.
+// A record's narratives, shared by every record that has them (the incident report; arrests, citations and cases
+// next), over the owner's /{owner}/{id}/narratives routes and /api/v1/narratives/{id}. The owner passes what differs
+// (NarrativeOwner): its list and add routes, who may write, whether it is being edited, what else a change makes
+// stale, and its own lock's activity. A narrative is added at once, as the classic pages do, and edited under its own
+// lock (narrativeLockTimeoutSeconds), so two people can write different narratives of one record. Who may write is the
+// server's (IncidentNarrativeGuard and the owners' commands): the section offers what the owner says it may, and shows
+// any refusal as the server words it. Lost text is the worst failure (rms-data-entry): on any refusal, a lapsed lock or
+// a failed refresh of the list the text stays in the box, a narrative being added stays on screen when the record
+// leaves edit mode, a newer version saved meanwhile is pointed out before a save would replace it, and leaving with
+// unsaved text asks first. Nothing goes to browser storage. The record's hotkeys do not reach through a narrative: Save
+// there saves the narrative, and Release (Escape by default) does nothing.
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient, type QueryClient, type QueryFunction, type QueryKey } from '@tanstack/react-query';
 import { useBlocker } from '@tanstack/react-router';
 import { Pencil, Plus, Save, Trash2, X } from 'lucide-react';
-import type { AgencySettings } from '../../api/agency';
-import { ApiProblem, ProblemCodes, type LockHolder } from '../../api/problems';
-import { Permissions } from '../../auth/permissions';
-import { hasPermission, type CurrentUser } from '../../auth/session';
-import { Button } from '../../components/Button';
-import { ConfirmDialog } from '../../components/ConfirmDialog';
-import { ProblemMessage } from '../../components/ProblemMessage';
-import { StatusMessage } from '../../components/StatusMessage';
-import { TextField, type TextFieldProps } from '../../components/fields';
-import { serverFieldKey } from '../../components/form';
-import { matchesBinding } from '../../layout/shortcuts';
-import { NewestReadNotSeen, TakeOverDialog } from '../../locks/TakeOverDialog';
-import { useRecordLock } from '../../locks/useRecordLock';
+import type { AgencySettings } from '../api/agency';
+import { deleteNarrative, narrativeLockRoutes, saveNarrative, type Narrative } from '../api/narratives';
+import { ApiProblem, ProblemCodes, type LockHolder } from '../api/problems';
+import { Permissions } from '../auth/permissions';
+import { hasPermission, type CurrentUser } from '../auth/session';
+import { Button } from './Button';
+import { ConfirmDialog } from './ConfirmDialog';
+import { ProblemMessage } from './ProblemMessage';
+import { StatusMessage } from './StatusMessage';
+import { TextField, type TextFieldProps } from './fields';
+import { serverFieldKey } from './form';
+import { matchesBinding } from '../layout/shortcuts';
+import { NewestReadNotSeen, TakeOverDialog } from '../locks/TakeOverDialog';
+import { useRecordLock } from '../locks/useRecordLock';
 import { focusAfterDialog } from './focusAfterDialog';
-import { formatInstant, utcInstant } from '../../time/zonedTime';
-import {
-  addNarrative,
-  deleteNarrative,
-  incidentKeys,
-  narrativeKeys,
-  narrativeLockRoutes,
-  narrativesQuery,
-  saveNarrative,
-  type Narrative,
-} from './api';
-import styles from './incidents.module.css';
+import { formatInstant, utcInstant } from '../time/zonedTime';
+import styles from './NarrativesSection.module.css';
 
 /** Narrative.MaxTitleLength and MaxContentLength (CreateNarrativeValidator, UpdateNarrativeContentValidator). */
 export const narrativeLimits = { title: 200, content: 1_000_000 } as const;
@@ -70,34 +61,50 @@ function placeErrors(error: unknown): Partial<Record<keyof NarrativeValues, stri
   return Object.keys(placed).length ? placed : undefined;
 }
 
+/** What a record that has narratives gives the section: everything that differs from one owner to another. */
+export interface NarrativeOwner {
+  /** The owner's narratives in display order (GET /{owner}/{id}/narratives): the query's key and fetch. */
+  list: { queryKey: QueryKey; queryFn: QueryFunction<Narrative[]> };
+  /** Adds a narrative to the owner (POST /{owner}/{id}/narratives), saved at once. */
+  add: (title: string, content: string) => Promise<unknown>;
+  /** Other queries a narrative change makes stale, such as the incident's readiness list. */
+  alsoInvalidates?: readonly QueryKey[];
+  /** The owner's write permission with records.write: add and edit. */
+  mayWrite: boolean;
+  /** The owner's write permission with records.delete: delete. */
+  mayDelete: boolean;
+  /**
+   * Add, edit and delete are offered now: this user is editing the owner (its lock held) and its state lets its
+   * narratives change.
+   */
+  isEditing: boolean;
+  /** Typing in a narrative renews the owner's own lock too, so a long narrative does not let it lapse. */
+  onActivity: () => void;
+  /** What the owner is called in the section's words: "report", "arrest". */
+  noun: string;
+}
+
 export interface NarrativesSectionProps {
-  incidentId: string;
+  owner: NarrativeOwner;
   user: CurrentUser;
   settings: AgencySettings;
-  /** The report is being edited by this user (incident lock held) and its narratives can change. */
-  isEditing: boolean;
-  /** Typing here renews the incident's lock too, so a long narrative does not let the report's lock lapse. */
-  onActivity: () => void;
-  /** The add form's title field id, for the readiness list's link. */
+  /** The add form's title field id, for a link to it (the incident's readiness list). */
   addTitleId: string;
   /** The section heading's id: the focus goes there after a narrative is deleted. */
   headingId: string;
 }
 
-export function NarrativesSection({
-  incidentId,
-  user,
-  settings,
-  isEditing,
-  onActivity,
-  addTitleId,
-  headingId,
-}: NarrativesSectionProps) {
+/** After a narrative changes: the owner's list, and what else the owner says the change makes stale. */
+async function refreshAfterChange(queryClient: QueryClient, owner: NarrativeOwner) {
+  await queryClient.invalidateQueries({ queryKey: owner.list.queryKey });
+  for (const queryKey of owner.alsoInvalidates ?? []) await queryClient.invalidateQueries({ queryKey });
+}
+
+export function NarrativesSection({ owner, user, settings, addTitleId, headingId }: NarrativesSectionProps) {
+  const { isEditing, mayWrite, mayDelete, onActivity, noun } = owner;
   // GetNarrativesByOwnerQuery needs records.read; without it the card says so rather than show a refusal.
   const mayRead = hasPermission(user, Permissions.recordsRead);
-  const { data, error } = useQuery({ ...narrativesQuery(incidentId), enabled: mayRead });
-  const mayWrite = hasPermission(user, Permissions.incidentWrite) && hasPermission(user, Permissions.recordsWrite);
-  const mayDelete = hasPermission(user, Permissions.incidentWrite) && hasPermission(user, Permissions.recordsDelete);
+  const { data, error } = useQuery({ ...owner.list, enabled: mayRead });
   // The narrative being edited, as it was when Edit was pressed: the editor stays on screen with the user's text even if
   // a refresh of the list no longer has it (another user deleted it).
   const [editing, setEditing] = useState<Narrative>();
@@ -127,7 +134,7 @@ export function NarrativesSection({
       {error && <ProblemMessage error={error} action="Could not refresh the narratives; showing the last list read" />}
       {shown.length === 0 ? (
         <p className={styles.muted}>
-          No narratives on this report yet.{!isEditing && mayWrite ? ' Press Modify to add one.' : ''}
+          No narratives on this {noun} yet.{!isEditing && mayWrite ? ' Press Modify to add one.' : ''}
         </p>
       ) : (
         <ol className={styles.narrativeList} aria-label="Narratives">
@@ -137,7 +144,7 @@ export function NarrativesSection({
                 <NarrativeEditor
                   narrative={n}
                   gone={gone}
-                  incidentId={incidentId}
+                  owner={owner}
                   timeoutSeconds={settings.narrativeLockTimeoutSeconds}
                   hotkeys={settings.hotkeys}
                   onActivity={onActivity}
@@ -155,7 +162,7 @@ export function NarrativesSection({
                   updated={n.updatedAtUtc !== n.createdAtUtc ? when(n.updatedAtUtc) : undefined}
                   canEdit={isEditing && mayWrite && editingId === undefined}
                   canDelete={isEditing && mayDelete && editingId === undefined}
-                  incidentId={incidentId}
+                  owner={owner}
                   heldByOther={n.isLocked && n.lockedByUserId !== user.userId}
                   onEdit={() => setEditing(n)}
                   takeFocus={focusRow === n.id}
@@ -169,7 +176,7 @@ export function NarrativesSection({
       )}
       {(isEditing || addHasText) && mayWrite && (
         <AddNarrative
-          incidentId={incidentId}
+          owner={owner}
           titleId={addTitleId}
           onActivity={onActivity}
           isEditing={isEditing}
@@ -188,7 +195,7 @@ function NarrativeView({
   canEdit,
   canDelete,
   heldByOther,
-  incidentId,
+  owner,
   onEdit,
   takeFocus,
   onFocusTaken,
@@ -201,7 +208,7 @@ function NarrativeView({
   canDelete: boolean;
   /** The list's last word on the narrative's lock, which can be stale (an expired lock stays marked until the sweep). */
   heldByOther: boolean;
-  incidentId: string;
+  owner: NarrativeOwner;
   onEdit: () => void;
   /** The editor of this narrative just closed: its Edit button (or its heading) takes the focus back. */
   takeFocus: boolean;
@@ -225,8 +232,7 @@ function NarrativeView({
       await deleteNarrative(narrative.id);
       // The row goes with the refresh: the section heading takes the focus rather than the page.
       onDeleted();
-      await queryClient.invalidateQueries({ queryKey: narrativeKeys.list(incidentId) });
-      await queryClient.invalidateQueries({ queryKey: incidentKeys.readiness(incidentId) });
+      await refreshAfterChange(queryClient, owner);
     } catch (e) {
       setProblem(e);
     }
@@ -278,21 +284,21 @@ function NarrativeView({
         onCancel={() => setConfirming(false)}
         onConfirm={() => void remove()}
       >
-        “{narrative.title}” is removed from the report. A records administrator can restore it.
+        “{narrative.title}” is removed from the {owner.noun}. A records administrator can restore it.
       </ConfirmDialog>
     </article>
   );
 }
 
 function AddNarrative({
-  incidentId,
+  owner,
   titleId,
   onActivity,
   isEditing,
   onHasText,
   hotkeys,
 }: {
-  incidentId: string;
+  owner: NarrativeOwner;
   titleId: string;
   onActivity: () => void;
   /** The report is in edit mode; when it is not, the form is here only to keep text typed before it left. */
@@ -328,11 +334,10 @@ function AddNarrative({
     setBusy(true);
     setProblem(undefined);
     try {
-      await addNarrative(incidentId, values.title.trim(), values.content);
+      await owner.add(values.title.trim(), values.content);
       setAdded(values.title.trim());
       setValues({ title: '', content: '' });
-      await queryClient.invalidateQueries({ queryKey: narrativeKeys.list(incidentId) });
-      await queryClient.invalidateQueries({ queryKey: incidentKeys.readiness(incidentId) });
+      await refreshAfterChange(queryClient, owner);
     } catch (e) {
       // The text stays in the box: nothing typed is lost to a refusal.
       const placed = placeErrors(e);
@@ -361,7 +366,7 @@ function AddNarrative({
       )}
       {!isEditing && (
         <StatusMessage kind="info">
-          The report left edit mode; your narrative is still here. Add it, or discard it.
+          The {owner.noun} left edit mode; your narrative is still here. Add it, or discard it.
         </StatusMessage>
       )}
       <NarrativeFields
@@ -406,7 +411,7 @@ function AddNarrative({
 function NarrativeEditor({
   narrative,
   gone,
-  incidentId,
+  owner,
   timeoutSeconds,
   hotkeys,
   onActivity,
@@ -415,14 +420,14 @@ function NarrativeEditor({
   narrative: Narrative;
   /** The list no longer has this narrative (deleted meanwhile): the text stays, to be copied. */
   gone: boolean;
-  incidentId: string;
+  owner: NarrativeOwner;
   timeoutSeconds: number;
   hotkeys: Hotkeys;
   onActivity: () => void;
   onDone: () => void;
 }) {
   const queryClient = useQueryClient();
-  const refresh = () => void queryClient.invalidateQueries({ queryKey: narrativeKeys.list(incidentId) });
+  const refresh = () => void queryClient.invalidateQueries({ queryKey: owner.list.queryKey });
   const lock = useRecordLock(`narrative:${narrative.id}`, timeoutSeconds, narrativeLockRoutes(narrative.id), refresh);
   const [values, setValues] = useState<NarrativeValues>({ title: narrative.title, content: narrative.content });
   const [saved, setSaved] = useState<NarrativeValues>({ title: narrative.title, content: narrative.content });
@@ -450,7 +455,7 @@ function NarrativeEditor({
   // (another writer) is shown, and the text stays.
   // The newest version, read once the lock is this editor's.
   const readNewest = async () => {
-    const list = await queryClient.fetchQuery({ ...narrativesQuery(incidentId), staleTime: 0 });
+    const list = await queryClient.fetchQuery({ ...owner.list, staleTime: 0 });
     const fresh = list.find((n) => n.id === narrative.id);
     if (!fresh) throw new Error('This narrative was deleted. Cancel to return to the list.');
     return fresh;
@@ -523,9 +528,8 @@ function NarrativeEditor({
       if (updated && typeof updated === 'object' && 'version' in updated) baseVersion.current = updated.version;
       setSaved(values);
       setNewer(undefined);
-      await queryClient.invalidateQueries({ queryKey: narrativeKeys.list(incidentId) });
-      // The readiness list counts narratives with text, so an edit can change it.
-      await queryClient.invalidateQueries({ queryKey: incidentKeys.readiness(incidentId) });
+      // The owner's list, and what it says an edit makes stale (the incident's readiness counts narratives with text).
+      await refreshAfterChange(queryClient, owner);
       if (keepEditing) {
         setKeptMessage(true);
       } else {
@@ -574,7 +578,7 @@ function NarrativeEditor({
         <LeaveGuard dirty={dirty} />
         {lock.mode === 'acquiring' && <p aria-busy="true">Taking the narrative's lock…</p>}
         {gone && (
-          <StatusMessage kind="warning" title="This narrative is no longer on the report">
+          <StatusMessage kind="warning" title={`This narrative is no longer on the ${owner.noun}`}>
             Someone deleted it while you were editing. Copy anything you need from the text below, then Cancel.
           </StatusMessage>
         )}
