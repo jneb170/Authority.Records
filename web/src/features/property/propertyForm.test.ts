@@ -54,6 +54,9 @@ const stored: PropertyItem = {
   enteredByYourAgency: true,
   createdBy: 'u1',
   createdAtUtc: '2026-11-20T10:00:00',
+  vehicleId: null,
+  vehicle: null,
+  vehicleWithheld: false,
 };
 
 const issues = (v: PropertyFormValues) => {
@@ -154,6 +157,14 @@ describe('the request bodies', () => {
     expect(body.description).toBe('Changed by someone else.');
     expect(body.serialNumber).toBe('7HXQ2T3');
     expect(body.isIdentifiable).toBe(true);
+  });
+
+  it('sends back the vehicle record the newest read names, and none on a create', () => {
+    const latest = { ...stored, propertyDescriptionCode: '37', vehicleId: 'v1' };
+    expect(
+      toDetailsInput({ ...valuesOf(latest), description: 'Pickup' }, latest, (f) => f === 'description').vehicleId,
+    ).toBe('v1');
+    expect(toDetailsInput(laptop).vehicleId).toBeNull();
   });
 
   it('names the reviewed candidates and the reason on a create past the duplicate check', () => {
