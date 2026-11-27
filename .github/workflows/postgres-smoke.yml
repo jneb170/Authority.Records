@@ -59,7 +59,7 @@ jobs:
             echo "server=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          changed="$(git diff --name-only HEAD^1 HEAD)"
+          changed="$(git diff --no-renames --name-only HEAD^1 HEAD)"
           printf '%s\n' "$changed"
           if printf '%s\n' "$changed" | grep -vE '^(web/|Documents/|\.claude/)|\.md$' | grep -q .; then
             echo "server=true" >> "$GITHUB_OUTPUT"
@@ -71,7 +71,9 @@ jobs:
   smoke:
     name: PostgreSQL smoke
     needs: changes
-    if: needs.changes.outputs.server == 'true'
+    # Runs unless the decision says, positively, that only web/, documents or Markdown changed: a Changes job that
+    # failed or gave no answer runs the smoke rather than skipping it, since a required check accepts Skipped.
+    if: ${{ !cancelled() && needs.changes.outputs.server != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

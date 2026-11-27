@@ -168,7 +168,8 @@ public sealed class ScopedContextHolderTests
     // context: a circuit-scoped service that took the sign-in audit recorder would share the scope's user manager.
     private static bool IsOneRequestHolder(Type type, IReadOnlyDictionary<Type, ServiceDescriptor> byService) =>
         Allowed.ContainsKey(type)
-        || (byService.TryGetValue(type, out var registered) && registered.ImplementationType is { } implementation
+        || (byService.TryGetValue(type, out var registered) && !registered.IsKeyedService
+            && registered.ImplementationType is { } implementation
             && Allowed.ContainsKey(implementation));
 
     private static ConstructorInfo[] Constructors(Type type) =>
