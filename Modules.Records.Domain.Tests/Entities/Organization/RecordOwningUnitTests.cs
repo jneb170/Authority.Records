@@ -55,6 +55,8 @@ public sealed class RecordOwningUnitTests
                 var policy = new DefaultLifecyclePolicy<Arrest>(new DefaultClosePolicy<Arrest>());
                 arrest.Open(c, policy);
                 arrest.Close(c, policy);
+                // Only a final arrest is archived (1.25 PR 6, arrest.archive.not-final).
+                arrest.Finalize();
                 arrest.Archive(c, policy);
             }),
         new OwnedCase(InvolvementOwnerTypes.Citation,

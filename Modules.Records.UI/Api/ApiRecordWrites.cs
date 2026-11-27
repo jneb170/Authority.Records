@@ -1,7 +1,8 @@
 using System.Security.Claims;
 using MediatR;
 using Modules.Records.Application.Abstractions;
-using Modules.Records.Application.Common.Locks.CanTakeOverLocks;
+using Modules.Records.Application.Common.Locks;
+using Modules.Records.Application.Common.Locks.CanTakeOverRecordLock;
 using Modules.Records.Application.Common.Locks.GetLockTakeoverNotice;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.UI.Services;
@@ -75,9 +76,9 @@ internal static class ApiRecordWrites
 
     /// <summary>
     /// A 409 for a lock refusal. It names the holder when someone else holds a live lock (the read reports the lock
-    /// as it stands now, so an expired lock names nobody), with <c>canTakeOver</c>: whether the agency lets one of
-    /// the caller's roles take a lock over (<see cref="CanTakeOverLocksQuery"/>; the takeover itself still needs the
-    /// record's write permission). When the caller's own lock was taken over, <c>takenOver</c> says by whom, when and
+    /// as it stands now, so an expired lock names nobody), with <c>canTakeOver</c>: whether the caller may take this
+    /// lock over now, by every check the takeover makes (<see cref="CanTakeOverRecordLockQuery"/>: the take-over
+    /// command's permission, the agency's takeover roles, the holder's agency for a shared record, the record's state). When the caller's own lock was taken over, <c>takenOver</c> says by whom, when and
     /// why (<see cref="GetLockTakeoverNoticeQuery"/>). A record the caller cannot see is still a 404.
     /// </summary>
     public static async Task<IResult> LockConflictAsync(
@@ -110,7 +111,7 @@ internal static class ApiRecordWrites
         {
             var name = await NameOf(holder);
             extensions["lockedBy"] = new LockHolderResponse(holder, name);
-            extensions["canTakeOver"] = await CanTakeOverAsync(sender, ct);
+            extensions["canTakeOver"] = await CanTakeOverAsync(record, sender, ct);
             detail = $"{name ?? "Another user"} is editing this {record.What}. Try again when they release it.";
         }
 
@@ -127,14 +128,19 @@ internal static class ApiRecordWrites
         return ApiProblems.Problem(StatusCodes.Status409Conflict, refusal.Code, "Record lock", detail, extensions);
     }
 
-    /// <summary>Advice for showing a takeover button; false when the caller cannot even ask.</summary>
-    private static async Task<bool> CanTakeOverAsync(ISender sender, CancellationToken ct)
+    /// <summary>
+    /// Advice for showing a takeover button: the server's whole answer for this caller and this record
+    /// (<see cref="CanTakeOverRecordLockQuery"/>, the checks the takeover runs); false when the caller cannot even ask.
+    /// </summary>
+    private static async Task<bool> CanTakeOverAsync(LockedRecord record, ISender sender, CancellationToken ct)
     {
         try
         {
-            return await sender.Send(new CanTakeOverLocksQuery(), ct);
+            return await sender.Send(new CanTakeOverRecordLockQuery(record.Record, record.Id), ct);
         }
-        catch (UnauthorizedAccessException)
+        // Advice, not the answer: the lock refusal is, so a failure to work out the advice says no rather than turn
+        // the 409 into a 500, as the takeover notice's read does.
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             return false;
         }
@@ -167,4 +173,8 @@ internal sealed record LockState(bool IsLocked, Guid? LockedByUserId);
 /// The record a lock refusal is about: what to call it ("incident", "name"), its id, how to read its lock (null when
 /// the caller cannot see it), and where it is looked up ("agency", or "jurisdiction" for the shared indices).
 /// </summary>
-internal sealed record LockedRecord(string What, Guid Id, Func<CancellationToken, Task<LockState?>> ReadLock, string Scope = "agency");
+internal sealed record LockedRecord(LockableRecord Record, Guid Id, Func<CancellationToken, Task<LockState?>> ReadLock, string Scope = "agency")
+{
+    /// <summary>The record type as the problem details name it ("incident", "name").</summary>
+    public string What => Record.ToString().ToLowerInvariant();
+}
