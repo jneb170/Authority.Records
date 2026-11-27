@@ -34,6 +34,15 @@ import styles from './citations.module.css';
 /** How long typing pauses before the description search applies, as the classic list's Debouncer.TypingPause. */
 const typingPauseMs = 300;
 
+/**
+ * Pauses this close together are one burst of typing, whose search replaces the history entry the burst's first
+ * pause added; a longer gap (the user read the results) starts a new burst with its own entry, so Back returns to it.
+ */
+const burstGapMs = 2_000;
+
+/** The description as searched: trimmed, as the server trims it, and none when blank. */
+const searchText = (text: string) => text.trim() || undefined;
+
 /** The classic create page, until the React one (spec PR 6). */
 const classicCreate = '/citations/create';
 
@@ -44,8 +53,8 @@ export function CitationListScreen({ params }: { params: CitationListParams }) {
   const { data: settings, error: settingsError } = useAgencySettings();
   const { data: page, error, isFetching } = useQuery(citationListQuery(params, description));
   const canCreate = hasPermission(user, Permissions.citationWrite);
-  // The defendant column comes from the snapshot, the citation's own record; the name link needs name.read, the
-  // snapshot does not.
+  // The defendant column is the snapshot, the person as cited, and needs name.read (spec, "Permissions").
+  const canReadNames = hasPermission(user, Permissions.nameRead);
   const items = page?.items ?? [];
   const holders = items.map((c) => c.lockedByUserId);
   const { data: names } = useQuery({
@@ -76,24 +85,28 @@ export function CitationListScreen({ params }: { params: CitationListParams }) {
   const correction = params.issued === 'correction';
   const columns: DataColumn<Citation>[] = [
     {
-      id: 'citationNum',
-      header: 'Citation #',
-      sortKey: CitationSort.citationNum,
-      isRowHeader: true,
-      phone: 'title',
-      cell: (c) => (c.citationNum ? <span className={styles.mono}>{c.citationNum}</span> : `Citation #${c.recordNumber}`),
-    },
-    {
       id: 'recordNumber',
       header: 'Record #',
       sortKey: CitationSort.recordNumber,
+      isRowHeader: true,
+      phone: 'title',
       cell: (c) => <span className={styles.mono}>{c.recordNumber}</span>,
     },
     {
-      id: 'defendant',
-      header: 'Defendant',
-      cell: (c) => snapshotName(c.atTimeOfName) ?? <span className={styles.muted}>Not recorded</span>,
+      id: 'citationNum',
+      header: 'Citation #',
+      sortKey: CitationSort.citationNum,
+      cell: (c) => (c.citationNum ? <span className={styles.mono}>{c.citationNum}</span> : '—'),
     },
+    ...(canReadNames
+      ? [
+          {
+            id: 'defendant',
+            header: 'Defendant',
+            cell: (c: Citation) => snapshotName(c.atTimeOfName) ?? <span className={styles.muted}>Not recorded</span>,
+          },
+        ]
+      : []),
     {
       id: 'description',
       header: 'Description',
@@ -199,8 +212,12 @@ export function CitationListScreen({ params }: { params: CitationListParams }) {
   );
 }
 
-function hasFilters(p: CitationListParams, description: string | undefined) {
-  return Boolean(description || p.issued || p.from || p.to);
+function filterCount(p: Pick<CitationListParams, 'issued' | 'from' | 'to'>, description: string | undefined) {
+  return [description, p.issued, p.from, p.to].filter(Boolean).length;
+}
+
+function hasFilters(p: Pick<CitationListParams, 'issued' | 'from' | 'to'>, description: string | undefined) {
+  return filterCount(p, description) > 0;
 }
 
 type FilterValues = Pick<CitationListParams, 'issued' | 'from' | 'to'>;
@@ -223,14 +240,18 @@ function Filters({
   const [text, setText] = useState(description ?? '');
   // The description this form last asked for, and whether that came from a pause in typing: the history entry answers
   // asynchronously, so only a value it did not ask for (Back, Forward) replaces what is in the box.
-  const [asked, setAsked] = useState<{ d: string | undefined; byPause: boolean }>({ d: description, byPause: false });
+  const [asked, setAsked] = useState<{ d: string | undefined; byPause: boolean; at: number }>({
+    d: description,
+    byPause: false,
+    at: 0,
+  });
 
   // Adjusting state while rendering, not in an effect: Back and Forward show the entry's description.
   const [seen, setSeen] = useState(description);
   if (description !== seen) {
     setSeen(description);
     if (description !== asked.d) {
-      setAsked({ d: description, byPause: false });
+      setAsked({ d: description, byPause: false, at: 0 });
       setText(description ?? '');
     }
   }
@@ -238,11 +259,12 @@ function Filters({
   // A pause in typing applies the description alone; the other filters wait for Search. The first pause of a burst
   // adds a history entry and the later ones replace it, so Back returns to the list before the search.
   useEffect(() => {
-    const d = text.trim() ? text : undefined;
+    const d = searchText(text);
     if (d === asked.d) return;
     const timer = window.setTimeout(() => {
-      setAsked({ d, byPause: true });
-      onApply({ issued: params.issued, from: params.from, to: params.to }, d, asked.byPause);
+      const now = Date.now();
+      setAsked({ d, byPause: true, at: now });
+      onApply({ issued: params.issued, from: params.from, to: params.to }, d, asked.byPause && now - asked.at < burstGapMs);
     }, typingPauseMs);
     return () => window.clearTimeout(timer);
     // Only the typed text restarts the pause: onApply is a new function on every render of the list.
@@ -251,15 +273,16 @@ function Filters({
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    const d = text.trim() ? text : undefined;
-    setAsked({ d, byPause: false });
+    const d = searchText(text);
+    setAsked({ d, byPause: false, at: 0 });
     onApply(values, d, false);
   };
+  const applied = filterCount(params, description);
   const clear = () => {
     const empty = { issued: undefined, from: undefined, to: undefined };
     setValues(empty);
     setText('');
-    setAsked({ d: undefined, byPause: false });
+    setAsked({ d: undefined, byPause: false, at: 0 });
     onApply(empty, undefined, false);
   };
   return (
@@ -300,11 +323,16 @@ function Filters({
           <Search aria-hidden="true" />
           Search
         </Button>
-        {(hasFilters(params, description) || hasFilters({ ...params, ...values }, text.trim() || undefined)) && (
+        {(hasFilters(params, description) || hasFilters(values, searchText(text))) && (
           <Button variant="quiet" onPress={clear}>
             <X aria-hidden="true" />
             Clear
           </Button>
+        )}
+        {applied > 0 && (
+          <span className={styles.muted}>
+            {applied === 1 ? '1 filter applied' : `${applied} filters applied`}
+          </span>
         )}
       </div>
     </form>

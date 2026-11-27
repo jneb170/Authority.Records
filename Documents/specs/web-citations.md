@@ -152,7 +152,8 @@ default.
 - **Description search** is not in the URL: the API takes it in a POST body so the typed text is never in an address
   (#296, API PR 15). The screen keeps it in the router's history state, so Back restores it, and calls
   `POST /citations/search` while it holds text, `GET /citations` otherwise. It is applied on a typing pause and on
-  Enter, at most 200 characters. The SSN rule of the other lists does not apply: those guard a term that would go
+  Enter, trimmed, at most 200 characters. The first pause of a burst of typing adds a history entry and the later
+  ones replace it; pauses more than two seconds apart are separate bursts, so a second search has its own entry. The SSN rule of the other lists does not apply: those guard a term that would go
   into a URL, and this one goes in a POST body, which the server audits with the search text masked (#330).
 - **Filters:** in a `role="search"` form, open by default. Issued is a select: Any, Issued, Pending, "Issued, needs
   correction" (`isIssued=true&needsCorrection=true`). Clear, and the count of filters applied.

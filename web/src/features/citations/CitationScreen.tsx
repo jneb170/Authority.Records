@@ -66,13 +66,25 @@ export function CitationScreen({ id, incidentId }: { id: string; incidentId?: st
 }
 
 /** /citations/by-number/{n}: the address Blazor pages and other records know. It replaces itself with the id route. */
-export function CitationByNumberScreen({ recordNumber }: { recordNumber: string }) {
+export function CitationByNumberScreen({
+  recordNumber,
+  incidentId,
+}: {
+  recordNumber: string;
+  incidentId?: string | undefined;
+}) {
   const n = /^\d{1,18}$/.test(recordNumber) ? Number(recordNumber) : NaN;
   const { data, error } = useQuery({ ...citationByNumberQuery(n), enabled: Number.isSafeInteger(n) });
   const navigate = useNavigate();
   useEffect(() => {
-    if (data) void navigate({ to: '/citations/$citationId', params: { citationId: data.id }, replace: true });
-  }, [data, navigate]);
+    if (data)
+      void navigate({
+        to: '/citations/$citationId',
+        params: { citationId: data.id },
+        search: { incident: incidentId },
+        replace: true,
+      });
+  }, [data, navigate, incidentId]);
   if (!Number.isSafeInteger(n) || (error instanceof ApiProblem && error.code === ProblemCodes.notFound))
     return <CitationNotFound />;
   if (error) return <ProblemMessage error={error} action="Could not load the citation" />;
@@ -119,12 +131,9 @@ function CitationRecord({
   }, [title]);
 
   const { data: check, error: checkError } = useQuery(issueCheckQuery(citation.id));
-  const { data: names } = useQuery({
-    ...displayNamesQuery([citation.lockedByUserId, citation.createdBy, citation.modifiedBy]),
-    enabled: canReadRecords,
-  });
-  const { data: labels } = useQuery({
-    ...picklistLabelsQuery([
+  const namesQuery = displayNamesQuery([citation.lockedByUserId, citation.createdBy, citation.modifiedBy]);
+  const { data: names } = useQuery({ ...namesQuery, enabled: namesQuery.enabled && canReadRecords });
+  const labelsQuery = picklistLabelsQuery([
       citation.courtId,
       snapshot?.sexId,
       snapshot?.raceId,
@@ -133,9 +142,8 @@ function CitationRecord({
       offense?.violationSourceTypeId,
       offense?.violationGroupId,
       offense?.speedBandId,
-    ]),
-    enabled: may(Permissions.picklistRead),
-  });
+  ]);
+  const { data: labels } = useQuery({ ...labelsQuery, enabled: labelsQuery.enabled && may(Permissions.picklistRead) });
   const { data: fromIncident } = useQuery({
     ...fromIncidentQuery(incidentId ?? ''),
     enabled: Boolean(incidentId) && canReadIncidents,
@@ -246,13 +254,15 @@ function CitationRecord({
                           ['Weight', snapshot.weightLbs ? `${snapshot.weightLbs} lb` : '—'],
                           // Masked by the server (***-**-1234); shown exactly as it came.
                           ['SSN', snapshot.socialSecurityNumber || '—'],
+                          [
+                            'Driver licence',
+                            snapshot.driversLicenseNumber
+                              ? [snapshot.driversLicenseNumber, label(snapshot.driversLicenseStateId)]
+                                  .filter(Boolean)
+                                  .join(', ')
+                              : '—',
+                          ],
                         ] as [string, ReactNode][])),
-                    [
-                      'Driver licence',
-                      snapshot.driversLicenseNumber
-                        ? [snapshot.driversLicenseNumber, label(snapshot.driversLicenseStateId)].filter(Boolean).join(', ')
-                        : '—',
-                    ],
                     ['Primary address', snapshot.primaryAddress?.address || '—'],
                   ]}
                 />
@@ -375,8 +385,8 @@ function CitationRecord({
             </Card>
           )}
 
-          {canReadCharges && <ChargesSection citationId={citation.id} />}
-          {canReadIncidents && <IncidentsSection citationId={citation.id} />}
+          {canReadCharges && <ChargesSection citationId={citation.id} when={when} />}
+          {canReadIncidents && <IncidentsSection citationId={citation.id} when={when} />}
           {canReadRecords && (
             <NarrativesSection
               owner={readOnlyNarratives(citation.id)}
@@ -533,7 +543,10 @@ function LocationFact({ label, id }: { label: string; id: string | null | undefi
   return <Facts rows={[[label, value]]} />;
 }
 
-function ChargesSection({ citationId }: { citationId: string }) {
+/** Formats a UTC instant in the agency's zone and clock. */
+type When = (utc: string) => string;
+
+function ChargesSection({ citationId, when }: { citationId: string; when: When }) {
   const { data, error } = useQuery(citationChargesQuery(citationId));
   return (
     <Card id="citation-charges" title="Charges">
@@ -557,6 +570,7 @@ function ChargesSection({ citationId }: { citationId: string }) {
                   c.nibrsLabel,
                   c.isCitationEligible ? 'Citation eligible' : undefined,
                   c.isActive ? undefined : 'Inactive',
+                  `Linked ${when(c.linkedAtUtc)}`,
                 ]
                   .filter(Boolean)
                   .join(' · ')}
@@ -569,7 +583,7 @@ function ChargesSection({ citationId }: { citationId: string }) {
   );
 }
 
-function IncidentsSection({ citationId }: { citationId: string }) {
+function IncidentsSection({ citationId, when }: { citationId: string; when: When }) {
   const { data, error } = useQuery(citationIncidentsQuery(citationId));
   return (
     <Card id="citation-incidents" title="Incidents">
@@ -586,7 +600,9 @@ function IncidentsSection({ citationId }: { citationId: string }) {
               <Link to="/incidents/$incidentId" params={{ incidentId: l.incidentId }} className={styles.rowTitle}>
                 {l.incidentNum}
               </Link>
-              <span className={styles.rowMeta}>Record #{l.incidentRecordNumber}</span>
+              <span className={styles.rowMeta}>
+                Record #{l.incidentRecordNumber} · Linked {when(l.linkedAtUtc)}
+              </span>
             </li>
           ))}
         </ul>

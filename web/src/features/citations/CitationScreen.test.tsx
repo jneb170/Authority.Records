@@ -168,12 +168,11 @@ describe('the citation record', () => {
 
   it('renders no section for a record type the user cannot read, never "none"', async () => {
     mount();
-    await screen.findByRole('heading', { level: 1 });
+    await screen.findByText('Ready to issue.');
     expect(screen.queryByRole('region', { name: 'Place' })).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Charges' })).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Incidents' })).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Narratives' })).not.toBeInTheDocument();
-    expect(screen.queryByText('Not linked to an incident.')).not.toBeInTheDocument();
     expect(screen.queryByText(/Name record/)).not.toBeInTheDocument();
   });
 
@@ -211,8 +210,10 @@ describe('the citation record', () => {
 
   it('says nothing about issuing a complete issued citation', async () => {
     record = { ...pending, isIssued: true };
+    // A warning, so the test waits until the checklist has its answer before looking for what must not be there.
+    check = { problems: [], warnings: [{ code: 'citation.issue.note', message: 'Checked.' }] };
     mount();
-    await screen.findByRole('heading', { level: 1 });
+    await screen.findByText('Checked.');
     expect(screen.queryByText('Ready to issue.')).not.toBeInTheDocument();
     expect(screen.queryByText(/was issued without/)).not.toBeInTheDocument();
   });

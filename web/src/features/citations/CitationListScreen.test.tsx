@@ -111,14 +111,46 @@ describe('the citation list', () => {
   });
 
   it('shows the defendant as cited, from the snapshot, and says when none was recorded', async () => {
+    permissions = ['citation.read', 'name.read'];
     const { container } = mount();
     expect(await screen.findByText('Reyes, Ana M')).toBeInTheDocument();
     expect(screen.queryByText('Changed, Later')).not.toBeInTheDocument();
     expect(screen.getByText('Not recorded')).toBeInTheDocument();
-    // A citation without a number is named by its record number.
-    expect(screen.getByRole('rowheader', { name: 'Citation #40002' })).toBeInTheDocument();
-    expect(screen.getByRole('rowheader', { name: 'TX-0001' })).toBeInTheDocument();
+    // The record number names the row; a citation without a number shows a dash.
+    expect(screen.getByRole('rowheader', { name: '40002' })).toBeInTheDocument();
+    expect(screen.getByRole('rowheader', { name: '40001' })).toBeInTheDocument();
+    expect(screen.getByText('TX-0001')).toBeInTheDocument();
     expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('has no defendant column without name.read', async () => {
+    mount();
+    await screen.findByText('TX-0001');
+    expect(screen.queryByRole('columnheader', { name: /Defendant/ })).not.toBeInTheDocument();
+    expect(screen.queryByText('Reyes, Ana M')).not.toBeInTheDocument();
+    expect(screen.queryByText('Not recorded')).not.toBeInTheDocument();
+  });
+
+  it('starts a new history entry for a search typed after reading the results, and trims what it keeps', async () => {
+    let now = 1_000_000;
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    try {
+      mount();
+      const box = screen.getByRole('searchbox', { name: 'Description contains' });
+      await userEvent.type(box, 'theft ');
+      await waitFor(() => expect(navigate).toHaveBeenCalledTimes(1));
+      now += 10_000;
+      await userEvent.clear(box);
+      await userEvent.type(box, 'assault');
+      await waitFor(() => expect(navigate).toHaveBeenCalledTimes(2));
+      const calls = navigate.mock.calls.map(([nav]) => ({ state: nav.state({}), replace: nav.replace }));
+      expect(calls).toEqual([
+        { state: { citationDescription: 'theft' }, replace: false },
+        { state: { citationDescription: 'assault' }, replace: false },
+      ]);
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it('puts the description in the history entry, never in the URL: the first pause pushes, the next replace', async () => {
@@ -144,15 +176,16 @@ describe('the citation list', () => {
     routerState = { citationDescription: 'school zone' };
     mount();
     expect(screen.getByRole('searchbox', { name: 'Description contains' })).toHaveValue('school zone');
-    await screen.findByText('Reyes, Ana M');
+    await screen.findByText('TX-0001');
     expect(listAsked.at(-1)?.description).toBe('school zone');
     expect(screen.getByRole('button', { name: 'Clear' })).toBeInTheDocument();
+    expect(screen.getByText('1 filter applied')).toBeInTheDocument();
   });
 
   it('clears the description from the history entry on Clear', async () => {
     routerState = { citationDescription: 'school zone' };
     mount();
-    await screen.findByText('Reyes, Ana M');
+    await screen.findByText('TX-0001');
     await userEvent.click(screen.getByRole('button', { name: 'Clear' }));
     expect(navigate).toHaveBeenCalledTimes(1);
     expect(navigate.mock.calls[0]?.[0].state({ citationDescription: 'school zone' })).toEqual({

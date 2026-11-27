@@ -34,6 +34,15 @@ test('the description search stays out of every URL, and Back restores it with t
   await expect(description).toHaveValue('Haggard');
   await expect(rows).toHaveCount(1);
 
+  // Back once more is the list before the search: the box empties and every citation is listed again.
+  await page.goBack();
+  await expect(description).toHaveValue('');
+  await expect(rows.nth(1)).toBeVisible();
+  // Forward restores the search, and Clear removes it.
+  await page.goForward();
+  await expect(description).toHaveValue('Haggard');
+  await expect(rows).toHaveCount(1);
+
   await page.getByRole('button', { name: 'Clear' }).click();
   await expect(description).toHaveValue('');
   await expect(rows.nth(1)).toBeVisible();

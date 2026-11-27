@@ -25,19 +25,21 @@ const list = createRoute({
   },
 });
 
+// ?incident=<id>: opened from that incident, whose breadcrumb it shows. The by-number route passes it on.
+const detailSearch = z.object({ incident: z.string().uuid().optional().catch(undefined) });
+
 // A static segment: the router ranks it before $citationId.
 const byNumber = createRoute({
   getParentRoute: () => signedInRoute,
   beforeLoad: readable,
   path: '/citations/by-number/$recordNumber',
+  validateSearch: detailSearch,
   component: function CitationByNumberRoute() {
     const { recordNumber } = byNumber.useParams();
-    return <CitationByNumberScreen recordNumber={recordNumber} />;
+    const { incident } = byNumber.useSearch();
+    return <CitationByNumberScreen recordNumber={recordNumber} incidentId={incident} />;
   },
 });
-
-// ?incident=<id>: opened from that incident, whose breadcrumb it shows.
-const detailSearch = z.object({ incident: z.string().uuid().optional().catch(undefined) });
 
 const detail = createRoute({
   getParentRoute: () => signedInRoute,
