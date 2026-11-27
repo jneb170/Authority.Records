@@ -793,3 +793,18 @@ what other decisions are needed: none block the sprint (theme pick, required che
   - Indices #307 open (property serials masked in audit criteria); PR 4 (property API)
     ready behind it. 1.18 PR 2 is #303, green, last review re-running. Arrests (web) #301
     green, review round 2 re-running. Locations (web) #274 re-running CI.
+- 00:05 QA: #305 merged (afa9d92e): a11y push runs no longer cancel each other. Master's
+  Accessibility run for 9999a06e passed. Round 8 started.
+- 00:08 **1.7 finished** (Data): #306 merged (671311cc). Seven PRs: #231, #243, #255, #264,
+  #270, #277, #306. Follow-ups routed 00:10: juvenile names in free text in exports
+  (Permissions PR 4); `/api/v1` route for the print logo (Config, small); Print and Export
+  buttons in `/app` (Incidents (web) builds the shared buttons after its shell PR, then
+  the other React tracks add theirs). Data session `session_01NCKqUg183zJbNoUrByRj27`
+  stopped.
+- **00:06 new session: 1.19 records release and redaction**
+  `session_01NCKqUjZ8iNiqBC98FCVt4Q` (`claude/sprint-release-119`, Opus 5.5 `xhigh`),
+  spec-first. Permissions to send it the restriction model when PR 4's design settles.
+- 00:07 rule book: a clean addition to a shared append-only list (`a11y.js` route list,
+  `router.tsx`, `navigation.tsx`, `permissions.ts`) does not restart the checks (asked by
+  Names (web) for #287).
+- Restart replies still missing at 00:12: API-1, Incidents, Incidents (web).
