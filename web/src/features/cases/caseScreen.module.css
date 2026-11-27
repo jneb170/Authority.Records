@@ -350,3 +350,42 @@
   flex-direction: column;
   gap: var(--space-1);
 }
+
+.chargeFieldset {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.chargeFieldset legend {
+  padding: 0 var(--space-1);
+  font-weight: 600;
+}
+
+.chargeRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 7rem auto;
+  align-items: end;
+  gap: var(--space-3);
+}
+
+.checklistRow {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  gap: var(--space-3);
+}
+
+.certification {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 40rem) {
+  .chargeRow {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
