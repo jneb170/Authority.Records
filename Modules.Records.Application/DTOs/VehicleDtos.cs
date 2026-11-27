@@ -1,0 +1,157 @@
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Domain.Entities;
+
+namespace Modules.Records.Application.DTOs;
+
+/// <summary>
+/// What a vehicle is, as a create or save request carries it (roadmap 1.9). The VIN and owner-applied number are
+/// kept out of the audit trail's criteria as tokens (D21): the audit trail records requests, and a VIN identifies
+/// a vehicle and, through its registration, a person.
+/// </summary>
+public sealed record VehicleDetailsInput
+{
+    public string VinState { get; init; } = Modules.Records.Domain.Common.VehicleVinStates.Unknown;
+
+    [AuditRedact(AuditMask.Token, AuditIdentifier.SerialNumber)]
+    public string? Vin { get; init; }
+
+    public int? ModelYear { get; init; }
+    public string? MakeCode { get; init; }
+    public string? ModelCode { get; init; }
+    public string? Model { get; init; }
+    public string? StyleCode { get; init; }
+    public string? PrimaryColorCode { get; init; }
+    public string? SecondaryColorCode { get; init; }
+    public string? VehicleTypeCode { get; init; }
+
+    [AuditRedact(AuditMask.Token, AuditIdentifier.SerialNumber)]
+    public string? OwnerAppliedNumber { get; init; }
+
+    /// <summary>Free text; it can hold anything an officer typed, so only that it was given is recorded.</summary>
+    [AuditRedact(AuditMask.Omit)]
+    public string? Features { get; init; }
+
+    public VehicleDetails ToDetails() => new()
+    {
+        VinState = VinState,
+        Vin = Vin,
+        ModelYear = ModelYear,
+        MakeCode = MakeCode,
+        ModelCode = ModelCode,
+        Model = Model,
+        StyleCode = StyleCode,
+        PrimaryColorCode = PrimaryColorCode,
+        SecondaryColorCode = SecondaryColorCode,
+        VehicleTypeCode = VehicleTypeCode,
+        OwnerAppliedNumber = OwnerAppliedNumber,
+        Features = Features
+    };
+}
+
+/// <summary>
+/// A vehicle as the reader may see it (roadmap 1.9). Codes with the reader's labels; who created the vehicle,
+/// and what from, only for the agency that entered it (D20).
+/// </summary>
+public sealed record VehicleDto(
+    Guid Id,
+    long RecordNumber,
+    string VinState,
+    string? Vin,
+    IReadOnlyList<string> VinWarnings,
+    bool IsIdentified,
+    int? ModelYear,
+    string? MakeCode,
+    string? MakeLabel,
+    string? ModelCode,
+    string? Model,
+    string? StyleCode,
+    string? StyleLabel,
+    string? PrimaryColorCode,
+    string? PrimaryColorLabel,
+    string? SecondaryColorCode,
+    string? SecondaryColorLabel,
+    string? VehicleTypeCode,
+    string? VehicleTypeLabel,
+    string? OwnerAppliedNumber,
+    string? Features,
+    IReadOnlyList<VehiclePlateDto> Plates,
+    bool IsLocked,
+    Guid? LockedByUserId,
+    bool EnteredByYourAgency,
+    Guid? CreatedBy,
+    DateTime? CreatedAtUtc,
+    string? CreatedFromOwnerType,
+    Guid? CreatedFromOwnerId) : IAuditSubject
+{
+    /// <summary>
+    /// The vehicle's content version (1.25 PR 5), to send back as <c>expectedVersion</c> with a details save; a save
+    /// over a newer one is refused. Read from the record itself by <c>RecordVersionBehavior</c>. Plates are saved by
+    /// their own requests and do not move it.
+    /// </summary>
+    public Guid Version { get; init; }
+
+    public AuditSubject GetAuditSubject() => new(AuditSubjects.Vehicle, Id, RecordNumber);
+}
+
+/// <summary>
+/// A plate on a vehicle. Who recorded it, and the report it came from (its type included), only when the
+/// reader's agency recorded it and may read that report (D20). Removed plates go only to the agency that
+/// recorded them.
+/// </summary>
+public sealed record VehiclePlateDto(
+    Guid Id,
+    string Number,
+    string? StateCode,
+    string? StateLabel,
+    int? ExpiryYear,
+    bool IsNonExpiring,
+    string? PlateTypeCode,
+    string? PlateTypeLabel,
+    DateTime? FromDate,
+    DateTime? ToDate,
+    bool IsCurrent,
+    bool IsRemoved,
+    bool RecordedByYourAgency,
+    Guid? RecordedByUserId,
+    DateTime? RecordedAtUtc,
+    string? SourceOwnerType,
+    Guid? SourceOwnerId);
+
+/// <summary>A row of the vehicle list.</summary>
+public sealed record VehicleListItemDto(
+    Guid Id,
+    long RecordNumber,
+    string VinState,
+    string? Vin,
+    bool HasVinWarnings,
+    bool IsIdentified,
+    int? ModelYear,
+    string? MakeCode,
+    string? MakeLabel,
+    string? Model,
+    string? StyleCode,
+    string? PrimaryColorCode,
+    string? PrimaryColorLabel,
+    string? SecondaryColorCode,
+    string? VehicleTypeCode,
+    string? CurrentPlateNumber,
+    string? CurrentPlateStateCode,
+    bool IsLocked,
+    Guid? LockedByUserId,
+    DateTime UpdatedAtUtc) : IAuditSubject
+{
+    public AuditSubject GetAuditSubject() => new(AuditSubjects.Vehicle, Id, RecordNumber);
+}
+
+/// <summary>A plate as entered on a create or a plate command.</summary>
+public sealed record VehiclePlateInput(
+    [property: AuditRedact(AuditMask.Token, AuditIdentifier.PlateNumber)] string? Number,
+    string? StateCode,
+    bool StateUnknown,
+    int? ExpiryYear,
+    bool IsNonExpiring,
+    string? PlateTypeCode,
+    DateTime? FromDate,
+    DateTime? ToDate,
+    string? SourceOwnerType,
+    Guid? SourceOwnerId);

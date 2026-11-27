@@ -465,6 +465,22 @@ public static class SettingsCatalog
             Check = ChoiceCheck(ConfigurationKeys.PropertyStolenNotice, PropertyStolenNoticeModes.All),
         },
 
+        // ---- Vehicles (1.9) ----
+        new()
+        {
+            Key = ConfigurationKeys.VehicleRequiredFields,
+            Area = SettingAreas.Vehicles,
+            Title = "Required on every vehicle",
+            Description = "What a vehicle record must carry before it can be saved. None by default; a vehicle with nothing at all to " +
+                          "describe it is always refused.",
+            Kind = SettingKind.ChoiceList,
+            AllowedValues = VehicleRequiredFields.All.Select(c => new SettingChoice(c, VehicleRequiredFields.Label(c))).ToList(),
+            DefaultFor = _ => VehicleRequiredFields.DefaultValue,
+            ToCanonical = v => VehicleRequiredFields.TryParse(v, out var codes, out _) ? JoinOrNone(codes, VehicleRequiredFields.None) : v,
+            Check = v => VehicleRequiredFields.TryParse(v, out _, out var error) ? null : $"VehicleRequiredFields: {error}",
+            ResolveWith = (stored, _state) => JoinOrNone(VehicleRequiredFields.FromSetting(stored), VehicleRequiredFields.None),
+        },
+
         // ---- Cases ----
         new()
         {
@@ -807,7 +823,9 @@ public static class SettingsCatalog
         Area = SettingAreas.Numbering,
         Title = title,
         Description = "How new numbers are written: yyyy or yy is the year, mm the month, dd the day, and one run of x the sequence, " +
-                      "zero-padded to its length. The year is required because the sequence restarts every year. Existing numbers never change.",
+                      "zero-padded to its length. The year is required because the sequence restarts every year. Existing numbers never change. " +
+                      "Keep a prefix or a separator such as a dash: a number of nine or ten bare digits looks like a social security or " +
+                      "telephone number, so the audit trail masks it wherever someone searches for it.",
         Kind = SettingKind.NumberFormat,
         DefaultFor = _ => defaultFormat,
         // Surrounding spaces would be written into every number (" 2026-000001").

@@ -13,4 +13,5 @@ public sealed record RebuildReadModelsResult(
     int      InvolvementsRebuilt,
     int      NameMatchKeysRebuilt,
     int      PropertyItemsRebuilt,
+    int      VehiclesRebuilt,
     TimeSpan Elapsed);
