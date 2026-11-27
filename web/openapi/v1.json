@@ -8946,7 +8946,7 @@
     },
     "/api/v1/incidents/{id}/amendments": {
       "post": {
-        "description": "201 with the review read back, which lists the amendment; the caller then holds the lock as after POST /lock. A plain POST /lock on an approved report is refused (422 incident.amendment.required) unless you already hold it in an open amendment. Refused (422 incident.amendment.not-approved) on a report that is not approved, 409 while someone else holds the lock. Where the agency requires re-approval after an amendment, the first change saved in it sends the report back for approval.",
+        "description": "201 with the review read back, which lists the amendment; the caller then holds the lock as after POST /lock. Refused (422 incident.amendment.not-approved) on a report that is not approved, 409 while someone else holds the lock. Use it wherever the review's actions.modifyNeedsAmendment is set. Not yet enforced: a plain POST /lock on an approved report still works.",
         "parameters": [
           {
             "in": "path",

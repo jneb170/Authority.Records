@@ -140,7 +140,8 @@ public sealed class SettingsCatalogTests
             ConfigurationKeys.OrganizationScope => OrganizationScopes.All,
             ConfigurationKeys.ReportApprovalMode => ReportApprovalModes.All,
             ConfigurationKeys.ReportApprovalNibrsErrors => ReportApprovalNibrsModes.All,
-            ConfigurationKeys.ReportAmendmentMode => ReportAmendmentModes.All,
+            // Only Audited until RequiresReapproval acts (1.1 PR 3c).
+            ConfigurationKeys.ReportAmendmentMode => [ReportAmendmentModes.Audited],
             _ => CaseFilingChecklistModes.All,
         };
         var definition = SettingsCatalog.Get(key);

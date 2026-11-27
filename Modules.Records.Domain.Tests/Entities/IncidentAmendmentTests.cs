@@ -125,6 +125,25 @@ public sealed class IncidentAmendmentTests
     }
 
     [Fact]
+    public void A_plain_lock_after_the_amendments_lock_lapsed_is_a_new_edit_and_never_revives_it()
+    {
+        var incident = ApprovedOpen();
+        var amendment = incident.StartAmendment(Ctx(Officer), "Correct the address.", LockTimeout);
+
+        // The lock lapsed (a zero timeout treats it as expired) and someone else took the report with a plain lock.
+        incident.AcquireLock(Ctx(Investigator), TimeSpan.Zero);
+        Assert.NotNull(amendment.EndedAtUtc);
+        incident.ReleaseLock(Ctx(Investigator));
+
+        // Days later the officer takes it again with a plain lock: Monday's reason doesn't cover Friday's change.
+        incident.AcquireLock(Ctx(Officer), LockTimeout);
+        Assert.Null(incident.OpenAmendmentOf(Officer));
+        incident.NoteAmendmentChange(Officer);
+        Assert.Null(amendment.FirstChangedAtUtc);
+        Assert.False(incident.ChangedAfterApproval);
+    }
+
+    [Fact]
     public void Taking_over_the_lock_ends_the_holders_amendment_and_opens_one_with_the_take_over_reason()
     {
         var incident = ApprovedOpen();

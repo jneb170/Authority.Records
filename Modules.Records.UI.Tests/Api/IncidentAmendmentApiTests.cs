@@ -79,6 +79,21 @@ public sealed class IncidentAmendmentApiTests(ApiTestHost host) : IClassFixture<
     }
 
     [Fact]
+    public async Task Starting_an_amendment_takes_the_lock_without_marking_the_report_modified()
+    {
+        var (sergeant, id, me, agency) = await ApprovedReportAsync();
+        using var _ = sergeant;
+        using var other = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
+        var before = (await JsonAsync(await sergeant.GetAsync($"/api/v1/incidents/{id}"))).GetProperty("modifiedBy").GetGuid();
+
+        await JsonAsync(await other.PostAsync($"/api/v1/incidents/{id}/amendments", new { reason = "Check the address." }),
+            HttpStatusCode.Created);
+
+        // Taking the report for editing is not an edit: the last modifier is still whoever last changed it.
+        Assert.Equal(before, (await JsonAsync(await sergeant.GetAsync($"/api/v1/incidents/{id}"))).GetProperty("modifiedBy").GetGuid());
+    }
+
+    [Fact]
     public async Task Only_an_approved_report_is_amended()
     {
         var agency = Guid.NewGuid();

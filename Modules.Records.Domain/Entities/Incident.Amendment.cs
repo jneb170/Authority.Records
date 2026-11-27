@@ -63,6 +63,19 @@ public sealed partial class Incident
     }
 
     /// <summary>
+    /// A plain acquire (until PR 3c the only way the screens take the lock) is a new edit unless the user already holds
+    /// the lock: it ends any amendment left open, so one whose lock lapsed is not revived under its old reason. Taking the
+    /// lock again while holding it (a reload, "Modify again") stays in the open amendment.
+    /// </summary>
+    public override void AcquireLock(IModificationContext context, TimeSpan lockTimeout)
+    {
+        var heldAlready = LockedByUserId == context.UserId;
+        base.AcquireLock(context, lockTimeout);
+        if (!heldAlready)
+            EndOpenAmendments(Clock.UtcNow);
+    }
+
+    /// <summary>
     /// Taking over the lock of an approved report ends its holder's amendment and opens one for the new holder, whose
     /// take-over reason is the amendment's: they gave it to edit the report.
     /// </summary>

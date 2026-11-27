@@ -19,7 +19,8 @@ namespace Modules.Records.Application.Incidents.Review.Commands;
 [Audited(AuditKind.Change, Subject = AuditSubjects.Incident, SubjectKey = nameof(IncidentId))]
 public sealed record StartIncidentAmendmentCommand(
     Guid IncidentId,
-    // Typed by the user: kept readable in the request's audit entry, with SSN- and phone-shaped runs tokenized.
+    // Typed by the user. A refused request's audit entry keeps it with SSN- and phone-shaped runs tokenized; once started,
+    // the amendment's own audit entry carries the reason as typed, as a void's or a lock take-over's carries theirs.
     [property: AuditRedact(AuditMask.FreeText)] string Reason) : IRequest<Guid>;
 
 public sealed class StartIncidentAmendmentValidator : AbstractValidator<StartIncidentAmendmentCommand>

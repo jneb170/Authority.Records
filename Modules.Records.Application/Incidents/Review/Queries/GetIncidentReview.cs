@@ -31,7 +31,7 @@ public sealed record IncidentReviewDto(
     Guid? PendingReviewId,
     IReadOnlyList<IncidentReviewEntryDto> History,
     IncidentReviewActionsDto Actions,
-    /// <summary>What a change to an approved report needs: one of <c>ReportAmendmentModes</c> (PR 3).</summary>
+    /// <summary>What a change to an approved report needs: one of <c>ReportAmendmentModes</c> (only Audited acts until PR 3c).</summary>
     string AmendmentMode,
     /// <summary>A change was saved in an amendment since the last approval: "changed after approval".</summary>
     bool ChangedAfterApproval,
@@ -80,9 +80,9 @@ public sealed record IncidentReviewActionsDto(
     /// <summary>The report must be approved, or its pending review decided, before it closes (Close is refused).</summary>
     bool CloseNeedsApproval,
     /// <summary>
-    /// The report is approved, so Modify asks why and starts an amendment (<c>POST /incidents/{id}/amendments</c>); a
-    /// plain lock is refused with <c>incident.amendment.required</c>. False while this user holds it in an open amendment,
-    /// whose lock they may simply take again.
+    /// The report is approved, so Modify asks why and starts an amendment (<c>POST /incidents/{id}/amendments</c>). False
+    /// while this user holds it in an open amendment, whose lock they may simply take again. Not yet enforced (1.1 PR 3c):
+    /// a plain lock on an approved report still works.
     /// </summary>
     bool ModifyNeedsAmendment,
     bool CanAmend, string? CannotAmendReason);

@@ -207,7 +207,7 @@ internal static class IncidentReviewFreeze
 
         var incidents = await db.Incidents.AsNoTracking().IgnoreQueryFilters()
             .Where(i => touched.Contains(i.Id))
-            .Select(i => new { i.Id, i.ReviewStatus, i.JurisdictionId, i.AgencyId })
+            .Select(i => new { i.Id, i.ReviewStatus, i.JurisdictionId, i.AgencyId, i.LockedByUserId })
             .ToListAsync(cancellationToken);
 
         foreach (var incident in incidents)
@@ -225,7 +225,9 @@ internal static class IncidentReviewFreeze
                     "This report is waiting for review, so it can't be changed. Its author can withdraw the submission.");
             }
 
-            if (statusBefore == ReviewStatuses.Approved && amended.Contains(incident.Id))
+            // Only where the actor holds the report's lock can they hold an amendment of it, so only then is it loaded.
+            var lockedBy = tracked?.Entity.LockedByUserId ?? incident.LockedByUserId;
+            if (statusBefore == ReviewStatuses.Approved && amended.Contains(incident.Id) && lockedBy == actor)
                 await NoteAmendmentAsync(db, actor, incident.Id, tracked?.Entity, cancellationToken);
         }
 

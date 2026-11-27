@@ -34,7 +34,9 @@ public sealed class AuditInterceptor : SaveChangesInterceptor
             {
                 entry.Entity.SetCreatedAudit(userId, now);
             }
-            else if (entry.State == EntityState.Modified && !IsLockOnlyChange(entry))
+            // Opening an amendment with the lock (1.1 PR 3) is taking the lock, not an edit: it leaves "modified by" alone.
+            else if (entry.State == EntityState.Modified &&
+                     !IsLockOnlyChange(entry, e => e is Modules.Records.Domain.DomainEvents.IncidentAmendmentStartedDomainEvent))
             {
                 entry.Entity.SetModifiedAudit(userId, now);
             }

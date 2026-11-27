@@ -115,9 +115,8 @@ public static class IncidentApiEndpoints
         incidents.MapPost("/{id:guid}/amendments", StartAmendmentAsync).Produces<IncidentReviewDto>(StatusCodes.Status201Created)
             .WithSummary("Take the approved report for editing: acquire its lock and open an amendment with the reason")
             .WithDescription("201 with the review read back, which lists the amendment; the caller then holds the lock as after POST /lock. "
-                + "A plain POST /lock on an approved report is refused (422 incident.amendment.required) unless you already hold it in an open amendment. "
                 + "Refused (422 incident.amendment.not-approved) on a report that is not approved, 409 while someone else holds the lock. "
-                + "Where the agency requires re-approval after an amendment, the first change saved in it sends the report back for approval.");
+                + "Use it wherever the review's actions.modifyNeedsAmendment is set. Not yet enforced: a plain POST /lock on an approved report still works.");
         incidents.MapGet("/reviews/awaiting", AwaitingReviewAsync).Produces<PagedResult<ReviewQueueItemDto>>()
             .WithSummary("Reports waiting for review that you may decide, oldest first")
             .WithDescription("Needs incident.approve. Leaves out reports you wrote, changed or submitted, unless the agency allows self-approval and you wrote them.");
