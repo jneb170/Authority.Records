@@ -11,7 +11,7 @@ namespace Modules.Records.Application.Names.Nicknames.Queries.GetNicknames;
 [RequiresPermission(Permissions.AdminNameIndex)]
 [Audited(AuditKind.Admin)]
 public sealed record GetNicknamesQuery(
-    string? Search = null,
+    [property: AuditRedact(AuditMask.FreeText)] string? Search = null,
     bool IncludeInactive = true,
     int Skip = 0,
     int Take = GetNicknamesQuery.DefaultPageSize) : IRequest<NicknamePageDto>

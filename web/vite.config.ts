@@ -33,7 +33,8 @@ export default defineConfig(({ mode }) => {
       globals: true,
       setupFiles: ['./src/test/setup.ts'],
       include: ['src/**/*.test.{ts,tsx}'],
-      css: { modules: { classNameStrategy: 'non-scoped' } },
+      // fields.module.css is applied for real, so a test can read a field's computed style (fields.test.tsx).
+      css: { include: [/fields\.module\.css$/], modules: { classNameStrategy: 'non-scoped' } },
     },
   };
 });
