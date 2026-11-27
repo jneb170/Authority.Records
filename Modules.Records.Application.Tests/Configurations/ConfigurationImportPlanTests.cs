@@ -19,8 +19,19 @@ public sealed class ConfigurationImportPlanTests
     private static AgencySettings Stored(params (string Key, string Value)[] rows) =>
         AgencySettings.From(rows.Select(r => new StoredSetting(r.Key, r.Value, DateTime.UtcNow)));
 
+    private static ConfigurationTarget Target(
+        AgencySettings settings, IReadOnlyList<StoredPicklistItem>? items = null, IReadOnlyDictionary<string, IReadOnlySet<string>>? roles = null,
+        IReadOnlyDictionary<string, bool>? required = null) =>
+        new(settings, items ?? [], required ?? new Dictionary<string, bool>(), roles ?? new Dictionary<string, IReadOnlySet<string>>());
+
     private static ConfigurationImportPreview Plan(AgencyConfigurationDocument document, AgencySettings target, bool changeStateAndTimeZone = false, ICurrentUserContext? user = null) =>
-        ConfigurationImportPlan.Build(document, changeStateAndTimeZone, target, AgencyId, new DefaultRoles(), user ?? new User(RoleNames.Admin));
+        ConfigurationImportPlan.Build(document, null, changeStateAndTimeZone, Target(target), AgencyId, new DefaultRoles(), user ?? new User(RoleNames.Admin));
+
+    private static ConfigurationImportPreview Plan(AgencyConfigurationDocument document, ConfigurationTarget target, ICurrentUserContext? user = null) =>
+        ConfigurationImportPlan.Build(document, null, false, target, AgencyId, new DefaultRoles(), user ?? new User(RoleNames.Admin));
+
+    private static string Fingerprint(AgencySettings settings, AgencyConfigurationDocument? document = null, bool changeStateAndTimeZone = false) =>
+        Target(settings).Fingerprint(document, document?.Sections ?? [], changeStateAndTimeZone);
 
     private static ImportRow Row(ConfigurationImportPreview preview, string key) => preview.Rows.Single(r => r.Key == key);
 
@@ -158,16 +169,16 @@ public sealed class ConfigurationImportPlanTests
     [Fact]
     public void The_fingerprint_follows_the_stored_agency_settings_only()
     {
-        var a = ConfigurationImportPlan.Fingerprint(Stored((ConfigurationKeys.CaseStalledAfterDays, "21")));
-        Assert.Equal(a, ConfigurationImportPlan.Fingerprint(Stored((ConfigurationKeys.CaseStalledAfterDays, "21"), (ConfigurationKeys.ReadModelRebuildSchedule, "x"))));
-        Assert.NotEqual(a, ConfigurationImportPlan.Fingerprint(Stored((ConfigurationKeys.CaseStalledAfterDays, "22"))));
+        var a = Fingerprint(Stored((ConfigurationKeys.CaseStalledAfterDays, "21")));
+        Assert.Equal(a, Fingerprint(Stored((ConfigurationKeys.CaseStalledAfterDays, "21"), (ConfigurationKeys.ReadModelRebuildSchedule, "x"))));
+        Assert.NotEqual(a, Fingerprint(Stored((ConfigurationKeys.CaseStalledAfterDays, "22"))));
         // The file and the choice of state and time zone are part of what the preview showed.
         var stored = Stored((ConfigurationKeys.CaseStalledAfterDays, "21"));
         var document = Document((ConfigurationKeys.CaseStalledAfterDays, "22"));
-        Assert.NotEqual(ConfigurationImportPlan.Fingerprint(stored, document), ConfigurationImportPlan.Fingerprint(stored, document, changeStateAndTimeZone: true));
-        Assert.NotEqual(ConfigurationImportPlan.Fingerprint(stored, document), ConfigurationImportPlan.Fingerprint(stored, Document((ConfigurationKeys.CaseStalledAfterDays, "23"))));
+        Assert.NotEqual(Fingerprint(stored, document), Fingerprint(stored, document, changeStateAndTimeZone: true));
+        Assert.NotEqual(Fingerprint(stored, document), Fingerprint(stored, Document((ConfigurationKeys.CaseStalledAfterDays, "23"))));
         // Key and value boundaries count: "ab"="c" is not "a"="bc".
-        Assert.NotEqual(ConfigurationImportPlan.Fingerprint(Stored(("ab", "c"))), ConfigurationImportPlan.Fingerprint(Stored(("a", "bc"))));
+        Assert.NotEqual(Fingerprint(Stored(("ab", "c"))), Fingerprint(Stored(("a", "bc"))));
     }
 
     [Fact]
@@ -197,6 +208,166 @@ public sealed class ConfigurationImportPlanTests
         validator.TestValidate(new ImportAgencyConfigurationCommand(document, [], "abc")).ShouldHaveValidationErrorFor(c => c.Sections);
         Assert.False(validator.Validate(new ImportAgencyConfigurationCommand(document with { Sections = [] }, [ConfigurationSections.Settings], "abc")).IsValid);
         validator.TestValidate(new ImportAgencyConfigurationCommand(document, [ConfigurationSections.Settings], "")).ShouldHaveValidationErrorFor(c => c.BaseFingerprint);
+    }
+
+    private static AgencyConfigurationDocument WithSections(
+        IReadOnlyList<ExportedPicklist>? picklists = null, IReadOnlyList<ExportedRole>? roles = null) =>
+        new(AgencyConfigurationDocument.FormatName, AgencyConfigurationDocument.CurrentVersion, DateTime.UtcNow,
+            new ConfigurationSource("Source PD", "TX"),
+            [.. picklists is null ? Array.Empty<string>() : [ConfigurationSections.Picklists], .. roles is null ? Array.Empty<string>() : [ConfigurationSections.Roles]],
+            null, picklists, roles);
+
+    private static IReadOnlySet<string> Perms(string role, params string[] change)
+    {
+        var set = RolePermissions.For(role).ToHashSet(StringComparer.Ordinal);
+        foreach (var c in change)
+            if (c.StartsWith('-')) set.Remove(c[1..]); else set.Add(c);
+        return set;
+    }
+
+    [Fact]
+    public void Roles_follow_the_roles_page_rules()
+    {
+        var preview = Plan(WithSections(roles:
+            [
+                new ExportedRole("Officer", [.. Perms(RoleNames.Officer, "-incident.write")]),
+                new ExportedRole("Records", [.. RolePermissions.For(RoleNames.Records)]),
+                new ExportedRole("Bailiff", ["incident.read"]),
+                new ExportedRole("Super", ["incident.read"]),
+                new ExportedRole("Analyst", ["incident.read", "incident.teleport"]),
+                new ExportedRole("Admin", [.. Perms(RoleNames.Admin, "-admin.roles")]),
+            ]), Target(Stored(), roles: new Dictionary<string, IReadOnlySet<string>> { ["Supervisor"] = Perms(RoleNames.Supervisor, "-case.work") }));
+
+        Assert.Equal(ImportRowKind.Change, Row(preview, "Officer").Kind);
+        Assert.Equal(ImportRowKind.Unchanged, Row(preview, "Records").Kind);
+        Assert.Equal(ImportRowKind.Refused, Row(preview, "Bailiff").Kind);
+        Assert.Equal(ImportRowKind.Refused, Row(preview, "Super").Kind);
+        Assert.Contains("incident.teleport", Row(preview, "Analyst").Reason);
+        Assert.Contains("admin.roles", Row(preview, "Admin").Reason);
+        // Changed in the agency, left out of the file: back to its defaults.
+        Assert.Equal(ImportRowKind.ResetToDefault, Row(preview, "Supervisor").Kind);
+    }
+
+    [Fact]
+    public void A_role_never_gains_a_permission_the_importer_lacks()
+    {
+        var importer = new Holding(Permissions.AdminConfig, Permissions.AdminRoles, Permissions.IncidentRead);
+        var preview = Plan(WithSections(roles:
+            [
+                new ExportedRole("Officer", [.. Perms(RoleNames.Officer, "admin.users")]),
+                new ExportedRole("Dispatcher", [.. Perms(RoleNames.Dispatcher, "-incident.read")]),
+            ]), Target(Stored()), importer);
+
+        var officer = Row(preview, "Officer");
+        Assert.Equal(ImportRowKind.Refused, officer.Kind);
+        Assert.Contains("admin.users", officer.Reason);
+        // Taking a permission away needs nothing the importer lacks.
+        Assert.Equal(ImportRowKind.Change, Row(preview, "Dispatcher").Kind);
+
+        // Nor does a reset hand back a default permission the importer lacks.
+        var reset = Plan(WithSections(roles: []),
+            Target(Stored(), roles: new Dictionary<string, IReadOnlySet<string>> { ["Officer"] = Perms(RoleNames.Officer, "-incident.write") }), importer);
+        Assert.Equal(ImportRowKind.Refused, Row(reset, "Officer").Kind);
+    }
+
+    [Fact]
+    public void Picklists_are_matched_by_value_without_case_and_never_delete()
+    {
+        var stored = new List<StoredPicklistItem>
+        {
+            new(PicklistTypes.ArrestType, "ONVIEW", "On view", 1, true, false),
+            new(PicklistTypes.ArrestType, "WARRANT", "Warrant", 2, true, false),
+            new(PicklistTypes.ArrestType, "OLD", "Old type", 3, true, false),
+            new(PicklistTypes.ArrestType, "GONE", "Already off", 4, false, false),
+            new(PicklistTypes.PropertyInvolvementRole, "Stolen", "Stolen", 1, true, true),
+        };
+        var preview = Plan(WithSections(picklists:
+            [
+                new ExportedPicklist(PicklistTypes.ArrestType, true, false,
+                [
+                    new ExportedPicklistItem("onview", "On view", 1, true),
+                    new ExportedPicklistItem("WARRANT", "Warrant arrest", 2, true),
+                    new ExportedPicklistItem("SUMMONS", "Summons", 5, true),
+                ]),
+                new ExportedPicklist(PicklistTypes.PropertyInvolvementRole, null, false, []),
+                new ExportedPicklist(PicklistTypes.Sex, null, true, [new ExportedPicklistItem("X", "X", 1, true)]),
+                new ExportedPicklist("ShoeSize", null, false, []),
+            ]), Target(Stored(), items: stored));
+
+        Assert.Equal(ImportRowKind.Unchanged, Row(preview, "ArrestType: ONVIEW").Kind);
+        Assert.Equal(ImportRowKind.Change, Row(preview, "ArrestType: WARRANT").Kind);
+        Assert.Equal(ImportRowKind.Add, Row(preview, "ArrestType: SUMMONS").Kind);
+        Assert.Equal(ImportRowKind.Deactivate, Row(preview, "ArrestType: OLD").Kind);
+        Assert.DoesNotContain(preview.Rows, r => r.Key == "ArrestType: GONE");
+        Assert.Equal(ImportRowKind.Change, Row(preview, "ArrestType").Kind);
+        // A NIBRS type of loss stays on, an official code table is never imported, an unknown picklist is refused.
+        Assert.Equal(ImportRowKind.Skipped, Row(preview, "PropertyInvolvementRole: Stolen").Kind);
+        Assert.Equal(ImportRowKind.Skipped, Row(preview, PicklistTypes.Sex).Kind);
+        Assert.Equal(ImportRowKind.Refused, Row(preview, "ShoeSize").Kind);
+    }
+
+    [Fact]
+    public void A_section_the_importer_may_not_change_is_skipped_whole()
+    {
+        var preview = Plan(WithSections(picklists: [new ExportedPicklist(PicklistTypes.ArrestType, null, false, [])], roles: []),
+            Target(Stored()), new Holding(Permissions.AdminConfig));
+        Assert.Equal(ImportRowKind.Skipped, Row(preview, ConfigurationSections.Picklists).Kind);
+        Assert.Equal(ImportRowKind.Skipped, Row(preview, ConfigurationSections.Roles).Kind);
+        Assert.Equal(2, preview.Rows.Count);
+    }
+
+    [Fact]
+    public void Takeover_roles_are_checked_against_the_roles_after_the_import()
+    {
+        // The file takes records.write from the Supervisor while the agency's takeover roles name it.
+        var document = WithSections(roles: [new ExportedRole("Supervisor", [.. Perms(RoleNames.Supervisor, "-records.write")])]);
+        var preview = Plan(document, Target(Stored((ConfigurationKeys.LockTakeoverRoles, "Supervisor,Admin"))));
+        Assert.Equal(ImportRowKind.Refused, Row(preview, ConfigurationKeys.LockTakeoverRoles).Kind);
+    }
+
+    [Fact]
+    public void Takeover_roles_left_at_their_default_are_checked_too_when_the_settings_are_imported()
+    {
+        // The file names no takeover roles (so the default, Supervisor and Admin, applies) and takes records.write from the Supervisor.
+        var document = WithSections(roles: [new ExportedRole("Supervisor", [.. Perms(RoleNames.Supervisor, "-records.write")])]) with
+        {
+            Sections = [ConfigurationSections.Settings, ConfigurationSections.Roles],
+            Settings = [],
+        };
+        var preview = Plan(document, Target(Stored((ConfigurationKeys.LockTakeoverRoles, "Supervisor,Admin"))));
+        Assert.Equal(ImportRowKind.Refused, Row(preview, ConfigurationKeys.LockTakeoverRoles).Kind);
+    }
+
+    [Fact]
+    public void A_NIBRS_type_of_loss_cannot_arrive_switched_off()
+    {
+        var code = PropertyInvolvementRoles.OfficialLossTypes.First();
+        var preview = Plan(WithSections(picklists:
+            [new ExportedPicklist(PicklistTypes.PropertyInvolvementRole, null, false, [new ExportedPicklistItem(code, "Lost", 1, false)])]),
+            Target(Stored()));
+        Assert.Equal(ImportRowKind.Refused, Row(preview, $"{PicklistTypes.PropertyInvolvementRole}: {code}").Kind);
+    }
+
+    [Fact]
+    public void A_picklist_twice_under_spaces_refuses_the_file_and_an_item_called_required_is_an_item()
+    {
+        var validator = new AgencyConfigurationDocumentValidator();
+        Assert.False(validator.Validate(WithSections(picklists:
+            [new ExportedPicklist("ArrestType", null, false, []), new ExportedPicklist(" ArrestType", null, false, [])])).IsValid);
+        Assert.False(validator.Validate(WithSections(roles: [new ExportedRole(null!, [])])).IsValid); // a 400, not a crash
+
+        var preview = Plan(WithSections(picklists:
+            [new ExportedPicklist(PicklistTypes.ArrestType, true, false, [new ExportedPicklistItem("required", "Required arrest", 1, true)])]),
+            Target(Stored(), required: new Dictionary<string, bool> { [PicklistTypes.ArrestType] = true }));
+        Assert.Equal(ImportRowKind.Add, Row(preview, "ArrestType: required").Kind);
+        Assert.Equal(ImportRowKind.Unchanged, Row(preview, PicklistTypes.ArrestType).Kind);
+    }
+
+    private sealed class Holding(params string[] permissions) : ICurrentUserContext
+    {
+        public bool IsInRole(string roleName) => false;
+        public bool HasPermission(string permission) => permissions.Contains(permission);
+        public bool IsDemoUser => false;
     }
 
     private sealed class DefaultRoles : IAgencyRolePermissions

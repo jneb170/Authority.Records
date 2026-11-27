@@ -144,6 +144,10 @@
     </AuthorizeView>
 </section>
 
+<AuthorizeView Policy="@Permissions.IncidentRead" Context="reviewQueuesAuth">
+    <ReviewQueuesSection />
+</AuthorizeView>
+
 <section class="dashboard-section mb-4">
     <div class="dashboard-section-header">
         <div>

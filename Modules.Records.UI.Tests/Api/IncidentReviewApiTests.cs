@@ -280,4 +280,53 @@ public sealed class IncidentReviewApiTests(ApiTestHost host) : IClassFixture<Api
         var unreviewed = (await JsonAsync(await elsewhere.GetAsync($"/api/v1/incidents/{other}/review"))).GetProperty("actions");
         Assert.False(unreviewed.GetProperty("openNeedsApproval").GetBoolean());
     }
+
+    [Fact]
+    public async Task Approve_now_is_refused_to_a_supervisor_who_did_not_write_the_report()
+    {
+        var agency = Guid.NewGuid();
+        await host.SetAgencySettingAsync(agency, Modules.Records.Domain.Common.ConfigurationKeys.ReportApprovalMode, "SelfApproval");
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        using var sergeant = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
+        var id = await CreateCompleteIncidentAsync(officer);
+
+        var refused = await Problem.ReadAsync(
+            await sergeant.PostAsync($"/api/v1/incidents/{id}/review/submit", new { approveNow = true }), HttpStatusCode.UnprocessableEntity);
+
+        Assert.Equal("incident.review.submitter-approval", Problem.Code(refused));
+        // Refused before anything was saved: the report was not submitted either.
+        Assert.Equal("NotSubmitted", (await JsonAsync(await officer.GetAsync($"/api/v1/incidents/{id}/review"))).GetProperty("reviewStatus").GetString());
+    }
+
+    [Fact]
+    public async Task Another_agency_cannot_submit_withdraw_or_return_the_report()
+    {
+        var agency = Guid.NewGuid();
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        using var stranger = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, Guid.NewGuid()));
+        var id = await CreateCompleteIncidentAsync(officer);
+
+        Assert.Equal(HttpStatusCode.NotFound, (await stranger.PostAsync($"/api/v1/incidents/{id}/review/submit", new { })).StatusCode);
+        var reviewId = (await JsonAsync(await officer.PostAsync($"/api/v1/incidents/{id}/review/submit", new { })))
+            .GetProperty("pendingReviewId").GetGuid();
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await stranger.PostAsync($"/api/v1/incidents/{id}/review/withdraw", new { reviewId })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await stranger.PostAsync($"/api/v1/incidents/{id}/review/return", new { reviewId, comments = "Not mine." })).StatusCode);
+        Assert.Empty((await JsonAsync(await stranger.GetAsync("/api/v1/incidents/reviews/returned"))).GetProperty("items").EnumerateArray());
+        Assert.Equal("Pending", (await JsonAsync(await officer.GetAsync($"/api/v1/incidents/{id}/review"))).GetProperty("reviewStatus").GetString());
+    }
+
+    [Fact]
+    public async Task A_review_step_without_the_antiforgery_token_is_refused()
+    {
+        var agency = Guid.NewGuid();
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var id = await CreateCompleteIncidentAsync(officer);
+
+        var response = await officer.SendAsync(HttpMethod.Post, $"/api/v1/incidents/{id}/review/submit", new { }, withToken: false);
+
+        Assert.Equal("antiforgery", Problem.Code(await Problem.ReadAsync(response, HttpStatusCode.BadRequest)));
+        Assert.Equal("NotSubmitted", (await JsonAsync(await officer.GetAsync($"/api/v1/incidents/{id}/review"))).GetProperty("reviewStatus").GetString());
+    }
 }

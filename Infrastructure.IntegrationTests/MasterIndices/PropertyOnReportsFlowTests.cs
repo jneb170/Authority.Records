@@ -1,3 +1,4 @@
+using Modules.Records.Application.PropertyItems;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Admin.Commands.RebuildReadModels;
 using Modules.Records.Application.Incidents.Nibrs;
@@ -25,7 +26,7 @@ namespace Infrastructure.IntegrationTests.MasterIndices;
 /// </summary>
 public sealed class PropertyOnReportsFlowTests : MasterIndexHarness
 {
-    private static PropertyItemDetails Laptop(string serial = "C02XK1234") => new()
+    private static PropertyItemDetailsInput Laptop(string serial = "C02XK1234") => new()
     {
         PropertyDescriptionCode = "07",
         Make = "Apple",
@@ -33,7 +34,7 @@ public sealed class PropertyOnReportsFlowTests : MasterIndexHarness
         SerialNumber = serial
     };
 
-    private static PropertyItemDetails Drugs() => new()
+    private static PropertyItemDetailsInput Drugs() => new()
     {
         PropertyDescriptionCode = "10",
         IsIdentifiable = false,
@@ -45,7 +46,7 @@ public sealed class PropertyOnReportsFlowTests : MasterIndexHarness
     /// <summary>Today in the test agency's zone (the default zone: no zone is configured).</summary>
     private static DateTime LocalToday => IncidentNibrsSupport.ToAgencyDate(DateTime.UtcNow, AgencyTimeZone.FromConfigValue(null));
 
-    private async Task<Guid> ItemAsync(PropertyItemDetails details) => (await Send(new CreatePropertyItemCommand(details))).Id;
+    private async Task<Guid> ItemAsync(PropertyItemDetailsInput details) => (await Send(new CreatePropertyItemCommand(details))).Id;
 
     private async Task SetIncidentStatusAsync(Guid incidentId, RecordStatus status)
     {

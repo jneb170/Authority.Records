@@ -13,7 +13,7 @@ import { SearchComboBox } from '../../components/SearchComboBox';
 import { nameSearchQuery, type NameResult } from './api';
 import { identifierNotSearched, looksLikeIdentifier, safeNameTerm } from './searchTerm';
 import { useAnnouncement } from './useAnnouncement';
-import { useDebouncedValue } from './useDebouncedValue';
+import { useDebounced } from '../../components/useDebounced';
 import { formatWallDate } from './wallClock';
 import styles from './arrests.module.css';
 
@@ -102,7 +102,7 @@ function NameSearch({
 }) {
   const [text, setText] = useState('');
   const blocked = looksLikeIdentifier(text);
-  const term = useDebouncedValue(safeNameTerm(text)?.trim() ?? '');
+  const term = useDebounced(safeNameTerm(text)?.trim() ?? '');
   const { data, isFetching, error } = useQuery(nameSearchQuery(term));
   // No results once the box is cleared (after a choice): the last search's results would reopen the list.
   const items: NameResult[] = text.trim() && !blocked ? (data?.items ?? []) : [];

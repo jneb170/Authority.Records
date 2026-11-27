@@ -633,8 +633,11 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
     [Fact]
     public async Task AnArrest_IsNotLinkedToOrUnlinkedFromAVoidedOrArchivedIncident()
     {
-        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
-        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor));
+        // An agency of its own, so its arrest numbers count only this test's arrests; it opens reports without review.
+        var agency = Guid.NewGuid();
+        await host.SetAgencySettingAsync(agency, ConfigurationKeys.ReportApprovalRequired, ReportApprovalTypes.None);
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
         async Task<Guid> OpenedAsync()
         {
             var id = await CreateCompleteIncidentAsync(officer);
@@ -642,6 +645,7 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
             return id;
         }
         var linkedThenVoided = await OpenedAsync();
+        var alsoLinkedThenVoided = await OpenedAsync();
         var voided = await OpenedAsync();
         var archived = await OpenedAsync();
         await JsonAsync(await supervisor.PostAsync($"/api/v1/incidents/{voided}/void", new { reason = "Duplicate report" }));
@@ -651,29 +655,46 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
 
         var nameId = await CreatePersonAsync(officer);
         var id = await CreateArrestAsync(officer, nameId);
+        var first = await JsonAsync(await officer.GetAsync($"/api/v1/arrests/{id}"));
         Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/arrests/{id}/lock")).StatusCode);
-        await JsonAsync(await officer.PutAsync($"/api/v1/arrests/{id}",
-            new { nameId, arrestedAt = "2026-11-20T14:30:00", incidentIdsToAdd = new[] { linkedThenVoided } }));
+        // The voided incident becomes the arrest's primary incident first, as the pages set it.
+        await JsonAsync(await officer.PutAsync($"/api/v1/arrests/{id}", new
+        {
+            nameId, arrestedAt = "2026-11-20T14:30:00", primaryIncidentId = linkedThenVoided, incidentIdsToAdd = new[] { alsoLinkedThenVoided },
+        }));
         await JsonAsync(await supervisor.PostAsync($"/api/v1/incidents/{linkedThenVoided}/void", new { reason = "Opened for the wrong call" }));
+        await JsonAsync(await supervisor.PostAsync($"/api/v1/incidents/{alsoLinkedThenVoided}/void", new { reason = "Duplicate report" }));
 
         async Task RefusedAsync(object body, string code) =>
             Assert.Equal(code, Problem.Code(await Problem.ReadAsync(await officer.PutAsync($"/api/v1/arrests/{id}", body), HttpStatusCode.UnprocessableEntity)));
         await RefusedAsync(new { nameId, arrestedAt = "2026-11-20T14:30:00", incidentIdsToAdd = new[] { voided } }, "record.voided");
         await RefusedAsync(new { nameId, arrestedAt = "2026-11-20T14:30:00", incidentIdsToAdd = new[] { archived } }, "record.archived");
-        await RefusedAsync(new { nameId, arrestedAt = "2026-11-20T14:30:00", incidentIdsToRemove = new[] { linkedThenVoided } }, "record.voided");
         await RefusedAsync(new { nameId, arrestedAt = "2026-11-20T14:30:00", primaryIncidentId = voided }, "record.voided");
+        await RefusedAsync(new
+        {
+            nameId, arrestedAt = "2026-11-20T14:30:00", primaryIncidentId = linkedThenVoided, incidentIdsToRemove = new[] { alsoLinkedThenVoided },
+        }, "record.voided");
 
-        // The link it already has stays, and the rest of the arrest saves.
-        var saved = await JsonAsync(await officer.PutAsync($"/api/v1/arrests/{id}", new { nameId, arrestedAt = "2026-11-20T15:00:00" }));
+        // The link it already has stays, and the rest of the arrest saves, as the pages send it: with the stored
+        // primary incident, which the save always counts among its links.
+        var saved = await JsonAsync(await officer.PutAsync($"/api/v1/arrests/{id}",
+            new { nameId, arrestedAt = "2026-11-20T15:00:00", primaryIncidentId = linkedThenVoided }));
         Assert.Equal("2026-11-20T15:00:00", saved.GetProperty("arrestedAt").GetString());
-        Assert.Equal(linkedThenVoided, Assert.Single((await JsonAsync(await officer.GetAsync($"/api/v1/arrests/{id}/incidents"))).EnumerateArray())
-            .GetProperty("incidentId").GetGuid());
+        Assert.Equal(linkedThenVoided, saved.GetProperty("primaryIncidentId").GetGuid());
+        Assert.Equal(new[] { linkedThenVoided, alsoLinkedThenVoided }.Order(),
+            (await JsonAsync(await officer.GetAsync($"/api/v1/arrests/{id}/incidents"))).EnumerateArray().Select(l => l.GetProperty("incidentId").GetGuid()).Order());
 
-        // On create, by id or by record number.
+        // On create, by id or by record number, refused before the arrest number is taken: the next arrest has the number
+        // after this test's first.
         Assert.Equal("record.voided", Problem.Code(await Problem.ReadAsync(await officer.PostAsync("/api/v1/arrests",
             new { nameId, arrestedAt = "2026-11-20T14:30:00", primaryIncidentId = voided }), HttpStatusCode.UnprocessableEntity)));
         Assert.Equal("record.archived", Problem.Code(await Problem.ReadAsync(await officer.PostAsync("/api/v1/arrests",
             new { nameId, arrestedAt = "2026-11-20T14:30:00", incidentRecordNumbers = new[] { archivedNumber } }), HttpStatusCode.UnprocessableEntity)));
+        var next = await JsonAsync(await officer.PostAsync("/api/v1/arrests", new { nameId, arrestedAt = "2026-11-20T14:30:00" }), HttpStatusCode.Created);
+        Assert.Equal(Sequence(first) + 1, Sequence(next));
+
+        static int Sequence(JsonElement arrest) =>
+            int.Parse(System.Text.RegularExpressions.Regex.Match(arrest.GetProperty("arrestNum").GetString()!, @"(\d+)$").Value);
     }
 
     [Fact]

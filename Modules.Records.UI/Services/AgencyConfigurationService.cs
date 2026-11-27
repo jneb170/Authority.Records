@@ -44,7 +44,7 @@ public sealed class AgencyConfigurationService : IAgencyConfigurationService
         _sender.Send(new PreviewAgencyConfigurationImportQuery(document, changeStateAndTimeZone));
 
     public Task<ConfigurationImportResult> ImportAsync(AgencyConfigurationDocument document, string baseFingerprint, bool changeStateAndTimeZone) =>
-        _sender.Send(new ImportAgencyConfigurationCommand(document, [ConfigurationSections.Settings], baseFingerprint, changeStateAndTimeZone));
+        _sender.Send(new ImportAgencyConfigurationCommand(document, document.Sections, baseFingerprint, changeStateAndTimeZone));
 
     public Task<string> GenerateIncidentNumAsync() =>
         _sender.Send(new GenerateIncidentNumCommand());
