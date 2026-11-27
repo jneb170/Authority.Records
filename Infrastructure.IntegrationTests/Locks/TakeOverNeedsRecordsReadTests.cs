@@ -2,6 +2,7 @@ using Infrastructure.IntegrationTests.MasterIndices;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Citations.Commands.TakeOverCitationLock;
 using Modules.Records.Application.Incidents.Commands.TakeOverIncidentLock;
+using Modules.Records.Application.PropertyItems;
 using Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
 using Modules.Records.Application.PropertyItems.Commands.PropertyItemLocks;
 using Modules.Records.Domain.Entities;
@@ -29,7 +30,7 @@ public sealed class TakeOverNeedsRecordsReadTests : MasterIndexHarness
             db.Citations.Add(citation);
             await db.SaveChangesAsync();
         }
-        var item = await Send(new CreatePropertyItemCommand(new PropertyItemDetails
+        var item = await Send(new CreatePropertyItemCommand(new PropertyItemDetailsInput
         {
             PropertyDescriptionCode = "07",
             Make = "Apple",
