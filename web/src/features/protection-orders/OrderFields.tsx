@@ -250,8 +250,8 @@ export function OrderFields({
         </h2>
         {!isCreate && !isReadOnly && (
           <p className={styles.note}>
-            Removing a person also removes their confidential details. A person whose address the order withholds stays
-            on it until that address is recorded for whoever replaces them.
+            Removing a person also removes their confidential details, so a person who has some can be removed only by
+            someone who may see them, such as the records unit.
           </p>
         )}
         {errors.protectedParties?.message && (
@@ -384,7 +384,11 @@ export function OrderFields({
         </h2>
         <p className={styles.note}>
           A place's kind and distance only. Its description or address is confidential, and is entered with the
-          confidential details{!isCreate && !isReadOnly ? '; removing a place also removes its description' : ''}.
+          confidential details
+          {!isCreate && !isReadOnly
+            ? '; removing a place also removes its description, so it takes someone who may see it'
+            : ''}
+          .
         </p>
         <ul className={styles.list}>
           {places.fields.map((p, i) => (
