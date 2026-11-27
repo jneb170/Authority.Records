@@ -30,10 +30,10 @@ public static class ReleaseSpanFinder
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(2);
 
-    private static readonly Regex SocialSecurityPattern = new(@"(?<!\d)\d{3}[- ]?\d{2}[- ]?\d{4}(?!\d)", RegexOptions.CultureInvariant, Timeout);
+    private static readonly Regex SocialSecurityPattern = new(@"(?<!\d)\d{3}[- .]?\d{2}[- .]?\d{4}(?!\d)", RegexOptions.CultureInvariant, Timeout);
     private static readonly Regex EmailPattern = new(@"[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,}", RegexOptions.CultureInvariant, Timeout);
-    // A run of digits with single spaces or hyphens between them; card numbers are looked for inside it (CardSpans).
-    private static readonly Regex DigitRun = new(@"(?<!\d)\d(?:[ -]?\d)*(?!\d)", RegexOptions.CultureInvariant, Timeout);
+    // A run of digits with up to two spaces, hyphens or dots between them; card numbers are looked for inside it (CardSpans).
+    private static readonly Regex DigitRun = new(@"(?<!\d)\d(?:[ .\-]{0,2}\d)*(?!\d)", RegexOptions.CultureInvariant, Timeout);
 
     /// <param name="identifiers">
     /// Recorded licence, state ID, plate and social security numbers of anyone on the record, each with its kind
@@ -48,14 +48,16 @@ public static class ReleaseSpanFinder
         if (text.Length == 0)
             return found;
 
+        // Curly and modifier apostrophes read as straight ones, character for character, so a span found in the folded
+        // text has the same start and length in the text itself.
+        var search = FoldApostrophes(text);
         var protectedCode = ReleaseReasons.ProtectedFor(state).Code;
         foreach (var term in protectedTerms.DistinctBy(t => (t.Text.Trim().ToUpperInvariant(), t.IsPhone, t.Replacement)))
         {
-            var pattern = term.IsPhone ? DigitsPattern(term.Text, minimumDigits: 7) : WordsPattern(term.Text);
-            if (pattern is null)
-                continue;
-            foreach (Match m in pattern.Matches(text))
-                found.Add(new ReleaseSpan(m.Index, m.Length, protectedCode, term.Replacement, Mandatory: true));
+            var patterns = term.IsPhone ? PhonePatterns(term.Text) : NamePatterns(FoldApostrophes(term.Text));
+            foreach (var pattern in patterns)
+                foreach (Match m in pattern.Matches(search))
+                    found.Add(new ReleaseSpan(m.Index, m.Length, protectedCode, term.Replacement, Mandatory: true));
         }
 
         foreach (var (identifier, kind) in identifiers.Where(i => !string.IsNullOrWhiteSpace(i.Value))
@@ -64,7 +66,7 @@ public static class ReleaseSpanFinder
             if (CharactersPattern(identifier) is not { } pattern)
                 continue;
             var code = ReleaseReasons.IdentifierFor(state, kind is ReleaseSpanKind.SocialSecurity ? kind : ReleaseSpanKind.LicenceOrPlate).Code;
-            foreach (Match m in pattern.Matches(text))
+            foreach (Match m in pattern.Matches(search))
                 found.Add(new ReleaseSpan(m.Index, m.Length, code, null, Mandatory: true));
         }
 
@@ -128,33 +130,60 @@ public static class ReleaseSpanFinder
         return builder.ToString();
     }
 
-    /// <summary>A name or street line as whole words, any case, any run of spaces between them; null for a term too short to look for.</summary>
-    private static Regex? WordsPattern(string term)
+    private static string FoldApostrophes(string value) =>
+        value.Replace('\u2019', '\'').Replace('\u2018', '\'').Replace('\u02BC', '\'').Replace('`', '\'');
+
+    /// <summary>
+    /// A name or street line as whole words, any case, any run of spaces or commas between them, a word's closing full
+    /// stop optional ("Ln." also matches "Ln,"); and each part of a one-word hyphenated name on its own ("Garcia-Lopez"
+    /// also matches "Garcia"). Nothing for a term too short to look for.
+    /// </summary>
+    private static IEnumerable<Regex> NamePatterns(string term)
     {
-        var words = term.Split([' ', '\t', '\r', '\n', ','], StringSplitOptions.RemoveEmptyEntries);
+        var words = term.Split([' ', '\t', '\r', '\n', ','], StringSplitOptions.RemoveEmptyEntries)
+            .Select(w => w.Trim('.')).Where(w => w.Length > 0).ToArray();
         if (words.Length == 0 || (words.Length == 1 && words[0].Length < 2))
-            return null;
-        var body = string.Join(@"[\s,]+", words.Select(Regex.Escape));
+            yield break;
+        yield return WholeWords(words);
+        if (words.Length == 1 && words[0].Contains('-'))
+            foreach (var part in words[0].Split('-', StringSplitOptions.RemoveEmptyEntries).Where(p => p.Length >= 2))
+                yield return WholeWords([part]);
+    }
+
+    private static Regex WholeWords(IEnumerable<string> words)
+    {
+        var body = string.Join(@"\.?[\s,]+", words.Select(Regex.Escape)) + @"\.?";
         return new Regex($@"(?<![\p{{L}}\p{{N}}]){body}(?![\p{{L}}\p{{N}}])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, Timeout);
     }
 
-    /// <summary>A number by its digits, with any spaces, hyphens, dots or brackets between them.</summary>
-    private static Regex? DigitsPattern(string value, int minimumDigits)
+    /// <summary>
+    /// A phone number by its digits, with any spaces, hyphens, dots, slashes or brackets between them: as recorded, without
+    /// a leading country code 1, and a ten-digit number also by its last seven digits (the local number written alone).
+    /// </summary>
+    private static IEnumerable<Regex> PhonePatterns(string value)
     {
-        var digits = value.Where(char.IsAsciiDigit).ToArray();
-        if (digits.Length < minimumDigits)
-            return null;
-        var body = string.Join(@"[\s\-\.\(\)]*", digits.Select(d => d.ToString()));
-        return new Regex($@"(?<!\d){body}(?!\d)", RegexOptions.CultureInvariant, Timeout);
+        var digits = new string(value.Where(char.IsAsciiDigit).ToArray());
+        if (digits.Length < 7)
+            yield break;
+        var forms = new List<string> { digits };
+        if (digits.Length == 11 && digits[0] == '1')
+            forms.Add(digits[1..]);
+        if (forms[^1].Length == 10)
+            forms.Add(forms[^1][3..]);
+        foreach (var form in forms.Distinct())
+        {
+            var body = string.Join(@"[\s\-\.\(\)/]*", form.Select(d => d.ToString()));
+            yield return new Regex($@"(?<!\d){body}(?!\d)", RegexOptions.CultureInvariant, Timeout);
+        }
     }
 
-    /// <summary>A licence, ID or plate number by its letters and digits, any case, with spaces or hyphens between them.</summary>
+    /// <summary>A licence, ID, plate or social security number by its letters and digits, any case, with spaces, hyphens, dots or slashes between them.</summary>
     private static Regex? CharactersPattern(string value)
     {
         var chars = value.Where(char.IsAsciiLetterOrDigit).ToArray();
         if (chars.Length < 4)
             return null;
-        var body = string.Join(@"[\s\-]*", chars.Select(c => Regex.Escape(c.ToString())));
+        var body = string.Join(@"[\s\-\./]*", chars.Select(c => Regex.Escape(c.ToString())));
         return new Regex($@"(?<![A-Za-z0-9]){body}(?![A-Za-z0-9])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, Timeout);
     }
 

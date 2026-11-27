@@ -93,6 +93,16 @@ internal static class PseudonymRules
 {
     public const string NotFound = "Pseudonym not found.";
 
+    /// <summary>
+    /// People on a report are <c>records.read</c> data, and every pseudonym is on an incident: a write that touches them
+    /// needs both read permissions, whatever an agency did to its roles.
+    /// </summary>
+    public static void RequireReads(ICurrentUserContext currentUser)
+    {
+        if (!currentUser.HasPermission(Permissions.RecordsRead) || !currentUser.HasPermission(Permissions.IncidentRead))
+            throw new UnauthorizedAccessException("Recording a pseudonym needs permission to read incidents and the people on them.");
+    }
+
     /// <summary>A pseudonym on an incident the caller can read, tracked for a change; otherwise not found.</summary>
     public static async Task<VictimPseudonym> FindAsync(IApplicationDbContext db, Guid id, CancellationToken cancellationToken)
     {
@@ -105,12 +115,14 @@ internal static class PseudonymRules
     }
 }
 
-public sealed class RecordVictimPseudonymHandler(IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones)
+public sealed class RecordVictimPseudonymHandler(
+    IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones, ICurrentUserContext currentUser)
     : IRequestHandler<RecordVictimPseudonymCommand, Guid>
 {
     public async Task<Guid> Handle(RecordVictimPseudonymCommand request, CancellationToken cancellationToken)
     {
         var agencyId = RequestRules.RequireAgency(tenant);
+        PseudonymRules.RequireReads(currentUser);
         var access = db.Access;
 
         // The person, on an incident the caller can read (a write that touches a record needs its read permission).
@@ -121,34 +133,57 @@ public sealed class RecordVictimPseudonymHandler(IApplicationDbContext db, ITena
                         && visibleIncidents.Contains(i.OwnerId))
             .Select(i => new { i.Id, i.OwnerId, i.NameId, i.RoleId, i.Snapshot })
             .FirstOrDefaultAsync(cancellationToken)
-            ?? throw new InvalidOperationException("Person on the report not found.");
+            ?? throw new InvalidOperationException("Involvement record not found.");
 
-        var role = await db.PicklistItems.AsNoTracking().Where(p => p.Id == involvement.RoleId)
-            .Select(p => p.Value).FirstOrDefaultAsync(cancellationToken);
-        if (role is not null && VictimPseudonyms.OffenderRoles.Contains(role))
-            throw new InvalidOperationException("A pseudonym is recorded for a victim, not for a suspect, arrestee or runaway.");
+        // The role, read to decide: a role that cannot be read, or one not on the list (an agency's own roles included),
+        // is treated as an offender's (D12(a), D13).
+        var role = await db.PicklistItems.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+            .Where(p => p.Id == involvement.RoleId).Select(p => p.Value).FirstOrDefaultAsync(cancellationToken);
+        if (role is null || !VictimPseudonyms.NonOffenderRoles.Contains(role))
+            throw new InvalidOperationException("A pseudonym is recorded for a victim, a reporting party or a witness, not for a suspect, an arrestee or a role the agency defined.");
 
         if (await db.VictimPseudonyms.AnyAsync(p => p.InvolvementId == involvement.Id && p.WithdrawnAtUtc == null, cancellationToken))
             throw new InvalidOperationException("This person already has a pseudonym. Withdraw it first to record another.");
+
+        // Every name the person is known by, from the report's copy and the name record (read to decide: whatever the
+        // caller can read, deleted and merged names included), so the pseudonym cannot give the true name away.
+        var recorded = await db.Names.AsNoTracking().ReadToDecide(access)
+            .Where(n => n.Id == involvement.NameId)
+            .Select(n => new
+            {
+                n.LastOrBusinessName, n.FirstName, n.MiddleName,
+                Aliases = n.Aliases.Select(a => new { a.LastOrBusinessName, a.FirstName, a.MiddleName }).ToList(),
+            })
+            .FirstOrDefaultAsync(cancellationToken);
+        var snapshot = involvement.Snapshot;
+        var names = new List<string?>
+        {
+            snapshot?.LastOrBusinessName, snapshot?.FirstName, snapshot?.MiddleName,
+            recorded?.LastOrBusinessName, recorded?.FirstName, recorded?.MiddleName,
+        };
+        names.AddRange(recorded?.Aliases.SelectMany(a => new[] { a.LastOrBusinessName, a.FirstName, a.MiddleName }) ?? []);
+        names.Add(string.Join(' ', new[] { snapshot?.FirstName, snapshot?.MiddleName, snapshot?.LastOrBusinessName }.Where(x => !string.IsNullOrWhiteSpace(x))));
+        names.Add(string.Join(' ', new[] { recorded?.FirstName, recorded?.MiddleName, recorded?.LastOrBusinessName }.Where(x => !string.IsNullOrWhiteSpace(x))));
 
         var state = (await AgencyStateSettings.GetAsync(db, agencyId, cancellationToken)).State;
         var now = DateTime.UtcNow;
         var pseudonym = VictimPseudonym.Record(
             tenant.GetJurisdictionId(), agencyId, involvement.Id, InvolvementOwnerTypes.Incident, involvement.OwnerId,
             involvement.NameId, request.Pseudonym, request.Basis, request.BasisCitation, request.FormReceivedOn,
-            RequestRules.Today(zones, agencyId, now), VictimPseudonyms.For(state),
-            [involvement.Snapshot?.LastOrBusinessName, involvement.Snapshot?.FirstName], tenant.GetUserId(), now);
+            RequestRules.Today(zones, agencyId, now), VictimPseudonyms.For(state), names, tenant.GetUserId(), now);
         db.VictimPseudonyms.Add(pseudonym);
         await db.SaveChangesAsync(cancellationToken);
         return pseudonym.Id;
     }
 }
 
-public sealed class WithdrawVictimPseudonymHandler(IApplicationDbContext db, ITenantProvider tenant) : IRequestHandler<WithdrawVictimPseudonymCommand>
+public sealed class WithdrawVictimPseudonymHandler(IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser)
+    : IRequestHandler<WithdrawVictimPseudonymCommand>
 {
     public async Task Handle(WithdrawVictimPseudonymCommand request, CancellationToken cancellationToken)
     {
         RequestRules.RequireAgency(tenant);
+        PseudonymRules.RequireReads(currentUser);
         var pseudonym = await PseudonymRules.FindAsync(db, request.Id, cancellationToken);
         pseudonym.EnsureVersion(request.ExpectedVersion);
         pseudonym.Withdraw(request.Reason, tenant.GetUserId(), DateTime.UtcNow);
@@ -156,12 +191,14 @@ public sealed class WithdrawVictimPseudonymHandler(IApplicationDbContext db, ITe
     }
 }
 
-public sealed class RecordPseudonymDutyHandler(IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones)
+public sealed class RecordPseudonymDutyHandler(
+    IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones, ICurrentUserContext currentUser)
     : IRequestHandler<RecordPseudonymDutyCommand>
 {
     public async Task Handle(RecordPseudonymDutyCommand request, CancellationToken cancellationToken)
     {
         var agencyId = RequestRules.RequireAgency(tenant);
+        PseudonymRules.RequireReads(currentUser);
         var pseudonym = await PseudonymRules.FindAsync(db, request.Id, cancellationToken);
         pseudonym.EnsureVersion(request.ExpectedVersion);
         var now = DateTime.UtcNow;

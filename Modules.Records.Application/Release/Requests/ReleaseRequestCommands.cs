@@ -90,7 +90,7 @@ public sealed record AssignReleaseRequestCommand(Guid Id, Guid? ExpectedVersion,
 
 internal static class RequestRules
 {
-    public const string NotFound = "Records request not found.";
+    public const string NotFound = "Request record not found.";
 
     public static Guid RequireAgency(ITenantProvider tenant)
     {

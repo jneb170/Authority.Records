@@ -56,14 +56,16 @@ public sealed record ReleaseDeadlinePolicy(StateProfile State, PublicRecordsCale
     /// </summary>
     /// <param name="method">One of <see cref="ReleaseRequests.ClarificationMethods"/>.</param>
     /// <param name="consequenceStated">The written request stated what happens without an answer (552.222(e)).</param>
+    /// <param name="receivedVia">How the request arrived (<see cref="ReleaseRequests.ReceivedVia"/>).</param>
     /// <remarks>
-    /// Texas: the request is withdrawn only when the clarification request stated the consequence and went by
-    /// certified mail to the address the requester gave or by e-mail to the requester's address (552.222(e) to (g)).
+    /// Texas: the request is withdrawn only when the clarification request stated the consequence (552.222(e)) and went
+    /// by certified mail to the address the requester gave (f), or by e-mail when the request itself came by e-mail (g).
     /// Any other way, no withdrawal date.
     /// </remarks>
-    public DateOnly? ClarificationWithdrawalOn(DateOnly sentOn, string method, bool consequenceStated) =>
+    public DateOnly? ClarificationWithdrawalOn(DateOnly sentOn, string method, bool consequenceStated, string receivedVia) =>
         State.ClarificationWithdrawalDays is { } days && consequenceStated
-        && method is ReleaseRequests.CertifiedMailToRequester or ReleaseRequests.EmailToRequester
+        && (method == ReleaseRequests.CertifiedMailToRequester
+            || (method == ReleaseRequests.EmailToRequester && receivedVia == ReleaseRequests.Email))
             ? sentOn.AddDays(days)
             : null;
 }

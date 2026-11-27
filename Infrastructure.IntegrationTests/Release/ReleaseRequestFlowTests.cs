@@ -80,7 +80,7 @@ public sealed class ReleaseRequestFlowTests : MasterIndexHarness
         Assert.Empty((await Send(new GetReleaseRequestsQuery())).Items);
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             Send(new CloseReleaseRequestCommand(logged.Id, null, ReleaseRequests.Withdrawn, "Withdrawn by phone.")));
-        Assert.Equal("Records request not found.", error.Message);
+        Assert.Equal("Request record not found.", error.Message);
         ActAs(UserA, AgencyA);
     }
 
@@ -143,7 +143,7 @@ public sealed class ReleaseRequestFlowTests : MasterIndexHarness
         await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.ReleaseResponseDays, "5"));
         Assert.Equal(new DateOnly(2026, 11, 17), (await LogAsync()).DueOn);
 
-        await Assert.ThrowsAnyAsync<Exception>(() => Send(new SetAgencyConfigurationCommand(ConfigurationKeys.ReleaseResponseDays, "15")));
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => Send(new SetAgencyConfigurationCommand(ConfigurationKeys.ReleaseResponseDays, "15")));
     }
 
     [Fact]
@@ -163,7 +163,7 @@ public sealed class ReleaseRequestFlowTests : MasterIndexHarness
     public async Task More_than_ten_designated_days_in_a_texas_year_are_refused()
     {
         var eleven = string.Join(",", Enumerable.Range(1, 11).Select(d => $"2027-03-{d + 2:D2}"));
-        await Assert.ThrowsAnyAsync<Exception>(() => Send(new SetAgencyConfigurationCommand(ConfigurationKeys.ReleaseNonBusinessDays, eleven)));
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => Send(new SetAgencyConfigurationCommand(ConfigurationKeys.ReleaseNonBusinessDays, eleven)));
     }
 
     [Fact]
@@ -179,7 +179,7 @@ public sealed class ReleaseRequestFlowTests : MasterIndexHarness
         Assert.Equal(new DateOnly(2027, 1, 12), waiting.Dates.ClarificationWithdrawalOn);
 
         // A stale version is refused.
-        await Assert.ThrowsAnyAsync<Exception>(() => Send(new RecordReleaseRequestStepCommand(logged.Id, Guid.Parse(version),
+        await Assert.ThrowsAsync<Modules.Records.Domain.Common.Exceptions.RecordVersionConflictException>(() => Send(new RecordReleaseRequestStepCommand(logged.Id, Guid.Parse(version),
             ReleaseRequests.ClarificationAnswered, new DateOnly(2026, 11, 16), null)));
 
         await Send(new RecordReleaseRequestStepCommand(logged.Id, null, ReleaseRequests.ClarificationAnswered, new DateOnly(2026, 11, 16), null));
@@ -196,6 +196,46 @@ public sealed class ReleaseRequestFlowTests : MasterIndexHarness
             [ReleaseRequests.ClarificationSent, ReleaseRequests.ClarificationAnswered, ReleaseRequests.RulingRequestedEntry, ReleaseRequests.ClosedEntry],
             done.Entries.Select(e => e.Kind));
         Assert.StartsWith("Sent by e-mail, stating the consequence", done.Entries[0].Note);
+    }
+
+    [Fact]
+    public async Task The_queue_stops_counting_a_date_once_the_step_that_meets_it_is_recorded()
+    {
+        // Received 9 November and due the 24th, now past: overdue until the agency responds.
+        var ruling = await LogAsync();
+        var promised = await LogAsync();
+        var queue = await Send(new GetReleaseRequestsQuery());
+        Assert.All(queue.Items, i => Assert.Equal(ReleaseDueWindows.Overdue, i.Flag));
+        Assert.All(queue.Items, i => Assert.Equal("Due", i.NextDateKind));
+
+        // A ruling asked for in time: the next date is the ruling submission, then nothing once the information is sent.
+        await Send(new RecordReleaseRequestStepCommand(ruling.Id, null, ReleaseRequests.RulingRequestedEntry, new DateOnly(2026, 11, 20), null));
+        var asked = (await Send(new GetReleaseRequestQuery(ruling.Id)))!.Dates;
+        Assert.Equal("RulingSubmission", asked.NextDateKind);
+        Assert.Equal(new DateOnly(2026, 12, 3), asked.NextDate);
+        await Send(new RecordReleaseRequestStepCommand(ruling.Id, null, ReleaseRequests.RulingSubmitted, new DateOnly(2026, 11, 25), null));
+        var sent = (await Send(new GetReleaseRequestQuery(ruling.Id)))!.Dates;
+        Assert.Null(sent.NextDate);
+        Assert.Null(sent.Flag);
+
+        // A later production date certified: that date counts instead of the due date.
+        await Send(new RecordReleaseRequestStepCommand(promised.Id, null, ReleaseRequests.ProductionDateCertified, new DateOnly(2027, 1, 15),
+            "10 a.m. at the records counter."));
+        var certified = (await Send(new GetReleaseRequestQuery(promised.Id)))!.Dates;
+        Assert.Equal("ProductionPromised", certified.NextDateKind);
+        Assert.Equal(new DateOnly(2027, 1, 15), certified.NextDate);
+        Assert.NotEqual(ReleaseDueWindows.Overdue, certified.Flag);
+    }
+
+    [Fact]
+    public async Task A_request_received_late_in_the_evening_counts_from_that_day_in_the_agencys_zone()
+    {
+        // 23:30 in Texas on Monday 9 November is 05:30 UTC on Tuesday the 10th: the clock counts from Monday.
+        var logged = await LogAsync(new DateTime(2026, 11, 10, 5, 30, 0, DateTimeKind.Utc));
+        var request = (await Send(new GetReleaseRequestQuery(logged.Id)))!;
+
+        Assert.Equal(new DateOnly(2026, 11, 9), request.ReceivedOn);
+        Assert.Equal(new DateOnly(2026, 11, 24), request.Dates.StatutoryDueOn);
     }
 
     [Fact]
@@ -257,17 +297,26 @@ public sealed class ReleaseRequestFlowTests : MasterIndexHarness
             Send(new RecordVictimPseudonymCommand(suspect, "X.Y.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20))));
 
         var (_, victim) = await VictimOnIncidentAsync();
-        await Assert.ThrowsAnyAsync<Exception>(() =>
-            Send(new RecordVictimPseudonymCommand(victim, "pseudovictim", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20))));
+        Assert.Equal("pseudonym.same-as-name", (await Assert.ThrowsAsync<Modules.Records.Domain.Common.Exceptions.DomainException>(() =>
+            Send(new RecordVictimPseudonymCommand(victim, "pseudovictim", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20))))).Code);
 
         ActWith(new HashSet<string>(Clerk.Except([Permissions.RecordsPseudonym])));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
             Send(new RecordVictimPseudonymCommand(victim, "X.Y.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20))));
 
-        ActWith(new HashSet<string>(Clerk.Except([Permissions.IncidentRead])));
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            Send(new RecordVictimPseudonymCommand(victim, "X.Y.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20))));
+        // A write that touches people on a report needs both read permissions, whatever an agency did to its roles.
+        foreach (var read in new[] { Permissions.IncidentRead, Permissions.RecordsRead })
+        {
+            ActWith(new HashSet<string>(Clerk.Except([read])));
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+                Send(new RecordVictimPseudonymCommand(victim, "X.Y.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20))));
+        }
         ActWith(Clerk);
+
+        // A role that is not on the victim list (here "Involved / Mentioned") takes no pseudonym.
+        var (_, mentioned) = await VictimOnIncidentAsync("Involved");
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Send(new RecordVictimPseudonymCommand(mentioned, "X.Y.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20))));
     }
 
     [Fact]
@@ -276,7 +325,7 @@ public sealed class ReleaseRequestFlowTests : MasterIndexHarness
         await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.AgencyState, "OK"));
         var (_, victim) = await VictimOnIncidentAsync();
 
-        await Assert.ThrowsAnyAsync<Exception>(() =>
+        await Assert.ThrowsAsync<Modules.Records.Domain.Common.Exceptions.DomainException>(() =>
             Send(new RecordVictimPseudonymCommand(victim, "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20))));
         await Send(new RecordVictimPseudonymCommand(victim, "A.B.", VictimPseudonyms.StateLaw, "Okla. Stat. tit. 21, sec. 142A-3", new DateOnly(2026, 11, 20)));
 

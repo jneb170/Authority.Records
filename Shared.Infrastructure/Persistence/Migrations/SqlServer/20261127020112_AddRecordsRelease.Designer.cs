@@ -12,7 +12,7 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261127010736_AddRecordsRelease")]
+    [Migration("20261127020112_AddRecordsRelease")]
     partial class AddRecordsRelease
     {
         /// <inheritdoc />
@@ -6222,6 +6222,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                         .HasColumnType("nvarchar(30)");
 
                     b.Property<DateOnly?>("StatutoryDueOn")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("TargetDueOn")
                         .HasColumnType("date");
 
                     b.Property<long>("Version")

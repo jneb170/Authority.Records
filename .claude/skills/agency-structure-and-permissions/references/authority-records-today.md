@@ -46,7 +46,7 @@ any record (narratives, people on reports, mugshots, related records, dashboard 
 `records.print` and `records.export` for printing a record and exporting a list (1.7; each one is also
 logged in the output log, `RecordOutput`), `records.pseudonym` for recording a victim's pseudonym on an incident (1.19, core), `release.read`, `release.write`,
 `release.prepare` and `release.issue` for the records request log and release copies (1.19, module `release`; Records holds all four,
-Supervisor reads, logs and issues, Command reads), `case.read`,
+Supervisor reads, logs and issues, Admin reads and logs, Command reads), `case.read`,
 `case.work` and `case.supervise`, `charge.read`, `charge.seed`, `picklist.read`, `config.read`, the
 `admin.*` set (charges, picklists, code tables, config, name index, maintenance, users, agencies, roles),
 `audit.read`, `demo.test-data`, and `super.audit-read` and `super.jurisdictions` for the Super role.

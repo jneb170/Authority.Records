@@ -22,7 +22,7 @@ public sealed class ReleaseRequestRecordLink
     public Guid Id { get; private set; }
     public Guid RequestId { get; private set; }
 
-    /// <summary>"Incident" in this item (decision D21).</summary>
+    /// <summary>"Incident" in this item (decision D22).</summary>
     public string RecordType { get; private set; } = string.Empty;
 
     public Guid RecordId { get; private set; }
@@ -111,6 +111,12 @@ public sealed class ReleaseRequest : AggregateRoot, IMultiTenant, IAgencyOwned, 
     /// <summary>The date and hour certified to the requester as when the information will be available (Texas: 552.221(d)).</summary>
     public DateOnly? ProductionPromisedOn { get; private set; }
 
+    /// <summary>
+    /// The agency's own target (<c>ReleaseResponseDays</c>, never later than the law's dates), worked out with the other
+    /// dates and stored, so a later settings change never moves it (D6).
+    /// </summary>
+    public DateOnly? TargetDueOn { get; private set; }
+
     /// <summary>A due date the clerk set by hand, never later than <see cref="StatutoryDueOn"/>.</summary>
     public DateOnly? DueOnSetByHand { get; private set; }
 
@@ -154,6 +160,14 @@ public sealed class ReleaseRequest : AggregateRoot, IMultiTenant, IAgencyOwned, 
     public DateOnly EarliestReceipt => PostmarkedOn is { } postmark && postmark < ReceivedOn ? postmark : ReceivedOn;
     public bool IsClosed => Status == ReleaseRequests.Closed;
 
+    /// <summary>A ruling was requested (an entry, so it holds where no ruling submission date is on file).</summary>
+    public bool RulingWasRequested => _entries.Any(e => e.Kind == ReleaseRequests.RulingRequestedEntry);
+
+    /// <summary>The latest clarification request has no answer recorded after it.</summary>
+    public bool ClarificationIsUnanswered =>
+        _entries.Where(e => e.Kind is ReleaseRequests.ClarificationSent or ReleaseRequests.ClarificationAnswered)
+            .OrderBy(e => e.AtUtc).LastOrDefault()?.Kind == ReleaseRequests.ClarificationSent;
+
     private ReleaseRequest() { } // EF Core materialization: must not raise events.
 
     /// <summary>Logs a request that arrived.</summary>
@@ -180,9 +194,9 @@ public sealed class ReleaseRequest : AggregateRoot, IMultiTenant, IAgencyOwned, 
         };
         request.SetRequester(requester);
         request.SetDescription(description);
-        request.SetReceipt(receipt, policy, today);
+        request.SetReceipt(receipt, policy, today, nowUtc);
         request.SetLinks(recordLinks);
-        request.SetDueOnByHand(dueOnSetByHand, policy);
+        request.SetDueOnByHand(dueOnSetByHand);
         request.MarkContentChanged();
         request.AddDomainEvent(new ReleaseRequestLoggedDomainEvent(
             request.Id, year, number, request.ReceivedOn, request.StatutoryDueOn, request.DueOn));
@@ -202,12 +216,11 @@ public sealed class ReleaseRequest : AggregateRoot, IMultiTenant, IAgencyOwned, 
         var dueBefore = DueOn;
         SetRequester(requester);
         SetDescription(description);
-        // A postmarked request's stored ReceivedOn is the deemed date (552.301(a-1)), never the date sent with the receipt.
-        if ((receipt.PostmarkedOn is null && receipt.ReceivedOn != ReceivedOn) || receipt.Via != ReceivedVia
-            || receipt.PostmarkedOn != PostmarkedOn || receipt.ReceivedAtUtc != ReceivedAtUtc)
-            SetReceipt(receipt, policy, today); // recomputes every stored date, the ruling submission date included
+        // Recomputes the stored dates only when the received date or the postmark changed; a new channel or time of day
+        // on the same date moves nothing, and a clock restarted on a clarification answer stays restarted.
+        SetReceipt(receipt, policy, today, nowUtc);
         SetLinks(recordLinks);
-        SetDueOnByHand(dueOnSetByHand, policy);
+        SetDueOnByHand(dueOnSetByHand);
 
         var what = receivedBefore != ReceivedOn ? $"received date corrected to {ReceivedOn:MM/dd/yyyy}"
             : dueBefore != DueOn ? "due date changed"
@@ -234,7 +247,7 @@ public sealed class ReleaseRequest : AggregateRoot, IMultiTenant, IAgencyOwned, 
 
         ClarificationSentOn = sentOn;
         ClarificationMethod = method;
-        ClarificationWithdrawalOn = policy.ClarificationWithdrawalOn(sentOn, method, consequenceStated);
+        ClarificationWithdrawalOn = policy.ClarificationWithdrawalOn(sentOn, method, consequenceStated, ReceivedVia);
         Status = ReleaseRequests.AwaitingClarification;
         var how = $"Sent by {method switch { ReleaseRequests.CertifiedMailToRequester => "certified mail", ReleaseRequests.EmailToRequester => "e-mail", _ => "another way" }}" +
                   (consequenceStated ? ", stating the consequence of no answer." : ".");
@@ -264,7 +277,7 @@ public sealed class ReleaseRequest : AggregateRoot, IMultiTenant, IAgencyOwned, 
             ClockStartsOn = answeredOn;
             RecomputeDeadlines(policy, keepOriginal: true);
         }
-        Status = RulingSubmissionDueOn is null ? ReleaseRequests.Open : ReleaseRequests.RulingRequested;
+        Status = RulingWasRequested ? ReleaseRequests.RulingRequested : ReleaseRequests.Open;
         ClarificationWithdrawalOn = null;
         AddEntry(ReleaseRequests.ClarificationAnswered, answeredOn,
             restartClock ? $"Deadlines restarted from this date. {trimmed}" : trimmed, byUserId, nowUtc);
@@ -275,7 +288,7 @@ public sealed class ReleaseRequest : AggregateRoot, IMultiTenant, IAgencyOwned, 
     public void RecordRulingRequested(DateOnly requestedOn, string? note, ReleaseDeadlinePolicy policy, DateOnly today, Guid byUserId, DateTime nowUtc)
     {
         EnsureNotClosed();
-        if (Status == ReleaseRequests.RulingRequested)
+        if (RulingWasRequested)
             throw new DomainException("release.ruling.pending", "A ruling has already been requested.");
         if (Status == ReleaseRequests.AwaitingClarification)
             throw new DomainException("release.clarification.pending", "Record the clarification answer first.");
@@ -303,6 +316,10 @@ public sealed class ReleaseRequest : AggregateRoot, IMultiTenant, IAgencyOwned, 
             throw new DomainException("release.entry.date", "Give the date the information will be available.");
         if (onDate is { } day && kind != ReleaseRequests.ProductionDateCertified)
             EnsureDay(day, today, "taken");
+        if (kind == ReleaseRequests.ProductionDateCertified
+            && (onDate < EarliestReceipt || onDate > today.AddDays(ReleaseRequests.MaxProductionPromiseDays)))
+            throw new DomainException("release.entry.date",
+                $"The date the information will be available is after the request arrived and within {ReleaseRequests.MaxProductionPromiseDays} days of today.");
 
         if (kind == ReleaseRequests.ProductionDateCertified)
             ProductionPromisedOn = onDate;
@@ -353,7 +370,10 @@ public sealed class ReleaseRequest : AggregateRoot, IMultiTenant, IAgencyOwned, 
         var trimmed = Trim(reason, ReleaseRequests.ReasonMaxLength)
             ?? throw new DomainException("release.reopen.reason", "Say why the request is reopened.");
 
-        Status = RulingSubmissionDueOn is null ? ReleaseRequests.Open : ReleaseRequests.RulingRequested;
+        // Back where it stood: waiting on an unanswered clarification, with the ruling authority, or open.
+        Status = ClarificationIsUnanswered ? ReleaseRequests.AwaitingClarification
+            : RulingWasRequested ? ReleaseRequests.RulingRequested
+            : ReleaseRequests.Open;
         Disposition = null;
         ClosingSummary = null;
         ClosedAtUtc = null;
@@ -390,13 +410,20 @@ public sealed class ReleaseRequest : AggregateRoot, IMultiTenant, IAgencyOwned, 
         Description = Trim(description, ReleaseRequests.DescriptionMaxLength)
             ?? throw new DomainException("release.description", "Say what was asked for.");
 
-    private void SetReceipt(ReleaseReceipt receipt, ReleaseDeadlinePolicy policy, DateOnly today)
+    /// <summary>
+    /// Sets how and when the request arrived. On logging it works out every date; on a correction it recomputes them only
+    /// when the received date or the postmark changed (D6), keeping a clock the clerk restarted on a clarification answer.
+    /// </summary>
+    private void SetReceipt(ReleaseReceipt receipt, ReleaseDeadlinePolicy policy, DateOnly today, DateTime nowUtc)
     {
         ArgumentNullException.ThrowIfNull(receipt);
         if (!ReleaseRequests.ReceivedVia.Contains(receipt.Via))
             throw new DomainException("release.via", $"'{receipt.Via}' is not a way a request arrives.");
         if (receipt.PostmarkedOn is not null && receipt.Via != ReleaseRequests.Mail)
             throw new DomainException("release.postmark", "Only a mailed request has a postmark.");
+        var receivedAt = DateTime.SpecifyKind(receipt.ReceivedAtUtc, DateTimeKind.Utc);
+        if (receivedAt > nowUtc + ReleaseRequests.ClockSkew)
+            throw new DomainException("release.date.future", "A request cannot be received at a time that has not come yet.");
 
         // 552.301(a-1): a mailed request whose receipt date cannot be established counts from the postmark.
         var receivedOn = receipt.PostmarkedOn is { } postmark ? policy.ReceivedOnFromPostmark(postmark) : receipt.ReceivedOn;
@@ -409,15 +436,33 @@ public sealed class ReleaseRequest : AggregateRoot, IMultiTenant, IAgencyOwned, 
         else
             EnsureDay(receivedOn, today, "received");
 
-        ReceivedAtUtc = DateTime.SpecifyKind(receipt.ReceivedAtUtc, DateTimeKind.Utc);
+        var logging = ReceivedOn == default;
+        var datesChanged = logging || receivedOn != ReceivedOn || receipt.PostmarkedOn != PostmarkedOn;
+        var restarted = !logging && ClockStartsOn != ReceivedOn;
+
+        ReceivedAtUtc = receivedAt;
         ReceivedVia = receipt.Via;
+        if (!datesChanged)
+            return;
+        if (restarted && receivedOn > ClockStartsOn)
+            throw new DomainException("release.received.after-restart",
+                $"The request cannot have arrived after the clarification answer the deadlines count from ({ClockStartsOn:MM/dd/yyyy}).");
+
         PostmarkedOn = receipt.PostmarkedOn;
         ReceivedOn = receivedOn;
-        ClockStartsOn = receivedOn;
-        RecomputeDeadlines(policy);
+        if (restarted)
+        {
+            OriginalStatutoryDueOn = policy.StatutoryDueOn(receivedOn);
+            RecomputeDeadlines(policy, keepOriginal: true);
+        }
+        else
+        {
+            ClockStartsOn = receivedOn;
+            RecomputeDeadlines(policy);
+        }
     }
 
-    private void SetDueOnByHand(DateOnly? dueOnSetByHand, ReleaseDeadlinePolicy policy)
+    private void SetDueOnByHand(DateOnly? dueOnSetByHand)
     {
         if (dueOnSetByHand is { } byHand)
         {
@@ -428,15 +473,15 @@ public sealed class ReleaseRequest : AggregateRoot, IMultiTenant, IAgencyOwned, 
                     $"The due date cannot be later than the date the law sets, {law:MM/dd/yyyy}.");
         }
         DueOnSetByHand = dueOnSetByHand;
-        DueOn = WorkOutDueOn(policy);
+        DueOn = WorkOutDueOn();
     }
 
     /// <summary>
     /// The earliest of the stored statutory and production dates, the agency's target and the clerk's date. The law's
     /// dates are the stored ones, so a later calendar or settings change never makes the due date later than they are.
     /// </summary>
-    private DateOnly? WorkOutDueOn(ReleaseDeadlinePolicy policy) =>
-        new[] { StatutoryDueOn, ProductionDueOn, policy.TargetDueOn(ClockStartsOn), DueOnSetByHand }
+    private DateOnly? WorkOutDueOn() =>
+        new[] { StatutoryDueOn, ProductionDueOn, TargetDueOn, DueOnSetByHand }
             .Where(d => d is not null)
             .Min();
 
@@ -449,9 +494,10 @@ public sealed class ReleaseRequest : AggregateRoot, IMultiTenant, IAgencyOwned, 
         if (!keepOriginal)
             OriginalStatutoryDueOn = StatutoryDueOn;
         ProductionDueOn = policy.ProductionDueOn(EarliestReceipt);
+        TargetDueOn = policy.TargetDueOn(ClockStartsOn);
         if (DueOnSetByHand is { } byHand && (byHand < EarliestReceipt || (LawsDate is { } law && byHand > law)))
             DueOnSetByHand = null; // a hand-set date the corrected receipt makes impossible is dropped, never kept later than the law
-        DueOn = WorkOutDueOn(policy);
+        DueOn = WorkOutDueOn();
         if (RulingSubmissionDueOn is not null)
             RulingSubmissionDueOn = policy.RulingSubmissionDueOn(ClockStartsOn);
     }

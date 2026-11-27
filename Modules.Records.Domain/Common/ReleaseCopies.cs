@@ -6,7 +6,7 @@ namespace Modules.Records.Domain.Common;
 /// <summary>The vocabulary of release copies (roadmap 1.19, <c>Documents/specs/1.19-records-release.md</c>).</summary>
 public static class ReleaseCopies
 {
-    /// <summary>The record types a request may name and a copy may be made of (decision D21: incidents in this item).</summary>
+    /// <summary>The record types a request may name and a copy may be made of (decision D22: incidents in this item).</summary>
     public const string IncidentRecord = "Incident";
 
     public static readonly IReadOnlyList<string> RecordTypes = [IncidentRecord];

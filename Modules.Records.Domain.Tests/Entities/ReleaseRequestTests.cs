@@ -278,4 +278,110 @@ public sealed class ReleaseRequestTests
             ReleaseRequest.Log(Jurisdiction, Agency, 2026, 1, Requester with { Kind = "Celebrity" },
                 new ReleaseReceipt(Now, Wednesday, ReleaseRequests.Email, null), "x", [], null, TexasPolicy(), Today, Clerk, Now)).Code);
     }
+
+    [Fact]
+    public void Correcting_only_the_details_keeps_the_target_worked_out_when_the_request_was_logged()
+    {
+        var request = Log(TexasPolicy(5));
+        Assert.Equal(new DateOnly(2026, 12, 4), request.DueOn);
+
+        // The target was lengthened, and a nonbusiness day designated inside the window, after logging.
+        var changed = new ReleaseDeadlinePolicy(StateProfile.Texas,
+            new PublicRecordsCalendar(StateProfile.Texas, designatedNonBusinessDays: [new DateOnly(2026, 12, 1)]), 10, ReleaseRequests.BusinessDays);
+        request.Correct(Requester with { Name = "A. Requester Jr." }, new ReleaseReceipt(Now, Wednesday, ReleaseRequests.Email, null),
+            "Offense report 26-000123", [], null, changed, Today, Clerk, Now);
+
+        Assert.Equal(new DateOnly(2026, 12, 4), request.TargetDueOn);
+        Assert.Equal(new DateOnly(2026, 12, 4), request.DueOn);
+    }
+
+    [Fact]
+    public void A_new_channel_or_time_of_day_on_the_same_date_moves_no_date_and_keeps_a_restarted_clock()
+    {
+        var request = Log();
+        request.RecordClarificationSent(new DateOnly(2026, 11, 30), ReleaseRequests.CertifiedMailToRequester, consequenceStated: true, null, TexasPolicy(), Today, Clerk, Now);
+        request.RecordClarificationAnswered(new DateOnly(2026, 12, 3), restartClock: true, "Narrowed to the offense report.", TexasPolicy(), Today, Clerk, Now);
+
+        // A client that round-trips the instant to the minute, and corrects the channel.
+        request.Correct(Requester, new ReleaseReceipt(Now.AddTicks(-3), Wednesday, ReleaseRequests.Portal, null),
+            "Offense report 26-000123", [], null, TexasPolicy(), Today, Clerk, Now);
+
+        Assert.Equal(ReleaseRequests.Portal, request.ReceivedVia);
+        Assert.Equal(new DateOnly(2026, 12, 3), request.ClockStartsOn);
+        Assert.Equal(new DateOnly(2026, 12, 17), request.StatutoryDueOn);
+        Assert.Equal(new DateOnly(2026, 12, 11), request.OriginalStatutoryDueOn);
+    }
+
+    [Fact]
+    public void Correcting_the_received_date_after_a_restart_keeps_the_restart_and_cannot_move_receipt_past_it()
+    {
+        var request = Log();
+        request.RecordClarificationSent(new DateOnly(2026, 11, 30), ReleaseRequests.CertifiedMailToRequester, consequenceStated: true, null, TexasPolicy(), Today, Clerk, Now);
+        request.RecordClarificationAnswered(new DateOnly(2026, 12, 3), restartClock: true, "Narrowed to the offense report.", TexasPolicy(), Today, Clerk, Now);
+
+        request.Correct(Requester, new ReleaseReceipt(Now, new DateOnly(2026, 11, 24), ReleaseRequests.Email, null),
+            "Offense report 26-000123", [], null, TexasPolicy(), Today, Clerk, Now);
+
+        Assert.Equal(new DateOnly(2026, 11, 24), request.ReceivedOn);
+        Assert.Equal(new DateOnly(2026, 12, 3), request.ClockStartsOn);
+        Assert.Equal(new DateOnly(2026, 12, 10), request.OriginalStatutoryDueOn);
+        Assert.Equal(new DateOnly(2026, 12, 10), request.DueOn); // the production date, from the corrected receipt
+
+        Assert.Equal("release.received.after-restart", Assert.Throws<DomainException>(() =>
+            request.Correct(Requester, new ReleaseReceipt(Now, Today, ReleaseRequests.Email, null),
+                "Offense report 26-000123", [], null, TexasPolicy(), Today, Clerk, Now)).Code);
+    }
+
+    [Theory]
+    [InlineData(ReleaseRequests.Email, true)]
+    [InlineData(ReleaseRequests.Mail, false)]
+    [InlineData(ReleaseRequests.InPerson, false)]
+    public void An_emailed_clarification_counts_toward_withdrawal_only_when_the_request_came_by_email(string via, bool withdrawalDate)
+    {
+        var request = Log(via: via);
+        request.RecordClarificationSent(new DateOnly(2026, 11, 30), ReleaseRequests.EmailToRequester, consequenceStated: true, null, TexasPolicy(), Today, Clerk, Now);
+
+        Assert.Equal(withdrawalDate ? new DateOnly(2027, 1, 30) : null, request.ClarificationWithdrawalOn); // 552.222(g)
+    }
+
+    [Fact]
+    public void Outside_texas_a_reopened_request_still_waits_on_its_ruling_and_takes_no_second_request()
+    {
+        var request = Log(OklahomaPolicy(), dueByHand: new DateOnly(2026, 12, 9));
+        request.RecordRulingRequested(new DateOnly(2026, 12, 1), null, OklahomaPolicy(), Today, Clerk, Now);
+        request.Close(ReleaseRequests.Withdrawn, "Closed in error.", Clerk, Now);
+        request.Reopen("Closed the wrong request.", Clerk, Now);
+
+        Assert.Equal(ReleaseRequests.RulingRequested, request.Status);
+        Assert.Equal("release.ruling.pending", Assert.Throws<DomainException>(() =>
+            request.RecordRulingRequested(new DateOnly(2026, 12, 2), null, OklahomaPolicy(), Today, Clerk, Now)).Code);
+    }
+
+    [Fact]
+    public void A_request_closed_while_awaiting_clarification_reopens_awaiting_it()
+    {
+        var request = Log();
+        request.RecordClarificationSent(new DateOnly(2026, 11, 30), ReleaseRequests.CertifiedMailToRequester, consequenceStated: true, null, TexasPolicy(), Today, Clerk, Now);
+        request.Close(ReleaseRequests.Withdrawn, "No answer.", Clerk, Now);
+        request.Reopen("The answer was in the mail room.", Clerk, Now);
+
+        Assert.Equal(ReleaseRequests.AwaitingClarification, request.Status);
+        request.RecordClarificationAnswered(new DateOnly(2026, 12, 3), restartClock: false, null, TexasPolicy(), Today, Clerk, Now);
+        Assert.Equal(ReleaseRequests.Open, request.Status);
+    }
+
+    [Fact]
+    public void A_certified_production_date_is_after_receipt_and_within_a_year_and_no_request_arrives_in_the_future()
+    {
+        var request = Log();
+        Assert.Equal("release.entry.date", Assert.Throws<DomainException>(() =>
+            request.RecordStep(ReleaseRequests.ProductionDateCertified, new DateOnly(2026, 11, 20), null, Today, Clerk, Now)).Code);
+        Assert.Equal("release.entry.date", Assert.Throws<DomainException>(() =>
+            request.RecordStep(ReleaseRequests.ProductionDateCertified, Today.AddDays(400), null, Today, Clerk, Now)).Code);
+
+        Assert.Equal("release.date.future", Assert.Throws<DomainException>(() =>
+            ReleaseRequest.Log(Jurisdiction, Agency, 2026, 13, Requester,
+                new ReleaseReceipt(Now.AddHours(1), Wednesday, ReleaseRequests.Mail, new DateOnly(2026, 11, 20)), "x", [], null,
+                TexasPolicy(), Today, Clerk, Now)).Code);
+    }
 }

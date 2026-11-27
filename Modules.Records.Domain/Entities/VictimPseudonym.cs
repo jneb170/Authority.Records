@@ -103,8 +103,12 @@ public sealed class VictimPseudonym : AggregateRoot, IMultiTenant, IAgencyOwned,
         var name = pseudonym?.Trim();
         if (string.IsNullOrEmpty(name) || name.Length > VictimPseudonyms.PseudonymMaxLength)
             throw new DomainException("pseudonym.text", $"Give the pseudonym, at most {VictimPseudonyms.PseudonymMaxLength} characters.");
-        if (victimNames.Any(n => !string.IsNullOrWhiteSpace(n) && string.Equals(n.Trim(), name, StringComparison.OrdinalIgnoreCase)))
-            throw new DomainException("pseudonym.same-as-name", "The pseudonym cannot be the victim's own name.");
+        var names = victimNames.Where(n => !string.IsNullOrWhiteSpace(n)).ToList();
+        // Fails closed: with no recorded name to compare, the pseudonym could be the name itself.
+        if (names.Count == 0)
+            throw new DomainException("pseudonym.no-name", "The victim's recorded name could not be read, so the pseudonym cannot be checked against it.");
+        if (VictimPseudonyms.RevealsName(name, names))
+            throw new DomainException("pseudonym.same-as-name", "The pseudonym cannot be or contain the victim's own name, middle name or alias.");
         if (!allowedBases.Contains(basis))
             throw new DomainException("pseudonym.basis", $"'{basis}' is not a law a pseudonym rests on for this agency.");
 

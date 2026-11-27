@@ -113,4 +113,46 @@ public sealed class ReleaseSpanFinderTests
         Assert.Equal("SSN [Withheld: Confidential identifier].", redacted);
         Assert.All(ReleaseReasons.For(state), r => Assert.DoesNotContain("552", r.PrintedCitation + r.Label));
     }
+
+    [Fact]
+    public void A_recorded_phone_is_found_written_locally_with_a_slash_or_without_its_country_code()
+    {
+        var terms = new ProtectedTerm[] { new("(512) 555-0147", true, null), new("1-713-555-0199", true, null) };
+
+        foreach (var written in new[] { "555-0147", "512/555-0147", "713-555-0199", "(713) 555 0199" })
+            Assert.DoesNotContain(written.Replace(" ", "").Replace("-", "")[^4..], Redact($"Reached at {written} later.", terms));
+    }
+
+    [Fact]
+    public void A_street_line_name_with_an_apostrophe_and_a_hyphenated_name_are_found_in_their_other_written_forms()
+    {
+        var terms = new ProtectedTerm[] { new("4418 Larkspur Ln.", false, null), new("O'Brien", false, null), new("Garcia-Lopez", false, null) };
+        var redacted = Redact("She lives at 4418 Larkspur Ln, near O\u2019Brien's shop. Ms. Garcia arrived with Ms. Lopez.", terms);
+
+        Assert.DoesNotContain("Larkspur", redacted);
+        Assert.DoesNotContain("Brien", redacted);
+        Assert.DoesNotContain("Garcia", redacted);
+        Assert.DoesNotContain("Lopez", redacted);
+    }
+
+    [Fact]
+    public void A_social_security_or_card_number_written_with_dots_or_double_spaces_is_found()
+    {
+        var redacted = Redact("SSN 123.45.6789, card 4111.1111.1111.1111 and 4111  1111  1111  1111.", identifiers: [("123-45-6789", ReleaseSpanKind.SocialSecurity)]);
+
+        Assert.DoesNotContain("6789", redacted);
+        Assert.DoesNotContain("1111", redacted);
+        Assert.Contains("[Withheld: Gov't Code 552.147]", redacted);
+        Assert.Contains("[Withheld: Gov't Code 552.136]", redacted);
+    }
+
+    [Fact]
+    public void Only_the_texas_codes_the_statute_lets_an_agency_use_without_a_ruling_skip_one()
+    {
+        // 552.130(c), 552.136(c), 552.138(c), 552.147(b): "without the necessity of requesting a decision". 552.137 has none.
+        string[] noRuling = [ReleaseReasons.TexasMotorVehicle, ReleaseReasons.TexasCard, ReleaseReasons.TexasShelter, ReleaseReasons.TexasSocialSecurity];
+        foreach (var reason in ReleaseReasons.For(Texas).Where(r => !r.IsSystem))
+            Assert.Equal(!noRuling.Contains(reason.Code), reason.NeedsRuling);
+        Assert.True(ReleaseReasons.Find(Texas, ReleaseReasons.TexasEmail)!.NeedsRuling);
+    }
 }

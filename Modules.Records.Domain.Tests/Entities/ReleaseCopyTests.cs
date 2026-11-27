@@ -18,7 +18,7 @@ public sealed class ReleaseCopyTests
         new ReleaseDeadlinePolicy(Texas, new PublicRecordsCalendar(Texas), 10, ReleaseRequests.BusinessDays), new DateOnly(2026, 11, 26), Clerk, Now);
 
     private static ReleaseCopy Copy(ReleaseRequest? request = null) =>
-        ReleaseCopy.Create(request ?? Request(), 1, ReleaseCopies.Report, Guid.NewGuid(), 10023, [], Clerk, Now);
+        ReleaseCopy.Create(request ?? Request(), 1, ReleaseCopies.Report, Guid.NewGuid(), 10023, [], Elements, Texas, Clerk, Now);
 
     private static readonly IReadOnlyDictionary<string, ReleaseElementFacts> Elements = new Dictionary<string, ReleaseElementFacts>
     {
@@ -55,7 +55,7 @@ public sealed class ReleaseCopyTests
     {
         var copy = Copy();
         copy.Decide([Include("person.2.name")], [], Elements, Texas, Clerk, Now);
-        Assert.Equal("f-pseudonym", Assert.Single(copy.Decisions).Fingerprint);
+        Assert.Equal("f-pseudonym", Assert.Single(copy.Decisions, d => d.ElementKey == "person.2.name").Fingerprint);
     }
 
     [Fact]
@@ -71,7 +71,7 @@ public sealed class ReleaseCopyTests
 
         copy.Decide([Include("incident.description", true, [new(20, 5, ReleaseReasons.Privacy), new(2, 3, ReleaseReasons.TexasLawEnforcementInterference)])],
             [], Elements, Texas, Clerk, Now);
-        var decision = Assert.Single(copy.Decisions);
+        var decision = Assert.Single(copy.Decisions, d => d.ElementKey == "incident.description");
         Assert.True(decision.Reviewed);
         Assert.Equal([new ReleaseClerkSpan(2, 3, ReleaseReasons.TexasLawEnforcementInterference), new ReleaseClerkSpan(20, 5, ReleaseReasons.Privacy)],
             decision.ClerkSpans);
@@ -88,7 +88,7 @@ public sealed class ReleaseCopyTests
 
         copy.Decide([Include("person.3.name"), Include("incident.location")],
             [(ReleaseCopies.AgeConfirmation, "person.3"), (ReleaseCopies.LocationConfirmation, "incident.location")], Elements, Texas, Clerk, Now);
-        Assert.Equal(2, copy.Decisions.Count);
+        Assert.Equal(2, copy.Decisions.Count(d => d.IsIncluded)); // and the protected child, withheld from the start
         Assert.Equal(2, copy.Confirmations.Count);
     }
 
@@ -136,5 +136,51 @@ public sealed class ReleaseCopyTests
         var request = Request();
         request.Close(ReleaseRequests.Withdrawn, "Withdrawn.", Clerk, Now);
         Assert.Equal("release.closed", Assert.Throws<DomainException>(() => Copy(request)).Code);
+    }
+
+    [Fact]
+    public void A_copy_starts_with_every_protected_element_withheld_whatever_it_was_started_with()
+    {
+        var copy = ReleaseCopy.Create(Request(), 2, ReleaseCopies.Report, Guid.NewGuid(), 10023,
+            [("person.1.name", null, true), ("incident.description", null, true), ("person.3.name", null, true), ("incident.number", null, true)],
+            Elements, Texas, Clerk, Now);
+
+        var child = Assert.Single(copy.Decisions, d => d.ElementKey == "person.1.name");
+        Assert.False(child.IsIncluded);
+        Assert.Equal(ReleaseReasons.TexasProtected, child.ReasonCode);
+        // Free text not reviewed on this copy and an age not confirmed start undecided; a plain element keeps its start.
+        Assert.DoesNotContain(copy.Decisions, d => d.ElementKey is "incident.description" or "person.3.name");
+        Assert.True(Assert.Single(copy.Decisions, d => d.ElementKey == "incident.number").IsIncluded);
+    }
+
+    [Fact]
+    public void An_element_that_became_protected_or_changed_since_it_was_decided_is_decided_again()
+    {
+        var copy = Copy();
+        copy.Decide([Include("incident.number"), Include("person.2.name")], [], Elements, Texas, Clerk, Now);
+
+        var later = new Dictionary<string, ReleaseElementFacts>(Elements)
+        {
+            ["person.2.name"] = new("person.2.name", ReleaseProtection.Withheld, false, 0, "f-pseudonym", null),
+            ["incident.number"] = new("incident.number", ReleaseProtection.None, false, 0, "f-number-changed", null),
+        };
+        copy.Decide([], [], later, Texas, Clerk, Now);
+
+        Assert.False(Assert.Single(copy.Decisions, d => d.ElementKey == "person.2.name").IsIncluded);
+        Assert.DoesNotContain(copy.Decisions, d => d.ElementKey == "incident.number");
+    }
+
+    [Fact]
+    public void A_withheld_part_under_a_reason_that_needs_a_note_needs_one()
+    {
+        var copy = Copy();
+        var span = new ReleaseClerkSpan(0, 4, ReleaseReasons.TexasConfidentialByLaw);
+
+        var error = Assert.Throws<DomainException>(() =>
+            copy.Decide([Include("incident.description", reviewed: true, spans: [span])], [], Elements, Texas, Clerk, Now));
+        Assert.Equal("release.note", error.Code);
+
+        copy.Decide([new ReleaseDecisionInput("incident.description", ReleaseCopies.Included, null, "Health and Safety Code 81.046", true, [span])],
+            [], Elements, Texas, Clerk, Now);
     }
 }

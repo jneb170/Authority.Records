@@ -41,7 +41,10 @@ public sealed record GetReleaseRequestsQuery(
 
 /// <summary>One request in the queue.</summary>
 /// <param name="NextDate">The earliest date that applies now: due, ruling submission, promised production or clarification withdrawal.</param>
-/// <param name="NextDateKind">What <paramref name="NextDate"/> is: <c>Due</c>, <c>RulingSubmission</c>, <c>ProductionPromised</c>, <c>ClarificationWithdrawal</c>.</param>
+/// <param name="NextDateKind">
+/// What <paramref name="NextDate"/> is: <c>Due</c> (until a response is recorded), <c>RulingSubmission</c>,
+/// <c>ProductionPromised</c> or <c>ClarificationWithdrawal</c>, each counting until the step that meets it (D9).
+/// </param>
 /// <param name="BusinessDaysLeft">Business days from today to <paramref name="NextDate"/>; negative when overdue.</param>
 /// <param name="Flag"><c>Overdue</c>, <c>DueSoon</c> or null.</param>
 public sealed record ReleaseRequestListItemDto(
@@ -79,6 +82,7 @@ public sealed record ReleaseRequestDatesDto(
     DateOnly? ProductionDueOn,
     string? ProductionCitation,
     DateOnly? DueOnSetByHand,
+    DateOnly? TargetDueOn,
     DateOnly? RulingSubmissionDueOn,
     string? RulingSubmissionCitation,
     DateOnly? ProductionPromisedOn,
@@ -153,6 +157,7 @@ public sealed class GetReleaseCalendarValidator : AbstractValidator<GetReleaseCa
 /// <summary>The dates of a request as they stand today (D6, D9).</summary>
 internal static class ReleaseRequestClock
 {
+    /// <summary>The request's due date: the earliest of the law's dates, the agency's target and the clerk's date.</summary>
     public const string Due = "Due";
     public const string RulingSubmission = "RulingSubmission";
     public const string ProductionPromised = "ProductionPromised";
@@ -162,6 +167,13 @@ internal static class ReleaseRequestClock
     private static DateOnly? Earlier(DateOnly? stored, DateOnly? now) =>
         stored is null ? now : now is null ? stored : stored < now ? stored : now;
 
+    /// <summary>
+    /// The request's dates today, and the next one still to be met: each date counts until the step that meets it is
+    /// recorded (D9). The due date is met by a response: a ruling requested, a previous determination relied on, a later
+    /// production date certified, a copy issued or a no-records notice (withholding without a timely ruling request is
+    /// D8's warning, not the queue's). Information sent for the ruling meets its submission date; a copy issued after
+    /// the certification meets the certified date; an answer ends the clarification's withdrawal date.
+    /// </summary>
     public static (DateOnly? DueOn, DateOnly? RulingDueOn, DateOnly? NextDate, string? Kind, int? DaysLeft, string? Flag) Now(
         ReleaseRequest r, ReleaseSettings settings, DateOnly today)
     {
@@ -171,11 +183,18 @@ internal static class ReleaseRequestClock
         if (r.IsClosed)
             return (due, ruling, null, null, null, null);
 
+        bool Has(params string[] kinds) => r.Entries.Any(e => kinds.Contains(e.Kind));
+        var rulingAsked = r.RulingWasRequested;
+        var responded = rulingAsked || Has(ReleaseRequests.PreviousDetermination, ReleaseRequests.ProductionDateCertified,
+            ReleaseRequests.CopyIssued, ReleaseRequests.NoRecordsNotice);
+        var certifiedAt = r.Entries.Where(e => e.Kind == ReleaseRequests.ProductionDateCertified).Select(e => (DateTime?)e.AtUtc).Max();
+        var promiseKept = certifiedAt is { } at && r.Entries.Any(e => e.Kind == ReleaseRequests.CopyIssued && e.AtUtc > at);
+
         var candidates = new List<(DateOnly? Date, string Kind)>
         {
-            (due, Due),
-            (ruling, RulingSubmission),
-            (r.ProductionPromisedOn, ProductionPromised),
+            (responded ? null : due, Due),
+            (rulingAsked && !Has(ReleaseRequests.RulingSubmitted) ? ruling : null, RulingSubmission),
+            (promiseKept ? null : r.ProductionPromisedOn, ProductionPromised),
             (r.Status == ReleaseRequests.AwaitingClarification ? r.ClarificationWithdrawalOn : null, ClarificationWithdrawal),
         };
         var next = candidates.Where(c => c.Date is not null).OrderBy(c => c.Date).FirstOrDefault();
@@ -289,7 +308,7 @@ public sealed class GetReleaseRequestHandler(
             new ReleaseRequestDatesDto(
                 clock.DueOn, found.StatutoryDueOn, state.PublicRecordsDecisionCitation,
                 found.OriginalStatutoryDueOn != found.StatutoryDueOn ? found.OriginalStatutoryDueOn : null,
-                found.ProductionDueOn, state.PublicRecordsProductionCitation, found.DueOnSetByHand, clock.RulingDueOn,
+                found.ProductionDueOn, state.PublicRecordsProductionCitation, found.DueOnSetByHand, found.TargetDueOn, clock.RulingDueOn,
                 state.PublicRecordsRulingSubmissionCitation, found.ProductionPromisedOn, found.ClarificationSentOn,
                 found.ClarificationMethod, found.ClarificationWithdrawalOn, found.ClockStartsOn, clock.NextDate, clock.Kind,
                 clock.DaysLeft, clock.Flag),

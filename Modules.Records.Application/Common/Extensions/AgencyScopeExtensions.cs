@@ -139,8 +139,11 @@ internal static class AgencyScopeExtensions
     /// The active agency's victim pseudonyms in force or withdrawn, read only to decide a protection (roadmap 1.19):
     /// a pseudonym victim's name is substituted whatever the caller can read. Filter to those in force.
     /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// Without an active agency. "No pseudonym" is the usual answer, so an empty read could not fail closed.
+    /// </exception>
     public static IQueryable<VictimPseudonym> ReadToDecide(this IQueryable<VictimPseudonym> query, RecordAccess access)
         => access.AgencyId == Guid.Empty
-            ? query.Where(_ => false)
+            ? throw new InvalidOperationException("Protections cannot be read without an active agency.")
             : query.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).Where(x => x.AgencyId == access.AgencyId);
 }

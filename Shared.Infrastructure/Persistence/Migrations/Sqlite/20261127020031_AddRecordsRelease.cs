@@ -34,6 +34,7 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                     OriginalStatutoryDueOn = table.Column<DateOnly>(type: "TEXT", nullable: true),
                     ProductionDueOn = table.Column<DateOnly>(type: "TEXT", nullable: true),
                     ProductionPromisedOn = table.Column<DateOnly>(type: "TEXT", nullable: true),
+                    TargetDueOn = table.Column<DateOnly>(type: "TEXT", nullable: true),
                     DueOnSetByHand = table.Column<DateOnly>(type: "TEXT", nullable: true),
                     DueOn = table.Column<DateOnly>(type: "TEXT", nullable: true),
                     RulingSubmissionDueOn = table.Column<DateOnly>(type: "TEXT", nullable: true),

@@ -68,13 +68,49 @@ public static class VictimPseudonyms
     };
 
     /// <summary>
-    /// Roles that are never a victim's, on which no pseudonym is recorded. Any other role, an agency's own included,
-    /// may hold a victim (a victim is often entered as the reporting party).
+    /// The roles that are not an offender's (decisions D12(a) and D13): a pseudonym is recorded only on a person in one of
+    /// these, and a juvenile in any other role, an agency's own roles included, makes a report unreleasable. An allow-list,
+    /// so a role this item does not know is treated as an offender's.
     /// </summary>
-    public static readonly IReadOnlySet<string> OffenderRoles = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    public static readonly IReadOnlySet<string> NonOffenderRoles = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
-        "Suspect", "Arrestee", "Runaway",
+        "Victim", "ReportingParty", "Witness", "ParentGuardian", "Owner", "Driver", "Passenger", "Deceased", "MissingPerson",
     };
+
+    /// <summary>
+    /// The words of a pseudonym that would give the true name away: any word of two or more letters that is one of the
+    /// person's recorded names, middle names or aliases (case and accents aside), or the whole pseudonym written as one of
+    /// their names. Initials ("J.D.") pass, as the law expects (CCP art. 58.001(2)).
+    /// </summary>
+    public static bool RevealsName(string pseudonym, IEnumerable<string?> recordedNames)
+    {
+        var names = recordedNames.Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => n!).ToList();
+        var whole = Normalise(pseudonym);
+        if (names.Any(n => Normalise(n) == whole))
+            return true;
+        var nameWords = names.SelectMany(Words).Where(w => w.Length >= 2).ToHashSet();
+        return Words(pseudonym).Any(nameWords.Contains);
+    }
+
+    private static string Normalise(string value) => string.Join(' ', Words(value));
+
+    private static IEnumerable<string> Words(string value)
+    {
+        var folded = new string(value.Normalize(System.Text.NormalizationForm.FormD)
+            .Where(c => System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.NonSpacingMark)
+            .ToArray()).ToUpperInvariant();
+        var word = new System.Text.StringBuilder();
+        foreach (var c in folded.Append(' '))
+        {
+            if (char.IsLetterOrDigit(c))
+                word.Append(c);
+            else if (word.Length > 0)
+            {
+                yield return word.ToString();
+                word.Clear();
+            }
+        }
+    }
 
     public const int PseudonymMaxLength = 100;
     public const int CitationMaxLength = 200;

@@ -34,6 +34,7 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                     OriginalStatutoryDueOn = table.Column<DateOnly>(type: "date", nullable: true),
                     ProductionDueOn = table.Column<DateOnly>(type: "date", nullable: true),
                     ProductionPromisedOn = table.Column<DateOnly>(type: "date", nullable: true),
+                    TargetDueOn = table.Column<DateOnly>(type: "date", nullable: true),
                     DueOnSetByHand = table.Column<DateOnly>(type: "date", nullable: true),
                     DueOn = table.Column<DateOnly>(type: "date", nullable: true),
                     RulingSubmissionDueOn = table.Column<DateOnly>(type: "date", nullable: true),

@@ -6233,6 +6233,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                     b.Property<DateOnly?>("StatutoryDueOn")
                         .HasColumnType("TEXT");
 
+                    b.Property<DateOnly?>("TargetDueOn")
+                        .HasColumnType("TEXT");
+
                     b.Property<long>("Version")
                         .HasColumnType("INTEGER");
 

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
@@ -258,12 +259,12 @@ internal static class AuditLogEntryFactory
                 return new AuditLogMetadata("Information", "ReleaseRequest", "Changed",
                     Truncate($"Records request {ReleaseRequests.FormatNumber(changed.Year, changed.Number)}: {changed.What}.", AuditMessageMaxLength));
             case VictimPseudonymRecordedDomainEvent recorded:
-                return new AuditLogMetadata("Warning", "Incident", "PseudonymRecorded",
+                return new AuditLogMetadata("Warning", AuditSubjects.VictimPseudonym, "PseudonymRecorded",
                     $"Victim pseudonym recorded ({VictimPseudonyms.Label(recorded.Basis)}; form received {recorded.FormReceivedOn:MM/dd/yyyy}).");
             case VictimPseudonymWithdrawnDomainEvent:
-                return new AuditLogMetadata("Warning", "Incident", "PseudonymWithdrawn", "Victim pseudonym withdrawn.");
+                return new AuditLogMetadata("Warning", AuditSubjects.VictimPseudonym, "PseudonymWithdrawn", "Victim pseudonym withdrawn.");
             case VictimPseudonymChangedDomainEvent duty:
-                return new AuditLogMetadata("Information", "Incident", "PseudonymDuty", Truncate($"Victim pseudonym: {duty.What}.", AuditMessageMaxLength));
+                return new AuditLogMetadata("Information", AuditSubjects.VictimPseudonym, "PseudonymDuty", Truncate($"Victim pseudonym: {duty.What}.", AuditMessageMaxLength));
         }
 
         if (domainEvent is AgencyPrintLogoChangedDomainEvent logo)

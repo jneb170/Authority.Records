@@ -6221,6 +6221,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                     b.Property<DateOnly?>("StatutoryDueOn")
                         .HasColumnType("date");
 
+                    b.Property<DateOnly?>("TargetDueOn")
+                        .HasColumnType("date");
+
                     b.Property<long>("Version")
                         .HasColumnType("bigint");
 

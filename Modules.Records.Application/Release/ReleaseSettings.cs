@@ -29,7 +29,7 @@ public sealed record ReleaseSettings(
 
     public ReleaseDeadlinePolicy Policy => new(State, Calendar, ResponseDays, ResponseDayKind);
 
-    /// <summary>True when nobody who decided a copy's contents may issue it (decision D17).</summary>
+    /// <summary>True when nobody who decided a copy's contents may issue it (decision D19).</summary>
     public bool RequiresAnotherIssuer => IssueSeparation != ReleaseRequests.PreparerMayIssue;
 
     public static async Task<ReleaseSettings> ReadAsync(IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken)

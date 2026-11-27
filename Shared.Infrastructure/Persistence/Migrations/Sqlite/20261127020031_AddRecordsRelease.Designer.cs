@@ -12,7 +12,7 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261127010707_AddRecordsRelease")]
+    [Migration("20261127020031_AddRecordsRelease")]
     partial class AddRecordsRelease
     {
         /// <inheritdoc />
@@ -6234,6 +6234,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                         .HasColumnType("TEXT");
 
                     b.Property<DateOnly?>("StatutoryDueOn")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateOnly?>("TargetDueOn")
                         .HasColumnType("TEXT");
 
                     b.Property<long>("Version")

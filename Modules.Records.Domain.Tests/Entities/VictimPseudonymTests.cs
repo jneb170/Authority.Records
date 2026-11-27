@@ -84,4 +84,41 @@ public sealed class VictimPseudonymTests
         Assert.Equal("pseudonym.withdrawn", Assert.Throws<DomainException>(() =>
             pseudonym.RecordDuty(VictimPseudonyms.ProsecutorNotified, Today, null, Today, User, Now)).Code);
     }
+
+    [Theory]
+    [InlineData("Ana Rivera")]
+    [InlineData("Rivera, Ana")]
+    [InlineData("Ms. Rivera")]
+    [InlineData("ANA R.")]
+    [InlineData("Lucía")] // the middle name, accents aside
+    [InlineData("Nana Pérez")] // an alias's last name
+    public void A_pseudonym_cannot_be_or_contain_a_recorded_name(string pseudonym)
+    {
+        var error = Assert.Throws<DomainException>(() =>
+            VictimPseudonym.Record(Jurisdiction, Agency, Guid.NewGuid(), InvolvementOwnerTypes.Incident, Guid.NewGuid(), Guid.NewGuid(),
+                pseudonym, VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20), Today, VictimPseudonyms.Texas,
+                ["Rivera", "Ana", "Lucia", "Perez"], User, Now));
+        Assert.Equal("pseudonym.same-as-name", error.Code);
+    }
+
+    [Fact]
+    public void Initials_pass_and_a_pseudonym_with_no_name_to_check_against_is_refused()
+    {
+        Assert.Equal("A.R.", Record(pseudonym: "A.R.").Pseudonym);
+
+        var error = Assert.Throws<DomainException>(() =>
+            VictimPseudonym.Record(Jurisdiction, Agency, Guid.NewGuid(), InvolvementOwnerTypes.Incident, Guid.NewGuid(), Guid.NewGuid(),
+                "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20), Today, VictimPseudonyms.Texas, [null, " "], User, Now));
+        Assert.Equal("pseudonym.no-name", error.Code);
+    }
+
+    [Fact]
+    public void Only_the_roles_that_are_not_an_offenders_take_a_pseudonym()
+    {
+        Assert.Contains("Victim", VictimPseudonyms.NonOffenderRoles);
+        Assert.Contains("ReportingParty", VictimPseudonyms.NonOffenderRoles);
+        Assert.DoesNotContain("Involved", VictimPseudonyms.NonOffenderRoles); // mentioned, not a victim's role
+        Assert.DoesNotContain("Suspect", VictimPseudonyms.NonOffenderRoles);
+        Assert.DoesNotContain("PersonOfInterest", VictimPseudonyms.NonOffenderRoles); // an agency's own role
+    }
 }

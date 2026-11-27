@@ -144,7 +144,7 @@ public sealed class ReleaseCopy : AggregateRoot, IMultiTenant, IAgencyOwned, ICo
     /// <summary>One of <see cref="ReleaseCopies.Kinds"/>.</summary>
     public string Kind { get; private set; } = ReleaseCopies.Report;
 
-    /// <summary>"Incident" in this item (D21).</summary>
+    /// <summary>"Incident" in this item (D22).</summary>
     public string RecordType { get; private set; } = ReleaseCopies.IncidentRecord;
 
     public Guid RecordId { get; private set; }
@@ -190,11 +190,18 @@ public sealed class ReleaseCopy : AggregateRoot, IMultiTenant, IAgencyOwned, ICo
 
     private ReleaseCopy() { } // EF Core materialization: must not raise events.
 
-    /// <summary>Starts a copy of an incident under an open request. <paramref name="initial"/> holds the decisions it starts with (D11).</summary>
+    /// <summary>
+    /// Starts a copy of an incident under an open request. <paramref name="initial"/> holds the decisions it starts with
+    /// (D11: the basic information defaults, or an earlier copy's decisions), checked against today's
+    /// <paramref name="elements"/>: a protected element starts withheld whatever was asked, and an inclusion the facts no
+    /// longer allow (free text not reviewed on this copy, a confirmation not made, changed content) starts undecided.
+    /// </summary>
     public static ReleaseCopy Create(
         ReleaseRequest request, int sequence, string kind, Guid recordId, long recordNumber,
-        IReadOnlyCollection<(string Key, ReleaseReason? Reason, string? Fingerprint, bool Included)> initial, Guid byUserId, DateTime nowUtc)
+        IReadOnlyCollection<(string Key, ReleaseReason? Reason, bool Included)> initial,
+        IReadOnlyDictionary<string, ReleaseElementFacts> elements, StateProfile state, Guid byUserId, DateTime nowUtc)
     {
+        ArgumentNullException.ThrowIfNull(elements);
         ArgumentNullException.ThrowIfNull(request);
         if (request.IsClosed)
             throw new DomainException("release.closed", "The request is closed. Reopen it first.");
@@ -216,13 +223,16 @@ public sealed class ReleaseCopy : AggregateRoot, IMultiTenant, IAgencyOwned, ICo
             CreatedAtUtc = nowUtc,
             CreatedByUserId = byUserId,
         };
-        foreach (var (key, reason, fingerprint, included) in initial)
+        foreach (var (key, reason, included) in initial)
         {
+            if (!elements.TryGetValue(key, out var facts) || (!included && reason is not { IsSystem: false }))
+                continue;
             var decision = new ReleaseCopyDecision(copy.Id, key);
             decision.Set(included ? ReleaseCopies.Included : ReleaseCopies.Withheld, included ? null : reason, null, reviewed: false,
-                null, included ? fingerprint : null, byUserId, nowUtc);
+                null, included ? facts.Fingerprint : null, byUserId, nowUtc);
             copy._decisions.Add(decision);
         }
+        copy.Recheck(elements, state, byUserId, nowUtc);
         copy.AddPreparer(byUserId);
         copy.MarkContentChanged();
         copy.AddDomainEvent(new ReleaseCopyCreatedDomainEvent(copy.Id, request.Id, request.Year, request.Number, sequence, kind, recordId, recordNumber));
@@ -243,6 +253,7 @@ public sealed class ReleaseCopy : AggregateRoot, IMultiTenant, IAgencyOwned, ICo
         EnsureDraft();
         ArgumentNullException.ThrowIfNull(inputs);
         ArgumentNullException.ThrowIfNull(elements);
+        Recheck(elements, state, byUserId, nowUtc);
 
         foreach (var (kind, key) in confirmations.Distinct())
         {
@@ -283,8 +294,10 @@ public sealed class ReleaseCopy : AggregateRoot, IMultiTenant, IAgencyOwned, ICo
                     {
                         if (span.Start < 0 || span.Length < 1 || span.Start + span.Length > facts.TextLength)
                             throw new DomainException("release.spans", "A withheld part lies outside the text.");
-                        if (ReleaseReasons.Find(state, span.ReasonCode) is not { IsSystem: false })
+                        if (ReleaseReasons.Find(state, span.ReasonCode) is not { IsSystem: false } spanReason)
                             throw new DomainException("release.reason", "Choose a reason for each withheld part.");
+                        if (spanReason.NeedsNote && string.IsNullOrWhiteSpace(input.Note))
+                            throw new DomainException("release.note", "Name the law relied on for the withheld parts.");
                     }
                     spans = ReleaseCopies.FormatSpans(clerkSpans);
                 }
@@ -319,6 +332,33 @@ public sealed class ReleaseCopy : AggregateRoot, IMultiTenant, IAgencyOwned, ICo
         AddPreparer(byUserId);
         MarkContentChanged();
         AddDomainEvent(new ReleaseCopyDecidedDomainEvent(Id, RequestId, Sequence, inputs.Count, confirmations.Count));
+    }
+
+    /// <summary>
+    /// Brings earlier decisions in line with today's facts (an element can become protected after it was decided, or its
+    /// content can change): a protected element is withheld with the protection's reason, and an inclusion the facts no
+    /// longer allow (a confirmation not made, free text not reviewed, changed content) goes back to undecided.
+    /// </summary>
+    private void Recheck(IReadOnlyDictionary<string, ReleaseElementFacts> elements, StateProfile state, Guid byUserId, DateTime nowUtc)
+    {
+        foreach (var facts in elements.Values.Where(f => f.Protection == ReleaseProtection.Withheld))
+        {
+            var decision = _decisions.FirstOrDefault(d => d.ElementKey == facts.Key);
+            var protectedReason = ReleaseReasons.ProtectedFor(state);
+            if (decision is { IsIncluded: false } && decision.ReasonCode == protectedReason.Code)
+                continue;
+            if (decision is null)
+            {
+                decision = new ReleaseCopyDecision(Id, facts.Key);
+                _decisions.Add(decision);
+            }
+            decision.Set(ReleaseCopies.Withheld, protectedReason, null, reviewed: false, null, null, byUserId, nowUtc);
+        }
+
+        _decisions.RemoveAll(d => d.IsIncluded && (!elements.TryGetValue(d.ElementKey, out var facts)
+            || d.Fingerprint != facts.Fingerprint
+            || (facts.IsFreeText && !d.Reviewed)
+            || (facts.Protection is ReleaseProtection.NeedsAgeConfirmation or ReleaseProtection.NeedsLocationConfirmation && !IsConfirmed(facts))));
     }
 
     /// <summary>True when the confirmation an element waits for was made.</summary>

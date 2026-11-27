@@ -27,6 +27,8 @@ public sealed class ReleaseRequestConfiguration : IEntityTypeConfiguration<Relea
         builder.Ignore(x => x.DisplayNumber);
         builder.Ignore(x => x.IsClosed);
         builder.Ignore(x => x.EarliestReceipt);
+        builder.Ignore(x => x.RulingWasRequested);
+        builder.Ignore(x => x.ClarificationIsUnanswered);
 
         builder.HasIndex(x => new { x.AgencyId, x.Year, x.Number }).IsUnique();
         // The deadline queue: open requests of an agency by their due date.

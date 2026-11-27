@@ -138,7 +138,10 @@ public static class ReleaseRequests
     /// <summary>By certified mail to the physical or mailing address the requester gave (Texas: 552.222(f)).</summary>
     public const string CertifiedMailToRequester = "CertifiedMail";
 
-    /// <summary>By e-mail to the address the request came from or another the requester gave (Texas: 552.222(g)).</summary>
+    /// <summary>
+    /// By e-mail to the address the request came from or another the requester gave (Texas: 552.222(g), which counts it
+    /// toward withdrawal only when the request itself was sent by e-mail).
+    /// </summary>
     public const string EmailToRequester = "Email";
 
     public const string OtherClarificationMethod = "Other";
@@ -155,6 +158,12 @@ public static class ReleaseRequests
     public const int EntryNoteMaxLength = 1000;
     public const int ReasonMaxLength = 500;
     public const int MaxRecordLinks = 50;
+
+    /// <summary>How far ahead a certified production date may be set (Texas: "a reasonable time", 552.221(d)).</summary>
+    public const int MaxProductionPromiseDays = 366;
+
+    /// <summary>How far a received instant may be ahead of the server's clock (a client's clock running fast).</summary>
+    public static readonly TimeSpan ClockSkew = TimeSpan.FromMinutes(5);
 
     /// <summary>The counter key request numbers are drawn from, per agency and year.</summary>
     public const string SequenceKey = "ReleaseRequest";

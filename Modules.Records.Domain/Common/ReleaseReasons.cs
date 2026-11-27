@@ -59,7 +59,9 @@ public static class ReleaseReasons
             "Gov't Code 552.101", NeedsRuling: false, NeedsNote: false, IsSystem: true),
         new(TexasMotorVehicle, "Driver licence, title, registration or ID document information (552.130)", "Gov't Code 552.130", NeedsRuling: false, NeedsNote: false),
         new(TexasCard, "Credit, debit, charge card or access device number (552.136)", "Gov't Code 552.136", NeedsRuling: false, NeedsNote: false),
-        new(TexasEmail, "E-mail address of a member of the public (552.137)", "Gov't Code 552.137", NeedsRuling: false, NeedsNote: false),
+        // 552.137 has no "without the necessity of requesting a decision" clause, unlike 552.130(c), 552.136(c), 552.138(c)
+        // and 552.147(b): withholding under it needs a ruling or a previous determination the clerk records (D8).
+        new(TexasEmail, "E-mail address of a member of the public (552.137)", "Gov't Code 552.137", NeedsRuling: true, NeedsNote: false),
         new(TexasShelter, "Location of a family violence or trafficking shelter (552.138(b-1))", "Gov't Code 552.138", NeedsRuling: false, NeedsNote: false),
         new(TexasSocialSecurity, "Social security number of a living person (552.147)", "Gov't Code 552.147", NeedsRuling: false, NeedsNote: false),
         new(TexasLawEnforcementInterference, "Release would interfere with detection, investigation or prosecution (552.108(a)(1))", "Gov't Code 552.108(a)(1)", NeedsRuling: true, NeedsNote: false),
