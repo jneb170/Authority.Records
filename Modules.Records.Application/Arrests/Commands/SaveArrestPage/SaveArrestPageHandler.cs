@@ -1,3 +1,4 @@
+using Modules.Records.Application.Incidents;
 using Modules.Records.Application.Nibrs.Arrestees;
 using Modules.Records.Domain.Common;
 using Modules.Records.Application.Names.Merging;
@@ -76,6 +77,13 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
         var name = await ActiveNames.FindAsync(_dbContext, request.NameId, jurisdictionId, cancellationToken)
             ?? throw new InvalidOperationException("Linked name not found.");
 
+        // Linking another name, or copying the linked one afresh, needs its read permission, as linking an incident
+        // does (roadmap 1.3): the page's name picker and its "Copy current Name" read the name, and the save copies its
+        // details into the snapshot the arrest then shows. Refused as a name not found, the answer for an unknown id.
+        var canReadNames = _dbContext.Access.CanReadNames;
+        if ((name.Id != arrest.NameId || request.RefreshAtTimeOfName) && !canReadNames)
+            throw new InvalidOperationException("Linked name not found.");
+
         // A new primary incident must be one the user can read (roadmap 1.3); an unchanged one is kept.
         if (primaryIncidentId.HasValue && primaryIncidentId != arrest.PrimaryIncidentId)
         {
@@ -92,18 +100,23 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
         var nameChanged = arrest.NameId != name.Id;
         // #134: a time typed in this save is read in the zone the screen showed, under the agency's policy.
         var entryZone = EntryTimeZone.Resolve(request.EntryTimeZoneId, () => _agencyTimeZones?.GetTimeZone(arrest.AgencyId));
-        var entered = !RecordTimeZone.IsSameWallClock(request.ArrestedAt, arrest.ArrestedAt, arrest.ArrestedAtUtc, arrest.ArrestedAtOffsetMinutes) || request.ArrestedAtChoice is not null
-            ? EnteredRecordTime.Read(request.ArrestedAt, entryZone, request.ArrestedAtChoice, _entryPolicies, arrest.AgencyId, nameof(request.ArrestedAt))
+        // 1.25 PR 8: a date with no time of day is midnight in the zone, as on create.
+        var timeUnknown = request.ArrestedAtTimeUnknown;
+        var arrestedAt = timeUnknown == true ? request.ArrestedAt.Date : request.ArrestedAt;
+        var choice = timeUnknown == true ? null : request.ArrestedAtChoice;
+        var entered = !RecordTimeZone.IsSameWallClock(arrestedAt, arrest.ArrestedAt, arrest.ArrestedAtUtc, arrest.ArrestedAtOffsetMinutes) || choice is not null
+            ? EnteredRecordTime.Read(arrestedAt, entryZone, choice, _entryPolicies, arrest.AgencyId, nameof(request.ArrestedAt))
             : null;
         arrest.UpdateDetails(
             name.Id,
-            request.ArrestedAt,
+            arrestedAt,
             request.ArrestTypeId,
             request.ArrestNum,
             primaryIncidentId,
             _modificationContext,
             entryZone,
-            entered);
+            entered,
+            timeUnknown);
 
         // 1.25 PR 5: a save made against an older version is refused, once the lock has been checked.
         arrest.EnsureVersion(request.ExpectedVersion, "arrest");
@@ -123,7 +136,9 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
 
         if (request.AtTimeOfName is not null)
         {
-            await EnsureSnapshotChoicesAsync(request.AtTimeOfName, snapshot, jurisdictionId, cancellationToken);
+            // The linked name's own values are kept only for a user who could read them: otherwise sending one would
+            // tell them what the name holds (found by the access review).
+            await EnsureSnapshotChoicesAsync(request.AtTimeOfName, snapshot, canReadNames ? name : null, jurisdictionId, cancellationToken);
 
             if (snapshot is null)
             {
@@ -143,9 +158,11 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
                 besideChanged |= Unstamped(ArrestNameSnapshotBuilder.ToDto(snapshot)) != before;
             }
         }
-        else if (nameChanged || snapshot is null)
+        else if (nameChanged || snapshot is null || request.RefreshAtTimeOfName)
         {
-            besideChanged = true;
+            // A new name, no snapshot yet, or "Copy current Name" (1.25 PR 8): copied afresh from the linked name.
+            // Copying the same name again changes the arrest only when the name has changed since.
+            var before = snapshot is null ? null : Unstamped(ArrestNameSnapshotBuilder.ToDto(snapshot));
             var snapshotLocations = await ArrestNameSnapshotBuilder.LoadSnapshotLocationsAsync(_dbContext, name, cancellationToken);
             if (snapshot is null)
             {
@@ -166,6 +183,8 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
                     snapshotLocations.SecondaryLocation,
                     userId);
             }
+
+            besideChanged |= snapshot is null || Unstamped(ArrestNameSnapshotBuilder.ToDto(snapshot)) != before;
         }
 
         if (incidentIdsToRemove.Count > 0)
@@ -173,6 +192,9 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
             var linksToRemove = await _dbContext.IncidentArrestLinks
                 .Where(l => l.ArrestId == request.ArrestId && incidentIdsToRemove.Contains(l.IncidentId))
                 .ToListAsync(cancellationToken);
+
+            // Not from a voided or archived incident (1.25 PR 8).
+            await IncidentLinkRules.EnsureLinksMayChangeAsync(_dbContext, linksToRemove.Select(l => l.IncidentId).ToList(), cancellationToken);
 
             foreach (var link in linksToRemove)
             {
@@ -201,7 +223,11 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
                 .Select(l => l.IncidentId)
                 .ToListAsync(cancellationToken);
 
-            foreach (var incidentId in incidentIdsToAdd.Except(existingIncidentIds))
+            // Not to a voided or archived incident (1.25 PR 8); a link the arrest already has is kept.
+            var newIncidentIds = incidentIdsToAdd.Except(existingIncidentIds).ToList();
+            await IncidentLinkRules.EnsureLinksMayChangeAsync(_dbContext, newIncidentIds, cancellationToken);
+
+            foreach (var incidentId in newIncidentIds)
             {
                 _dbContext.IncidentArrestLinks.Add(
                     new IncidentArrestLink(jurisdictionId, incidentId, request.ArrestId, userId));
@@ -241,12 +267,18 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
                 .ToListAsync(cancellationToken);
 
             // Re-sending a charge that is already linked is a no-op, even one since retired; only a new link must be
-            // to an active charge that follows the agency's state.
+            // to an active charge that follows the agency's state, from the agency's own catalog (the one the page's
+            // charge search offers, D32).
             var newCharges = charges.Where(c => !existingChargeIds.Contains(c.Id)).ToList();
+            if (newCharges.Any(c => c.AgencyId != _tenantProvider.GetAgencyId()))
+                throw new InvalidOperationException("One or more charges were not found.");
             if (newCharges.Any(c => !c.IsActive))
                 throw new InvalidOperationException("Only active charges can be linked.");
 
             await ChargeAvailability.EnsureOfferedAsync(_dbContext, _tenantProvider.GetAgencyId(), newCharges, cancellationToken);
+            // In effect on the arrest's date, as the page's charge picker offers them (and as the create checks).
+            await ChargeAvailability.EnsureInEffectAsync(
+                _dbContext, _tenantProvider.GetAgencyId(), newCharges, DateOnly.FromDateTime(arrest.ArrestedAt), "arrest", cancellationToken);
 
             foreach (var chargeId in chargeIdsToAdd.Except(existingChargeIds))
             {
@@ -270,31 +302,58 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
     /// <summary>
     /// The arrestee snapshot's picklist values are the agency's active choices, and its addresses are locations in
     /// the jurisdiction with their own record numbers, as the page's pickers fill them. A value the snapshot already
-    /// holds is kept as it is.
+    /// holds is kept as it is, and so is one the linked name holds: the page's "Copy current Name" fills the snapshot
+    /// from the name, which the jurisdiction's agencies share, so its values may be another agency's items or since
+    /// deactivated, and its address locations ones the user's roles may not search for; the save copies them unchecked
+    /// when no snapshot is sent.
     /// </summary>
-    private async Task EnsureSnapshotChoicesAsync(NameSnapshotInput input, ArrestNameSnapshot? stored, Guid jurisdictionId, CancellationToken cancellationToken)
+    private async Task EnsureSnapshotChoicesAsync(NameSnapshotInput input, ArrestNameSnapshot? stored, Name? name, Guid jurisdictionId, CancellationToken cancellationToken)
     {
+        static Guid? Kept(Guid? sent, Guid? stored, Guid? fromName) => sent is not null && sent == fromName ? sent : stored;
+
         foreach (var (type, value, kept, field) in new (string, Guid?, Guid?, string)[]
         {
-            (PicklistTypes.Sex, input.SexId, stored?.SexId, "sex"),
-            (PicklistTypes.Race, input.RaceId, stored?.RaceId, "race"),
-            (PicklistTypes.HairColor, input.HairColorId, stored?.HairColorId, "hair color"),
-            (PicklistTypes.EyeColor, input.EyeColorId, stored?.EyeColorId, "eye color"),
-            (PicklistTypes.Suffix, input.SuffixId, stored?.SuffixId, "suffix"),
-            (PicklistTypes.State, input.DriversLicenseStateId, stored?.DriversLicenseStateId, "driver's license state"),
+            (PicklistTypes.Sex, input.SexId, Kept(input.SexId, stored?.SexId, name?.SexId), "sex"),
+            (PicklistTypes.Race, input.RaceId, Kept(input.RaceId, stored?.RaceId, name?.RaceId), "race"),
+            (PicklistTypes.HairColor, input.HairColorId, Kept(input.HairColorId, stored?.HairColorId, name?.HairColorId), "hair color"),
+            (PicklistTypes.EyeColor, input.EyeColorId, Kept(input.EyeColorId, stored?.EyeColorId, name?.EyeColorId), "eye color"),
+            (PicklistTypes.Suffix, input.SuffixId, Kept(input.SuffixId, stored?.SuffixId, name?.SuffixId), "suffix"),
+            (PicklistTypes.State, input.DriversLicenseStateId, Kept(input.DriversLicenseStateId, stored?.DriversLicenseStateId, name?.DriversLicenseStateId), "driver's license state"),
         })
             await NameProfileRules.EnsurePicklistItemAsync(_dbContext, _tenantProvider, type, value, kept, field, cancellationToken);
 
-        if (input.PrimaryAddress?.LocationId is { } primary && primary != stored?.PrimaryLocationId)
-            await EnsureLocationAsync(primary, input.PrimaryAddress.LocationRecordNumber, jurisdictionId, "The primary address's location was not found.", cancellationToken);
-        if (input.SecondaryAddress?.LocationId is { } secondary && secondary != stored?.SecondaryLocationId)
-            await EnsureLocationAsync(secondary, input.SecondaryAddress.LocationRecordNumber, jurisdictionId, "The secondary address's location was not found.", cancellationToken);
+        Guid?[] namesOwn = name is null ? [] : [name.PrimaryLocationId, name.SecondaryLocationId];
+        await EnsureAddressAsync(input.PrimaryAddress, stored?.PrimaryLocationId, stored?.PrimaryLocationRecordNumber, namesOwn, "primary", jurisdictionId, cancellationToken);
+        await EnsureAddressAsync(input.SecondaryAddress, stored?.SecondaryLocationId, stored?.SecondaryLocationRecordNumber, namesOwn, "secondary", jurisdictionId, cancellationToken);
     }
 
-    /// <summary>A location in the jurisdiction, with <paramref name="recordNumber"/> when one is given.</summary>
-    private async Task EnsureLocationAsync(Guid locationId, long? recordNumber, Guid jurisdictionId, string message, CancellationToken cancellationToken)
+    /// <summary>
+    /// An address's location and its record number, checked together whenever either differs from what the snapshot
+    /// holds: a location in the jurisdiction with that record number, and no record number without a location. A
+    /// location the linked name itself has is not a new choice of the user's, so it needs no location read permission.
+    /// </summary>
+    private async Task EnsureAddressAsync(
+        NameSnapshotAddressDto? address, Guid? storedLocationId, long? storedRecordNumber, IReadOnlyCollection<Guid?> namesOwn, string which,
+        Guid jurisdictionId, CancellationToken cancellationToken)
     {
-        if (!await _dbContext.Locations.AsNoTracking().AnyAsync(
+        if (address is null || (address.LocationId == storedLocationId && address.LocationRecordNumber == storedRecordNumber))
+            return;
+
+        if (address.LocationId is { } locationId)
+            await EnsureLocationAsync(locationId, address.LocationRecordNumber, jurisdictionId, $"The {which} address's location was not found.", cancellationToken,
+                newlyChosen: !namesOwn.Contains(locationId));
+        else if (address.LocationRecordNumber is not null)
+            throw new InvalidOperationException($"The {which} address's location record number was sent without the location.");
+    }
+
+    /// <summary>
+    /// A location in the jurisdiction, with <paramref name="recordNumber"/> when one is given. One the user chose needs
+    /// the location read permission the page's location picker asks for (roadmap 1.3), refused as not found.
+    /// </summary>
+    private async Task EnsureLocationAsync(Guid locationId, long? recordNumber, Guid jurisdictionId, string message, CancellationToken cancellationToken,
+        bool newlyChosen = true)
+    {
+        if ((newlyChosen && !_dbContext.Access.CanReadLocations) || !await _dbContext.Locations.AsNoTracking().AnyAsync(
                 l => l.Id == locationId && l.JurisdictionId == jurisdictionId && (recordNumber == null || l.RecordNumber == recordNumber),
                 cancellationToken))
             throw new InvalidOperationException(message);

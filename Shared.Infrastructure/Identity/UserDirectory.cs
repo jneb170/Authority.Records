@@ -1,18 +1,21 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
 using Shared.Infrastructure.Persistence;
 
 namespace Shared.Infrastructure.Identity;
 
-/// <summary>The agency's users over Identity (roadmap 1.3).</summary>
-public sealed class UserDirectory(AuthDbContext authDb) : IUserDirectory
+/// <summary>The agency's users over Identity (roadmap 1.3), each call on an accounts context of its own (see <see cref="AccountsContextLease"/>).</summary>
+public sealed class UserDirectory(IServiceScopeFactory scopes) : IUserDirectory
 {
     public async Task<IReadOnlyList<AgencyUserDto>> GetAgencyUsersAsync(Guid agencyId, CancellationToken cancellationToken = default)
     {
         if (agencyId == Guid.Empty)
             return [];
 
+        await using var lease = AccountsContextLease.Create(scopes);
+        var authDb = lease.Context;
         var memberIds = authDb.UserAgencies.Where(m => m.AgencyId == agencyId).Select(m => m.UserId);
         var visitorIds = authDb.UserClaims
             .Where(c => c.ClaimType == DemoUserMatching.DemoVisitorClaimType)
@@ -55,6 +58,8 @@ public sealed class UserDirectory(AuthDbContext authDb) : IUserDirectory
         if (userId == Guid.Empty || agencyId == Guid.Empty)
             return false;
 
+        await using var lease = AccountsContextLease.Create(scopes);
+        var authDb = lease.Context;
         var id = userId.ToString();
         return await authDb.Users.AnyAsync(u => u.Id == id && u.AgencyId == agencyId, cancellationToken)
                || await authDb.UserAgencies.AnyAsync(m => m.UserId == id && m.AgencyId == agencyId, cancellationToken);

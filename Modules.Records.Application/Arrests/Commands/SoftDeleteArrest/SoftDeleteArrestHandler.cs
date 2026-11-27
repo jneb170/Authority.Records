@@ -31,9 +31,10 @@ public sealed class SoftDeleteArrestHandler : IRequestHandler<SoftDeleteArrestCo
                 cancellationToken)
             ?? throw new InvalidOperationException("Arrest not found.");
 
-        // Drafts only (roadmap 1.3, D31), and never under another user's live lock.
+        // Drafts only, then never under another user's live lock (the page offers it only to the user editing the
+        // arrest): both in the aggregate, as for incidents.
         var lockTimeout = await LockTimeoutResolver.ResolveAsync(_dbContext, arrest.AgencyId, cancellationToken);
-        arrest.Delete(_modificationContext, lockTimeout);
+        arrest.Delete(_tenantProvider.GetUserId(), lockTimeout);
 
         await _dbContext.SaveChangesAsync(cancellationToken);
     }

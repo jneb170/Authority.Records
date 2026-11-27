@@ -30,7 +30,7 @@ public sealed class TimeDisplayFormatSettingTests
         var result = Validator.Validate(new SetAgencyConfigurationCommand(ConfigurationKeys.TimeDisplayFormat, value));
 
         Assert.False(result.IsValid);
-        Assert.Contains(result.Errors, e => e.ErrorMessage.Contains("TimeDisplayFormat must be one of: 24h, 12h"));
+        Assert.Contains(result.Errors, e => e.ErrorMessage.Contains("Clock must be one of: 24h, 12h"));
     }
 
     [Fact]

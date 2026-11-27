@@ -1,3 +1,4 @@
+using Modules.Records.Application.Vehicles;
 using System.Reflection;
 using System.Text.RegularExpressions;
 using Modules.Records.Application.Cases;
@@ -123,6 +124,7 @@ public sealed class SettingsCatalogTests
     [InlineData(ConfigurationKeys.OrganizationScope)]
     [InlineData(ConfigurationKeys.ReportApprovalMode)]
     [InlineData(ConfigurationKeys.ReportApprovalNibrsErrors)]
+    [InlineData(ConfigurationKeys.ReportAmendmentMode)]
     public void A_choice_offers_exactly_its_modes(string key)
     {
         IReadOnlyList<string> modes = key switch
@@ -139,6 +141,8 @@ public sealed class SettingsCatalogTests
             ConfigurationKeys.OrganizationScope => OrganizationScopes.All,
             ConfigurationKeys.ReportApprovalMode => ReportApprovalModes.All,
             ConfigurationKeys.ReportApprovalNibrsErrors => ReportApprovalNibrsModes.All,
+            // Only Audited until RequiresReapproval acts (1.1 PR 3c).
+            ConfigurationKeys.ReportAmendmentMode => [ReportAmendmentModes.Audited],
             _ => CaseFilingChecklistModes.All,
         };
         var definition = SettingsCatalog.Get(key);
@@ -200,6 +204,7 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.NarrativeLockTimeoutSeconds, null }, { ConfigurationKeys.NarrativeLockTimeoutSeconds, "7200" }, { ConfigurationKeys.NarrativeLockTimeoutSeconds, "10" }, { ConfigurationKeys.NarrativeLockTimeoutSeconds, "x" },
         { ConfigurationKeys.LockTakeoverRoles, null }, { ConfigurationKeys.LockTakeoverRoles, "admin; Records" }, { ConfigurationKeys.LockTakeoverRoles, "None" }, { ConfigurationKeys.LockTakeoverRoles, "Dispatcher" }, { ConfigurationKeys.LockTakeoverRoles, "Nobody" },
         { ConfigurationKeys.CaseIntakeMode, null }, { ConfigurationKeys.CaseIntakeMode, " Manual " }, { ConfigurationKeys.CaseIntakeMode, "Later" },
+        { ConfigurationKeys.VehicleRequiredFields, null }, { ConfigurationKeys.VehicleRequiredFields, "plate,make" }, { ConfigurationKeys.VehicleRequiredFields, "None" }, { ConfigurationKeys.VehicleRequiredFields, "Wheels" },
         { ConfigurationKeys.CaseStalledAfterDays, null }, { ConfigurationKeys.CaseStalledAfterDays, "7" }, { ConfigurationKeys.CaseStalledAfterDays, "0" },
         { ConfigurationKeys.CaseSupplementIntervalDays, null }, { ConfigurationKeys.CaseSupplementIntervalDays, "0" }, { ConfigurationKeys.CaseSupplementIntervalDays, "400" },
         { ConfigurationKeys.CaseFilingInCustodyDays, null }, { ConfigurationKeys.CaseFilingInCustodyDays, "3" }, { ConfigurationKeys.CaseFilingInCustodyDays, "31" },
@@ -223,6 +228,7 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.ReportApprovalRequired, "Arrest" }, { ConfigurationKeys.ReportApprovalRequired, "Citation" }, { ConfigurationKeys.ReportApprovalRequired, " " },
         { ConfigurationKeys.ReportApprovalMode, null }, { ConfigurationKeys.ReportApprovalMode, " SelfApproval " }, { ConfigurationKeys.ReportApprovalMode, "selfapproval" }, { ConfigurationKeys.ReportApprovalMode, "Anyone" },
         { ConfigurationKeys.ReportApprovalNibrsErrors, null }, { ConfigurationKeys.ReportApprovalNibrsErrors, "Block" }, { ConfigurationKeys.ReportApprovalNibrsErrors, "Ignore" },
+        { ConfigurationKeys.ReportAmendmentMode, null }, { ConfigurationKeys.ReportAmendmentMode, "RequiresReapproval" }, { ConfigurationKeys.ReportAmendmentMode, "Never" },
         { ConfigurationKeys.AgencyOri, null }, { ConfigurationKeys.AgencyOri, " tx0000000 " }, { ConfigurationKeys.AgencyOri, "TX-12345" },
         { ConfigurationKeys.NibrsReportsCargoTheft, null }, { ConfigurationKeys.NibrsReportsCargoTheft, "no" }, { ConfigurationKeys.NibrsReportsCargoTheft, "Maybe" },
         { ConfigurationKeys.NibrsArrestTypeMap, null }, { ConfigurationKeys.NibrsArrestTypeMap, " OnView = o , Custodial=T " }, { ConfigurationKeys.NibrsArrestTypeMap, "OnView=Q" },
@@ -299,6 +305,7 @@ public sealed class SettingsCatalogTests
                 return ((int)(await LockTimeoutResolver.ResolveAsync(db, agencyId, key, ConfigurationKeys.DefaultNarrativeLockTimeoutSeconds, ct)).TotalSeconds).ToString();
             case ConfigurationKeys.LockTakeoverRoles: return List(await LockTakeoverRoles.ResolveAsync(db, agencyId, ct), LockTakeoverRoles.None);
             case ConfigurationKeys.CaseIntakeMode: return await CaseCommandSupport.GetIntakeModeAsync(db, agencyId, ct);
+            case ConfigurationKeys.VehicleRequiredFields: return List((await VehicleSettings.GetAsync(db, agencyId, ct)).RequiredFields, VehicleRequiredFields.None);
             case ConfigurationKeys.CaseStalledAfterDays: return (await CaseCommandSupport.GetClockAsync(db, agencyId, DateTime.UtcNow, ct)).StalledAfterDays.ToString();
             case ConfigurationKeys.CaseSupplementIntervalDays: return (await CaseCommandSupport.GetClockAsync(db, agencyId, DateTime.UtcNow, ct)).SupplementIntervalDays.ToString();
             case ConfigurationKeys.CaseFilingInCustodyDays: return (await CaseCommandSupport.GetClockAsync(db, agencyId, DateTime.UtcNow, ct)).InCustodyFilingDays.ToString();
@@ -351,6 +358,8 @@ public sealed class SettingsCatalogTests
                 return (await Modules.Records.Application.Incidents.Review.IncidentReviewSupport.GetPolicyAsync(db, agencyId, ReportApprovalTypes.Incident, ct)).Mode;
             case ConfigurationKeys.ReportApprovalNibrsErrors:
                 return (await Modules.Records.Application.Incidents.Review.IncidentReviewSupport.GetPolicyAsync(db, agencyId, ReportApprovalTypes.Incident, ct)).NibrsMode;
+            case ConfigurationKeys.ReportAmendmentMode:
+                return (await Modules.Records.Application.Incidents.Review.IncidentReviewSupport.GetPolicyAsync(db, agencyId, ReportApprovalTypes.Incident, ct)).AmendmentMode;
             case FilingCustodyDays: return (await Modules.Records.Application.Cases.Filing.CaseFilingSupport.GetSettingsAsync(db, agencyId, ct)).InCustodyDays.ToString();
             case ConfigurationKeys.AgencyOri: return (await AgencyNibrsSettings.GetAsync(db, agencyId, ct)).Ori;
             case ConfigurationKeys.NibrsArrestTypeMap:

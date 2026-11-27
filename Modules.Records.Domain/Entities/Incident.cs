@@ -348,6 +348,8 @@ public sealed partial class Incident
             LockedAtUtc    = null;
             AddDomainEvent(new LockReleasedDomainEvent<Incident>(Id, context.UserId));
         }
+        // The amendment the report was edited under ends with its lock (1.1 PR 3).
+        EndOpenAmendments(Clock.UtcNow);
 
         // Voiding is a supervisory act, so it ends a pending review rather than waiting for one (1.1).
         WithdrawPendingOnVoid(context);
@@ -444,6 +446,8 @@ public sealed partial class Incident
     public override void SoftDelete(Guid userId)
     {
         base.SoftDelete(userId);
+        // The delete clears the lock, so the amendment it was held under ends too (1.1 PR 3).
+        EndOpenAmendments(Clock.UtcNow);
         AddDomainEvent(new IncidentSoftDeletedDomainEvent(Id, userId));
     }
 
@@ -474,11 +478,6 @@ public sealed partial class Incident
     // -------------------------------------------------------
     // Locking Overrides to enforce additional rules if needed
     // -------------------------------------------------------
-    public override void AcquireLock(IModificationContext context, TimeSpan lockTimeout)
-    {
-        base.AcquireLock(context, lockTimeout);
-    }
-    
     protected override void EnsureCanModify(IModificationContext context)
     {
         base.EnsureCanModify(context);

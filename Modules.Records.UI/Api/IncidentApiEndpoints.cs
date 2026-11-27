@@ -112,6 +112,12 @@ public static class IncidentApiEndpoints
                 + "and with NIBRS errors where the agency blocks them.");
         incidents.MapPost("/{id:guid}/review/return", ReturnReviewAsync).Produces<IncidentReviewDto>()
             .WithSummary("Return the pending submission reviewId to its authors, with the comments they must address");
+        // Amendments after approval (1.1 PR 3): an approved report's lock is taken with a reason, which opens the amendment.
+        incidents.MapPost("/{id:guid}/amendments", StartAmendmentAsync).Produces<IncidentReviewDto>(StatusCodes.Status201Created)
+            .WithSummary("Take the approved report for editing: acquire its lock and open an amendment with the reason")
+            .WithDescription("201 with the review read back, which lists the amendment; the caller then holds the lock as after POST /lock. "
+                + "Refused (422 incident.amendment.not-approved) on a report that is not approved, 409 while someone else holds the lock. "
+                + "Use it wherever the review's actions.modifyNeedsAmendment is set. Not yet enforced: a plain POST /lock on an approved report still works.");
         incidents.MapGet("/reviews/awaiting", AwaitingReviewAsync).Produces<PagedResult<ReviewQueueItemDto>>()
             .WithSummary("Reports waiting for review that you may decide, oldest first")
             .WithDescription("Needs incident.approve. Leaves out reports you wrote, changed or submitted, unless the agency allows self-approval and you wrote them.");
@@ -263,6 +269,16 @@ public static class IncidentApiEndpoints
 
     private static Task<IResult> ReturnReviewAsync(Guid id, ReturnReviewRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
         ReviewChangeAsync(c => sender.Send(new ReturnIncidentReportCommand(id, request.ReviewId ?? Guid.Empty, request.Comments ?? string.Empty), c), id, sender, users, user, ct);
+
+    private static async Task<IResult> StartAmendmentAsync(Guid id, StartAmendmentRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct)
+    {
+        var started = await ReviewChangeAsync(
+            c => sender.Send(new StartIncidentAmendmentCommand(id, request.Reason ?? string.Empty), c), id, sender, users, user, ct);
+        // The amendment is a new item of the report's review: 201 at the review, with it read back.
+        return started is Microsoft.AspNetCore.Http.HttpResults.Ok<IncidentReviewDto> ok
+            ? TypedResults.Created($"/api/v1/incidents/{id}/review", ok.Value)
+            : started;
+    }
 
     private static Task<PagedResult<ReviewQueueItemDto>> AwaitingReviewAsync([AsParameters] ReviewQueueParameters parameters, ISender sender, CancellationToken ct) =>
         sender.Send(new GetReportsAwaitingReviewQuery(parameters.Page ?? 1, parameters.PageSize ?? 25), ct);

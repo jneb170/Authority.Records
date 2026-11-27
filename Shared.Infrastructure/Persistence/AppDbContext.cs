@@ -69,6 +69,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<NameReadModel> NameReadModels => Set<NameReadModel>();
     public DbSet<LocationReadModel> LocationReadModels => Set<LocationReadModel>();
     public DbSet<PropertyItemReadModel> PropertyItemReadModels => Set<PropertyItemReadModel>();
+    public DbSet<VehicleReadModel> VehicleReadModels => Set<VehicleReadModel>();
     public DbSet<MugshotReadModel> MugshotReadModels => Set<MugshotReadModel>();
     public DbSet<MugshotLinkReadModel> MugshotLinkReadModels => Set<MugshotLinkReadModel>();
     public DbSet<NarrativeReadModel> NarrativeReadModels => Set<NarrativeReadModel>();
@@ -100,6 +101,8 @@ public class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<Name> Names => Set<Name>();
     public DbSet<Location> Locations => Set<Location>();
     public DbSet<PropertyItem> PropertyItems => Set<PropertyItem>();
+    public DbSet<Vehicle> Vehicles => Set<Vehicle>();
+    public DbSet<VehiclePlate> VehiclePlates => Set<VehiclePlate>();
     public DbSet<ProtectionOrder> ProtectionOrders => Set<ProtectionOrder>();
     public DbSet<Mugshot> Mugshots => Set<Mugshot>();
     public DbSet<MugshotLink> MugshotLinks => Set<MugshotLink>();
@@ -449,16 +452,20 @@ public class AppDbContext : DbContext, IApplicationDbContext
 
     /// <summary>
     /// Which agency's audit trail a row belongs to (issue #118): the owner of an agency-owned
-    /// aggregate; none for the shared master index (names, locations, identifiable property items), whose history every
+    /// aggregate or of its settings, picklists and roles (<see cref="IAgencyAudited"/>); none for the shared master index (names, locations, identifiable property items), whose history every
     /// agency in the jurisdiction can see; otherwise the acting user's agency, so that e.g.
     /// narratives and links written while working an incident stay with that agency.
     /// </summary>
     private static Guid? ResolveAuditAgencyId(AggregateRoot? aggregate, Guid? actorAgencyId) => aggregate switch
     {
         IAgencyOwned owned => owned.AgencyId,
+        // An agency's settings, picklists and roles: its own trail, even when a jurisdiction admin changed them (1.26).
+        IAgencyAudited { AgencyId: var agencyId } when agencyId != Guid.Empty => agencyId,
         // An item that cannot be told apart is its agency's only (roadmap 1.10, D6), and so is its history.
         PropertyItem { IsIdentifiable: false } item => item.AgencyId,
-        Name or Location or PropertyItem => null,
+        // An unidentified vehicle is its agency's only (roadmap 1.9, D1), and so is its history.
+        Vehicle { IsIdentified: false } vehicle => vehicle.AgencyId,
+        Name or Location or PropertyItem or Vehicle => null,
         _ => actorAgencyId
     };
 
@@ -540,7 +547,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
     /// SQLite has no IDENTITY columns, so RecordNumber (a SqlServer identity column)
     /// is assigned here for newly added aggregates. Mirrors the SqlServer seeds
     /// (10000 for most aggregates, 20000 for Location, 30000 for Narrative, 40000 for
-    /// PropertyItem) and increments by one, keeping
+    /// PropertyItem, 50000 for Vehicle and for ProtectionOrder) and increments by one, keeping
     /// the short, sequential, URL-friendly numbers users expect. No-op on SqlServer.
     /// </summary>
     private void AssignSqliteRecordNumbers()
@@ -555,6 +562,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
         AssignSqliteRecordNumbers<Location>(seed: 20000);
         AssignSqliteRecordNumbers<Narrative>(seed: 30000);
         AssignSqliteRecordNumbers<PropertyItem>(seed: 40000);
+        AssignSqliteRecordNumbers<Vehicle>(seed: 50000);
         AssignSqliteRecordNumbers<ProtectionOrder>(seed: 50000);
     }
 
@@ -750,6 +758,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
         modelBuilder.Entity<Location>().Property(x => x.RecordNumber).ValueGeneratedNever();
         modelBuilder.Entity<Narrative>().Property(x => x.RecordNumber).ValueGeneratedNever();
         modelBuilder.Entity<PropertyItem>().Property(x => x.RecordNumber).ValueGeneratedNever();
+        modelBuilder.Entity<Vehicle>().Property(x => x.RecordNumber).ValueGeneratedNever();
         modelBuilder.Entity<ProtectionOrder>().Property(x => x.RecordNumber).ValueGeneratedNever();
 
         // datetime2 is SQL Server-specific; SQLite stores DateTime as TEXT.
@@ -897,6 +906,20 @@ public class AppDbContext : DbContext, IApplicationDbContext
         modelBuilder.Entity<PropertyItemReadModel>()
             .HasQueryFilter(QueryFilterNames.Agency,
                 p => !IsAgencyScoped || p.IsIdentifiable || p.AgencyId == CurrentAgencyId);
+
+        // Vehicles are a shared index, but a vehicle with no VIN, plate or owner-applied number is the
+        // entering agency's only (roadmap 1.9, D1). Named Agency, as for property items.
+        modelBuilder.Entity<Vehicle>()
+            .HasQueryFilter(QueryFilterNames.Agency,
+                v => !IsAgencyScoped || v.IsIdentified || v.AgencyId == CurrentAgencyId);
+        modelBuilder.Entity<VehicleReadModel>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, v => v.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<VehicleReadModel>()
+            .HasQueryFilter(QueryFilterNames.Agency,
+                v => !IsAgencyScoped || v.IsIdentified || v.AgencyId == CurrentAgencyId);
+        // A vehicle's plates are a child with no aggregate filters; they get the jurisdiction's by hand.
+        modelBuilder.Entity<VehiclePlate>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, p => p.JurisdictionId == CurrentTenantId);
     }
 
 

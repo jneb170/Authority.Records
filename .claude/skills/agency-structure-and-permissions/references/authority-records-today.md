@@ -47,7 +47,10 @@ any record (narratives, people on reports, mugshots, related records, dashboard 
 logged in the output log, `RecordOutput`), `case.read`,
 `case.work` and `case.supervise`, `charge.read`, `charge.seed`, `picklist.read`, `config.read`, the
 `admin.*` set (charges, picklists, code tables, config, name index, maintenance, users, agencies, roles),
-`audit.read`, `demo.test-data`, and `super.audit-read` and `super.jurisdictions` for the Super role.
+`audit.read`, `demo.test-data`, `super.audit-read` and `super.jurisdictions` for the Super role, and
+`jurisdiction.agency-setup` (1.26) for a jurisdiction admin: the Admin role of a user with no home agency,
+whatever agency they are working in (`RolePermissions.IsGrantedInJurisdiction`). The jurisdiction-level ones
+(`Permissions.IsJurisdictionLevel`: `super.*` and `jurisdiction.*`) are in no module and no agency role.
 `RolePermissions` is the default role set. For the six roles that predate permissions it reproduces
 exactly the access the old role lists gave (migration step 2); `Command` (the reads and `audit.read`) and
 `Analyst` (the reads) were added with step 4. `records.print` is in every role's reads; `records.export`
@@ -69,8 +72,9 @@ a role never changed has no row, and a row whose `Permissions` is null (the agen
 again) follows the default, including permissions later added to it. `IAgencyRolePermissions` answers
 every check for the user's active agency from a cache that the command clears; the UI's
 `BlazorCurrentUserContext`, `HttpCurrentUserContext` and the page policies'
-`PermissionAuthorizationHandler` all ask it, so the screens and the server agree. Safeguards: `super.*`
-cannot be given to an agency role, `Super` is not editable, and `Admin` always keeps `admin.users` and
+`PermissionAuthorizationHandler` all ask it (`IsGrantedToUser`, which settles a jurisdiction-level permission
+from the user's home agency instead), so the screens and the server agree. Safeguards: `super.*` and
+`jurisdiction.*` cannot be given to an agency role, `Super` is not editable, and `Admin` always keeps `admin.users` and
 `admin.roles` (`RolePermissions.LockedFor`). Each change is audited with what was added and removed.
 Not yet: creating, renaming or retiring roles, per-agency or dated role assignments (a user's roles are
 still Identity roles, the same in every agency they belong to) and scope.
