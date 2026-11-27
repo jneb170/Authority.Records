@@ -79,11 +79,11 @@ public static class ConfigurationApiEndpoints
             .WithMetadata(new RequestSizeLimitAttribute(AgencyPrintLogo.MaxBytes))
             .Produces(StatusCodes.Status204NoContent)
             .WithSummary("Set the agency's print logo")
-            .WithDescription("The request body is the image file itself, sent as image/png or image/jpeg (any other "
-                + "Content-Type is a 415). The file's first bytes decide its type: one that is neither PNG nor JPEG is a 400 under "
-                + $"errors.Content. At most {AgencyPrintLogo.MaxBytes / 1024} KB; a larger body is a 413. Replaces any logo the "
-                + "agency had. Needs admin.config; audited. The configuration export file does not carry the logo, so set it "
-                + "again in an agency set up from another's file.");
+            .WithDescription("The request body is the image file itself, sent as image/png or image/jpeg (another Content-Type "
+                + "is a 415). The file's first bytes decide its type, not the header: one that is neither PNG nor JPEG, an empty body, or one over "
+                + $"{AgencyPrintLogo.MaxBytes / 1024} KB is a 400 under errors.Content (the server may refuse an oversized body with a "
+                + "413 before reading it). Replaces any logo the agency had. Needs admin.config, checked first; audited. The "
+                + "configuration export file does not carry the logo, so set it again in an agency set up from another's file.");
 
         configuration.MapDelete("/print-logo", RemovePrintLogoAsync)
             .Produces(StatusCodes.Status204NoContent)
@@ -93,9 +93,6 @@ public static class ConfigurationApiEndpoints
 
         return configuration;
     }
-
-    /// <summary>The image types the print logo route accepts as the request's Content-Type.</summary>
-    private static readonly string[] PrintLogoContentTypes = ["image/png", "image/jpeg"];
 
     /// <summary>The largest configuration file accepted: every declared setting at its longest fits many times over.</summary>
     public const int MaxDocumentBytes = 1024 * 1024;
@@ -134,33 +131,20 @@ public static class ConfigurationApiEndpoints
 
     private static async Task<IResult> SetPrintLogoAsync(HttpRequest request, ISender sender, CancellationToken ct)
     {
-        var mediaType = request.ContentType?.Split(';', 2)[0].Trim();
-        if (mediaType is null || !PrintLogoContentTypes.Contains(mediaType, StringComparer.OrdinalIgnoreCase))
-            return ApiProblems.Problem(StatusCodes.Status415UnsupportedMediaType, ApiProblems.UnsupportedMediaTypeCode,
-                "Unsupported media type", "Send the image file itself as the body, as image/png or image/jpeg.");
-
-        // Refused before reading when the client says how much it is sending; otherwise read no more than one byte
-        // past the limit. Kestrel enforces the route's RequestSizeLimit as well; the test server does not.
-        if (request.ContentLength > AgencyPrintLogo.MaxBytes)
-            return TooLargeLogo();
-
-        using var buffer = new MemoryStream();
-        var chunk = new byte[16 * 1024];
+        // No checks of its own before the request (routing has already refused a Content-Type the route does not
+        // accept): the permission comes first, so a refusal is audited, and the
+        // validator judges the file (its first bytes, not the Content-Type, decide its type; its size). Kestrel refuses
+        // a body over the route's RequestSizeLimit with a 413; reading at most one byte past the logo's limit keeps the
+        // buffer bounded where that limit is not applied (the test server), and the validator refuses what was read.
+        var content = new byte[AgencyPrintLogo.MaxBytes + 1];
+        var length = 0;
         int read;
-        while ((read = await request.Body.ReadAsync(chunk, ct)) > 0)
-        {
-            buffer.Write(chunk, 0, read);
-            if (buffer.Length > AgencyPrintLogo.MaxBytes)
-                return TooLargeLogo();
-        }
+        while (length < content.Length && (read = await request.Body.ReadAsync(content.AsMemory(length), ct)) > 0)
+            length += read;
 
-        await sender.Send(new SetAgencyPrintLogoCommand(buffer.ToArray()), ct);
+        await sender.Send(new SetAgencyPrintLogoCommand(content[..length]), ct);
         return Results.NoContent();
     }
-
-    private static IResult TooLargeLogo() =>
-        ApiProblems.Problem(StatusCodes.Status413PayloadTooLarge, ApiProblems.TooLargeCode, "Too large",
-            $"The logo can be at most {AgencyPrintLogo.MaxBytes / 1024} KB.");
 
     private static async Task<IResult> RemovePrintLogoAsync(ISender sender, CancellationToken ct)
     {

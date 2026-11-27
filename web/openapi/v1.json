@@ -8662,7 +8662,7 @@
         ]
       },
       "put": {
-        "description": "The request body is the image file itself, sent as image/png or image/jpeg (any other Content-Type is a 415). The file's first bytes decide its type: one that is neither PNG nor JPEG is a 400 under errors.Content. At most 256 KB; a larger body is a 413. Replaces any logo the agency had. Needs admin.config; audited. The configuration export file does not carry the logo, so set it again in an agency set up from another's file.",
+        "description": "The request body is the image file itself, sent as image/png or image/jpeg (another Content-Type is a 415). The file's first bytes decide its type, not the header: one that is neither PNG nor JPEG, an empty body, or one over 256 KB is a 400 under errors.Content (the server may refuse an oversized body with a 413 before reading it). Replaces any logo the agency had. Needs admin.config, checked first; audited. The configuration export file does not carry the logo, so set it again in an agency set up from another's file.",
         "requestBody": {
           "content": {
             "image/jpeg": {
