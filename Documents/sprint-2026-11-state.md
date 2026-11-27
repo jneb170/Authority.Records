@@ -753,3 +753,20 @@ what other decisions are needed: none block the sprint (theme pick, required che
 - 23:34 **#286 merged (9999a06e)**: owners on property involvements, stolen notice. NIBRS
   told GO for #275 at 23:36. Indices next: `PropertyItemDetailsInput` (audit), then PR 4,
   the `/api/v1/property` endpoints (reviewed locally).
+
+### 2026-11-27 00:02: restart after the account's usage limit
+
+- **Every track stopped between 23:36 and 23:57 UTC** when the account's usage limit was
+  reached (15 sessions showed `failed`; 1.9 and Locations (web) idle on open PRs). The
+  owner said at about 00:00 that usage had reset. At 00:04 I sent each of the 17 working
+  sessions a restart message: check what was in flight (a tool call may have been cut
+  off), then continue, with its priority and what merged meanwhile.
+- `master` at 9999a06e (#286, 23:33) is green on both workflows: Build & Deploy and
+  Accessibility (crawl and e2e), the first push run of the latter to finish. Nothing
+  merged between 23:34 and 00:04.
+- Lost time: about 25 to 30 minutes per track. **If sessions show `failed` again, the
+  cause is likely the same; restart them the same way and tell the owner.** The hourly
+  check must look at `status_bucket` for `failed`, not only at stalled timestamps.
+- Unchanged deadlines for the 03:30 deploy: #295 (audit redaction) and #300 (role guard)
+  on `master`; both sessions say by 02:00 if not. #281 (deploy plumbing) only if merged by
+  03:00 with its merge report, otherwise 09:30.
