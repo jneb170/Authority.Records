@@ -543,6 +543,17 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         Assert.Equal(1, await command.ExecuteNonQueryAsync());
     }
 
+    /// <summary>Removes an arrest's snapshot of its person, as an older or imported arrest has none.</summary>
+    public async Task RemoveArrestSnapshotAsync(Guid arrestId)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "DELETE FROM ArrestNameSnapshots WHERE upper(ArrestId) = upper($id)";
+        command.Parameters.AddWithValue("$id", arrestId.ToString());
+        Assert.Equal(1, await command.ExecuteNonQueryAsync());
+    }
+
     private sealed class FixedTenant(Guid jurisdictionId, Guid agencyId) : Modules.Records.Domain.Abstractions.ITenantProvider
     {
         public Guid GetJurisdictionId() => jurisdictionId;
