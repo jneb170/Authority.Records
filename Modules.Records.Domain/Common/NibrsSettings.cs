@@ -40,3 +40,84 @@ public static class NibrsSettings
     public static string? Canonical(string? value) =>
         YesNo.FirstOrDefault(v => string.Equals(v, value?.Trim(), StringComparison.OrdinalIgnoreCase));
 }
+
+/// <summary>
+/// How an agency's arrest types report as NIBRS DE 43 Type of Arrest (setting
+/// <see cref="ConfigurationKeys.NibrsArrestTypeMap"/>): each arrest type picklist value maps to O
+/// = On-View, S = Summoned/Cited, T = Taken Into Custody, or X, an arrest another agency reports and
+/// this agency does not report at all. A type with no entry leaves DE 43 for the officer to choose.
+/// The map only fills a blank DE 43 on save (and refills one that still holds the previous type's
+/// code); what the officer chose is kept.
+/// </summary>
+public sealed class NibrsArrestTypeMap
+{
+    /// <summary>
+    /// On view and warrant are unambiguous, a summons is S, and another agency's arrest is not this
+    /// agency's to report. Custodial and probable cause arrests can be either O or T (T is "based on
+    /// a warrant and/or previously submitted incident report"), so they have no default.
+    /// </summary>
+    public const string Default = "OnView=O; Warrant=T; Summons=S; OtherAgency=X";
+
+    private readonly IReadOnlyDictionary<string, string> _codes;
+
+    private NibrsArrestTypeMap(IReadOnlyDictionary<string, string> codes) => _codes = codes;
+
+    public static NibrsArrestTypeMap DefaultMap { get; } = Parse(Default);
+
+    /// <summary>The DE 43 code for an arrest type's picklist value, or null when the map has none.</summary>
+    public string? CodeFor(string? arrestTypeValue) =>
+        arrestTypeValue is { } value && _codes.TryGetValue(value.Trim(), out var code) ? code : null;
+
+    public IReadOnlyDictionary<string, string> Entries => _codes;
+
+    /// <summary>
+    /// Reads "OnView=O; Warrant=T" (semicolons or commas). Empty means no type maps to anything.
+    /// Returns false with a message for a pair that is not Value=Code, a code other than O, S, T or
+    /// X, or a type listed twice. Arrest type values are the picklist's, compared exactly.
+    /// </summary>
+    public static bool TryParse(string? value, out NibrsArrestTypeMap map, out string? error)
+    {
+        map = new NibrsArrestTypeMap(new Dictionary<string, string>());
+        error = null;
+        if (string.IsNullOrWhiteSpace(value))
+            return true;
+
+        var codes = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var part in value.Split([';', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var pair = part.Split('=', 2, StringSplitOptions.TrimEntries);
+            if (pair.Length != 2 || pair[0].Length == 0)
+            {
+                error = $"\"{part}\" is not ArrestType=Code, for example OnView=O.";
+                return false;
+            }
+
+            var code = pair[1].ToUpperInvariant();
+            if (!Nibrs.NibrsArrestTypes.All.Contains(code))
+            {
+                error = $"{pair[0]}: the code must be O (on-view), S (summoned or cited), T (taken into custody) or X (another agency reports the arrest).";
+                return false;
+            }
+
+            if (!codes.TryAdd(pair[0], code))
+            {
+                error = $"{pair[0]} is listed more than once.";
+                return false;
+            }
+        }
+
+        map = new NibrsArrestTypeMap(codes);
+        return true;
+    }
+
+    /// <summary>The setting's map, or the default when it is unset or invalid.</summary>
+    public static NibrsArrestTypeMap FromConfigValue(string? value) =>
+        value is not null && TryParse(value, out var map, out _) ? map : DefaultMap;
+
+    /// <summary>The stored form, "OnView=O; Warrant=T", or null when the value does not parse.</summary>
+    public static string? Canonical(string? value) =>
+        TryParse(value, out var map, out _) ? string.Join("; ", map._codes.Select(e => $"{e.Key}={e.Value}")) : null;
+
+    private static NibrsArrestTypeMap Parse(string value) =>
+        TryParse(value, out var map, out var error) ? map : throw new InvalidOperationException(error);
+}

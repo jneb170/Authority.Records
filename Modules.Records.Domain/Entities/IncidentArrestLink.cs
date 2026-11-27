@@ -12,6 +12,13 @@ public sealed class IncidentArrestLink : AggregateRoot, IMultiTenant
     public DateTime LinkedAtUtc { get; private set; }
     public Guid LinkedByUserId { get; private set; }
 
+    /// <summary>
+    /// NIBRS (roadmap 1.2): the arrest is reported as this incident's arrestee, which clears the
+    /// incident. True by default, as a link usually means the person was arrested for the
+    /// incident; false for an arrest linked for context only.
+    /// </summary>
+    public bool ReportAsArrestee { get; private set; } = true;
+
     private IncidentArrestLink() { } // EF
 
     public IncidentArrestLink(Guid jurisdictionId, Guid incidentId, Guid arrestId, Guid linkedByUserId)
@@ -24,6 +31,16 @@ public sealed class IncidentArrestLink : AggregateRoot, IMultiTenant
         LinkedByUserId = linkedByUserId;
 
         AddDomainEvent(new ArrestLinkedToIncidentDomainEvent(Id, ArrestId, IncidentId, JurisdictionId, LinkedByUserId));
+    }
+
+    /// <summary>Sets whether the arrest is reported as this incident's arrestee.</summary>
+    public void SetReportAsArrestee(bool reportAsArrestee, Guid userId)
+    {
+        if (ReportAsArrestee == reportAsArrestee)
+            return;
+
+        ReportAsArrestee = reportAsArrestee;
+        AddDomainEvent(new IncidentArrestLinkReportingChangedDomainEvent(Id, ArrestId, IncidentId, JurisdictionId, reportAsArrestee, userId));
     }
 
     public void Unlink(Guid unlinkedByUserId)
