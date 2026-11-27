@@ -959,3 +959,33 @@ what other decisions are needed: none block the sprint (theme pick, required che
   transaction) is in 4c, pending the Data track's answer.
 - One-shot reminders set: 01:47 (cause report, migration go-ahead), 02:30 (#300),
   03:22 (checkpoint deploy).
+
+## 2026-11-27 01:26 hourly check
+
+- **Sessions:** 18 running or idle between CI events, none `failed`. Idle and waiting on CI:
+  API-1 (#317), API citations (#296), Config (#319 waits for #300), Locations (#274),
+  protection orders.
+- **`master`:** Build & Deploy green through `6855a0a6` (#293); Accessibility push runs green
+  through `fe23383e` (#314), `9f750295` and `6855a0a6` still running. Master push runs of the
+  crawl have not failed once on the picker tests.
+- **Merged 01:18 to 01:26:** #311 (new arrest in React, `5ab78e0f`; puts the diagnostic
+  commits `28febb44` and `7ece3e94` on `master`, so PRs get them by merging master).
+  Told Incidents (web) the "Add arrest" link `/app/arrests/new?incident=<id>`.
+- **Picker failure, more evidence:** also red on NIBRS runs 45919133246 and 45914516844 and
+  Persistence #312 run 45920706442 (offense picker "theft", or the location picker's "Clear
+  the location"). The app log of run 45916720600 has no visitor-cap line, no exception, and
+  one EF warning 10102 (Take without OrderBy): sent to QA as a lead (an unordered capped
+  lookup). Arrests (web) lead: React Aria popover closed by an ancestor scroll. NIBRS and
+  Persistence told to stop reproducing and send leads to QA.
+- **Board:** version 31 at 01:27 (helper `board_update.py` + `update.json` in the scratchpad:
+  `python3 board_update.py update.json && python3 board_data.py`, then publish).
+- **No new sessions started this hour:** every PR is taxed by the picker failure and the
+  account hit its usage limit at 23:36; start Citations in React when #296 merges.
+- My message times at 01:15 to 01:33 ran up to seven minutes fast again; check `date -u`.
+
+### Notes held during #293 CI
+
+- 01:19 Names (web) found two form defects (20x e2e run): (a) reset gated on render-time `formState.isDirty` wipes what was just typed when a newer read lands (names editor, fixed in #315 `52af1a67`); (b) `reset(defaults, { keepDirtyValues: true })` without `keepDirty: true` sets `isDirty` false in react-hook-form 7.66, so `IncidentScreen.tsx:163`'s leave guard and `baseVersion` go wrong after a newer read (stale save not refused). Sent to Incidents (web) as a defect ahead of its next PR (failing test first; rule into the conventions skill); Arrests and Locations (web) check their forms. Owed: when Incidents (web) sends the PR number, point Arrests and Locations at the rule.
+- 01:19 Names (web) adds a run-demo skill line: `Demo__Visitors__MaxNewAccountsPerHour=0 DEMO_CREATE_LIMIT=1000` for repeated multi-user runs (120 new visitor accounts an hour).
+- #323 is the open state PR (draft, unsubscribed).
+- 01:24 **#300 found a real conflict with #303** (protection orders gave Supervisor/Records permissions Admin lacks, so under D37 no default Admin could assign those roles; nobody could assign Records). Fix on `ab784933`: Admin holds by default every agency permission another default role holds except `RolePermissions.RestrictedAccess` (now `protection-order.confidential`); `AdminRoleDefaultsTests`; assigning a role with a restricted permission the administrator lacks follows D27's mode (default Warn: allowed, never to oneself or outside one's agencies, logged; PR 7 Enforce refuses); role edits stay strict. **Conductor accepted as sprint default; owner's list: D37 refinement.** Asked Permissions to confirm the warning is an access-audit row, the refusals have tests, and the RestrictedAccess rule is written where 1.19/1.20 find it. Diagnostics are on #300's branch.
