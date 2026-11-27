@@ -5548,6 +5548,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                     b.Property<Guid>("OwnerId")
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid?>("OwnerNameId")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("OwnerType")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -5590,6 +5593,8 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                         .HasColumnType("INTEGER");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("OwnerNameId");
 
                     b.HasIndex("PropertyItemId");
 
@@ -7073,6 +7078,11 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.PropertyInvolvement", b =>
                 {
+                    b.HasOne("Modules.Records.Domain.Entities.Name", null)
+                        .WithMany()
+                        .HasForeignKey("OwnerNameId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("Modules.Records.Domain.Entities.PropertyItem", null)
                         .WithMany()
                         .HasForeignKey("PropertyItemId")
