@@ -365,8 +365,6 @@ public sealed class UserRoleAssignmentTests : IDisposable
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
             [new Claim(ClaimTypes.NameIdentifier, caller.Id), .. roles.Select(r => new Claim(ClaimTypes.Role, r))], "test"));
         return new UserManagementService(
-            users,
-            scope.ServiceProvider.GetRequiredService<AuthDbContext>(),
             scope.ServiceProvider.GetRequiredService<IServiceScopeFactory>(),
             _host.Configuration,
             new FixedAuthState(principal),

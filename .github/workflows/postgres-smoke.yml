@@ -8,18 +8,31 @@ name: PostgreSQL smoke
 #
 # The PostgreSQL is the one installed on the runner image (.github/actions/test-postgres), as in Build & Test,
 # so nothing is pulled. Not a required check. Until the cutover the accessibility crawl stays on SQLite.
+#
+# It runs on every push to master, and on a pull request only when it changes something other than the React app,
+# the documents and the agents' notes: a PR that changes only those cannot change how the server starts or answers on
+# PostgreSQL, and the queue of CI runs is the sprint's bottleneck. master's run covers what such a PR merges into.
 
 on:
+  push:
+    branches: [ main, master ]
   pull_request:
     branches: [ main, master ]
+    paths-ignore:
+      - 'web/**'
+      - 'Documents/**'
+      - '.claude/**'
+      - '**/*.md'
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# A PR's newer push cancels its older run. On master a run is never cancelled, only queued behind the one running
+# (the newest waiting run replaces an older waiting one), so master's latest commit is always smoked.
 concurrency:
   group: postgres-smoke-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   DOTNET_VERSION: '10.0.x'

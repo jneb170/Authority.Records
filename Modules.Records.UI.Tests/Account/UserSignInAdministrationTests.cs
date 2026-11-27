@@ -103,8 +103,6 @@ public sealed class UserSignInAdministrationTests : IDisposable
     {
         var scope = _host.Provider.CreateScope();
         return new UserManagementService(
-            scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>(),
-            scope.ServiceProvider.GetRequiredService<AuthDbContext>(),
             scope.ServiceProvider.GetRequiredService<IServiceScopeFactory>(),
             _host.Configuration,
             new FixedAuthState(caller),

@@ -61,8 +61,6 @@ public sealed class DemoPasswordChangeTests : IDisposable
     {
         using var scope = _host.Provider.CreateScope();
         var service = new UserManagementService(
-            scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>(),
-            scope.ServiceProvider.GetRequiredService<AuthDbContext>(),
             scope.ServiceProvider.GetRequiredService<IServiceScopeFactory>(),
             _host.Configuration,
             new AnonymousAuthState(),
