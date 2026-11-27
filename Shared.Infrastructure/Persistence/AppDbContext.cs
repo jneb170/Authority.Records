@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
@@ -15,6 +16,7 @@ using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Organization;
 using Shared.Infrastructure.Audit;
+using Shared.Infrastructure.Maintenance;
 using Shared.Infrastructure.Outbox;
 using System.Collections.Generic;
 using System.Linq.Expressions;
@@ -146,7 +148,8 @@ public class AppDbContext : DbContext, IApplicationDbContext
         ILogger<AppDbContext>? logger = null,
         IUserLookupService? userLookupService = null,
         IRecordAccessContext? recordAccess = null,
-        IUserOrganization? organization = null)
+        IUserOrganization? organization = null,
+        IOptions<ApplicationMaintenanceOptions>? maintenanceOptions = null)
         : base(options)
     {
         _tenantProvider = tenantProvider;
@@ -155,6 +158,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
         _userLookupService = userLookupService;
         _recordAccess = recordAccess;
         _organization = organization;
+        _immediateDispatchTimeout = (maintenanceOptions?.Value ?? new ApplicationMaintenanceOptions()).ImmediateDispatchTimeout;
     }
 
     private readonly IRecordAccessContext? _recordAccess;
@@ -224,7 +228,8 @@ public class AppDbContext : DbContext, IApplicationDbContext
         ILogger<AppDbContext>? logger = null,
         IUserLookupService? userLookupService = null,
         IRecordAccessContext? recordAccess = null,
-        IUserOrganization? organization = null)
+        IUserOrganization? organization = null,
+        IOptions<ApplicationMaintenanceOptions>? maintenanceOptions = null)
         : base(options)
     {
         _tenantProvider = tenantProvider;
@@ -233,6 +238,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
         _userLookupService = userLookupService;
         _recordAccess = recordAccess;
         _organization = organization;
+        _immediateDispatchTimeout = (maintenanceOptions?.Value ?? new ApplicationMaintenanceOptions()).ImmediateDispatchTimeout;
     }
 
     public override int SaveChanges()
@@ -359,28 +365,26 @@ public class AppDbContext : DbContext, IApplicationDbContext
         return result;
     }
 
-    /// <summary>
-    /// How long one committed event's in-process handlers may run before the dispatch gives up on it and leaves it to
-    /// the outbox processor. A projection takes milliseconds; this only bounds a handler that hangs (a database locked
-    /// for longer than its command timeout).
-    /// </summary>
-    public static readonly TimeSpan ImmediateDispatchTimeout = TimeSpan.FromSeconds(30);
+    /// <summary>How long one committed event's in-process handlers may run (<see cref="ApplicationMaintenanceOptions.ImmediateDispatchTimeout"/>).</summary>
+    private readonly TimeSpan _immediateDispatchTimeout;
 
     /// <summary>
-    /// Brings the read models up to date with a save whose transaction has committed. Nothing the caller does now can
-    /// cancel it: the caller's token (an HTTP request's <c>RequestAborted</c> when a browser aborts its fetch, a
-    /// navigation, a closed tab, a proxy timeout) was for the write, and the write has happened, so a search, list or
-    /// count must show it when the save returns. Each event has a timeout of its own. When an event fails (a handler
-    /// error, or the timeout), it and the events after it are left to the outbox processor, which replays them in order:
-    /// a later event's handler may read what the failed one should have written (a link projection copies the incident's
-    /// number from the incident's read model), and would otherwise write a row that its replay then skips. Nothing is
-    /// lost: every outbox row was written in the same transaction, and none is marked processed here.
+    /// Brings the read models up to date with a save whose transaction has committed. Cancelling the caller's token
+    /// cannot stop it: that token (an HTTP request's <c>RequestAborted</c> when a browser aborts its fetch, a navigation,
+    /// a closed tab, a proxy timeout) was for the write, and the write has happened, so a search, list or count must show
+    /// it when the save returns. Each event has a timeout of its own (<see cref="ApplicationMaintenanceOptions.ImmediateDispatchTimeout"/>),
+    /// observed between database commands: on SQLite a command waiting on a locked database ends at the provider's
+    /// command timeout. When an event fails (a handler error, or the timeout), it and the events after it are left to
+    /// the outbox processor rather than dispatched here out of order: a later event's handler may read what the failed
+    /// one should have written (a link projection copies the incident's number from the incident's read model). The
+    /// processor delivers them in <c>OccurredOnUtc</c> order. Nothing is lost: every outbox row was written in the same
+    /// transaction, and none is marked processed here.
     /// </summary>
     private async Task DispatchCommittedEventsAsync(IReadOnlyList<IDomainEvent> domainEvents, Guid? tenantId)
     {
         for (var i = 0; i < domainEvents.Count; i++)
         {
-            using var timeout = new CancellationTokenSource(ImmediateDispatchTimeout);
+            using var timeout = new CancellationTokenSource(_immediateDispatchTimeout);
             try
             {
                 await _domainEventDispatcher.DispatchAsync(domainEvents[i], timeout.Token);

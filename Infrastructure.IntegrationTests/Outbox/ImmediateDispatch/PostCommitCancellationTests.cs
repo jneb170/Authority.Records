@@ -38,7 +38,8 @@ public sealed class PostCommitCancellationTests : IDisposable
     private readonly SqliteConnection _connection;
     private readonly ServiceProvider _provider;
     private readonly CancelAfterCommit _cancelAfterCommit = new();
-    private readonly FailOnce _failOnce = new();
+    private readonly MisbehaveOnce _misbehaveOnce = new();
+    private static readonly TimeSpan DispatchTimeout = TimeSpan.FromSeconds(2);
     private readonly Guid _jurisdictionId = Guid.NewGuid();
     private readonly Guid _agencyId = Guid.NewGuid();
     private readonly Guid _userId = Guid.NewGuid();
@@ -62,12 +63,13 @@ public sealed class PostCommitCancellationTests : IDisposable
         services.AddSingleton<IUserLookupService>(new TestUserNames(new Dictionary<Guid, string>()));
         services.AddScoped<IncidentFactory>(); // AddApplication() does not register domain factories
         // Before the application's handlers, so it runs first and its failure skips the projection of that event.
-        services.AddSingleton<INotificationHandler<IncidentCreatedDomainEvent>>(_failOnce);
+        services.AddSingleton<INotificationHandler<IncidentCreatedDomainEvent>>(_misbehaveOnce);
         services.AddApplication();
         // The outbox processor's next pass, as the host runs it.
         services.AddSingleton(new DomainEventTypeRegistry(typeof(IDomainEvent).Assembly));
         services.AddSingleton<IApplicationActivityTracker, ApplicationActivityTracker>();
-        services.AddSingleton(Options.Create(new ApplicationMaintenanceOptions()));
+        // A short dispatch timeout, so the hanging handler's test does not wait the production 30 s.
+        services.AddSingleton(Options.Create(new ApplicationMaintenanceOptions { ImmediateDispatchTimeout = DispatchTimeout }));
         services.AddScoped<DeadLetterQueueWriter>();
         _provider = services.BuildServiceProvider();
 
@@ -146,7 +148,7 @@ public sealed class PostCommitCancellationTests : IDisposable
     {
         var failing = NewIncident("Its handler fails once");
         var next = NewIncident("After the failure");
-        _failOnce.Target = failing.Id;
+        _misbehaveOnce.Fail(failing.Id);
 
         using (var scope = _provider.CreateScope())
         {
@@ -168,16 +170,46 @@ public sealed class PostCommitCancellationTests : IDisposable
             Assert.All(messages, m => Assert.Null(m.ProcessedOnUtc)); // never marked done by the immediate dispatch
         }
 
-        await new OutboxProcessor(
-            _provider,
-            _provider.GetRequiredService<DomainEventTypeRegistry>(),
-            _provider.GetRequiredService<IApplicationActivityTracker>(),
-            _provider.GetRequiredService<IOptions<ApplicationMaintenanceOptions>>(),
-            NullLogger<OutboxProcessor>.Instance).ProcessOutboxMessages(CancellationToken.None);
+        await RunOutboxPassAsync();
 
         Assert.True(await ReadModelExistsAsync(failing.Id), "the outbox's next pass delivers the failed event");
         Assert.True(await ReadModelExistsAsync(next.Id), "and the one after it");
     }
+
+    [Fact]
+    public async Task A_handler_that_hangs_is_given_up_on_at_the_dispatch_timeout_and_the_outbox_delivers_its_event()
+    {
+        var hanging = NewIncident("Its handler hangs once");
+        _misbehaveOnce.Hang(hanging.Id);
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+
+        using (var scope = _provider.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.Incidents.Add(hanging);
+            // No caller token at all, as a Blazor page sends: only the dispatch's own timeout can end the wait.
+            var save = db.SaveChangesAsync(CancellationToken.None);
+            var finished = await Task.WhenAny(save, Task.Delay(DispatchTimeout + TimeSpan.FromSeconds(20)));
+            Assert.True(finished == save, "the save returned: the dispatch gave up on the hanging handler");
+            await save;
+        }
+
+        watch.Stop();
+        Assert.True(watch.Elapsed >= DispatchTimeout, $"the dispatch waited for its timeout ({watch.Elapsed})");
+        Assert.True(_misbehaveOnce.HangWasCancelled, "the hanging handler's token was the dispatch's own, and it fired");
+        Assert.False(await ReadModelExistsAsync(hanging.Id), "the timed-out event waits for the outbox");
+
+        await RunOutboxPassAsync();
+
+        Assert.True(await ReadModelExistsAsync(hanging.Id), "the outbox's next pass delivers it");
+    }
+
+    private Task RunOutboxPassAsync() => new OutboxProcessor(
+        _provider,
+        _provider.GetRequiredService<DomainEventTypeRegistry>(),
+        _provider.GetRequiredService<IApplicationActivityTracker>(),
+        _provider.GetRequiredService<IOptions<ApplicationMaintenanceOptions>>(),
+        NullLogger<OutboxProcessor>.Instance).ProcessOutboxMessages(CancellationToken.None);
 
     private Incident NewIncident(string description) => new IncidentFactory().Create(new CreateIncidentRequest
     {
@@ -243,17 +275,37 @@ public sealed class PostCommitCancellationTests : IDisposable
         }
     }
 
-    /// <summary>Fails the first delivery of one incident's creation, as a handler bug or a locked database would.</summary>
-    private sealed class FailOnce : INotificationHandler<IncidentCreatedDomainEvent>
+    /// <summary>
+    /// Spoils the first delivery of one incident's creation: fails it, as a handler bug would, or hangs until its token
+    /// is cancelled, as a handler waiting on a locked database would.
+    /// </summary>
+    private sealed class MisbehaveOnce : INotificationHandler<IncidentCreatedDomainEvent>
     {
-        public Guid? Target { get; set; }
+        private Guid? _target;
+        private bool _hang;
 
-        public Task Handle(IncidentCreatedDomainEvent notification, CancellationToken cancellationToken)
+        public bool HangWasCancelled { get; private set; }
+
+        public void Fail(Guid incidentId) => (_target, _hang) = (incidentId, false);
+
+        public void Hang(Guid incidentId) => (_target, _hang) = (incidentId, true);
+
+        public async Task Handle(IncidentCreatedDomainEvent notification, CancellationToken cancellationToken)
         {
-            if (Target is not { } target || notification.IncidentId != target)
-                return Task.CompletedTask;
-            Target = null;
-            throw new InvalidOperationException("Simulated projection failure.");
+            if (_target is not { } target || notification.IncidentId != target)
+                return;
+            _target = null;
+            if (!_hang)
+                throw new InvalidOperationException("Simulated projection failure.");
+            try
+            {
+                await Task.Delay(Timeout.Infinite, cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                HangWasCancelled = true;
+                throw;
+            }
         }
     }
 
