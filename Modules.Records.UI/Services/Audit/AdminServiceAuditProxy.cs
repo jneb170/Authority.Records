@@ -97,20 +97,28 @@ public class AdminServiceAuditProxy<TService> : DispatchProxy where TService : c
         var ownPasswordChange = IsOwnPasswordChange(method, args, actor.UserId);
         using var accountWatch = ownPasswordChange ? AccountChangeWatch.Begin() : null;
 
+        // The services save through scopes of their own, which know neither the circuit nor the request: the account
+        // rows the call causes take this caller's actor and origin, and this row's correlation id.
+        var correlationId = Guid.NewGuid();
         T result;
-        try
+        using (_recorder.BeginCaller(actor, correlationId))
         {
-            result = await (Task<T>)Call(method, args)!;
-        }
-        catch (Exception exception)
-        {
-            if (accountWatch is not { Recorded: true })
-                await _recorder.RecordAsync(AsAccountRow(Describe(method, args, started, watch.Elapsed, result: null, exception) with { Actor = actor }, ownPasswordChange));
-            throw;
+            try
+            {
+                result = await (Task<T>)Call(method, args)!;
+            }
+            catch (Exception exception)
+            {
+                if (accountWatch is not { Recorded: true })
+                    await _recorder.RecordAsync(AsAccountRow(Describe(method, args, started, watch.Elapsed, result: null, exception)
+                        with { Actor = actor, CorrelationId = correlationId }, ownPasswordChange));
+                throw;
+            }
         }
 
         if (accountWatch is not { Recorded: true })
-            await _recorder.RecordAsync(AsAccountRow(Describe(method, args, started, watch.Elapsed, result, exception: null) with { Actor = actor }, ownPasswordChange));
+            await _recorder.RecordAsync(AsAccountRow(Describe(method, args, started, watch.Elapsed, result, exception: null)
+                with { Actor = actor, CorrelationId = correlationId }, ownPasswordChange));
         return result;
     }
 
@@ -142,17 +150,23 @@ public class AdminServiceAuditProxy<TService> : DispatchProxy where TService : c
         var actor = _recorder.ReadActor();
         var started = _clock.GetUtcNow().UtcDateTime;
         var watch = Stopwatch.StartNew();
-        try
+        var correlationId = Guid.NewGuid();
+        using (_recorder.BeginCaller(actor, correlationId))
         {
-            await (Task)Call(method, args)!;
-        }
-        catch (Exception exception)
-        {
-            await _recorder.RecordAsync(Describe(method, args, started, watch.Elapsed, result: null, exception) with { Actor = actor });
-            throw;
+            try
+            {
+                await (Task)Call(method, args)!;
+            }
+            catch (Exception exception)
+            {
+                await _recorder.RecordAsync(Describe(method, args, started, watch.Elapsed, result: null, exception)
+                    with { Actor = actor, CorrelationId = correlationId });
+                throw;
+            }
         }
 
-        await _recorder.RecordAsync(Describe(method, args, started, watch.Elapsed, result: null, exception: null, hasResult: false) with { Actor = actor });
+        await _recorder.RecordAsync(Describe(method, args, started, watch.Elapsed, result: null, exception: null, hasResult: false)
+            with { Actor = actor, CorrelationId = correlationId });
     }
 
     private object? Call(MethodInfo method, object?[] args)

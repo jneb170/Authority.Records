@@ -103,7 +103,7 @@ public sealed class AuditingUserManager(
             var context = services.GetRequiredService<AuthDbContext>();
             var tokenizer = services.GetService<IAuditIdentifierTokenizer>() ?? new NoAuditIdentifierTokenizer();
             using var timeout = new CancellationTokenSource(AuditWriteLimits.WriteTimeout);
-            var rows = await new AccountChangeReader(context, tokenizer, Actor(), Origin(), AuditScope.Current?.CorrelationId)
+            var rows = await new AccountChangeReader(context, tokenizer, Actor(), Origin(), AccountAuditContext.Current?.CorrelationId)
                 .RefusedPasswordAsync(user, step, result, timeout.Token);
 
             // A scope of its own, for the reason AccountAuditInterceptor gives.
@@ -132,8 +132,11 @@ public sealed class AuditingUserManager(
         }
     }
 
+    /// <summary>The caller's actor first (<see cref="AccountAuditContext"/>), as <see cref="AccountAuditInterceptor"/> reads it.</summary>
     private (Guid? JurisdictionId, Guid? AgencyId, Guid? UserId) Actor()
     {
+        if (AccountAuditContext.Current is { } caller)
+            return caller.Actor;
         try
         {
             return services.GetService<ITenantProvider>() is { } tenant ? AuditActor.Of(tenant) : (null, null, null);
@@ -146,6 +149,8 @@ public sealed class AuditingUserManager(
 
     private IAuditOrigin Origin()
     {
+        if (AccountAuditContext.Current is { } caller)
+            return caller;
         try
         {
             return services.GetService<IAuditOrigin>() ?? SystemAuditOrigin.Instance;

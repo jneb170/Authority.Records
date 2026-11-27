@@ -99,6 +99,24 @@ public sealed class AdminServiceAuditProxyTests : IDisposable
     }
 
     [Fact]
+    public async Task An_administrators_change_is_an_account_row_with_the_callers_actor_and_origin()
+    {
+        // The service saves through a scope of its own (#338), whose origin is System and whose tenant knows no one: the
+        // account row takes the caller's, read by the proxy, and the Admin row's correlation id (CJIS AU-3).
+        var user = await _host.CreateUserAsync("officer@example.test");
+        var before = _host.AuditRows.Count;
+
+        Assert.True((await Users(Super()).ResetPasswordAsync(user.Id, "N3w-Secret-Phrase!")).Succeeded);
+
+        var admin = Assert.Single(_rows.Entries);
+        var account = Assert.Single(_host.AuditRows.Skip(before), r => r.Category == AuditCategories.Account);
+        Assert.Equal(AccountActions.PasswordChanged, account.ActionType);
+        Assert.Equal((AdminUser, AuditSources.Web, "203.0.113.4", "session-7"),
+            (account.UserId!.Value, account.Source, account.ClientAddress, account.SessionId));
+        Assert.Equal(admin.CorrelationId, account.CorrelationId);
+    }
+
+    [Fact]
     public async Task A_missing_user_is_recorded_as_not_found()
     {
         var missing = Guid.NewGuid().ToString();

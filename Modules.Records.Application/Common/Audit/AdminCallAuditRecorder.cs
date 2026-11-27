@@ -32,7 +32,8 @@ public sealed record AdminCallAudit(
     Exception? Exception = null,
     (Guid? JurisdictionId, Guid? AgencyId, Guid? UserId)? Actor = null,
     string? AccountAction = null,
-    string? Message = null);
+    string? Message = null,
+    Guid? CorrelationId = null);
 
 /// <summary>
 /// Writes the <see cref="AuditKind.Admin"/> row for a call to an administration service that reads and writes
@@ -77,6 +78,13 @@ public sealed class AdminCallAuditRecorder(
 
     /// <summary>The caller's jurisdiction, agency and user (D19), to read before the call.</summary>
     public (Guid? JurisdictionId, Guid? AgencyId, Guid? UserId) ReadActor() => AuditActor.Of(tenant);
+
+    /// <summary>
+    /// Makes the caller's actor and origin, read here in the caller's scope, those of every account change the call
+    /// saves (<see cref="AccountAuditContext"/>), under the call's own correlation id.
+    /// </summary>
+    public IDisposable BeginCaller((Guid? JurisdictionId, Guid? AgencyId, Guid? UserId) actor, Guid correlationId) =>
+        AccountAuditContext.Begin(new AccountAuditContext.Caller(actor, origin.Source, origin.ClientAddress, origin.SessionId, correlationId));
 
     public async Task RecordAsync(AdminCallAudit call)
     {
@@ -159,7 +167,7 @@ public sealed class AdminCallAuditRecorder(
             Source = origin.Source,
             ClientAddress = origin.ClientAddress,
             SessionId = origin.SessionId,
-            CorrelationId = Guid.NewGuid(),
+            CorrelationId = call.CorrelationId ?? Guid.NewGuid(),
             DurationMs = (int)Math.Min(int.MaxValue, call.Elapsed.TotalMilliseconds),
             Subjects = call.Subjects,
             ResultCount = call.ResultCount,

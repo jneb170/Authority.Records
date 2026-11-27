@@ -86,7 +86,7 @@ public sealed class AccountAuditInterceptor(IServiceProvider services) : SaveCha
         try
         {
             var tokenizer = services.GetService<IAuditIdentifierTokenizer>() ?? new NoAuditIdentifierTokenizer();
-            rows = await new AccountChangeReader(context, tokenizer, Actor(), Origin(), AuditScope.Current?.CorrelationId)
+            rows = await new AccountChangeReader(context, tokenizer, Actor(), Origin(), CorrelationId())
                 .ReadAsync(cancellationToken);
         }
         catch (OperationCanceledException)
@@ -98,7 +98,7 @@ public sealed class AccountAuditInterceptor(IServiceProvider services) : SaveCha
         {
             // A change that cannot be described is still a change: it is recorded as one, with no detail.
             Logger.LogCritical(exception, "An account change could not be described for the audit trail; it is recorded without its detail.");
-            rows = [AccountChangeReader.Undescribed(Actor(), Origin(), AuditScope.Current?.CorrelationId)];
+            rows = [AccountChangeReader.Undescribed(Actor(), Origin(), CorrelationId())];
         }
 
         if (rows.Count > 0)
@@ -158,8 +158,17 @@ public sealed class AccountAuditInterceptor(IServiceProvider services) : SaveCha
             _pending.Remove(context);
     }
 
+    /// <summary>The caller's correlation id: the administration call's or the request's, so its rows join this one.</summary>
+    private static Guid? CorrelationId() => AccountAuditContext.Current?.CorrelationId;
+
+    /// <summary>
+    /// The caller's actor. The administration services save through scopes of their own, whose tenant provider knows no
+    /// one, so the caller's own (<see cref="AccountAuditContext"/>) comes first.
+    /// </summary>
     private (Guid? JurisdictionId, Guid? AgencyId, Guid? UserId) Actor()
     {
+        if (AccountAuditContext.Current is { } caller)
+            return caller.Actor;
         try
         {
             return services.GetService<ITenantProvider>() is { } tenant ? AuditActor.Of(tenant) : (null, null, null);
@@ -172,8 +181,11 @@ public sealed class AccountAuditInterceptor(IServiceProvider services) : SaveCha
         }
     }
 
+    /// <summary>The caller's origin, for the reason <see cref="Actor"/> gives; this scope's when there is no caller.</summary>
     private IAuditOrigin Origin()
     {
+        if (AccountAuditContext.Current is { } caller)
+            return caller;
         try
         {
             return services.GetService<IAuditOrigin>() ?? SystemAuditOrigin.Instance;
