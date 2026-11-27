@@ -1,7 +1,7 @@
 // Names over /api/v1/names (Modules.Records.UI/Api/NameApiEndpoints.cs). One query-key factory, so every mutation
 // invalidates exactly what it changed. A name in a response carries its SSN masked (***-**-1234); nothing here
 // unmasks or stores it.
-import { keepPreviousData, queryOptions } from '@tanstack/react-query';
+import { keepPreviousData, queryOptions, type QueryClient } from '@tanstack/react-query';
 import { api, unwrap } from '../../api/client';
 import type { components } from '../../api/schema.gen';
 
@@ -46,7 +46,21 @@ export const nameKeys = {
   list: (params: NameListParams, dobFrom: string | undefined, dobTo: string | undefined) =>
     ['names', 'list', params, dobFrom, dobTo] as const,
   detail: (id: string) => ['names', 'detail', id] as const,
+  /** Set once this screen deleted the name (`markNameDeleted`); never fetched. */
+  deleted: (id: string) => ['names', 'deleted', id] as const,
 };
+
+/** Records that this session deleted the name, before anything reads it again (`unlessDeleted`). */
+export const markNameDeleted = (queryClient: QueryClient, id: string) =>
+  queryClient.setQueryData(nameKeys.deleted(id), true);
+
+/**
+ * For a read of one name that a deleted name answers with 404: `enabled` evaluated when a fetch is decided, from the
+ * cache, so a read set off in the same tick as the delete (an invalidation, a focus) is skipped too, where an
+ * `enabled` from the last render would let it through.
+ */
+export const unlessDeleted = (queryClient: QueryClient, id: string) => () =>
+  queryClient.getQueryData<boolean>(nameKeys.deleted(id)) !== true;
 
 /**
  * One page of names. `dobFrom` and `dobTo` are the date-of-birth bounds after the ages were turned into dates

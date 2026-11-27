@@ -2,7 +2,7 @@
 // Modify again that fails, Enter while read only, and the possible-duplicate round trip. The router, the session and
 // the API are replaced as in NameScreen.test.tsx.
 import type { ReactNode } from 'react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
@@ -27,6 +27,8 @@ const blocker: { shouldBlock: () => boolean } = { shouldBlock: () => false };
 let record: Name;
 
 const saveName = vi.fn();
+// Each read of the record through its query.
+const readsOfRecord = vi.fn(() => Promise.resolve(record));
 // "Show the newest version" reads the record outside the cache; by default as the test's record now is.
 const readName = vi.fn();
 const deleteName = vi.fn();
@@ -92,7 +94,7 @@ vi.mock('../../locks/useRecordLock', async () => {
 });
 vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
-  nameQuery: (id: string) => ({ queryKey: ['names', 'detail', id], queryFn: () => Promise.resolve(record) }),
+  nameQuery: (id: string) => ({ queryKey: ['names', 'detail', id], queryFn: () => readsOfRecord() as unknown }),
   picklistQuery: (type: string) => ({ queryKey: ['picklists', type], queryFn: () => Promise.resolve([]) }),
   displayNamesQuery: (ids: string[]) => ({
     queryKey: ['users', 'display-names', ids],
@@ -256,13 +258,27 @@ describe('the name editor', () => {
   });
 
   it('deletes after confirming, and leaves for the list with the record number', async () => {
-    deleteName.mockResolvedValue(undefined);
+    // From the delete on, count the reads of the record; the leave sets off an invalidation in the same chain, while
+    // the screen is still mounted (navigate is a mock), as an invalidation can in the app.
+    deleteName.mockImplementation(() => {
+      readsOfRecord.mockClear();
+      return Promise.resolve(undefined);
+    });
+    navigate.mockImplementationOnce(() => client.invalidateQueries({ queryKey: ['names'] }));
     const u = await open();
     await u.click(screen.getByRole('button', { name: 'Delete name' }));
     await u.click(screen.getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(navigate).toHaveBeenCalled());
     expect(deleteName).toHaveBeenCalledWith(base.id);
     expect(navigate.mock.calls[0]?.[0]).toMatchObject({ to: '/names', state: { nameDeleted: 10000 } });
+    // The deleted name is never read again (it answers 404): not by that invalidation, nor on focus.
+    await act(async () => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    focusManager.setFocused(undefined);
+    expect(readsOfRecord).not.toHaveBeenCalled();
   });
 
   it('moves focus to the SSN field on Replace, and back to Replace on Keep current', async () => {
@@ -428,6 +444,27 @@ describe('the name editor', () => {
     await u.click(screen.getByRole('button', { name: /^Save/ }));
     await waitFor(() => expect(saveName).toHaveBeenCalledTimes(2));
     expect(saveName.mock.calls[1]?.[1]).toMatchObject({ lastOrBusinessName: 'Carver', expectedVersion: 'v3' });
+  });
+
+  it('takes a newer read into the fields the user has not changed, and keeps what they typed', async () => {
+    saveName.mockResolvedValue({ ...base, version: 'v3' });
+    const u = await open({ ...base, version: 'v1' } as Name);
+    await u.clear(lastName());
+    await u.type(lastName(), 'Cartwright');
+    act(() => client.setQueryData(['names', 'detail', base.id], { ...base, firstName: 'Mark', version: 'v2' }));
+    const first = screen.getByRole('textbox', { name: /First name/ });
+    await waitFor(() => expect(first).toHaveValue('Mark'));
+    expect(lastName()).toHaveValue('Cartwright');
+    // Still unsaved: leaving asks first.
+    expect(blocker.shouldBlock()).toBe(true);
+    await u.click(screen.getByRole('button', { name: /^Save/ }));
+    await waitFor(() => expect(saveName).toHaveBeenCalledTimes(1));
+    // The version stays the one the edit began with.
+    expect(saveName.mock.calls[0]?.[1]).toMatchObject({
+      lastOrBusinessName: 'Cartwright',
+      firstName: 'Mark',
+      expectedVersion: 'v1',
+    });
   });
 
   it('shows a delete the lock refuses only in the banner, not twice', async () => {

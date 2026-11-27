@@ -29,8 +29,10 @@ import {
   nameLockRoutes,
   nameQuery,
   NamePicklists,
+  markNameDeleted,
   readName,
   saveName,
+  unlessDeleted,
   type Name,
 } from './api';
 import './notice';
@@ -56,11 +58,19 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function NameScreen({ id }: { id: string }) {
   const valid = uuid.test(id);
-  const { data: name, error } = useQuery({ ...nameQuery(id), refetchOnWindowFocus: true, enabled: valid });
+  const queryClient = useQueryClient();
+  // Never read again once deleted here: the deleted name answers 404.
+  const readable = unlessDeleted(queryClient, id);
+  const { data: name, error } = useQuery({
+    ...nameQuery(id),
+    refetchOnWindowFocus: true,
+    enabled: valid ? readable : false,
+  });
   // The agency's settings decide "today" (for ages), the zone and clock of the record's times and the lock timeout:
   // never guessed.
   const { data: settings, error: settingsError } = useAgencySettings();
-  if (!valid || isProblem(error, ProblemCodes.notFound)) return <NameNotFound />;
+  // Deleted here (a visit after leaving it): gone, with nothing read.
+  if (!valid || isProblem(error, ProblemCodes.notFound) || (!name && !readable())) return <NameNotFound />;
   // A failed read again (on focus) keeps the name on screen, with any unsaved edits; only a first load shows the error.
   if (error && !name) return <ProblemMessage error={error} action="Could not load the name" />;
   if (settingsError) return <ProblemMessage error={settingsError} action="Could not load your agency's settings" />;
@@ -110,10 +120,14 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
   });
   const { control, handleSubmit, reset, formState, watch } = form;
 
-  // A fresh read of the record (after a save, on focus) replaces the values unless the user has unsaved edits.
+  // A fresh read of the record (after a save, on focus) replaces every value the user has not changed; what they
+  // changed stays. `keepDirtyValues` asks the form's own state when the read lands, not the last render's: a read
+  // landing just as the user types (another window opened, focus came back) must not drop the keystrokes.
+  // `keepDirty` too: without it React Hook Form keeps the changed fields but says the form is clean, and the leave
+  // guard, the version the edit began with and the unsaved-changes notices all follow `isDirty`.
   useEffect(() => {
-    if (!formState.isDirty) reset(defaults);
-  }, [defaults, formState.isDirty, reset]);
+    reset(defaults, { keepDirtyValues: true, keepDirty: true });
+  }, [defaults, reset]);
 
   // Renew the lock on input, as the Blazor page does on activity.
   useEffect(() => {
@@ -176,21 +190,18 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
     setDeleteError(undefined);
     try {
       await deleteName(name.id);
-      // The delete released the lock on the server: end it here without a release call or a read of the deleted
-      // record, and leave. The record's read is never removed or read again here: removing a query that is still
-      // watched reads it again at once, and the deleted record answers 404. It is only marked stale, so a later visit
-      // reads it again (and finds it gone); the lists are read again.
+      // The delete released the lock on the server: end it here without a release call, and leave. The deleted
+      // record is never read again (it answers 404): it is marked deleted first, which `unlessDeleted` reads whenever
+      // a fetch is decided, so its query can be dropped even while something still watches it, and a later visit
+      // says "Name not found". The lists are read again.
+      markNameDeleted(queryClient, name.id);
       deleted.current = true;
       lock.markReleased();
       reset(defaults);
-      const detail = nameKeys.detail(name.id);
-      await queryClient.cancelQueries({ queryKey: detail });
+      await queryClient.cancelQueries({ queryKey: nameKeys.detail(name.id) });
       await navigate({ to: '/names', search: lastNameSearch(user.userId), state: { nameDeleted: name.recordNumber } });
-      await queryClient.invalidateQueries({ queryKey: detail, exact: true, refetchType: 'none' });
-      await queryClient.invalidateQueries({
-        queryKey: nameKeys.all,
-        predicate: (q) => !(q.queryKey[1] === 'detail' && q.queryKey[2] === name.id),
-      });
+      queryClient.removeQueries({ queryKey: nameKeys.detail(name.id), exact: true });
+      await queryClient.invalidateQueries({ queryKey: nameKeys.all });
     } catch (e) {
       // A lock refusal is the banner's to show, as on save.
       if (!(e instanceof ApiProblem && e.isLockConflict)) setDeleteError(e);
