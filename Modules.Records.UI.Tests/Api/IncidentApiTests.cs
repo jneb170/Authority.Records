@@ -469,6 +469,24 @@ public sealed class IncidentApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
     }
 
     [Fact]
+    public async Task ChargesInEffect_AnswersForTheAgencysChargesOnly_AndNeedsAtLeastOne()
+    {
+        var officer = await host.CreateUserAsync(RoleNames.Officer);
+        using var client = await host.SignedInAsync(officer);
+        var chargeId = await host.AddChargeAsync(ApiTestHost.AgencyA, $"In effect {Guid.NewGuid():N}");
+        var otherAgencys = await host.AddChargeAsync(ApiTestHost.AgencyB, $"Elsewhere {Guid.NewGuid():N}");
+
+        // A charge with no period is always in effect; another agency's charge is not answered for.
+        var response = await client.GetAsync($"/api/v1/charges/in-effect?on=2024-06-15&ids={chargeId}&ids={otherAgencys}");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var answer = Assert.Single((await response.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json)).EnumerateArray());
+        Assert.Equal(chargeId, answer.GetProperty("chargeId").GetGuid());
+        Assert.True(answer.GetProperty("inEffect").GetBoolean());
+
+        await Problem.ReadAsync(await client.GetAsync("/api/v1/charges/in-effect?on=2024-06-15"), HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
     public async Task OpenApiDocument_RequiresSignInOutsideDevelopment_AndDescribesTheIncidentRoutes()
     {
         using var anonymous = host.NewClient();

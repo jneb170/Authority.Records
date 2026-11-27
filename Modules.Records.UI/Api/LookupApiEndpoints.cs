@@ -1,4 +1,5 @@
 using MediatR;
+using Modules.Records.Application.Charges.Queries.GetChargesInEffect;
 using Modules.Records.Application.Charges.Queries.SearchCharges;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Picklists.Queries.GetPicklistItems;
@@ -36,6 +37,14 @@ public static class LookupApiEndpoints
         lookups.MapGet("/charges", SearchChargesAsync)
             .WithSummary("Search the agency's active charges, as the charge picker does");
 
+        lookups.MapGet("/charges/in-effect", GetChargesInEffectAsync)
+            .WithSummary("Whether each of these charges was in effect on an offense date, by the rule a report's save applies")
+            .WithDescription(
+                "Repeat ids for each charge (?on=2024-06-15&ids=...&ids=...), 1 to 100 of them. A screen shows its " +
+                "\"not in effect\" warning from this rather than from a charge's raw dates: a row of the first state " +
+                "list the agency imported counts as in effect before that list's date. Charges outside the agency's " +
+                "catalog are left out.");
+
         return lookups;
     }
 
@@ -48,6 +57,11 @@ public static class LookupApiEndpoints
     /// <param name="ids">The picklist item ids, repeated.</param>
     private static Task<Dictionary<Guid, string>> GetPicklistItemLabelsAsync(Guid[]? ids, ISender sender, CancellationToken ct) =>
         sender.Send(new GetPicklistItemsByIdsQuery(ids ?? []), ct);
+
+    /// <param name="on">The offense date, in the agency's calendar.</param>
+    /// <param name="ids">The charge ids, repeated.</param>
+    private static Task<IReadOnlyList<ChargeInEffectDto>> GetChargesInEffectAsync(DateOnly on, Guid[]? ids, ISender sender, CancellationToken ct) =>
+        sender.Send(new GetChargesInEffectQuery(on, ids ?? []), ct);
 
     /// <param name="q">Words matched against the offense literal, statute, DPS offense code, NIBRS code and level.</param>
     /// <param name="citationEligibleOnly">Only charges a citation may carry.</param>
