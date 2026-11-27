@@ -8,9 +8,11 @@ namespace Modules.Records.Application.Incidents;
 /// <summary>
 /// Which incidents an arrest or a citation may be linked to or unlinked from (the conductor's ruling after QA's test of
 /// arrest links, 1.25 PR 8): not a voided one, which is kept read-only with its reason, and not an archived one, the
-/// permanent record. The incident's own modify rule refuses both for the rest of what it says
-/// (<c>DefaultAuthorizationPolicy.EnsureCanModify</c>: its offenses, victims, offenders and charge links), with the same
-/// codes, <c>record.voided</c> and <c>record.archived</c>. Every path that adds or removes an
+/// permanent record, as the incident's own modify rule refuses both for the rest of what it says
+/// (<c>DefaultAuthorizationPolicy.EnsureCanModify</c>: its offenses, victims, offenders and charge links). The refusal
+/// has codes of its own, <see cref="IncidentLinkRefusedException.VoidedCode"/> and
+/// <see cref="IncidentLinkRefusedException.ArchivedCode"/>, and names the incident, so a screen can tell "the incident
+/// you are linking" from the record it is saving (the Arrests (web) review). Every path that adds or removes an
 /// <see cref="Domain.Entities.IncidentArrestLink"/> asks it (the arrest create and save, which the pages and the API
 /// send, and the link and unlink commands, which nothing sends today), for only the links it actually adds or removes.
 /// The citation paths (<see cref="Domain.Entities.IncidentCitationLink"/>) are the citations session's to add.
@@ -25,15 +27,35 @@ internal static class IncidentLinkRules
         var frozen = await db.Incidents
             .AsNoTracking()
             .Where(i => incidentIds.Contains(i.Id) && (i.Status == RecordStatus.Voided || i.Status == RecordStatus.Archived))
-            .Select(i => new { i.RecordNumber, i.Status })
+            .OrderBy(i => i.RecordNumber)
+            .Select(i => new { i.Id, i.RecordNumber, i.Status })
             .FirstOrDefaultAsync(cancellationToken);
         if (frozen is null)
             return;
 
         throw frozen.Status == RecordStatus.Voided
-            ? new DomainException("record.voided",
+            ? new IncidentLinkRefusedException(IncidentLinkRefusedException.VoidedCode, frozen.Id, frozen.RecordNumber,
                 $"Incident {frozen.RecordNumber} has been voided: no arrest or citation can be linked to it or unlinked from it.")
-            : new DomainException("record.archived",
+            : new IncidentLinkRefusedException(IncidentLinkRefusedException.ArchivedCode, frozen.Id, frozen.RecordNumber,
                 $"Incident {frozen.RecordNumber} is archived: no arrest or citation can be linked to it or unlinked from it.");
     }
+}
+
+/// <summary>
+/// A link to or from an incident refused because of the incident (<see cref="IncidentLinkRules"/>): its id and record
+/// number name it, so the HTTP API's 422 carries them (<c>incidentId</c>, <c>incidentRecordNumber</c>). The caller sent
+/// the id, or holds it from the record's own links, and the message already gave the number.
+/// </summary>
+public sealed class IncidentLinkRefusedException(string code, Guid incidentId, long incidentRecordNumber, string message)
+    : DomainException(code, message)
+{
+    /// <summary>The incident is voided.</summary>
+    public const string VoidedCode = "incident.link.voided";
+
+    /// <summary>The incident is archived.</summary>
+    public const string ArchivedCode = "incident.link.archived";
+
+    public Guid IncidentId { get; } = incidentId;
+
+    public long IncidentRecordNumber { get; } = incidentRecordNumber;
 }

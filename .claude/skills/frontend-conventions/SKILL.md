@@ -109,8 +109,14 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
   screen while another user saves the record; when this user takes the lock again and saves, every field they did not
   edit must go back as the newest read has it, or the other user's change is silently reverted (the save request
   carries no version, so the server cannot refuse it). Refresh the form from each new read with
-  `reset(latest, { keepDirtyValues: true })` and build the body from the dirty fields over the newest read
-  (`withLatest` in `web/src/features/incidents/incidentForm.ts`, used in `IncidentScreen.tsx`).
+  `useRefreshFromRead(form, latest)` (`web/src/components/formRefresh.ts`) and build the body from the dirty fields
+  over the newest read (`withLatest` in `web/src/features/incidents/incidentForm.ts`, used in `IncidentScreen.tsx`).
+- **A form refreshed from a read while it has edits resets with both `keepDirtyValues` and `keepDirty`**; never gate
+  the reset on a render-time `formState.isDirty` (skipping the refresh while dirty loses the newer read's untouched
+  fields, the problem the rule above solves). With `keepDirtyValues` alone react-hook-form 7.66 renders once with `isDirty`
+  false, and in that render the leave guard lets go and the record version the edit began from follows the newer read,
+  so a stale save is no longer refused. `useRefreshFromRead` does it, and `useEditBaseVersion` keeps the version
+  (`formRefresh.test.tsx`).
 - **The server is the authority.** After a 400 `validation`, `applyServerErrors` puts each error on the field it
   names, through one map from the validator's property names (`serverFields` in `IncidentScreen.tsx`); the rest go
   to the summary. Any other problem is a `ProblemMessage`, never a field error.
@@ -132,8 +138,9 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
   the agency's (`settings.lockTimeoutSeconds`).
 - Pass `onLockChanged` that invalidates the record's queries, so `isLocked` and `lockedByUserId` are re-read after
   Modify, Save and Release.
-- A 409 lock conflict keeps the user's edits on screen; the banner names the holder when the 409 does (the record
-  itself carries only the holder's id, so on load it says "another user"). The banner shows lock refusals itself, so
+- A 409 lock conflict keeps the user's edits on screen; the banner names the holder when the 409 does. The record
+  itself carries only the holder's id: for `records.read` holders, resolve it with `GET /users/display-names` and pass
+  the name as `holder` (`displayNamesQuery` in `features/locations/api.ts`); without it, say "another user". The banner shows lock refusals itself, so
   a save's `catch` leaves them to it (`e instanceof ApiProblem && e.isLockConflict`, `IncidentScreen.tsx`) rather
   than show the same refusal twice.
 - **Lock take-over** (issue #127) is the banner's, for every record type the API can take a lock over on

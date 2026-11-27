@@ -47,7 +47,7 @@ public sealed class LinkChargeToArrestHandler : IRequestHandler<LinkChargeToArre
             throw new InvalidOperationException("Only active charges can be linked.");
 
         await ChargeAvailability.EnsureOfferedAsync(_dbContext, agencyId, [charge], cancellationToken);
-        await ChargeAvailability.EnsureInEffectAsync(_dbContext, jurisdictionId, agencyId, [charge], DateOnly.FromDateTime(arrest.ArrestedAt), cancellationToken);
+        await ChargeAvailability.EnsureInEffectAsync(_dbContext, agencyId, [charge], DateOnly.FromDateTime(arrest.ArrestedAt), "arrest", cancellationToken);
 
         _dbContext.ArrestChargeLinks.Add(new ArrestChargeLink(jurisdictionId, request.ArrestId, request.ChargeId, userId));
         await _dbContext.SaveChangesAsync(cancellationToken);

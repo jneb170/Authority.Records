@@ -41,6 +41,56 @@ public static partial class NibrsCodes
     };
 
     // ---------------------------------------------------------------------
+    // Arrestee segment and Group B Arrest Report segment (DE 40 to 52)
+    // ---------------------------------------------------------------------
+
+    public static readonly NibrsCodeList TypeOfArrest = new("DE 43", "Type of Arrest",
+    [
+        C("O", "On-View Arrest (without a warrant or previous incident report)"),
+        C("S", "Summoned/Cited (not taken into custody)"),
+        C("T", "Taken Into Custody (based on a warrant and/or previously submitted incident report)"),
+    ]);
+
+    /// <summary>A citation is always reported with DE 43 = S, summoned or cited.</summary>
+    public const string SummonedOrCited = "S";
+
+    public static readonly NibrsCodeList MultipleArresteeSegments = new("DE 44", "Multiple Arrestee Segments Indicator",
+    [
+        C("C", "Count Arrestee"),
+        C("M", "Multiple"),
+        C("N", "Not Applicable"),
+    ]);
+
+    /// <summary>DE 46. 01 = Unarmed cannot be entered with another value (errors 607, 707).</summary>
+    public static readonly NibrsCodeList ArresteeArmedWith = new("DE 46", "Arrestee Was Armed With",
+    [
+        C("01", "Unarmed"),
+        C("11", "Firearm (type not stated)"),
+        C("12", "Handgun"),
+        C("13", "Rifle"),
+        C("14", "Shotgun"),
+        C("15", "Other Firearm"),
+        C("16", "Lethal Cutting Instrument"),
+        C("17", "Club/Blackjack/Brass Knuckles"),
+    ], "01");
+
+    public static readonly NibrsCodeList ArresteeResidentStatus = new("DE 51", "Resident Status of Arrestee",
+    [
+        C("R", "Resident"),
+        C("N", "Nonresident"),
+        C("U", "Unknown"),
+    ]);
+
+    public static readonly NibrsCodeList JuvenileDisposition = new("DE 52", "Disposition of Arrestee Under 18",
+    [
+        C("H", "Handled Within Department (released to parents, released with warning, etc.)"),
+        C("R", "Referred to Other Authorities (juvenile court, probation, welfare agency, other police agency, adult court, etc.)"),
+    ]);
+
+    /// <summary>DE 52 applies to an arrestee under 18 by the FBI's definition, whatever the state's adult age.</summary>
+    public const int JuvenileDispositionAgeLimit = 18;
+
+    // ---------------------------------------------------------------------
     // Offense segment
     // ---------------------------------------------------------------------
 

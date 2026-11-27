@@ -34,7 +34,7 @@ namespace Infrastructure.IntegrationTests.Review;
 /// the real handlers, authorization and validation behaviors, the save-time freeze, projections and audit, on
 /// SQLite. Denials are written first.
 /// </summary>
-public sealed class IncidentReviewFlowTests : IDisposable
+public sealed partial class IncidentReviewFlowTests : IDisposable
 {
     private static readonly Guid JurisdictionId = Guid.NewGuid();
     private static readonly Guid AgencyA = Guid.NewGuid();

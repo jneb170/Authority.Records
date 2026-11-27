@@ -106,7 +106,7 @@ public sealed class CreateArrestHandler : IRequestHandler<CreateArrestCommand, l
 
         var chargeIds = request.ChargeIds?.Distinct().ToList() ?? [];
         await ChargeAvailability.EnsureLinkableToNewRecordAsync(
-            _dbContext, jurisdictionId, agencyId, chargeIds, DateOnly.FromDateTime(arrestedAtLocal), cancellationToken);
+            _dbContext, jurisdictionId, agencyId, chargeIds, DateOnly.FromDateTime(arrestedAtLocal), "arrest", cancellationToken);
 
         var incidentRecordNumbers = request.IncidentRecordNumbers
             .Distinct()

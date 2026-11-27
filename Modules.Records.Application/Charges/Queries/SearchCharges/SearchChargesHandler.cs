@@ -49,13 +49,11 @@ public sealed partial class SearchChargesHandler : IRequestHandler<SearchCharges
 
         if (request.EffectiveOn is { } requested)
         {
-            // Before the oldest DPS list loaded there is nothing better than that list, so an older
-            // offense date is served from it rather than from agency rows alone. A create's charges are held to the
-            // same date (ChargeAvailability.EnsureLinkableToNewRecordAsync).
-            var on = await ChargeAvailability.EffectiveDateAsync(catalog, requested, cancellationToken);
-
-            query = query.Where(c => (c.EffectiveFrom == null || c.EffectiveFrom <= on) &&
-                                     (c.EffectiveTo == null || c.EffectiveTo >= on));
+            // What the catalog knows of each period (specification 1.2, section 2A): before the first
+            // state list loaded there is nothing better than that list, so an older offense date is
+            // served from it; an agency-defined row's own statute dates still hold.
+            var firstListDate = await ChargeEffectivePeriods.FirstListDateAsync(_dbContext, agencyId, cancellationToken);
+            query = query.Where(ChargeEffectivePeriods.InEffectOn(requested, firstListDate));
         }
         else if (!request.IncludeHistorical)
             query = query.Where(c => c.EffectiveTo == null);
