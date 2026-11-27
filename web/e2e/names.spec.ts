@@ -238,7 +238,7 @@ test('deleting a name leaves for the list, where the notice says so and keeps fo
   await expect(notice).toBeVisible();
   // The notice keeps focus once the page has settled: the shell's focus-on-navigate does not take it back to the
   // heading for the replace navigation that clears the notice from history.
-  const wrapper = page.locator('[tabindex="-1"]').filter({ has: notice });
+  const wrapper = notice.locator('xpath=ancestor::div[@tabindex="-1"][1]');
   await expect(wrapper).toBeFocused();
   await page.waitForTimeout(500);
   await expect(wrapper).toBeFocused();
