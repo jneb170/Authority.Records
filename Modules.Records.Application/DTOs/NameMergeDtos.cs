@@ -58,7 +58,6 @@ public sealed record NameMergeSummaryDto(
     Guid MergedByUserId,
     string Reason,
     IReadOnlyList<MatchEvidenceDto> Evidence,
-    int EntryCount,
     DateTime? UnmergedAtUtc,
     Guid? UnmergedByUserId,
     string? UnmergeReason,

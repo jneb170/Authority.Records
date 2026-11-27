@@ -1,0 +1,197 @@
+// Citations over /api/v1/citations (Modules.Records.UI/Api/CitationApiEndpoints.cs, #296). One query-key factory, so
+// every mutation invalidates exactly what it changed. The defendant snapshot's SSN comes back masked (***-**-1234):
+// nothing here unmasks, logs or stores it, and no query key or URL carries one. The description search goes in a POST
+// body, never a URL (Documents/specs/web-citations.md, "List").
+import { keepPreviousData, queryOptions } from '@tanstack/react-query';
+import { api, unwrap } from '../../api/client';
+import type { components } from '../../api/schema.gen';
+
+export type Citation = components['schemas']['CitationDto'];
+export type CitationsPage = components['schemas']['PagedResultOfCitationDto'];
+export type NameSnapshot = components['schemas']['NameSnapshotDto'];
+export type RecordCharge = components['schemas']['RecordChargeDto'];
+export type CitationIncidentLink = components['schemas']['IncidentCitationLinkDto'];
+export type IssueCheck = components['schemas']['CitationIssueCheckResponse'];
+
+/** Issued, Pending or "Issued, needs correction": the list's Issued filter, as it appears in the URL. */
+export type IssuedFilter = 'issued' | 'pending' | 'correction';
+
+/** The list's filters, sort and page as they appear in the URL (listSearch.ts). The description is not among them. */
+export interface CitationListParams {
+  from?: string | undefined;
+  to?: string | undefined;
+  issued?: IssuedFilter | undefined;
+  sort: string;
+  desc: boolean;
+  page: number;
+  size: number;
+}
+
+/** The server's sort keys (CitationListSortFields). */
+export const CitationSort = {
+  recordNumber: 'num',
+  citationNum: 'citationnum',
+  description: 'description',
+  issueDate: 'issuedate',
+  issued: 'issued',
+} as const;
+
+/** The picklists a citation uses (PicklistTypes in Modules.Records.Domain). */
+export const CitationPicklists = {
+  court: 'Court',
+  violationSource: 'ViolationSourceType',
+  violationGroup: 'ViolationGroup',
+  speedBand: 'SpeedBand',
+  state: 'State',
+  sex: 'Sex',
+  race: 'Race',
+} as const;
+
+export const citationKeys = {
+  all: ['citations'] as const,
+  list: (params: CitationListParams, description: string | undefined) =>
+    ['citations', 'list', params, description ?? null] as const,
+  detail: (id: string) => ['citations', 'detail', id] as const,
+  byNumber: (n: number) => ['citations', 'by-number', n] as const,
+  issueCheck: (id: string) => ['citations', 'detail', id, 'issue-check'] as const,
+  charges: (id: string) => ['citations', 'detail', id, 'charges'] as const,
+  incidents: (id: string) => ['citations', 'detail', id, 'incidents'] as const,
+  narratives: (id: string) => ['citations', 'detail', id, 'narratives'] as const,
+};
+
+/** The Issued filter as the API takes it: Issued, Pending, or issued and lacking an element (needs correction). */
+export function issuedQuery(issued: IssuedFilter | undefined): { isIssued?: boolean; needsCorrection?: boolean } {
+  if (issued === 'issued') return { isIssued: true };
+  if (issued === 'pending') return { isIssued: false };
+  if (issued === 'correction') return { isIssued: true, needsCorrection: true };
+  return {};
+}
+
+/**
+ * One page of the list. With a description to search, `POST /citations/search` (the text in the body, never in an
+ * address); otherwise `GET /citations`. Both take the same filters, sort and page.
+ */
+export const citationListQuery = (params: CitationListParams, description: string | undefined) =>
+  queryOptions({
+    queryKey: citationKeys.list(params, description),
+    queryFn: ({ signal }) => {
+      const filters = {
+        issuedFrom: params.from || undefined,
+        issuedTo: params.to || undefined,
+        ...issuedQuery(params.issued),
+        sort: params.sort,
+        descending: params.desc,
+        page: params.page,
+        pageSize: params.size,
+      };
+      if (description)
+        return unwrap(() =>
+          api.POST('/api/v1/citations/search', { signal, body: { ...filters, descriptionContains: description } }),
+        );
+      return unwrap(() =>
+        api.GET('/api/v1/citations', {
+          signal,
+          params: {
+            query: {
+              IssuedFrom: filters.issuedFrom,
+              IssuedTo: filters.issuedTo,
+              IsIssued: filters.isIssued,
+              NeedsCorrection: filters.needsCorrection,
+              Sort: filters.sort,
+              Descending: filters.descending,
+              Page: filters.page,
+              PageSize: filters.pageSize,
+            },
+          },
+        }),
+      );
+    },
+    placeholderData: keepPreviousData,
+  });
+
+export const citationQuery = (id: string) =>
+  queryOptions({
+    queryKey: citationKeys.detail(id),
+    queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/citations/{id}', { signal, params: { path: { id } } })),
+  });
+
+export const citationByNumberQuery = (recordNumber: number) =>
+  queryOptions({
+    queryKey: citationKeys.byNumber(recordNumber),
+    queryFn: ({ signal }) =>
+      unwrap(() =>
+        api.GET('/api/v1/citations/by-number/{recordNumber}', { signal, params: { path: { recordNumber } } }),
+      ),
+  });
+
+/** What keeps the citation from being issued, and what an issued one lacks (the server's words; never worked out here). */
+export const issueCheckQuery = (id: string) =>
+  queryOptions({
+    queryKey: citationKeys.issueCheck(id),
+    queryFn: ({ signal }) =>
+      unwrap(() => api.GET('/api/v1/citations/{id}/issue-check', { signal, params: { path: { id } } })),
+  });
+
+/** The citation's charges (charge.read). */
+export const citationChargesQuery = (id: string) =>
+  queryOptions({
+    queryKey: citationKeys.charges(id),
+    queryFn: ({ signal }) =>
+      unwrap(() => api.GET('/api/v1/citations/{id}/charges', { signal, params: { path: { id } } })),
+  });
+
+/** The incidents the citation is linked to (403 without incident.read: withheld, never shown as none). */
+export const citationIncidentsQuery = (id: string) =>
+  queryOptions({
+    queryKey: citationKeys.incidents(id),
+    queryFn: ({ signal }) =>
+      unwrap(() => api.GET('/api/v1/citations/{id}/incidents', { signal, params: { path: { id } } })),
+  });
+
+/** The citation's narratives, in display order (records.read). */
+export const citationNarrativesQuery = (id: string) =>
+  queryOptions({
+    queryKey: citationKeys.narratives(id),
+    queryFn: ({ signal }) =>
+      unwrap(() => api.GET('/api/v1/citations/{id}/narratives', { signal, params: { path: { id } } })),
+  });
+
+/** Adds a narrative to the citation, saved at once (citation.write with records.write, while it is being edited). */
+export const addCitationNarrative = (id: string, title: string, content: string) =>
+  unwrap(() =>
+    api.POST('/api/v1/citations/{id}/narratives', { params: { path: { id } }, body: { title, content } }),
+  );
+
+const sortedIds = (ids: readonly (string | null | undefined)[]) =>
+  [...new Set(ids.filter((x): x is string => Boolean(x)))].sort();
+
+/** Users' display names by id (GET /api/v1/users/display-names, records.read). Unknown ids are left out. */
+export const displayNamesQuery = (ids: readonly (string | null | undefined)[]) => {
+  const wanted = sortedIds(ids).slice(0, 100);
+  return queryOptions({
+    queryKey: ['users', 'display-names', wanted] as const,
+    queryFn: ({ signal }) =>
+      unwrap(() => api.GET('/api/v1/users/display-names', { signal, params: { query: { ids: wanted } } })),
+    enabled: wanted.length > 0,
+    staleTime: 5 * 60_000,
+  });
+};
+
+/** Picklist items' labels by id, retired and other agencies' items included (GET /api/v1/picklist-items, picklist.read). */
+export const picklistLabelsQuery = (ids: readonly (string | null | undefined)[]) => {
+  const wanted = sortedIds(ids);
+  return queryOptions({
+    queryKey: ['picklists', 'labels', wanted] as const,
+    queryFn: ({ signal }) =>
+      unwrap(() => api.GET('/api/v1/picklist-items', { signal, params: { query: { ids: wanted } } })),
+    enabled: wanted.length > 0,
+    staleTime: 10 * 60_000,
+  });
+};
+
+/** The defendant as cited, from the snapshot: "Last, First", or the business name; undefined when none is recorded. */
+export function snapshotName(s: NameSnapshot | null | undefined): string | undefined {
+  if (!s?.lastOrBusinessName) return undefined;
+  if (s.nameType === 'Business') return s.lastOrBusinessName;
+  return [s.lastOrBusinessName, [s.firstName, s.middleName].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+}

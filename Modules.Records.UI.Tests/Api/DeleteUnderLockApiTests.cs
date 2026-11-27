@@ -15,6 +15,7 @@ public sealed class DeleteUnderLockApiTests(ApiTestHost host) : IClassFixture<Ap
     [Theory]
     [InlineData("incidents")]
     [InlineData("arrests")]
+    [InlineData("citations")]
     [InlineData("names")]
     [InlineData("locations")]
     [InlineData("narratives")]
@@ -28,6 +29,7 @@ public sealed class DeleteUnderLockApiTests(ApiTestHost host) : IClassFixture<Ap
         {
             "incidents" => await CreateIncidentAsync(holder),
             "arrests" => await CreateArrestAsync(holder),
+            "citations" => await CreateCitationAsync(holder),
             "names" => await CreatePersonAsync(holder),
             "locations" => await CreateLocationAsync(holder),
             "property" => await CreatePropertyItemAsync(holder),

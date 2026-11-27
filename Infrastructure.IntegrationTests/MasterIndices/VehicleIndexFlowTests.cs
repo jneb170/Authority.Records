@@ -132,7 +132,7 @@ public sealed class VehicleIndexFlowTests : MasterIndexHarness
         ActAs(UserB, AgencyB);
         await Assert.ThrowsAsync<DomainException>(() => Send(new UpdateVehicleDetailsCommand(created.Id, Accord(vin: null))));
 
-        var plateId = await Send(new RecordVehiclePlateCommand(created.Id, Plate("XYZ987")));
+        var plateId = (await Send(new RecordVehiclePlateCommand(created.Id, Plate("XYZ987")))).PlateId;
         ActAs(UserA, AgencyA);
         await Send(new UpdateVehicleDetailsCommand(created.Id, Accord(vin: null))); // still identified by B's plate
         await Assert.ThrowsAsync<DomainException>(() => Send(new RemoveVehiclePlateCommand(created.Id, plateId)));
@@ -278,7 +278,7 @@ public sealed class VehicleIndexFlowTests : MasterIndexHarness
 
         // The screen read the vehicle, then recorded a plate by its own request: the vehicle is now identified,
         // and the save of the details the screen began with is still accepted.
-        var plateId = await Send(new RecordVehiclePlateCommand(created.Id, Plate("TRK100")));
+        var plateId = (await Send(new RecordVehiclePlateCommand(created.Id, Plate("TRK100")))).PlateId;
         var afterPlate = (await Send(new GetVehicleByIdQuery(created.Id)))!;
         Assert.True(afterPlate.IsIdentified);
         Assert.Equal(read.Version, afterPlate.Version);
@@ -351,8 +351,8 @@ public sealed class VehicleIndexFlowTests : MasterIndexHarness
         var oldPlate = Assert.Single((await Send(new GetVehicleByIdQuery(created.Id)))!.Plates);
 
         await Send(new EndVehiclePlateCommand(created.Id, oldPlate.Id, DateTime.UtcNow.Date.AddDays(-1)));
-        var newPlate = await Send(new RecordVehiclePlateCommand(created.Id, Plate("new-456")));
-        var wrong = await Send(new RecordVehiclePlateCommand(created.Id, Plate("TYPO99")));
+        var newPlate = (await Send(new RecordVehiclePlateCommand(created.Id, Plate("new-456")))).PlateId;
+        var wrong = (await Send(new RecordVehiclePlateCommand(created.Id, Plate("TYPO99")))).PlateId;
         await Send(new RemoveVehiclePlateCommand(created.Id, wrong));
 
         var own = (await Send(new GetVehicleByIdQuery(created.Id)))!;
@@ -551,7 +551,7 @@ public sealed class VehicleIndexFlowTests : MasterIndexHarness
         await AddStatesAsync();
         ActAs(UserA, AgencyA);
         var created = await Send(new CreateVehicleCommand(Accord() with { OwnerAppliedNumber = "TXDL12345678" }, Plate("ZZZ999")));
-        var plate = await Send(new RecordVehiclePlateCommand(created.Id, Plate("QQQ111")));
+        var plate = (await Send(new RecordVehiclePlateCommand(created.Id, Plate("QQQ111")))).PlateId;
         await Send(new RemoveVehiclePlateCommand(created.Id, plate));
         await Send(new UpdateVehicleDetailsCommand(created.Id, Accord("1M8GDM9AXKP042788") with { OwnerAppliedNumber = "TXDL12345678" }));
 
@@ -569,7 +569,7 @@ public sealed class VehicleIndexFlowTests : MasterIndexHarness
         await AddStatesAsync();
         ActAs(UserA, AgencyA);
         var created = await Send(new CreateVehicleCommand(Accord()));
-        var plate = await Send(new RecordVehiclePlateCommand(created.Id, Plate("QQQ111")));
+        var plate = (await Send(new RecordVehiclePlateCommand(created.Id, Plate("QQQ111")))).PlateId;
         await Send(new EndVehiclePlateCommand(created.Id, plate, DateTime.UtcNow.Date.AddDays(-1)));
         await Send(new RemoveVehiclePlateCommand(created.Id, plate));
 

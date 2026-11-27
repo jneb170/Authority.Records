@@ -103,6 +103,8 @@ public class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<PropertyItem> PropertyItems => Set<PropertyItem>();
     public DbSet<Vehicle> Vehicles => Set<Vehicle>();
     public DbSet<VehiclePlate> VehiclePlates => Set<VehiclePlate>();
+    public DbSet<VehiclePersonLink> VehiclePersonLinks => Set<VehiclePersonLink>();
+    public DbSet<VehicleStatusEntry> VehicleStatusEntries => Set<VehicleStatusEntry>();
     public DbSet<ProtectionOrder> ProtectionOrders => Set<ProtectionOrder>();
     public DbSet<Mugshot> Mugshots => Set<Mugshot>();
     public DbSet<MugshotLink> MugshotLinks => Set<MugshotLink>();
@@ -121,6 +123,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<CaseFilingPacket> CaseFilingPackets => Set<CaseFilingPacket>();
     public DbSet<CaseFilingExport> CaseFilingExports => Set<CaseFilingExport>();
     public DbSet<RecordOutput> RecordOutputs => Set<RecordOutput>();
+    public DbSet<NibrsReportState> NibrsReportStates => Set<NibrsReportState>();
     public DbSet<AgencyPrintLogo> AgencyPrintLogos => Set<AgencyPrintLogo>();
     public DbSet<ReleaseRequest> ReleaseRequests => Set<ReleaseRequest>();
     public DbSet<VictimPseudonym> VictimPseudonyms => Set<VictimPseudonym>();
@@ -921,6 +924,9 @@ public class AppDbContext : DbContext, IApplicationDbContext
         // A vehicle's plates are a child with no aggregate filters; they get the jurisdiction's by hand.
         modelBuilder.Entity<VehiclePlate>()
             .HasQueryFilter(QueryFilterNames.Jurisdiction, p => p.JurisdictionId == CurrentTenantId);
+        // So do its person links (D5).
+        modelBuilder.Entity<VehiclePersonLink>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, l => l.JurisdictionId == CurrentTenantId);
     }
 
 

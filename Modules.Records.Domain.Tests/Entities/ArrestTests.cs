@@ -430,6 +430,25 @@ public sealed class ArrestTests
         Assert.Empty(deleted.DomainEvents);
     }
 
+    /// <summary>
+    /// 1.25 PR 12b: an arrest's photos change under its NIBRS data's rules: freely as a draft nobody else edits, under the
+    /// editor's own lock once open.
+    /// </summary>
+    [Fact]
+    public void EnsureCanChangePhotos_FreeOnADraft_TheEditorsLockOnceOpen()
+    {
+        var draft = CreateArrest();
+        draft.EnsureCanChangePhotos(CreateContext());
+        draft.AcquireLock(CreateContext(Guid.NewGuid()), TimeSpan.FromMinutes(10));
+        Assert.StartsWith("record.lock", Assert.Throws<DomainException>(() => draft.EnsureCanChangePhotos(CreateContext())).Code);
+
+        var open = CreateArrest();
+        open.Open(CreateContext(), DefaultPolicy());
+        Assert.Equal("record.lock.required", Assert.Throws<DomainException>(() => open.EnsureCanChangePhotos(CreateContext())).Code);
+        open.AcquireLock(CreateContext(), TimeSpan.FromMinutes(10));
+        open.EnsureCanChangePhotos(CreateContext());
+    }
+
     [Fact]
     public void Restore_IsNotRestricted_SoAnArrestDeletedPastDraftBeforeTheRuleComesBack()
     {

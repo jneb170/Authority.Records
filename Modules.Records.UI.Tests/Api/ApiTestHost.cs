@@ -315,6 +315,17 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         return Guid.Parse((string)(await command.ExecuteScalarAsync())!);
     }
 
+    /// <summary>Test check only: the SSN a name stores, which no answer carries in full.</summary>
+    public async Task<string?> StoredNameSsnAsync(Guid nameId)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT SocialSecurityNumber FROM Names WHERE upper(Id) = upper($id)";
+        command.Parameters.AddWithValue("$id", nameId.ToString());
+        return await command.ExecuteScalarAsync() as string;
+    }
+
     /// <summary>The SSN an arrest's arrestee snapshot stores, read from the table: what the API never answers in full.</summary>
     public async Task<string?> StoredArrestSnapshotSsnAsync(Guid arrestId)
     {
@@ -532,6 +543,17 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         Assert.Equal(1, await command.ExecuteNonQueryAsync());
     }
 
+    /// <summary>Removes an arrest's snapshot of its person, as an older or imported arrest has none.</summary>
+    public async Task RemoveArrestSnapshotAsync(Guid arrestId)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "DELETE FROM ArrestNameSnapshots WHERE upper(ArrestId) = upper($id)";
+        command.Parameters.AddWithValue("$id", arrestId.ToString());
+        Assert.Equal(1, await command.ExecuteNonQueryAsync());
+    }
+
     private sealed class FixedTenant(Guid jurisdictionId, Guid agencyId) : Modules.Records.Domain.Abstractions.ITenantProvider
     {
         public Guid GetJurisdictionId() => jurisdictionId;
@@ -611,7 +633,7 @@ public sealed class ApiClient(HttpClient http) : IDisposable
     {
         var request = new HttpRequestMessage(method, url);
         if (body is not null)
-            request.Content = body as HttpContent ?? JsonContent.Create(body, options: Json);
+            request.Content = body as HttpContent ?? JsonContent.Create(body, options: Json); // a form upload sends its own content
         if (withToken && AntiforgeryToken is not null)
             request.Headers.Add("RequestVerificationToken", AntiforgeryToken);
         return Http.SendAsync(request);

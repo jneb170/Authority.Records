@@ -22,6 +22,7 @@ import { StatusMessage } from '../../components/StatusMessage';
 import { CheckboxField, SelectField } from '../../components/fields';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import { resolveLocal } from '../../time/zonedTime';
+import { useChargesInEffect } from '../../api/useChargesInEffect';
 import {
   ArrestPicklists,
   arrestIncidentsQuery,
@@ -47,7 +48,7 @@ import {
 } from './createArrest';
 import { handOver } from './handover';
 import { IncidentSearch } from './IncidentLinks';
-import { chargeInEffectOn, type IncidentRef, type StagedCharge } from './links';
+import { type IncidentRef, type StagedCharge } from './links';
 import { PicklistField } from './PicklistField';
 import { useAnnouncement } from './useAnnouncement';
 import { formatWallDate } from './wallClock';
@@ -318,6 +319,11 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
   const repeated = !timeUnknown.value && typed ? resolveLocal(typed, zone)?.kind === 'ambiguous' : false;
   const askChoice = repeated && (settings.ambiguousLocalTime ?? 'Ask') === 'Ask';
   const arrestedOn = /^\d{4}-\d{2}-\d{2}/.test(typed) ? typed.slice(0, 10) : undefined;
+  // The server says whether each charge was in effect on the arrest date; asked only where the charges are shown.
+  const chargeEffect = useChargesInEffect(
+    can.charges && can.followUp ? arrestedOn : undefined,
+    charges.map((c) => c.id),
+  );
   const onArrest = (id: string) => primary?.id === id || others.some((o) => o.id === id);
 
   const chooseIncident = (i: IncidentRef) => {
@@ -585,6 +591,9 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
             <h2 id={`${formId}-sec-charges`} className={styles.cardTitle}>
               Charges
             </h2>
+            {chargeEffect.checkFailed && charges.length > 0 && (
+              <p className={styles.muted}>Could not check the charges against the arrest date.</p>
+            )}
             {charges.length === 0 ? (
               <p className={styles.muted}>No charges yet.</p>
             ) : (
@@ -595,7 +604,7 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
                     <span className={styles.rowMeta}>
                       {chargeSummary({ ...c, statuteCitation: c.statuteLabel || c.statuteCitation }) || '—'}
                     </span>
-                    {c.foundOn !== arrestedOn && chargeInEffectOn(c, arrestedOn) === false && arrestedOn && (
+                    {chargeEffect.inEffect(c.id) === false && arrestedOn && (
                       <span className={styles.rowMeta}>
                         Not in effect on {formatWallDate(arrestedOn)}. Check the charge.
                       </span>
@@ -624,7 +633,7 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
               isChosen={(id) => charges.some((c) => c.id === id)}
               onChoose={(charge) => {
                 if (charges.some((c) => c.id === charge.id)) return say(`${charge.offenseName} is already added.`);
-                setCharges((cs) => [...cs, { ...charge, foundOn: arrestedOn }]);
+                setCharges((cs) => [...cs, charge]);
                 say(`${charge.offenseName} will be added.`);
               }}
             />

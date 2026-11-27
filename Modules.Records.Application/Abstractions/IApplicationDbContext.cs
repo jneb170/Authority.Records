@@ -33,6 +33,8 @@ public interface IApplicationDbContext
     DbSet<PropertyItem> PropertyItems { get; }
     DbSet<Vehicle> Vehicles { get; }
     DbSet<VehiclePlate> VehiclePlates { get; }
+    DbSet<VehiclePersonLink> VehiclePersonLinks { get; }
+    DbSet<VehicleStatusEntry> VehicleStatusEntries { get; }
     DbSet<ProtectionOrder> ProtectionOrders { get; }
     DbSet<Mugshot> Mugshots { get; }
     DbSet<MugshotLink> MugshotLinks { get; }
@@ -52,6 +54,8 @@ public interface IApplicationDbContext
     DbSet<CaseFilingExport> CaseFilingExports { get; }
     /// <summary>The output log: every print and export (1.7).</summary>
     DbSet<RecordOutput> RecordOutputs { get; }
+    /// <summary>What the state program holds of each NIBRS report (roadmap 1.2): accepted, changed since, or to delete.</summary>
+    DbSet<NibrsReportState> NibrsReportStates { get; }
     /// <summary>The image each agency prints at the top of its reports (1.7).</summary>
     DbSet<AgencyPrintLogo> AgencyPrintLogos { get; }
     /// <summary>Public information requests (1.19).</summary>
