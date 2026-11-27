@@ -1,7 +1,7 @@
 // One arrest, read and edited under its lock, as ArrestDetails.razor does (Documents/specs/web-arrests.md, "Record").
-// It edits the arrest's own fields, the arrestee snapshot, the arrestee, incidents, location and charges, and runs the
-// lifecycle actions (ArrestActions). The narratives' edits, re-copying the snapshot and mugshots stay on the classic
-// page for now, linked only for users who hold the permission the server checks.
+// It edits the arrest's own fields, the arrestee snapshot, the arrestee, incidents, location and charges, runs the
+// lifecycle actions (ArrestActions) and holds the shared narratives card. Re-copying the snapshot and mugshots stay on
+// the classic page for now, linked only for users who hold the permission the server checks.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useController, useForm, type Control } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -205,10 +205,10 @@ function ArrestEditor({
   const defaults = useMemo(() => arrestValues(arrest, zone), [arrest, zone]);
   // The arrestee the user started from: a snapshot edited for one person never lands on another.
   const [startedNameId, setStartedNameId] = useState(arrest.nameId);
-  // The values the form was last reset to: React Hook Form's baseline, against which its dirty fields are counted.
-  // While the user edits, a newer read changes `defaults` but not this, so the checks below compare what the user
-  // typed with what they started from, as the save does.
-  const [baseline, setBaseline] = useState(defaults);
+  // What the checks below compare the typed values with: the newest read, which the form's untouched fields also hold
+  // (useRefreshFromRead), so a field the user never changed is never checked as if they had (a time someone else
+  // saved, a snapshot copied again meanwhile).
+  const baseline = defaults;
   const schema = useMemo(
     () =>
       arrestFormSchema({
@@ -240,17 +240,15 @@ function ArrestEditor({
   // staged (an arrestee, primary, link or charge), so a save over someone else's (made while this user's lock had
   // lapsed) is refused with a 409 `concurrency` rather than putting these values over theirs.
   const editBase = useEditBaseVersion(arrest.version ?? undefined, formState.isDirty || hasLinkChanges(links));
-  // The checks below compare what the user typed with what they started from, as the save does: the baseline and the
-  // arrestee follow each read only while nothing is typed.
+  // The arrestee follows each read only while nothing is typed: a snapshot edited for one person never lands on
+  // another.
   useEffect(() => {
     if (formState.isDirty) return;
-    setBaseline(defaults);
     setStartedNameId(arrest.nameId);
-  }, [defaults, formState.isDirty, arrest.nameId]);
+  }, [formState.isDirty, arrest.nameId]);
   const reset = useCallback(
     (values: ArrestFormValues, version: string | null) => {
       resetForm(values);
-      setBaseline(values);
       editBase.current = version ?? undefined;
     },
     [resetForm, editBase],
@@ -917,8 +915,9 @@ function ArrestEditor({
                 Narratives
               </h2>
               <NarrativesSection
-                owner={arrestNarrativeOwner(arrest.id, user, {
+                owner={arrestNarrativeOwner(arrest.id, user, queryClient, {
                   isEditing: editing && editableStatuses.includes(arrest.status),
+                  mayChange: canEdit,
                   onActivity: lock.noteActivity,
                 })}
                 user={user}

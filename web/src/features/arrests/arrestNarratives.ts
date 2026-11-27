@@ -2,15 +2,21 @@
 // (/arrests/{id}/narratives), who may write (arrest.write with records.write or records.delete, as
 // IncidentNarrativeGuard's EnsureMayWriteOwnerRecordAsync checks), and whether the arrest is in edit mode in a status
 // whose narratives may change (Draft or Open: the server refuses once it is closed, archived, void or deleted).
+import { queryOptions, type QueryClient } from '@tanstack/react-query';
 import type { CurrentUser } from '../../auth/session';
 import { hasPermission } from '../../auth/session';
 import { Permissions } from '../../auth/permissions';
 import type { NarrativeOwner } from '../../components/NarrativesSection';
-import { addArrestNarrative, arrestNarrativesQuery } from './api';
+import { addArrestNarrative, arrestNarrativesQuery, unlessDeleted } from './api';
 
 export interface ArrestNarrativeState {
   /** Add, edit and delete are offered: the user is editing the arrest (its lock held) in a status that allows it. */
   isEditing: boolean;
+  /**
+   * The arrest can be edited at all (its status, and Modify offered): without it the card neither offers narrative
+   * changes nor says "Press Modify", which the screen would not offer.
+   */
+  mayChange: boolean;
   /** The arrest lock's noteActivity. */
   onActivity: () => void;
 }
@@ -18,11 +24,22 @@ export interface ArrestNarrativeState {
 export function arrestNarrativeOwner(
   arrestId: string,
   user: CurrentUser,
-  { isEditing, onActivity }: ArrestNarrativeState,
+  queryClient: QueryClient,
+  { isEditing, mayChange, onActivity }: ArrestNarrativeState,
 ): NarrativeOwner {
-  const writes = hasPermission(user, Permissions.arrestWrite);
+  const writes = mayChange && hasPermission(user, Permissions.arrestWrite);
+  const list = arrestNarrativesQuery(arrestId);
+  const read = list.queryFn;
   return {
-    list: arrestNarrativesQuery(arrestId),
+    // Once the arrest is deleted here, its narratives are not read again (each read would answer 404). The shared
+    // card sets the query's `enabled` itself, so the gate is in the read (api.ts, unlessDeleted).
+    list: queryOptions({
+      ...list,
+      queryFn: (context) =>
+        unlessDeleted(queryClient, arrestId)() && read
+          ? read(context)
+          : Promise.resolve(queryClient.getQueryData(list.queryKey) ?? []),
+    }),
     add: (title, content) => addArrestNarrative(arrestId, title, content),
     mayWrite: writes && hasPermission(user, Permissions.recordsWrite),
     mayDelete: writes && hasPermission(user, Permissions.recordsDelete),

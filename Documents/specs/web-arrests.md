@@ -473,8 +473,10 @@ The section lists the narratives in display order, with title, the start of the 
   (`IncidentNarrativeGuard.EnsureMayWriteOwnerRecordAsync`), and without `arrest.write`.
 - The card is the incident screens' (`components/NarrativesSection.tsx`), with the arrest as its owner
   (`arrestNarratives.ts`); it is not rendered at all without `records.read`.
-- Add, edit and delete do not wait for the arrest's Save, as on the classic page, and the section says so. While the
-  arrest is being edited they renew its lock first.
+- Add, edit and delete do not wait for the arrest's Save, as on the classic page, and the section says so. Typing in
+  a narrative renews the arrest's lock too (the card's `onActivity`), so a long narrative does not let it lapse.
+- After the arrest is deleted in this tab, its narratives are not read again: the owner's read answers from the cache
+  (`arrestNarratives.ts`), since the shared card sets the query's `enabled` itself.
 
 ## Keyboard and accessibility
 
