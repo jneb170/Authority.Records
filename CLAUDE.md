@@ -88,6 +88,7 @@ UI service or /api endpoint → MediatR command/query → domain aggregate(s) vi
   - narratives
   - arrests
   - citations
+  - cases
   - names
   - locations
   - property

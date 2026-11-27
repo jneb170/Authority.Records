@@ -200,6 +200,7 @@ public static class RecordsApi
         api.MapNarrativeApi();
         api.MapArrestApi();
         api.MapCitationApi();
+        api.MapCaseApi();
         api.MapNameApi();
         api.MapNameProfileApi();
         api.MapMugshotApi();

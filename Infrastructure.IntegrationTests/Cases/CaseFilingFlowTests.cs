@@ -22,6 +22,7 @@ using Modules.Records.Application.Cases.Queries.GetCaseFilings;
 using Modules.Records.Application.Cases.Queries.GetCases;
 using Modules.Records.Application.Cases.Queries.GetMyCaseTasks;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
+using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Application.Picklists.Commands.SeedDefaultPicklistItems;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -109,7 +110,7 @@ public sealed partial class CaseManagementFlowTests
         var filingId = await StartFilingAsync(s);
         _actor.Withheld = [Permissions.ArrestRead];
         var row = Assert.Single(await Send(new GetCasesQuery(CaseQueue.Filing)));
-        Assert.Equal((1, (DateTime?)null, (DateTime?)null, (int?)null, false),
+        Assert.Equal((1, (DateTime?)null, (DateTime?)null, (int?)null, (bool?)null),
             (row.FilingDraftCount, row.UnfiledArrestAtUtc, row.FilingInCustodySinceUtc, row.DaysInCustodyUnfiled, row.IsInCustodyFilingOverdue));
         var hidden = Assert.Single((await FilingsAsync(s.CaseId)).Filings);
         Assert.Equal(((int?)null, (Guid?)null, true), (hidden.DaysInCustody, hidden.ArrestId, hidden.NamesHiddenArrest));
@@ -127,6 +128,22 @@ public sealed partial class CaseManagementFlowTests
         _actor.Withheld = [];
         var kept = Assert.Single((await FilingsAsync(s.CaseId)).Filings);
         Assert.Equal((CaseFilings.Draft, (Guid?)s.ArrestId, false), (kept.Status, kept.ArrestId, kept.NamesHiddenArrest));
+    }
+
+    [Fact]
+    public async Task A_reader_who_cannot_read_names_gets_the_case_report_with_the_defendant_Not_shown()
+    {
+        var s = await FilingSetupAsync();
+        ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
+        await StartFilingAsync(s);
+
+        // A withheld value is not printed as none (the rule book): the defendant cell says it is not shown.
+        string? DefendantCell(RecordReport report) => Assert.Single(Assert.IsType<ReportTable>(Assert.Single(
+            report.Sections.Single(x => x.Code == PrintSections.Filings).Blocks, b => b is ReportTable)).Rows)[1];
+        _actor.Withheld = [Permissions.NameRead];
+        Assert.StartsWith("Not shown", DefendantCell(await Send(new PrintCaseReportCommand(CaseId: s.CaseId, Sections: [PrintSections.Filings]))));
+        _actor.Withheld = [];
+        Assert.DoesNotContain("Not shown", DefendantCell(await Send(new PrintCaseReportCommand(CaseId: s.CaseId, Sections: [PrintSections.Filings]))));
     }
 
     [Fact]

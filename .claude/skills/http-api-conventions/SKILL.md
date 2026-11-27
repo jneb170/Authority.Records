@@ -368,8 +368,8 @@ tighten or loosen that.
   save, and in the link and unlink commands (`IncidentLinkRules`). The codes are the link's own,
   not the record's `record.voided`, and the 422 names the incident (`incidentId`,
   `incidentRecordNumber`), so a screen puts the message on that link. A link it already has
-  stays and the rest of the save goes through. Citations get the same rule with the citations
-  slice; until it is on `master`, a citation save still links a voided incident.
+  stays and the rest of the save goes through. Citations follow the same rule on their create,
+  save, link and unlink (1.25 slice D's PR).
 - **Delete:** only a draft arrest is deleted (422 `arrest.delete.not-draft`, in `Arrest.Delete`),
   as only a draft incident is (`incident.delete.not-draft`): the owner's rule, fixed, not a
   setting. A restore is not restricted. The citations session adds the same rule for a
@@ -480,6 +480,16 @@ between (1.25 PR 5).
   location, property item or narrative is a 404 on every route but restore (and an arrest's
   `actions`, for a caller who may restore it) until restored. A deleted list is offered only through a paged
   query (`GET /incidents/deleted`).
+- **A record with no lock, and items under it** (cases, 1.25 slice D: `CaseApiEndpoints`).
+  A case has no edit lock, so its changes are `POST /cases/{caseId}/{step}` answering the
+  case read back (200, or 204 for a role that may change cases but not read them). A route
+  that creates an item under it (an activity entry, a task, a filing) answers 201 with
+  `{ id }` (`CreatedItemResponse`). A command keyed by the item has the item's own route
+  (`/case-tasks/{taskId}`, `/case-activities/{activityId}/strike`, `/filings/{filingId}`),
+  answering 204 or what the command returns, so neither the body nor a parent id chooses
+  the record. Where the page picks between two commands for one action (suspend in one
+  step, or ask a supervisor), each is its own route and the command refuses the one that
+  does not apply.
 - **Read by record number** is `GET /{type}/by-number/{recordNumber:long}`, because the
   pages' addresses use record numbers and a client router will too.
 - **What the page fixes, the endpoint fixes.** A request parameter the page always sends
