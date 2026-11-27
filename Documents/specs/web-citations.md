@@ -348,13 +348,17 @@ switched off for this agency" when the agency has switched the module off.
 ## API gaps
 
 Sent to the citations session (session_01NCKqUjFmwigY47FNFP6sEE) as they were found; none is worked around on the
-client.
+client. Its answer (2026-11-27): 8 in its cases PR, straight after #296; 1, 2, 4 and 5 in its "citations to page
+parity" PR after that; 3 is the Data track's (prints, `OutputApiEndpoints`), and until then the classic PDF link is
+the way it works; 6 waits on the API session's PR 10 (`TransitionChecks`), then the citations session adds issue,
+delete and restore; 7 waits on the Permissions track's deleted-records filter, then `GET /citations/deleted`.
 
 1. **The state's citation profile on the client.** `ClientSettingsDto` carries `state` only. The screens need, from
    `StateProfile`: whether the state has its own printed citation form (Print, docket and page) and whether a
-   demanded earlier hearing waives the minimum days. Until then those inputs show only where the record already
-   holds a value, and Print is not offered.
-2. **The violation flag catalogue's labels and groups** over HTTP. The contract has the keys (`ViolationFlagKey`,
+   demanded earlier hearing waives the minimum days. Coming as two booleans on `ClientSettingsDto` (working names
+   `hasStateCitationForm`, `earlierHearingWaivesMinimum`). Until then those inputs show only where the record
+   already holds a value, and Print is not offered.
+2. **The violation flag catalogue's labels and groups** over HTTP (coming as `GET /citations/violation-flags`). The contract has the keys (`ViolationFlagKey`,
    an enum of names such as `UnableToStop`), not what the form calls them or how it groups them; the grid must not
    invent either. Until then the flags are shown read only, by key, and edited on the classic page.
 3. **A print route under `/api/v1`**, or confirmation that linking to `/citations/{n}/texas-pdf` is the intended
