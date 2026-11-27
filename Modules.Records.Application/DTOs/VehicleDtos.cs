@@ -127,7 +127,10 @@ public sealed record VehiclePersonLinkDto(
     Guid? RecordedByUserId,
     DateTime? RecordedAtUtc,
     string? SourceOwnerType,
-    Guid? SourceOwnerId);
+    Guid? SourceOwnerId,
+    // Set when the name was merged into another (a merge leaves a link where the survivor already held the role): the
+    // survivor's record number, so the screen can say the two are one person.
+    long? MergedIntoNameRecordNumber = null);
 
 /// <summary>Another agency's status on a vehicle, as its notice setting lets it be known (D7): the status and the agency, nothing else.</summary>
 public sealed record VehicleStatusNoticeDto(string Status, string StatusLabel, string AgencyName);

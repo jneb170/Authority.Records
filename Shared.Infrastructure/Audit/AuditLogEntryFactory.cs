@@ -494,8 +494,10 @@ internal static class AuditLogEntryFactory
             // Status entries (D6): the recording agency's own trail (the entry is agency-owned), never the remarks or reason.
             case VehicleStatusRecordedDomainEvent:
                 return new AuditLogMetadata("Information", "VehicleStatus", "Recorded", "Vehicle status recorded.");
-            case VehicleStatusRemovedDomainEvent:
-                return new AuditLogMetadata("Warning", "VehicleStatus", "Removed", "Vehicle status entry removed as entered in error.");
+            // The reason is record content, kept readable as a void's is; the row is the recording agency's own.
+            case VehicleStatusRemovedDomainEvent removed:
+                return new AuditLogMetadata("Warning", "VehicleStatus", "Removed",
+                    Truncate($"Vehicle status entry removed as entered in error. Reason: {removed.Reason}", AuditMessageMaxLength));
         }
 
         // NIBRS arrestee fields (roadmap 1.2): the data elements that changed, never their values, as

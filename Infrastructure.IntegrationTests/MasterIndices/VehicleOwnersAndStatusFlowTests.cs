@@ -4,6 +4,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Names.Merging.Commands.MergeNames;
 using Modules.Records.Application.Names.Merging.Commands.UnmergeName;
+using Modules.Records.Application.Vehicles;
 using Modules.Records.Application.Vehicles.Commands;
 using Modules.Records.Application.Vehicles.Queries;
 using Modules.Records.Domain.Common;
@@ -178,6 +179,11 @@ public sealed class VehicleOwnersAndStatusFlowTests : MasterIndexHarness
         }
         Assert.Equal(new[] { owned, both }.Order(),
             (await Send(new GetVehiclesPageQuery(PersonNameId: survivor))).Items.Select(i => i.Id).Order());
+        // The link left on the merged-away name says which record it now is.
+        var bothLinks = (await Send(new GetVehicleByIdQuery(both)))!.PersonLinks!;
+        Assert.Null(bothLinks.Single(l => l.NameId == survivor).MergedIntoNameRecordNumber);
+        Assert.Equal(bothLinks.Single(l => l.NameId == survivor).NameRecordNumber,
+            bothLinks.Single(l => l.NameId == retired).MergedIntoNameRecordNumber);
 
         await Send(new UnmergeNameCommand(merged.MergeId, "Different people after all"));
         await using (var db = CreateDb())
@@ -310,7 +316,7 @@ public sealed class VehicleOwnersAndStatusFlowTests : MasterIndexHarness
     }
 
     [Fact]
-    public async Task NoRemarksReasonOrNameReachTheEventsOrAuditCriteria()
+    public async Task NoRemarksOrNameReachTheEventsOrAudit_ButARemovalsReasonStaysReadableInItsAgencysTrail()
     {
         ActAs(UserA, AgencyA);
         var vehicle = await VehicleAsync();
@@ -325,10 +331,98 @@ public sealed class VehicleOwnersAndStatusFlowTests : MasterIndexHarness
         var audit = string.Join("\n", await db.AuditLogReadModels.IgnoreQueryFilters().Select(a => a.Payload + " " + a.Message).ToListAsync());
         Assert.DoesNotContain(await db.OutboxMessages.Select(o => o.Content).ToListAsync(),
             c => c.Contains("VehiclePerson") && c.Contains("Zebulon"));
-        foreach (var secret in new[] { "bay four", "wrong case", Vin })
+        foreach (var secret in new[] { "bay four", Vin })
         {
             Assert.DoesNotContain(secret, outbox);
             Assert.DoesNotContain(secret, audit);
         }
+
+        // A removal's reason is record content (as a void's is): readable in the change row, in the recording agency's
+        // own trail only, and never in the request's criteria.
+        var removed = await db.AuditLogReadModels.IgnoreQueryFilters()
+            .SingleAsync(a => a.RecordType == "VehicleStatus" && a.ActionType == "Removed");
+        Assert.Contains("Logged against the wrong case", removed.Message);
+        Assert.Equal(AgencyA, removed.AgencyId);
+        Assert.DoesNotContain(await db.AuditLogReadModels.IgnoreQueryFilters()
+                .Where(a => a.Id != removed.Id).Select(a => a.Payload + " " + a.Message).ToListAsync(),
+            row => row.Contains("wrong case"));
+    }
+
+    [Fact]
+    public async Task TheNotice_ComesWithEveryListOfMatches_ASavesAPlateRecordsAndARefusals()
+    {
+        await SetAsync(AgencyA, ConfigurationKeys.VehicleStatusNotice, VehicleStatusValues.Stolen);
+        ActAs(UserA, AgencyA);
+        var stolen = await VehicleAsync();
+        var plate = new VehiclePlateInput("ABC1234", null, true, null, false, null, null, null, null, null);
+        await Send(new RecordVehiclePlateCommand(stolen, plate));
+        await RecordStatusAsync(stolen, AgencyA, VehicleStatusValues.Stolen);
+
+        ActAs(UserB, AgencyB);
+        // Create and save details: their cross-references.
+        var created = await Send(new CreateVehicleCommand(Accord(null), plate));
+        AssertStolenNotice(created.CrossReferences, stolen);
+        AssertStolenNotice((await Send(new UpdateVehicleDetailsCommand(created.Id, Accord(null)))).CrossReferences, stolen);
+
+        // A plate record: the other vehicles with that plate.
+        var another = (await Send(new CreateVehicleCommand(Accord(null)))).Id;
+        AssertStolenNotice((await Send(new RecordVehiclePlateCommand(another, plate))).CrossReferences, stolen);
+
+        // A refusal: the vehicle that already has the VIN.
+        var refused = await Assert.ThrowsAsync<PossibleDuplicateVehicleException>(() => Send(new CreateVehicleCommand(Accord())));
+        AssertStolenNotice(refused.Matches, stolen);
+    }
+
+    private static void AssertStolenNotice(IEnumerable<VehicleMatchCandidateDto> matches, Guid vehicleId) =>
+        Assert.Equal(VehicleStatusValues.Stolen,
+            Assert.Single(Assert.Single(matches, m => m.VehicleId == vehicleId).StatusNotices).Status);
+
+    [Fact]
+    public async Task TheSupervisedStatuses_AreTheRecordingAgencys_NotTheVehicleOwners()
+    {
+        await SetAsync(AgencyA, ConfigurationKeys.VehicleStatusSupervised, "None");
+        ActAs(UserA, AgencyA);
+        var vehicle = await VehicleAsync();
+
+        // Agency B keeps the default (Released supervised), on agency A's vehicle too.
+        ActAs(UserB, AgencyB);
+        ActWith(Permissions.All.Where(p => p != Permissions.VehicleSupervise).ToHashSet());
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => RecordStatusAsync(vehicle, AgencyB, VehicleStatusValues.Released));
+
+        // Agency A supervises nothing, so its own non-supervisor may record a release.
+        ActAs(UserA, AgencyA);
+        ActWith(Permissions.All.Where(p => p != Permissions.VehicleSupervise).ToHashSet());
+        await RecordStatusAsync(vehicle, AgencyA, VehicleStatusValues.Released);
+    }
+
+    [Fact]
+    public async Task AnotherAgencysReport_IsNoSource_ForAPersonLinkOrAStatus()
+    {
+        ActAs(UserA, AgencyA);
+        var incident = await CreateIncidentAsync();
+        var vehicle = await VehicleAsync();
+        var owner = await CreateNameAsync("Garcia", "Maria");
+
+        ActAs(UserB, AgencyB);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new LinkVehiclePersonCommand(
+            vehicle, owner, VehiclePersonRoles.RegisteredOwner, VehiclePersonBases.Report,
+            SourceOwnerType: InvolvementOwnerTypes.Incident, SourceOwnerId: incident)));
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await Send(new RecordVehicleStatusCommand(
+            vehicle, await StatusAsync(AgencyB, VehicleStatusValues.Towed), DateTime.UtcNow.Date.AddDays(-1),
+            SourceOwnerType: InvolvementOwnerTypes.Incident, SourceOwnerId: incident)));
+    }
+
+    [Fact]
+    public async Task ANamesVehicles_LeaveOutAnotherAgencysUnidentifiedVehicle_EvenWhenUnidentifiedAreListed()
+    {
+        ActAs(UserA, AgencyA);
+        var owner = await CreateNameAsync("Garcia", "Maria");
+        var unidentified = await VehicleAsync(null);
+        await OwnerAsync(unidentified, owner);
+
+        Assert.Contains(unidentified,
+            (await Send(new GetVehiclesPageQuery(IdentifiedOnly: false, PersonNameId: owner))).Items.Select(i => i.Id));
+        ActAs(UserB, AgencyB);
+        Assert.Empty((await Send(new GetVehiclesPageQuery(IdentifiedOnly: false, PersonNameId: owner))).Items);
     }
 }

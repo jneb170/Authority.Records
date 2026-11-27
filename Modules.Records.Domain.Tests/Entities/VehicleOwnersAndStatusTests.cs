@@ -132,7 +132,7 @@ public sealed class VehicleOwnersAndStatusTests
     }
 
     [Fact]
-    public void AStatusEntry_IsDated_NeverAfterToday_AndCarriesNoTextInItsEvents()
+    public void AStatusEntry_IsDated_NeverAfterToday_AndItsEventsCarryNoRemarks_OnlyARemovalsReason()
     {
         var statusId = Guid.NewGuid();
         var source = new SourceReport(InvolvementOwnerTypes.Incident, Guid.NewGuid());
@@ -150,8 +150,9 @@ public sealed class VehicleOwnersAndStatusTests
         var events = string.Join("\n", entry.DomainEvents.Select(e => JsonSerializer.Serialize<object>(e)));
         Assert.Equal(2, entry.DomainEvents.Count);
         Assert.DoesNotContain("driveway", events);
-        Assert.DoesNotContain("wrong vehicle", events);
         Assert.DoesNotContain(source.OwnerId.ToString(), events);
+        // The removal carries its reason, as a void does, for the agency's audit trail.
+        Assert.Equal("Entered on the wrong vehicle", Assert.IsType<VehicleStatusRemovedDomainEvent>(entry.DomainEvents.Last()).Reason);
 
         Assert.Equal("vehicle.status.date", Assert.Throws<DomainException>(() => new VehicleStatusEntry(
             Jurisdiction, Agency, Guid.NewGuid(), statusId, Today.AddDays(1), null, null, Guid.NewGuid(), Today)).Code);

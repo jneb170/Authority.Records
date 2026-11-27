@@ -64,7 +64,8 @@ public sealed record VehiclePersonLinkMovedDomainEvent(
     Guid? MergeId,
     Guid UserId) : DomainEvent;
 
-// Status entries (D6) are the recording agency's: ids only, never the remarks, the reason or the source report.
+// Status entries (D6) are the recording agency's: ids only, never the remarks or the source report. A removal carries
+// its reason, as a void's does, so the agency's audit trail alone shows why a status (perhaps a hold) was taken out.
 public sealed record VehicleStatusRecordedDomainEvent(
     Guid EntryId,
     Guid VehicleId,
@@ -74,4 +75,5 @@ public sealed record VehicleStatusRecordedDomainEvent(
 public sealed record VehicleStatusRemovedDomainEvent(
     Guid EntryId,
     Guid VehicleId,
-    Guid UserId) : DomainEvent;
+    Guid UserId,
+    string Reason) : DomainEvent;

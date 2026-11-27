@@ -271,9 +271,16 @@ internal static class VehicleDtoMapper
         var jurisdictionId = vehicle.JurisdictionId;
         var names = (await db.NameReadModels.AsNoTracking()
                 .Where(n => n.JurisdictionId == jurisdictionId && nameIds.Contains(n.Id))
-                .Select(n => new { n.Id, n.RecordNumber, n.NameType, n.LastOrBusinessName, n.FirstName, n.MiddleName })
+                .Select(n => new { n.Id, n.RecordNumber, n.NameType, n.LastOrBusinessName, n.FirstName, n.MiddleName, n.MergedIntoNameId })
                 .ToListAsync(cancellationToken))
             .ToDictionary(n => n.Id);
+        // A link a merge left on the merged-away name (its survivor already held the role) says which record it is now.
+        var survivorIds = names.Values.Where(n => n.MergedIntoNameId is not null).Select(n => n.MergedIntoNameId!.Value).Distinct().ToList();
+        var survivors = survivorIds.Count == 0
+            ? new Dictionary<Guid, long>()
+            : await db.NameReadModels.AsNoTracking()
+                .Where(n => n.JurisdictionId == jurisdictionId && survivorIds.Contains(n.Id))
+                .ToDictionaryAsync(n => n.Id, n => n.RecordNumber, cancellationToken);
 
         var labels = await VehicleRules.LabelsAsync(db, tenantProvider,
             links.Select(l => (PicklistTypes.VehiclePersonRole, (string?)l.Role)), cancellationToken);
@@ -310,7 +317,10 @@ internal static class VehicleDtoMapper
                 own ? l.RecordedByUserId : null,
                 own ? l.RecordedAtUtc : null,
                 sourceVisible ? l.SourceOwnerType : null,
-                sourceVisible ? l.SourceOwnerId : null);
+                sourceVisible ? l.SourceOwnerId : null,
+                name?.MergedIntoNameId is { } survivorId && survivors.TryGetValue(survivorId, out var survivorNumber)
+                    ? survivorNumber
+                    : null);
         }).ToList();
     }
 

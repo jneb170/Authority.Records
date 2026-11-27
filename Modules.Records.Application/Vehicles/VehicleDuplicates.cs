@@ -72,6 +72,7 @@ internal static class VehicleDuplicateCheck
     public static async Task<VehicleDuplicateCheckResult> CheckAsync(
         IApplicationDbContext db,
         ITenantProvider tenantProvider,
+        ICaseAssigneeDirectory directory,
         VehicleSettings settings,
         IReadOnlyList<ScoredVehicleCandidate> scored,
         IReadOnlyList<Guid>? reviewedIds,
@@ -81,7 +82,7 @@ internal static class VehicleDuplicateCheck
         var sameVin = scored.Where(s => s.HasSameVin).ToList();
         if (settings.DuplicateVinMatch == VehicleDuplicateVinMatchModes.Block && sameVin.Any(s => !s.IsContradicted))
         {
-            var existing = await VehicleMatchFinder.ToDtosAsync(db, tenantProvider, sameVin.Where(s => !s.IsContradicted), cancellationToken);
+            var existing = await VehicleMatchFinder.ToDtosAsync(db, tenantProvider, directory, sameVin.Where(s => !s.IsContradicted), cancellationToken);
             throw new PossibleDuplicateVehicleException(existing, reasonRequired: false, reasonMissing: false, vinIndexed: true, blocked: true);
         }
 
@@ -89,7 +90,7 @@ internal static class VehicleDuplicateCheck
         // only the first page of cross-references, so none is saved past unseen. Past that many, the strongest are
         // shown, and the audit entry says how many there were in all.
         var allGated = sameVin.Concat(scored.Where(s => !s.HasSameVin && s.Result.Strength >= MatchStrength.Strong)).ToList();
-        var gated = await VehicleMatchFinder.ToDtosAsync(db, tenantProvider, allGated, cancellationToken,
+        var gated = await VehicleMatchFinder.ToDtosAsync(db, tenantProvider, directory, allGated, cancellationToken,
             max: Commands.VehicleCommandSupport.MaxReviewedMatches);
         if (gated.Count == 0)
             return VehicleDuplicateCheckResult.None;

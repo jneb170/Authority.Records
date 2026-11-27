@@ -73,12 +73,15 @@ public sealed class CreateVehicleHandler : IRequestHandler<CreateVehicleCommand,
     private readonly IApplicationDbContext _db;
     private readonly ITenantProvider _tenantProvider;
     private readonly IModificationContext _modificationContext;
+    private readonly ICaseAssigneeDirectory _directory;
 
-    public CreateVehicleHandler(IApplicationDbContext db, ITenantProvider tenantProvider, IModificationContext modificationContext)
+    public CreateVehicleHandler(
+        IApplicationDbContext db, ITenantProvider tenantProvider, IModificationContext modificationContext, ICaseAssigneeDirectory directory)
     {
         _db = db;
         _tenantProvider = tenantProvider;
         _modificationContext = modificationContext;
+        _directory = directory;
     }
 
     public async Task<CreateVehicleResult> Handle(CreateVehicleCommand request, CancellationToken cancellationToken)
@@ -114,7 +117,7 @@ public sealed class CreateVehicleHandler : IRequestHandler<CreateVehicleCommand,
         VehicleReasonRules.EnsureNumbersLeftOut(request.VinOverrideReason, numbers);
         VehicleReasonRules.EnsureNumbersLeftOut(request.NotDuplicateReason, numbers);
         var overridden = await VehicleDuplicateCheck.CheckAsync(
-            _db, _tenantProvider, settings, scored, request.ReviewedMatchVehicleIds, request.NotDuplicateReason, cancellationToken);
+            _db, _tenantProvider, _directory, settings, scored, request.ReviewedMatchVehicleIds, request.NotDuplicateReason, cancellationToken);
 
         _db.Vehicles.Add(vehicle);
         VehicleVinOverrideAudit.AddIfOverridden(_db, _tenantProvider, vehicle, vehicle.GetVinWarnings(), request.VinOverrideReason);
@@ -123,7 +126,7 @@ public sealed class CreateVehicleHandler : IRequestHandler<CreateVehicleCommand,
         await _db.SaveChangesAsync(cancellationToken);
 
         return new CreateVehicleResult(vehicle.Id, vehicle.RecordNumber,
-            await VehicleMatchFinder.ToDtosAsync(_db, _tenantProvider, scored, cancellationToken));
+            await VehicleMatchFinder.ToDtosAsync(_db, _tenantProvider, _directory, scored, cancellationToken));
     }
 }
 
@@ -180,12 +183,15 @@ public sealed class UpdateVehicleDetailsHandler : IRequestHandler<UpdateVehicleD
     private readonly IApplicationDbContext _db;
     private readonly ITenantProvider _tenantProvider;
     private readonly IModificationContext _modificationContext;
+    private readonly ICaseAssigneeDirectory _directory;
 
-    public UpdateVehicleDetailsHandler(IApplicationDbContext db, ITenantProvider tenantProvider, IModificationContext modificationContext)
+    public UpdateVehicleDetailsHandler(
+        IApplicationDbContext db, ITenantProvider tenantProvider, IModificationContext modificationContext, ICaseAssigneeDirectory directory)
     {
         _db = db;
         _tenantProvider = tenantProvider;
         _modificationContext = modificationContext;
+        _directory = directory;
     }
 
     public async Task<UpdateVehicleDetailsResult> Handle(UpdateVehicleDetailsCommand request, CancellationToken cancellationToken)
@@ -214,7 +220,7 @@ public sealed class UpdateVehicleDetailsHandler : IRequestHandler<UpdateVehicleD
             var unchanged = await new VehicleMatchFinder(_db)
                 .FindAsync(vehicle.JurisdictionId, VehicleMatchFinder.ProfileOf(vehicle), vehicle.Id, cancellationToken);
             return new UpdateVehicleDetailsResult(changed,
-                await VehicleMatchFinder.ToDtosAsync(_db, _tenantProvider, unchanged, cancellationToken));
+                await VehicleMatchFinder.ToDtosAsync(_db, _tenantProvider, _directory, unchanged, cancellationToken));
         }
 
         // Any plate not removed describes the vehicle (D9's floor), an ended one included, as on create.
@@ -243,10 +249,10 @@ public sealed class UpdateVehicleDetailsHandler : IRequestHandler<UpdateVehicleD
             : [];
         var overridden = vinChanged
             ? await VehicleDuplicateCheck.CheckAsync(
-                _db, _tenantProvider, settings, scored, request.ReviewedMatchVehicleIds, request.NotDuplicateReason, cancellationToken)
+                _db, _tenantProvider, _directory, settings, scored, request.ReviewedMatchVehicleIds, request.NotDuplicateReason, cancellationToken)
             : nowAgreeing.Count > 0
             ? await VehicleDuplicateCheck.CheckAsync(
-                _db, _tenantProvider, settings, nowAgreeing, request.ReviewedMatchVehicleIds, request.NotDuplicateReason, cancellationToken)
+                _db, _tenantProvider, _directory, settings, nowAgreeing, request.ReviewedMatchVehicleIds, request.NotDuplicateReason, cancellationToken)
             : VehicleDuplicateCheckResult.None;
 
         VehicleVinOverrideAudit.AddIfOverridden(_db, _tenantProvider, vehicle, newWarnings, request.VinOverrideReason);
@@ -255,7 +261,7 @@ public sealed class UpdateVehicleDetailsHandler : IRequestHandler<UpdateVehicleD
             overridden, request.NotDuplicateReason);
         await _db.SaveChangesAsync(cancellationToken);
         return new UpdateVehicleDetailsResult(changed,
-            await VehicleMatchFinder.ToDtosAsync(_db, _tenantProvider, scored, cancellationToken));
+            await VehicleMatchFinder.ToDtosAsync(_db, _tenantProvider, _directory, scored, cancellationToken));
     }
 }
 
@@ -325,12 +331,15 @@ public sealed class VehiclePlateHandlers :
     private readonly IApplicationDbContext _db;
     private readonly ITenantProvider _tenantProvider;
     private readonly IModificationContext _modificationContext;
+    private readonly ICaseAssigneeDirectory _directory;
 
-    public VehiclePlateHandlers(IApplicationDbContext db, ITenantProvider tenantProvider, IModificationContext modificationContext)
+    public VehiclePlateHandlers(
+        IApplicationDbContext db, ITenantProvider tenantProvider, IModificationContext modificationContext, ICaseAssigneeDirectory directory)
     {
         _db = db;
         _tenantProvider = tenantProvider;
         _modificationContext = modificationContext;
+        _directory = directory;
     }
 
     public async Task<RecordVehiclePlateResult> Handle(RecordVehiclePlateCommand request, CancellationToken cancellationToken)
@@ -356,7 +365,7 @@ public sealed class VehiclePlateHandlers :
             .Where(s => s.HasPlateEvidence)
             .ToList();
         return new RecordVehiclePlateResult(recorded.Id,
-            await VehicleMatchFinder.ToDtosAsync(_db, _tenantProvider, scored, cancellationToken));
+            await VehicleMatchFinder.ToDtosAsync(_db, _tenantProvider, _directory, scored, cancellationToken));
     }
 
     public async Task Handle(EndVehiclePlateCommand request, CancellationToken cancellationToken)
@@ -437,11 +446,13 @@ public sealed class VehicleDeleteHandlers : IRequestHandler<SoftDeleteVehicleCom
 {
     private readonly IApplicationDbContext _db;
     private readonly ITenantProvider _tenantProvider;
+    private readonly ICaseAssigneeDirectory _directory;
 
-    public VehicleDeleteHandlers(IApplicationDbContext db, ITenantProvider tenantProvider)
+    public VehicleDeleteHandlers(IApplicationDbContext db, ITenantProvider tenantProvider, ICaseAssigneeDirectory directory)
     {
         _db = db;
         _tenantProvider = tenantProvider;
+        _directory = directory;
     }
 
     public async Task Handle(SoftDeleteVehicleCommand request, CancellationToken cancellationToken)
@@ -481,7 +492,7 @@ public sealed class VehicleDeleteHandlers : IRequestHandler<SoftDeleteVehicleCom
                 .ToList();
             VehicleReasonRules.EnsureNumbersLeftOut(request.NotDuplicateReason,
                 VehicleReasonRules.NumbersOf(vehicle).Concat(VehicleReasonRules.NumbersOf(twins)));
-            overridden = await VehicleDuplicateCheck.CheckAsync(_db, _tenantProvider,
+            overridden = await VehicleDuplicateCheck.CheckAsync(_db, _tenantProvider, _directory,
                 await VehicleSettings.GetAsync(_db, _tenantProvider.GetAgencyId(), cancellationToken), twins,
                 request.ReviewedMatchVehicleIds, request.NotDuplicateReason, cancellationToken);
         }

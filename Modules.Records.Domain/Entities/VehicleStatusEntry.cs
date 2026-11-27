@@ -108,7 +108,7 @@ public sealed class VehicleStatusEntry : AggregateRoot, IMultiTenant, IAgencyOwn
         RemovedAtUtc = DateTime.UtcNow;
         RemovedByUserId = userId;
         RemovedReason = text;
-        AddDomainEvent(new VehicleStatusRemovedDomainEvent(Id, VehicleId, userId));
+        AddDomainEvent(new VehicleStatusRemovedDomainEvent(Id, VehicleId, userId, text));
     }
 
     /// <summary>A removal rewrites the history; a deletion would hide it. Entries are removed, never deleted.</summary>

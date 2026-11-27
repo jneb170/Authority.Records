@@ -129,6 +129,7 @@ internal sealed class VehicleMatchFinder
     public static async Task<IReadOnlyList<VehicleMatchCandidateDto>> ToDtosAsync(
         IApplicationDbContext db,
         ITenantProvider tenantProvider,
+        ICaseAssigneeDirectory directory,
         IEnumerable<ScoredVehicleCandidate> scored,
         CancellationToken cancellationToken,
         int max = MaxCandidatesReturned)
@@ -141,7 +142,7 @@ internal sealed class VehicleMatchFinder
             }),
             cancellationToken);
 
-        return list.Select(s => new VehicleMatchCandidateDto(
+        var candidates = list.Select(s => new VehicleMatchCandidateDto(
             s.Candidate.Id,
             s.Candidate.RecordNumber,
             s.Candidate.ModelYear,
@@ -156,6 +157,10 @@ internal sealed class VehicleMatchFinder
             s.Result.Strength,
             s.IsContradicted,
             s.Result.Evidence.Select(MatchEvidenceDto.From).ToList())).ToList();
+
+        // Every list of matches carries the notices other agencies let be known (D7): on a search, on cross-references,
+        // on a save's or a plate record's result and on a refusal alike, so none shows a stolen vehicle without its notice.
+        return await VehicleStatusNotices.WithNoticesAsync(db, directory, candidates, tenantProvider.GetAgencyId(), cancellationToken);
     }
 
     private static string? Matchable(string? normalized) =>
