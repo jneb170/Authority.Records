@@ -1,3 +1,4 @@
+using Modules.Records.Application.Common.Actions;
 using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
@@ -27,12 +28,22 @@ public sealed class WithdrawIncidentReviewHandler(
     IApplicationDbContext db,
     ITenantProvider tenantProvider,
     IModificationContext modificationContext)
-    : IRequestHandler<WithdrawIncidentReviewCommand>
+    : IRequestHandler<WithdrawIncidentReviewCommand>, ITransitionCheck<WithdrawIncidentReviewCommand>
 {
-    public async Task Handle(WithdrawIncidentReviewCommand request, CancellationToken cancellationToken)
+    public Task Handle(WithdrawIncidentReviewCommand request, CancellationToken cancellationToken) =>
+        RunAsync(request, save: true, cancellationToken);
+
+    /// <summary>Every check the command makes, and the withdrawal on the loaded report, without saving (1.25 PR 10).</summary>
+    Task ITransitionCheck<WithdrawIncidentReviewCommand>.CheckAsync(WithdrawIncidentReviewCommand request, CancellationToken cancellationToken) =>
+        RunAsync(request, save: false, cancellationToken);
+
+    private async Task RunAsync(WithdrawIncidentReviewCommand request, bool save, CancellationToken cancellationToken)
     {
         var incident = await IncidentReviewSupport.LoadAsync(db, tenantProvider, request.IncidentId, cancellationToken);
         incident.WithdrawReview(request.ReviewId, modificationContext);
+        if (!save)
+            return;
+
         await db.SaveChangesAsync(cancellationToken);
     }
 }

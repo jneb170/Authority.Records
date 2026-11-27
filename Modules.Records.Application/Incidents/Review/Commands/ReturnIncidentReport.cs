@@ -1,3 +1,4 @@
+using Modules.Records.Application.Common.Actions;
 using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
@@ -34,9 +35,16 @@ public sealed class ReturnIncidentReportHandler(
     ITenantProvider tenantProvider,
     IModificationContext modificationContext,
     IReportReviewerScope reviewerScope)
-    : IRequestHandler<ReturnIncidentReportCommand>
+    : IRequestHandler<ReturnIncidentReportCommand>, ITransitionCheck<ReturnIncidentReportCommand>
 {
-    public async Task Handle(ReturnIncidentReportCommand request, CancellationToken cancellationToken)
+    public Task Handle(ReturnIncidentReportCommand request, CancellationToken cancellationToken) =>
+        RunAsync(request, save: true, cancellationToken);
+
+    /// <summary>Every check the command makes, and the return on the loaded report, without saving (1.25 PR 10).</summary>
+    Task ITransitionCheck<ReturnIncidentReportCommand>.CheckAsync(ReturnIncidentReportCommand request, CancellationToken cancellationToken) =>
+        RunAsync(request, save: false, cancellationToken);
+
+    private async Task RunAsync(ReturnIncidentReportCommand request, bool save, CancellationToken cancellationToken)
     {
         var incident = await IncidentReviewSupport.LoadAsync(db, tenantProvider, request.IncidentId, cancellationToken);
         var contributors = await IncidentReviewSupport.GetContributorsAsync(db, incident, cancellationToken);
@@ -45,6 +53,9 @@ public sealed class ReturnIncidentReportHandler(
             throw new DomainException("incident.review.out-of-scope", "You can't review reports for this author.");
 
         incident.ReturnReport(request.ReviewId, modificationContext, contributors, request.Comments);
+        if (!save)
+            return;
+
         await db.SaveChangesAsync(cancellationToken);
     }
 }
