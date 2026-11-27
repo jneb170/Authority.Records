@@ -25,21 +25,6 @@ async function chooseFirst(page: Page, picker: string, text: string) {
   const answered = page
     .waitForResponse((r) => r.url().includes('/api/v1/') && new URL(r.url()).search.toLowerCase().includes(term))
     .catch(() => undefined);
-  // Records the scroll events from here on (any element, captured): a scroll closes a React Aria popover. One
-  // listener per page; each call only starts the list again.
-  await page.evaluate(() => {
-    const w = window as unknown as { e2eScrolls: string[]; e2eScrollsOn?: boolean };
-    w.e2eScrolls = [];
-    if (w.e2eScrollsOn) return;
-    w.e2eScrollsOn = true;
-    addEventListener(
-      'scroll',
-      (ev) => w.e2eScrolls.push(`${Math.round(performance.now())}ms ${(ev.target as Node).nodeName}`),
-      {
-        capture: true,
-      },
-    );
-  });
   await page.keyboard.type(text);
   try {
     // Wait for a result (the list's "Searching…" line is an option to the accessibility tree too).
@@ -52,22 +37,6 @@ async function chooseFirst(page: Page, picker: string, text: string) {
   } catch (e) {
     const r = await answered;
     const me = await page.request.get('/api/v1/auth/me').catch(() => undefined);
-    // The list's own state: a 200 with results and a closed list is the picker, not the server.
-    const state = await box
-      .evaluate((el) =>
-        JSON.stringify({
-          ariaExpanded: el.getAttribute('aria-expanded'),
-          focused: document.activeElement === el,
-          value: (el as HTMLInputElement).value,
-          listboxes: document.querySelectorAll('[role="listbox"]').length,
-          options: Array.from(document.querySelectorAll('[role="option"]')).map((o) => o.textContent),
-          scrollY: window.scrollY,
-          scrollsSinceTyping: (window as unknown as { e2eScrolls?: string[] }).e2eScrolls ?? [],
-          now: `${Math.round(performance.now())}ms`,
-        }),
-      )
-      .catch((err: unknown) => `Not read: ${String(err)}`);
-    await test.info().attach(`The ${picker} picker when it failed`, { body: state, contentType: 'text/plain' });
     await test.info().attach(`The ${picker} lookup for "${text}"`, {
       body: r ? `${r.status()} ${r.url()}\n${await r.text()}` : 'No lookup response with the term was seen.',
       contentType: 'text/plain',
