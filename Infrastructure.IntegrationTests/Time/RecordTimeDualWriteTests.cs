@@ -217,11 +217,12 @@ public sealed class RecordTimeDualWriteTests : RecordTimeHarness
     }
 
     /// <summary>
-    /// A details-updated payload written before step 2 has the old time column but no zone. Replayed, it must not
-    /// leave the read model's offset or instant from another time beside it; replayed twice, it writes the same.
+    /// A details-updated payload written before step 2 has the old time column but no zone. The projections write
+    /// the record as it stands and use the event only to find it, so replaying such a payload, once or twice, leaves
+    /// the read model's time columns as the record has them: never the payload's older time beside another offset.
     /// </summary>
     [Fact]
-    public async Task ReplayingAnOldPayload_RecomputesTheReadModelsOffsetAndInstant_InItsZone_Idempotently()
+    public async Task ReplayingAnOldPayload_LeavesTheReadModelsTimeColumnsAsTheRecordHasThem_Idempotently()
     {
         var nameId = await CreateNameAsync();
         var incident = await CreateIncidentAsync(Utc(2025, 7, 4, 19, 30));          // 14:30 CDT
@@ -235,25 +236,25 @@ public sealed class RecordTimeDualWriteTests : RecordTimeHarness
             await Publish(new CitationDetailsUpdatedDomainEvent(citation.Id, "Speeding", Local(2025, 1, 10, 0, 0), null, citation.CitationNum, null, null, null));
 
             var incidentRm = await Query(db => db.IncidentReadModels.AsNoTracking().SingleAsync(r => r.Id == incident.Id));
-            Assert.Equal((Utc(2025, 1, 15, 16, 0), (short?)-360, "America/Chicago"), (AsUtc(incidentRm.OccurredOn), incidentRm.OccurredOnOffsetMinutes, incidentRm.TimeZoneId));
+            Assert.Equal((Utc(2025, 7, 4, 19, 30), (short?)-300, "America/Chicago"), (AsUtc(incidentRm.OccurredOn), incidentRm.OccurredOnOffsetMinutes, incidentRm.TimeZoneId));
 
             var arrestRm = await Query(db => db.ArrestReadModels.AsNoTracking().SingleAsync(r => r.Id == arrest.Id));
-            Assert.Equal((Utc(2025, 1, 10, 15, 0), (short?)-360, "America/Chicago", false),
-                         (AsUtc(arrestRm.ArrestedAtUtc), arrestRm.ArrestedAtOffsetMinutes, arrestRm.TimeZoneId, arrestRm.ArrestedAtTimeUnknown));
+            Assert.Equal((Local(2025, 7, 4, 14, 30), Utc(2025, 7, 4, 19, 30), (short?)-300, "America/Chicago", false),
+                         (arrestRm.ArrestedAt, AsUtc(arrestRm.ArrestedAtUtc), arrestRm.ArrestedAtOffsetMinutes, arrestRm.TimeZoneId, arrestRm.ArrestedAtTimeUnknown));
 
             var citationRm = await Query(db => db.CitationReadModels.AsNoTracking().SingleAsync(r => r.Id == citation.Id));
-            Assert.Equal((Utc(2025, 1, 10, 6, 0), (short?)-360, "America/Chicago", "America/Chicago", true),
-                         (AsUtc(citationRm.IssuedAtUtc), citationRm.IssuedAtOffsetMinutes, citationRm.TimeZoneId, citationRm.CourtAppearanceTimeZoneId, citationRm.IssuedAtTimeUnknown));
+            Assert.Equal((Local(2025, 7, 4, 14, 30), Utc(2025, 7, 4, 19, 30), (short?)-300, "America/Chicago", "America/Chicago", false),
+                         (citationRm.IssueDate, AsUtc(citationRm.IssuedAtUtc), citationRm.IssuedAtOffsetMinutes, citationRm.TimeZoneId, citationRm.CourtAppearanceTimeZoneId, citationRm.IssuedAtTimeUnknown));
         }
     }
 
     /// <summary>
-    /// Replaying an old payload onto a read model whose stored zone this host does not know must not compute the
-    /// offset or instant in a fallback zone: they would sit beside the stored id and contradict it. The derived
-    /// values are cleared and the stored zone is kept, as the backfill leaves such a row.
+    /// A read model whose time columns disagree with the record (here a zone this host does not know) is put back to
+    /// the record's columns by the next delivery of any of its events, an old payload included: the row follows the
+    /// record, not the row's own earlier state.
     /// </summary>
     [Fact]
-    public async Task ReplayingAnOldPayload_WithAnUnknownStoredZone_ClearsTheOffsetAndInstant_AndKeepsTheZone()
+    public async Task ReplayingAnOldPayload_OverARowWithAnUnknownZone_CopiesTheRecordsZoneAndTimes()
     {
         var nameId = await CreateNameAsync();
         var incident = await CreateIncidentAsync(Utc(2025, 7, 4, 19, 30));
@@ -272,19 +273,19 @@ public sealed class RecordTimeDualWriteTests : RecordTimeHarness
         await Publish(new CitationDetailsUpdatedDomainEvent(citation.Id, "Speeding", Local(2025, 1, 10, 9, 0), null, citation.CitationNum, null, null, null));
 
         var incidentRm = await Query(db => db.IncidentReadModels.AsNoTracking().SingleAsync(r => r.Id == incident.Id));
-        Assert.Equal(((short?)null, unknown), (incidentRm.OccurredOnOffsetMinutes, incidentRm.TimeZoneId));
+        Assert.Equal(((short?)-300, "America/Chicago"), (incidentRm.OccurredOnOffsetMinutes, incidentRm.TimeZoneId));
         var arrestRm = await Query(db => db.ArrestReadModels.AsNoTracking().SingleAsync(r => r.Id == arrest.Id));
-        Assert.Equal(((DateTime?)null, (short?)null, unknown, Local(2025, 1, 10, 9, 0)),
-                     (arrestRm.ArrestedAtUtc, arrestRm.ArrestedAtOffsetMinutes, arrestRm.TimeZoneId, arrestRm.ArrestedAt));
+        Assert.Equal((Utc(2025, 7, 4, 19, 30), (short?)-300, "America/Chicago", Local(2025, 7, 4, 14, 30)),
+                     (AsUtc(arrestRm.ArrestedAtUtc), arrestRm.ArrestedAtOffsetMinutes, arrestRm.TimeZoneId, arrestRm.ArrestedAt));
         var citationRm = await Query(db => db.CitationReadModels.AsNoTracking().SingleAsync(r => r.Id == citation.Id));
-        Assert.Equal(((DateTime?)null, (short?)null, unknown, Local(2025, 1, 10, 9, 0)),
-                     (citationRm.IssuedAtUtc, citationRm.IssuedAtOffsetMinutes, citationRm.TimeZoneId, citationRm.IssueDate));
+        Assert.Equal((Utc(2025, 7, 4, 19, 30), (short?)-300, "America/Chicago", Local(2025, 7, 4, 14, 30)),
+                     (AsUtc(citationRm.IssuedAtUtc), citationRm.IssuedAtOffsetMinutes, citationRm.TimeZoneId, citationRm.IssueDate));
     }
 
     /// <summary>
-    /// A payload written since step 2 by a writer with no agency zone carries no zone either, because the record's
-    /// time columns were cleared for the backfill. It is not an old payload: the read model takes the empty columns
-    /// too, rather than keeping an instant the record no longer has, and the backfill fills both later.
+    /// A writer with no agency zone clears the record's time columns for the backfill, and its payload carries no
+    /// zone either. The read model takes the empty columns too, like the record, rather than keeping an instant the
+    /// record no longer has, and the backfill fills both later.
     /// </summary>
     [Fact]
     public async Task ALivePayloadWithNoZone_ClearsTheReadModelsTimeColumns_LikeTheRecords()
@@ -293,10 +294,21 @@ public sealed class RecordTimeDualWriteTests : RecordTimeHarness
         var incident = await CreateIncidentAsync(Utc(2025, 7, 4, 19, 30));
         var arrest = await CreateArrestAsync(Local(2025, 7, 4, 14, 30), nameId);
         var citation = await CreateCitationAsync(Local(2025, 7, 4, 14, 30));
+        await Query(async db =>
+        {
+            await db.Incidents.IgnoreQueryFilters().Where(r => r.Id == incident.Id).ExecuteUpdateAsync(s => s
+                .SetProperty(r => r.OccurredOnOffsetMinutes, (short?)null).SetProperty(r => r.TimeZoneId, (string?)null));
+            await db.Arrests.IgnoreQueryFilters().Where(r => r.Id == arrest.Id).ExecuteUpdateAsync(s => s
+                .SetProperty(r => r.ArrestedAtUtc, (DateTime?)null).SetProperty(r => r.ArrestedAtOffsetMinutes, (short?)null)
+                .SetProperty(r => r.TimeZoneId, (string?)null));
+            return await db.Citations.IgnoreQueryFilters().Where(r => r.Id == citation.Id).ExecuteUpdateAsync(s => s
+                .SetProperty(r => r.IssuedAtUtc, (DateTime?)null).SetProperty(r => r.IssuedAtOffsetMinutes, (short?)null)
+                .SetProperty(r => r.TimeZoneId, (string?)null));
+        });
 
-        await Publish(new IncidentDetailsUpdatedDomainEvent(incident.Id, incident.Details, OccurredOn: Utc(2025, 1, 15, 16, 0), CarriesRecordTime: true));
-        await Publish(new ArrestDetailsUpdatedDomainEvent(arrest.Id, nameId, Local(2025, 1, 10, 9, 0), null, arrest.ArrestNum, null, null, null, CarriesRecordTime: true));
-        await Publish(new CitationDetailsUpdatedDomainEvent(citation.Id, "Speeding", Local(2025, 1, 10, 9, 0), null, citation.CitationNum, null, null, null,
+        await Publish(new IncidentDetailsUpdatedDomainEvent(incident.Id, incident.Details, OccurredOn: Utc(2025, 7, 4, 19, 30), CarriesRecordTime: true));
+        await Publish(new ArrestDetailsUpdatedDomainEvent(arrest.Id, nameId, Local(2025, 7, 4, 14, 30), null, arrest.ArrestNum, null, null, null, CarriesRecordTime: true));
+        await Publish(new CitationDetailsUpdatedDomainEvent(citation.Id, "Speeding", Local(2025, 7, 4, 14, 30), null, citation.CitationNum, null, null, null,
             CourtAppearanceTimeZoneId: "America/Chicago", CarriesRecordTime: true));
 
         var incidentRm = await Query(db => db.IncidentReadModels.AsNoTracking().SingleAsync(r => r.Id == incident.Id));

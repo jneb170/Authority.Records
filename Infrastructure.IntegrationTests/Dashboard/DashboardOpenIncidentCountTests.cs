@@ -37,8 +37,7 @@ public sealed class DashboardOpenIncidentCountTests : ProjectionHarness
 
         await Send(new RebuildReadModelsCommand());
 
-        // This harness has no audit interceptor, so the aggregates' CreatedAt (what the rebuild copies) is
-        // unset; count from the start of time to check the statuses the rebuild writes.
+        // Count from the start of time to check the statuses the rebuild writes.
         var rebuilt = await Send(new GetDashboardCountsQuery(DateTime.MinValue));
         Assert.Equal(6, rebuilt.NewIncidents);
         Assert.Equal(3, rebuilt.OpenIncidents);

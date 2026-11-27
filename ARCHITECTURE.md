@@ -309,13 +309,9 @@ Queries/
 
 ### Projection Handlers (Domain Event → Read Model)
 
-`ArrestProjectionHandler`, `IncidentProjectionHandler`, `CitationProjectionHandler` implement `INotificationHandler<T>` for their respective domain events and maintain the read model tables.
+`ArrestProjectionHandler`, `IncidentProjectionHandler`, `CitationProjectionHandler` (and those of names, locations and narratives) implement `INotificationHandler<T>` for their respective domain events and maintain the read model tables.
 
-Each handler is **idempotent** — it checks for prior existence before inserting (to safely handle the double-dispatch pattern from the outbox + synchronous dispatch).
-
-`ArrestProjectionHandler` also handles:
-- `LockAcquiredDomainEvent<Arrest>` → sets `IsLocked = true`, `LockedByUserId`
-- `LockReleasedDomainEvent<Arrest>` → clears lock fields
+The record read models (names, incidents, arrests, citations, locations, narratives) **follow the record, not the event**. Every handler of a record type's events (its details, lifecycle, delete and restore, review, lock acquired, released and taken over, owning unit, name link and mugshot preview events, and the incident's arrest and citation link events) calls that type's one `XReadModelSync.SyncAsync(db, recordId)` (`IncidentReadModelSync`, `NameReadModelSync`, …, beside the handlers). It uses the event only to find the record, reads the record as it stands (a soft-deleted one included, the jurisdiction filter kept), and writes the whole row from it through `XReadModel.From`/`Refresh`, the mapping `RebuildReadModelsHandler` uses too: it adds the row if missing, rewrites every column if present, and for a deleted record removes the row (names, arrests, citations, locations, narratives) or flags it `IsDeleted` (incidents). An incident's `ArrestCount` and `CitationCount` are its link rows counted, and a name's or an arrest's `PrimaryMugshotUrl` comes from its mugshot links (`MugshotPreviews`). So a late, repeated or out-of-order delivery by the outbox cannot put older content back, bring back a deleted record or remove a restored one, and a rebuild writes what the projections wrote. Cases (`CaseProjectionHandler.ProjectAsync`), property items (`PropertyItemProjectionHandler.RefreshAsync`) and involvements work the same way. The link read models (incident–arrest, incident–citation, narrative and mugshot links) still copy their event (`Documents/specs/read-model-order-safety.md`).
 
 The read model's lock flag is only cleared by a release or the `LockCleanupService` sweep, and it never sees renewals. So `LockExpiryBehavior` (below) re-reads the lock columns of the record for every DTO that reports a lock, and applies the viewer's agency timeout: a lock past its timeout is shown as free before the sweep runs, and pressing Modify over it succeeds (issue #127). `LockableAggregateRoot.IsLockActive(timeout)` and `LockTimeout.IsActive` hold the one expiry rule.
 
@@ -700,7 +696,7 @@ User clicks "Add Arrest"
                           └─ Projection handlers update arrest and incident read models
   └─ Nav.NavigateTo("/incidents/{record number}") — shows updated incident with new arrest
   [5 seconds later] OutboxProcessor picks up OutboxMessage
-      └─ ArrestProjectionHandler.Handle(ArrestCreatedDomainEvent) — idempotency check exits early
+      └─ ArrestProjectionHandler.Handle(ArrestCreatedDomainEvent) — rewrites the row from the arrest as it stands (no change)
 ```
 
 ---
