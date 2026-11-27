@@ -1,7 +1,7 @@
 // The narratives card mounted with the API replaced: the paths where typed text could be lost or the report's keys
 // could act on the report from inside a narrative (Documents/specs/web-incidents.md, "Narratives").
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { ApiProblem } from '../api/problems';
@@ -316,21 +316,40 @@ describe('NarrativesSection and its owner', () => {
     );
   }
 
-  it('says to press Modify only where the owner offers it', async () => {
+  const hint = /Press Modify to add one\./;
+
+  it('says to press Modify only where the owner offers it and may add', async () => {
+    mock.list.mockResolvedValue([]);
+    showFor({ offersModify: true });
+    expect(await screen.findByText(hint)).toBeInTheDocument();
+  });
+
+  it('says nothing of Modify where the owner does not offer it', async () => {
     mock.list.mockResolvedValue([]);
     showFor({ offersModify: false });
     expect(await screen.findByText('No narratives on this arrest yet.')).toBeInTheDocument();
   });
 
-  it('says to press Modify where the owner offers it', async () => {
+  it('says nothing of Modify where Modify would open no Add, whatever the owner offers', async () => {
     mock.list.mockResolvedValue([]);
-    showFor({ offersModify: true });
-    expect(await screen.findByText(/Press Modify to add one\./)).toBeInTheDocument();
+    showFor({ offersModify: true, mayWrite: false });
+    expect(await screen.findByText('No narratives on this arrest yet.')).toBeInTheDocument();
   });
 
-  it('does not read the list while the owner says not to (a deleted record)', async () => {
+  it('follows mayWrite alone when the owner does not say', async () => {
+    mock.list.mockResolvedValue([]);
+    showFor({});
+    expect(await screen.findByText(hint)).toBeInTheDocument();
+  });
+
+  it('reads the list only where the owner allows it', async () => {
+    mock.list.mockResolvedValue([]);
     showFor({ enabled: () => false });
-    await new Promise((r) => setTimeout(r, 20));
+    await new Promise((r) => setTimeout(r, 50));
     expect(mock.list).not.toHaveBeenCalled();
+    // The control: the same owner allowing the read is read at once, so the gate above was the reason.
+    cleanup();
+    showFor({ enabled: () => true });
+    await waitFor(() => expect(mock.list).toHaveBeenCalled());
   });
 });

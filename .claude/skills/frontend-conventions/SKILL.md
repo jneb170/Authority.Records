@@ -71,7 +71,9 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
 - **A deleted record's sub-reads stay off.** A read the deleted record no longer has (readiness, review, related
   lists: 404 once deleted) takes `enabled: unlessDeleted(queryClient, <area>Keys.detail(id))` from
   `web/src/api/deletedRecords.ts`, checked from the cache when a fetch is decided; on delete, `setQueryData` the record
-  as deleted first (`LifecycleBar.tsx`). Not a per-area copy: features do not import each other.
+  as deleted first (`LifecycleBar.tsx`). Not a per-area copy: features do not import each other. The shared
+  `NarrativesSection` takes it as its owner's `enabled`, and `offersModify` (true only where the record's Modify is
+  shown and would open its narratives) for the empty list's "Press Modify to add one".
 - **No polling while the user is idle.** Queries refetch on window focus and after the user's own actions
   only, never on reconnect (`web/src/main.tsx`, the QueryClient defaults). A timer that keeps calling the API keeps the session alive and
   defeats the idle sign-out (spec, "No background keep-alive").

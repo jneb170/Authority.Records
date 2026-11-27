@@ -102,8 +102,9 @@ export interface NarrativeOwner {
    */
   enabled?: () => boolean;
   /**
-   * The owner's Modify is on offer and would open its narratives (its state lets this user change it, and it is not
-   * being edited now): the empty list then says to press it. Defaults to `mayWrite`.
+   * The owner's Modify is on offer and would open its narratives (its state lets this user change it, the button is
+   * shown, and it is not being edited now). The empty list then says to press it, and only where `mayWrite` holds too,
+   * since Modify would otherwise open no Add. Defaults to true, so the hint follows `mayWrite` alone.
    */
   offersModify?: boolean;
 }
@@ -134,7 +135,7 @@ export function NarrativesSection({ owner, user, settings, addTitleId, headingId
     ...owner.list,
     enabled: ownerEnabled ? () => mayRead && ownerEnabled() : mayRead,
   });
-  const offersModify = owner.offersModify ?? mayWrite;
+  const offersModify = mayWrite && (owner.offersModify ?? true);
   // The narrative being edited, as it was when Edit was pressed: the editor stays on screen with the user's text even if
   // a refresh of the list no longer has it (another user deleted it).
   const [editing, setEditing] = useState<Narrative>();
