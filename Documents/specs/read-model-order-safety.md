@@ -13,10 +13,16 @@ The conductor's split (2026-11-27 01:50 UTC): PR A changes no model; PR B carrie
         through `XReadModel.From`/`Refresh`, the mapping `RebuildReadModelsHandler` uses too. The incident's counts
         come from its link rows, and a name's and an arrest's photo from its mugshot links. Cases, property items,
         involvements and the vehicle index (#313) already worked this way.
-  - [x] (c) An event the immediate dispatch delivered has its outbox row marked processed, so the processor delivers
-        only what the immediate dispatch could not (`AppDbContext.MarkDeliveredAsync`).
+  - [ ] (c) Marking a delivered event processed was built and then taken out of PR A (independent review of #340):
+        the projections that still copy their event (incident–arrest, incident–citation and narrative link rows,
+        mugshots and mugshot links) and the state-based ones without the re-check (cases, property items,
+        involvements, name match keys) rely on the processor's ordered second delivery to heal. With (c), a link event
+        that failed and is delivered after its unlink would add a stale link row for good. (c) returns once they are
+        all state-based through `RecordReadModelSync.RunAsync`. Until then the processor's lag is bounded by its
+        throughput (about 40 messages a second on SQLite; about 150 s after a fresh demo seed) and, with (a), costs
+        writes but no longer regresses a record row.
   - [x] `ProjectionReplayTests` for each type: a content replay, a delete after the restore, a lock taken after the
-        release, the link count, and the rebuild. `PostCommitCancellationTests` covers (c).
+        release, the link count, and the rebuild. 
 - [ ] **PR B** (migration: one new column per record read model; existing columns untouched):
   - `ContentVersion` on each row, copied with its content by the sync and by the rebuild. `RecordVersionBehavior`
     stamps the row's version, and the aggregate's only where the row has `Guid.Empty` (a row from before the
@@ -70,9 +76,9 @@ Cases, property items and involvements already re-read the aggregate on every ev
   A row left behind therefore hands out an old version, and a save made from it is refused 409 `concurrency` instead of
   overwriting the newer save.
 
-**The outbox stays at-least-once**, but with PR A's (c) an event the immediate dispatch delivered is marked processed
-and not delivered again. Redelivery used to heal a row a slower, racing sync wrote from older state; the sync's
-re-check of the record's `Version` now does that at once. What it does not cover: a row that also depends on other
+**The outbox is unchanged** in PR A: every event is delivered again, which the state-based record projections make
+harmless. A row a slower, racing sync wrote from older state is corrected at once by the sync's re-check of the
+record's `Version`, and again by the redelivery. What it does not cover: a row that also depends on other
 records (an incident's arrest and citation counts, a name's or an arrest's photo) changing in a race without the
 record's own `Version` moving; the next event of that record or a rebuild corrects it.
 

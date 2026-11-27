@@ -446,9 +446,17 @@ public sealed class ProjectionReplayTests : IDisposable
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var type = typeof(TEvent).Name;
-            var target = (await db.OutboxMessages.Where(m => m.AggregateId == aggregateId).OrderBy(m => m.OccurredOnUtc).ToListAsync())
-                .Where(m => m.Type.Contains(type)).ElementAt(nth);
-            db.Entry(target).Property(m => m.ProcessedOnUtc).CurrentValue = null;
+            var messages = await db.OutboxMessages.OrderBy(m => m.OccurredOnUtc).ToListAsync();
+            var target = messages.Where(m => m.AggregateId == aggregateId && m.Type.Contains(type)).ElementAt(nth);
+            // Only the target is left to deliver: every other event has been delivered already, so the processor's
+            // pass reaches this one after newer saves were projected, out of order.
+            foreach (var message in messages)
+            {
+                if (message.Id == target.Id)
+                    db.Entry(message).Property(m => m.ProcessedOnUtc).CurrentValue = null;
+                else if (message.ProcessedOnUtc is null)
+                    message.MarkProcessed();
+            }
             await db.SaveChangesAsync();
         }
 

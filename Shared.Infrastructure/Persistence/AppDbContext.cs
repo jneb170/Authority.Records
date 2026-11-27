@@ -289,7 +289,6 @@ public class AppDbContext : DbContext, IApplicationDbContext
         AssignSqliteRecordNumbers();
         StampOwningUnits();
         Guid? tenantId = null;
-        var outboxMessages = new List<OutboxMessage>();
 
         var domainEntities = ChangeTracker.Entries<AggregateRoot>()
             .Where(e =>
@@ -328,9 +327,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
 
             foreach (var domainEvent in domainEvents)
             {
-                var outboxMessage = new OutboxMessage(domainEvent, tenantId.Value);
-                OutboxMessages.Add(outboxMessage);
-                outboxMessages.Add(outboxMessage);
+                OutboxMessages.Add(new OutboxMessage(domainEvent, tenantId.Value));
 
                 aggregatesById.TryGetValue(domainEvent.AggregateId, out var aggregate);
                 AuditLogReadModels.Add(AuditLogEntryFactory.CreateFromDomainEvent(
@@ -359,13 +356,11 @@ public class AppDbContext : DbContext, IApplicationDbContext
             entity.Entity.ClearDomainEvents();
         }
 
-        // Dispatch synchronously for immediate in-process consistency, then mark the events delivered here processed,
-        // so the outbox processor delivers only the ones the immediate dispatch could not.
+        // Dispatch synchronously for immediate in-process consistency.
+        // Projection handlers are idempotent, so the outbox processor's later
+        // dispatch is a safe no-op.
         if (domainEvents.Count > 0)
-        {
-            var delivered = await DispatchCommittedEventsAsync(domainEvents, tenantId);
-            await MarkDeliveredAsync(outboxMessages.Take(delivered).ToList());
-        }
+            await DispatchCommittedEventsAsync(domainEvents, tenantId);
 
         return result;
     }
@@ -401,11 +396,9 @@ public class AppDbContext : DbContext, IApplicationDbContext
     /// the outbox processor rather than dispatched here out of order: a later event's handler may read what the failed
     /// one should have written (a link projection copies the incident's number from the incident's read model). The
     /// processor delivers them in <c>OccurredOnUtc</c> order. Nothing is lost: every outbox row was written in the same
-    /// transaction, and only the rows of the events delivered here are marked processed afterwards
-    /// (<see cref="MarkDeliveredAsync"/>).
+    /// transaction, and none is marked processed here.
     /// </summary>
-    /// <returns>How many events, from the first, were delivered to all their handlers.</returns>
-    private async Task<int> DispatchCommittedEventsAsync(IReadOnlyList<IDomainEvent> domainEvents, Guid? tenantId)
+    private async Task DispatchCommittedEventsAsync(IReadOnlyList<IDomainEvent> domainEvents, Guid? tenantId)
     {
         for (var i = 0; i < domainEvents.Count; i++)
         {
@@ -423,56 +416,8 @@ public class AppDbContext : DbContext, IApplicationDbContext
                     tenantId,
                     leftToOutbox.Select(domainEvent => domainEvent.AggregateId).Distinct().ToArray(),
                     leftToOutbox.Select(domainEvent => domainEvent.GetType().Name).Distinct().ToArray());
-                return i;
+                return;
             }
-        }
-
-        return domainEvents.Count;
-    }
-
-    /// <summary>
-    /// Marks the outbox rows of the events the immediate dispatch delivered as processed, so the outbox processor
-    /// delivers only what the immediate dispatch could not: the events it gave up on, and every event of a save whose
-    /// process stopped before this point (at-least-once still holds, and the projections are replay-safe). Without it
-    /// the processor delivered every event a second time, minutes late under load. If the processor has claimed a row in
-    /// the meantime, its <c>RowVersion</c> no longer matches, the update is refused, and the processor delivers that
-    /// event again, which is harmless.
-    /// </summary>
-    private async Task MarkDeliveredAsync(IReadOnlyList<OutboxMessage> delivered)
-    {
-        if (delivered.Count == 0)
-            return;
-
-        // Everything here is best-effort and must not throw: the caller's save has committed. The context itself may
-        // be disposed by now (a Blazor circuit torn down mid-dispatch disposes its scope), and then any use of it throws.
-        try
-        {
-            foreach (var message in delivered)
-            {
-                message.MarkProcessed();
-                Entry(message).Property(nameof(OutboxMessage.RowVersion)).CurrentValue = Guid.NewGuid().ToByteArray();
-            }
-
-            // The DbContext's own save: this one carries no domain events, and the caller's token is not for it.
-            await base.SaveChangesAsync(CancellationToken.None);
-        }
-        catch (Exception ex)
-        {
-            try
-            {
-                foreach (var message in delivered)
-                    Entry(message).State = EntityState.Detached;
-            }
-            catch (ObjectDisposedException)
-            {
-                // Nothing is tracked by a disposed context.
-            }
-
-            // The processor claimed a row meanwhile: expected and harmless. Anything else is worth seeing.
-            if (ex is DbUpdateConcurrencyException or ObjectDisposedException)
-                _logger.LogDebug(ex, "Could not mark {Count} delivered outbox messages processed; the outbox processor will deliver them again.", delivered.Count);
-            else
-                _logger.LogWarning(ex, "Could not mark {Count} delivered outbox messages processed; the outbox processor will deliver them again.", delivered.Count);
         }
     }
 

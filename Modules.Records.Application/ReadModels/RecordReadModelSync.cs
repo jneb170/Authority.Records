@@ -6,9 +6,9 @@ namespace Modules.Records.Application.ReadModels;
 /// <summary>
 /// Runs a record's read-model sync until the row it wrote is the record's latest state. A sync reads the record, then
 /// writes its row; another save of the record can commit in between, and its own sync can write first, so the slower
-/// sync would leave the older state in the row. Nothing would correct that until the record's next event, because a
-/// delivered event is not delivered again. So after writing, the record's <c>Version</c> (persisted, one more for every
-/// event) is read again: if it has moved since the sync read the record, the sync runs again. A row another sync added
+/// sync would leave the older state in the row until the outbox's later delivery (or, once delivered events are no
+/// longer delivered again, the record's next event). So after writing, the record's <c>Version</c> (persisted, one more
+/// for every event) is read again: if it has moved since the sync read the record, the sync runs again. A row another sync added
 /// first (two first deliveries of one record at once) is detached and the sync runs again, as a refresh of that row.
 /// </summary>
 internal static class RecordReadModelSync
