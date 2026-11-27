@@ -111,8 +111,15 @@ const DEFAULT_PAGES = [
     { route: '/app/cases?queue=approvals', clicks: ['[role="row"][data-href]'], as: 'case awaiting approval', dark },
     { route: '/app/protection-orders', dark },
     { route: '/app/protection-orders', clicks: ['[role="row"][data-href]'], as: 'protection order', dark },
-    // The list has no lock column; nothing else locks the demo's orders.
-    { route: '/app/protection-orders', clicks: ['[role="row"][data-href]', 'button:has-text("Modify")'], as: 'protection order editing', dark },
+    // The list has no lock column to pick a free row by (APP_FREE_ROW), so the dark pass opens another order: the light
+    // pass's Release can be cut off by the next page load, leaving that order locked by this visitor, whose banner then
+    // offers "Resume editing" rather than Modify.
+    {
+      route: '/app/protection-orders',
+      clicks: [dark ? '[role="row"][data-href] >> nth=1' : '[role="row"][data-href]', 'button:has-text("Modify")'],
+      as: 'protection order editing',
+      dark,
+    },
     { route: '/app/protection-orders/new', dark },
   ]),
 ];
