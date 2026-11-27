@@ -490,6 +490,72 @@ public static class SettingsCatalog
             Check = v => VehicleRequiredFields.TryParse(v, out _, out var error) ? null : $"VehicleRequiredFields: {error}",
             ResolveWith = (stored, _state) => JoinOrNone(VehicleRequiredFields.FromSetting(stored), VehicleRequiredFields.None),
         },
+        new()
+        {
+            Key = ConfigurationKeys.VehicleDuplicateMatch,
+            Area = SettingAreas.Vehicles,
+            Title = "New vehicle matching an existing one",
+            Description = "What creating a vehicle, or saving a new VIN on one, does when an existing vehicle in the jurisdiction is a strong " +
+                          "match on VIN, plate or owner-applied number. Advise saves it and lists the matches; Confirm saves once the user " +
+                          "has reviewed them; RequireReason also asks why. Saving past a match is audited.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((VehicleDuplicateMatchModes.Advise, "Save and list the matches"),
+                                    (VehicleDuplicateMatchModes.Confirm, "Save once the matches are reviewed"),
+                                    (VehicleDuplicateMatchModes.RequireReason, "Review the matches and give a reason")),
+            DefaultFor = _ => VehicleDuplicateMatchModes.Default,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.VehicleDuplicateMatch, VehicleDuplicateMatchModes.All),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.VehicleDuplicateVinMatch,
+            Area = SettingAreas.Vehicles,
+            Title = "New vehicle with a VIN already indexed",
+            Description = "What creating a vehicle, or saving a new VIN on one, does when the VIN passes the check digit and another vehicle " +
+                          "in the jurisdiction already has it. Block refuses and offers the existing vehicle, unless its make or model year " +
+                          "contradicts the match (a cloned VIN, a keying error), which needs a reason; RequireReason always allows it with " +
+                          "a reason. The reason is audited. The same rule applies when a save of the make or model year makes such a " +
+                          "vehicle agree with the other, and Block also refuses to restore a deleted vehicle whose VIN another has since.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((VehicleDuplicateVinMatchModes.Block, "Refuse and offer the existing vehicle"),
+                                    (VehicleDuplicateVinMatchModes.RequireReason, "Allow it with a reason")),
+            DefaultFor = _ => VehicleDuplicateVinMatchModes.Default,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.VehicleDuplicateVinMatch, VehicleDuplicateVinMatchModes.All),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.VehicleStatusSupervised,
+            Area = SettingAreas.Vehicles,
+            Title = "Vehicle statuses a supervisor records",
+            Description = "Which statuses on a vehicle's status history only a user with vehicle.supervise may record. Released by default, " +
+                          "because a release ends an impound or an evidence hold and hands the vehicle back. Removing any status entry made " +
+                          "in error always needs vehicle.supervise. A status this agency's list does not have is ignored.",
+            Kind = SettingKind.ChoiceList,
+            AllowedValues = VehicleStatusValues.All.Select(v => new SettingChoice(v, v)).ToList(),
+            DefaultFor = _ => VehicleStatusValues.Join(VehicleStatusValues.SupervisedDefault),
+            ToCanonical = v => VehicleStatusValues.TryParse(v, out var values, out _) ? VehicleStatusValues.Join(values) : v,
+            Check = v => VehicleStatusValues.TryParse(v, out _, out var error) ? null : $"VehicleStatusSupervised: {error}",
+            ResolveWith = (stored, _state) =>
+                VehicleStatusValues.Join(VehicleStatusValues.FromSetting(stored, VehicleStatusValues.SupervisedDefault)),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.VehicleStatusNotice,
+            Area = SettingAreas.Vehicles,
+            Title = "Vehicle statuses other agencies are told of",
+            Description = "Which of this agency's vehicle statuses the other agencies in the jurisdiction see on a vehicle: the status and " +
+                          "this agency's name, while this agency's latest entry on the vehicle has a listed status, and never its date, report " +
+                          "or remarks. None by default. Listing Evidence or Impounded would tell them of an open investigation. The stolen " +
+                          "vehicle check of record stays the NCIC and state files.",
+            Kind = SettingKind.ChoiceList,
+            AllowedValues = VehicleStatusValues.All.Select(v => new SettingChoice(v, v)).ToList(),
+            DefaultFor = _ => VehicleStatusValues.Join(VehicleStatusValues.NoticeDefault),
+            ToCanonical = v => VehicleStatusValues.TryParse(v, out var values, out _) ? VehicleStatusValues.Join(values) : v,
+            Check = v => VehicleStatusValues.TryParse(v, out _, out var error) ? null : $"VehicleStatusNotice: {error}",
+            ResolveWith = (stored, _state) =>
+                VehicleStatusValues.Join(VehicleStatusValues.FromSetting(stored, VehicleStatusValues.NoticeDefault)),
+        },
 
         // ---- Cases ----
         new()

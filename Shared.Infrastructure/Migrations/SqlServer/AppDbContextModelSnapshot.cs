@@ -6818,6 +6818,67 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                     b.ToTable("Vehicles");
                 });
 
+            modelBuilder.Entity("Modules.Records.Domain.Entities.VehiclePersonLink", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Basis")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<DateTime?>("FromDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("NameId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("RecordedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("RecordedByAgencyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("RecordedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("RemovedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("RemovedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<Guid?>("SourceOwnerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("SourceOwnerType")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<DateTime?>("ToDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("VehicleId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("VehicleId");
+
+                    b.HasIndex("JurisdictionId", "NameId");
+
+                    b.ToTable("VehiclePersonLinks", (string)null);
+                });
+
             modelBuilder.Entity("Modules.Records.Domain.Entities.VehiclePlate", b =>
                 {
                     b.Property<Guid>("Id")
@@ -6890,6 +6951,84 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                     b.HasIndex("JurisdictionId", "Number");
 
                     b.ToTable("VehiclePlates", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.VehicleStatusEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("EffectiveDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("ModifiedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("ModifiedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("RecordedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("RecordedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Remarks")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<DateTime?>("RemovedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("RemovedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("RemovedReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsRequired()
+                        .HasColumnType("varbinary(max)");
+
+                    b.Property<Guid?>("SourceOwnerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("SourceOwnerType")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<Guid>("StatusId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("VehicleId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<long>("Version")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("JurisdictionId", "AgencyId");
+
+                    b.HasIndex("VehicleId", "AgencyId");
+
+                    b.ToTable("VehicleStatusEntries", (string)null);
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.VictimPseudonym", b =>
@@ -9161,12 +9300,30 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                     b.Navigation("RecordLinks");
                 });
 
+            modelBuilder.Entity("Modules.Records.Domain.Entities.VehiclePersonLink", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.Vehicle", null)
+                        .WithMany("PersonLinks")
+                        .HasForeignKey("VehicleId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Modules.Records.Domain.Entities.VehiclePlate", b =>
                 {
                     b.HasOne("Modules.Records.Domain.Entities.Vehicle", null)
                         .WithMany("Plates")
                         .HasForeignKey("VehicleId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.VehicleStatusEntry", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.Vehicle", null)
+                        .WithMany()
+                        .HasForeignKey("VehicleId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 
@@ -9247,6 +9404,8 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.Vehicle", b =>
                 {
+                    b.Navigation("PersonLinks");
+
                     b.Navigation("Plates");
                 });
 #pragma warning restore 612, 618

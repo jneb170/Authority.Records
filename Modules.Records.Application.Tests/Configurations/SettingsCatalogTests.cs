@@ -122,6 +122,8 @@ public sealed class SettingsCatalogTests
     [InlineData(ConfigurationKeys.CaseFilingChecklistMode)]
     [InlineData(ConfigurationKeys.PropertyDuplicateMatch)]
     [InlineData(ConfigurationKeys.PropertyStolenNotice)]
+    [InlineData(ConfigurationKeys.VehicleDuplicateMatch)]
+    [InlineData(ConfigurationKeys.VehicleDuplicateVinMatch)]
     [InlineData(ConfigurationKeys.OrganizationScope)]
     [InlineData(ConfigurationKeys.ReportApprovalMode)]
     [InlineData(ConfigurationKeys.ReportApprovalNibrsErrors)]
@@ -139,6 +141,8 @@ public sealed class SettingsCatalogTests
             ConfigurationKeys.CaseClosureApproval => CaseClosureApprovalModes.All,
             ConfigurationKeys.PropertyDuplicateMatch => PropertyDuplicateMatchModes.All,
             ConfigurationKeys.PropertyStolenNotice => PropertyStolenNoticeModes.All,
+            ConfigurationKeys.VehicleDuplicateMatch => VehicleDuplicateMatchModes.All,
+            ConfigurationKeys.VehicleDuplicateVinMatch => VehicleDuplicateVinMatchModes.All,
             ConfigurationKeys.OrganizationScope => OrganizationScopes.All,
             ConfigurationKeys.ReportApprovalMode => ReportApprovalModes.All,
             ConfigurationKeys.ReportApprovalNibrsErrors => ReportApprovalNibrsModes.All,
@@ -206,6 +210,10 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.LockTakeoverRoles, null }, { ConfigurationKeys.LockTakeoverRoles, "admin; Records" }, { ConfigurationKeys.LockTakeoverRoles, "None" }, { ConfigurationKeys.LockTakeoverRoles, "Dispatcher" }, { ConfigurationKeys.LockTakeoverRoles, "Nobody" },
         { ConfigurationKeys.CaseIntakeMode, null }, { ConfigurationKeys.CaseIntakeMode, " Manual " }, { ConfigurationKeys.CaseIntakeMode, "Later" },
         { ConfigurationKeys.VehicleRequiredFields, null }, { ConfigurationKeys.VehicleRequiredFields, "plate,make" }, { ConfigurationKeys.VehicleRequiredFields, "None" }, { ConfigurationKeys.VehicleRequiredFields, "Wheels" },
+        { ConfigurationKeys.VehicleDuplicateMatch, null }, { ConfigurationKeys.VehicleDuplicateMatch, " Advise " }, { ConfigurationKeys.VehicleDuplicateMatch, "Block" },
+        { ConfigurationKeys.VehicleDuplicateVinMatch, null }, { ConfigurationKeys.VehicleDuplicateVinMatch, "RequireReason" }, { ConfigurationKeys.VehicleDuplicateVinMatch, "Allow" },
+        { ConfigurationKeys.VehicleStatusSupervised, null }, { ConfigurationKeys.VehicleStatusSupervised, "released, impounded" }, { ConfigurationKeys.VehicleStatusSupervised, "None" }, { ConfigurationKeys.VehicleStatusSupervised, "Seized" },
+        { ConfigurationKeys.VehicleStatusNotice, null }, { ConfigurationKeys.VehicleStatusNotice, " Stolen " }, { ConfigurationKeys.VehicleStatusNotice, "None" }, { ConfigurationKeys.VehicleStatusNotice, "Everything" },
         { ConfigurationKeys.CaseStalledAfterDays, null }, { ConfigurationKeys.CaseStalledAfterDays, "7" }, { ConfigurationKeys.CaseStalledAfterDays, "0" },
         { ConfigurationKeys.CaseSupplementIntervalDays, null }, { ConfigurationKeys.CaseSupplementIntervalDays, "0" }, { ConfigurationKeys.CaseSupplementIntervalDays, "400" },
         { ConfigurationKeys.CaseFilingInCustodyDays, null }, { ConfigurationKeys.CaseFilingInCustodyDays, "3" }, { ConfigurationKeys.CaseFilingInCustodyDays, "31" },
@@ -317,6 +325,10 @@ public sealed class SettingsCatalogTests
             case ConfigurationKeys.LockTakeoverRoles: return List(await LockTakeoverRoles.ResolveAsync(db, agencyId, ct), LockTakeoverRoles.None);
             case ConfigurationKeys.CaseIntakeMode: return await CaseCommandSupport.GetIntakeModeAsync(db, agencyId, ct);
             case ConfigurationKeys.VehicleRequiredFields: return List((await VehicleSettings.GetAsync(db, agencyId, ct)).RequiredFields, VehicleRequiredFields.None);
+            case ConfigurationKeys.VehicleDuplicateMatch: return (await VehicleSettings.GetAsync(db, agencyId, ct)).DuplicateMatch;
+            case ConfigurationKeys.VehicleDuplicateVinMatch: return (await VehicleSettings.GetAsync(db, agencyId, ct)).DuplicateVinMatch;
+            case ConfigurationKeys.VehicleStatusSupervised: return List((await VehicleSettings.GetAsync(db, agencyId, ct)).StatusSupervised, VehicleStatusValues.None);
+            case ConfigurationKeys.VehicleStatusNotice: return List((await VehicleSettings.GetAsync(db, agencyId, ct)).StatusNotice, VehicleStatusValues.None);
             case ConfigurationKeys.CaseStalledAfterDays: return (await CaseCommandSupport.GetClockAsync(db, agencyId, DateTime.UtcNow, ct)).StalledAfterDays.ToString();
             case ConfigurationKeys.CaseSupplementIntervalDays: return (await CaseCommandSupport.GetClockAsync(db, agencyId, DateTime.UtcNow, ct)).SupplementIntervalDays.ToString();
             case ConfigurationKeys.CaseFilingInCustodyDays: return (await CaseCommandSupport.GetClockAsync(db, agencyId, DateTime.UtcNow, ct)).InCustodyFilingDays.ToString();

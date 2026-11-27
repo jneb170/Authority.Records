@@ -364,7 +364,7 @@ public sealed class PropertyVehicleFlowTests : MasterIndexHarness
         await Send(new SoftDeletePropertyItemCommand(item));
 
         // A deleted item does not hold the vehicle's identity, so the last plate can go.
-        await Send(new RemoveVehiclePlateCommand(vehicle, plate));
+        await Send(new RemoveVehiclePlateCommand(vehicle, plate.PlateId));
 
         var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new RestorePropertyItemCommand(item)));
         Assert.Equal(PropertyItemRules.UnsharedVehicleMessage, refused.Message);
