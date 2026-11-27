@@ -205,10 +205,16 @@ function ArrestEditor({
   const defaults = useMemo(() => arrestValues(arrest, zone), [arrest, zone]);
   // The arrestee the user started from: a snapshot edited for one person never lands on another.
   const [startedNameId, setStartedNameId] = useState(arrest.nameId);
+  // What the form was last reset to by this screen (after a save, or "Show the newest version"), with the version that
+  // reset gave and the read it was made over. It stands until a newer read arrives: after a 204 whose read failed (a
+  // role that may save but not read), the form holds what was saved, not the read before it, and the version is
+  // unknown rather than the one this user's own save has replaced.
+  const [resetTo, setResetTo] = useState<{ values: ArrestFormValues; version: string | null; over: Arrest }>();
+  const resetStands = resetTo !== undefined && resetTo.over === arrest;
   // What the checks below compare the typed values with: the newest read, which the form's untouched fields also hold
   // (useRefreshFromRead), so a field the user never changed is never checked as if they had (a time someone else
   // saved, a snapshot copied again meanwhile).
-  const baseline = defaults;
+  const baseline = resetStands ? resetTo.values : defaults;
   const schema = useMemo(
     () =>
       arrestFormSchema({
@@ -250,8 +256,9 @@ function ArrestEditor({
     (values: ArrestFormValues, version: string | null) => {
       resetForm(values);
       editBase.current = version ?? undefined;
+      setResetTo({ values, version, over: arrest });
     },
-    [resetForm, editBase],
+    [resetForm, editBase, arrest],
   );
 
   // Renew the lock on input, as the Blazor page does on activity. A typed time drops the choice made for the time
@@ -380,7 +387,7 @@ function ArrestEditor({
       (f) => Boolean(formState.dirtyFields[f]),
       { zone, modes },
       reconciled,
-      editBase.current ?? null,
+      resetStands ? resetTo.version : (editBase.current ?? null),
     );
     if (built.kind === 'arrestee-changed') {
       setBlocked('arrestee-changed');
@@ -539,7 +546,7 @@ function ArrestEditor({
     // Also while someone else holds the lock: the server's refusal names them and says whether a take-over is offered.
     modify: mayModify && !editing && !lock.takenOver ? () => void lock.startEditing() : undefined,
     save: editing && !formState.isSubmitting && !saving ? () => void submit() : undefined,
-    release: editing ? () => void release() : undefined,
+    release: editing && !saving ? () => void release() : undefined,
   });
 
   // Leaving with unsaved edits asks first, also after the lock lapsed or was lost (the values wait for Modify again).
@@ -933,7 +940,6 @@ function ArrestEditor({
               <NarrativesSection
                 owner={arrestNarrativeOwner(arrest.id, user, queryClient, {
                   isEditing: editing && editableStatuses.includes(arrest.status),
-                  mayChange: canEdit,
                   onActivity: lock.noteActivity,
                 })}
                 user={user}

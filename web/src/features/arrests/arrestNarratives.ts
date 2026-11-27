@@ -12,11 +12,6 @@ import { addArrestNarrative, arrestNarrativesQuery, unlessDeleted } from './api'
 export interface ArrestNarrativeState {
   /** Add, edit and delete are offered: the user is editing the arrest (its lock held) in a status that allows it. */
   isEditing: boolean;
-  /**
-   * The arrest can be edited at all (its status, and Modify offered): without it the card neither offers narrative
-   * changes nor says "Press Modify", which the screen would not offer.
-   */
-  mayChange: boolean;
   /** The arrest lock's noteActivity. */
   onActivity: () => void;
 }
@@ -25,9 +20,12 @@ export function arrestNarrativeOwner(
   arrestId: string,
   user: CurrentUser,
   queryClient: QueryClient,
-  { isEditing, mayChange, onActivity }: ArrestNarrativeState,
+  { isEditing, onActivity }: ArrestNarrativeState,
 ): NarrativeOwner {
-  const writes = mayChange && hasPermission(user, Permissions.arrestWrite);
+  // Permissions only, as the incident owner: the arrest's status is in `isEditing`. Text typed into "Add a narrative"
+  // stays when the arrest leaves edit mode, even if it is then closed; an Add then shows the server's refusal
+  // (arrest.narrative.closed) with the text still there to copy.
+  const writes = hasPermission(user, Permissions.arrestWrite);
   const list = arrestNarrativesQuery(arrestId);
   const read = list.queryFn;
   return {

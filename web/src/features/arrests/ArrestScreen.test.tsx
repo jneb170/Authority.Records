@@ -30,6 +30,10 @@ let record: Arrest;
 let heldRead: Promise<void> | undefined;
 /** When true, the save holds the reads after it open until `releaseRead` is called. */
 let holdReadsAfterSave = false;
+/** When true, every read of the arrest fails (a role that may save but not read, or offline). */
+let readFails = false;
+/** When true, the save makes every read after it fail. */
+let failReadsAfterSave = false;
 let releaseRead: () => void = () => undefined;
 const saved: unknown[] = [];
 const incA = 'aaaa0000-0000-4000-8000-000000000001';
@@ -57,7 +61,12 @@ vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
   arrestQuery: (id: string) => ({
     queryKey: ['arrests', 'detail', id],
-    queryFn: () => (heldRead ? heldRead.then(() => record) : Promise.resolve(record)),
+    queryFn: () =>
+      readFails
+        ? Promise.reject(new Error('offline'))
+        : heldRead
+          ? heldRead.then(() => record)
+          : Promise.resolve(record),
   }),
   arrestChargesQuery: (id: string) => ({
     queryKey: ['arrests', 'detail', id, 'charges'],
@@ -146,6 +155,7 @@ vi.mock('./api', async (original) => ({
   }),
   saveArrest: async (_id: string, body: unknown) => {
     saved.push(body);
+    if (failReadsAfterSave) readFails = true;
     if (holdReadsAfterSave)
       heldRead = new Promise<void>((r) => {
         releaseRead = r;
@@ -259,6 +269,8 @@ describe('the arrest record', () => {
     saveAnswer = undefined;
     heldRead = undefined;
     holdReadsAfterSave = false;
+    readFails = false;
+    failReadsAfterSave = false;
     acquireAnswer = undefined;
     linkedIncidents = [
       {
@@ -468,6 +480,46 @@ describe('the arrest record', () => {
     releaseRead();
     expect(await screen.findByText('Saved.')).toBeInTheDocument();
     expect(saved).toHaveLength(1);
+  });
+
+  it('after a 204 whose read failed, the next save sends no version rather than the one its own save replaced', async () => {
+    saved.length = 0;
+    saveAnswer = undefined;
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    const number = screen.getByRole('textbox', { name: 'Arrest number' });
+    await userEvent.clear(number);
+    await userEvent.type(number, 'AR-9');
+    failReadsAfterSave = true;
+    await userEvent.click(firstSave());
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({ expectedVersion: 'version-1' });
+    await waitFor(() => expect(screen.queryByRole('button', { name: /Saving/ })).toBeNull());
+    failReadsAfterSave = false;
+    readFails = false;
+    await userEvent.clear(number);
+    await userEvent.type(number, 'AR-10');
+    await userEvent.click(firstSave());
+    await waitFor(() => expect(saved).toHaveLength(2));
+    expect(saved[1]).toMatchObject({ arrestNum: 'AR-10', expectedVersion: null });
+  });
+
+  it('keeps an unsent narrative when the arrest is closed after Release', async () => {
+    user = { userId: 'me', permissions: ['arrest.read', 'arrest.write', 'records.read', 'records.write'] };
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    const card = screen.getByRole('region', { name: 'Narratives' });
+    const addForm = await within(card).findByRole('form', { name: 'Add a narrative' });
+    await userEvent.type(within(addForm).getByRole('textbox', { name: /^Narrative/ }), 'Not lost.');
+    await userEvent.click(screen.getByRole('button', { name: /^Release/ }));
+    await waitFor(() => expect(screen.queryByText(/You are editing/)).toBeNull());
+    // Closed meanwhile (by this user's Close, or another user's): the text typed is still there to send or copy.
+    record = { ...base, status: 'Closed', version: 'version-2' };
+    client.setQueryData(['arrests', 'detail', id], record);
+    await screen.findByText('This arrest is closed, so it can no longer be edited.');
+    expect(within(card).getByRole('textbox', { name: /^Narrative/ })).toHaveValue('Not lost.');
   });
 
   it('after a save, the next save sends the version that save made', async () => {

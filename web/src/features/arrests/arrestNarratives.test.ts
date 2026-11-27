@@ -12,7 +12,6 @@ const client = new QueryClient();
 describe('the arrest as a narrative owner', () => {
   it('writes with arrest.write and records.write, deletes with arrest.write and records.delete', () => {
     const all = arrestNarrativeOwner('a1', user('arrest.write', 'records.write', 'records.delete'), client, {
-      mayChange: true,
       isEditing: true,
       onActivity: noop,
     });
@@ -21,34 +20,22 @@ describe('the arrest as a narrative owner', () => {
     // Without arrest.write the narrative permissions are not enough: the guard asks for both.
     expect(
       arrestNarrativeOwner('a1', user('records.write', 'records.delete'), client, {
-        mayChange: true,
         isEditing: true,
         onActivity: noop,
       }),
     ).toMatchObject({ mayWrite: false, mayDelete: false });
     expect(
       arrestNarrativeOwner('a1', user('arrest.write', 'records.write'), client, {
-        mayChange: true,
         isEditing: false,
         onActivity: noop,
       }),
     ).toMatchObject({ mayWrite: true, mayDelete: false, isEditing: false });
   });
 
-  it('neither offers changes nor says "Press Modify" for an arrest that cannot be edited', () => {
-    const owner = arrestNarrativeOwner('a1', user('arrest.write', 'records.write', 'records.delete'), client, {
-      isEditing: false,
-      mayChange: false,
-      onActivity: noop,
-    });
-    expect(owner).toMatchObject({ mayWrite: false, mayDelete: false });
-  });
-
   it('reads nothing once the arrest is deleted in this tab', async () => {
     const c = new QueryClient();
     const owner = arrestNarrativeOwner('a2', user('arrest.read'), c, {
       isEditing: false,
-      mayChange: false,
       onActivity: noop,
     });
     markArrestDeleted(c, 'a2');
