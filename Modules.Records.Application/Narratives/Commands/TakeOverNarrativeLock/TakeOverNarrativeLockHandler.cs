@@ -23,7 +23,8 @@ public sealed class TakeOverNarrativeLockHandler(
             ?? throw new InvalidOperationException("Narrative record not found.");
 
         var grant = await LockTakeover.EnsureAllowedAsync(
-            record, new LockTakeoverServices(dbContext, tenantProvider, modificationContext, currentUser, users), cancellationToken);
+            record, new LockTakeoverServices(dbContext, tenantProvider, modificationContext, currentUser, users),
+            request.ExpectedHolderUserId, cancellationToken);
         record.TakeOverLock(grant.Context, request.Reason, grant.LockTimeout, grant.AgencyId);
 
         await LockTakeover.SaveAsync(dbContext, cancellationToken);

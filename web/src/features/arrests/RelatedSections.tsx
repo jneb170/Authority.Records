@@ -1,65 +1,15 @@
-// What the arrest links to: its charges and its narratives, read here (its incidents: IncidentLinks.tsx). Each section is rendered only
-// for a user who may read that record type (ArrestScreen decides); none says "none" for what it cannot see. Adding and removing charges and
-// incidents (in the save) and the narratives' own edits come in later slices (Documents/specs/web-arrests.md,
-// Progress); until then the section says where to do it.
+// The arrest's narratives, read here (its charges: ArrestCharges.tsx; its incidents: IncidentLinks.tsx). Rendered only
+// for a user who may read them (ArrestScreen decides). The narratives' own edits come with PR 5
+// (Documents/specs/web-arrests.md, Progress); until then the section says where to do it.
 import { useQuery } from '@tanstack/react-query';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
-import { arrestChargesQuery, arrestNarrativesQuery, type Arrest, type RecordCharge } from './api';
+import { arrestNarrativesQuery, type Arrest } from './api';
 import styles from './arrests.module.css';
 
 interface Clock {
   zone: string;
   clock: string;
-}
-
-/** "Felony 2 · PC 22.02 · DPS 13150008 · NIBRS 13A", from the server's own labels; a part the charge lacks is left out. */
-export function chargeSummary(c: RecordCharge): string {
-  return [
-    c.levelLabel,
-    c.statuteLabel,
-    c.dpsOffenseCode ? `DPS ${c.dpsOffenseCode}` : undefined,
-    c.nibrsLabel ? `NIBRS ${c.nibrsLabel}` : undefined,
-  ]
-    .filter(Boolean)
-    .join(' · ');
-}
-
-export function ChargesSection({ arrest, classicHref, time }: { arrest: Arrest; classicHref: string; time: Clock }) {
-  const { data, error, isPending } = useQuery(arrestChargesQuery(arrest.id));
-  return (
-    <section className={styles.card} aria-labelledby="arrest-sec-charges">
-      <h2 id="arrest-sec-charges" className={styles.cardTitle}>
-        Charges
-      </h2>
-      {error ? (
-        <ProblemMessage error={error} action="Could not load the charges" />
-      ) : isPending ? (
-        <p aria-busy="true">Loading the charges…</p>
-      ) : data.length === 0 ? (
-        <p className={styles.muted}>No charges linked.</p>
-      ) : (
-        <ul className={styles.rows} aria-label="Charges on this arrest">
-          {data.map((c) => (
-            <li key={c.chargeId} className={c.isActive ? undefined : styles.inactive}>
-              <span className={styles.rowTitle}>
-                {c.offenseName}
-                {!c.isActive && <span className={styles.tag}>Inactive</span>}
-                {c.isCitationEligible && <span className={styles.tag}>Citation eligible</span>}
-              </span>
-              <span className={styles.rowMeta}>{chargeSummary(c) || '—'}</span>
-              <span className={styles.rowMeta}>
-                Linked {formatInstant(utcInstant(c.linkedAtUtc), time.zone, time.clock)}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-      <p className={styles.asideNote}>
-        To add or remove charges for now, use <a href={classicHref}>the classic view</a>.
-      </p>
-    </section>
-  );
 }
 
 export function NarrativesSection({ arrest, classicHref, time }: { arrest: Arrest; classicHref: string; time: Clock }) {

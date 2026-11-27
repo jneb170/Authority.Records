@@ -186,6 +186,42 @@ public sealed class LockTakeoverFlowTests : IDisposable
         Assert.Equal((lieutenant, "Sergeant called out to a scene"), (sergeantsNotice!.TakenByUserId, sergeantsNotice.Reason));
     }
 
+    /// <summary>
+    /// 1.25 PR 7: a user whose lock was taken over and who takes it back in turn holds the lock again, so they are no
+    /// longer told it was taken from them (the notice was stale: a takeover records LockOverridden, not LockAcquired).
+    /// The one it is taken back from is told, and each takeover is still audited once, as LockOverridden.
+    /// </summary>
+    [Fact]
+    public async Task AUserWhoTakesTheLockBack_IsNoLongerToldItWasTaken()
+    {
+        var incidentId = await SeedIncidentAsync();
+        var lieutenant = Guid.NewGuid();
+        AsSupervisor();
+        await Send(new AcquireIncidentLockCommand(incidentId));
+        As(lieutenant, RoleNames.Supervisor);
+        await Send(new TakeOverIncidentLockCommand(incidentId, "Sergeant called out to a scene"));
+        AsSupervisor();
+        Assert.Equal(lieutenant, (await Send(new GetLockTakeoverNoticeQuery(incidentId)))!.TakenByUserId);
+
+        await Send(new TakeOverIncidentLockCommand(incidentId, "Back from the scene"));
+
+        Assert.Null(await Send(new GetLockTakeoverNoticeQuery(incidentId)));
+        As(lieutenant, RoleNames.Supervisor);
+        var lieutenantsNotice = await Send(new GetLockTakeoverNoticeQuery(incidentId));
+        Assert.Equal((_supervisor, "Back from the scene"), (lieutenantsNotice!.TakenByUserId, lieutenantsNotice.Reason));
+
+        using var scope = _provider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var lockTrail = await db.AuditLogReadModels
+            .Where(a => a.AggregateId == incidentId && a.ActionType.StartsWith("Lock"))
+            .OrderBy(a => a.OccurredOnUtc)
+            .Select(a => new { a.ActionType, a.UserId })
+            .ToListAsync();
+        Assert.Equal(
+            [("LockAcquired", (Guid?)_supervisor), ("LockOverridden", lieutenant), ("LockOverridden", _supervisor)],
+            lockTrail.Select(a => (a.ActionType, a.UserId)));
+    }
+
     [Fact]
     public async Task Officer_IsRefusedByDefault_AndTheLockStaysPut()
     {

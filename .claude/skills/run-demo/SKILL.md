@@ -16,6 +16,7 @@ agency, users and dataset as production.
 scripts/run-local-demo.sh --fresh          # install SDK if missing, publish, start on :8080, wait until ready
 node scripts/demo-browser/smoke.js         # crawl key pages at desktop + phone width, report errors, save screenshots
                                            # (SMOKE_STRICT=1: exit 1 if any page is flagged, as CI does)
+node scripts/demo-browser/review-flow.js   # supervisor review of incident reports (1.1): queue, return, approve, submit, withdraw; needs --fresh
 scripts/run-local-demo.sh --stop           # stop it
 ```
 
