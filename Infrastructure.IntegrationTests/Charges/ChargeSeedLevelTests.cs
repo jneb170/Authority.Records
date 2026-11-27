@@ -393,7 +393,7 @@ public sealed class ChargeSeedLevelTests : IDisposable
         await using (var db = NewDb())
         {
             fraudId = (await db.Charges.SingleAsync(c => c.OffenseName == "Fraud")).Id;
-            await new ActivateChargeHandler(db, new UserTenantProvider(_jurisdictionId, _agencyId)).Handle(new ActivateChargeCommand(fraudId), CancellationToken.None);
+            await new ActivateChargeHandler(db).Handle(new ActivateChargeCommand(fraudId), CancellationToken.None);
         }
         await using (var db = NewDb())
             Assert.True((await db.Charges.SingleAsync(c => c.Id == fraudId)).IsActive);

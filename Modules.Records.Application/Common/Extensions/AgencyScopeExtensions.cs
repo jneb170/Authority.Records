@@ -13,26 +13,14 @@ namespace Modules.Records.Application.Common.Extensions;
 /// absent from every list, count and related-record query, not only from its own pages (roadmap 1.3). Names and
 /// locations are a master index shared by every agency in the jurisdiction (issue #118), so they are limited by the
 /// read permission alone. The aggregates are also covered by the Agency global query filter on AppDbContext.
-/// <para>
-/// Deleted records (D30): a deleted record is kept only for a user who may see that type's deleted records
-/// (<see cref="RecordAccess.CanSeeDeletedIncidents"/> and the like). The incident read model keeps deleted incidents,
-/// so this is what hides them; the aggregates' SoftDelete filter hides deleted rows already, so the rule matters on an
-/// aggregate query that switches it off (<c>IgnoreQueryFilters([QueryFilterNames.SoftDelete])</c>) to reach deleted
-/// records: such a query applies <c>WhereVisibleTo</c> to keep them for those who may see them only.
-/// </para>
 /// </summary>
 /// <remarks>Take the access once per query: <c>var access = db.Access;</c>.</remarks>
 internal static class AgencyScopeExtensions
 {
     public static IQueryable<IncidentReadModel> WhereVisibleTo(this IQueryable<IncidentReadModel> query, RecordAccess access)
-    {
-        if (!access.CanReadIncidents || access.AgencyId == Guid.Empty)
-            return query.Where(_ => false);
-        var agencyId = access.AgencyId;
-        return access.CanSeeDeletedIncidents
-            ? query.Where(x => x.AgencyId == agencyId)
-            : query.Where(x => x.AgencyId == agencyId && !x.IsDeleted);
-    }
+        => !access.CanReadIncidents || access.AgencyId == Guid.Empty
+            ? query.Where(_ => false)
+            : query.Where(x => x.AgencyId == access.AgencyId);
 
     public static IQueryable<ArrestReadModel> WhereVisibleTo(this IQueryable<ArrestReadModel> query, RecordAccess access)
         => !access.CanReadArrests || access.AgencyId == Guid.Empty
@@ -53,38 +41,19 @@ internal static class AgencyScopeExtensions
     /// Involvements of the agency's reports, only on report types the user can read, and only of names and locations
     /// when the user can read that index. Other indices (vehicles, property) gate their involvements with their own
     /// read permission when they are built.
-    /// <para>
-    /// A person on a report goes with the report (D30): the read model keeps the involvements of a deleted report, so
-    /// a restore brings them back, and they are kept here only for a user who may see that type's deleted records, as
-    /// <c>NameMergeLinkView</c> counts them. <paramref name="db"/> is the context <paramref name="query"/> comes from;
-    /// its reports decide.
-    /// </para>
     /// </summary>
-    public static IQueryable<InvolvementReadModel> WhereVisibleTo(
-        this IQueryable<InvolvementReadModel> query, RecordAccess access, IApplicationDbContext db)
+    public static IQueryable<InvolvementReadModel> WhereVisibleTo(this IQueryable<InvolvementReadModel> query, RecordAccess access)
     {
         var types = access.ReadableReportTypes;
         if (access.AgencyId == Guid.Empty || types.Count == 0)
             return query.Where(_ => false);
 
-        var agencyId = access.AgencyId;
         var names = access.CanReadNames;
         var locations = access.CanReadLocations;
-        query = query.Where(x => x.AgencyId == agencyId
-                                 && types.Contains(x.OwnerType)
-                                 && (names || x.IndexType != MasterIndexTypes.Name)
-                                 && (locations || x.IndexType != MasterIndexTypes.Location));
-
-        // Asked of the read models, which have no query filters to be switched off: the incident's keeps a deleted
-        // incident flagged, and a deleted arrest or citation leaves its own.
-        if (!access.CanSeeDeletedIncidents)
-            query = query.Where(x => x.OwnerType != InvolvementOwnerTypes.Incident
-                                     || db.IncidentReadModels.Any(i => i.Id == x.OwnerId && !i.IsDeleted));
-        if (!access.CanSeeDeletedArrests)
-            query = query.Where(x => x.OwnerType != InvolvementOwnerTypes.Arrest || db.ArrestReadModels.Any(a => a.Id == x.OwnerId));
-        if (!access.CanSeeDeletedCitations)
-            query = query.Where(x => x.OwnerType != InvolvementOwnerTypes.Citation || db.CitationReadModels.Any(c => c.Id == x.OwnerId));
-        return query;
+        return query.Where(x => x.AgencyId == access.AgencyId
+                                && types.Contains(x.OwnerType)
+                                && (names || x.IndexType != MasterIndexTypes.Name)
+                                && (locations || x.IndexType != MasterIndexTypes.Location));
     }
 
     /// <summary>The shared name index, for users who can read names.</summary>
@@ -102,60 +71,19 @@ internal static class AgencyScopeExtensions
             : query.Where(x => x.AgencyId == access.AgencyId);
 
     public static IQueryable<Incident> WhereVisibleTo(this IQueryable<Incident> query, RecordAccess access)
-    {
-        if (!access.CanReadIncidents || access.AgencyId == Guid.Empty)
-            return query.Where(_ => false);
-        var agencyId = access.AgencyId;
-        return access.CanSeeDeletedIncidents
-            ? query.Where(x => x.AgencyId == agencyId)
-            : query.Where(x => x.AgencyId == agencyId && !x.IsDeleted);
-    }
+        => !access.CanReadIncidents || access.AgencyId == Guid.Empty
+            ? query.Where(_ => false)
+            : query.Where(x => x.AgencyId == access.AgencyId);
 
     public static IQueryable<Arrest> WhereVisibleTo(this IQueryable<Arrest> query, RecordAccess access)
-    {
-        if (!access.CanReadArrests || access.AgencyId == Guid.Empty)
-            return query.Where(_ => false);
-        var agencyId = access.AgencyId;
-        return access.CanSeeDeletedArrests
-            ? query.Where(x => x.AgencyId == agencyId)
-            : query.Where(x => x.AgencyId == agencyId && !x.IsDeleted);
-    }
+        => !access.CanReadArrests || access.AgencyId == Guid.Empty
+            ? query.Where(_ => false)
+            : query.Where(x => x.AgencyId == access.AgencyId);
 
     public static IQueryable<Citation> WhereVisibleTo(this IQueryable<Citation> query, RecordAccess access)
-    {
-        if (!access.CanReadCitations || access.AgencyId == Guid.Empty)
-            return query.Where(_ => false);
-        var agencyId = access.AgencyId;
-        return access.CanSeeDeletedCitations
-            ? query.Where(x => x.AgencyId == agencyId)
-            : query.Where(x => x.AgencyId == agencyId && !x.IsDeleted);
-    }
-
-    /// <summary>
-    /// The shared name index (D29) for users who can read names; a deleted name only for those who may see deleted
-    /// names (D30), jurisdiction-wide. For a query that switches the SoftDelete filter off to reach deleted names.
-    /// </summary>
-    public static IQueryable<Name> WhereVisibleTo(this IQueryable<Name> query, RecordAccess access)
-    {
-        if (!access.CanReadNames)
-            return query.Where(_ => false);
-        return access.CanSeeDeletedNames ? query : query.Where(x => !x.IsDeleted);
-    }
-
-    /// <summary>The shared location index (D29); a deleted location only for those who may see deleted locations (D30).</summary>
-    public static IQueryable<Location> WhereVisibleTo(this IQueryable<Location> query, RecordAccess access)
-    {
-        if (!access.CanReadLocations)
-            return query.Where(_ => false);
-        return access.CanSeeDeletedLocations ? query : query.Where(x => !x.IsDeleted);
-    }
-
-    /// <summary>
-    /// Narratives, by deletion alone (D30): a deleted narrative only for those who may see deleted narratives. Who may
-    /// read a narrative at all is its owner's question (<c>AgencyRecordAccess.CanAccessNarrativeAsync</c>).
-    /// </summary>
-    public static IQueryable<Narrative> WhereVisibleTo(this IQueryable<Narrative> query, RecordAccess access)
-        => access.CanSeeDeletedNarratives ? query : query.Where(x => !x.IsDeleted);
+        => !access.CanReadCitations || access.AgencyId == Guid.Empty
+            ? query.Where(_ => false)
+            : query.Where(x => x.AgencyId == access.AgencyId);
 
     /// <summary>
     /// The active agency's NIBRS report states (roadmap 1.2) whose source record type the user can read: an incident's

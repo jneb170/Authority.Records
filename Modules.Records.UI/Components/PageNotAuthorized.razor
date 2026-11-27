@@ -3,9 +3,7 @@
    says so; a record type the user cannot read at all reads as the app's not-found page; anything else gets the role
    message. A full page load is answered the same way before it gets here (PageRefusalResultHandler). *@
 @using Modules.Records.UI.Authorization
-@implements IDisposable
 @inject PageRefusalExplainer Explainer
-@inject IActiveAgencyContext ActiveAgency
 
 @if (_refusal is null)
 {
@@ -39,36 +37,14 @@ else
     [Parameter, EditorRequired] public Type PageType { get; set; } = default!;
 
     private PageRefusal? _refusal;
-    private (Type Page, Guid Agency)? _explainedFor;
-    private int _explanation;
+    private Type? _explainedFor;
 
-    // The answer depends on the active agency (its modules and its roles), so it is kept per page and agency: switching
-    // agency on the same page explains it again (roadmap 1.3), whether the router renders this again or not.
-    protected override void OnInitialized() => ActiveAgency.Changed += OnAgencyChanged;
-
-    protected override Task OnParametersSetAsync() => ExplainAsync();
-
-    private async Task ExplainAsync()
+    protected override async Task OnParametersSetAsync()
     {
-        var key = (PageType, Explainer.ActiveAgencyId);
-        if (_explainedFor == key)
+        if (_explainedFor == PageType)
             return;
-        _explainedFor = key;
+        _explainedFor = PageType;
         _refusal = null;
-        var explanation = ++_explanation;
-        var refusal = await Explainer.ExplainAsync(PageType);
-        if (explanation != _explanation)
-            return; // a later explanation (another agency) has started; its answer is the one to show
-        _refusal = refusal;
-        // The agency may have finished loading while explaining: key the answer by the agency it was given for.
-        _explainedFor = (PageType, Explainer.ActiveAgencyId);
+        _refusal = await Explainer.ExplainAsync(PageType);
     }
-
-    private void OnAgencyChanged() => _ = InvokeAsync(async () =>
-    {
-        await ExplainAsync();
-        StateHasChanged();
-    });
-
-    public void Dispose() => ActiveAgency.Changed -= OnAgencyChanged;
 }

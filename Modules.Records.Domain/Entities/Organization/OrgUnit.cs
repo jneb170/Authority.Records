@@ -101,14 +101,11 @@ public sealed class OrgUnit : AggregateRoot, IMultiTenant, IAgencyOwned
     /// Moves the unit under <paramref name="parent"/> (null: to the top). <paramref name="descendants"/> are every unit
     /// beneath this one; their paths are rewritten. Refused for a parent beneath this unit, which would make a cycle.
     /// </summary>
-    /// <param name="previousParentName">The name of the unit it was under, for the audit description; null when unknown.</param>
     public void MoveTo(OrgUnit? parent, IReadOnlyCollection<OrgUnit> descendants, string? previousParentName = null)
     {
         ArgumentNullException.ThrowIfNull(descendants);
         if (parent?.Id == ParentId)
             return;
-
-        var wasAtTop = ParentId is null;
 
         if (parent is not null && (parent.Id == Id || parent.Path.StartsWith(Path, StringComparison.Ordinal)))
             throw new DomainException("unit.cycle", "A unit cannot be moved under itself or a unit beneath it.");
@@ -128,9 +125,7 @@ public sealed class OrgUnit : AggregateRoot, IMultiTenant, IAgencyOwned
 
         AddDomainEvent(new OrgUnitChangedDomainEvent(Id, JurisdictionId, AgencyId, OrgUnitChanges.Moved,
             (parent is null ? $"{Name} moved to the top of the structure" : $"{Name} moved under {parent.Name}")
-            + (previousParentName is not null ? $", from under {previousParentName}"
-                : wasAtTop ? ", from the top of the structure"
-                : "")));
+            + (previousParentName is null ? "" : $", from under {previousParentName}")));
 
         // The new parent changes too, so two moves that cross (X under Y while Y goes under X), each checked against the
         // other's old path, both write both units and the second fails its concurrency check instead of making a cycle.

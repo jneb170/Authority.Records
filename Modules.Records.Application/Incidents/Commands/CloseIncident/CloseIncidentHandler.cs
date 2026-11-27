@@ -4,7 +4,6 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
 using Modules.Records.Domain.Abstractions;
-using Modules.Records.Domain.DomainInvariants.IncidentClose;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Services;
 
@@ -47,11 +46,7 @@ public sealed class CloseIncidentHandler : IRequestHandler<CloseIncidentCommand>
                 cancellationToken)
             ?? throw new InvalidOperationException("Incident not found.");
 
-        // Every linked arrest and citation still blocks the close; one of a type the closer cannot read (roadmap 1.3)
-        // is reported without its type or a count, so the refusal does not say such records exist.
-        var access = _dbContext.Access;
-        await _closeDomainService.ValidateCanCloseAsync(
-            incident, request.Force, new IncidentCloseReader(access.CanReadArrests, access.CanReadCitations), cancellationToken);
+        await _closeDomainService.ValidateCanCloseAsync(incident, request.Force, cancellationToken);
 
         // Closing finalises the report, so it must still meet the agency's required fields
         // (issue #123). Force only overrides the arrest and citation checks above, not this.

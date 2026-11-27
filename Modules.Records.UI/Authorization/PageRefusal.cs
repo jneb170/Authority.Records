@@ -52,16 +52,13 @@ public sealed record PageRefusal(PageRefusalKind Kind, ModuleInfo? Module = null
             .ToList();
 
         // A policy nobody in the agency can meet, because every module it names is off, is the agency's choice.
-        var off = refused
-            .Select(permissions => permissions.Select(ModuleCatalog.ForPermission).ToList())
-            .Where(modules => modules.Count > 0 && modules.All(m => m is { Switchable: true } && !isEnabled(m.Key)))
-            .Select(modules => modules[0]!)
-            .ToList();
-        if (off.Count > 0)
+        foreach (var permissions in refused)
         {
-            // A page guarded by its module and by one that module depends on (a case page: case.read and incident.read)
-            // is the dependant's page, whatever order its attributes are read in: "Cases is switched off ... It needs Incidents".
-            var module = off.FirstOrDefault(m => ModuleCatalog.DependenciesOf(m.Key).Any(d => off.Any(o => o.Key == d))) ?? off[0];
+            var modules = permissions.Select(ModuleCatalog.ForPermission).ToList();
+            if (modules.Count == 0 || !modules.All(m => m is { Switchable: true } && !isEnabled(m.Key)))
+                continue;
+
+            var module = modules[0]!;
             var cause = isSwitchedOn(module.Key)
                 ? ModuleCatalog.DependenciesOf(module.Key).Select(ModuleCatalog.Find).FirstOrDefault(d => d is not null && !isSwitchedOn(d.Key))
                 : null;
@@ -112,9 +109,6 @@ public sealed class PageRefusalExplainer(
 
     /// <summary>The page <paramref name="pageType"/>'s refusal.</summary>
     public Task<PageRefusal> ExplainAsync(Type pageType) => ExplainAsync(PageRefusal.PoliciesOf(pageType));
-
-    /// <summary>The agency a refusal is decided in now (<see cref="Guid.Empty"/> for none), so a caller can tell when it changes.</summary>
-    public Guid ActiveAgencyId => AgencyId();
 
     /// <summary>
     /// True when <paramref name="moduleKey"/> names a module the active agency does not use, so a page may say it is

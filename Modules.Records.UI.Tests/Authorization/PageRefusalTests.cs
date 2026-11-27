@@ -133,34 +133,6 @@ public sealed class PageRefusalTests
             Decide([anyOf], Supervisor.Where(p => p != Permissions.CitationRead).ToHashSet(), ModuleCatalog.Arrests).Kind);
     }
 
-    [Theory]
-    [InlineData(typeof(Pages.Cases.CaseList))]
-    [InlineData(typeof(Pages.Cases.CaseDetails))]
-    public void A_case_page_is_not_found_for_a_role_that_reads_cases_but_not_incidents(Type page)
-    {
-        // A case shows its incident, so the server reads it only with both (RecordAccess.CanReadCases): the page asks
-        // both too, and a role an agency left without incident.read finds it not found, not an empty list or "Case not
-        // found" (access review, roadmap 1.3).
-        Assert.Contains(Permissions.IncidentRead, PageRefusal.PoliciesOf(page));
-
-        var refusal = Decide(PageRefusal.PoliciesOf(page), Supervisor.Where(p => p != Permissions.IncidentRead).ToHashSet());
-
-        Assert.Equal(PageRefusalKind.NotFound, refusal.Kind);
-    }
-
-    [Fact]
-    public void A_page_guarded_by_a_module_and_one_it_depends_on_names_the_dependant_whatever_the_policy_order()
-    {
-        // Attribute order is not guaranteed by reflection: cases (which needs incidents) is named either way.
-        foreach (var policies in new[] { new[] { Permissions.CaseRead, Permissions.IncidentRead }, [Permissions.IncidentRead, Permissions.CaseRead] })
-        {
-            var refusal = Decide(policies, Supervisor, ModuleCatalog.Incidents);
-
-            Assert.Equal(PageRefusalKind.ModuleSwitchedOff, refusal.Kind);
-            Assert.Equal((ModuleCatalog.Cases, ModuleCatalog.Incidents), (refusal.Module!.Key, refusal.SwitchedOff!.Key));
-        }
-    }
-
     [Fact]
     public void The_record_pages_name_their_read_permission_as_their_policy()
     {

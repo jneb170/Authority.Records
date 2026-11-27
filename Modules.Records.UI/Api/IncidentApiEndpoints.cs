@@ -45,10 +45,9 @@ namespace Modules.Records.UI.Api;
 /// lock timeout, 10 minutes by default), then release it. A save without the lock, or while another user holds it,
 /// is a 409 that names the holder (and says whether the agency lets the caller take the lock over); a save refused
 /// because the caller's own lock was taken over says who took it and why.
-/// <para>A deleted incident opens, read-only, with <c>isDeleted</c> set, as on the incident page, only for a user who
-/// may restore it (<c>incident.delete</c>); for anyone else it is a 404, like an id that does not exist, and so is
-/// everything on it (roadmap 1.3, D30). Every change to the incident but restore is refused, and its narratives are
-/// not edited (they may still be deleted or restored, by those who may see it).</para>
+/// <para>A deleted incident still opens, read-only, with <c>isDeleted</c> set, as on the incident page: the read
+/// model keeps it. Every change to the incident but restore is refused, and its narratives are not edited (they may
+/// still be deleted or restored, by those who may edit incidents).</para>
 /// </remarks>
 public static class IncidentApiEndpoints
 {
@@ -74,7 +73,7 @@ public static class IncidentApiEndpoints
             .WithDescription($"The check the incident pages run while a report is written (roadmap 2.7). Nothing is saved. "
                 + $"At most {FindPossibleDuplicateIncidentsQuery.MaxResults} incidents, the closest first.");
         incidents.MapGet("/{id:guid}", GetAsync).WithName(GetRouteName).Produces<IncidentDto>()
-            .WithSummary("One incident. A deleted incident opens, read-only with isDeleted set, only for those who may restore it");
+            .WithSummary("One incident. A deleted incident still opens, read-only, with isDeleted set");
         incidents.MapGet("/by-number/{recordNumber:long}", GetByRecordNumberAsync).Produces<IncidentDto>()
             .WithSummary("One incident, by its record number (the number in the incident pages' addresses)");
         incidents.MapPost("/", CreateAsync).Produces<IncidentDto>(StatusCodes.Status201Created)

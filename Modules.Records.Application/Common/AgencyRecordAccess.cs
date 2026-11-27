@@ -6,15 +6,14 @@ namespace Modules.Records.Application.Common;
 
 /// <summary>
 /// Access checks for records that hang off an owner by (OwnerType, OwnerId) — narratives and
-/// mugshots — so they inherit their owner's agency isolation (issue #118) and its deletion (roadmap 1.3, D30).
+/// mugshots — so they inherit their owner's agency isolation (issue #118).
 /// <para>
 /// Incidents, arrests and citations belong to one agency; the agency query filter on
 /// <see cref="IApplicationDbContext"/> hides another agency's, so an owner that can't be found
 /// here is not accessible. Names are the shared master index and are accessible to every agency
 /// in the jurisdiction. In every case the user must hold the owner's read permission
-/// (<see cref="RecordAccess.CanReadOwner"/>, roadmap 1.3), and a deleted owner is found only by a user who may see
-/// that type's deleted records (<see cref="RecordAccess.CanSeeDeletedOwner"/>, D30). A narrative linked to no record
-/// is visible only to the person who wrote it; a photo linked to no record, only to its agency.
+/// (<see cref="RecordAccess.CanReadOwner"/>, roadmap 1.3). A narrative linked to no record is
+/// visible only to the person who wrote it; a photo linked to no record, only to its agency.
 /// </para>
 /// </summary>
 internal static class AgencyRecordAccess
@@ -27,40 +26,25 @@ internal static class AgencyRecordAccess
     {
         // The owner's read permission too (roadmap 1.3): a narrative or mugshot is part of its owner, so it goes
         // when the owner's module is switched off or the user's roles cannot read that kind of record.
-        var access = db.Access;
-        if (!access.CanReadOwner(ownerType))
+        if (!db.Access.CanReadOwner(ownerType))
             return Task.FromResult(false);
 
-        // A deleted owner counts only for a user who may see that type's deleted records (D30), so its agency can still
-        // restore a narrative on a deleted incident. For everyone else the owner is not found, like an id that does not
-        // exist, and so is everything that hangs off it: narratives, photos, people, charges, related records.
-        var seeDeleted = access.CanSeeDeletedOwner(ownerType);
+        // Deleted owners still count: access is about the agency, not about deletion, so a
+        // narrative on a deleted incident can still be restored by that incident's agency.
         return ownerType switch
         {
             NarrativeOwnerTypes.Incident => db.Incidents
                 .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
-                .AnyAsync(x => x.Id == ownerId && (seeDeleted || !x.IsDeleted), cancellationToken),
+                .AnyAsync(x => x.Id == ownerId, cancellationToken),
             NarrativeOwnerTypes.Arrest => db.Arrests
                 .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
-                .AnyAsync(x => x.Id == ownerId && (seeDeleted || !x.IsDeleted), cancellationToken),
+                .AnyAsync(x => x.Id == ownerId, cancellationToken),
             NarrativeOwnerTypes.Citation => db.Citations
                 .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
-                .AnyAsync(x => x.Id == ownerId && (seeDeleted || !x.IsDeleted), cancellationToken),
-            // The shared index (D29): every agency's, but a deleted name or location only for those who may see one.
-            "Name" when !seeDeleted => NotDeletedAsync(db.Names
-                .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
-                .AnyAsync(x => x.Id == ownerId && x.IsDeleted, cancellationToken)),
-            "Location" when !seeDeleted => NotDeletedAsync(db.Locations
-                .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
-                .AnyAsync(x => x.Id == ownerId && x.IsDeleted, cancellationToken)),
-            "Property" when !seeDeleted => NotDeletedAsync(db.PropertyItems
-                .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
-                .AnyAsync(x => x.Id == ownerId && x.IsDeleted, cancellationToken)),
+                .AnyAsync(x => x.Id == ownerId, cancellationToken),
             _ => Task.FromResult(true)
         };
     }
-
-    private static async Task<bool> NotDeletedAsync(Task<bool> isDeleted) => !await isDeleted;
 
     public static async Task EnsureCanAccessOwnerAsync(
         IApplicationDbContext db,
@@ -83,12 +67,6 @@ internal static class AgencyRecordAccess
             .Where(l => l.NarrativeId == narrativeId)
             .Select(l => new { l.OwnerType, l.OwnerId })
             .ToListAsync(cancellationToken);
-
-        // A deleted narrative only for those who may see deleted narratives (D30), whoever its owner is.
-        if (!db.Access.CanSeeDeletedNarratives && await db.Narratives
-                .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
-                .AnyAsync(n => n.Id == narrativeId && n.IsDeleted, cancellationToken))
-            return false;
 
         if (owners.Count == 0)
         {

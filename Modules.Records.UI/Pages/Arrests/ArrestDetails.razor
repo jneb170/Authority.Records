@@ -117,8 +117,7 @@ else if (_arrest is not null)
     <!-- Action Bar (only in modify mode) -->
     @if (_modifyMode)
     {
-        @* Status changes and Delete are kept apart, and each asks for confirmation (#132). Only a draft can be
-           deleted (roadmap 1.3, D31); an opened arrest is part of the record. *@
+        @* Status changes and Delete are kept apart, and each asks for confirmation (#132). Only a draft is deleted. *@
         <RecordActionBar StatusLabel="Arrest status"
                          ShowStatusActions="@(_arrest.Status is "Draft" or "Open" or "Closed")"
                          ShowDeleteActions="@(_canDelete && _arrest.Status == "Draft")">
@@ -1574,8 +1573,10 @@ else if (_arrest is not null)
         if (_actionError is not null)
             return;
 
-        // Back to the incident only for a reader of incidents (roadmap 1.3); to anyone else it reads as not found.
-        Nav.NavigateTo(IncidentReturnLinks.Or(IncidentRecordNumber, _canReadIncidents, "/arrests"));
+        if (IncidentRecordNumber.HasValue)
+            Nav.NavigateTo($"/incidents/{IncidentRecordNumber}");
+        else
+            Nav.NavigateTo("/arrests");
     }
 
     private async Task ResolveLocationDisplayAsync()

@@ -66,7 +66,7 @@ public sealed class RecordAccessSurfaceTests : IDisposable
         var now = DateTime.UtcNow;
         var incident = IncidentReadModel.Create(_incidentId, 1001, JurisdictionId, AgencyA,
             new IncidentDetails { IncidentNum = "INC-1001", LocalNum = "", Description = "Burglary", CFSNum = "" }, RecordStatus.Open, now, _actor.UserId);
-        incident.ApplyLinkCounts(arrestCount: 1, citationCount: 0);
+        incident.IncrementArrestCount();
         db.IncidentReadModels.Add(incident);
         db.ArrestReadModels.Add(ArrestReadModel.Create(_arrestId, 2001, JurisdictionId, AgencyA, _nameId, now, now, _actor.UserId, "AR-2001", _incidentId));
         db.IncidentArrestLinkReadModels.Add(IncidentArrestLinkReadModel.Create(Guid.NewGuid(), JurisdictionId, _incidentId, 1001, "INC-1001", _arrestId, now));

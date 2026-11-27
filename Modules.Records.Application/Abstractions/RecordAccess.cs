@@ -2,21 +2,15 @@ namespace Modules.Records.Application.Abstractions;
 
 /// <summary>
 /// What the current user may see of the agency's records, as every list, search, count and related-record query
-/// applies it through <c>WhereVisibleTo</c> (roadmap 1.3). Today: the active agency, which record types the user
+/// applies it through <c>WhereVisibleTo</c> (roadmap 1.3). Today: the active agency, and which record types the user
 /// can read, so a record type whose module is switched off, or whose read permission the user's roles lack,
-/// disappears from every surface that shows it, not only from its own pages; and which types' deleted records the
-/// user may see (D30). Record restrictions and scopes extend this snapshot in later slices of 1.3.
+/// disappears from every surface that shows it, not only from its own pages. Record restrictions and scopes extend
+/// this snapshot in later slices of 1.3.
 /// </summary>
 /// <remarks>
 /// A snapshot: take it once per query (<see cref="IApplicationDbContext.Access"/>). A case is readable only with
 /// both <see cref="Permissions.CaseRead"/> and <see cref="Permissions.IncidentRead"/>, because a case is the
 /// follow-up of one incident and shows it.
-/// <para>
-/// Deleted records (D30): a soft-deleted record of a type is visible only to a user who holds that type's delete
-/// permission (which also restores it) besides its read permission, and is absent for everyone else wherever it could
-/// surface, answered as "not found" like an id that does not exist. <see cref="DeletedRecordCatalog"/> lists every
-/// soft-deletable type and the permission that sees it; a case follows its incident.
-/// </para>
 /// </remarks>
 public sealed class RecordAccess
 {
@@ -30,9 +24,7 @@ public sealed class RecordAccess
         bool names,
         bool locations,
         bool protectionOrders,
-        bool release,
-        bool property,
-        DeletedRecordTypes deleted)
+        bool release)
     {
         AgencyId = agencyId;
         UserId = userId;
@@ -44,11 +36,7 @@ public sealed class RecordAccess
         CanReadLocations = locations;
         CanReadProtectionOrders = protectionOrders;
         CanReadRelease = release;
-        CanReadProperty = property;
-        _deleted = deleted;
     }
-
-    private readonly DeletedRecordTypes _deleted;
 
     /// <summary>The active agency; <see cref="Guid.Empty"/> matches no agency-owned record.</summary>
     public Guid AgencyId { get; }
@@ -69,71 +57,28 @@ public sealed class RecordAccess
     /// <summary>The public information request log and release copies (roadmap 1.19, <see cref="Permissions.ReleaseRead"/>).</summary>
     public bool CanReadRelease { get; }
 
-    /// <summary>Property on reports (roadmap 1.10): <see cref="Permissions.PropertyRead"/> held.</summary>
-    public bool CanReadProperty { get; }
-
-    /// <summary>Deleted incidents, and the cases on them (D30): <see cref="Permissions.IncidentDelete"/> with the read.</summary>
-    public bool CanSeeDeletedIncidents => (_deleted & DeletedRecordTypes.Incidents) != 0;
-
-    /// <summary>Deleted arrests (D30): <see cref="Permissions.ArrestDelete"/> with the read.</summary>
-    public bool CanSeeDeletedArrests => (_deleted & DeletedRecordTypes.Arrests) != 0;
-
-    /// <summary>Deleted citations (D30): <see cref="Permissions.CitationDelete"/> with the read.</summary>
-    public bool CanSeeDeletedCitations => (_deleted & DeletedRecordTypes.Citations) != 0;
-
-    /// <summary>Deleted narratives (D30): <see cref="Permissions.RecordsDelete"/>; the owner must still be readable (D5).</summary>
-    public bool CanSeeDeletedNarratives => (_deleted & DeletedRecordTypes.Narratives) != 0;
-
-    /// <summary>Deleted names, jurisdiction-wide like the index (D29, D30): <see cref="Permissions.NameDelete"/> with the read.</summary>
-    public bool CanSeeDeletedNames => (_deleted & DeletedRecordTypes.Names) != 0;
-
-    /// <summary>Deleted locations, jurisdiction-wide (D29, D30): <see cref="Permissions.LocationDelete"/> with the read.</summary>
-    public bool CanSeeDeletedLocations => (_deleted & DeletedRecordTypes.Locations) != 0;
-
-    /// <summary>Deleted property items, jurisdiction-wide (D29, D30): <see cref="Permissions.PropertyDelete"/> with the read.</summary>
-    public bool CanSeeDeletedPropertyItems => (_deleted & DeletedRecordTypes.PropertyItems) != 0;
-
     /// <summary>Access as the user's permissions give it, asked through <paramref name="hasPermission"/>.</summary>
     public static RecordAccess For(Guid agencyId, Guid userId, Func<string, bool> hasPermission)
     {
         var incidents = hasPermission(Permissions.IncidentRead);
-        var arrests = hasPermission(Permissions.ArrestRead);
-        var citations = hasPermission(Permissions.CitationRead);
-        var names = hasPermission(Permissions.NameRead);
-        var locations = hasPermission(Permissions.LocationRead);
-
-        // A type's delete permission sees its deleted records (D30), only beside its read: deleting is not reading.
-        var deleted = DeletedRecordTypes.None;
-        if (incidents && hasPermission(Permissions.IncidentDelete)) deleted |= DeletedRecordTypes.Incidents;
-        if (arrests && hasPermission(Permissions.ArrestDelete)) deleted |= DeletedRecordTypes.Arrests;
-        if (citations && hasPermission(Permissions.CitationDelete)) deleted |= DeletedRecordTypes.Citations;
-        if (hasPermission(Permissions.RecordsDelete)) deleted |= DeletedRecordTypes.Narratives;
-        if (names && hasPermission(Permissions.NameDelete)) deleted |= DeletedRecordTypes.Names;
-        if (locations && hasPermission(Permissions.LocationDelete)) deleted |= DeletedRecordTypes.Locations;
-        if (hasPermission(Permissions.PropertyRead) && hasPermission(Permissions.PropertyDelete)) deleted |= DeletedRecordTypes.PropertyItems;
-
         return new RecordAccess(
             agencyId,
             userId,
             incidents,
-            arrests,
-            citations,
+            hasPermission(Permissions.ArrestRead),
+            hasPermission(Permissions.CitationRead),
             incidents && hasPermission(Permissions.CaseRead),
-            names,
-            locations,
+            hasPermission(Permissions.NameRead),
+            hasPermission(Permissions.LocationRead),
             hasPermission(Permissions.ProtectionOrderRead),
-            hasPermission(Permissions.ReleaseRead),
-            hasPermission(Permissions.PropertyRead),
-            deleted);
+            hasPermission(Permissions.ReleaseRead));
     }
 
     /// <summary>
-    /// Every record type of <paramref name="agencyId"/>, deleted ones included: what a context with no user-aware access
-    /// sees (design time, tests that build a context by hand). The request guard still refuses a user without the
-    /// permission.
+    /// Every record type of <paramref name="agencyId"/>: what a context with no user-aware access sees (design time,
+    /// tests that build a context by hand). The request guard still refuses a user without the permission.
     /// </summary>
-    public static RecordAccess AllOf(Guid agencyId, Guid userId = default) =>
-        new(agencyId, userId, true, true, true, true, true, true, true, true, true, DeletedRecordTypes.All);
+    public static RecordAccess AllOf(Guid agencyId, Guid userId = default) => new(agencyId, userId, true, true, true, true, true, true, true, true);
 
     /// <summary>
     /// True when the user can read records of <paramref name="ownerType"/>, one of the owner types narratives,
@@ -147,22 +92,6 @@ public sealed class RecordAccess
         "Citation" => CanReadCitations,
         "Name" => CanReadNames,
         "Location" => CanReadLocations,
-        "Property" => CanReadProperty,
-        _ => false,
-    };
-
-    /// <summary>
-    /// True when the user may see a deleted record of <paramref name="ownerType"/> (D30): one of the owner types
-    /// narratives, mugshots, involvements and charge links hang off. False for a type it does not know.
-    /// </summary>
-    public bool CanSeeDeletedOwner(string? ownerType) => ownerType switch
-    {
-        "Incident" => CanSeeDeletedIncidents,
-        "Arrest" => CanSeeDeletedArrests,
-        "Citation" => CanSeeDeletedCitations,
-        "Name" => CanSeeDeletedNames,
-        "Location" => CanSeeDeletedLocations,
-        "Property" => CanSeeDeletedPropertyItems,
         _ => false,
     };
 
@@ -177,20 +106,6 @@ public sealed class RecordAccess
             if (CanReadCitations) types.Add("Citation");
             return types;
         }
-    }
-
-    [Flags]
-    private enum DeletedRecordTypes
-    {
-        None = 0,
-        Incidents = 1,
-        Arrests = 2,
-        Citations = 4,
-        Narratives = 8,
-        Names = 16,
-        Locations = 32,
-        PropertyItems = 64,
-        All = Incidents | Arrests | Citations | Narratives | Names | Locations | PropertyItems,
     }
 }
 

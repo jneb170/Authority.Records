@@ -251,29 +251,6 @@ public sealed class AssignmentCommandsTests : OrganizationHarness
     }
 
     [Fact]
-    public async Task Without_admin_users_a_sign_in_name_standing_in_for_a_missing_name_is_not_shown()
-    {
-        // An account with no name and no email is listed by its sign-in name, often an email address: the lists of
-        // someone without admin.users hide emails, so they must not show it as the name either (access review, 1.3).
-        var nameless = Guid.NewGuid();
-        Directory.AddNameless(nameless, AgencyA, "clerk.jones@agency.example", RoleNames.Officer);
-        var patrol = await CreateUnitAsync("Patrol");
-        await AssignAsync(nameless, patrol, Today.AddDays(-1));
-
-        AsAdminA();
-        var supervisor = (await Send(new GetAgencyRolesQuery())).Single(r => r.Name == RoleNames.Supervisor);
-        await Send(new SetAgencyRolePermissionsCommand(
-            RoleNames.Supervisor, [.. supervisor.Permissions, Permissions.AdminOrg], supervisor.Version));
-
-        ActAs(SupervisorA, AgencyA, RoleNames.Supervisor);
-        Assert.Equal("User without a name", (await Send(new GetPersonnelQuery())).Single(p => p.UserId == nameless).DisplayName);
-        Assert.Equal("User without a name", (await Send(new GetUnitMembersQuery(patrol))).Single(m => m.UserId == nameless).DisplayName);
-
-        AsAdminA();
-        Assert.Equal("clerk.jones@agency.example", (await Send(new GetPersonnelQuery())).Single(p => p.UserId == nameless).DisplayName);
-    }
-
-    [Fact]
     public async Task Unit_members_on_a_date_supervisors_first_with_units_beneath_when_asked()
     {
         var patrol = await CreateUnitAsync("Patrol");

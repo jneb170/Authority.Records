@@ -10,8 +10,6 @@ public sealed class CitationsMustBeIssuedInvariant : IDomainInvariant<IncidentCl
 
         if (unissued.Count == 0)
             return DomainInvariantResult.Valid();
-        if (!context.ReadBy.CanReadCitations)
-            return WithheldLinkedRecords.Fail();
 
         return DomainInvariantResult.Fail(
             Code,

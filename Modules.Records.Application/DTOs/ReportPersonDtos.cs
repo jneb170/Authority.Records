@@ -10,14 +10,12 @@ public sealed record ReportPersonsDto(
 /// (<see cref="Snapshot"/>), with what the report says about them. The name record's number is
 /// the record the involvement points at now, which after a merge may differ from the one copied.
 /// A person whose name record was deleted stays on the report, shown from the copy, with
-/// <see cref="NameRecordDeleted"/> set. The deleted record's number is given only to a reader who may see deleted names
-/// (roadmap 1.3, D30); for anyone else <see cref="NameRecordNumber"/> is null, and so is the copy's
-/// <see cref="ReportPersonSnapshotDto.SourceNameRecordNumber"/> when the copy came from that record.
+/// <see cref="NameRecordDeleted"/> set.
 /// </summary>
 public sealed record ReportPersonDto(
     Guid InvolvementId,
     Guid NameId,
-    long? NameRecordNumber,
+    long NameRecordNumber,
     bool NameRecordDeleted,
     Guid RoleId,
     string? RoleValue,
@@ -54,7 +52,7 @@ public sealed record ReportPersonSnapshotDto(
     string? Address,
     string? Phone,
     string? PhoneExtension,
-    long? SourceNameRecordNumber,
+    long SourceNameRecordNumber,
     DateTime CapturedAtUtc);
 
 /// <summary>

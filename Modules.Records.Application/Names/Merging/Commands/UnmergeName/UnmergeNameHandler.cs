@@ -43,13 +43,8 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
         var retiredId = retired.Id;
         int movedBack = 0, kept = 0;
 
-        // Every agency's links move back, but only those the user can see are counted (roadmap 1.3, D35): their agency's
-        // records of a type they can read. The names' own rows (detail rows, photos, employer rows) always count.
-        var view = await NameMergeLinkView.LoadAsync(_db, merge.Entries.Select(e => (e.Kind, e.ItemId, e.Detail)), cancellationToken);
-
-        void Count(bool moved, bool seen = true)
+        void Count(bool moved)
         {
-            if (!seen) return;
             if (moved) movedBack++;
             else kept++;
         }
@@ -66,7 +61,7 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
                 var timeout = await locks.TimeoutForAsync(arrest.AgencyId, cancellationToken);
                 locks.Move(arrest.AgencyId, () => arrest.MoveNameLink(survivorId, retiredId, merge.Id, null, userId, timeout));
             }
-            Count(moved, view.Sees(NameMergeEntryKinds.Arrest, arrest.Id, null));
+            Count(moved);
         }
 
         var citationIds = Ids(merge, NameMergeEntryKinds.Citation);
@@ -81,7 +76,7 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
                 var timeout = await locks.TimeoutForAsync(citation.AgencyId, cancellationToken);
                 locks.Move(citation.AgencyId, () => citation.MoveDefendantLink(survivorId, retiredId, merge.Id, null, userId, timeout));
             }
-            Count(moved, view.Sees(NameMergeEntryKinds.Citation, citation.Id, null));
+            Count(moved);
         }
 
         var filingIds = Ids(merge, NameMergeEntryKinds.CaseFiling);
@@ -93,7 +88,7 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
             var moved = filing.DefendantNameId == survivorId;
             if (moved)
                 filing.MoveDefendantLink(survivorId, retiredId, merge.Id, null, userId);
-            Count(moved, view.Sees(NameMergeEntryKinds.CaseFiling, filing.Id, null));
+            Count(moved);
         }
 
         // Protection order parties (roadmap 1.18, D28) move back unless the order has since been corrected so the
@@ -126,11 +121,9 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
             var moved = !involvement.IsDeleted && involvement.NameId == survivorId;
             if (moved)
                 involvement.MoveToName(survivorId, retiredId, merge.Id, null, userId);
-            Count(moved, view.Sees(NameMergeEntryKinds.Involvement, involvement.Id, null));
+            Count(moved);
         }
-        // An involvement no longer there at all is counted as kept, for a user who could have seen it.
-        kept += involvementIds.Except(involvements.Select(i => i.Id))
-            .Count(id => view.Sees(NameMergeEntryKinds.Involvement, id, null));
+        kept += involvementIds.Count - involvements.Count;
 
         // An owner unlinked since the merge, or relinked to someone else, stays as it is.
         var propertyOwnerIds = Ids(merge, NameMergeEntryKinds.PropertyOwner);
@@ -143,11 +136,9 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
             var moved = !involvement.IsDeleted && involvement.OwnerNameId == survivorId;
             if (moved)
                 involvement.MoveOwnerLink(survivorId, retiredId, merge.Id, null, userId);
-            // Counted only when the reviewer can see it (D35), as for the people on reports above.
-            Count(moved, view.Sees(NameMergeEntryKinds.PropertyOwner, involvement.Id, null));
+            Count(moved);
         }
-        kept += propertyOwnerIds.Except(owned.Select(i => i.Id))
-            .Count(id => view.Sees(NameMergeEntryKinds.PropertyOwner, id, null));
+        kept += propertyOwnerIds.Count - owned.Count;
 
         // A segment removed since the merge, relinked to someone else, or whose incident now lists
         // the retired name in the same segment, stays as it is.
@@ -170,14 +161,10 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
             IncidentNibrsNameLinkMove? back = null;
             locks.Move(incident.AgencyId,
                 () => back = incident.MoveNibrsNameLinks(survivorId, retiredId, merge.Id, userId, timeout, segmentIds));
-            if (view.Sees(NameMergeEntryKinds.IncidentVictim, null, incident.Id.ToString("D")))
-                nibrsMovedBack += (back!.VictimId is null ? 0 : 1) + (back.OffenderId is null ? 0 : 1);
+            nibrsMovedBack += (back!.VictimId is null ? 0 : 1) + (back.OffenderId is null ? 0 : 1);
         }
         movedBack += nibrsMovedBack;
-        var seenSegments = merge.EntriesOf(NameMergeEntryKinds.IncidentVictim)
-            .Concat(merge.EntriesOf(NameMergeEntryKinds.IncidentOffender))
-            .Count(view.Sees);
-        kept += seenSegments - nibrsMovedBack;
+        kept += segmentIds.Count - nibrsMovedBack;
 
         var photoEntries = merge.EntriesOf(NameMergeEntryKinds.Mugshot).ToDictionary(e => e.ItemId!.Value);
         var photoIds = photoEntries.Keys.ToList();

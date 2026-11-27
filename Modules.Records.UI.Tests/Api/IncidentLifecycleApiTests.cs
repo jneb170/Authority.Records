@@ -105,7 +105,7 @@ public sealed class IncidentLifecycleApiTests(ApiTestHost host) : IClassFixture<
     }
 
     [Fact]
-    public async Task Supervisor_DeletesAndRestores_TheDeletedIncidentStaysReadableToWhoeverMayRestoreIt()
+    public async Task Supervisor_DeletesAndRestores_TheDeletedIncidentStaysReadable()
     {
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
         using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor));
@@ -115,11 +115,8 @@ public sealed class IncidentLifecycleApiTests(ApiTestHost host) : IClassFixture<
         Assert.Equal(HttpStatusCode.Forbidden, (await officer.DeleteAsync($"/api/v1/incidents/{id}")).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await supervisor.DeleteAsync($"/api/v1/incidents/{id}")).StatusCode);
 
-        // Roadmap 1.3, D30: read-only and readable for whoever may restore it (incident.delete), and listed among the
-        // deleted for them; for anyone else it is not found, like an id that does not exist.
-        Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(
-            await officer.GetAsync($"/api/v1/incidents/{id}"), HttpStatusCode.NotFound)));
-        var deleted = await JsonAsync(await supervisor.GetAsync($"/api/v1/incidents/{id}"));
+        // Read-only on the incident page, so readable here, and listed among the deleted for whoever may restore.
+        var deleted = await JsonAsync(await officer.GetAsync($"/api/v1/incidents/{id}"));
         Assert.True(deleted.GetProperty("isDeleted").GetBoolean());
         Assert.Equal(HttpStatusCode.Forbidden, (await officer.GetAsync("/api/v1/incidents/deleted")).StatusCode);
         var page = await JsonAsync(await supervisor.GetAsync("/api/v1/incidents/deleted?pageSize=100"));
