@@ -1225,3 +1225,83 @@ what other decisions are needed: none block the sprint (theme pick, required che
 - **Owed:** broadcast when #338 merges (architecture test for scoped context holders);
   gate 2 hold when Persistence asks; Home in React brief to Arrests (web) at its final
   report; 09:30 checkpoint deploy.
+
+## 2026-11-27 05:45 to 06:30: the sprint pauses
+
+At 05:45 UTC the owner said the account's usage would run out in about two hours and not
+return for a few days. Every session draws on that budget, so I stopped the sprint cleanly
+rather than let it stop mid-merge:
+
+- 05:43 The PostgreSQL cutover notice had just gone to every track. **Withdrawn at 05:48:**
+  #362 (1.6D PR 6) does not merge in this window, because nobody would be here to watch the
+  demo for days after a cutover. The hold never started. Migrations stay as two sets.
+- 05:48 Pause notice to all eighteen sessions: start nothing new; a PR that is green with
+  its review ended may merge until 06:30; everything else is pushed as a draft with a
+  "Resume here" section at the top of its body; unsubscribe from PR activity, delete
+  reminders, one final message, stop.
+- 06:30 Merging stops. This PR restores deploy-on-merge in `deploy.yml`, marks the sprint
+  paused in `CLAUDE.md` and the rule book, and merges last, so its push is the final deploy.
+
+Notes held since the 05:26 check:
+
+
+- 05:28 **#342 merged** (API PR 15, `3c4c0e91`): POST searches for incidents, arrests, names, locations (typed text in the body, masked in audit); `excludeVoidedAndArchived` and exact-number ranking on the incident search; lock take-over needs `records.read`. **Web item assigned to Arrests (web)** after its final report: one PR moving typed search text out of URLs across the four areas, pickers send `excludeVoidedAndArchived`, plus the charge warning via `chargesInEffectQuery`; then Home in React.
+- 05:28 **#338 merged** (1.6D sweep, `0c59668d`): `ScopedContextHolderTests` in Build & Test; admin services on per-call leases; PostgreSQL smoke on master pushes and non-web PRs only. **Broadcast sent 05:32** to the server tracks. Rule book to-do: the worded rule (in the scratchpad `ctx.txt`). **PR 6 (cutover)** opening as a draft; gate 2 request to come.
+- #360 is the open state/rule-book PR (draft, CI cancelled, unsubscribed).
+- 05:30 Read-model session: `DomainEvent.AggregateId` and `AggregateVersion` had internal setters, so every redelivered event lost `AggregateVersion` and 152 of 156 types lost `AggregateId`; fixed with `[JsonInclude]` in #340 (`af53c8cd`), with `DomainEventRoundTripTests` over every event type. No current handler affected. #340 on review round 5.
+- 05:31 QA round 10: master's one-at-a-time crawl works (a "cancelled" master crawl run is the intended skip). New intermittent red: `incident-review.spec` (both tests) when seeded draft 10007 is still locked by an earlier test's visitor ("Someone else is editing this report", 409); QA sent the Approval track the fix (each review test creates its own draft). Re-run rule applies. Picker mechanism still unnamed (no red picker run since #320).
+- 05:39 **#336 merged** (protection orders over HTTP, `bf802ad8`), with the address fix
+  (D11): a correction that removes a protected person or place with confidential details
+  needs `.confidential`, and no correction may show a withheld address.
+- 05:40 Cases API (#352): closure approve and return now name the request
+  (`Case.EnsurePendingRequestIs`, 409 `concurrency`), in the domain and over HTTP.
+- 05:40 Incidents (web): the "switched off for this agency" screen is built and tested
+  locally (`requireRead(user, permission, module?)`, `NotFoundScreen`).
+
+## Paused: how to pick the sprint up
+
+**Rules while paused:** `CLAUDE.md` and the `ship` skill, unchanged. No PR merges itself.
+`master` is demo-ready and a push to it deploys. Only the owner restarts the sprint; to do
+so, re-gate `Publish Image` and `Deploy to Lightsail` on `workflow_dispatch` (see commit
+`67abe927`), restore the "Sprint in progress" section of `CLAUDE.md`, and remove the
+"Paused" banner from the rule book.
+
+**Every open draft PR carries a "Resume here" section at the top of its body.** Start a
+track again by opening a session on its branch and pointing it at that note and at
+`Documents/sprint-2026-11.md`. Model and effort follow `CLAUDE.md` ("Suggesting next
+steps"); the table gives what each track ran on.
+
+| Track | Branch | Ran on | Where it stood at 05:45 |
+|---|---|---|---|
+| 1.6D PostgreSQL | `claude/sprint-postgres-16d-2` | Opus 5.5 `xhigh` | PRs 1 to 5 and the sweep (#338) merged; gate 1 met on the host (database 16.16 running beside the app, memory headroom, demo reset). **#362, the cutover, is a rehearsed draft.** Do it first on return, with someone watching; it holds every model-changing PR for 1.5 to 2 hours |
+| 1.25 API | `claude/sprint-api-125` | Opus 5.5 `xhigh` | Through PR 15 merged; #364 (allowed actions) ready; built behind it: name profile, photos and licence scan, merge and unmerge, identifier search, arrests without `name.read` |
+| 1.25 citations and cases | `claude/sprint-api-125-citations` | Opus 5.5 `xhigh` | Citations merged; #352 (cases, 36 routes) reviewed; citations parity PR built locally |
+| 1.3 Permissions | `claude/sprint-permissions-13` | Opus 5.5 `xhigh` | Through #331 merged; #354 ready (deleted records hidden, charges per agency); 4b built locally |
+| 1.4 Audit | `claude/sprint-audit-14` | Opus 5.5 `xhigh` | Admin services audited (#330); part 2 (account changes, typed reasons masked) reviewed, not yet a PR at 05:45 |
+| 1.2 NIBRS | `claude/sprint-nibrs-12` | Opus 5.5 `xhigh` | Texas additions merged (#334); #359 report status and resubmission, with a migration |
+| 1.19 Records release | `claude/sprint-release-119` | Opus 5.5 `xhigh` | Request log, deadlines, pseudonyms (#325), release copies (#358) merged; PR 3b (issue) next. Also owes the case packet PDF under `/api/v1` |
+| 1.1 Report approval | `claude/sprint-approval-11` | Opus 5.5 `high` | #333 merged; #345 amendment reason screens; 3c next; `incident-review.spec` needs its own draft per test |
+| 1.9 Vehicle index | `claude/sprint-vehicle-19` | Opus 5.5 `xhigh` | #313 merged; #344 matching and search |
+| 1.10 Property index | `claude/sprint-property-110` | Opus 5.5 `high` | Server merged; #339 React screens; VehicleId follow-up (migration) |
+| 1.16 Warrants | `claude/sprint-warrants-116` | Opus 5.5 `high` | Spec merged (#355); #363 the record, module and permissions, with a migration |
+| 1.18 Protection orders | `claude/sprint-protection-orders-118` | Opus 5.5 `xhigh` | Server and API merged (#336); React 5a, 5b next |
+| Read models | `claude/sprint-dispatch-cancel` | Opus 5.5 `xhigh` | #340 (projections write from current state) in review round 5; then PR B (ContentVersion on read models, a migration), then the remaining projections |
+| Incidents in React | `claude/sprint-web-incidents` | Opus 5.5 `high` | To parity through #353; #361 narrative owner flags; switched-off screen built locally |
+| Arrests in React | `claude/sprint-web-arrests` | Opus 5.5 `high` | Finished; #366 charge warning; queued: typed search text out of URLs (uses #342), Home in React |
+| Citations in React | `claude/sprint-web-locations` | Opus 5.5 `high` | Spec merged (#351); #365 list and record, read only |
+| Cases in React | `claude/sprint-web-cases` | Opus 5.5 `high` | #356 the spec; code waits for #352 |
+| QA | `claude/sprint-qa` | Opus 5.5 `high` | Ten rounds; open intermittents: the offense picker (unnamed), `incident-review.spec`, the SQLite 30-second hang, the CaseManagementFlowTests sort |
+| Finished | | | 1.26 settings, Names and Locations in React, the shell, flaky fixes, charge rows, lock take-over, 1.7 |
+
+**Known on the demo while paused:** very occasionally, under concurrent use, a request
+hangs for 30 seconds and fails (SQLite shared-cache table lock); the cutover removes it,
+and Persistence has a one-line fix (drop `Cache=Shared`) if the cutover waits longer.
+
+**Not started (tier 1):** 1.8 attachments, 1.11 evidence custody, 1.13 organization index,
+1.17 field interviews, 1.22 booking, the Admin screens in React, 1.27 pseudonyms on
+internal records.
+
+**For the owner:** the list on the status board (issued-citation corrections, sealed
+warrants' default, 1.27, restricted grants under D37, typed reasons in audit, the declined
+review findings, and turning "require conversation resolution" and "require branches to be
+up to date" back on).
