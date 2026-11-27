@@ -214,6 +214,58 @@ public sealed class UserRoleAssignmentTests : IDisposable
         return await users.GetSecurityStampAsync((await users.FindByIdAsync(user.Id))!);
     }
 
+    [Fact]
+    public async Task A_user_with_no_home_agency_is_managed_by_Super_users_only()
+    {
+        // A jurisdiction admin (1.26) belongs to each agency they set up, so that agency's first Admin shares an agency
+        // with them, and holds the only role they hold: without this rule, the Admin could take the account over.
+        var jurisdictionAdmin = await HomelessUserAsync("jurisdiction@a.test", RoleNames.Admin, AgencyA);
+        var admin = await UserAsync("admin@a.test", [RoleNames.Admin], AgencyA);
+
+        static void Refused(IdentityResult result) =>
+            Assert.Contains(result.Errors, e => e.Code == UserRoleAssignmentRule.ManagedBySuperOnlyCode);
+        Refused(await Service(admin).ResetPasswordAsync(jurisdictionAdmin.Id, IdentityTestHost.Password + "x"));
+        Refused(await Service(admin).ResetMfaAsync(jurisdictionAdmin.Id));
+        Refused(await Service(admin).UnlockAsync(jurisdictionAdmin.Id));
+        Refused(await Service(admin).UpdateAsync(jurisdictionAdmin.Id, "Renamed", jurisdictionAdmin.LastName, jurisdictionAdmin.Email!,
+            isActive: true, Guid.Empty, [RoleNames.Admin], [AgencyA]));
+        Refused(await Service(admin).DeleteAsync(jurisdictionAdmin.Id));
+        using (var scope = _host.Provider.CreateScope())
+        {
+            var stored = await scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>().FindByIdAsync(jurisdictionAdmin.Id);
+            Assert.NotNull(stored);
+            Assert.Equal("Test", stored.FirstName);
+        }
+
+        // Super, outside every agency, still manages them.
+        var super = await HomelessUserAsync("super@a.test", RoleNames.Super);
+        Assert.True((await Service(super).ResetPasswordAsync(jurisdictionAdmin.Id, IdentityTestHost.Password + "x")).Succeeded);
+    }
+
+    /// <summary>A user with no home agency (<c>AgencyId</c> empty), a member of <paramref name="memberOf"/>.</summary>
+    private async Task<ApplicationUser> HomelessUserAsync(string email, string role, params Guid[] memberOf)
+    {
+        using var scope = _host.Provider.CreateScope();
+        var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
+        foreach (var name in RoleNames.All)
+            if (!await roleManager.RoleExistsAsync(name))
+                await roleManager.CreateAsync(new IdentityRole(name));
+
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var user = new ApplicationUser
+        {
+            UserName = email, Email = email, EmailConfirmed = true, FirstName = "Test", LastName = "User", IsActive = true,
+            JurisdictionId = JurisdictionId, AgencyId = Guid.Empty,
+        };
+        Assert.True((await users.CreateAsync(user, IdentityTestHost.Password)).Succeeded);
+        await users.AddToRoleAsync(user, role);
+
+        var auth = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
+        auth.UserAgencies.AddRange(memberOf.Select(a => ApplicationUserAgency.Create(user.Id, a)));
+        await auth.SaveChangesAsync();
+        return user;
+    }
+
     private async Task<ApplicationUser> UserAsync(string email, string[] roles, Guid primaryAgency, params Guid[] otherAgencies)
     {
         using var scope = _host.Provider.CreateScope();

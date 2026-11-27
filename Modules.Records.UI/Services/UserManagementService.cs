@@ -209,6 +209,20 @@ public sealed class UserManagementService(
             : null;
     }
 
+    /// <summary>
+    /// A user with no home agency (a jurisdiction admin, roadmap 1.26) is managed by Super users only (D37): they are a
+    /// member of every agency they set up, so an agency's own administrator would otherwise share an agency with them
+    /// and could reset, edit or delete a more privileged account.
+    /// </summary>
+    private async Task<IdentityResult?> SuperOnlyRefusalAsync(ApplicationUser user) =>
+        user.AgencyId == Guid.Empty && await GetCallerAgencyIdsAsync() is not null
+            ? IdentityResult.Failed(new IdentityError
+            {
+                Code = UserRoleAssignmentRule.ManagedBySuperOnlyCode,
+                Description = UserRoleAssignmentRule.ManagedBySuperOnly,
+            })
+            : null;
+
     private static IdentityResult? UnknownRoleRefusal(IEnumerable<string> roles) =>
         UserRoleAssignmentRule.UnknownRoles(roles) is { Count: > 0 } unknown
             ? IdentityResult.Failed(new IdentityError
@@ -272,6 +286,8 @@ public sealed class UserManagementService(
         var user = await userManager.FindByIdAsync(userId);
         if (user is null)
             return IdentityResult.Failed(new IdentityError { Description = "User not found." });
+        if (await SuperOnlyRefusalAsync(user) is { } superOnly)
+            return superOnly;
 
         // Nobody changes their own roles (roadmap 1.3, D27), Super included; editing the rest of one's own account is
         // allowed. Checked before anything is written.
@@ -377,6 +393,8 @@ public sealed class UserManagementService(
         var user = await userManager.FindByIdAsync(userId);
         if (user is null)
             return IdentityResult.Failed(new IdentityError { Description = "User not found." });
+        if (await SuperOnlyRefusalAsync(user) is { } superOnly)
+            return superOnly;
 
         if (!await CanManageUserAsync(userId))
             return Refused();
@@ -406,6 +424,8 @@ public sealed class UserManagementService(
         var user = await userManager.FindByIdAsync(userId);
         if (user is null)
             return IdentityResult.Failed(new IdentityError { Description = "User not found." });
+        if (await SuperOnlyRefusalAsync(user) is { } superOnly)
+            return superOnly;
 
         if (!await CanManageUserAsync(userId))
             return Refused();
@@ -424,6 +444,8 @@ public sealed class UserManagementService(
         var user = await userManager.FindByIdAsync(userId);
         if (user is null)
             return IdentityResult.Failed(new IdentityError { Description = "User not found." });
+        if (await SuperOnlyRefusalAsync(user) is { } superOnly)
+            return superOnly;
 
         if (!await CanManageUserAsync(userId))
             return Refused();
@@ -450,6 +472,8 @@ public sealed class UserManagementService(
         var user = await userManager.FindByIdAsync(userId);
         if (user is null)
             return IdentityResult.Failed(new IdentityError { Description = "User not found." });
+        if (await SuperOnlyRefusalAsync(user) is { } superOnly)
+            return superOnly;
 
         if (!await CanManageUserAsync(userId))
             return Refused();

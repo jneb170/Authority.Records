@@ -15,7 +15,9 @@ namespace Modules.Records.Application.Roles;
 /// <item>taking a role away is always allowed;</item>
 /// <item>resetting a user's password or authenticator app, or changing their email, lets the caller act as them, so it is
 /// refused unless the caller could give them every role they hold (<see cref="RefusesAccountTakeover"/>);</item>
-/// <item>only the agency roles can be given, spelled exactly (<see cref="UnknownRoles"/>).</item>
+/// <item>only the agency roles can be given, spelled exactly (<see cref="UnknownRoles"/>);</item>
+/// <item>a user with no home agency (a jurisdiction admin) is managed by Super users only (<see cref="ManagedBySuperOnly"/>):
+/// they belong to every agency they set up, so an agency's own administrator would otherwise share an agency with them.</item>
 /// </list>
 /// The platform administrator (Super), outside every agency, sets agencies up and is not limited by the second rule.
 /// Enforced by the user administration service (<c>UserManagementService</c> in the UI host), which no MediatR request
@@ -29,6 +31,10 @@ public static class UserRoleAssignmentRule
     public const string RoleNotHeldCode = "RoleNotHeld";
 
     public const string UnknownRoleCode = "UnknownRole";
+
+    public const string ManagedBySuperOnlyCode = "ManagedBySuperOnly";
+    public const string ManagedBySuperOnly =
+        "A user with no home agency (a jurisdiction admin) is managed by Super users only.";
 
     public const string AccountTakeoverCode = "AccountTakeover";
     public const string AccountTakeover =
