@@ -460,7 +460,7 @@ else
                 }
                 @if (_editingSolvability && sol is not null)
                 {
-                    @if (current is null && sol.SuggestionReasons.Count > 0)
+                    @if (current is null && sol.SuggestionReasons is { Count: > 0 })
                     {
                         <div class="small text-muted mb-2">
                             <i class="bi bi-lightbulb me-1" aria-hidden="true"></i>Pre-filled from the report. @string.Join(" ", sol.SuggestionReasons)
@@ -1172,11 +1172,12 @@ else
                     break;
                 case CaseAction.Approve:
                     var approving = _case.Approval?.Pending?.Kind;
-                    await CaseService.ApproveClosureAsync(id, _reason);
+                    // The request shown is the one approved: another asked since is refused, not approved unseen.
+                    await CaseService.ApproveClosureAsync(id, _reason, _case.Approval?.Pending?.Id);
                     done = approving == CaseClosureRequests.Suspend ? "Suspension approved. The case is suspended." : "Closure approved. The case is closed.";
                     break;
                 case CaseAction.ReturnRequest:
-                    await CaseService.ReturnClosureAsync(id, _reason ?? string.Empty);
+                    await CaseService.ReturnClosureAsync(id, _reason ?? string.Empty, _case.Approval?.Pending?.Id);
                     done = "Request returned to the investigator with your note.";
                     break;
                 case CaseAction.Withdraw:

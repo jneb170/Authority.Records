@@ -64,6 +64,7 @@ public sealed partial class CaseManagementFlowTests : IDisposable
         services.AddScoped<IModificationContext>(sp => new UserModificationContext(sp.GetRequiredService<Actor>().UserId));
         services.AddScoped<ICurrentUserContext>(sp => new ActorUserContext(sp.GetRequiredService<Actor>()));
         services.AddScoped<IUserLookupService, NoUserNames>();
+        services.AddSingleton<IMugshotStorageService, NoStoredFiles>(); // the case report print reads the agency's logo
         services.AddScoped<IDomainEventDispatcher, MediatRDomainEventDispatcher>();
         services.AddScoped<AuditInterceptor>();
         services.AddScoped<ILifecyclePolicy<Incident>>(_ => new DefaultLifecyclePolicy<Incident>(new DefaultClosePolicy<Incident>()));
@@ -427,5 +428,16 @@ public sealed partial class CaseManagementFlowTests : IDisposable
 
         public Task<Dictionary<Guid, string>> GetDisplayNamesAsync(IEnumerable<Guid> userIds, CancellationToken cancellationToken = default) =>
             Task.FromResult(new Dictionary<Guid, string>());
+    }
+
+    /// <summary>No stored files: the case report prints without the agency's logo.</summary>
+    private sealed class NoStoredFiles : IMugshotStorageService
+    {
+        public Task<MugshotStorageSaveResult> SaveAsync(Guid jurisdictionId, Guid mugshotId, byte[] content, string fileName,
+            string contentType, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<Stream?> OpenReadAsync(string storagePath, CancellationToken cancellationToken) => Task.FromResult<Stream?>(null);
+
+        public Task DeleteAsync(string storagePath, CancellationToken cancellationToken) => Task.CompletedTask;
     }
 }

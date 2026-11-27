@@ -1,7 +1,7 @@
 // The protection order screens' routes. The list's filters, sort and page are search parameters, so a list can be
 // bookmarked, shared and restored with Back; nothing about a person is one but a name id. A user who cannot read
-// protection orders (the permission missing, or the module switched off) gets "Page not found" on every one of them
-// (requireRead, layout/areas.ts).
+// protection orders gets "Page not found" on every one of them; where the agency has switched the module off, the page
+// says so instead (requireRead with ModuleCatalog's key, layout/areas.ts).
 import { createRoute } from '@tanstack/react-router';
 import { Permissions } from '../../auth/permissions';
 import { requireRead } from '../../layout/areas';
@@ -11,8 +11,11 @@ import { ProtectionOrderListScreen } from './ProtectionOrderListScreen';
 import { ProtectionOrderByNumberScreen, ProtectionOrderScreen } from './ProtectionOrderScreen';
 import { protectionOrderListSearch, withDefaults } from './listSearch';
 
+/** ModuleCatalog.ProtectionOrders: the module an agency can switch off. */
+const module = 'protection-orders';
+
 const readable = ({ context }: { context: { user: Parameters<typeof requireRead>[0] } }) =>
-  requireRead(context.user, Permissions.protectionOrderRead);
+  requireRead(context.user, Permissions.protectionOrderRead, module);
 
 const list = createRoute({
   getParentRoute: () => signedInRoute,
@@ -31,7 +34,7 @@ const create = createRoute({
   getParentRoute: () => signedInRoute,
   path: '/protection-orders/new',
   beforeLoad: ({ context }) => {
-    requireRead(context.user, Permissions.protectionOrderRead);
+    requireRead(context.user, Permissions.protectionOrderRead, module);
     requireRead(context.user, Permissions.protectionOrderWrite);
     requireRead(context.user, Permissions.nameRead);
   },

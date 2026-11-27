@@ -1,22 +1,28 @@
-// "Page not found": an address that is not a screen, and a screen of a record type the user cannot read (areas.ts).
-// It links to where the user would land, not to a screen they may not be able to read.
+// "Page not found": an address that is not a screen, and a screen of a record type the user cannot read (areas.ts);
+// where the agency has switched the area's module off, it says so instead. It links to where the user would land, not to
+// a screen they may not be able to read.
 import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { sessionQuery } from '../auth/session';
 import { PageHeader } from '../components/PageHeader';
-import { landingEntry } from './areas';
+import { isWithheldArea, landingEntry, switchedOffSentence } from './areas';
 
-/** Inside the signed-in layout, whose frame already holds the page's `<main>`. */
-export function NotFoundScreen() {
+/** Inside the signed-in layout, whose frame already holds the page's `<main>`. `data` is what `notFound()` carried. */
+export function NotFoundScreen({ data }: { data?: unknown }) {
   const { data: user } = useQuery(sessionQuery);
   const landing = landingEntry(user);
+  const off = isWithheldArea(data) ? data.switchedOff : undefined;
+  const title = off ? `${off.name} is switched off` : 'Page not found';
   useEffect(() => {
-    document.title = 'Page not found — Authority Records';
-  }, []);
+    document.title = `${title} — Authority Records`;
+  }, [title]);
   return (
     <>
-      <PageHeader title="Page not found" meta="There is no page at this address in the new interface." />
+      <PageHeader
+        title={title}
+        meta={off ? switchedOffSentence(off) : 'There is no page at this address in the new interface.'}
+      />
       {landing ? (
         <Link to={landing.to} search={{}}>
           Go to {landing.label.toLowerCase()}

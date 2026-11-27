@@ -107,6 +107,49 @@ describe('useRecordLock', () => {
     expect(result.current.problem?.problem.lockedBy?.displayName).toBe('D. Reyes');
   });
 
+  it('takes the lock another way where the record needs it, and edits as after a plain acquire (1.1 PR 3)', async () => {
+    const r = routes();
+    const amend = vi.fn(async () => void r.calls.push('amend'));
+    const { result } = renderHook(() => useRecordLock('thing:1', 600, r));
+
+    let editing = false;
+    await act(async () => void (editing = await result.current.startEditing(amend)));
+
+    expect(editing).toBe(true);
+    expect(result.current.mode).toBe('editing');
+    expect(r.calls).toEqual(['amend']);
+    // A refused override is kept as the refusal, as a refused acquire is.
+    const refused = vi.fn(async () => {
+      throw new ApiProblem(422, { code: 'incident.amendment.not-approved' });
+    });
+    await act(async () => void (await result.current.stopEditing()));
+    await act(async () => void (await result.current.startEditing(refused)));
+    expect(result.current.mode).toBe('view');
+    expect(result.current.problem?.code).toBe('incident.amendment.not-approved');
+    // A refused reason, or no answer, is the caller's to show, not the banner's.
+    for (const failure of [
+      new ApiProblem(400, { code: 'validation' }),
+      new ApiProblem(503, { code: 'server-error' }),
+    ]) {
+      await act(async () => void (await result.current.startEditing(() => Promise.reject(failure))));
+      expect(result.current.problem).toBeUndefined();
+    }
+  });
+
+  it('sends the other way of taking the lock after a renewal from a lapse, so its reason is not dropped (1.1 PR 3)', async () => {
+    const r = routes();
+    const amend = vi.fn(async () => void r.calls.push('amend'));
+    const { result } = renderHook(() => useRecordLock('thing:1', 120, r));
+    await act(async () => void (await result.current.startEditing()));
+    await act(async () => void vi.advanceTimersByTime(121_000));
+    expect(result.current.mode).toBe('lapsed');
+
+    r.calls.length = 0;
+    await act(async () => void (await result.current.startEditing(amend)));
+    expect(r.calls).toEqual(['renew', 'amend']);
+    expect(result.current.mode).toBe('editing');
+  });
+
   it('releases a lock this tab took when the screen goes away, and not one it did not take', async () => {
     const r = routes();
     const first = renderHook(() => useRecordLock('thing:1', 600, r));
@@ -252,7 +295,8 @@ describe('useRecordLock', () => {
       await act(async () => {
         void result.current.takeOver?.('Off shift', 'u2').then(() => (done = true));
       });
-      expect(r.takeOver).toHaveBeenCalledWith('Off shift');
+      // With the holder the user confirmed, so the server refuses if someone else holds the lock by then.
+      expect(r.takeOver).toHaveBeenCalledWith('Off shift', 'u2');
       expect(result.current.mode).toBe('view');
       expect(done).toBe(false);
       await act(async () => reread());
@@ -298,6 +342,26 @@ describe('useRecordLock', () => {
       await act(async () => expect(await result.current.takeOver?.('About u2', 'u2')).toBe('acquired'));
       expect(r.takeOver).not.toHaveBeenCalled();
       expect(result.current.mode).toBe('editing');
+    });
+
+    it('takes the free lock with the reason where taking it needs one, and takes over with it when held (1.1 PR 3)', async () => {
+      const r = heldByU2();
+      const withReason = vi.fn(async (reason: string) => void r.calls.push(`reason:${reason}`));
+      const { result } = renderHook(() => useRecordLock('thing:1', 600, { ...r, acquireWithReason: withReason }));
+
+      // Released since the refusal: the free lock is taken with the reason typed for the take-over, not plainly.
+      await act(async () => expect(await result.current.takeOver?.('Fix the address', 'u2')).toBe('acquired'));
+      expect(withReason).toHaveBeenCalledWith('Fix the address');
+      expect(r.acquire).not.toHaveBeenCalled();
+      expect(r.takeOver).not.toHaveBeenCalled();
+      expect(result.current.mode).toBe('editing');
+
+      // Still u2's: their lock is taken over with the reason, then locked again as the holder.
+      await act(async () => void (await result.current.stopEditing()));
+      withReason.mockRejectedValueOnce(heldBy('u2'));
+      await act(async () => expect(await result.current.takeOver?.('Fix the address', 'u2')).toBe('taken-over'));
+      expect(r.takeOver).toHaveBeenCalledWith('Fix the address', 'u2');
+      expect(r.acquire).toHaveBeenCalledTimes(1);
     });
 
     it('ends editing when the server refuses another request about this record for the lock', async () => {

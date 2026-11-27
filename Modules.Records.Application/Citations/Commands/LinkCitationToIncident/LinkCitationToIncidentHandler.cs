@@ -1,3 +1,4 @@
+using Modules.Records.Application.Incidents;
 using Modules.Records.Application.Common.Extensions;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -45,6 +46,9 @@ public sealed class LinkCitationToIncidentHandler : IRequestHandler<LinkCitation
 
         if (alreadyLinked)
             return;
+
+        // Not to a voided or archived incident (the conductor's ruling, IncidentLinkRules).
+        await IncidentLinkRules.EnsureLinksMayChangeAsync(_dbContext, [incident.Id], cancellationToken);
 
         var link = new IncidentCitationLink(jurisdictionId, request.IncidentId, request.CitationId, userId);
         _dbContext.IncidentCitationLinks.Add(link);

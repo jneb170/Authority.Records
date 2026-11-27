@@ -64,9 +64,10 @@ public sealed class SearchInBodyApiTests(ApiTestHost host) : IClassFixture<ApiTe
         Assert.Equal(0, (await JsonAsync(await officer.PostAsync("/api/v1/arrests/search",
             new { suspectContains = $"q{marker}", arrestedFrom = "2026-11-21" }))).GetProperty("totalCount").GetInt32());
 
-        // A filter the GET does not take is not read from the body either: the names list has no licence number filter.
-        Assert.Equal(nameId, await OnlyIdAsync(await officer.PostAsync("/api/v1/names/search",
-            new { nameContains = $"Q{marker}", driversLicenseNumber = "NO-SUCH-LICENCE" })));
+        // The names body also takes the licence number, which the GET never does (1.25 PR 12a): a licence no one holds
+        // narrows the answer to nothing.
+        Assert.Equal(0, (await JsonAsync(await officer.PostAsync("/api/v1/names/search",
+            new { nameContains = $"Q{marker}", driversLicenseNumber = "NO-SUCH-LICENCE" }))).GetProperty("totalCount").GetInt32());
 
         // Another agency's search is its own, and another jurisdiction's index is its own: the tenant comes from the
         // principal, never from the body.
@@ -202,7 +203,7 @@ public sealed class SearchInBodyApiTests(ApiTestHost host) : IClassFixture<ApiTe
         {
             ("/api/v1/incidents/search", "IncidentSearchParameters"),
             ("/api/v1/arrests/search", "ArrestListParameters"),
-            ("/api/v1/names/search", "NameListParameters"),
+            ("/api/v1/names/search", "NameSearchRequest"),
             ("/api/v1/locations/search", "LocationListParameters"),
         })
         {

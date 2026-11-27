@@ -1,4 +1,4 @@
-namespace Modules.Records.UI.Helpers;
+namespace Modules.Records.Application.Common.Text;
 
 /// <summary>
 /// Converts name strings to proper name casing, handling common

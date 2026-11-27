@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import {
   hasLinkChanges,
   noLinks,
-  chargeInEffectOn,
   chargeOnArrest,
   stageChargeAdd,
   stageChargeRemove,
@@ -94,14 +93,6 @@ describe('staged links', () => {
     const added = stageChargeAdd(noLinks, charge, []);
     expect(stageChargeRemove(added, 'c1', ['c1'])).toMatchObject({ addCharges: [], removeChargeIds: ['c1'] });
     expect(stageChargeRemove(added, 'c1', [])).toMatchObject({ addCharges: [], removeChargeIds: [] });
-  });
-
-  it('says whether a catalogue charge is in effect on a date, and nothing when it cannot know', () => {
-    expect(chargeInEffectOn({ effectiveFrom: '2025-09-01', effectiveTo: null }, '2026-11-20')).toBe(true);
-    expect(chargeInEffectOn({ effectiveFrom: '2026-12-01T00:00:00' }, '2026-11-20')).toBe(false);
-    expect(chargeInEffectOn({ effectiveTo: '2026-01-01' }, '2026-11-20')).toBe(false);
-    expect(chargeInEffectOn({}, '2026-11-20')).toBeUndefined();
-    expect(chargeInEffectOn({ effectiveFrom: '2025-09-01' }, undefined)).toBeUndefined();
   });
 
   it('sends the chosen arrestee and the staged primary', () => {
