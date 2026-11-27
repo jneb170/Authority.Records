@@ -1,0 +1,193 @@
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Application.Common;
+using Modules.Records.Application.Incidents.Nibrs;
+using Modules.Records.Application.Picklists.Ncic;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Common.History;
+using Modules.Records.Domain.Entities;
+
+namespace Modules.Records.Application.Vehicles;
+
+/// <summary>Checks and lookups the vehicle requests share (roadmap 1.9).</summary>
+internal static class VehicleRules
+{
+    /// <summary>The report types a plate or a vehicle may name as its source.</summary>
+    public static readonly IReadOnlyList<string> SourceOwnerTypes =
+        [InvolvementOwnerTypes.Incident, InvolvementOwnerTypes.Arrest, InvolvementOwnerTypes.Citation];
+
+    /// <summary>
+    /// The vehicle with its plates, through the query filters: another jurisdiction's vehicle, a deleted one,
+    /// or another agency's unidentified one (D1) is "not found".
+    /// </summary>
+    public static async Task<Vehicle> FindAsync(
+        IApplicationDbContext db, ITenantProvider tenantProvider, Guid vehicleId, CancellationToken cancellationToken)
+    {
+        var jurisdictionId = tenantProvider.GetJurisdictionId();
+        return await db.Vehicles
+            .Include(v => v.Plates)
+            .FirstOrDefaultAsync(v => v.Id == vehicleId && v.JurisdictionId == jurisdictionId, cancellationToken)
+            ?? throw new InvalidOperationException("Vehicle not found.");
+    }
+
+    /// <summary>Today in the agency's zone, the bound for every vehicle date.</summary>
+    public static async Task<DateTime> AgencyTodayAsync(IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken)
+    {
+        var zoneId = await db.AgencyConfigurations
+            .AsNoTracking()
+            .Where(c => c.AgencyId == agencyId && c.Key == ConfigurationKeys.TimeZoneId)
+            .Select(c => c.Value)
+            .FirstOrDefaultAsync(cancellationToken);
+        return IncidentNibrsSupport.ToAgencyDate(DateTime.UtcNow, AgencyTimeZone.FromConfigValue(zoneId));
+    }
+
+    /// <summary>
+    /// Each NCIC code must be an active value of its table as the user's agency loaded it, or, when the agency
+    /// has loaded none of that table, a code of the embedded NIEM table (D3). A code left as it was is accepted
+    /// even if the agency has since deactivated it.
+    /// </summary>
+    public static async Task EnsureCodesAsync(
+        IApplicationDbContext db,
+        ITenantProvider tenantProvider,
+        VehicleDetails details,
+        Vehicle? existing,
+        CancellationToken cancellationToken)
+    {
+        await EnsureNcicCodeAsync(db, tenantProvider, PicklistTypes.VehicleMake, details.MakeCode, existing?.MakeCode, "make", "vehicle.make", cancellationToken);
+        await EnsureNcicCodeAsync(db, tenantProvider, PicklistTypes.VehicleStyle, details.StyleCode, existing?.StyleCode, "style", "vehicle.style", cancellationToken);
+        await EnsureNcicCodeAsync(db, tenantProvider, PicklistTypes.VehicleColor, details.PrimaryColorCode, existing?.PrimaryColorCode, "colour", "vehicle.color", cancellationToken);
+        await EnsureNcicCodeAsync(db, tenantProvider, PicklistTypes.VehicleColor, details.SecondaryColorCode, existing?.SecondaryColorCode, "colour", "vehicle.color", cancellationToken);
+    }
+
+    /// <summary>
+    /// The plate's type is an NCIC plate type, and its state an active value of the agency's State picklist or, when
+    /// the agency has loaded no states, a US postal code (<see cref="UsStates"/>), as the NIEM table stands in for the
+    /// NCIC tables (D3). A plate from Canada or Mexico needs the agency's list.
+    /// </summary>
+    public static async Task EnsurePlateCodesAsync(
+        IApplicationDbContext db, ITenantProvider tenantProvider, VehiclePlateDetails plate, CancellationToken cancellationToken)
+    {
+        await EnsureNcicCodeAsync(db, tenantProvider, PicklistTypes.PlateType, plate.PlateTypeCode, unchanged: null, "plate type", "vehicle.plate.type", cancellationToken);
+
+        var state = Normalize(plate.StateCode);
+        if (state is null)
+            return;
+        var agencyId = tenantProvider.GetAgencyId();
+        var states = db.PicklistItems.AsNoTracking().Where(p => p.AgencyId == agencyId && p.PicklistType == PicklistTypes.State);
+        var known = await states.AnyAsync(cancellationToken)
+            ? await states.AnyAsync(p => p.IsActive && p.Value == state, cancellationToken)
+            : UsStates.All.Any(s => s.Code == state);
+        if (!known)
+            throw new DomainException("vehicle.plate.state", "The plate's state is not an active state in this agency's list.");
+    }
+
+    private static async Task EnsureNcicCodeAsync(
+        IApplicationDbContext db,
+        ITenantProvider tenantProvider,
+        string picklistType,
+        string? code,
+        string? unchanged,
+        string field,
+        string errorCode,
+        CancellationToken cancellationToken)
+    {
+        var value = Normalize(code);
+        if (value is null || value == unchanged)
+            return;
+
+        var agencyId = tenantProvider.GetAgencyId();
+        var agencyCodes = db.PicklistItems.AsNoTracking()
+            .Where(p => p.AgencyId == agencyId && p.PicklistType == picklistType);
+        if (await agencyCodes.AnyAsync(p => p.IsActive && p.Value == value, cancellationToken))
+            return;
+
+        // The agency has loaded none of this table: the embedded NIEM copy stands in, so nobody enters an invented code.
+        var loadedAny = await agencyCodes.AnyAsync(cancellationToken);
+        if (!loadedAny && NcicCodeTables.For(picklistType)?.Codes.Any(c => c.Value == value) == true)
+            return;
+
+        // The aggregate's codes for the same fields, so a client maps either refusal to one field.
+        throw new DomainException(errorCode,
+            $"The {field} is not an active code in this agency's NCIC {field} table. Load or activate it on the picklist page first.");
+    }
+
+    /// <summary>A source report must be one the user can read, of their own agency (D20).</summary>
+    public static async Task EnsureSourceAsync(IApplicationDbContext db, SourceReport? source, CancellationToken cancellationToken)
+    {
+        if (source is null)
+            return;
+        if (!SourceOwnerTypes.Contains(source.OwnerType)
+            || !await AgencyRecordAccess.CanAccessOwnerAsync(db, source.OwnerType, source.OwnerId, cancellationToken))
+            throw new InvalidOperationException($"{source.OwnerType} record not found.");
+    }
+
+    /// <summary>
+    /// Refuses a change that would leave a shared vehicle with no identifier (D1) unless the user is of the agency
+    /// that entered it and everything recorded on it is that agency's: otherwise the vehicle would vanish from the
+    /// agencies that relied on it. Later items add involvements, status entries and citation links to the check.
+    /// </summary>
+    public static async Task EnsureMayLoseIdentityAsync(
+        IApplicationDbContext db, ITenantProvider tenantProvider, Vehicle vehicle, bool wasIdentified, CancellationToken cancellationToken)
+    {
+        if (!wasIdentified || vehicle.IsIdentified)
+            return;
+
+        if (vehicle.AgencyId != tenantProvider.GetAgencyId())
+            throw new DomainException("vehicle.identity",
+                "Only the agency that entered this vehicle can remove its last VIN, plate or owner-applied number.");
+
+        if (vehicle.Plates.Any(p => p.RecordedByAgencyId != vehicle.AgencyId))
+            throw new DomainException("vehicle.identity",
+                "This vehicle's VIN, plate or owner-applied number cannot all be removed while other agencies have recorded on it.");
+
+        await Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// The agency's required fields (D9): all of them on create; on update only those present before the save
+    /// (<paramref name="presentBefore"/>), so an agency's setting never stops it correcting another agency's vehicle.
+    /// </summary>
+    public static void EnsureRequiredFields(IReadOnlyList<string> required, Vehicle vehicle, IReadOnlyList<string>? presentBefore)
+    {
+        var applicable = presentBefore is null ? required : required.Where(presentBefore.Contains).ToList();
+        VehicleRequiredFields.EnsureComplete(applicable, vehicle, hasPlate: vehicle.GetCurrentPlates().Count > 0);
+    }
+
+    private static string? Normalize(string? code) =>
+        string.IsNullOrWhiteSpace(code) ? null : code.Trim().ToUpperInvariant();
+
+    /// <summary>Labels for the reader: their agency's picklist, then the embedded NIEM table, then nothing (the code shows).</summary>
+    public static async Task<Func<string, string?, string?>> LabelsAsync(
+        IApplicationDbContext db,
+        ITenantProvider tenantProvider,
+        IEnumerable<(string PicklistType, string? Code)> wanted,
+        CancellationToken cancellationToken)
+    {
+        var list = wanted.Where(w => w.Code is not null).ToList();
+        var codes = list.Select(w => w.Code!).Distinct().ToList();
+        var types = list.Select(w => w.PicklistType).Distinct().ToList();
+        var agencyId = tenantProvider.GetAgencyId();
+        var rows = codes.Count == 0
+            ? []
+            : await db.PicklistItems.AsNoTracking()
+                .Where(p => p.AgencyId == agencyId && types.Contains(p.PicklistType) && codes.Contains(p.Value))
+                .Select(p => new { p.PicklistType, p.Value, p.Label })
+                .ToListAsync(cancellationToken);
+        var labels = rows
+            .GroupBy(r => (r.PicklistType, r.Value))
+            .ToDictionary(g => g.Key, g => g.First().Label);
+
+        return (type, code) =>
+        {
+            if (code is null)
+                return null;
+            if (labels.TryGetValue((type, code), out var label))
+                return label;
+            if (type == PicklistTypes.VehicleType)
+                return VehicleTypes.Label(code);
+            return NcicCodeTables.For(type)?.Codes.FirstOrDefault(c => c.Value == code).Label;
+        };
+    }
+}

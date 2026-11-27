@@ -16,6 +16,7 @@ public sealed class ReviewFreezeCoverageTests
     private static readonly Dictionary<Type, string> NotReportContent = new()
     {
         [typeof(IncidentReview)] = "the review history itself, changed only by the review transition",
+        [typeof(IncidentAmendment)] = "the amendment record itself (1.1 PR 3), opened with the lock and stamped by the freeze",
         [typeof(IncidentContributor)] = "written by the freeze, a record of who changed the report",
         [typeof(Case)] = "the investigation of the report, a separate aggregate with its own approvals",
         [typeof(CaseActivity)] = "part of the case, not the report",

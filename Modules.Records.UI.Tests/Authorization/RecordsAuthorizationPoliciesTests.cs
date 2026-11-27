@@ -28,7 +28,20 @@ public sealed class RecordsAuthorizationPoliciesTests
     {
         var result = await Authorize(User(role), permission);
 
-        Assert.Equal(RolePermissions.For(role).Contains(permission), result);
+        // The test user has no agency claim, so a jurisdiction admin's power (roadmap 1.26) is held through the Admin role.
+        Assert.Equal(RolePermissions.For(role).Contains(permission)
+            || RolePermissions.IsGrantedInJurisdiction(permission, Guid.Empty, r => r == role), result);
+    }
+
+    [Fact]
+    public async Task Agency_setup_is_refused_to_an_admin_with_an_agency_of_their_own()
+    {
+        var agencyAdmin = new ClaimsPrincipal(new ClaimsIdentity(
+            [new Claim(ClaimTypes.Role, RoleNames.Admin), new Claim("agency", Guid.NewGuid().ToString())], "test"));
+
+        Assert.False(await Authorize(agencyAdmin, Permissions.AgencySetUp));
+        Assert.True(await Authorize(User(RoleNames.Admin), Permissions.AgencySetUp));
+        Assert.True(await Authorize(agencyAdmin, Permissions.AdminAgencies));
     }
 
     [Fact]

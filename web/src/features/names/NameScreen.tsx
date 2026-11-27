@@ -18,6 +18,7 @@ import { LockBadge } from '../../components/LockBadge';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
+import { claimFocus } from '../../layout/focusHeading';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import { LockBanner } from '../../locks/LockBanner';
 import { useRecordLock } from '../../locks/useRecordLock';
@@ -157,7 +158,7 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
   useEffect(() => {
     if (noticeInState !== undefined)
       void navigate({ to: '/names/$nameId', params: { nameId: name.id }, state: {}, replace: true }).then(() =>
-        noticeRef.current?.focus(),
+        claimFocus(noticeRef.current),
       );
   }, [noticeInState, navigate, name.id]);
   const [deleteError, setDeleteError] = useState<unknown>();
