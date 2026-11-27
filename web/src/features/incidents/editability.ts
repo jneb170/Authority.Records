@@ -13,7 +13,11 @@ const modifiable = new Set(['Draft', 'Open']);
 export interface IncidentEditability {
   /** Whether Modify is offered (the permission and the record's state; another user's lock is the banner's). */
   canModify: boolean;
-  /** Whether Modify asks for a reason first (an amendment of an approved report, 1.1). False until 1.1. */
+  /**
+   * Whether the report is approved, so Modify asks for a reason first and edits in an amendment (1.1 PR 3). The review
+   * read (`actions.modifyNeedsAmendment`) says whether this user's Modify asks now: not while they hold it in an open
+   * amendment.
+   */
   modifyNeedsReason: boolean;
   /** Why the report cannot be modified, for the user, when it cannot. */
   reason: string | undefined;
@@ -41,15 +45,17 @@ export function incidentEditability(incident: Incident, user: CurrentUser): Inci
           ? 'This report is waiting for review. Nothing about it can change until a reviewer approves or returns it.'
           : undefined;
   const canModify = mayWrite && state === undefined;
+  // An approved report's own narratives are fixed, even in an amendment (1.1 PR 3): supplements add to it.
+  const approved = incident.reviewStatus === 'Approved';
   return {
     canModify,
-    modifyNeedsReason: false,
+    modifyNeedsReason: canModify && approved,
     reason: state ?? (mayWrite ? undefined : 'You can read this report but not edit it.'),
     sections: {
       details: canModify,
       offenses: canModify,
       people: canModify,
-      narratives: canModify,
+      narratives: canModify && !approved,
       supplements: false,
       nibrs: canModify,
     },

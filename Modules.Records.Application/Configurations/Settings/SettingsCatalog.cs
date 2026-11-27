@@ -371,6 +371,21 @@ public static class SettingsCatalog
             ToCanonical = Trim,
             Check = ChoiceCheck(ConfigurationKeys.ReportApprovalNibrsErrors, ReportApprovalNibrsModes.All),
         },
+        new()
+        {
+            Key = ConfigurationKeys.ReportAmendmentMode,
+            Area = SettingAreas.Incidents,
+            Title = "Changes after approval",
+            Description = "Changing an approved report always asks why and records who changed it, when and why, with every change " +
+                          "in the audit trail. Audited: the report stays approved. Require re-approval: the first change sends it " +
+                          "back for approval before it can close.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((ReportAmendmentModes.Audited, "Keep it approved; the audit trail records the change"),
+                                    (ReportAmendmentModes.RequiresReapproval, "Send it back for approval")),
+            DefaultFor = _ => ReportAmendmentModes.Default,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.ReportAmendmentMode, ReportAmendmentModes.All),
+        },
 
         // ---- Names ----
         new()

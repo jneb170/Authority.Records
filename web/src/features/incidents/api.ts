@@ -204,8 +204,18 @@ export async function createIncident(body: CreateIncidentRequest): Promise<Incid
 export const saveIncident = (id: string, body: UpdateIncidentRequest) =>
   unwrap(() => api.PUT('/api/v1/incidents/{id}', { params: { path: { id } }, body }));
 
-export const incidentLockRoutes = (id: string) => ({
-  acquire: () => unwrap(() => api.POST('/api/v1/incidents/{id}/lock', { params: { path: { id } } })),
+/**
+ * The incident's lock routes. `amendmentReason` (1.1 PR 3): while it returns a reason, acquiring takes the approved
+ * report for editing in an amendment with that reason (POST /amendments), which takes the lock too; a plain lock on an
+ * approved report is refused. The screen sets it from the amendment dialog just before Modify.
+ */
+export const incidentLockRoutes = (id: string, amendmentReason?: () => string | undefined) => ({
+  acquire: () => {
+    const reason = amendmentReason?.();
+    return reason
+      ? unwrap(() => api.POST('/api/v1/incidents/{id}/amendments', { params: { path: { id } }, body: { reason } }))
+      : unwrap(() => api.POST('/api/v1/incidents/{id}/lock', { params: { path: { id } } }));
+  },
   renew: () => unwrap(() => api.POST('/api/v1/incidents/{id}/lock/renew', { params: { path: { id } } })),
   release: () => unwrap(() => api.DELETE('/api/v1/incidents/{id}/lock', { params: { path: { id } } })),
   releaseUrl: `/api/v1/incidents/${encodeURIComponent(id)}/lock`,

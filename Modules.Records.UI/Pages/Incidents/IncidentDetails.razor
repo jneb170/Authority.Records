@@ -279,6 +279,14 @@ else if (_incident is not null)
                       OnConfirm="ReopenAsync"
                       OnCancel="() => _showReopenDialog = false" />
 
+    <VoidReasonDialog Visible="_showAmendmentDialog"
+                      Title="Change an approved report"
+                      Message="@AmendmentMessage"
+                      ConfirmLabel="Change the report"
+                      MaxLength="Modules.Records.Domain.Common.ReportReviewRules.MaxAmendmentReasonLength"
+                      OnConfirm="StartAmendmentAsync"
+                      OnCancel="() => _showAmendmentDialog = false" />
+
     <VoidReasonDialog Visible="_showVoidDialog"
                       Title="Void Incident"
                       Message="@($"Void incident {(string.IsNullOrWhiteSpace(_incident.Details.IncidentNum) ? $"#{RecordNumber}" : _incident.Details.IncidentNum)}? Voiding can't be undone.")"
@@ -565,6 +573,12 @@ else if (_incident is not null)
     [Parameter] public long RecordNumber { get; set; }
 
     private string DetailsTabUrl => $"/incidents/{RecordNumber}";
+
+    private string AmendmentMessage =>
+        "This report is approved. Why are you changing it? Your reason is recorded on the report with your name, and every change you save is in the audit trail." +
+        (_review?.AmendmentMode == Modules.Records.Domain.Common.ReportAmendmentModes.RequiresReapproval
+            ? " Your agency sends a changed report back for approval before it can close."
+            : "");
     private string RelationshipsTabUrl => $"/incidents/{RecordNumber}/relationships";
 
     private Guid _incidentId;
@@ -580,6 +594,7 @@ else if (_incident is not null)
     private string? _actionError;
     private bool _showDeleteConfirm;
     private bool _showVoidDialog;
+    private bool _showAmendmentDialog;
     private bool _showOpenConfirm;
     private Modules.Records.Application.Incidents.Review.Queries.IncidentReviewDto? _review;
     private int _reviewRevision;
@@ -840,7 +855,34 @@ else if (_incident is not null)
         }
     }
 
-    private Task EnterModifyModeAsync() => StartModifyModeAsync(acquireLock: true);
+    // Modify on an approved report asks why first (1.1 PR 3): the reason opens an amendment, which takes the lock.
+    private Task EnterModifyModeAsync()
+    {
+        if (_review?.Actions.ModifyNeedsAmendment == true)
+        {
+            _actionError = null;
+            _showAmendmentDialog = true;
+            return Task.CompletedTask;
+        }
+        return StartModifyModeAsync(acquireLock: true);
+    }
+
+    private async Task StartAmendmentAsync(string reason)
+    {
+        _showAmendmentDialog = false;
+        _actionError = null;
+        try
+        {
+            await Reviews.StartAmendmentAsync(_incidentId, reason);
+        }
+        catch (Exception ex)
+        {
+            _actionError = ex.Message;
+            return;
+        }
+        // The amendment holds the lock now; modify mode reloads the report and its review.
+        await StartModifyModeAsync(acquireLock: false);
+    }
 
     // After "Take over lock" this user already holds the lock (#127).
     private Task ModifyAfterTakeoverAsync() => StartModifyModeAsync(acquireLock: false);

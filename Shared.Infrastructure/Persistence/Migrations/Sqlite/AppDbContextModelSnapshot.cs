@@ -6657,6 +6657,41 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.Incident", b =>
                 {
+                    b.OwnsMany("Modules.Records.Domain.Entities.IncidentAmendment", "Amendments", b1 =>
+                        {
+                            b1.Property<Guid>("Id")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<DateTime?>("EndedAtUtc")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<DateTime?>("FirstChangedAtUtc")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<Guid>("IncidentId")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("Reason")
+                                .IsRequired()
+                                .HasMaxLength(500)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<DateTime>("StartedAtUtc")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<Guid>("UserId")
+                                .HasColumnType("TEXT");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("IncidentId", "StartedAtUtc");
+
+                            b1.ToTable("IncidentAmendments", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("IncidentId");
+                        });
+
                     b.OwnsMany("Modules.Records.Domain.Entities.IncidentOffender", "Offenders", b1 =>
                         {
                             b1.Property<Guid>("Id")
@@ -6916,6 +6951,8 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                             b1.WithOwner()
                                 .HasForeignKey("IncidentId");
                         });
+
+                    b.Navigation("Amendments");
 
                     b.Navigation("Offenders");
 

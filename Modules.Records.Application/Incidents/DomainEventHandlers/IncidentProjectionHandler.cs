@@ -20,7 +20,8 @@ public sealed class IncidentProjectionHandler :
     INotificationHandler<IncidentReviewSubmittedDomainEvent>,
     INotificationHandler<IncidentReviewWithdrawnDomainEvent>,
     INotificationHandler<IncidentReviewApprovedDomainEvent>,
-    INotificationHandler<IncidentReviewReturnedDomainEvent>
+    INotificationHandler<IncidentReviewReturnedDomainEvent>,
+    INotificationHandler<IncidentAmendedDomainEvent>
 {
     private readonly IApplicationDbContext _dbContext;
 
@@ -165,6 +166,10 @@ public sealed class IncidentProjectionHandler :
         => RefreshReviewStatusAsync(notification.IncidentId, cancellationToken);
 
     public Task Handle(IncidentReviewReturnedDomainEvent notification, CancellationToken cancellationToken)
+        => RefreshReviewStatusAsync(notification.IncidentId, cancellationToken);
+
+    // An amendment under RequiresReapproval sends the report back for approval (PR 3).
+    public Task Handle(IncidentAmendedDomainEvent notification, CancellationToken cancellationToken)
         => RefreshReviewStatusAsync(notification.IncidentId, cancellationToken);
 
     private async Task RefreshReviewStatusAsync(Guid incidentId, CancellationToken cancellationToken)

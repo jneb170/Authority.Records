@@ -1948,6 +1948,59 @@
           "Refused"
         ]
       },
+      "IncidentAmendmentDto": {
+        "properties": {
+          "amendmentId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "endedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "firstChangedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isOpen": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "startedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "userId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "userName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "amendmentId",
+          "userId",
+          "userName",
+          "startedAtUtc",
+          "endedAtUtc",
+          "firstChangedAtUtc",
+          "reason",
+          "isOpen"
+        ],
+        "type": "object"
+      },
       "IncidentArrestLinkDto": {
         "properties": {
           "arrestId": {
@@ -2253,6 +2306,9 @@
       },
       "IncidentReviewActionsDto": {
         "properties": {
+          "canAmend": {
+            "type": "boolean"
+          },
           "canApprove": {
             "type": "boolean"
           },
@@ -2267,6 +2323,12 @@
           },
           "canWithdraw": {
             "type": "boolean"
+          },
+          "cannotAmendReason": {
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "cannotApproveReason": {
             "type": [
@@ -2292,6 +2354,9 @@
           "isAuthor": {
             "type": "boolean"
           },
+          "modifyNeedsAmendment": {
+            "type": "boolean"
+          },
           "openNeedsApproval": {
             "type": "boolean"
           }
@@ -2307,7 +2372,10 @@
           "cannotReturnReason",
           "isAuthor",
           "openNeedsApproval",
-          "closeNeedsApproval"
+          "closeNeedsApproval",
+          "modifyNeedsAmendment",
+          "canAmend",
+          "cannotAmendReason"
         ],
         "type": "object"
       },
@@ -2315,6 +2383,15 @@
         "properties": {
           "actions": {
             "$ref": "#/components/schemas/IncidentReviewActionsDto"
+          },
+          "amendmentMode": {
+            "type": "string"
+          },
+          "amendments": {
+            "items": {
+              "$ref": "#/components/schemas/IncidentAmendmentDto"
+            },
+            "type": "array"
           },
           "approvalMode": {
             "type": "string"
@@ -2344,6 +2421,9 @@
               "null",
               "string"
             ]
+          },
+          "changedAfterApproval": {
+            "type": "boolean"
           },
           "history": {
             "items": {
@@ -2381,7 +2461,10 @@
           "approvalWasSelf",
           "pendingReviewId",
           "history",
-          "actions"
+          "actions",
+          "amendmentMode",
+          "changedAfterApproval",
+          "amendments"
         ],
         "type": "object"
       },
@@ -5990,6 +6073,20 @@
         ],
         "type": "object"
       },
+      "StartAmendmentRequest": {
+        "properties": {
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object"
+      },
       "SubmitForReviewRequest": {
         "properties": {
           "approveNow": {
@@ -8842,6 +8939,48 @@
           }
         },
         "summary": "Save the incident's fields and charge links (requires the lock)",
+        "tags": [
+          "Incidents"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/amendments": {
+      "post": {
+        "description": "201 with the review read back, which lists the amendment; the caller then holds the lock as after POST /lock. A plain POST /lock on an approved report is refused (422 incident.amendment.required) unless you already hold it in an open amendment. Refused (422 incident.amendment.not-approved) on a report that is not approved, 409 while someone else holds the lock. Where the agency requires re-approval after an amendment, the first change saved in it sends the report back for approval.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartAmendmentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentReviewDto"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Take the approved report for editing: acquire its lock and open an amendment with the reason",
         "tags": [
           "Incidents"
         ]

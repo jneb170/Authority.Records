@@ -17,6 +17,11 @@ namespace Shared.Infrastructure.Persistence;
 /// <list type="bullet">
 /// <item>A save that changes an incident report, or one of its children, while the report waits for review is
 /// refused (<c>incident.review.pending</c>), except the review transition itself.</item>
+/// <item>A save that changes what an approved report says needs the acting user's open amendment on it (PR 3,
+/// <c>incident.amendment.required</c>); its first change is noted on the amendment and, where the agency requires
+/// re-approval after an amendment, sends the report back for approval. An approved report's own narratives are fixed
+/// even in an amendment (<c>incident.narrative.approved</c>); supplements add to it. An exceptional clearance (a case
+/// closure clears the report) is a disposition recorded and audited as such, not an amendment.</item>
 /// <item>The acting user is recorded as a contributor to each report whose content the save changes: the
 /// contributors since the last approval are among the report's authors, who may not decide its review.</item>
 /// </list>
@@ -54,6 +59,19 @@ internal static class IncidentReviewFreeze
         typeof(RecordOwningUnitChangedDomainEvent),
     ];
 
+    private static readonly HashSet<Type> LockEvents =
+    [
+        typeof(LockAcquiredDomainEvent<Incident>), typeof(LockReleasedDomainEvent<Incident>), typeof(LockOverriddenDomainEvent<Incident>),
+    ];
+
+    /// <summary>
+    /// The incident row's change is an exceptional clearance (and its lock): a disposition a case closure records on
+    /// the report, audited by its own event. Content while a review is pending, but no amendment of an approved report.
+    /// </summary>
+    private static bool IsClearanceOnly(Incident incident) =>
+        incident.DomainEvents.Any(e => e is IncidentExceptionalClearanceChangedDomainEvent) &&
+        incident.DomainEvents.All(e => e is IncidentExceptionalClearanceChangedDomainEvent || LockEvents.Contains(e.GetType()));
+
     /// <summary>The save only moves the report's status (and its lock), changing nothing it says.</summary>
     private static bool IsStatusChangeOnly(Incident incident) =>
         incident.DomainEvents.Count > 0 &&
@@ -68,6 +86,10 @@ internal static class IncidentReviewFreeze
             return;
 
         var content = new HashSet<Guid>();
+        // Of the content, what an amendment covers: everything but a clearance-only change to the incident row.
+        var amended = new HashSet<Guid>();
+        // Of the content, the report's own narratives, which an approved report never changes.
+        var narrativeContent = new HashSet<Guid>();
         var links = new HashSet<Guid>();
         var transitions = new HashSet<Guid>();
         var changedNarratives = new HashSet<Guid>();
@@ -88,15 +110,22 @@ internal static class IncidentReviewFreeze
                         // doesn't become an author who may not approve.
                         links.Add(incident.Id);
                     else if (!AuditInterceptor.IsLockOnlyChange(db.Entry<AggregateRoot>(incident)))
+                    {
                         content.Add(incident.Id);
+                        if (!IsClearanceOnly(incident))
+                            amended.Add(incident.Id);
+                    }
                     break;
 
                 case IncidentOffense or IncidentVictim or IncidentOffender:
-                    content.Add((Guid)entry.Property(nameof(IncidentOffense.IncidentId)).CurrentValue!);
+                    var segmentOwner = (Guid)entry.Property(nameof(IncidentOffense.IncidentId)).CurrentValue!;
+                    content.Add(segmentOwner);
+                    amended.Add(segmentOwner);
                     break;
 
                 case IncidentChargeLink charge:
                     content.Add(charge.IncidentId);
+                    amended.Add(charge.IncidentId);
                     break;
 
                 case IncidentArrestLink arrestLink:
@@ -119,6 +148,7 @@ internal static class IncidentReviewFreeze
 
                 case InvolvementLink involvement when involvement.OwnerType == InvolvementOwnerTypes.Incident:
                     content.Add(involvement.OwnerId);
+                    amended.Add(involvement.OwnerId);
                     break;
 
                 // Property on the report (roadmap 1.10). A drug-line change marks its involvement changed
@@ -130,10 +160,12 @@ internal static class IncidentReviewFreeze
 
                 case PropertyReportItemNumber number when number.OwnerType == InvolvementOwnerTypes.Incident:
                     content.Add(number.OwnerId);
+                    amended.Add(number.OwnerId);
                     break;
 
                 case NarrativeLink narrativeLink when narrativeLink.OwnerType == NarrativeOwnerTypes.Incident && !narrativeLink.IsSupplement:
                     content.Add(narrativeLink.OwnerId);
+                    narrativeContent.Add(narrativeLink.OwnerId);
                     break;
 
                 case Narrative narrative when entry.State != EntityState.Added:
@@ -155,19 +187,25 @@ internal static class IncidentReviewFreeze
                             && l.OwnerType == NarrativeOwnerTypes.Incident && !l.IsSupplement)
                 .Select(l => new { l.NarrativeId, l.OwnerId })
                 .ToListAsync(cancellationToken);
-            content.UnionWith(owners.Where(o => changedNarratives.Contains(o.NarrativeId)).Select(o => o.OwnerId));
+            var narrativeOwners = owners.Where(o => changedNarratives.Contains(o.NarrativeId)).Select(o => o.OwnerId).ToList();
+            content.UnionWith(narrativeOwners);
+            narrativeContent.UnionWith(narrativeOwners);
             links.UnionWith(owners.Where(o => lockedNarratives.Contains(o.NarrativeId)).Select(o => o.OwnerId));
         }
 
         if (drugInvolvements.Count > 0)
         {
-            content.UnionWith(await db.PropertyInvolvements.AsNoTracking().IgnoreQueryFilters()
+            var drugOwners = await db.PropertyInvolvements.AsNoTracking().IgnoreQueryFilters()
                 .Where(p => drugInvolvements.Contains(p.Id) && p.OwnerType == InvolvementOwnerTypes.Incident)
                 .Select(p => p.OwnerId)
-                .ToListAsync(cancellationToken));
+                .ToListAsync(cancellationToken);
+            content.UnionWith(drugOwners);
+            amended.UnionWith(drugOwners);
         }
 
         content.ExceptWith(transitions);
+        amended.ExceptWith(transitions);
+        narrativeContent.ExceptWith(transitions);
         links.ExceptWith(transitions);
         var touched = content.Union(links).ToList();
         if (touched.Count == 0)
@@ -193,10 +231,36 @@ internal static class IncidentReviewFreeze
                     "This report is waiting for review, so it can't be changed. Its author can withdraw the submission.");
             }
 
+            if (statusBefore != ReviewStatuses.Approved)
+                continue;
+
+            if (narrativeContent.Contains(incident.Id))
+            {
+                throw new DomainException(
+                    "incident.narrative.approved",
+                    "This report is approved, so its narratives are fixed. Add a supplement to the case instead.");
+            }
+
+            if (amended.Contains(incident.Id))
+                await NoteAmendmentAsync(db, actor, incident.Id, incident.AgencyId, tracked?.Entity, cancellationToken);
         }
 
         await RecordContributorsAsync(db, actor, incidents.Where(i => content.Contains(i.Id))
             .Select(i => (i.Id, i.JurisdictionId, i.AgencyId)).ToList(), cancellationToken);
+    }
+
+    /// <summary>
+    /// The change to the approved report is made under the actor's open amendment, or refused. The amendment notes its
+    /// first change, which sends the report back for approval where the agency requires re-approval after an amendment.
+    /// </summary>
+    private static async Task NoteAmendmentAsync(
+        AppDbContext db, Guid actor, Guid incidentId, Guid agencyId, Incident? tracked, CancellationToken cancellationToken)
+    {
+        // Tracked so the amendment's stamp and a move to Amended are saved with this change, and any event is dispatched.
+        var incident = tracked ?? await db.Incidents.IgnoreQueryFilters().FirstAsync(i => i.Id == incidentId, cancellationToken);
+        var policy = await Modules.Records.Application.Incidents.Review.IncidentReviewSupport.GetPolicyAsync(
+            db, agencyId, ReportApprovalTypes.Incident, cancellationToken);
+        incident.NoteAmendmentChange(actor, policy.AmendmentRequiresReapproval);
     }
 
     private static async Task RecordContributorsAsync(

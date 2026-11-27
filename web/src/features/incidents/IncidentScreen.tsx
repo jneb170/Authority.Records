@@ -2,7 +2,7 @@
 // (Documents/specs/frontend-shell.md), growing to parity with the Blazor incident page in the slices of
 // Documents/specs/web-incidents.md. Details, offenses, the lifecycle actions and narratives are here; people, arrests
 // and citations, and NIBRS stay on the classic page until their slices land.
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useController, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -45,6 +45,7 @@ import { lifecycleActions, readinessStep } from './lifecycle';
 import { NarrativesSection } from './NarrativesSection';
 import { incidentApproval } from './review/approval';
 import { ReadinessPanel } from './ReadinessPanel';
+import { AmendmentDialog } from './review/AmendmentDialog';
 import { ReviewSlot } from './review/ReviewSlot';
 import { StateBanners } from './StateBanners';
 import { LocationPicker, locationLine, locationSub } from '../../components/LocationPicker';
@@ -126,10 +127,13 @@ function IncidentEditor({
   const navigate = useNavigate();
   const zone = incident.occurredOnTimeZoneId ?? settings.timeZoneId;
   const clock = settings.timeDisplayFormat;
+  // The reason an approved report is being changed for (1.1 PR 3), set by the amendment dialog just before Modify: the
+  // lock's acquire then opens the amendment with it.
+  const amendmentReason = useRef<string | undefined>(undefined);
   const lock = useRecordLock(
     `incident:${incident.id}`,
     settings.lockTimeoutSeconds,
-    incidentLockRoutes(incident.id),
+    incidentLockRoutes(incident.id, () => amendmentReason.current),
     // Returned, so that after a lock take-over editing starts from the newest read.
     () => queryClient.invalidateQueries({ queryKey: incidentKeys.all }),
   );
@@ -286,6 +290,31 @@ function IncidentEditor({
     retry: false,
   });
   const approval = incidentApproval(review);
+
+  // Modify on an approved report asks why first (1.1 PR 3): the reason opens an amendment with the lock. The banner's
+  // Modify and the shortcut both go through here; the server refuses a plain lock on an approved report anyway.
+  const [askAmendment, setAskAmendment] = useState<{ resolve: (ok: boolean) => void }>();
+  const [startingAmendment, setStartingAmendment] = useState(false);
+  const modify = useCallback((): Promise<boolean> => {
+    if (!review?.actions.modifyNeedsAmendment) return lock.startEditing();
+    return new Promise<boolean>((resolve) => setAskAmendment({ resolve }));
+  }, [lock, review?.actions.modifyNeedsAmendment]);
+  const startAmendment = async (reason: string) => {
+    setStartingAmendment(true);
+    amendmentReason.current = reason;
+    let ok = false;
+    try {
+      ok = await lock.startEditing();
+    } finally {
+      amendmentReason.current = undefined;
+      setStartingAmendment(false);
+      askAmendment?.resolve(ok);
+      setAskAmendment(undefined);
+      // The amendment is now on the review (or the refusal changed what Modify needs): read it again.
+      void queryClient.invalidateQueries({ queryKey: incidentKeys.review(incident.id) });
+    }
+  };
+  const lockWithAmendment = useMemo(() => ({ ...lock, startEditing: modify }), [lock, modify]);
   const actions = lifecycleActions(incident, user, editing, heldByOther, approval);
   const readinessRef = useRef<HTMLDivElement>(null);
   const doneRef = useRef<HTMLDivElement>(null);
@@ -297,7 +326,7 @@ function IncidentEditor({
     // New starts a report on the React screen; leaving with unsaved changes asks first (the blocker below).
     new: hasPermission(user, Permissions.incidentWrite) ? () => void navigate({ to: '/incidents/new' }) : undefined,
     // Also on a record someone else holds: the refusal names them and says whether this user may take over.
-    modify: canEdit && !editing && !lock.takenOver ? () => void lock.startEditing() : undefined,
+    modify: canEdit && !editing && !lock.takenOver ? () => void modify() : undefined,
     save: editing && !formState.isSubmitting ? () => void submit() : undefined,
     release: editing ? () => void release() : undefined,
   });
@@ -406,9 +435,19 @@ function IncidentEditor({
         clock={clock}
       />
 
+      <AmendmentDialog
+        isOpen={askAmendment !== undefined}
+        requiresReapproval={review?.amendmentMode === 'RequiresReapproval'}
+        busy={startingAmendment}
+        onCancel={() => {
+          askAmendment?.resolve(false);
+          setAskAmendment(undefined);
+        }}
+        onConfirm={(reason) => void startAmendment(reason)}
+      />
       <LockBanner
         form={formId}
-        lock={lock}
+        lock={lockWithAmendment}
         holder={holder}
         canEdit={canEdit}
         isSaving={formState.isSubmitting}
@@ -611,6 +650,11 @@ function IncidentEditor({
             <h2 id="sec-narratives" tabIndex={-1} className={`${styles.cardTitle} ${styles.anchorTarget}`}>
               Narratives
             </h2>
+            {editing && editability.modifyNeedsReason && (
+              <p className={styles.muted}>
+                This report is approved, so its narratives are fixed. Add a supplement on the case to say more.
+              </p>
+            )}
             <NarrativesSection
               incidentId={incident.id}
               user={user}
