@@ -40,12 +40,14 @@ public sealed class UpdateProtectionOrderHandler : IRequestHandler<UpdateProtect
     private readonly IApplicationDbContext _db;
     private readonly ITenantProvider _tenant;
     private readonly IModificationContext _modification;
+    private readonly ICurrentUserContext _user;
 
-    public UpdateProtectionOrderHandler(IApplicationDbContext db, ITenantProvider tenant, IModificationContext modification)
+    public UpdateProtectionOrderHandler(IApplicationDbContext db, ITenantProvider tenant, IModificationContext modification, ICurrentUserContext user)
     {
         _db = db;
         _tenant = tenant;
         _modification = modification;
+        _user = user;
     }
 
     public async Task<IReadOnlyList<ProtectionOrderAdvisoryDto>> Handle(UpdateProtectionOrderCommand request, CancellationToken cancellationToken)
@@ -62,10 +64,16 @@ public sealed class UpdateProtectionOrderHandler : IRequestHandler<UpdateProtect
         var (details, typeValue) = await ProtectionOrderRules.ResolveAsync(_db, _tenant, agency, input, order, cancellationToken);
 
         var withheld = order.SnapshotWithheldAddresses();
+        var confidential = order.WithConfidentialDetails();
         order.Update(details, _modification, agency.Today(DateTime.UtcNow));
-        // Removing the protected person whose address it is would show that address to every reader of the order:
-        // refused, so no correction made without the confidential details turns a victim's address into a public one
-        // (D11). Nothing is saved: the context is this handler's own.
+        // Nothing is saved by a refusal: the context is this handler's own.
+        // Removing a protected person or place deletes their confidential details, so it is for someone who may see
+        // them (D11). Refused whatever the details hold, so the refusal says nothing about them beyond that some exist.
+        var remaining = order.WithConfidentialDetails();
+        if (!_user.HasPermission(Permissions.ProtectionOrderConfidential) && !confidential.IsSubsetOf(remaining))
+            throw Domain.Entities.ProtectionOrder.Invalid(ProtectionOrderRules.RemovalNeedsConfidentialMessage);
+        // And no correction shows a withheld address to every reader: removing the protected person whose address it is
+        // would (D11). Only a holder of the confidential details, who can read the address, gets this far with a removal.
         if (order.ShowsWithheldSince(withheld))
             throw Domain.Entities.ProtectionOrder.Invalid(ProtectionOrderRules.WithheldAddressShownMessage);
         order.SetRestrainedPersonIsJuvenile(await ProtectionOrderRules.RestrainedPersonIsJuvenileAsync(_db, agency, order, cancellationToken));

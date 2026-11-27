@@ -17,6 +17,11 @@ internal static class ProtectionOrderRules
     /// <summary>The refusal of another order a request names (superseding, related) that the caller cannot see.</summary>
     public const string OtherOrderNotFoundMessage = "The other protection order was not found.";
 
+    /// <summary>The refusal of a correction, by someone who may not see the confidential details, that would delete some (D11).</summary>
+    public const string RemovalNeedsConfidentialMessage =
+        "This correction removes a protected person or place with confidential details on the order, which would delete "
+        + "them. Ask someone who may see the confidential details, such as the records unit, to make it.";
+
     /// <summary>The refusal of a correction that would show a protected person's address to every reader (D11).</summary>
     public const string WithheldAddressShownMessage =
         "This correction removes a protected person whose address is on the order (the restrained person's address, or "

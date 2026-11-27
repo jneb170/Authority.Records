@@ -206,11 +206,22 @@ public sealed partial class ProtectionOrder : LockableAggregateRoot<ProtectionOr
     public bool ShowsWithheldSince(WithheldAddresses before)
     {
         ArgumentNullException.ThrowIfNull(before);
+        // The same place, or a street that still names it ("9 Hidden Way Apt 2", a city left out).
         if (before.RestrainedAddress is { } address && !RestrainedAddressIsProtected()
-            && GetRestrainedAddress() is { } now && PostalAddress.SamePlace(address, now))
+            && GetRestrainedAddress() is { } now
+            && (PostalAddress.SamePlace(address, now) || PostalAddress.Mentions(now.Street, address)))
             return true;
         return _serviceEntries.Any(e => before.ServicePlaces.Contains(e.Id) && !MentionsProtectedAddress(e.Place));
     }
+
+    /// <summary>
+    /// The protected parties and the places that have confidential details recorded (D11). Removing one deletes them,
+    /// so a correction that removes one is for someone who may see them (UpdateProtectionOrderHandler).
+    /// </summary>
+    public IReadOnlySet<Guid> WithConfidentialDetails() =>
+        _protectedContacts.Where(c => !c.IsEmpty()).Select(c => c.PartyId)
+            .Concat(_places.Where(p => p.Description is not null).Select(p => p.Id))
+            .ToHashSet();
 
     /// <summary>True when any confidential detail is recorded, so a reader without the permission can be told it exists.</summary>
     public bool HasConfidentialDetails() =>
