@@ -130,11 +130,12 @@ Entity
 - Lifecycle: `Draft → Open → Closed → Archived`
 - May also carry an optional `PrimaryIncidentId` reference for workflow convenience, but the main relationship model is still association-based.
 - Has a finalization step (`IsFinalized = true`) required before the incident can close (if jurisdiction rules require it).
+- Carries its NIBRS arrestee fields (roadmap 1.2; DE 43, DE 45 to DE 52, `NibrsArresteeDetails`), edited under the arrest's own lock rules (`EnsureCanChangeNibrs`) and refilled from the person, arrest type (`NibrsArrestTypeMap` setting) and charges on save. `NibrsApprehensions` groups an agency's reportable arrests and citations of one person on one day into one apprehension and classifies it: an Arrestee Segment on each linked Group A incident whose link has `ReportAsArrestee`, a Group B Arrest Report, waiting for its incident, or not reported. `NibrsArresteeLoader` (application) reads them through the agency filters for the incident's and the arrest's NIBRS views.
 - Private EF Core constructor `private Arrest() {}` — **critical**: prevents spurious `ArrestCreatedDomainEvent` when EF Core materializes the entity from the database.
 
 #### `Citation`
 - Independent aggregate that can be associated to incidents through `IncidentCitationLink`.
-- Tracks: `Description`, `IssueDate`, `DefendantNameId`, `IsIssued`.
+- Tracks: `Description`, `IssueDate`, `DefendantNameId`, `IsIssued`, and the same NIBRS arrestee fields as an arrest (DE 45 to DE 52; DE 43 is always S), reportable once issued.
 - Lifecycle: `Draft → Open → Closed → Archived`
 - Uses the same `LockableAggregateRoot<T>` locking and lifecycle primitives as `Incident` and `Arrest`.
 - Private EF Core constructor `private Citation() {}`.
@@ -204,6 +205,7 @@ Entity
 - `IncidentArrestLink` models the association between an `Incident` and an `Arrest`.
 - `IncidentCitationLink` models the association between an `Incident` and a `Citation`.
 - These links represent cross-aggregate relationships, not child ownership inside the `Incident` aggregate boundary.
+- Each link's `ReportAsArrestee` (NIBRS, roadmap 1.2; true by default) says whether the arrest or citation is reported as the incident's arrestee, which clears it. Changing it follows the arrest's or citation's edit rules.
 
 ### Primitive Base Classes (`Common/Primitives/`)
 
