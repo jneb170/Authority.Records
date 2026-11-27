@@ -68,6 +68,10 @@ namespace Modules.Records.Application
             services.TryAddSingleton<ModuleAccess.AgencyModuleCache>();
             services.TryAddScoped<IAgencyModules, ModuleAccess.AgencyModules>();
 
+            // Each agency's structure (roadmap 1.3): units and dated assignments, read once and shared until they change.
+            services.TryAddSingleton<Organization.AgencyOrganizationCache>();
+            services.TryAddScoped<IUserOrganization, Organization.UserOrganizationResolver>();
+
             // What the current user may see of the agency's records; every list and related-record query applies it.
             services.TryAddScoped<IRecordAccessContext, CurrentRecordAccess>();
 

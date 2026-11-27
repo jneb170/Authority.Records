@@ -48,7 +48,7 @@ public sealed class OpenIncidentHandler : IRequestHandler<OpenIncidentCommand>
         {
             var review = await Review.IncidentReviewSupport.GetPolicyAsync(
                 _dbContext, incident.AgencyId, ReportApprovalTypes.Incident, cancellationToken);
-            if (review.ApprovalRequired)
+            if (incident.OpenNeedsApproval(review.ApprovalRequired))
             {
                 throw new Domain.Common.Exceptions.DomainException(
                     "incident.review.required",

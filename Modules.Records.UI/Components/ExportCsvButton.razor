@@ -1,0 +1,62 @@
+@* Export CSV (1.7): exports the list as it is filtered and sorted, every page. The export command checks
+   records.export and the list's own read permission, withholds juvenile rows, refuses (and logs) a list over the
+   agency's row cap, and logs the export. The button shows only with records.export and the list's read permission (ReadPolicy), so a list whose module is
+   switched off offers no export; the command is the check. *@
+@using MediatR
+@using Microsoft.JSInterop
+@using Modules.Records.Application.Printing.Export
+@inject IRecordOutputService Output
+
+<AuthorizeView Policy="@ReadPolicy" Context="readAuth">
+<AuthorizeView Policy="@Permissions.RecordsExport" Context="exportAuth">
+    <span class="position-relative d-inline-block">
+    <button type="button" class="btn btn-outline-secondary" @onclick="ExportAsync" disabled="@_busy"
+            title="Export every row of this list, as filtered and sorted, to CSV">
+        @if (_busy)
+        {
+            <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+        }
+        else
+        {
+            <i class="bi bi-filetype-csv" aria-hidden="true"></i>
+        }
+        Export CSV
+    </button>
+    @if (_error is not null)
+    {
+        @* Under the button, over the page, so a refusal does not push the page header about. *@
+        <div class="alert alert-warning small mt-1 mb-0 position-absolute end-0 shadow-sm export-csv-error" role="alert">
+            @_error
+            <button type="button" class="btn-close btn-sm ms-2 align-middle" aria-label="Dismiss" @onclick="() => _error = null"></button>
+        </div>
+    }
+    </span>
+</AuthorizeView>
+</AuthorizeView>
+
+@code {
+    /// <summary>The record type's read permission: without it (or with its module off) the button is not offered.</summary>
+    [Parameter, EditorRequired] public string ReadPolicy { get; set; } = "";
+
+    /// <summary>Builds the export command from the list's current filter and sort.</summary>
+    [Parameter, EditorRequired] public Func<IRequest<CsvExport>> Command { get; set; } = null!;
+
+    private bool _busy;
+    private string? _error;
+
+    private async Task ExportAsync()
+    {
+        _busy = true;
+        _error = null;
+        try
+        {
+            await Output.ExportAsync(Command());
+        }
+        catch (UnauthorizedAccessException) { _error = "You don't have permission to export this list."; }
+        catch (FluentValidation.ValidationException ex) { _error = string.Join(" ", ex.Errors.Select(x => x.ErrorMessage)); }
+        catch (InvalidOperationException ex) { _error = ex.Message; }
+        catch (Exception ex) when (ex is JSException or TaskCanceledException) { _error = "The export was made but your browser could not save it. Try again."; }
+        catch (Exception) { _error = "The list could not be exported. Try again, or ask your administrator if it keeps failing."; }
+        finally { _busy = false; }
+    }
+}

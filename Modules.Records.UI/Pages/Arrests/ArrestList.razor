@@ -1,4 +1,6 @@
 @page "/arrests"
+@* Roadmap 1.3: a user who cannot read arrests is answered by PageNotAuthorized (module switched off, or not found), never this page. *@
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Modules.Records.Application.Abstractions.Permissions.ArrestRead)]
 @implements IDisposable
 @inject ICurrentUserContext CurrentUser
 @inject IArrestService ArrestService
@@ -13,9 +15,12 @@
 
 <PageHeader Icon="bi-person-badge-fill" Title="Arrests" Subtitle="Arrest Records">
     <Actions>
-        <AuthorizeView Policy="@Permissions.ArrestWrite" Context="createAuth">
-            <a class="btn btn-primary" href="/arrests/create"><i class="bi bi-plus-lg me-1"></i>New Arrest</a>
-        </AuthorizeView>
+        <div class="d-flex flex-wrap gap-2 page-header-actions">
+            <ExportCsvButton ReadPolicy="@Modules.Records.Application.Abstractions.Permissions.ArrestRead" Command="@(() => new Modules.Records.Application.Printing.Export.ExportArrestListCommand(_appliedFilters with { SortField = _sortColumn, SortDescending = !_sortAscending }))" />
+            <AuthorizeView Policy="@Permissions.ArrestWrite" Context="createAuth">
+                <a class="btn btn-primary" href="/arrests/create"><i class="bi bi-plus-lg me-1"></i>New Arrest</a>
+            </AuthorizeView>
+        </div>
     </Actions>
 </PageHeader>
 

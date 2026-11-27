@@ -26,6 +26,8 @@ public sealed class RecordPrintFlowTests : MasterIndexHarness
 
         Assert.Equal("Incident 26-PRINT01", report.RecordLabel);
         Assert.Equal("DRAFT", report.Watermark);
+        var front = (ReportFields)report.Sections[0].Blocks[0];
+        Assert.Contains(front.Fields, f => f.Label == "Supervisor review" && !string.IsNullOrEmpty(f.Value));
         Assert.Equal("Police records", report.Header.AgencyHeader);
         Assert.Equal("Pat Printer", report.Header.PrintedBy);
         Assert.Equal("District Attorney", report.Header.Recipient);
@@ -323,11 +325,13 @@ public sealed class RecordPrintFlowTests : MasterIndexHarness
         await Send(new Modules.Records.Application.Cases.Commands.OpenCase.OpenCaseCommand(incidentId));
         var arrest = new Arrest(JurisdictionId, AgencyA, null, new DateTime(2025, 7, 1, 10, 0, 0), "AR-PRINTAGY", null);
         Guid caseId;
+        long incidentNumber;
         await using (var db = CreateDb())
         {
             db.Arrests.Add(arrest);
             await db.SaveChangesAsync();
             caseId = await db.Cases.Where(c => c.IncidentId == incidentId).Select(c => c.Id).SingleAsync();
+            incidentNumber = await db.Incidents.Where(i => i.Id == incidentId).Select(i => i.RecordNumber).SingleAsync();
         }
 
         ActWith(Holding(Permissions.RecordsPrint, Permissions.ArrestRead));
@@ -338,6 +342,10 @@ public sealed class RecordPrintFlowTests : MasterIndexHarness
         ActWith(Holding(Permissions.ArrestRead, Permissions.CaseRead));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new PrintArrestReportCommand(arrest.Id)));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new PrintCaseReportCommand(CaseId: caseId)));
+        // A case is part of its incident (roadmap 1.3): without incident.read neither path finds it.
+        ActWith(Holding(Permissions.RecordsPrint, Permissions.CaseRead));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new PrintCaseReportCommand(CaseId: caseId)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new PrintCaseReportCommand(IncidentRecordNumber: incidentNumber)));
         ActWith(null);
 
         ActAs(UserB, AgencyB);
@@ -376,4 +384,106 @@ public sealed class RecordPrintFlowTests : MasterIndexHarness
         var links = (ReportTable)incidentReport.Sections.Single(x => x.Code == PrintSections.Links).Blocks[0];
         Assert.Equal("Printconduct, Lee (JUVENILE)", Assert.Single(links.Rows)[1]);
     }
+    // QA: incident 10005 printed "No citations recorded" for a Supervisor whose agency had switched citations off.
+    // A section, or part of one, for a record type the printer cannot read is left out and named, never printed as none.
+    [Fact]
+    public async Task An_incident_print_leaves_out_linked_citations_the_printer_cannot_read_and_never_prints_none()
+    {
+        var (incidentId, _, _) = await IncidentWithLinkedArrestAndCitationAsync("26-PRINTNOCIT");
+        ActWith(Holding([.. RolePermissions.For(RoleNames.Supervisor).Where(p => p != Permissions.CitationRead)]));
+
+        var report = await Send(new PrintIncidentReportCommand(incidentId, Sections: [PrintSections.Links]));
+
+        var links = report.Sections.Single(s => s.Code == PrintSections.Links);
+        var arrests = Assert.IsType<ReportTable>(Assert.Single(links.Blocks));
+        Assert.Equal("Arrest", arrests.Headers[0]);
+        Assert.Single(arrests.Rows);
+        Assert.DoesNotContain(AllText(report), t => t.Contains("citation", StringComparison.OrdinalIgnoreCase) && t.StartsWith("No "));
+        Assert.Contains("Citations (no permission)", report.NotIncluded);
+        await using var db = CreateDb();
+        Assert.Equal("front,links:arrests", (await db.RecordOutputs.IgnoreQueryFilters().SingleAsync()).Sections);
+        ActWith(null);
+    }
+
+    [Fact]
+    public async Task An_incident_print_by_a_reader_of_neither_arrests_nor_citations_has_no_links_section()
+    {
+        var (incidentId, _, _) = await IncidentWithLinkedArrestAndCitationAsync("26-PRINTNOLINK");
+        ActWith(Holding([.. RolePermissions.For(RoleNames.Supervisor)
+            .Where(p => p is not (Permissions.CitationRead or Permissions.ArrestRead or Permissions.CaseRead))]));
+
+        var report = await Send(new PrintIncidentReportCommand(incidentId, Sections: [PrintSections.Links, PrintSections.Case]));
+
+        Assert.Equal([PrintSections.Front], report.Sections.Select(s => s.Code));
+        Assert.Contains("Arrests (no permission)", report.NotIncluded);
+        Assert.Contains("Citations (no permission)", report.NotIncluded);
+        Assert.Contains(report.NotIncluded, n => n.StartsWith(PrintSections.Label(PrintSections.Case)));
+        Assert.DoesNotContain(AllText(report), t => t.StartsWith("No ") && (t.Contains("arrest") || t.Contains("citation") || t.Contains("case")));
+        ActWith(null);
+    }
+
+    [Fact]
+    public async Task An_arrest_print_by_a_reader_who_cannot_read_incidents_leaves_out_the_incidents_and_the_primary_incident()
+    {
+        var (_, arrestId, _) = await IncidentWithLinkedArrestAndCitationAsync("26-PRINTNOINC");
+        ActWith(Holding([.. RolePermissions.For(RoleNames.Supervisor).Where(p => p != Permissions.IncidentRead)]));
+
+        var report = await Send(new PrintArrestReportCommand(arrestId, Sections: [PrintSections.Incidents]));
+
+        Assert.Equal([PrintSections.Front], report.Sections.Select(s => s.Code));
+        Assert.Contains(report.NotIncluded, n => n.StartsWith(PrintSections.Label(PrintSections.Incidents)) && n.Contains("no permission"));
+        var front = report.Sections.Single().Blocks.OfType<ReportFields>().SelectMany(f => f.Fields);
+        Assert.DoesNotContain(front, f => f.Label == "Primary incident" && !string.IsNullOrWhiteSpace(f.Value));
+        Assert.DoesNotContain("26-PRINTNOINC", AllText(report));
+        ActWith(null);
+
+        // The same arrest, printed by a reader of incidents, names its incident: the arrangement above is real.
+        var full = await Send(new PrintArrestReportCommand(arrestId, Sections: [PrintSections.Incidents]));
+        Assert.Contains("26-PRINTNOINC", AllText(full));
+    }
+
+    /// <summary>An open incident with one arrest (its primary incident) and one citation linked to it.</summary>
+    private async Task<(Guid Incident, Guid Arrest, Guid Citation)> IncidentWithLinkedArrestAndCitationAsync(string number)
+    {
+        var incidentId = await CreateIncidentAsync(number: number);
+        var arrest = new Arrest(JurisdictionId, AgencyA, null, new DateTime(2026, 6, 1, 10, 0, 0), "AR-" + number, incidentId);
+        var citation = new Citation(JurisdictionId, AgencyA, "Speeding", new DateTime(2026, 6, 2), "CT-" + number);
+        await using (var db = CreateDb())
+        {
+            db.Arrests.Add(arrest);
+            db.Citations.Add(citation);
+            await db.SaveChangesAsync();
+        }
+        await Send(new Modules.Records.Application.Arrests.Commands.LinkArrestToIncident.LinkArrestToIncidentCommand(arrest.Id, incidentId));
+        await Send(new Modules.Records.Application.Citations.Commands.LinkCitationToIncident.LinkCitationToIncidentCommand(citation.Id, incidentId));
+
+        // Printed in full by a reader of everything, the links section holds both, so a test that finds one missing
+        // finds it withheld.
+        var full = await Send(new PrintIncidentReportCommand(incidentId, Sections: [PrintSections.Links]));
+        var tables = full.Sections.Single(s => s.Code == PrintSections.Links).Blocks.OfType<ReportTable>().ToList();
+        Assert.Equal(2, tables.Count);
+        Assert.All(tables, t => Assert.Single(t.Rows));
+        await using (var db = CreateDb())
+        {
+            db.RecordOutputs.RemoveRange(await db.RecordOutputs.IgnoreQueryFilters().ToListAsync());
+            await db.SaveChangesAsync();
+        }
+        return (incidentId, arrest.Id, citation.Id);
+    }
+
+    /// <summary>Every word the report prints: titles, labels, values, cells, the empty-table lines and notes.</summary>
+    private static List<string> AllText(RecordReport report) =>
+    [
+        .. report.Sections.Select(s => s.Title),
+        .. report.Sections.SelectMany(s => s.Blocks).SelectMany(b => b switch
+        {
+            ReportFields f => f.Fields.SelectMany(x => new[] { x.Label, x.Value ?? "" }),
+            ReportTable t => t.Rows.Count == 0
+                ? [.. t.Headers, t.Empty ?? "None."]
+                : t.Headers.Concat(t.Rows.SelectMany(r => r.Select(c => c ?? ""))),
+            ReportText x => new[] { x.Heading, x.Meta ?? "", x.Body },
+            ReportNote n => new[] { n.Text },
+            _ => Array.Empty<string>(),
+        }),
+    ];
 }

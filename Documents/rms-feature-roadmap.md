@@ -207,10 +207,10 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1.6D | PostgreSQL for production and the demo, replacing SQLite and SQL Server | 1 | M | 5 | SQLite in the demo; SQL Server supported |
 | 1.6I | AWS platform as code, with development and production settings, deployed to development | 1 | L | 5 | Single Lightsail instance |
 | 1.6 | Production readiness for real criminal justice information, and the CJIS evidence package | 1 | L | 5 | Demo hosting |
-| 1.7 | Report prints and general data export | 1 | M | 4 | In progress: output log, permissions, settings, CSV exports, record prints, HTTP API (spec `Documents/specs/1.7-prints-and-export.md`) |
+| 1.7 | Report prints and general data export | 1 | M | 4 | Done: output log, permissions, settings, CSV exports, record prints, HTTP API, screens (spec `Documents/specs/1.7-prints-and-export.md`) |
 | 1.8 | Attachments on any record | 1 | M | 4 | Mugshots only |
 | 1.9 | Vehicle index | 1 | L | 5 | Planned, master indices phase 4 |
-| 1.10 | Property index, with the NIBRS property segment | 1 | L | 5 | In progress: item index and property on reports built; owner links, API and screens next (`Documents/specs/1.10-property-index.md`) |
+| 1.10 | Property index, with the NIBRS property segment | 1 | L | 5 | In progress: item index, property on reports and owner links built; API and screens next (`Documents/specs/1.10-property-index.md`) |
 | 1.11 | Property and evidence custody | 1 | L | 5 | Not built |
 | 1.12 | Location index upgrade: intersections, coordinates, beats, premises | 1 | M | 4 | Planned, master indices phase 3 |
 | 1.13 | Organization index | 1 | M | 3 | Planned, master indices phase 6 |
@@ -233,12 +233,12 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1G.4 | Criminal history reporting to DPS (TRN, fingerprints) | 1G | XL | 4 | Not built |
 | 1G.5 | Crash reports through TxDOT CRIS | 1G | XL | 3 | Not built |
 | 1G.6 | Electronic filing with the prosecutor | 1G | L per county | 4 | Packet export exists |
-| 2.1 | Driver's licence barcode scan to prefill | 2 | S | 4 | Not built |
+| 2.1 | Driver's licence barcode scan to prefill | 2 | S | 4 | Built on the classic new-name page: a scan prefills a new name (#202). Not on citations or in the React app |
 | 2.2 | "My work" queue | 2 | S | 4 | Dashboard exists |
-| 2.3 | Per-record access log ("who viewed this") | 2 | S | 4 | Needs 1.4 |
+| 2.3 | Per-record access log ("who viewed this") | 2 | S | 4 | Unblocked: the 1.4 audit records the records each request touched (`AuditEntrySubjects`); no per-record tab yet |
 | 2.4 | Narrative templates by offense | 2 | S | 3 | Not built |
-| 2.5 | Command palette and jump-to-record | 2 | S | 3 | Hotkeys exist |
-| 2.6 | Completeness checklist before submit | 2 | S | 4 | Needs 1.1 |
+| 2.5 | Command palette and jump-to-record | 2 | S | 3 | Hotkeys exist; the React app opens an incident by its number (`/app/incidents/by-number/{n}`); no palette |
+| 2.6 | Completeness checklist before submit | 2 | S | 4 | Incidents: a readiness list (`GET /readiness`) on the classic page and in the React editor, where each missing item links to its field; other record types not yet |
 | 2.7 | Possible-duplicate warning on incident create | 2 | S | 3 | Built on the pages: same CFS number on create; same CFS number, or same location within `IncidentDuplicateWindowMinutes` (default 60), while the draft is edited. In the HTTP API as `POST /api/v1/incidents/possible-duplicates` |
 | 2.8 | Hot-spot layer on the activity map | 2 | S | 3 | Map exists |
 | 2.9 | Maintenance banner and release notes | 2 | S | 3 | Not built |
@@ -263,10 +263,10 @@ Short version of the market research behind this roadmap (sources at the end):
 | 4.9 | Public transparency portal and open data | 4 | M | 3 | Not built |
 | 4.10 | Explicit cross-agency sharing | 4 | L | 3 | Shared names and locations only |
 | 4.11 | Agency-defined custom fields | 4 | L | 4 | Not built |
-| 5.1 | Recently viewed records | 5 | S | 2 | Not built |
-| 5.2 | Agency logo and header on prints | 5 | S | 2 | Not built |
+| 5.1 | Recently viewed records | 5 | S | 2 | Not built (the dashboard's recent activity lists records changed, not viewed) |
+| 5.2 | Agency logo and header on prints | 5 | S | 2 | Header text is an agency setting (`PrintHeaderText`, 1.7) and a stored logo prints on reports; no screen or route uploads a logo yet |
 | 5.3 | Per-user hotkey overrides | 5 | S | 1 | Jurisdiction hotkeys only |
-| 5.4 | Dark theme | 5 | S | 1 | Not built |
+| 5.4 | Dark theme | 5 | S | 1 | In the React app (system, light or dark); not on the classic pages |
 | 5.5 | Pinned or favourite records | 5 | S | 1 | Not built |
 | 5.6 | Weather lookup on incidents | 5 | S | 1 | Not built |
 | 5.7 | Spanish user interface | 5 | M | 2 | Not built |
@@ -396,7 +396,7 @@ it for resubmission.
 
 ### 1.3 Permissions model
 
-Effort L · Value 5 · Status: a fixed permission catalogue checked on every request and on the pages and links that narrow access, held through flat roles whose permissions each agency can change (migration steps 2 and 4), with the Command and Analyst defaults added; modules can be switched off per agency, and every list and related-record query shows only the record types the user can read; units, scope, modules limited to units and restrictions not built (being built in the 2026-11 sprint: `Documents/specs/1.3-permissions-remaining.md`) · Depends on: builds on decision D5; later stage with 1.12
+Effort L · Value 5 · Status: a fixed permission catalogue checked on every request and on the pages and links that narrow access, held through flat roles whose permissions each agency can change (migration steps 2 and 4), with the Command and Analyst defaults added; modules can be switched off per agency, and every list and related-record query shows only the record types the user can read; the agency structure (units and divisions, shifts, dated assignments), modules limited to units and each record's owning unit are built (API only); scope and restrictions not built (being built in the 2026-11 sprint: `Documents/specs/1.3-permissions-remaining.md`) · Depends on: builds on decision D5; later stage with 1.12
 
 **Why.** The CJIS Security Policy requires least privilege, and any agency larger than a
 handful of officers needs to keep juvenile, sealed, sensitive and internal affairs records
@@ -639,7 +639,7 @@ CJIS Systems Agency auditor.
 
 ### 1.7 Report prints and general data export
 
-Effort M · Value 4 · Status: in progress (`Documents/specs/1.7-prints-and-export.md`): the output log (`RecordOutput`), `records.print` and `records.export`, the print and export settings, the logo store, the CSV exports and the incident, arrest and case report prints (application layer and PDF), with the name print and the citation form logged, are built, and every print and export is under `/api/v1` (`OutputApiEndpoints`); the screens follow · Depends on: before go-live, 1.3, 1.4
+Effort M · Value 4 · Status: done (`Documents/specs/1.7-prints-and-export.md`): the output log (`RecordOutput`), `records.print` and `records.export`, the print and export settings, the logo store, the CSV exports and the incident, arrest and case report prints (application layer and PDF), with the name print and the citation form logged, are built, every print and export is under `/api/v1` (`OutputApiEndpoints`), and the incident, arrest and case pages have Print report and every list page Export CSV · Depends on: before go-live, 1.3, 1.4
 
 **Scope.** A printable, paginated PDF for incidents (front page, persons, offenses,
 narratives), arrests and cases; CSV export of any list view; every print and export audited
@@ -670,7 +670,7 @@ towed), and turning `CitationVehicle` into a snapshot of an index record.
 
 ### 1.10 Property index
 
-Effort L · Value 5 · Status: in progress (item index and property on reports built; owner links, the API and the screens next) · See `Documents/specs/1.10-property-index.md` and `Documents/master-indices-plan.md`, phase 5 · Depends on: builds on #180
+Effort L · Value 5 · Status: in progress (item index, property on reports, owner links and the stolen notice built; the API and the screens next) · See `Documents/specs/1.10-property-index.md` and `Documents/master-indices-plan.md`, phase 5 · Depends on: builds on #180
 
 Includes NIBRS property description codes, NCIC article and gun codes, serial numbers, and
 automatic cross-reference on serial number when an item is entered.

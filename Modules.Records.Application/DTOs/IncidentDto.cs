@@ -17,8 +17,10 @@ public sealed record IncidentDto(
     bool            IsDeleted,
     bool            IsLocked,
     Guid?           LockedByUserId,
-    int             ArrestCount,
-    int             CitationCount,
+    // How many arrests and citations are linked: null for a reader who cannot read that record type (its module
+    // switched off, or its read permission missing), never 0, so a withheld count is not taken for none (roadmap 1.3).
+    int?            ArrestCount,
+    int?            CitationCount,
     Guid            CreatedBy,
     Guid?           ModifiedBy,
     DateTime        CreatedAtUtc,

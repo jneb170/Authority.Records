@@ -11,8 +11,9 @@ namespace Modules.Records.Application.Involvements.Commands.UpdatePropertyInvolv
 
 /// <summary>
 /// Saves what a report says about a property item: quantity, total value or unknown, whose estimate,
-/// where, remarks and drug lines. A save replaces every fact it carries, drug lines included. The
-/// role and date change through <c>UpdateInvolvementCommand</c>.
+/// where, the owner, remarks and drug lines. A save replaces every fact, drug lines included: a fact
+/// left out is cleared, so a save without the owner removes the owner. The role and date change
+/// through <c>UpdateInvolvementCommand</c>.
 /// </summary>
 [RequiresPermission(Permissions.RecordsWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Involvement, SubjectKey = nameof(InvolvementId))]
