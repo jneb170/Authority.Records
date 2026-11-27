@@ -65,7 +65,11 @@ function mount(detail: CaseDetail, user: CurrentUser) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const view = render(
     <QueryClientProvider client={client}>
-      <CaseSteps detail={detail} user={user} />
+      <CaseSteps
+        detail={detail}
+        user={user}
+        ctx={{ zone: 'America/Chicago', modes: { ambiguousLocalTime: 'Ask', nonexistentLocalTime: 'Reject' } }}
+      />
     </QueryClientProvider>,
   );
   return { ...view, client, u: userEvent.setup() };

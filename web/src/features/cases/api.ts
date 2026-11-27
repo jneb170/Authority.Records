@@ -206,3 +206,41 @@ export const caseStepRoutes = {
       await unwrap(() => api.POST('/api/v1/cases/{caseId}/withdraw-closure-request', { params: { path: { caseId } } })),
     ),
 };
+
+/** The agency's activity and task types (the CaseActivityType picklist; a task's type is an activity type). */
+export const activityTypesQuery = queryOptions({
+  queryKey: ['picklists', 'CaseActivityType'],
+  queryFn: ({ signal }) =>
+    unwrap(() => api.GET('/api/v1/picklists/{type}', { signal, params: { path: { type: 'CaseActivityType' } } })),
+  staleTime: 10 * 60_000,
+});
+
+/** The report's narratives and supplements (records.read), for the case page and the "supplement it records" choice. */
+export const incidentNarrativesQuery = (incidentId: string) =>
+  queryOptions({
+    queryKey: ['incidents', 'detail', incidentId, 'narratives'],
+    queryFn: ({ signal }) =>
+      unwrap(() => api.GET('/api/v1/incidents/{id}/narratives', { signal, params: { path: { id: incidentId } } })),
+  });
+
+/** The work on a case (CaseApiEndpoints): each answers 201 with an id, or 204; GET the case to read it. */
+export const caseWorkRoutes = {
+  logActivity: (caseId: string, body: Body<'/api/v1/cases/{caseId}/activity'>) =>
+    unwrap(() => api.POST('/api/v1/cases/{caseId}/activity', { params: { path: { caseId } }, body })),
+  assignTask: (caseId: string, body: Body<'/api/v1/cases/{caseId}/tasks'>) =>
+    unwrap(() => api.POST('/api/v1/cases/{caseId}/tasks', { params: { path: { caseId } }, body })),
+  assessSolvability: async (caseId: string, body: Body<'/api/v1/cases/{caseId}/solvability'>) =>
+    readBack(
+      await unwrap(() => api.POST('/api/v1/cases/{caseId}/solvability', { params: { path: { caseId } }, body })),
+    ),
+  changeTask: (
+    taskId: string,
+    body: NonNullable<paths['/api/v1/case-tasks/{taskId}']['put']['requestBody']>['content']['application/json'],
+  ) => unwrap(() => api.PUT('/api/v1/case-tasks/{taskId}', { params: { path: { taskId } }, body })),
+  completeTask: (taskId: string, body: Body<'/api/v1/case-tasks/{taskId}/complete'>) =>
+    unwrap(() => api.POST('/api/v1/case-tasks/{taskId}/complete', { params: { path: { taskId } }, body })),
+  cancelTask: (taskId: string, body: Body<'/api/v1/case-tasks/{taskId}/cancel'>) =>
+    unwrap(() => api.POST('/api/v1/case-tasks/{taskId}/cancel', { params: { path: { taskId } }, body })),
+  strikeActivity: (activityId: string, body: Body<'/api/v1/case-activities/{activityId}/strike'>) =>
+    unwrap(() => api.POST('/api/v1/case-activities/{activityId}/strike', { params: { path: { activityId } }, body })),
+};

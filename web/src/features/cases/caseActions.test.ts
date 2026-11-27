@@ -1,7 +1,7 @@
 // Every rule of caseActions.ts, each checked against what it guards (CaseDetails.razor and the commands' own rules).
 import type { CurrentUser } from '../../auth/session';
 import type { CaseClosureRequest, CaseDetail } from './api';
-import { caseRoles, caseSteps } from './caseActions';
+import { canAssessSolvability, canDoTask, canManageTask, canStrike, caseRoles, caseSteps } from './caseActions';
 import { caseDetail } from './fixtures';
 
 const user = (...permissions: string[]) => ({ userId: 'me', permissions }) as unknown as CurrentUser;
@@ -154,5 +154,55 @@ describe('working the case', () => {
       'suspend',
       'close',
     ]);
+  });
+});
+
+describe('the work items', () => {
+  const task = (over: Partial<CaseDetail['tasks'][number]> = {}) =>
+    ({ id: 't1', status: 'Open', assigneeUserId: 'x', assignedByUserId: 'y', ...over }) as CaseDetail['tasks'][number];
+  const entry = (over: Partial<CaseDetail['activities'][number]> = {}) =>
+    ({ id: 'a1', isStruck: false, performedByUserId: 'x', ...over }) as CaseDetail['activities'][number];
+
+  it("lets a task's assignee mark it done, and whoever assigned it change or cancel it", () => {
+    const d = active('inv');
+    expect(canDoTask(investigator, d, task({ assigneeUserId: 'me' }))).toBe(true);
+    expect(canManageTask(investigator, d, task({ assigneeUserId: 'me' }))).toBe(false);
+    expect(canManageTask(investigator, d, task({ assignedByUserId: 'me' }))).toBe(true);
+    expect(canDoTask(investigator, d, task())).toBe(false);
+    expect(canDoTask(supervisor, d, task())).toBe(true);
+    expect(canDoTask(investigator, active('me'), task())).toBe(true);
+    expect(canDoTask(supervisor, d, task({ status: 'Done' }))).toBe(false);
+    expect(canDoTask(user('case.read', 'case.supervise'), d, task())).toBe(false);
+  });
+
+  it("lets an entry's author or a supervisor strike it, once", () => {
+    const d = active('inv');
+    expect(canStrike(investigator, d, entry({ performedByUserId: 'me' }))).toBe(true);
+    expect(canStrike(investigator, d, entry())).toBe(false);
+    expect(canStrike(supervisor, d, entry())).toBe(true);
+    expect(canStrike(supervisor, d, entry({ isStruck: true }))).toBe(false);
+  });
+
+  it('lets the reporting officer record the factors on a case not closed', () => {
+    const reported = (status: string) =>
+      caseDetail(
+        {
+          solvability: {
+            current: null,
+            earlier: [],
+            suggested: null,
+            suggestionReasons: null,
+            weights: {},
+            isWeighted: false,
+            maxScore: 10,
+            threshold: 0,
+            reportedByUserId: 'me',
+          },
+        },
+        { status, primaryInvestigatorUserId: 'inv' },
+      );
+    expect(canAssessSolvability(investigator, reported('Active'))).toBe(true);
+    expect(canAssessSolvability(investigator, reported('Closed'))).toBe(false);
+    expect(canAssessSolvability(investigator, active('inv'))).toBe(false);
   });
 });

@@ -7,7 +7,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useBlocker } from '@tanstack/react-router';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useController, useForm, type Control } from 'react-hook-form';
+import { useController, useForm, useWatch, type Control } from 'react-hook-form';
 import { z } from 'zod';
 import { isProblem, ProblemCodes } from '../../api/problems';
 import { Permissions } from '../../auth/permissions';
@@ -19,7 +19,17 @@ import { StatusMessage } from '../../components/StatusMessage';
 import { SelectField } from '../../components/fields';
 import { applyServerErrors, ErrorSummary, fieldId, Form, FormTextField, serverFieldKey } from '../../components/form';
 import { claimFocus } from '../../layout/focusHeading';
-import { assigneesQuery, caseKeys, caseloadQuery, caseStepRoutes, unitsQuery, type CaseDetail } from './api';
+import {
+  activityTypesQuery,
+  assigneesQuery,
+  caseKeys,
+  caseloadQuery,
+  caseStepRoutes,
+  caseWorkRoutes,
+  incidentNarrativesQuery,
+  unitsQuery,
+  type CaseDetail,
+} from './api';
 import { caseRoles, caseSteps, type CaseStep } from './caseActions';
 import {
   closeChoices,
@@ -31,6 +41,15 @@ import {
   workingStatuses,
   type CodeLabel,
 } from './caseCodes';
+import {
+  addDays,
+  checkPerformed,
+  needsOccurrence,
+  nowLocal,
+  performedIso,
+  type Occurrence,
+  type TimeModes,
+} from './performedAt';
 import styles from './caseScreen.module.css';
 
 /** Case.MaxReasonLength: every note, reason and explanation a step takes (the commands' validators). */
@@ -38,15 +57,32 @@ export const reasonMaxLength = 1000;
 
 /** What every step's form holds; each step uses the fields it needs. */
 export interface StepValues {
+  /** The investigator, or a task's assignee. */
   investigator: string;
   unit: string;
   status: string;
   code: string;
   victim: string;
   text: string;
+  /** An activity or task type: a CaseActivityType picklist value. */
+  type: string;
+  /** "Done on", as the agency's wall clock ("2026-11-27T09:15"). */
+  when: string;
+  /** Which of a repeated hour "done on" means, where the agency asks. */
+  whenChoice: Occurrence;
+  /** The narrative on the incident that records the work (optional). */
+  narrative: string;
+  /** A task's due date, an agency date ("2026-12-04"). */
+  due: string;
 }
 
-interface StepSpec {
+/** The agency's zone and clock-change settings, for "done on"; "today" in its calendar, for a due date. */
+export interface StepContext {
+  zone: string;
+  modes: TimeModes;
+}
+
+export interface StepSpec {
   /** The button's label, and the form's heading. */
   label: string;
   /** What the step does, as the classic page says it. */
@@ -57,6 +93,12 @@ interface StepSpec {
   required: Partial<Record<keyof StepValues, string>>;
   /** The label of the text field, when the step has one. */
   textLabel?: string;
+  /** The text field's length, when it is not Case.MaxReasonLength. */
+  textMax?: number;
+  /** The type field's label ("Activity", "Task"). */
+  typeLabel?: string;
+  /** The investigator field's label, when it is someone else ("For", a task's assignee). */
+  investigatorLabel?: string;
   codeLabel?: string;
 }
 
@@ -89,6 +131,34 @@ export function stepSpec(step: CaseStep, detail: CaseDetail, mustAsk: boolean): 
         submit: 'Withdraw request',
         fields: [],
         required: {},
+      };
+    case 'logActivity':
+      return {
+        label: 'Log activity',
+        help: 'Record a piece of work on the case: an interview, a canvass, a records request, a lab submission. Put a full account in a supplement.',
+        submit: 'Log activity',
+        fields: ['type', 'when', 'narrative', 'text'],
+        required: { type: 'Choose the type of activity.', text: 'Describe what was done.' },
+        textLabel: 'Summary',
+        textMax: activityMaxLength,
+        typeLabel: 'Activity',
+      };
+    case 'assignTask':
+      return {
+        label: 'Assign task',
+        help: 'Give yourself or a colleague a piece of work with a due date. It is overdue from the day after.',
+        submit: 'Assign task',
+        fields: ['type', 'investigator', 'due', 'text'],
+        required: {
+          type: 'Choose the type of task.',
+          investigator: 'Choose who is to do the task.',
+          due: 'Choose the due date.',
+          text: 'Say what is to be done.',
+        },
+        textLabel: 'What to do',
+        textMax: instructionsMaxLength,
+        typeLabel: 'Task',
+        investigatorLabel: 'For',
       };
     case 'screenIn':
       return {
@@ -184,21 +254,39 @@ export function stepSpec(step: CaseStep, detail: CaseDetail, mustAsk: boolean): 
   }
 }
 
-/** The Zod schema of a step's form: what the validators refuse empty, and the lengths (Case.MaxReasonLength). */
-export function stepSchema(spec: StepSpec) {
-  const field = (name: keyof StepValues) => {
+/** CaseActivity.MaxSummaryLength and CaseTask.MaxInstructionsLength (LogCaseActivityValidator, AssignCaseTaskValidator). */
+export const activityMaxLength = 2000;
+export const instructionsMaxLength = 500;
+
+/**
+ * The Zod schema of a step's form: what the validators refuse empty, the lengths (Case.MaxReasonLength unless the step
+ * says otherwise), "done on" against the agency's clock, and a due date not before today, as the classic form.
+ */
+export function stepSchema(spec: StepSpec, ctx: StepContext, today: string) {
+  const field = (name: keyof StepValues, max = reasonMaxLength) => {
     const message = spec.required[name];
-    const base = z.string().max(reasonMaxLength, `At most ${reasonMaxLength} characters.`);
+    const base = z.string().max(max, `At most ${max} characters.`);
     return message ? base.refine((v) => v.trim().length > 0, message) : base;
   };
-  return z.object({
-    investigator: field('investigator'),
-    unit: field('unit'),
-    status: field('status'),
-    code: field('code'),
-    victim: field('victim'),
-    text: field('text'),
-  });
+  return z
+    .object({
+      investigator: field('investigator'),
+      unit: field('unit'),
+      status: field('status'),
+      code: field('code'),
+      victim: field('victim'),
+      text: field('text', spec.textMax),
+      type: field('type'),
+      when: z.string(),
+      whenChoice: z.enum(['', 'earlier', 'later']),
+      narrative: z.string(),
+      due: field('due').refine((v) => !v || v >= today, 'The due date cannot be in the past.'),
+    })
+    .superRefine((v, issues) => {
+      if (!spec.fields.includes('when')) return;
+      const wrong = checkPerformed(v.when, v.whenChoice, ctx.zone, ctx.modes);
+      if (wrong) issues.addIssue({ code: 'custom', path: [wrong.field], message: wrong.message });
+    });
 }
 
 /** The validators' property names, on the form's fields. */
@@ -213,19 +301,41 @@ const serverFields: Record<string, keyof StepValues> = {
   reason: 'text',
   note: 'text',
   explanation: 'text',
+  summary: 'text',
+  instructions: 'text',
+  typecode: 'type',
+  performedat: 'when',
+  performedonutc: 'when',
+  narrativeid: 'narrative',
+  assigneeuserid: 'investigator',
+  dueon: 'due',
 };
 
 /** The values a step's form opens with (CaseDetails.razor, StartAction). */
-export function initialValues(step: CaseStep, detail: CaseDetail, userId: string): StepValues {
+/** Every field empty. */
+export const blankValues = (): StepValues => ({
+  investigator: '',
+  unit: '',
+  status: '',
+  code: '',
+  victim: '',
+  text: '',
+  type: '',
+  when: '',
+  whenChoice: '',
+  narrative: '',
+  due: '',
+});
+
+export function initialValues(step: CaseStep, detail: CaseDetail, userId: string, ctx: StepContext): StepValues {
   const s = detail.summary;
-  const values: StepValues = {
-    investigator: '',
-    unit: s.assignedUnitId ?? '',
-    status: '',
-    code: '',
-    victim: '',
-    text: '',
-  };
+  const values: StepValues = { ...blankValues(), unit: s.assignedUnitId ?? '' };
+  // Work is logged as done now; a task is for the investigator (or the user), due in a week.
+  if (step === 'logActivity') values.when = nowLocal(ctx.zone);
+  if (step === 'assignTask') {
+    values.investigator = s.primaryInvestigatorUserId ?? userId;
+    values.due = addDays(detail.today, 7);
+  }
   // Asking again after a return starts from what was asked before.
   const returned = detail.approval?.returned;
   if (
@@ -234,12 +344,17 @@ export function initialValues(step: CaseStep, detail: CaseDetail, userId: string
   )
     return { ...values, code: returned.disposition, text: returned.reason };
   if (step === 'changeStatus') values.status = workingStatuses.find((w) => w !== s.status) ?? '';
-  void userId;
   return values;
 }
 
 /** The request each step sends, typed by its route. */
-export async function sendStep(step: CaseStep, detail: CaseDetail, v: StepValues, mustAsk: boolean) {
+export async function sendStep(
+  step: CaseStep,
+  detail: CaseDetail,
+  v: StepValues,
+  mustAsk: boolean,
+  ctx: StepContext,
+): Promise<CaseDetail | undefined> {
   const caseId = detail.summary.id;
   // Approve and return name the request they decide, as shown: another one waiting now is a 409 concurrency.
   const requestId = detail.approval?.pending?.id ?? '';
@@ -288,13 +403,29 @@ export async function sendStep(step: CaseStep, detail: CaseDetail, v: StepValues
       });
     case 'reopen':
       return caseStepRoutes.reopen(caseId, { reason: v.text.trim() });
+    case 'logActivity':
+      await caseWorkRoutes.logActivity(caseId, {
+        typeCode: v.type,
+        performedAt: performedIso(v.when, v.whenChoice, ctx.zone, ctx.modes) ?? null,
+        summary: v.text.trim(),
+        narrativeId: blank(v.narrative),
+      });
+      return undefined;
+    case 'assignTask':
+      await caseWorkRoutes.assignTask(caseId, {
+        typeCode: v.type,
+        instructions: v.text.trim(),
+        assigneeUserId: v.investigator,
+        dueOn: v.due,
+      });
+      return undefined;
     default:
       throw new Error(`Not a case step: ${step}`);
   }
 }
 
 /** What the page says once a step is taken (CaseDetails.razor, SubmitActionAsync). */
-export function doneMessage(step: CaseStep, detail: CaseDetail, v: StepValues, mustAsk: boolean): string {
+export function doneMessage(step: CaseStep, detail: CaseDetail, v: StepValues, mustAsk: boolean, userId = ''): string {
   switch (step) {
     case 'approve':
       return detail.approval?.pending?.kind === 'Suspend'
@@ -328,13 +459,19 @@ export function doneMessage(step: CaseStep, detail: CaseDetail, v: StepValues, m
         : 'Case closed.';
     case 'reopen':
       return 'Case reopened.';
+    case 'logActivity':
+      return 'Activity logged.';
+    case 'assignTask':
+      return v.investigator === userId ? 'Task added to your list.' : 'Task assigned.';
     default:
       return 'Done.';
   }
 }
 
-/** Steps this slice builds; the work log's (log activity, assign task) come with its own slice. */
+/** The steps this screen builds (every one the classic toolbar has). */
 const builtSteps: ReadonlySet<CaseStep> = new Set<CaseStep>([
+  'logActivity',
+  'assignTask',
   'approve',
   'returnRequest',
   'withdraw',
@@ -348,7 +485,7 @@ const builtSteps: ReadonlySet<CaseStep> = new Set<CaseStep>([
   'reopen',
 ]);
 
-export function CaseSteps({ detail, user }: { detail: CaseDetail; user: CurrentUser }) {
+export function CaseSteps({ detail, user, ctx }: { detail: CaseDetail; user: CurrentUser; ctx: StepContext }) {
   const roles = caseRoles(user, detail);
   const steps = caseSteps(user, detail).filter((s) => builtSteps.has(s));
   const [open, setOpen] = useState<CaseStep>();
@@ -356,6 +493,11 @@ export function CaseSteps({ detail, user }: { detail: CaseDetail; user: CurrentU
   const buttons = useRef(new Map<CaseStep, HTMLButtonElement | null>());
   const doneRef = useRef<HTMLDivElement>(null);
   const toolbarId = useId();
+
+  // The message takes the focus once it is on the page: the step's button may be gone with the step.
+  useEffect(() => {
+    if (done) claimFocus(doneRef.current);
+  }, [done]);
 
   const openSpec = open ? stepSpec(open, detail, roles.mustAsk) : undefined;
   if (steps.length === 0 && !done) return null;
@@ -400,17 +542,20 @@ export function CaseSteps({ detail, user }: { detail: CaseDetail; user: CurrentU
       {openSpec && open && (
         <StepForm
           key={`${open}-${detail.summary.id}`}
-          step={open}
+          formId={`case-step-${open}`}
           spec={openSpec}
           detail={detail}
           user={user}
-          mustAsk={roles.mustAsk}
+          ctx={ctx}
+          initial={initialValues(open, detail, user.userId, ctx)}
+          codes={codeOptions(open, detail)}
+          warnings={<StepWarnings step={open} detail={detail} />}
+          send={(values) => sendStep(open, detail, values, roles.mustAsk, ctx)}
+          done={(values) => doneMessage(open, detail, values, roles.mustAsk, user.userId)}
           onCancel={() => close(open)}
           onDone={(message) => {
             setOpen(undefined);
             setDone(message);
-            // The message takes the focus once it is on the page: the step's button may be gone with the step.
-            requestAnimationFrame(() => claimFocus(doneRef.current));
           }}
         />
       )}
@@ -418,23 +563,51 @@ export function CaseSteps({ detail, user }: { detail: CaseDetail; user: CurrentU
   );
 }
 
-interface StepFormProps {
-  step: CaseStep;
+export interface StepFormProps {
+  formId: string;
+  ctx: StepContext;
   spec: StepSpec;
   detail: CaseDetail;
   user: CurrentUser;
-  mustAsk: boolean;
+  initial: StepValues;
+  /** The choices of the form's code field, when it has one. */
+  codes?: CodeLabel[];
+  /** What to warn about before the step is taken. */
+  warnings?: ReactNode;
+  /** Sends the step: the case read back, or undefined when the answer carries none (then the case is read again). */
+  send: (values: StepValues) => Promise<CaseDetail | undefined>;
+  /** What the page says once it is done. */
+  done: (values: StepValues) => string;
+  /** The form's heading: h2 for a step of the case, h3 for one on an item of a section (a task, an entry). */
+  headingLevel?: 2 | 3;
   onCancel: () => void;
   onDone: (message: string) => void;
 }
 
-function StepForm({ step, spec, detail, user, mustAsk, onCancel, onDone }: StepFormProps) {
-  const formId = `case-step-${step}`;
+/**
+ * One step's form, for a step of the case or one on an item (a task, an activity entry): its fields from the spec, the
+ * client checks, the server's errors on their fields, the send, and what it makes stale.
+ */
+export function StepForm({
+  formId,
+  spec,
+  detail,
+  user,
+  ctx,
+  initial,
+  codes = [],
+  warnings,
+  send,
+  done,
+  headingLevel = 2,
+  onCancel,
+  onDone,
+}: StepFormProps) {
   const queryClient = useQueryClient();
   const caseId = detail.summary.id;
   const form = useForm<StepValues>({
-    defaultValues: initialValues(step, detail, user.userId),
-    resolver: zodResolver(stepSchema(spec)),
+    defaultValues: initial,
+    resolver: zodResolver(stepSchema(spec, ctx, detail.today)),
     shouldFocusError: false,
   });
   const { control, handleSubmit, formState } = form;
@@ -457,10 +630,10 @@ function StepForm({ step, spec, detail, user, mustAsk, onCancel, onDone }: StepF
     setUnplaced([]);
     setSending(true);
     try {
-      const answer = await sendStep(step, detail, values, mustAsk);
+      const answer = await send(values);
       if (answer) queryClient.setQueryData(caseKeys.detail(caseId), answer);
       await afterCaseChange(queryClient, caseId, !answer);
-      onDone(doneMessage(step, detail, values, mustAsk));
+      onDone(done(values));
     } catch (e) {
       setSending(false);
       const placed = applyServerErrors(e, form, (name) => serverFields[serverFieldKey(name)]);
@@ -480,15 +653,22 @@ function StepForm({ step, spec, detail, user, mustAsk, onCancel, onDone }: StepF
     code: spec.codeLabel,
     victim: 'Victim told',
     text: spec.textLabel,
+    type: spec.typeLabel,
+    when: 'Done on',
+    whenChoice: 'Which occurrence',
+    narrative: 'Supplement',
+    due: 'Due by',
   };
+  const when = useWatch({ control, name: 'when' });
+  const Heading = headingLevel === 3 ? 'h3' : 'h2';
 
   return (
     <section id={formId} className={styles.card} aria-labelledby={`${formId}-title`}>
-      <h2 id={`${formId}-title`} className={styles.cardTitle}>
+      <Heading id={`${formId}-title`} className={styles.cardTitle}>
         {spec.label}
-      </h2>
+      </Heading>
       <p className={styles.cardLead}>{spec.help}</p>
-      <StepWarnings step={step} detail={detail} />
+      {warnings}
       <ErrorSummary
         formId={formId}
         errors={formState.errors}
@@ -497,8 +677,12 @@ function StepForm({ step, spec, detail, user, mustAsk, onCancel, onDone }: StepF
         submitCount={formState.submitCount}
       />
       <Form id={`${formId}-form`} label={spec.label} onSubmit={(e) => void submit(e)} className={styles.stepForm}>
+        {spec.fields.includes('type') && (
+          <TypeField formId={formId} control={control} label={spec.typeLabel ?? 'Type'} />
+        )}
         {spec.fields.includes('investigator') && (
           <InvestigatorField
+            label={spec.investigatorLabel}
             formId={formId}
             control={control}
             isRequired={Boolean(spec.required.investigator)}
@@ -506,6 +690,47 @@ function StepForm({ step, spec, detail, user, mustAsk, onCancel, onDone }: StepF
           />
         )}
         {spec.fields.includes('unit') && <UnitField formId={formId} control={control} user={user} />}
+        {spec.fields.includes('when') && (
+          <>
+            <FormTextField
+              formId={formId}
+              control={control}
+              name="when"
+              type="datetime-local"
+              label="Done on"
+              isRequired
+              description={`On the agency's clock (${ctx.zone}). Not in the future.`}
+            />
+            {needsOccurrence(when, ctx.zone, ctx.modes) && (
+              <CodeField
+                formId={formId}
+                control={control}
+                name="whenChoice"
+                label="Which occurrence"
+                isRequired
+                description="The clocks went back at this hour, so it happened twice."
+                options={[
+                  { code: 'earlier', label: 'The first (daylight time)' },
+                  { code: 'later', label: 'The second (standard time)' },
+                ]}
+              />
+            )}
+          </>
+        )}
+        {spec.fields.includes('narrative') && (
+          <NarrativeField formId={formId} control={control} user={user} incidentId={detail.summary.incidentId} />
+        )}
+        {spec.fields.includes('due') && (
+          <FormTextField
+            formId={formId}
+            control={control}
+            name="due"
+            type="date"
+            label="Due by"
+            isRequired
+            description="An agency date. Overdue from the day after."
+          />
+        )}
         {spec.fields.includes('status') && (
           <CodeField
             formId={formId}
@@ -525,7 +750,7 @@ function StepForm({ step, spec, detail, user, mustAsk, onCancel, onDone }: StepF
             name="code"
             label={spec.codeLabel ?? 'Reason'}
             isRequired
-            options={codeOptions(step, detail)}
+            options={codes}
           />
         )}
         {spec.fields.includes('victim') && (
@@ -547,7 +772,7 @@ function StepForm({ step, spec, detail, user, mustAsk, onCancel, onDone }: StepF
             isRequired={Boolean(spec.required.text)}
             multiline
             rows={3}
-            maxLength={reasonMaxLength}
+            maxLength={spec.textMax ?? reasonMaxLength}
           />
         )}
         {problem !== undefined && <ProblemMessage error={problem} action={`Could not ${spec.submit.toLowerCase()}`} />}
@@ -670,13 +895,23 @@ function CodeField({
   options,
   empty,
   ...props
-}: BoundSelectProps & { name: keyof StepValues; label: string; options: CodeLabel[]; empty?: string }) {
+}: BoundSelectProps & {
+  name: keyof StepValues;
+  label: string;
+  options: CodeLabel[];
+  empty?: string;
+  description?: string;
+}) {
   const list = options.map((o) => ({ id: o.code, label: o.label }));
   return <BoundSelect {...props} options={empty ? [{ id: '', label: empty }, ...list] : list} />;
 }
 
 /** The users who can hold cases, each with their open cases for a supervisor (the caseload), as the classic form. */
-function InvestigatorField({ user, ...props }: BoundSelectProps & { user: CurrentUser }) {
+function InvestigatorField({
+  user,
+  label,
+  ...props
+}: BoundSelectProps & { user: CurrentUser; label?: string | undefined }) {
   const assignees = useQuery(assigneesQuery);
   const caseload = useQuery({ ...caseloadQuery, enabled: hasPermission(user, Permissions.caseSupervise) });
   const open = new Map((caseload.data ?? []).map((r) => [r.investigatorUserId, r.total]));
@@ -689,7 +924,7 @@ function InvestigatorField({ user, ...props }: BoundSelectProps & { user: Curren
     <BoundSelect
       {...props}
       name="investigator"
-      label={props.isRequired ? 'Investigator' : 'Investigator (optional)'}
+      label={label ?? (props.isRequired ? 'Investigator' : 'Investigator (optional)')}
       options={props.isRequired ? options : [{ id: '', label: 'Leave unassigned' }, ...options]}
     />
   );
@@ -709,6 +944,40 @@ function UnitField({ user, ...props }: BoundSelectProps & { user: CurrentUser })
       options={[
         { id: '', label: 'No unit' },
         ...(units.data ?? []).map((u) => ({ id: u.id, label: `${'— '.repeat(u.depth)}${u.name}` })),
+      ]}
+    />
+  );
+}
+
+/** The agency's activity types (the CaseActivityType picklist), by their value, as the commands take them. */
+function TypeField({ label, ...props }: BoundSelectProps & { label: string }) {
+  const types = useQuery(activityTypesQuery);
+  if (types.error) return <ProblemMessage error={types.error} action="Could not load the activity types" />;
+  return (
+    <BoundSelect
+      {...props}
+      name="type"
+      label={label}
+      isRequired
+      options={(types.data ?? []).map((t) => ({ id: t.value, label: t.label }))}
+    />
+  );
+}
+
+/** A narrative on the incident that records the work (records.read, as the classic choice needs); optional. */
+function NarrativeField({ user, incidentId, ...props }: BoundSelectProps & { user: CurrentUser; incidentId: string }) {
+  const reads = hasPermission(user, Permissions.recordsRead) && hasPermission(user, Permissions.incidentRead);
+  const narratives = useQuery({ ...incidentNarrativesQuery(incidentId), enabled: reads });
+  if (!reads) return null;
+  if (narratives.error) return <ProblemMessage error={narratives.error} action="Could not load the supplements" />;
+  return (
+    <BoundSelect
+      {...props}
+      name="narrative"
+      label="Supplement (optional)"
+      options={[
+        { id: '', label: 'None' },
+        ...(narratives.data ?? []).map((n) => ({ id: n.id, label: `${n.title} (#${n.recordNumber})` })),
       ]}
     />
   );

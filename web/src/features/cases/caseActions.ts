@@ -87,3 +87,31 @@ export function caseSteps(user: CurrentUser, detail: CaseDetail): CaseStep[] {
   if (isSupervisor && !open) steps.add('reopen');
   return caseStepOrder.filter((x) => steps.has(x));
 }
+
+type Task = CaseDetail['tasks'][number];
+type Activity = CaseDetail['activities'][number];
+
+/** Done: an open task, for its assignee, the primary investigator or a supervisor (CaseDetails.razor, CanDoTask). */
+export function canDoTask(user: CurrentUser, detail: CaseDetail, task: Task): boolean {
+  const { isSupervisor, works, isPrimary } = caseRoles(user, detail);
+  return works && task.status === 'Open' && (isSupervisor || isPrimary || task.assigneeUserId === user.userId);
+}
+
+/** Change and cancel: an open task, for whoever assigned it, the primary investigator or a supervisor (CanManageTask). */
+export function canManageTask(user: CurrentUser, detail: CaseDetail, task: Task): boolean {
+  const { isSupervisor, works, isPrimary } = caseRoles(user, detail);
+  return works && task.status === 'Open' && (isSupervisor || isPrimary || task.assignedByUserId === user.userId);
+}
+
+/** Strike: an entry not struck yet, for its author or a supervisor (CanStrike). */
+export function canStrike(user: CurrentUser, detail: CaseDetail, activity: Activity): boolean {
+  const { isSupervisor, works } = caseRoles(user, detail);
+  return works && !activity.isStruck && (isSupervisor || activity.performedByUserId === user.userId);
+}
+
+/** Record or change the factors: on a case not closed, for the reporting officer, the investigator or a supervisor. */
+export function canAssessSolvability(user: CurrentUser, detail: CaseDetail): boolean {
+  const { isSupervisor, works, isPrimary } = caseRoles(user, detail);
+  const reporter = detail.solvability?.reportedByUserId === user.userId;
+  return works && detail.summary.status !== 'Closed' && (isSupervisor || isPrimary || reporter);
+}
