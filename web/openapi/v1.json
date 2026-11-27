@@ -942,6 +942,217 @@
         ],
         "type": "object"
       },
+      "CitationChargeStatuteDto": {
+        "properties": {
+          "isStateStatute": {
+            "type": "boolean"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "isStateStatute"
+        ],
+        "type": "object"
+      },
+      "CitationDto": {
+        "properties": {
+          "agencyId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "atTimeOfName": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/NameSnapshotDto"
+              }
+            ]
+          },
+          "citationNum": {
+            "default": "",
+            "type": "string"
+          },
+          "courtAppearanceZone": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "courtId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "createdAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "createdBy": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "defendantName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "defendantNameId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "defendantNameRecordNumber": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "isIssued": {
+            "type": "boolean"
+          },
+          "isLocked": {
+            "type": "boolean"
+          },
+          "issueDate": {
+            "description": "The time on the clock, with no offset (2026-11-26T14:30:00), in the zone the record was entered in, which its zone label names.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,7})?)?)?$",
+            "type": "string"
+          },
+          "issuedAtTimeUnknown": {
+            "default": false,
+            "type": "boolean"
+          },
+          "issuedAtZone": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "jurisdictionId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "locationId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lockedByUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "modifiedBy": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "offenseDetails": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CitationOffenseDetailsDto"
+              }
+            ]
+          },
+          "officerProfile": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CitationOfficerProfileDto"
+              }
+            ]
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "texasDetails": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CitationTexasDetailsDto"
+              }
+            ]
+          },
+          "updatedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "vehicle": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CitationVehicleDto"
+              }
+            ]
+          },
+          "version": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "violationFlags": {
+            "items": {
+              "$ref": "#/components/schemas/CitationViolationFlagDto"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "recordNumber",
+          "jurisdictionId",
+          "agencyId",
+          "defendantNameId",
+          "defendantName",
+          "defendantNameRecordNumber",
+          "description",
+          "issueDate",
+          "isIssued",
+          "isLocked",
+          "lockedByUserId",
+          "createdBy",
+          "modifiedBy",
+          "createdAtUtc",
+          "updatedAtUtc"
+        ],
+        "type": "object"
+      },
       "CitationExportRequest": {
         "properties": {
           "descending": {
@@ -989,6 +1200,617 @@
             ]
           }
         },
+        "type": "object"
+      },
+      "CitationIssueCheckResponse": {
+        "properties": {
+          "problems": {
+            "items": {
+              "$ref": "#/components/schemas/CitationIssueProblem"
+            },
+            "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/CitationIssueProblem"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "problems",
+          "warnings"
+        ],
+        "type": "object"
+      },
+      "CitationIssueProblem": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "type": "object"
+      },
+      "CitationOffenseDetailsDto": {
+        "properties": {
+          "acceptedBondNotes": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "affidavitSignedDate": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "complainantSignatureText": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "courtAppearanceDateTime": {
+            "description": "The time on the clock, with no offset (2026-11-26T14:30:00), in the zone the record was entered in, which its zone label names.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,7})?)?)?$",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "courtAppearanceLocationId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "defendantDemandedEarlierHearing": {
+            "default": false,
+            "type": "boolean"
+          },
+          "defendantSignatureText": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "narrativeOtherViolations": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "occurredAtText": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "primaryViolationDescription": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "receiptNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "speedBandId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "speedMph": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "violationGroupId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "violationSection": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "violationSourceTypeId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "zoneMph": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "CitationOffenseDetailsRequest": {
+        "properties": {
+          "acceptedBondNotes": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "affidavitSignedDate": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "complainantSignatureText": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "courtAppearanceDateTime": {
+            "description": "The time on the clock, with no offset or Z (2026-11-26T14:30:00), in the zone named by entryTimeZoneId.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,7})?)?)?$",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "courtAppearanceLocationId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "defendantDemandedEarlierHearing": {
+            "default": false,
+            "type": "boolean"
+          },
+          "defendantSignatureText": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "narrativeOtherViolations": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "occurredAtText": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "primaryViolationDescription": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "receiptNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "speedBandId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "speedMph": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "violationGroupId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "violationSection": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "violationSourceTypeId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "zoneMph": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "CitationOfficerProfileDto": {
+        "properties": {
+          "badgeOrIdentifier": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "officerName": {
+            "type": "string"
+          },
+          "sourceNameId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sourceNameRecordNumber": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "unitNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "sourceNameId",
+          "sourceNameRecordNumber",
+          "officerName"
+        ],
+        "type": "object"
+      },
+      "CitationOfficerProfileInput": {
+        "properties": {
+          "badgeOrIdentifier": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "officerName": {
+            "type": "string"
+          },
+          "sourceNameId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sourceNameRecordNumber": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "unitNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "sourceNameId",
+          "sourceNameRecordNumber",
+          "officerName"
+        ],
+        "type": "object"
+      },
+      "CitationPrintNoticesDto": {
+        "properties": {
+          "fineAlternatives": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "firearmAdmonishment": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "fineAlternatives",
+          "firearmAdmonishment"
+        ],
+        "type": "object"
+      },
+      "CitationSearchRequest": {
+        "properties": {
+          "descending": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "descriptionContains": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isIssued": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "issuedFrom": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "issuedTo": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "needsCorrection": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "page": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "sort": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "CitationTexasDetailsDto": {
+        "properties": {
+          "docketNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "pageNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "CitationTexasDetailsInput": {
+        "properties": {
+          "docketNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "pageNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "CitationVehicleDto": {
+        "properties": {
+          "carriesHazardousMaterial": {
+            "default": false,
+            "type": "boolean"
+          },
+          "color": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isCommercial": {
+            "default": false,
+            "type": "boolean"
+          },
+          "make": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "modelYear": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "plateNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "plateStateId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "plateYear": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "style": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "CitationVehicleRequest": {
+        "properties": {
+          "carriesHazardousMaterial": {
+            "default": false,
+            "type": "boolean"
+          },
+          "color": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isCommercial": {
+            "default": false,
+            "type": "boolean"
+          },
+          "make": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "modelYear": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "plateNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "plateStateId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "plateYear": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "style": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "CitationViolationFlagDto": {
+        "properties": {
+          "key": {
+            "$ref": "#/components/schemas/ViolationFlagKey"
+          },
+          "source": {
+            "$ref": "#/components/schemas/ViolationFlagSource"
+          },
+          "sourceChargeLinkId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "key",
+          "source",
+          "sourceChargeLinkId"
+        ],
         "type": "object"
       },
       "ClientHotkeysDto": {
@@ -1277,6 +2099,61 @@
         "required": [
           "nameId",
           "arrestedAt"
+        ],
+        "type": "object"
+      },
+      "CreateCitationRequest": {
+        "properties": {
+          "citationNum": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "entryTimeZoneId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "incidentRecordNumbers": {
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "issueDate": {
+            "description": "The time on the clock, with no offset or Z (2026-11-26T14:30:00), in the zone named by entryTimeZoneId.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,7})?)?)?$",
+            "type": "string"
+          },
+          "issueDateChoice": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AmbiguousTimeChoice"
+              }
+            ]
+          },
+          "issueTimeUnknown": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "issueDate"
         ],
         "type": "object"
       },
@@ -2216,6 +3093,42 @@
           "incidentRecordNumber",
           "incidentNum",
           "arrestId",
+          "linkedAtUtc"
+        ],
+        "type": "object"
+      },
+      "IncidentCitationLinkDto": {
+        "properties": {
+          "citationId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "incidentId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "incidentNum": {
+            "type": "string"
+          },
+          "incidentRecordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "linkId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "linkedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "linkId",
+          "incidentId",
+          "incidentRecordNumber",
+          "incidentNum",
+          "citationId",
           "linkedAtUtc"
         ],
         "type": "object"
@@ -4417,6 +5330,47 @@
         ],
         "type": "object"
       },
+      "PagedResultOfCitationDto": {
+        "properties": {
+          "firstItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CitationDto"
+            },
+            "type": "array"
+          },
+          "lastItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalPages": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "totalCount",
+          "pageNumber",
+          "pageSize"
+        ],
+        "type": "object"
+      },
       "PagedResultOfIncidentDto": {
         "properties": {
           "firstItemNumber": {
@@ -6585,6 +7539,174 @@
         ],
         "type": "object"
       },
+      "UpdateCitationRequest": {
+        "properties": {
+          "atTimeOfName": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/NameSnapshotRequest"
+              }
+            ]
+          },
+          "chargeIdsToAdd": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "chargeIdsToRemove": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "citationNum": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "courtId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "defendantNameId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "entryTimeZoneId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "incidentIdsToAdd": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "incidentIdsToRemove": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "issueDate": {
+            "description": "The time on the clock, with no offset or Z (2026-11-26T14:30:00), in the zone named by entryTimeZoneId.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,7})?)?)?$",
+            "type": "string"
+          },
+          "issueDateChoice": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AmbiguousTimeChoice"
+              }
+            ]
+          },
+          "locationId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "offenseDetails": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CitationOffenseDetailsRequest"
+              }
+            ]
+          },
+          "officerProfile": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CitationOfficerProfileInput"
+              }
+            ]
+          },
+          "texasDetails": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CitationTexasDetailsInput"
+              }
+            ]
+          },
+          "vehicle": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CitationVehicleRequest"
+              }
+            ]
+          },
+          "violationFlags": {
+            "items": {
+              "$ref": "#/components/schemas/ViolationFlagKey"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "issueDate"
+        ],
+        "type": "object"
+      },
       "UpdateIncidentRequest": {
         "properties": {
           "cfsNum": {
@@ -7195,6 +8317,56 @@
           "version"
         ],
         "type": "object"
+      },
+      "ViolationFlagKey": {
+        "enum": [
+          "UnreasonableForConditions",
+          "UnableToStop",
+          "ImproperLeftTurn",
+          "ImproperRightTurn",
+          "ImproperPassingAndLaneUsage",
+          "NoSignal",
+          "SignalDeviceDisobeyed",
+          "WrongPlace",
+          "AtIntersection",
+          "Lane",
+          "Straddling",
+          "CutCorner",
+          "IntoWrongLane",
+          "MiddleOfIntersection",
+          "WalkSpeed",
+          "CutIn",
+          "OnRight",
+          "WrongLane",
+          "FromWrongLane",
+          "WrongSideOfPavement",
+          "Faster",
+          "OnHill",
+          "OnCurve",
+          "Rain",
+          "Snow",
+          "Ice",
+          "Night",
+          "Fog",
+          "DodgePedestrian",
+          "DodgeDriver",
+          "JustMissedAccident",
+          "CollisionPropertyDamage",
+          "CollisionPersonalInjury",
+          "CollisionFatal",
+          "CollisionVehicle",
+          "HitFixedObject",
+          "CollisionRightAngle",
+          "CollisionHeadOn",
+          "CollisionSideswipe",
+          "CollisionRearEnd"
+        ]
+      },
+      "ViolationFlagSource": {
+        "enum": [
+          "Manual",
+          "Charge"
+        ]
       }
     }
   },
@@ -8504,6 +9676,150 @@
         ]
       }
     },
+    "/api/v1/citations": {
+      "get": {
+        "description": "Filters that carry no typed text only. To search the description, POST /citations/search: typed search text never travels in a URL, which proxies, browser history and the audit trail keep.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "IssuedFrom",
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "IssuedTo",
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "IsIssued",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "NeedsCorrection",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Descending",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Page",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "PageSize",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfCitationDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "One page of the agency's citations, filtered and sorted as on the Citations list",
+        "tags": [
+          "Citations"
+        ]
+      },
+      "post": {
+        "description": "issueDate is the time on the clock in entryTimeZoneId (else the agency's zone), with no offset. 201 with the record; or with only { recordNumber } when your roles may create but not read it.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCitationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CitationDto"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Create a citation, not yet issued",
+        "tags": [
+          "Citations"
+        ]
+      }
+    },
+    "/api/v1/citations/by-number/{recordNumber}": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "recordNumber",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CitationDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "One citation, by its record number (the number in the citation pages' addresses)",
+        "tags": [
+          "Citations"
+        ]
+      }
+    },
     "/api/v1/citations/export": {
       "post": {
         "description": "Optional body: the list's filters and sort. Needs records.export and the list's read permission. Every matching row is exported, with only the columns the list shows; rows for a person under the agency's adult criminal age are withheld and counted in a note. A filter matching more rows than the agency's ExportMaxRows is a 422 `refused`, and the refusal is logged. The file ends with the agency's marking and the output number it is logged under.",
@@ -8538,6 +9854,538 @@
         "summary": "Export the citations list, as filtered and sorted, to CSV",
         "tags": [
           "Prints and exports"
+        ]
+      }
+    },
+    "/api/v1/citations/print-notices": {
+      "get": {
+        "description": "Both are null outside Texas: another state's citation never carries a Texas notice.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CitationPrintNoticesDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The legal notices the agency's printed citations carry, from its state",
+        "tags": [
+          "Citations"
+        ]
+      }
+    },
+    "/api/v1/citations/search": {
+      "post": {
+        "description": "The list's filters, with the typed description search, in the body (with the antiforgery token) rather than the URL.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CitationSearchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfCitationDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "One page of the agency's citations, searched by description and filtered and sorted as on the Citations list",
+        "tags": [
+          "Citations"
+        ]
+      }
+    },
+    "/api/v1/citations/{id}": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Delete the citation (it can be restored)",
+        "tags": [
+          "Citations"
+        ]
+      },
+      "get": {
+        "operationId": "api.v1.citations.get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CitationDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "One citation",
+        "tags": [
+          "Citations"
+        ]
+      },
+      "put": {
+        "description": "Replaces every field and block it carries; one left out is cleared, with two exceptions: violationFlags left out are kept, and atTimeOfName left out is copied from the defendant's name record when defendantNameId changes (or the citation has none yet) and otherwise kept; a snapshot is never removed. A court is required when the agency's Court picklist setting says so. Texas details are ignored outside Texas.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateCitationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CitationDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Save the citation's fields, its defendant snapshot, officer, vehicle and offense, and its incident and charge links (requires the lock)",
+        "tags": [
+          "Citations"
+        ]
+      }
+    },
+    "/api/v1/citations/{id}/charge-statute": {
+      "get": {
+        "description": "204 when no linked charge gives one.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CitationChargeStatuteDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "The statute and section the citation's charges give, which its print uses when its own section is blank",
+        "tags": [
+          "Citations"
+        ]
+      }
+    },
+    "/api/v1/citations/{id}/charges": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RecordChargeDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The charges on the citation",
+        "tags": [
+          "Citations"
+        ]
+      }
+    },
+    "/api/v1/citations/{id}/incidents": {
+      "get": {
+        "description": "Refused (403) when your roles cannot read incidents, or the agency switched incidents off: the list is withheld rather than returned empty.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/IncidentCitationLinkDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The incidents the citation is linked to",
+        "tags": [
+          "Citations"
+        ]
+      }
+    },
+    "/api/v1/citations/{id}/issue": {
+      "post": {
+        "description": "Needs your own lock on the citation (409 record.lock.required otherwise). Refused (422 citation.issue.incomplete, with problems) until it carries every element the law and the agency's settings require; GET issue-check lists them first. An issued citation cannot be set back, and is corrected only under your own lock.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CitationDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Issue the citation: from now on it is the charging document the defendant holds",
+        "tags": [
+          "Citations"
+        ]
+      }
+    },
+    "/api/v1/citations/{id}/issue-check": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CitationIssueCheckResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "What keeps the citation from being issued (problems), and what an issued one should be told (warnings)",
+        "tags": [
+          "Citations"
+        ]
+      }
+    },
+    "/api/v1/citations/{id}/lock": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Release the edit lock you hold",
+        "tags": [
+          "Citations"
+        ]
+      },
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Acquire the citation's edit lock",
+        "tags": [
+          "Citations"
+        ]
+      }
+    },
+    "/api/v1/citations/{id}/lock/renew": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Renew the edit lock you hold",
+        "tags": [
+          "Citations"
+        ]
+      }
+    },
+    "/api/v1/citations/{id}/lock/take-over": {
+      "post": {
+        "description": "Allowed where the agency's lock takeover setting includes one of your roles and you may edit citations. The former holder's next save is refused and told who took the lock and why.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Take over another user's live lock on the citation, with the reason",
+        "tags": [
+          "Citations"
+        ]
+      }
+    },
+    "/api/v1/citations/{id}/narratives": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/NarrativeDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The citation's narratives, in display order",
+        "tags": [
+          "Citations"
+        ]
+      },
+      "post": {
+        "description": "Refused (422) once the citation is deleted. 201 with the narrative; or with only { recordNumber } when your roles may add narratives but not read them.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRecordNarrativeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NarrativeDto"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Add a narrative to the citation",
+        "tags": [
+          "Citations"
+        ]
+      }
+    },
+    "/api/v1/citations/{id}/restore": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CitationDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Restore a deleted citation",
+        "tags": [
+          "Citations"
         ]
       }
     },
@@ -9520,6 +11368,40 @@
         "summary": "The charges linked to the incident",
         "tags": [
           "Incidents"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/citations": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CitationDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The citations linked to an incident",
+        "tags": [
+          "Citations"
         ]
       }
     },
@@ -13068,6 +14950,9 @@
     },
     {
       "name": "Arrests"
+    },
+    {
+      "name": "Citations"
     },
     {
       "name": "Modules"
