@@ -443,6 +443,7 @@ function IncidentEditor({
         incident={incident}
         actions={actions}
         pending={pending}
+        isSaving={sending}
         save={saveForTransition}
         onEditingEnded={async (a) => {
           // Close leaves edit mode and lets the lock go; void and delete release it on the server.

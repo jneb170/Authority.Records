@@ -205,17 +205,23 @@ test('Save cannot be pressed again while the save is still refreshing the report
   });
   let release: () => void = () => undefined;
   const held = new Promise<void>((resolve) => (release = resolve));
+  // Resolved when the first read after the save is held: the save's answer is in the cache by then.
+  let holding: () => void = () => undefined;
+  const isHolding = new Promise<void>((resolve) => (holding = resolve));
   await page.route(`**/api/v1/incidents/${id}`, async (route) => {
-    if (route.request().method() === 'GET' && puts.length > 0) await held;
+    if (route.request().method() === 'GET' && puts.length > 0) {
+      holding();
+      await held;
+    }
     await route.continue();
   });
 
   await page.getByRole('textbox', { name: 'Description' }).fill('Saved once.');
   await page.keyboard.press('Alt+s');
-  await expect.poll(() => puts.length).toBe(1);
-  // The save's answer is in the cache, its re-read is held: another Save does nothing.
+  await isHolding;
+  // The save's answer is in the cache and its re-read is held: the hotkey, and Enter in a one-line field, do nothing.
   await page.keyboard.press('Alt+s');
-  await page.getByRole('textbox', { name: 'Description' }).press('Enter');
+  await page.getByRole('textbox', { name: 'CFS number' }).press('Enter');
   release();
   await expect(page.getByText('Saved.')).toBeVisible();
   expect(puts).toHaveLength(1);

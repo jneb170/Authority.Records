@@ -26,8 +26,10 @@ function sameValues(a: unknown, b: unknown): boolean {
  *
  * `paused` while the screen's own save is in flight: a save puts its answer in the cache before it has finished, and a
  * refresh then would end the form's submitting state (`reset` always does), letting Save be pressed again with the
- * version the save began from, refused as someone else's change. The save resets the form itself when it is done; the
- * refresh runs again once `paused` is lifted.
+ * version the save began from, refused as someone else's change. The save resets the form itself when it is done. A
+ * read that arrived while paused is applied once `paused` is lifted; if none did, nothing runs, and a refused save keeps
+ * its submitted state (the resolver goes on re-validating as the user fixes what the server refused). A refresh keeps
+ * the submitted state and count either way.
  */
 export function useRefreshFromRead<T extends FieldValues>(
   form: { reset: UseFormReset<T>; getValues: UseFormGetValues<T> },
@@ -35,10 +37,15 @@ export function useRefreshFromRead<T extends FieldValues>(
   { paused = false }: { paused?: boolean } = {},
 ) {
   const { reset, getValues } = form;
+  // The read last applied: lifting the pause applies only a read that came meanwhile.
+  const applied = useRef<T | undefined>(undefined);
   useEffect(() => {
-    if (paused) return;
-    reset(defaults, { keepDirtyValues: true, keepDirty: true, keepErrors: true });
-    if (sameValues(getValues(), defaults)) reset(defaults, { keepErrors: true });
+    if (paused || applied.current === defaults) return;
+    applied.current = defaults;
+    const kept = { keepIsSubmitted: true, keepSubmitCount: true } as const;
+    reset(defaults, { ...kept, keepDirtyValues: true, keepDirty: true, keepErrors: true });
+    // Nothing left unsaved: the errors went with the edits they were about.
+    if (sameValues(getValues(), defaults)) reset(defaults, kept);
   }, [defaults, reset, getValues, paused]);
 }
 
