@@ -30,6 +30,8 @@ public sealed record FilingOptionDto(Guid Id, string Code, string Label);
 public sealed record FilingDefendantOptionDto(Guid NameId, string Name, string? DateOfBirth, string Roles, bool IsLikelyDefendant);
 
 /// <summary>An arrest linked to the incident, with its charges to start a filing from.</summary>
+/// <param name="Name">The arrestee from the name index; null when the arrest names no one, or for a reader who cannot
+/// read names (the id is kept, as a filing's defendant id is).</param>
 public sealed record FilingArrestOptionDto(
     Guid ArrestId,
     long RecordNumber,

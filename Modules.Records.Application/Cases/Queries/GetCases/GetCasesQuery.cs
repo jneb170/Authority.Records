@@ -109,7 +109,8 @@ internal static class CaseQueueReader
         // A typed term puts the incident whose number it is first, then numbers starting with it, ahead of the queue's
         // own order, so the number a person was given is not pushed off the first page by newer cases that merely
         // contain its digits (the API session's incident search, PR 15). Without a term every case ranks the same.
-        int Rank(CaseReadModel r) => term is null || r.IncidentNum == term ? 0 : r.IncidentNum.StartsWith(term) ? 1 : 2;
+        // Ordinal in memory, as the database compares in the queues it pages (round 2's nit).
+        int Rank(CaseReadModel r) => term is null || r.IncidentNum == term ? 0 : r.IncidentNum.StartsWith(term, StringComparison.Ordinal) ? 1 : 2;
         IOrderedQueryable<CaseReadModel> Ranked() => term is null
             ? query.OrderBy(_ => 0)
             : query.OrderBy(c => c.IncidentNum == term ? 0 : c.IncidentNum.StartsWith(term) ? 1 : 2);

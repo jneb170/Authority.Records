@@ -108,7 +108,8 @@ public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupS
             .OrderBy(a => RecordTimes.Instant(a.ArrestedAtUtc, a.ArrestedAt, clock.TimeZone))
             .Select(a => new FilingArrestOptionDto(
                 a.Id, a.RecordNumber, a.ArrestNum, RecordTimes.Instant(a.ArrestedAtUtc, a.ArrestedAt, clock.TimeZone), a.NameId,
-                a.NameId is { } id ? NameOf(id) : null,
+                // The arrestee's name is the name index's, so it is withheld without name.read, as the defendant's is.
+                a.NameId is { } id && access.CanReadNames ? NameOf(id) : null,
                 arrestCharges.Where(c => c.ArrestId == a.Id)
                     .Select(c => new FilingChargeOptionDto(
                         c.Id, c.OffenseName,

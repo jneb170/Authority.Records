@@ -33,10 +33,11 @@ public static class CaseFilingSupport
 
     /// <summary>
     /// Refusal for a packet (a preview, a filing or a disclosure) built by a user who cannot read all it carries: the
-    /// case and its incident, the people on the report and their places (roadmap 1.3, 1.25 slice D's access review).
+    /// case and its incident, the people on the report, their places and the narratives (roadmap 1.3, 1.25 slice D's
+    /// reviews).
     /// </summary>
     public const string HiddenRecords =
-        "A filing packet carries the incident, its people and its places, and you cannot read all of them. Ask someone who can to work on it.";
+        "A filing packet carries the incident, its people, its places and its narratives, and you cannot read all of them. Ask someone who can to work on it.";
 
     /// <summary>Refusal for a filing naming an arrest the user cannot read (roadmap 1.3).</summary>
     public const string HiddenArrest =

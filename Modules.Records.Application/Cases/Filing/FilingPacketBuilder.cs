@@ -44,6 +44,7 @@ public static class FilingPacketBuilder
         IApplicationDbContext db,
         ICaseAssigneeDirectory directory,
         IUserLookupService users,
+        ICurrentUserContext currentUser,
         Case caseRecord,
         CaseFiling filing,
         CaseFilingDisclosure? disclosure,
@@ -88,11 +89,13 @@ public static class FilingPacketBuilder
         if (arrest is not null && !db.Access.CanReadArrests)
             throw new InvalidOperationException(CaseFilingSupport.HiddenArrest);
 
-        // Likewise for the rest of what it carries: the case and its incident (reading cases needs incident.read), and the
-        // people on the report and their places. The commands need only case.work, so a role an agency edits to lack one
-        // of these is refused rather than shown what its roles do not let it read.
+        // Likewise for the rest of what it carries: the case and its incident (reading cases needs incident.read), the
+        // people on the report and their places, and the incident's narratives in full (records.read, as the narrative
+        // queries ask). The commands need only case.work, so a role an agency edits to lack one of these is refused
+        // rather than shown what its roles do not let it read.
         var access = db.Access;
-        if (!access.CanReadCases || !access.CanReadNames || !access.CanReadLocations)
+        if (!access.CanReadCases || !access.CanReadNames || !access.CanReadLocations
+            || !currentUser.HasPermission(Permissions.RecordsRead))
             throw new InvalidOperationException(CaseFilingSupport.HiddenRecords);
 
         var nameIds = involvements.Select(i => i.NameId).Append(filing.DefendantNameId).Distinct().ToList();

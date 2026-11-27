@@ -402,7 +402,10 @@ public sealed class CaseApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         Assert.Equal(JsonValueKind.Null, (await JsonAsync(await blind.GetAsync("/api/v1/cases/counts"))).GetProperty("toFileInCustodyOverdue").ValueKind);
         var blindForm = await JsonAsync(await blind.GetAsync($"{caseUrl}/filings"));
         Assert.Equal((JsonValueKind.Null, JsonValueKind.Null), (blindForm.GetProperty("arrests").ValueKind, blindForm.GetProperty("defendants").ValueKind));
-        Assert.Equal(JsonValueKind.Array, (await JsonAsync(await namesBlind.GetAsync($"{caseUrl}/filings"))).GetProperty("arrests").ValueKind);
+        // The arrest is shown to the investigator who reads arrests, but not its arrestee from the name index.
+        var namesBlindArrest = (await JsonAsync(await namesBlind.GetAsync($"{caseUrl}/filings"))).GetProperty("arrests")[0];
+        Assert.Equal((JsonValueKind.Null, defendant), (namesBlindArrest.GetProperty("name").ValueKind, namesBlindArrest.GetProperty("nameId").GetGuid()));
+        Assert.Equal(JsonValueKind.String, form.GetProperty("arrests")[0].GetProperty("name").ValueKind);
 
         // Naming a defendant needs name.read, as the form's list of them does; the same filing by a reader of names starts.
         var office = await host.AddPicklistItemAsync(agency, PicklistTypes.ProsecutorOffice, $"DA{Guid.NewGuid():N}"[..10], "District Attorney");
@@ -421,6 +424,41 @@ public sealed class CaseApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         Assert.Equal(JsonValueKind.String, (await JsonAsync(await admin.GetAsync($"{caseUrl}/filings"))).GetProperty("filings")[0]
             .GetProperty("defendantName").ValueKind);
         await Problem.ReadAsync(await namesBlind.PostAsync($"/api/v1/filings/{filingId}/packet", new { }), HttpStatusCode.UnprocessableEntity);
+        Assert.True((await JsonAsync(await admin.PostAsync($"/api/v1/filings/{filingId}/packet", new { }))).GetProperty("isPreview").GetBoolean());
+    }
+
+    [Fact]
+    public async Task TheFilingPacket_IsNotBuilt_ForAnInvestigatorWhoCannotReadNarratives()
+    {
+        // The packet carries every narrative on the incident in full, so an investigator role edited to lack only
+        // records.read (the narrative queries' permission) is refused its preview, its filing and its disclosure.
+        var agency = await NewAgencyAsync();
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Investigator,
+            RolePermissions.For(RoleNames.Investigator).Where(p => p != Permissions.RecordsRead).ToArray());
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
+        var investigatorAccount = await host.CreateUserAsync(RoleNames.Investigator, agency);
+        using var narrativesBlind = await host.SignedInAsync(investigatorAccount);
+        var opened = await OpenCaseAsync(admin);
+        await JsonAsync(await admin.PostAsync($"/api/v1/cases/{opened.CaseId}/assign", new { investigatorUserId = investigatorAccount.UserId }));
+        var defendant = await CreatePersonAsync(admin);
+        await CreateArrestAsync(admin, defendant, opened.IncidentId);
+        var office = await host.AddPicklistItemAsync(agency, PicklistTypes.ProsecutorOffice, $"DA{Guid.NewGuid():N}"[..10], "District Attorney");
+        var filingId = (await JsonAsync(await narrativesBlind.PostAsync($"/api/v1/cases/{opened.CaseId}/filings", new
+        {
+            defendantNameId = defendant, prosecutorOfficeId = office, custodyStatus = CaseFilings.OnBond,
+            charges = new[] { new { chargeId = await host.AddChargeAsync(agency) } },
+        }), HttpStatusCode.Created)).GetProperty("id").GetGuid();
+
+        foreach (var response in new[]
+        {
+            await narrativesBlind.PostAsync($"/api/v1/filings/{filingId}/packet", new { }),
+            await narrativesBlind.PostAsync($"/api/v1/filings/{filingId}/file", new { method = CaseFilings.Email, certified = true }),
+        })
+        {
+            var problem = await Problem.ReadAsync(response, HttpStatusCode.UnprocessableEntity);
+            Assert.Contains("narratives", problem.GetProperty("detail").GetString());
+        }
+
         Assert.True((await JsonAsync(await admin.PostAsync($"/api/v1/filings/{filingId}/packet", new { }))).GetProperty("isPreview").GetBoolean());
     }
 

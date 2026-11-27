@@ -41,7 +41,8 @@ public sealed class CreateCitationHandler : IRequestHandler<CreateCitationComman
             throw new InvalidOperationException("Select an active agency before creating a citation.");
 
         // The incidents to link, found before a citation number is taken: a link to a voided or archived incident is
-        // refused (the conductor's ruling, 1.25 PR 8's IncidentLinkRules), and a refused create uses no number.
+        // refused (the conductor's ruling, 1.25 PR 8's IncidentLinkRules), so that refusal uses no number. (Refusals made
+        // at the final save, such as a pending review, still come after the counter's.)
         var incidentRecordNumbers = request.IncidentRecordNumbers
             .Distinct()
             .ToList();
