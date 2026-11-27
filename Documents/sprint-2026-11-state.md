@@ -889,3 +889,18 @@ what other decisions are needed: none block the sprint (theme pick, required che
      green on every master push run through d28104e9; QA measured the search at 130 to
      280 ms cold. Data- or order-dependent on PR merge refs. Arrests (web) and QA on it
      since 00:52; **#300 is blocked by it; decide by 02:30 how to land #300 if no fix.**
+- 00:45 Incidents (web): the lifecycle flake fix is on #308 (20 of 20 locally). Real cause:
+  the lock release invalidates the record's queries in the same tick as the delete, so an
+  `enabled` computed at render time is stale; fix is `enabled` as a function of the cached
+  record (`unlessDeleted(queryClient, id)`). Corrected pattern sent to Names, Locations
+  and Arrests (web) at 00:47.
+- 00:48 QA on `arrests.spec.ts:189`: cannot reproduce (a failing head built and run as CI
+  does passed 50 of 50). Lead: the incident search reads `IncidentReadModels`; the failing
+  job's app log shows `OperationCanceledException` in `AppDbContext.SaveChangesAsync`
+  during immediate dispatch just before the failures; a failed immediate dispatch waits
+  for the outbox. Actions 00:52: Arrests (web) adds a response capture and a bounded poll
+  to both tests (small `web/e2e` PR; **send its SHA to #300, #304, #292**); **new session
+  `session_01NCKqUgeCVgwPtxa8gVihLX`** (`claude/sprint-dispatch-cancel`, Opus 5.5 `xhigh`)
+  investigates whether a request's cancellation reaches the post-commit dispatch and
+  leaves a read model stale; reports within 30 minutes whether the hypothesis holds.
+- #292: re-run green, then one more round for a real conflict with #303; in CI.
