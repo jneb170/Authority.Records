@@ -108,10 +108,9 @@ public static class VehicleMatcher
         if (!evidence.Any(e => e.Points > 0))
             return VehicleMatchResult.None;
 
-        if (probe.MakeCode is not null && candidate.MakeCode is not null
-            && !string.Equals(probe.MakeCode, candidate.MakeCode, StringComparison.Ordinal))
+        if (MakesDiffer(probe.MakeCode, candidate.MakeCode))
             evidence.Add(VehicleMatchEvidence.DifferentMake);
-        if (probe.ModelYear is { } a && candidate.ModelYear is { } b && Math.Abs(a - b) > 1)
+        if (YearsDiffer(probe.ModelYear, candidate.ModelYear))
             evidence.Add(VehicleMatchEvidence.DifferentYear);
 
         var ordered = evidence.OrderByDescending(e => e.Strength).ToList();
@@ -182,6 +181,15 @@ public static class VehicleMatcher
         if (best is not null)
             evidence.Add(best);
     }
+
+    /// <summary>Whether a make or model year says two vehicles are not the same one (the conflicts of the evidence table).</summary>
+    public static bool Contradicts(string? makeA, int? yearA, string? makeB, int? yearB) =>
+        MakesDiffer(makeA, makeB) || YearsDiffer(yearA, yearB);
+
+    private static bool MakesDiffer(string? a, string? b) =>
+        a is not null && b is not null && !string.Equals(a, b, StringComparison.Ordinal);
+
+    private static bool YearsDiffer(int? a, int? b) => a is { } x && b is { } y && Math.Abs(x - y) > 1;
 
     /// <summary>VINs this long or longer that differ from a standard VIN are still specific enough to be very strong.</summary>
     public const int UncheckedVinMinLength = 11;
