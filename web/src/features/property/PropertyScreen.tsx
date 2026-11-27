@@ -23,6 +23,7 @@ import { StatusMessage } from '../../components/StatusMessage';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import { LockBanner } from '../../locks/LockBanner';
 import { useRecordLock } from '../../locks/useRecordLock';
+import { useEditBaseVersion, useRefreshFromRead } from '../../components/formRefresh';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
 import {
   crossReferencesQuery,
@@ -119,10 +120,11 @@ function PropertyEditor({
 
   // A fresh read (after a save, on focus, after Modify) replaces every value the user has not edited and keeps the
   // edits, so a change another user saved while this user's lock had lapsed shows up and is not sent back as this
-  // screen first loaded it (toDetailsInput does the same for the save itself).
-  useEffect(() => {
-    reset(defaults, { keepDirtyValues: true });
-  }, [defaults, reset]);
+  // screen first loaded it (components/formRefresh.ts; toDetailsInput does the same for the save itself).
+  useRefreshFromRead(form, defaults);
+  // The version the edits on screen began from (#278), sent with the save: refused with `concurrency` if someone saved
+  // the item meanwhile (after a lapse or a take-over), rather than undoing their work.
+  const baseVersion = useEditBaseVersion(item.version, formState.isDirty);
 
   // Renew the lock on input, as the other record screens do.
   useEffect(() => {
@@ -185,6 +187,7 @@ function PropertyEditor({
         const result = await saveProperty(
           item.id,
           toDetailsInput(values, latest, (f) => Boolean(formState.dirtyFields[f])),
+          baseVersion.current,
         );
         await queryClient.invalidateQueries({ queryKey: propertyKeys.detail(item.id) });
         await queryClient.invalidateQueries({ queryKey: ['property', 'list'] });

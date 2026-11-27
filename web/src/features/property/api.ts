@@ -153,10 +153,13 @@ export const createProperty = async (body: CreatePropertyRequest) => {
   };
 };
 
-/** Saves the details: the changed fields and cross-references, or undefined (204) for a role that may not read. */
-export const saveProperty = async (id: string, details: PropertyDetailsInput) => {
+/**
+ * Saves the details: the changed fields and cross-references, or undefined (204) for a role that may not read.
+ * `expectedVersion` is the item's version when the edit began: a save over a newer one is a 409 `concurrency`.
+ */
+export const saveProperty = async (id: string, details: PropertyDetailsInput, expectedVersion: string | undefined) => {
   const saved: unknown = await unwrap(() =>
-    api.PUT('/api/v1/property/{id}', { params: { path: { id } }, body: { details } }),
+    api.PUT('/api/v1/property/{id}', { params: { path: { id } }, body: { details, expectedVersion } }),
   );
   return hasField(saved, 'crossReferences') ? (saved as UpdatePropertyResult) : undefined;
 };

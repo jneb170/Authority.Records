@@ -83,24 +83,43 @@ const factsShape = {
   locationId: z.string().nullable(),
   ownerNameId: z.string().nullable(),
   remarks: z.string().max(factLimits.remarks, `The remarks cannot be longer than ${factLimits.remarks} characters.`),
-  drugLines: z.array(drugLine).max(factLimits.drugLines, `At most ${factLimits.drugLines} drug lines.`),
+  // Checked in factsRules, and only for drugs (10): drug lines are not shown, nor sent, for any other item.
+  drugLines: z.array(z.object({ drugTypeId: z.string(), quantity: z.string(), measurementId: z.string() })),
 };
 
-const valueNotBoth = (v: { value: string; isValueUnknown: boolean }, ctx: z.RefinementCtx) => {
+/** The rules across fields: a value or unknown, not both; drug lines only for drugs, each one complete. */
+const factsRules = (
+  v: { value: string; isValueUnknown: boolean; drugLines: DrugLineValues[] },
+  ctx: z.RefinementCtx,
+  isDrugs: boolean,
+) => {
   if (v.isValueUnknown && v.value.trim() !== '')
     ctx.addIssue({ code: 'custom', path: ['value'], message: 'Give a value or say it is unknown, not both.' });
+  if (!isDrugs) return;
+  if (v.drugLines.length > factLimits.drugLines)
+    ctx.addIssue({ code: 'custom', path: ['drugLines'], message: `At most ${factLimits.drugLines} drug lines.` });
+  v.drugLines.forEach((line, i) => {
+    const r = drugLine.safeParse(line);
+    if (!r.success)
+      for (const issue of r.error.issues)
+        ctx.addIssue({ code: 'custom', path: ['drugLines', i, ...issue.path], message: issue.message });
+  });
 };
 
-export const factsFormSchema = z.object(factsShape).superRefine(valueNotBoth);
+/** The facts form; `isDrugs` when the item is described as drugs (10), the only items with drug lines. */
+export const factsFormSchema = (isDrugs: boolean) =>
+  z.object(factsShape).superRefine((v, ctx) => factsRules(v, ctx, isDrugs));
 
 /**
  * The link form. `today` is the agency's date (never after it); `incidentDate` the incident's local date when it has
- * one (never before it); `isRecovered` tells whether the chosen role is Recovered, whose date is required (DE 17).
+ * one (never before it); `isRecovered` tells whether the chosen role is Recovered, whose date is required (DE 17);
+ * `isDrugs` whether the chosen item is drugs (10).
  */
 export function linkFormSchema(
   today: string,
   incidentDate: string | undefined,
   isRecovered: (roleId: string) => boolean,
+  isDrugs: boolean,
 ) {
   return z
     .object({
@@ -109,7 +128,7 @@ export function linkFormSchema(
       involvedOn: z.string(),
     })
     .superRefine((v, ctx) => {
-      valueNotBoth(v, ctx);
+      factsRules(v, ctx, isDrugs);
       dateIssues(v.involvedOn, v.roleId, today, incidentDate, isRecovered).forEach((message) =>
         ctx.addIssue({ code: 'custom', path: ['involvedOn'], message }),
       );
@@ -249,4 +268,48 @@ export function formatValue(entry: Pick<ReportProperty, 'value' | 'isValueUnknow
   if (entry.isValueUnknown) return 'Unknown';
   if (entry.value == null) return undefined;
   return `$${entry.value.toLocaleString('en-US')}`;
+}
+
+/** What the error summary calls one drug line's field. */
+const drugFieldLabels: Record<keyof DrugLineValues, string> = {
+  drugTypeId: 'type',
+  quantity: 'quantity',
+  measurementId: 'measurement',
+};
+
+/**
+ * The form's errors as the error summary lists them: the fields' own, and each drug line's field by its path
+ * (`drugLines.0.drugTypeId`, the id DrugLine gives its control), so a failed submit with an incomplete drug line is
+ * announced and links to the field to fix. Labels say which drug ("Drug 1: type").
+ */
+export function summaryOfFactsErrors(errors: Record<string, unknown>): {
+  errors: Record<string, { message: string }>;
+  labels: Record<string, string>;
+} {
+  const flat: Record<string, { message: string }> = {};
+  const labels: Record<string, string> = { ...factsLabels };
+  const messageOf = (e: unknown) =>
+    e && typeof e === 'object' && 'message' in e && typeof e.message === 'string' && e.message ? e.message : undefined;
+  for (const [name, error] of Object.entries(errors)) {
+    if (name !== 'drugLines') {
+      const message = messageOf(error);
+      if (message) flat[name] = { message };
+      continue;
+    }
+    // The list's own error (too many lines), then each line's fields.
+    const listMessage = messageOf(error) ?? messageOf((error as { root?: unknown } | undefined)?.root);
+    if (listMessage) flat.drugLines = { message: listMessage };
+    if (Array.isArray(error))
+      error.forEach((line: unknown, i) => {
+        if (!line || typeof line !== 'object') return;
+        for (const field of Object.keys(drugFieldLabels) as (keyof DrugLineValues)[]) {
+          const message = messageOf((line as Record<string, unknown>)[field]);
+          if (!message) continue;
+          const path = `drugLines.${i}.${field}`;
+          flat[path] = { message };
+          labels[path] = `Drug ${i + 1}: ${drugFieldLabels[field]}`;
+        }
+      });
+  }
+  return { errors: flat, labels };
 }

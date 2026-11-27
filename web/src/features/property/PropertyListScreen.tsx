@@ -275,15 +275,24 @@ function Filters({ params, onApply }: { params: PropertyListParams; onApply: (f:
     all: params.all,
   });
   const [heldBack, setHeldBack] = useState(false);
-  const { data: descriptions } = useQuery(picklistQuery(PropertyPicklists.description));
-  const { data: articles } = useQuery(picklistQuery(PropertyPicklists.articleType));
+  // The code filters choose from the agency's picklists (picklist.read); without it they are not offered.
+  const user = useCurrentUser();
+  const canReadPicklists = hasPermission(user, Permissions.picklistRead);
+  const { data: descriptions } = useQuery({
+    ...picklistQuery(PropertyPicklists.description),
+    enabled: canReadPicklists,
+  });
+  const { data: articles } = useQuery({ ...picklistQuery(PropertyPicklists.articleType), enabled: canReadPicklists });
   const set = (change: Partial<PropertyFilters>) => setValues((v) => ({ ...v, ...change }));
   const first = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    // The filters go into the address: text shaped like a serial is held back, and searched with the number search.
-    if (looksLikeNumber(values.q) || looksLikeNumber(values.make) || looksLikeNumber(values.model)) {
+    // The filters go into the address: description text shaped like a serial is held back, and searched with the
+    // number search. Make and model are not checked: a model number ("SM-G991U", "WD40EFRX") is shared by every unit
+    // made, not a number that tells one item apart, and no rule on its shape tells it from a serial.
+    if (looksLikeNumber(values.q)) {
       setHeldBack(true);
+      first.current?.focus();
       return;
     }
     setHeldBack(false);
@@ -313,19 +322,27 @@ function Filters({ params, onApply }: { params: PropertyListParams; onApply: (f:
             : undefined
         }
       />
-      <SelectField
-        label="Property description"
-        options={[
-          { id: '', label: 'All descriptions' },
-          ...(descriptions ?? []).map((d) => ({ id: d.value, label: `${d.value} · ${d.label}` })),
-          ...(values.code && descriptions && !descriptions.some((d) => d.value === values.code)
-            ? [{ id: values.code, label: values.code }]
-            : []),
-        ]}
-        selectedKey={values.code ?? ''}
-        onSelectionChange={(code) => set({ code: code || undefined })}
-      />
-      {(articles?.length ?? 0) > 0 || values.article ? (
+      {!canReadPicklists && (
+        <p className={`${styles.muted} ${styles.filterWide}`}>
+          Your role cannot read the agency's picklists, so the property description and article type filters are not
+          offered.
+        </p>
+      )}
+      {canReadPicklists && (
+        <SelectField
+          label="Property description"
+          options={[
+            { id: '', label: 'All descriptions' },
+            ...(descriptions ?? []).map((d) => ({ id: d.value, label: `${d.value} · ${d.label}` })),
+            ...(values.code && descriptions && !descriptions.some((d) => d.value === values.code)
+              ? [{ id: values.code, label: values.code }]
+              : []),
+          ]}
+          selectedKey={values.code ?? ''}
+          onSelectionChange={(code) => set({ code: code || undefined })}
+        />
+      )}
+      {canReadPicklists && ((articles?.length ?? 0) > 0 || values.article) ? (
         <SelectField
           label="Article type"
           options={[

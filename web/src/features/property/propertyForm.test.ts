@@ -104,13 +104,23 @@ describe('the property form', () => {
   });
 
   it('checks the column sizes and the firearm formats', () => {
+    const gun = { ...laptop, propertyDescriptionCode: '13' };
     expect(issues({ ...laptop, serialNumber: 'A'.repeat(31) }).serialNumber).toMatch(/30 letters and digits/);
     expect(issues({ ...laptop, make: 'x'.repeat(51) }).make).toMatch(/50 characters/);
-    expect(issues({ ...laptop, caliber: '9mm' }).caliber).toMatch(/digits only/);
-    expect(issues({ ...laptop, barrelLength: '0' }).barrelLength).toMatch(/over 0/);
-    expect(issues({ ...laptop, barrelLength: '100' }).barrelLength).toMatch(/no more than 99.9/);
-    expect(issues({ ...laptop, barrelLength: 'long' }).barrelLength).toMatch(/number of inches/);
+    expect(issues({ ...gun, caliber: '9mm' }).caliber).toMatch(/digits only/);
+    expect(issues({ ...gun, barrelLength: '0' }).barrelLength).toMatch(/over 0/);
+    expect(issues({ ...gun, barrelLength: '100' }).barrelLength).toMatch(/no more than 99.9/);
+    expect(issues({ ...gun, barrelLength: 'long' }).barrelLength).toMatch(/number of inches/);
+    expect(issues({ ...gun, finish: 'x'.repeat(51) }).finish).toMatch(/50 characters/);
     expect(barrelLengthOf('4.25')).toBe(4.3);
+  });
+
+  it('never blocks a save on a field it does not show: firearm fields off code 13, the serial off Known', () => {
+    // The firearm card shows for firearms (13) only; values typed before the description changed are not checked.
+    expect(issues({ ...laptop, caliber: '9mm', barrelLength: 'long', finish: 'x'.repeat(51) })).toEqual({});
+    // The serial field shows only while its state is Known.
+    expect(issues({ ...laptop, serialNumberState: 'Unknown', serialNumber: 'A'.repeat(41) })).toEqual({});
+    expect(issues({ ...laptop, serialNumberState: 'None', serialNumber: '---' })).toEqual({});
   });
 
   it('puts the server’s errors on their fields', () => {

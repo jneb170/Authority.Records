@@ -26,6 +26,25 @@ export interface IncidentPropertyRules {
 }
 
 export function incidentPropertyRules(incident: Incident, user: CurrentUser): IncidentPropertyRules {
+  const byStatus = rulesByStatus(incident, user);
+  // A role is chosen from the agency's PropertyInvolvementRole picklist: without picklist.read none can be listed, so
+  // nothing that needs one (a link, a change of role or date) is offered.
+  if (hasPermission(user, Permissions.picklistRead) || !(byStatus.canLink || byStatus.canChangeRole('5')))
+    return byStatus;
+  return {
+    ...byStatus,
+    canLink: false,
+    canChangeRole: () => false,
+    reason: [
+      byStatus.reason,
+      "Your role cannot read the agency's picklists, so no role can be chosen for an item here.",
+    ]
+      .filter(Boolean)
+      .join(' '),
+  };
+}
+
+function rulesByStatus(incident: Incident, user: CurrentUser): IncidentPropertyRules {
   // Every write to a report's property needs records.write and property.read (PropertyReportRules.EnsureCanReadProperty);
   // the section is shown only with property.read.
   const mayWrite = hasPermission(user, Permissions.recordsWrite) && hasPermission(user, Permissions.propertyRead);

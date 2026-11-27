@@ -4,6 +4,8 @@
 // save sends it back unchanged unless the user picks another. Firearm fields show only for firearms (13).
 import { useQuery } from '@tanstack/react-query';
 import { useController, useWatch, type Control } from 'react-hook-form';
+import { Permissions } from '../../auth/permissions';
+import { hasPermission, useCurrentUser } from '../../auth/session';
 import { fieldId, FormTextField } from '../../components/form';
 import { SelectField, TextField } from '../../components/fields';
 import { PropertyPicklists, SerialStates, picklistQuery, type PicklistItem } from './api';
@@ -17,6 +19,9 @@ export interface CodeLabels {
   gunTypeCode?: string | null | undefined;
   gunMakeCode?: string | null | undefined;
 }
+
+/** Said where a code is chosen from the agency's picklists and the user's role cannot read them (picklist.read). */
+export const noPicklistsHint = "Your role cannot read the agency's picklists, so this cannot be changed here.";
 
 export const serialStateOptions = [
   { id: SerialStates.known, label: 'Known: enter it below' },
@@ -84,14 +89,23 @@ function CodeField({
   emptyHint?: string;
 }) {
   const { field, fieldState } = useController({ name, control });
-  const { data: items, error } = useQuery(picklistQuery(picklist));
+  const user = useCurrentUser();
+  // The codes are the agency's picklists (picklist.read). Without it, or when they cannot be read, the code is shown
+  // as stored, with the record's label, and cannot be changed here; a save sends it back unchanged.
+  const canReadPicklists = hasPermission(user, Permissions.picklistRead);
+  const { data: items, error } = useQuery({ ...picklistQuery(picklist), enabled: canReadPicklists });
   const value = field.value ?? '';
   const id = fieldId(formId, name);
   const label = propertyLabels[name];
-  // Without picklist.read (a 403) the code is shown as stored and cannot be changed here.
-  if (isReadOnly || error)
+  if (isReadOnly || error || !canReadPicklists)
     return (
-      <TextField id={id} label={label} value={codeLabel(items, value, loadedLabel, Boolean(showCode))} isReadOnly />
+      <TextField
+        id={id}
+        label={label}
+        value={codeLabel(items, value, loadedLabel, Boolean(showCode))}
+        isReadOnly
+        description={!isReadOnly && !canReadPicklists ? noPicklistsHint : undefined}
+      />
     );
   return (
     <SelectField

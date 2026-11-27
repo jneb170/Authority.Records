@@ -3,7 +3,7 @@ import type { CurrentUser } from '../../auth/session';
 import { incidentPropertyRules } from './incidentRules';
 
 const user = (...permissions: string[]) => ({ userId: 'u1', permissions }) as unknown as CurrentUser;
-const writer = user('records.write', 'property.read');
+const writer = user('records.write', 'property.read', 'picklist.read');
 const incident = (
   status: string,
   extra: Partial<{ isDeleted: boolean; isVoided: boolean; reviewStatus: string }> = {},
@@ -60,5 +60,13 @@ describe('what the incident’s Property section offers', () => {
       expect(r.canLink || r.canUnlink || r.canEditFacts('5')).toBe(false);
       expect(r.reason).toBeTruthy();
     }
+  });
+
+  it('offers no link or change of role without picklist.read, since no role can be listed; facts stay editable', () => {
+    const r = incidentPropertyRules(incident('Open'), user('records.write', 'property.read'));
+    expect(r.canLink).toBe(false);
+    expect(r.canChangeRole('7')).toBe(false);
+    expect(r.canEditFacts('7') && r.canUnlink && r.canRefresh).toBe(true);
+    expect(r.reason).toMatch(/picklists/);
   });
 });

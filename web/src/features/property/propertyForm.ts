@@ -82,6 +82,9 @@ const number = (label: string) =>
       `${label} cannot have more than ${propertyLimits.serial} letters and digits.`,
     );
 
+// The fields a section shows only for some items (the serial while its state is Known, the firearm card for code 13)
+// are checked only while they show: a hidden field never blocks a save with an error the user cannot see. Their
+// values are not sent then either (toDetailsInput).
 export const propertyFormSchema = z
   .object({
     // Required, and one of the NIBRS DE 15 codes (the select offers only those).
@@ -91,63 +94,72 @@ export const propertyFormSchema = z
     make: text(propertyLimits.make, 'The make'),
     model: text(propertyLimits.model, 'The model'),
     serialNumberState: z.enum([SerialStates.known, SerialStates.none, SerialStates.unknown]),
-    serialNumber: number('A serial number'),
+    serialNumber: z.string(),
     ownerAppliedNumber: number('An owner-applied number'),
     color: text(propertyLimits.color, 'The colour'),
     size: text(propertyLimits.size, 'The size'),
     description: text(propertyLimits.description, 'The description'),
-    gunTypeCode: text(propertyLimits.code, 'The gun type'),
-    gunMakeCode: text(propertyLimits.code, 'The gun make'),
-    // Digits only, up to 4, as NCIC writes it.
-    caliber: z
-      .string()
-      .trim()
-      .max(propertyLimits.caliber, `The caliber cannot be longer than ${propertyLimits.caliber} digits.`)
-      .refine(
-        (v) => /^\d*$/.test(v),
-        'The caliber is written in digits only, as NCIC does (9 for 9 mm, 12 for 12 gauge).',
-      ),
-    // Over 0 and up to 99.9 inches, checked as stored (rounded to tenths).
-    barrelLength: z
-      .string()
-      .trim()
-      .refine(
-        (v) => v === '' || barrelLengthOf(v) !== undefined,
-        'The barrel length is a number of inches, such as 4.5.',
-      )
-      .refine((v) => {
-        const n = barrelLengthOf(v);
-        return n === undefined || (n > 0 && n <= propertyLimits.barrelLengthMax);
-      }, `The barrel length must be over 0 and no more than ${propertyLimits.barrelLengthMax} inches.`),
-    finish: text(propertyLimits.finish, 'The finish'),
-    importer: text(propertyLimits.importer, 'The importer'),
+    gunTypeCode: z.string(),
+    gunMakeCode: z.string(),
+    caliber: z.string(),
+    barrelLength: z.string(),
+    finish: z.string(),
+    importer: z.string(),
   })
   .superRefine((v, ctx) => {
+    const issue = (path: keyof PropertyFormValues, message: string) =>
+      ctx.addIssue({ code: 'custom', path: [path], message });
+    const check = (path: keyof PropertyFormValues, schema: z.ZodType<string>) => {
+      const r = schema.safeParse(v[path]);
+      if (!r.success) issue(path, r.error.issues[0]?.message ?? 'Check this field.');
+    };
+
     // The serial is recorded only when its state is Known, and then it has a letter or a digit.
-    if (v.serialNumberState === SerialStates.known && !normalizeNumber(v.serialNumber))
-      ctx.addIssue({
-        code: 'custom',
-        path: ['serialNumber'],
-        message: 'Enter the serial number, or say that the item has none or that it is unknown.',
-      });
+    if (v.serialNumberState === SerialStates.known) {
+      if (!normalizeNumber(v.serialNumber))
+        issue('serialNumber', 'Enter the serial number, or say that the item has none or that it is unknown.');
+      else check('serialNumber', number('A serial number'));
+    }
     if (v.ownerAppliedNumber.trim() && !normalizeNumber(v.ownerAppliedNumber))
-      ctx.addIssue({
-        code: 'custom',
-        path: ['ownerAppliedNumber'],
-        message: 'An owner-applied number must have at least one letter or digit.',
-      });
-    if (v.isIdentifiable === '')
-      ctx.addIssue({
-        code: 'custom',
-        path: ['isIdentifiable'],
-        message: 'Say whether the item can be told apart from others like it.',
-      });
+      issue('ownerAppliedNumber', 'An owner-applied number must have at least one letter or digit.');
+
+    // Firearm details, only on an item described as firearms (13).
+    if (isFirearm(v.propertyDescriptionCode)) {
+      check('gunTypeCode', text(propertyLimits.code, 'The gun type'));
+      check('gunMakeCode', text(propertyLimits.code, 'The gun make'));
+      // Digits only, up to 4, as NCIC writes it.
+      check(
+        'caliber',
+        z
+          .string()
+          .trim()
+          .max(propertyLimits.caliber, `The caliber cannot be longer than ${propertyLimits.caliber} digits.`)
+          .refine(
+            (c) => /^\d*$/.test(c),
+            'The caliber is written in digits only, as NCIC does (9 for 9 mm, 12 for 12 gauge).',
+          ),
+      );
+      // Over 0 and up to 99.9 inches, checked as stored (rounded to tenths).
+      const barrel = v.barrelLength.trim();
+      if (barrel !== '') {
+        const n = barrelLengthOf(barrel);
+        if (n === undefined) issue('barrelLength', 'The barrel length is a number of inches, such as 4.5.');
+        else if (n <= 0 || n > propertyLimits.barrelLengthMax)
+          issue(
+            'barrelLength',
+            `The barrel length must be over 0 and no more than ${propertyLimits.barrelLengthMax} inches.`,
+          );
+      }
+      check('finish', text(propertyLimits.finish, 'The finish'));
+      check('importer', text(propertyLimits.importer, 'The importer'));
+    }
+
+    if (v.isIdentifiable === '') issue('isIdentifiable', 'Say whether the item can be told apart from others like it.');
     else if (v.isIdentifiable === 'no' && hasNumber(v))
-      ctx.addIssue({
-        code: 'custom',
-        path: ['isIdentifiable'],
-        message: 'An item with a serial number or an owner-applied number can be told apart, so it is identifiable.',
-      });
+      issue(
+        'isIdentifiable',
+        'An item with a serial number or an owner-applied number can be told apart, so it is identifiable.',
+      );
   });
 
 export type PropertyFormSchema = z.infer<typeof propertyFormSchema>;

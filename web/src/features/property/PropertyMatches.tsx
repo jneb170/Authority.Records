@@ -3,6 +3,7 @@
 // property.possible-duplicate). The candidates carry no serial or owner-applied number, only that they match; the
 // values sent stay in this component (not the URL, not the query cache, not browser storage).
 import { useEffect, useRef, useState } from 'react';
+import { Link } from '@tanstack/react-router';
 import { Check, ExternalLink, X } from 'lucide-react';
 import { ApiProblem, ProblemCodes } from '../../api/problems';
 import { Button } from '../../components/Button';
@@ -59,18 +60,19 @@ export function MatchCard({
   return (
     <li className={styles.match}>
       <div className={styles.matchHead}>
-        <a
-          href={`/app/property/${candidate.propertyItemId}`}
-          {...(newTab ? { target: '_blank', rel: 'noreferrer' } : {})}
-        >
-          <span className={styles.recordNumber}>No. {candidate.recordNumber}</span> {title}
-          {newTab && (
-            <>
-              <ExternalLink aria-hidden="true" width="0.9em" height="0.9em" />
-              <span className="sr-only"> (opens in a new tab)</span>
-            </>
-          )}
-        </a>
+        {newTab ? (
+          // A new tab, so the form being filled in is not left.
+          <a href={`/app/property/${candidate.propertyItemId}`} target="_blank" rel="noreferrer">
+            <span className={styles.recordNumber}>No. {candidate.recordNumber}</span> {title}
+            <ExternalLink aria-hidden="true" width="0.9em" height="0.9em" />
+            <span className="sr-only"> (opens in a new tab)</span>
+          </a>
+        ) : (
+          // In the app, so the screen's guard for unsaved changes asks before it is left.
+          <Link to="/property/$propertyId" params={{ propertyId: candidate.propertyItemId }}>
+            <span className={styles.recordNumber}>No. {candidate.recordNumber}</span> {title}
+          </Link>
+        )}
         <span className={styles.badge}>
           {strengthLabel(candidate.strength)} · {candidate.score}
         </span>

@@ -16,6 +16,7 @@ import { ErrorSummary, Form, applyServerErrors, serverFieldKey } from '../../com
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
+import { landingEntry } from '../../layout/areas';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import { createProperty, propertyKeys } from './api';
 import './notice';
@@ -50,6 +51,17 @@ export function PropertyCreateScreen() {
       <>
         <PageHeader eyebrow="Master Property Index" title="New property item" />
         <StatusMessage kind="info">You can search the property index but not add to it.</StatusMessage>
+      </>
+    );
+  // The property description, which every item needs, is chosen from the agency's picklist (picklist.read).
+  if (!hasPermission(user, Permissions.picklistRead))
+    return (
+      <>
+        <PageHeader eyebrow="Master Property Index" title="New property item" />
+        <StatusMessage kind="info">
+          Your role cannot read the agency's picklists, so an item's property description cannot be chosen and no item
+          can be added here.
+        </StatusMessage>
       </>
     );
   return <PropertyCreateForm />;
@@ -132,7 +144,15 @@ function PropertyCreateForm() {
     () => setFailedSubmits((n) => n + 1),
   );
 
-  const backToList = () => void navigate({ to: '/property', search: {} });
+  // Back to the list for a user who may read the index; a role that may add property without reading it (agencies
+  // edit their roles) cannot open the list, so it goes to its landing screen, or back.
+  const canReadIndex = hasPermission(user, Permissions.propertyRead);
+  const backToList = () => {
+    if (canReadIndex) return void navigate({ to: '/property', search: {} });
+    const landing = landingEntry(user);
+    if (landing) void navigate({ to: landing.to, search: {} });
+    else window.history.back();
+  };
   const bindings = useShortcuts({
     save: !formState.isSubmitting ? () => void submit() : undefined,
     release: backToList,
@@ -150,9 +170,13 @@ function PropertyCreateForm() {
       <nav aria-label="Breadcrumb" className={styles.breadcrumb}>
         <ol>
           <li>
-            <Link to="/property" search={{}}>
-              Property
-            </Link>
+            {canReadIndex ? (
+              <Link to="/property" search={{}}>
+                Property
+              </Link>
+            ) : (
+              'Property'
+            )}
           </li>
           <li aria-current="page">New item</li>
         </ol>

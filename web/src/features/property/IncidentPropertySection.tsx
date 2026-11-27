@@ -6,15 +6,14 @@
 // none); the report's status rules are the server's, mirrored in incidentRules.ts. The incident screen renders this
 // section only for a user who holds property.read: without it, the section is withheld, never shown empty.
 import { useEffect, useRef, useState } from 'react';
-import { useController, useFieldArray, useForm, useWatch, type Control } from 'react-hook-form';
+import { useController, useFieldArray, useForm, useWatch, type Control, type FieldErrors } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { CalendarDays, ExternalLink, Pencil, Plus, RefreshCw, Trash2, X } from 'lucide-react';
+import { CalendarDays, Pencil, Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import type { AgencySettings } from '../../api/agency';
 import { api, unwrap } from '../../api/client';
 import { locationQuery } from '../../api/lookups';
-import { ApiProblem, ProblemCodes } from '../../api/problems';
 import type { components } from '../../api/schema.gen';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
@@ -36,18 +35,16 @@ import {
   linkProperty,
   picklistQuery,
   propertyKeys,
-  propertyListQuery,
   refreshReportCopy,
   saveReportFacts,
-  searchBySerial,
   unlinkProperty,
   type PicklistItem,
-  type PropertyListItem,
   type ReportProperty,
 } from './api';
 import { itemTitle, serialText } from './display';
+import { ItemPicker, type ChosenItem } from './ItemPicker';
 import { incidentPropertyRules, type IncidentPropertyRules } from './incidentRules';
-import { isMatchable, looksLikeNumber } from './propertyForm';
+import { looksLikeNumber } from './propertyForm';
 import {
   calendarDate,
   dateIssues,
@@ -59,6 +56,7 @@ import {
   factsServerField,
   formatValue,
   isRecoveredValue,
+  summaryOfFactsErrors,
   linkFormSchema,
   toFacts,
   toLinkRequest,
@@ -69,6 +67,9 @@ import {
 import styles from './property.module.css';
 
 type Incident = components['schemas']['IncidentDto'];
+
+/** Said where a choice needs the agency's picklists and the user's role cannot read them (picklist.read). */
+const noPicklists = "Your role cannot read the agency's picklists, so this cannot be chosen here.";
 type NameDto = components['schemas']['NameDto'];
 type NameResult = components['schemas']['NameDto'];
 
@@ -128,6 +129,7 @@ export function IncidentPropertySection({ incident, settings, headingId }: Incid
               incidentDate={incidentDate}
               zone={zone}
               clock={settings.timeDisplayFormat}
+              settings={settings}
               onChanged={async (text) => {
                 await refresh();
                 setDone({ kind: 'success', text });
@@ -183,10 +185,12 @@ function EntryCard({
   incidentDate,
   zone,
   clock,
+  settings,
   onChanged,
 }: {
   entry: ReportProperty;
   incidentId: string;
+  settings: AgencySettings;
   rules: IncidentPropertyRules;
   today: string;
   incidentDate: string | undefined;
@@ -243,6 +247,7 @@ function EntryCard({
         <FactsForm
           entry={entry}
           incidentId={incidentId}
+          settings={settings}
           onCancel={back}
           onSaved={async () => {
             setMode('view');
@@ -329,18 +334,22 @@ function EntryCard({
 /** The report's copy of the item and the report's facts, as text. */
 function Facts({ entry, zone, clock }: { entry: ReportProperty; zone: string; clock: string }) {
   const user = useCurrentUser();
-  const valueSources = useQuery(picklistQuery(PropertyPicklists.valueSource));
+  // Without picklist.read the labels cannot be read: a drug line shows its NIBRS codes, a value source that one is set.
+  const canReadPicklists = hasPermission(user, Permissions.picklistRead);
+  const valueSources = useQuery({ ...picklistQuery(PropertyPicklists.valueSource), enabled: canReadPicklists });
   const drugTypes = useQuery({
     ...picklistQuery(PropertyPicklists.drugType),
-    enabled: entry.drugLines.length > 0,
+    enabled: canReadPicklists && entry.drugLines.length > 0,
   });
   const measurements = useQuery({
     ...picklistQuery(PropertyPicklists.drugMeasurement),
-    enabled: entry.drugLines.length > 0,
+    enabled: canReadPicklists && entry.drugLines.length > 0,
   });
   const value = formatValue(entry);
   const source = entry.valueSourceId
-    ? (valueSources.data?.find((s) => s.id === entry.valueSourceId)?.label ?? 'Not in your agency’s list')
+    ? !canReadPicklists
+      ? 'Recorded'
+      : (valueSources.data?.find((s) => s.id === entry.valueSourceId)?.label ?? 'Not in your agency’s list')
     : undefined;
   const label = (items: PicklistItem[] | undefined, code: string) =>
     items?.find((i) => i.value === code)?.label ?? code;
@@ -500,8 +509,10 @@ function FactsFields({
   settings: AgencySettings | undefined;
 }) {
   const user = useCurrentUser();
-  const valueSources = useQuery(picklistQuery(PropertyPicklists.valueSource));
+  const canReadPicklists = hasPermission(user, Permissions.picklistRead);
+  const valueSources = useQuery({ ...picklistQuery(PropertyPicklists.valueSource), enabled: canReadPicklists });
   const { field: unknown } = useController({ name: 'isValueUnknown', control });
+  const { field: valueField } = useController({ name: 'value', control });
   const { field: location, fieldState: locationState } = useController({ name: 'locationId', control });
   const { field: owner, fieldState: ownerState } = useController({ name: 'ownerNameId', control });
   // A stored source the agency has since retired stays an option, so a save sends it back unless the user picks another.
@@ -540,16 +551,28 @@ function FactsFields({
             onChange={(v) => {
               unknown.onChange(v);
               unknown.onBlur();
+              // A value and unknown cannot both be given: ticking the box clears the value it makes read only.
+              if (v) valueField.onChange('');
             }}
           />
         </div>
-        <FormSelect
-          formId={formId}
-          control={control}
-          name="valueSourceId"
-          label={factsLabels.valueSourceId}
-          options={sourceOptions}
-        />
+        {canReadPicklists ? (
+          <FormSelect
+            formId={formId}
+            control={control}
+            name="valueSourceId"
+            label={factsLabels.valueSourceId}
+            options={sourceOptions}
+          />
+        ) : (
+          <TextField
+            id={fieldId(formId, 'valueSourceId')}
+            label={factsLabels.valueSourceId}
+            value={source ? 'Recorded' : 'Not recorded'}
+            isReadOnly
+            description={noPicklists}
+          />
+        )}
       </div>
       <OwnerPicker
         id={fieldId(formId, 'ownerNameId')}
@@ -577,7 +600,12 @@ function FactsFields({
         />
         <p className={styles.muted}>Where it was recovered, found or seized, if that matters to this report.</p>
       </div>
-      {isDrugs && <DrugLines formId={formId} control={control} />}
+      {isDrugs &&
+        (canReadPicklists ? (
+          <DrugLines formId={formId} control={control} />
+        ) : (
+          <p className={styles.muted}>Drugs: {noPicklists} The drug lines recorded are kept as they are.</p>
+        ))}
       <FormTextField
         formId={formId}
         control={control}
@@ -769,131 +797,15 @@ function OwnerPicker({
   );
 }
 
-type Chosen = Pick<
-  PropertyListItem,
-  'id' | 'recordNumber' | 'propertyDescriptionCode' | 'propertyDescriptionLabel' | 'make' | 'model'
->;
-
-const findBy = [
-  { id: 'number', label: 'Serial or owner-applied number' },
-  { id: 'make', label: 'Make or brand' },
-  { id: 'description', label: 'Description' },
-] as const;
-type FindBy = (typeof findBy)[number]['id'];
-
-/**
- * Finds the item to put on the report: by part of its serial or owner-applied number (a POST, so the number never
- * travels in a URL or sits in the query cache), or by make or description (the list's filters).
- */
-function ItemPicker({ id, onChoose, error }: { id: string; onChoose: (item: Chosen) => void; error?: string }) {
-  const [by, setBy] = useState<FindBy>('number');
-  const [text, setText] = useState('');
-  const settled = useDebounced(text.trim());
-  const byNumber = by === 'number';
-  // Text shaped like a number is never put in the address, whatever the search is by.
-  const heldBack = !byNumber && looksLikeNumber(text);
-  const listParams = {
-    make: by === 'make' ? settled : undefined,
-    q: by === 'description' ? settled : undefined,
-    all: true,
-    sort: 'num',
-    desc: true,
-    page: 1,
-    size: 25,
-  };
-  const listed = useQuery({
-    ...propertyListQuery(listParams),
-    enabled: !byNumber && !heldBack && settled.length >= 2,
-  });
-  const [found, setFound] = useState<{ for: string; items: PropertyListItem[] }>();
-  const [numberError, setNumberError] = useState<unknown>();
-  useEffect(() => {
-    if (!byNumber || !isMatchable(settled)) return;
-    const controller = new AbortController();
-    searchBySerial(settled, 1, 25, controller.signal).then(
-      (page) => setFound({ for: settled, items: page.items }),
-      (e: unknown) => {
-        if (!controller.signal.aborted && !(e instanceof ApiProblem && e.code === ProblemCodes.validation))
-          setNumberError(e);
-      },
-    );
-    return () => controller.abort();
-  }, [byNumber, settled]);
-
-  const current = text.trim();
-  const items: PropertyListItem[] = byNumber
-    ? found && found.for === current && isMatchable(current)
-      ? found.items
-      : []
-    : !heldBack && settled === current && !listed.isPlaceholderData
-      ? (listed.data?.items ?? [])
-      : [];
-  const loading = byNumber ? isMatchable(current) && found?.for !== current : listed.isFetching || settled !== current;
-  return (
-    <div className={styles.stack}>
-      <div className={styles.fieldGrid}>
-        <SelectField
-          label="Find the item by"
-          options={findBy.map((f) => ({ id: f.id, label: f.label }))}
-          selectedKey={by}
-          onSelectionChange={(k) => {
-            setBy(k as FindBy);
-            setText('');
-          }}
-        />
-        <SearchComboBox<PropertyListItem>
-          id={id}
-          label="Item in the property index"
-          isRequired
-          description={
-            heldBack
-              ? 'That looks like a number: find it by serial or owner-applied number instead.'
-              : byNumber
-                ? 'At least four letters and digits of the number.'
-                : 'At least two letters.'
-          }
-          error={error}
-          inputValue={text}
-          onInputChange={setText}
-          items={items}
-          getKey={(p) => p.id}
-          textValue={(p) => `No. ${p.recordNumber} ${itemTitle(p)}`}
-          renderItem={(p) => (
-            <span>
-              <strong>{itemTitle(p)}</strong>
-              <span className={styles.muted}>
-                {' '}
-                · No. {p.recordNumber} · serial {serialText(p)}
-              </span>
-            </span>
-          )}
-          onChoose={(p) => {
-            onChoose(p);
-            setText('');
-          }}
-          isLoading={loading}
-          emptyText="No item in the index matches."
-          minLength={heldBack ? Number.POSITIVE_INFINITY : byNumber ? 4 : 2}
-        />
-      </div>
-      {numberError !== undefined && <ProblemMessage error={numberError} action="Could not search the numbers" />}
-      <p className={styles.muted}>
-        Not in the index yet?{' '}
-        <a href="/app/property/new" target="_blank" rel="noreferrer">
-          Add a new item
-          <ExternalLink aria-hidden="true" width="0.9em" height="0.9em" />
-          <span className="sr-only"> (opens in a new tab)</span>
-        </a>
-        , then find it here.
-      </p>
-    </div>
-  );
-}
-
 function useRoles(recoveredOnly: boolean) {
   const roles = useQuery(picklistQuery(PropertyPicklists.role));
   const items = (roles.data ?? []).filter((r) => !recoveredOnly || isRecoveredValue(r.value));
   return { roles: items, error: roles.error };
+}
+
+interface LinkContext {
+  isRecovered: (roleId: string) => boolean;
+  isDrugs: boolean;
 }
 
 /** Put an item on the report: the item, its role and date, and the report's facts. */
@@ -917,10 +829,16 @@ function LinkForm({
   const formId = `link-property-${incidentId}`;
   const { roles, error: rolesError } = useRoles(recoveredOnly);
   const isRecovered = (roleId: string) => isRecoveredValue(roles.find((r) => r.id === roleId)?.value);
-  const [item, setItem] = useState<Chosen>();
+  const [item, setItem] = useState<ChosenItem>();
   const [itemError, setItemError] = useState<string>();
-  const form = useForm<LinkFormValues>({
-    resolver: zodResolver(linkFormSchema(today, incidentDate, isRecovered)),
+  // The rules that depend on this render's state (the roles read, the item chosen) reach the resolver as the form's
+  // context, which react-hook-form passes as it is when the form is checked.
+  const form = useForm<LinkFormValues, LinkContext>({
+    resolver: (values, context, options) =>
+      zodResolver(
+        linkFormSchema(today, incidentDate, context?.isRecovered ?? (() => false), context?.isDrugs ?? false),
+      )(values, context, options),
+    context: { isRecovered, isDrugs: item?.propertyDescriptionCode === PropertyCodes.drugs },
     shouldFocusError: false,
     defaultValues: { ...emptyFacts(), roleId: '', involvedOn: '' },
   });
@@ -961,6 +879,8 @@ function LinkForm({
   );
 
   const roleId = useWatch({ control, name: 'roleId' });
+  // Each drug line's field is listed on its own, so a failed submit is announced and links to it.
+  const summary = summaryOfFactsErrors(formState.errors);
   return (
     <section className={styles.subform} aria-labelledby={`${formId}-title`}>
       <h3 id={`${formId}-title`} ref={heading} tabIndex={-1} className={styles.entryTitle}>
@@ -968,8 +888,8 @@ function LinkForm({
       </h3>
       <ErrorSummary
         formId={formId}
-        errors={formState.errors}
-        labels={factsLabels}
+        errors={summary.errors as FieldErrors<LinkFormValues>}
+        labels={summary.labels}
         other={[...(itemError ? [itemError] : []), ...unplaced]}
         submitCount={failedSubmits}
       />
@@ -999,6 +919,8 @@ function LinkForm({
             onChoose={(p) => {
               setItem(p);
               setItemError(undefined);
+              // Drug lines belong to drugs (10) only: entered for another item, they are dropped, not left hidden.
+              if (p.propertyDescriptionCode !== PropertyCodes.drugs) form.setValue('drugLines', []);
             }}
           />
         )}
@@ -1049,17 +971,19 @@ function LinkForm({
 function FactsForm({
   entry,
   incidentId,
+  settings,
   onCancel,
   onSaved,
 }: {
   entry: ReportProperty;
   incidentId: string;
+  settings: AgencySettings;
   onCancel: () => void;
   onSaved: () => Promise<void>;
 }) {
   const formId = `property-facts-${entry.involvementId}`;
   const form = useForm<FactsFormValues>({
-    resolver: zodResolver(factsFormSchema),
+    resolver: zodResolver(factsFormSchema(entry.propertyDescriptionCode === PropertyCodes.drugs)),
     shouldFocusError: false,
     defaultValues: factsOf(entry),
   });
@@ -1089,6 +1013,7 @@ function FactsForm({
     },
     () => setFailedSubmits((n) => n + 1),
   );
+  const summary = summaryOfFactsErrors(formState.errors);
   return (
     <section className={styles.subform} aria-labelledby={`${formId}-title`}>
       <h4 id={`${formId}-title`} ref={heading} tabIndex={-1} className={styles.entryTitle}>
@@ -1096,8 +1021,8 @@ function FactsForm({
       </h4>
       <ErrorSummary
         formId={formId}
-        errors={formState.errors}
-        labels={factsLabels}
+        errors={summary.errors as FieldErrors<FactsFormValues>}
+        labels={summary.labels}
         other={unplaced}
         submitCount={failedSubmits}
       />
@@ -1114,7 +1039,7 @@ function FactsForm({
           formId={formId}
           control={control}
           isDrugs={entry.propertyDescriptionCode === PropertyCodes.drugs}
-          settings={undefined}
+          settings={settings}
         />
         <div className={styles.formActions}>
           <Button variant="primary" type="submit" isDisabled={formState.isSubmitting}>

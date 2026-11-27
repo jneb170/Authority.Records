@@ -8,6 +8,7 @@ import {
   factsOf,
   factsServerField,
   formatValue,
+  summaryOfFactsErrors,
   linkFormSchema,
   toFacts,
   toLinkRequest,
@@ -28,26 +29,38 @@ const recovered = (roleId: string) => roleId === 'role-recovered';
 
 describe('the report’s facts', () => {
   it('takes a value or unknown, never both, and whole numbers in range', () => {
-    expect(issues(factsFormSchema, { ...emptyFacts(), value: '900', isValueUnknown: true }).value).toMatch(/not both/);
-    expect(issues(factsFormSchema, { ...emptyFacts(), value: '12.50' }).value).toMatch(/whole dollars/);
-    expect(issues(factsFormSchema, { ...emptyFacts(), value: '1,200' })).toEqual({});
-    expect(issues(factsFormSchema, { ...emptyFacts(), quantity: '0' }).quantity).toMatch(/1 to 999,999/);
-    expect(issues(factsFormSchema, { ...emptyFacts(), quantity: '1000000' }).quantity).toMatch(/1 to 999,999/);
+    expect(issues(factsFormSchema(true), { ...emptyFacts(), value: '900', isValueUnknown: true }).value).toMatch(
+      /not both/,
+    );
+    expect(issues(factsFormSchema(true), { ...emptyFacts(), value: '12.50' }).value).toMatch(/whole dollars/);
+    expect(issues(factsFormSchema(true), { ...emptyFacts(), value: '1,200' })).toEqual({});
+    expect(issues(factsFormSchema(true), { ...emptyFacts(), quantity: '0' }).quantity).toMatch(/1 to 999,999/);
+    expect(issues(factsFormSchema(true), { ...emptyFacts(), quantity: '1000000' }).quantity).toMatch(/1 to 999,999/);
+  });
+
+  it('checks drug lines only for drugs: a line left from another item never blocks a save it cannot show', () => {
+    const incomplete = { drugTypeId: '', quantity: '0.1234', measurementId: '' };
+    expect(issues(factsFormSchema(false), { ...emptyFacts(), drugLines: [incomplete] })).toEqual({});
+    expect(Object.keys(issues(factsFormSchema(true), { ...emptyFacts(), drugLines: [incomplete] })).sort()).toEqual([
+      'drugLines.0.drugTypeId',
+      'drugLines.0.measurementId',
+      'drugLines.0.quantity',
+    ]);
   });
 
   it('needs a drug type and measurement on each line, and a positive quantity with three decimals at most', () => {
     const line = { drugTypeId: '', quantity: '0.6', measurementId: 'm' };
-    expect(issues(factsFormSchema, { ...emptyFacts(), drugLines: [line] })['drugLines.0.drugTypeId']).toMatch(
+    expect(issues(factsFormSchema(true), { ...emptyFacts(), drugLines: [line] })['drugLines.0.drugTypeId']).toMatch(
       /drug type/,
     );
     expect(
-      issues(factsFormSchema, { ...emptyFacts(), drugLines: [{ ...line, drugTypeId: 't', quantity: '0.1234' }] })[
+      issues(factsFormSchema(true), { ...emptyFacts(), drugLines: [{ ...line, drugTypeId: 't', quantity: '0.1234' }] })[
         'drugLines.0.quantity'
       ],
     ).toMatch(/three decimals/);
     // Empty is allowed: "not reported" (XX) has no quantity, and the server checks which measurement it is.
     expect(
-      issues(factsFormSchema, { ...emptyFacts(), drugLines: [{ ...line, drugTypeId: 't', quantity: '' }] }),
+      issues(factsFormSchema(true), { ...emptyFacts(), drugLines: [{ ...line, drugTypeId: 't', quantity: '' }] }),
     ).toEqual({});
   });
 
@@ -107,7 +120,7 @@ describe('the report’s facts', () => {
 });
 
 describe('the link', () => {
-  const schema = linkFormSchema('2026-11-27', '2026-11-20', recovered);
+  const schema = linkFormSchema('2026-11-27', '2026-11-20', recovered, false);
   const base = { ...emptyFacts(), roleId: 'role-stolen', involvedOn: '' };
 
   it('needs a role, and the date for a recovery', () => {
@@ -116,6 +129,14 @@ describe('the link', () => {
     expect(issues(schema, { ...base, roleId: 'role-recovered' }).involvedOn).toBe(
       'Enter the date the item was recovered.',
     );
+  });
+
+  it('checks drug lines only when the item chosen is drugs', () => {
+    const v = { ...base, drugLines: [{ drugTypeId: '', quantity: '1', measurementId: 'm' }] };
+    expect(issues(linkFormSchema('2026-11-27', '2026-11-20', recovered, true), v)['drugLines.0.drugTypeId']).toMatch(
+      /drug type/,
+    );
+    expect(issues(schema, v)).toEqual({});
   });
 
   it('keeps the date between the incident and today', () => {
@@ -147,5 +168,31 @@ describe('display', () => {
     expect(formatValue({ value: 31500, isValueUnknown: false })).toBe('$31,500');
     expect(formatValue({ value: null, isValueUnknown: true })).toBe('Unknown');
     expect(formatValue({ value: null, isValueUnknown: false })).toBeUndefined();
+  });
+});
+
+describe('the error summary of the facts', () => {
+  it('lists each drug line’s field by its path, labelled by the drug, beside the other fields', () => {
+    const { errors, labels } = summaryOfFactsErrors({
+      value: { message: 'Give a value or say it is unknown, not both.' },
+      drugLines: [undefined, { drugTypeId: { message: 'Choose the drug type.' }, quantity: { message: 'Bad.' } }],
+    });
+    expect(errors).toEqual({
+      value: { message: 'Give a value or say it is unknown, not both.' },
+      'drugLines.1.drugTypeId': { message: 'Choose the drug type.' },
+      'drugLines.1.quantity': { message: 'Bad.' },
+    });
+    expect(labels['drugLines.1.drugTypeId']).toBe('Drug 2: type');
+    expect(labels['drugLines.1.quantity']).toBe('Drug 2: quantity');
+    expect(labels.value).toBe('Total value (whole dollars)');
+  });
+
+  it('keeps the list’s own error (too many lines)', () => {
+    expect(summaryOfFactsErrors({ drugLines: { message: 'At most 20 drug lines.' } }).errors).toEqual({
+      drugLines: { message: 'At most 20 drug lines.' },
+    });
+    expect(summaryOfFactsErrors({ drugLines: { root: { message: 'At most 20 drug lines.' } } }).errors).toEqual({
+      drugLines: { message: 'At most 20 drug lines.' },
+    });
   });
 });
