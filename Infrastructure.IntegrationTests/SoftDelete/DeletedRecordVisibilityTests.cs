@@ -180,6 +180,37 @@ public sealed class DeletedRecordVisibilityTests : MasterIndexHarness
             x => x.AggregateId == incidentId);
     }
 
+    [Fact]
+    public async Task A_deleted_incidents_number_and_text_are_withheld_from_rows_that_name_it_by_number_too()
+    {
+        // D30 with D17: an access row may name its incident by number only, so it never links; a deleted incident's
+        // number, and the row's text, are withheld from it too, and the number's search finds none of them.
+        var (_, recordNumber) = await DeletedIncidentWithChildrenAsync();
+        ActWith(Supervisor);
+        Assert.NotNull(await Send(new GetIncidentByRecordNumberQuery(recordNumber))); // read by number, as its page does
+
+        ActWith(Supervisor.Append(Permissions.AuditRead).ToHashSet());
+        var byNumber = (await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(PageSize: 200)))).Items
+            .Where(x => x.RecordType == "Incident" && x.AggregateId == Guid.Empty && x.RecordNumber == recordNumber)
+            .Select(x => x.Id)
+            .ToHashSet();
+        Assert.NotEmpty(byNumber);
+
+        ActWith(new HashSet<string>(Officer) { Permissions.AuditRead });
+        var rows = (await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(PageSize: 200)))).Items
+            .Where(x => byNumber.Contains(x.Id))
+            .ToList();
+        Assert.Equal(byNumber.Count, rows.Count);
+        Assert.All(rows, x =>
+        {
+            Assert.Equal(((long?)null, (string?)null, true), (x.RecordNumber, x.NavigationUrl, x.RecordDeleted));
+            Assert.Equal(AuditLogQueryExecutor.WithheldMessage, x.Message);
+            Assert.Empty(x.Payload);
+        });
+        Assert.DoesNotContain((await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(RecordNumber: recordNumber, PageSize: 200)))).Items,
+            x => byNumber.Contains(x.Id));
+    }
+
     /// <summary>A draft incident with a narrative, a charge and a person on it, then deleted.</summary>
     private async Task<(Guid IncidentId, long RecordNumber)> DeletedIncidentWithChildrenAsync()
     {

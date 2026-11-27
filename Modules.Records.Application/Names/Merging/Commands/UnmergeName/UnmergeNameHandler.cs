@@ -143,9 +143,11 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
             var moved = !involvement.IsDeleted && involvement.OwnerNameId == survivorId;
             if (moved)
                 involvement.MoveOwnerLink(survivorId, retiredId, merge.Id, null, userId);
-            Count(moved);
+            // Counted only when the reviewer can see it (D35), as for the people on reports above.
+            Count(moved, view.Sees(NameMergeEntryKinds.PropertyOwner, involvement.Id, null));
         }
-        kept += propertyOwnerIds.Count - owned.Count;
+        kept += propertyOwnerIds.Except(owned.Select(i => i.Id))
+            .Count(id => view.Sees(NameMergeEntryKinds.PropertyOwner, id, null));
 
         // A segment removed since the merge, relinked to someone else, or whose incident now lists
         // the retired name in the same segment, stays as it is.

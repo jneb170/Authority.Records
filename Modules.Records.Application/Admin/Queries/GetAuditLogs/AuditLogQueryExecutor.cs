@@ -73,20 +73,31 @@ internal static class AuditLogQueryExecutor
             && (row.Category == AuditCategories.Change
                 || (link!.JurisdictionId == row.JurisdictionId && (link.AgencyId is null || link.AgencyId == row.AgencyId)));
 
+        // A row may name an incident by number only (an access row, D17), so it never links; a deleted incident's number
+        // is withheld from it too (D30), as from the rows that link.
+        var deletedIncidentNumbers = await DeletedIncidentNumbersAsync(db, rows, seeDeleted: (linkAccess ?? db.Access).CanSeeDeletedIncidents,
+            cancellationToken);
+
         var items = rows
             .Select(x =>
             {
                 // An access row may name its record by number only (roadmap 1.4, D17).
                 // Per row: a refused row is not linked even when another row on the page names the same record.
-                // A deleted record's number is withheld from a reader who may not see deleted records (D30).
+                // A deleted record's number is withheld from a reader who may not see deleted records (D30), and so is the
+                // row's text, which may name it (a record's free text goes with the record, D39): what was done, by whom
+                // and when stay.
                 var linked = LinkFor(x, out var link);
+                var withheld = linked
+                    ? link!.Deleted && link.RecordNumber is null
+                    : x.RecordType == IncidentRecordType && x.RecordNumber is { } number
+                      && deletedIncidentNumbers.Contains((x.AgencyId ?? Guid.Empty, number));
                 return new AuditLogEntryDto(
                     x.Id,
                     x.OccurredOnUtc,
                     x.Severity,
                     x.RecordType,
-                    linked ? link!.RecordNumber : x.RecordNumber,
-                    linked ? link!.NavigationUrl : null,
+                    withheld ? null : linked ? link!.RecordNumber : x.RecordNumber,
+                    withheld || !linked ? null : link!.NavigationUrl,
                     x.ActionType,
                     AuditEventTypeFormatter.Format(x.EventType, x.RecordType),
                     x.JurisdictionId,
@@ -94,9 +105,9 @@ internal static class AuditLogQueryExecutor
                     x.AggregateVersion,
                     x.UserId,
                     ResolveActorDisplayName(x.UserId, x.UserDisplayName, actorNames),
-                    x.Message,
-                    x.Payload,
-                    linked && link!.Deleted);
+                    withheld ? WithheldMessage : x.Message,
+                    withheld ? string.Empty : x.Payload,
+                    withheld || (linked && link!.Deleted));
             })
             .ToList();
 
@@ -145,11 +156,18 @@ internal static class AuditLogQueryExecutor
         {
             var aggregateIds = await FindAggregateIdsByRecordNumberAsync(db, request.RecordNumber.Value, cancellationToken);
 
-            // A change row names its record by id; an access row may name it by number instead (roadmap 1.4, D17).
+            // A change row names its record by id; an access row may name it by number instead (roadmap 1.4, D17). A deleted
+            // incident's number finds none of its rows for a reader who may not see deleted incidents (D30), those that
+            // name it by number included.
             var recordNumber = request.RecordNumber.Value;
+            var agencyId = db.Access.AgencyId;
+            var deletedIncident = !db.Access.CanSeeDeletedIncidents && await db.IncidentReadModels.AsNoTracking()
+                .AnyAsync(i => i.RecordNumber == recordNumber && i.IsDeleted && (agencyId == Guid.Empty || i.AgencyId == agencyId),
+                    cancellationToken);
             query = aggregateIds.Count == 0
-                ? query.Where(x => x.RecordNumber == recordNumber)
-                : query.Where(x => aggregateIds.Contains(x.AggregateId) || x.RecordNumber == recordNumber);
+                ? query.Where(x => x.RecordNumber == recordNumber && !(deletedIncident && x.RecordType == IncidentRecordType))
+                : query.Where(x => aggregateIds.Contains(x.AggregateId)
+                                   || (x.RecordNumber == recordNumber && !(deletedIncident && x.RecordType == IncidentRecordType)));
         }
 
         if (!string.IsNullOrWhiteSpace(request.ActionType))
@@ -286,6 +304,35 @@ internal static class AuditLogQueryExecutor
             : storedDisplayName;
     }
 
+    private const string IncidentRecordType = "Incident";
+
+    /// <summary>The text shown instead of a row's own when its record is deleted and withheld from the reader (D30).</summary>
+    public const string WithheldMessage = "The record was deleted. Its details are shown only to those who may see deleted records.";
+
+    /// <summary>
+    /// The (agency, number) of each deleted incident that a row on the page names by number, for a reader who may not see
+    /// deleted incidents; empty for one who may.
+    /// </summary>
+    private static async Task<HashSet<(Guid AgencyId, long RecordNumber)>> DeletedIncidentNumbersAsync(
+        IApplicationDbContext db, IReadOnlyList<AuditLogReadModel> rows, bool seeDeleted, CancellationToken cancellationToken)
+    {
+        if (seeDeleted)
+            return [];
+        var numbers = rows
+            .Where(x => x.RecordType == IncidentRecordType && x.RecordNumber.HasValue)
+            .Select(x => x.RecordNumber!.Value)
+            .Distinct()
+            .ToList();
+        if (numbers.Count == 0)
+            return [];
+        return (await db.IncidentReadModels.AsNoTracking()
+                .Where(i => i.IsDeleted && numbers.Contains(i.RecordNumber))
+                .Select(i => new { i.AgencyId, i.RecordNumber })
+                .ToListAsync(cancellationToken))
+            .Select(i => (i.AgencyId, i.RecordNumber))
+            .ToHashSet();
+    }
+
     private static async Task<Dictionary<Guid, RecordLink>> LoadRecordLinksAsync(
         IApplicationDbContext db,
         IReadOnlyList<AuditLogReadModel> rows,
@@ -313,7 +360,7 @@ internal static class AuditLogQueryExecutor
             "/incidents/",
             links,
             cancellationToken,
-            seeDeleted: access is null || access.CanSeeDeletedIncidents);
+            seeDeleted: (access ?? db.Access).CanSeeDeletedIncidents);
 
         await AddLinksAsync(
             rows, "Arrest",

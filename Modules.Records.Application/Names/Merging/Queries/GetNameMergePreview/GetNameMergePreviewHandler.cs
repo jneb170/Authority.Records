@@ -101,11 +101,23 @@ public sealed class GetNameMergePreviewHandler : IRequestHandler<GetNameMergePre
         // The agency filter keeps the count to the reviewer's agency, like the others.
         // Not counted without property read, nor on a report type the reviewer cannot read: a count of a
         // record type the user cannot read is not shown.
-        if (involvements is not null && _currentUser.HasPermission(Permissions.PropertyRead))
+        // A deleted report's owners only for those who may see that type's deleted records (D30), as the merge counts them
+        // (NameMergeLinkView).
+        if (involvements is not null && access.CanReadProperty)
         {
             var readable = access.ReadableReportTypes;
+            var deletedIncidents = access.CanSeeDeletedIncidents;
+            var deletedArrests = access.CanSeeDeletedArrests;
+            var deletedCitations = access.CanSeeDeletedCitations;
             involvements += await _db.PropertyInvolvements
-                .CountAsync(p => p.OwnerNameId == name.Id && readable.Contains(p.OwnerType), cancellationToken);
+                .Where(p => p.OwnerNameId == name.Id && readable.Contains(p.OwnerType))
+                .Where(p => (p.OwnerType != InvolvementOwnerTypes.Incident || deletedIncidents
+                             || _db.IncidentReadModels.Any(i => i.Id == p.OwnerId && !i.IsDeleted))
+                            && (p.OwnerType != InvolvementOwnerTypes.Arrest || deletedArrests
+                                || _db.ArrestReadModels.Any(a => a.Id == p.OwnerId))
+                            && (p.OwnerType != InvolvementOwnerTypes.Citation || deletedCitations
+                                || _db.CitationReadModels.Any(c => c.Id == p.OwnerId)))
+                .CountAsync(cancellationToken);
         }
         int? nibrsSegments = access.CanReadIncidents
             ? await _db.Incidents
