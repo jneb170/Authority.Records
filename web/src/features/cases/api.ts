@@ -236,3 +236,27 @@ export const caseWorkRoutes = {
   strikeActivity: (activityId: string, body: Body<'/api/v1/case-activities/{activityId}/strike'>) =>
     unwrap(() => api.POST('/api/v1/case-activities/{activityId}/strike', { params: { path: { activityId } }, body })),
 };
+
+type FilingBody<P extends keyof paths, M extends 'post' | 'put'> = paths[P] extends {
+  [K in M]: { requestBody?: { content: { 'application/json': infer B } } };
+}
+  ? B
+  : never;
+
+/** Filings with the prosecutor (CaseApiEndpoints): each answers 201 with an id, 204, or the disclosure's number. */
+export const filingRoutes = {
+  start: (caseId: string, body: Body<'/api/v1/cases/{caseId}/filings'>) =>
+    unwrap(() => api.POST('/api/v1/cases/{caseId}/filings', { params: { path: { caseId } }, body })),
+  update: (filingId: string, body: FilingBody<'/api/v1/filings/{filingId}', 'put'>) =>
+    unwrap(() => api.PUT('/api/v1/filings/{filingId}', { params: { path: { filingId } }, body })),
+  discard: (filingId: string) =>
+    unwrap(() => api.DELETE('/api/v1/filings/{filingId}', { params: { path: { filingId } } })),
+  file: (filingId: string, body: Body<'/api/v1/filings/{filingId}/file'>) =>
+    unwrap(() => api.POST('/api/v1/filings/{filingId}/file', { params: { path: { filingId } }, body })),
+  disclose: (filingId: string, body: Body<'/api/v1/filings/{filingId}/disclose'>) =>
+    unwrap(() => api.POST('/api/v1/filings/{filingId}/disclose', { params: { path: { filingId } }, body })),
+  decide: (filingId: string, body: Body<'/api/v1/filings/{filingId}/decision'>) =>
+    unwrap(() => api.POST('/api/v1/filings/{filingId}/decision', { params: { path: { filingId } }, body })),
+  caseNumber: (filingId: string, body: Body<'/api/v1/filings/{filingId}/case-number'>) =>
+    unwrap(() => api.POST('/api/v1/filings/{filingId}/case-number', { params: { path: { filingId } }, body })),
+};
