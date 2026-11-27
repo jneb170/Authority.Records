@@ -30,6 +30,7 @@ import {
   stepOf,
   steps,
   toSetUpRequest,
+  withoutTitle,
   zoneLabel,
   type SetupFieldName,
   type SetupValues,
@@ -74,17 +75,37 @@ function SetupWizard({ defaults }: { defaults: SetupDefaults }) {
   const [unplaced, setUnplaced] = useState<string[]>([]);
   const [failedSubmits, setFailedSubmits] = useState(0);
   const stepHeading = useRef<HTMLHeadingElement>(null);
-  const moved = useRef(false);
+  const focusStepHeading = useRef(false);
+  const focusPageHeading = useRef(false);
 
-  // After Next, Back or a refusal, focus goes to the step's heading, so a screen reader hears where it is. Not on the
-  // first render: the page's h1 has it then.
+  // After Next, Back or Change, focus goes to the step's heading, so a screen reader hears where it is. Not on the
+  // first render (the page's h1 has it then), and not after a refusal, when the error summary takes it.
   useEffect(() => {
-    if (moved.current) stepHeading.current?.focus();
+    if (focusStepHeading.current) stepHeading.current?.focus();
+    focusStepHeading.current = false;
   }, [step]);
-  const goTo = (next: number) => {
-    moved.current = true;
+  const goTo = (next: number, focusHeading = true) => {
+    focusStepHeading.current = focusHeading;
     setStep(next);
   };
+
+  // After "Set up another agency" the page starts over: its h1 takes the focus the pressed button had.
+  useEffect(() => {
+    if (!result && focusPageHeading.current) document.querySelector<HTMLElement>('[data-page-heading]')?.focus();
+    focusPageHeading.current = false;
+  }, [result]);
+
+  // The second click of a double click on Next lands on the same button once the next step shows it, which on the
+  // review step is "Set up the agency". A click the browser counts as the second of a double click is ignored, so
+  // the agency is only set up from a review the user has seen. Keyboard and single clicks are unaffected.
+  const clickCount = useRef(0);
+  useEffect(() => {
+    const record = (e: MouseEvent) => {
+      clickCount.current = e.detail;
+    };
+    document.addEventListener('click', record, true);
+    return () => document.removeEventListener('click', record, true);
+  }, []);
 
   // The first step that has an error, after a refused submit (the client's checks or the server's).
   const firstStepWithError = () => {
@@ -114,16 +135,22 @@ function SetupWizard({ defaults }: { defaults: SetupDefaults }) {
             setSaveError(e);
             return;
           }
+          // A setting's refusal opens with its title, which the field's label and the summary already show.
+          for (const name of Object.keys(blank) as SetupFieldName[]) {
+            const { error } = getFieldState(name);
+            if (error?.type === 'server' && error.message)
+              form.setError(name, { type: 'server', message: withoutTitle(error.message, labels[name]) });
+          }
           setUnplaced(rest);
           setFailedSubmits((n) => n + 1);
           const at = firstStepWithError();
-          if (at !== undefined && at !== step) goTo(at);
+          if (at !== undefined && at !== step) goTo(at, false);
         }
       },
       () => {
         setFailedSubmits((n) => n + 1);
         const at = firstStepWithError();
-        if (at !== undefined && at !== step) goTo(at);
+        if (at !== undefined && at !== step) goTo(at, false);
       },
     )();
 
@@ -142,8 +169,8 @@ function SetupWizard({ defaults }: { defaults: SetupDefaults }) {
         defaults={defaults}
         onAnother={() => {
           reset(blank);
+          focusPageHeading.current = true;
           setResult(undefined);
-          moved.current = false;
           setStep(0);
         }}
       />
@@ -198,7 +225,9 @@ function SetupWizard({ defaults }: { defaults: SetupDefaults }) {
         className={styles.wizard}
         onSubmit={(e) => {
           e.preventDefault();
-          if (formState.isSubmitting) return;
+          const doubleClick = clickCount.current > 1;
+          clickCount.current = 0;
+          if (formState.isSubmitting || doubleClick) return;
           void (last ? submit() : next());
         }}
       >

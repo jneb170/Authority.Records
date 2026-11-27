@@ -49,9 +49,9 @@ const defaults = {
       suggestions: [],
     },
     ...[
-      ['incidentFormat', 'IncidentNumberFormat', 'Incident number format', 'yyyy-xxxxxx'],
-      ['arrestFormat', 'ArrestNumberFormat', 'Arrest number format', 'AR-yyyy-xxxxxx'],
-      ['citationFormat', 'CitationNumberFormat', 'Citation number format', 'CT-yyyy-xxxxxx'],
+      ['incidentFormat', 'IncidentFormat', 'Incident number format', 'yyyy-xxxxxx'],
+      ['arrestFormat', 'ArrestFormat', 'Arrest number format', 'AR-yyyy-xxxxxx'],
+      ['citationFormat', 'CitationFormat', 'Citation number format', 'CT-yyyy-xxxxxx'],
     ].map(([field, key, title, defaultValue]) => ({
       field,
       key,
@@ -136,8 +136,11 @@ test('a jurisdiction admin walks through setup with previews, and gets what to d
   const year = new Date().getUTCFullYear();
   await expect(page.getByText(`The first number this year: INC-${year}-0001`)).toBeVisible();
 
-  await page.getByRole('button', { name: 'Next' }).click();
-  await expect(page.getByRole('heading', { name: 'Step 3 of 3: Review and set up' })).toBeFocused();
+  // A double click on Next shows the review; its second click does not set the agency up.
+  // (The second click's press leaves the focus on the button, so the heading is only checked as shown here.)
+  await page.getByRole('button', { name: 'Next' }).dblclick();
+  await expect(page.getByRole('heading', { name: 'Step 3 of 3: Review and set up' })).toBeVisible();
+  expect(sent).toEqual([]);
   await expect(page.getByText('INC-yyyy-xxxx')).toBeVisible();
 
   // Leaving now asks first.

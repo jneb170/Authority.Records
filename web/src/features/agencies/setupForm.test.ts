@@ -1,11 +1,11 @@
-import { numberFormatProblem, previewNumber, serverFieldFor, stepOf, toSetUpRequest } from './setupForm';
+import { numberFormatProblem, previewNumber, serverFieldFor, stepOf, toSetUpRequest, withoutTitle } from './setupForm';
 import type { SetupDefaults } from './api';
 
 const defaults = {
   fields: [
     { field: 'state', key: 'AgencyState' },
     { field: 'timeZoneId', key: 'TimeZoneId' },
-    { field: 'incidentFormat', key: 'IncidentNumberFormat' },
+    { field: 'incidentFormat', key: 'IncidentFormat' },
   ],
   applies: [],
   stillToAdd: [],
@@ -33,7 +33,7 @@ describe('the setup form', () => {
     expect(fieldFor('code')).toBe('code');
     expect(fieldFor('agencystate')).toBe('state');
     expect(fieldFor('state')).toBe('state');
-    expect(fieldFor('incidentnumberformat')).toBe('incidentFormat');
+    expect(fieldFor('incidentformat')).toBe('incidentFormat');
     expect(fieldFor('somethingelse')).toBeUndefined();
   });
 
@@ -61,5 +61,13 @@ describe('the setup form', () => {
       arrestFormat: 'AR-yyyy-xxxxxx',
       citationFormat: 'CT-yyyy-xxxxxx',
     });
+  });
+
+  it("drops the setting's title from a refusal that opens with it", () => {
+    expect(withoutTitle('Time zone must be an IANA time zone.', 'Time zone')).toBe('It must be an IANA time zone.');
+    expect(withoutTitle('Incident number format: a format needs the year.', 'Incident number format')).toBe(
+      'A format needs the year.',
+    );
+    expect(withoutTitle('Another agency uses NPD.', 'Agency code')).toBe('Another agency uses NPD.');
   });
 });

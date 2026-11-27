@@ -54,7 +54,7 @@ const defaults: SetupDefaults = {
     },
     ...(['Incident', 'Arrest', 'Citation'] as const).map((kind) => ({
       field: `${kind.toLowerCase()}Format`,
-      key: `${kind}NumberFormat`,
+      key: `${kind}Format`,
       title: `${kind} number format`,
       description: '',
       kind: 'NumberFormat' as const,
@@ -226,5 +226,54 @@ describe('the agency setup wizard', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(
       'Agency code: Another agency in your jurisdiction uses the code NPD.',
     );
+    // The summary takes the focus, as after any failed submit, not the step's heading.
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveFocus());
+  });
+
+  it("moves to a refused setting's step, without its title twice", async () => {
+    setUpAgency.mockRejectedValue(
+      new ApiProblem(400, {
+        status: 400,
+        code: 'validation',
+        title: 'Validation failed',
+        errors: { TimeZoneId: ['Time zone must be an IANA time zone, for example America/Chicago.'] },
+      }),
+    );
+    const u = userEvent.setup();
+    show();
+    await fillAgency(u);
+    await u.click(screen.getByRole('button', { name: 'Next' }));
+    await u.click(await screen.findByRole('button', { name: 'Set up the agency' }));
+    expect(await screen.findByRole('heading', { name: 'Step 2 of 3: Time and numbering' })).toBeInTheDocument();
+    const summary = screen.getByRole('alert');
+    expect(summary).toHaveTextContent('Time zone: It must be an IANA time zone, for example America/Chicago.');
+    expect(summary).not.toHaveTextContent('Time zone: Time zone');
+    await waitFor(() => expect(summary).toHaveFocus());
+  });
+
+  it('does not set the agency up from a double click on Next', async () => {
+    const u = userEvent.setup();
+    show();
+    await fillAgency(u);
+    await u.dblClick(screen.getByRole('button', { name: 'Next' }));
+    expect(await screen.findByRole('heading', { name: 'Step 3 of 3: Review and set up' })).toBeInTheDocument();
+    expect(setUpAgency).not.toHaveBeenCalled();
+  });
+
+  it('starts over for another agency with the focus on the page heading', async () => {
+    setUpAgency.mockResolvedValue({
+      agencyId: '11111111-1111-4111-8111-111111111111',
+      name: 'North Plano PD',
+      code: 'NPD',
+      defaults: { agencyId: '11111111-1111-4111-8111-111111111111', settingsWritten: [], picklistsSeeded: [] },
+    });
+    const u = userEvent.setup();
+    show();
+    await fillAgency(u);
+    await u.click(screen.getByRole('button', { name: 'Next' }));
+    await u.click(await screen.findByRole('button', { name: 'Set up the agency' }));
+    await u.click(await screen.findByRole('button', { name: 'Set up another agency' }));
+    expect(await screen.findByRole('heading', { name: 'Set up an agency', level: 1 })).toHaveFocus();
+    expect(textbox(/Agency name/)).toHaveValue('');
   });
 });

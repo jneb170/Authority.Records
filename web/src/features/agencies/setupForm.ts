@@ -170,3 +170,16 @@ export function isKnownZone(zone: string): boolean {
     return false;
   }
 }
+
+/**
+ * A server refusal without the setting's title it opens with (SettingDefinition.Titled: "Time zone must be…",
+ * "Incident number format: a format…"), since the field's label and the error summary name the setting already.
+ */
+export function withoutTitle(message: string, title: string): string {
+  if (message.startsWith(`${title}:`)) {
+    const rest = message.slice(title.length + 1).trim();
+    return rest.charAt(0).toUpperCase() + rest.slice(1);
+  }
+  if (message.startsWith(`${title} `)) return `It${message.slice(title.length)}`;
+  return message;
+}
