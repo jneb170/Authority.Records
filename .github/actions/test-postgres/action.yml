@@ -53,8 +53,9 @@ runs:
         DO \$\$
         BEGIN
           IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '$role') THEN
-            CREATE ROLE "$role" LOGIN SUPERUSER;
+            CREATE ROLE "$role";
           END IF;
+          ALTER ROLE "$role" LOGIN SUPERUSER;
         END
         \$\$;
         SQL

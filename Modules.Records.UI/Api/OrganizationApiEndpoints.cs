@@ -1,3 +1,4 @@
+using Modules.Records.Application.Common.Locks;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.Citations.Queries.GetCitationById;
 using Modules.Records.Application.Arrests.Queries.GetArrestById;
@@ -148,11 +149,11 @@ public static class OrganizationApiEndpoints
 
     private static LockedRecord LockedOwner(string recordType, Guid id, ISender sender) => recordType switch
     {
-        InvolvementOwnerTypes.Arrest => new("arrest", id, async ct =>
+        InvolvementOwnerTypes.Arrest => new(LockableRecord.Arrest, id, async ct =>
             await sender.Send(new GetArrestByIdQuery(id), ct) is { } arrest ? new LockState(arrest.IsLocked, arrest.LockedByUserId) : null),
-        InvolvementOwnerTypes.Citation => new("citation", id, async ct =>
+        InvolvementOwnerTypes.Citation => new(LockableRecord.Citation, id, async ct =>
             await sender.Send(new GetCitationByIdQuery(id), ct) is { } citation ? new LockState(citation.IsLocked, citation.LockedByUserId) : null),
-        _ => new("incident", id, async ct =>
+        _ => new(LockableRecord.Incident, id, async ct =>
             await sender.Send(new GetIncidentByIdQuery(id), ct) is { } incident ? new LockState(incident.IsLocked, incident.LockedByUserId) : null),
     };
 

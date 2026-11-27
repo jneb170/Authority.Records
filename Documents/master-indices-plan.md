@@ -592,6 +592,12 @@ time; injuries wait for the NIBRS victim work, where they are tied to offenses.
 
 ### Phase 4: Vehicle index (new module)
 
+Status: specified 2026-11-26 as roadmap 1.9 in `Documents/specs/1.9-vehicle-index.md`. The
+spec refines the list below (codes rather than picklist ids on the shared vehicle,
+unidentified vehicles kept to their agency, status entries owned by the recording agency,
+commercial and hazardous-material flags as event facts, and a background indexer that
+links existing and new citations without changing their printed vehicle block).
+
 - `Vehicle` aggregate: VIN (17 characters for 1981 and later, no I, O or Q, check digit
   validated; shorter VINs accepted with a warning), year, make, model, style, primary and
   secondary colour in NCIC vehicle codes, vehicle type, features as text.

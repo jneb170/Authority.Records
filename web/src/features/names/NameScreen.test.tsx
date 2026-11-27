@@ -2,7 +2,7 @@
 // are replaced, so this checks what the screen shows from what the API returns.
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import type { Name } from './api';
@@ -18,14 +18,17 @@ const settings = {
 };
 const user = { userId: 'me', permissions: ['name.read', 'name.write', 'name.merge', 'records.read'] };
 let record: Name;
+let historyState: Record<string, unknown> = {};
+const navigate = vi.fn(() => Promise.resolve());
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, params }: { children: ReactNode; params?: { nameId?: string } }) => (
     <a href={params?.nameId ? `/app/names/${params.nameId}` : '/app/names'}>{children}</a>
   ),
   useBlocker: () => ({ status: 'idle' }),
-  useNavigate: () => vi.fn(),
-  useRouterState: () => undefined,
+  useNavigate: () => navigate,
+  useRouterState: ({ select }: { select: (s: { location: { state: Record<string, unknown> } }) => unknown }) =>
+    select({ location: { state: historyState } }),
 }));
 vi.mock('../../api/agency', () => ({ useAgencySettings: () => ({ data: settings, error: null }) }));
 vi.mock('../../auth/session', () => ({
@@ -126,5 +129,30 @@ describe('NameScreen', () => {
       </QueryClientProvider>,
     );
     expect(screen.getByRole('heading', { level: 1, name: 'Name not found' })).toBeInTheDocument();
+  });
+
+  it('says a new name was created once: the history state is cleared, and the notice takes focus', async () => {
+    historyState = { nameNotice: { kind: 'created' } };
+    navigate.mockClear();
+    show(base);
+    const notice = await screen.findByText('Created.');
+    await waitFor(() =>
+      expect(navigate).toHaveBeenCalledWith({
+        to: '/names/$nameId',
+        params: { nameId: base.id },
+        state: {},
+        replace: true,
+      }),
+    );
+    await waitFor(() => expect(notice.closest('[tabindex="-1"]')).toHaveFocus());
+    historyState = {};
+  });
+
+  it('says an existing record was used, with the details proposed', async () => {
+    historyState = { nameNotice: { kind: 'linked', detailsProposed: ['Phone'] } };
+    show(base);
+    expect(await screen.findByText('This one was already in the index')).toBeInTheDocument();
+    expect(screen.getByText(/proposed as updates to it: Phone/)).toBeInTheDocument();
+    historyState = {};
   });
 });

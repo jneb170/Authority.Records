@@ -1,5 +1,6 @@
 # Runs `deploy.sh <command>` on the host detached from the SSH session, streams its log, and
-# exits with its status. Used by .github/workflows/demo-reset.yml as
+# exits with its status. Used by .github/workflows/demo-reset.yml (reset, undo-reset) and
+# deploy.yml (rollback after a failed visitor check) as
 #   ssh host "cd /opt/authority-records && bash -s reset" < deploy/aws/run-detached.sh
 # setsid puts deploy.sh in its own session with no terminal, and its output goes to a file,
 # so neither SIGHUP nor a broken pipe reaches it when the job is cancelled or times out.

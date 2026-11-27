@@ -398,6 +398,21 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         return (long)(await command.ExecuteScalarAsync())!;
     }
 
+    /// <summary>
+    /// Test arrangement only: moves a record's lock back to the year 2000, so it has lapsed under any agency's lock
+    /// timeout while still naming its holder, as a lock left behind by a closed browser does.
+    /// </summary>
+    public async Task ExpireLockAsync(string table, Guid recordId)
+    {
+        Assert.Contains(table, new[] { "Incidents", "Arrests", "Citations", "Names", "Locations", "Narratives" });
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"UPDATE {table} SET LockedAtUtc = '2000-01-01 00:00:00' WHERE upper(Id) = upper($id) AND LockedByUserId IS NOT NULL";
+        command.Parameters.AddWithValue("$id", recordId.ToString());
+        Assert.Equal(1, await command.ExecuteNonQueryAsync());
+    }
+
     /// <summary>Test arrangement only: soft-deletes a location in the table, as the delete command would.</summary>
     public async Task SoftDeleteLocationAsync(Guid locationId)
     {
