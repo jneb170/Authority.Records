@@ -17,7 +17,7 @@ import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import { createName, nameKeys } from './api';
-import { DuplicateReviewPanel, duplicateProblem, type DuplicateProblem } from './DuplicateReview';
+import { DuplicateReviewPanel, duplicateProblem, type DuplicateProblem } from '../../components/DuplicateReview';
 import { LiveMatches, matchRequest } from './LiveMatches';
 import { NameFields } from './nameCards';
 import { formId } from './nameFields';

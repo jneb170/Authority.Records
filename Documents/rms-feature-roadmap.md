@@ -199,7 +199,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 0.x | Open defects: #134, #211 | 0 | S each | 4 | Two open: one step left on #134, #211 parked |
 | 0.1 | Always-on public demo: automatic rollback, uptime alerts, nightly reset, feature switches, landing page | 0 | M | 4 | In progress: health endpoint, automatic rollback, hourly check and nightly reset done |
 | 1.1 | Supervisor report review and approval | 1 | M | 5 | In progress: incident review in the domain, application and API; screens next (`Documents/specs/1.1-report-approval.md`) |
-| 1.2 | NIBRS completion: clearance, arrestee, Group B, Texas segments, resubmission | 1 | L | 5 | Partly in #181 and 1.2's first slices |
+| 1.2 | NIBRS completion: clearance, arrestee, Group B, Texas segments, resubmission | 1 | L | 5 | Partly in #181 and 1.2's first slices (clearance, arrestees and Group B back ends) |
 | 1.3 | Permissions model: units, assignments, module access, scoped permissions, record restrictions, default roles | 1 | L | 5 | Permission catalogue; default roles editable per agency |
 | 1.3R | Role editor and unit setup: agencies change the default roles or create their own | 1 | M | 4 | Default roles editable; creating roles and units not built |
 | 1.4 | Complete audit: views, searches, prints, exports, sign-ins | 1 | M | 5 | Changes and filing-packet exports only |
@@ -219,7 +219,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1.16 | Warrants (local file) | 1 | L | 4 | Not built |
 | 1.17 | Field interviews and field contacts | 1 | M | 3 | Not built |
 | 1.18 | Protection orders | 1 | M | 3 | Specified (`Documents/specs/1.18-protection-orders.md`); order and parties built, no screen yet |
-| 1.19 | Records release and redaction (Public Information Act) | 1 | L | 5 | Not built |
+| 1.19 | Records release and redaction (Public Information Act) | 1 | L | 5 | Specified (`Documents/specs/1.19-records-release.md`); building |
 | 1.20 | Sealing, nondisclosure and expunction | 1 | L | 5 | Soft delete only |
 | 1.21 | Standard reports and statistics | 1 | M | 4 | Dashboard counts only |
 | 1.22 | Booking record | 1 | L | 3 | Not built |
@@ -372,7 +372,7 @@ audit trail with who and when.
 
 ### 1.2 NIBRS completion
 
-Effort L · Value 5 · Status: offenses, victims and offenders in #181; in progress under `Documents/specs/1.2-nibrs-completion.md`: the Administrative Segment's back end built (ORI setting, incident number and date rules, cargo theft answered on the incident page, exceptional clearance with the case closure "Cleared by exceptional means"; the clearance screens come in the item's PR 7); arrestees, Group B, the Texas segments and resubmission not yet · Depends on: builds on #181, #126; before go-live, #134; later stage with #183
+Effort L · Value 5 · Status: offenses, victims and offenders in #181; in progress under `Documents/specs/1.2-nibrs-completion.md`: the Administrative Segment's back end built (ORI setting, incident number and date rules, cargo theft answered on the incident page, exceptional clearance with the case closure "Cleared by exceptional means"; the clearance screens come in the item's PR 7); the arrestee segment and Group B arrest reports' back end built (NIBRS fields on arrests and citations, the "report as arrestee" link flag, apprehensions, the arrest type setting, clearance by arrest, 071; their screens come in PR 8); the Texas segments and resubmission not yet · Depends on: builds on #181, #126; before go-live, #134; later stage with #183
 
 **Why.** Texas agencies must report NIBRS, and RFPs ask for a certified state submission.
 
@@ -524,7 +524,7 @@ recorded as the agency's responsibility.
 
 ### 1.6D PostgreSQL for production and the demo
 
-Effort M · Value 5 · Status: in progress, see the Progress checklist in `Documents/specs/1.6D-postgresql.md`. Done: the Npgsql provider can be selected (`DefaultDatabaseProvider=Postgres`), the model builds for PostgreSQL, and `Build & Test` runs it on a real server; the demo host has a PostgreSQL container beside the app, and `deploy/aws/deploy.sh` snapshots, rolls back and resets both SQLite files and PostgreSQL databases (rehearsed by `deploy/aws/test-deploy.sh`). Still to do: the host does not start on PostgreSQL yet; the account import; SQLite in the demo; SQL Server supported; two SQLite-only branches in `AppDbContext` and `SqliteRecordNumberRepair` · Depends on: builds on decision D2
+Effort M · Value 5 · Status: in progress, see the Progress checklist in `Documents/specs/1.6D-postgresql.md`. Done: the Npgsql provider can be selected (`DefaultDatabaseProvider=Postgres`), the model builds for PostgreSQL, and `Build & Test` runs it on a real server; the demo host has a PostgreSQL container beside the app, and `deploy/aws/deploy.sh` snapshots, rolls back and resets both SQLite files and PostgreSQL databases (rehearsed by `deploy/aws/test-deploy.sh`); the host starts on PostgreSQL (startup path, host tests and a query sweep, `scripts/run-local-demo.sh --postgres`, a browser smoke workflow); the account import from `auth.db` at the cutover (`LegacyAuthImport`). Still to do: SQLite in the demo; SQL Server supported; two SQLite-only branches in `AppDbContext` and `SqliteRecordNumberRepair` · Depends on: builds on decision D2
 
 **Plan.** `Documents/specs/1.6D-postgresql.md` has the pull requests in order with a
 Progress checklist, and the decisions taken.
@@ -764,7 +764,7 @@ searchable from the name index. Keep the data separable for intelligence retenti
 
 ### 1.18 Protection orders
 
-Effort M · Value 3 · Status: specified in `Documents/specs/1.18-protection-orders.md`; the order, its parties, status, confidential details and name merges built in the application layer (PR 2); history, HTTP API and React screens to come in the 2026-11 sprint · Depends on: none
+Effort M · Value 3 · Status: specified in `Documents/specs/1.18-protection-orders.md`; the order, its parties, status, confidential details and name merges (PR 2, #303) and its history (service, modifications, expiry changes, custody notices, terminations, related orders, demo data; PR 3) built in the application layer; HTTP API and React screens to come in the 2026-11 sprint · Depends on: none
 
 Protective orders and Texas magistrate's orders for emergency protection: protected and
 restrained persons, conditions, issuing court, dates, service, and expiry. Shown on both
@@ -772,7 +772,7 @@ persons' name records. See the `texas-arrest-to-court` skill.
 
 ### 1.19 Records release and redaction (Texas Public Information Act)
 
-Effort L · Value 5 · Status: not built · Depends on: builds on 1.7, #183; before go-live, 1.3
+Effort L · Value 5 · Status: specified in `Documents/specs/1.19-records-release.md`, building in the 2026-11 sprint · Depends on: builds on 1.7, #183; before go-live, 1.3
 
 **Why.** Records requests are rising fast (Albuquerque up 69% this year), and Texas law
 sets deadlines: an agency that wants to withhold must generally ask the Attorney General

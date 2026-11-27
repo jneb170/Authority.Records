@@ -1780,6 +1780,42 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                     b.Property<Guid?>("NameId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("NibrsAge")
+                        .HasMaxLength(4)
+                        .HasColumnType("nvarchar(4)");
+
+                    b.Property<string>("NibrsArmedWith")
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<string>("NibrsArrestOffenseCode")
+                        .HasMaxLength(3)
+                        .HasColumnType("nvarchar(3)");
+
+                    b.Property<string>("NibrsEthnicity")
+                        .HasMaxLength(1)
+                        .HasColumnType("nvarchar(1)");
+
+                    b.Property<string>("NibrsJuvenileDisposition")
+                        .HasMaxLength(1)
+                        .HasColumnType("nvarchar(1)");
+
+                    b.Property<string>("NibrsRace")
+                        .HasMaxLength(1)
+                        .HasColumnType("nvarchar(1)");
+
+                    b.Property<string>("NibrsResidentStatus")
+                        .HasMaxLength(1)
+                        .HasColumnType("nvarchar(1)");
+
+                    b.Property<string>("NibrsSex")
+                        .HasMaxLength(1)
+                        .HasColumnType("nvarchar(1)");
+
+                    b.Property<string>("NibrsTypeOfArrest")
+                        .HasMaxLength(1)
+                        .HasColumnType("nvarchar(1)");
+
                     b.Property<Guid?>("OwningUnitId")
                         .HasColumnType("uniqueidentifier");
 
@@ -2803,6 +2839,38 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                     b.Property<Guid?>("ModifiedBy")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("NibrsAge")
+                        .HasMaxLength(4)
+                        .HasColumnType("nvarchar(4)");
+
+                    b.Property<string>("NibrsArmedWith")
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<string>("NibrsArrestOffenseCode")
+                        .HasMaxLength(3)
+                        .HasColumnType("nvarchar(3)");
+
+                    b.Property<string>("NibrsEthnicity")
+                        .HasMaxLength(1)
+                        .HasColumnType("nvarchar(1)");
+
+                    b.Property<string>("NibrsJuvenileDisposition")
+                        .HasMaxLength(1)
+                        .HasColumnType("nvarchar(1)");
+
+                    b.Property<string>("NibrsRace")
+                        .HasMaxLength(1)
+                        .HasColumnType("nvarchar(1)");
+
+                    b.Property<string>("NibrsResidentStatus")
+                        .HasMaxLength(1)
+                        .HasColumnType("nvarchar(1)");
+
+                    b.Property<string>("NibrsSex")
+                        .HasMaxLength(1)
+                        .HasColumnType("nvarchar(1)");
+
                     b.Property<Guid?>("OwningUnitId")
                         .HasColumnType("uniqueidentifier");
 
@@ -3501,6 +3569,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                     b.Property<Guid?>("ModifiedBy")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<bool>("ReportAsArrestee")
+                        .HasColumnType("bit");
+
                     b.Property<byte[]>("RowVersion")
                         .IsRequired()
                         .HasColumnType("varbinary(max)");
@@ -3610,6 +3681,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
 
                     b.Property<Guid?>("ModifiedBy")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("ReportAsArrestee")
+                        .HasColumnType("bit");
 
                     b.Property<byte[]>("RowVersion")
                         .IsRequired()
@@ -5831,6 +5905,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                     b.Property<Guid>("AgencyId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<Guid?>("ArrestId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<string>("BradyIndicator")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -5872,6 +5949,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                         .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)");
+
+                    b.Property<Guid?>("IncidentId")
+                        .HasColumnType("uniqueidentifier");
 
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("bit");
@@ -5971,6 +6051,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                         .HasColumnType("bigint");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ArrestId");
+
+                    b.HasIndex("IncidentId");
 
                     b.HasIndex("RecordNumber")
                         .IsUnique();
@@ -7381,6 +7465,186 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                                 .HasForeignKey("ProtectionOrderId");
                         });
 
+                    b.OwnsMany("Modules.Records.Domain.Entities.ProtectionOrderCustodyNotice", "CustodyNotices", b1 =>
+                        {
+                            b1.Property<Guid>("Id")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<string>("Kind")
+                                .IsRequired()
+                                .HasMaxLength(20)
+                                .HasColumnType("nvarchar(20)");
+
+                            b1.Property<string>("Note")
+                                .HasMaxLength(1000)
+                                .HasColumnType("nvarchar(1000)");
+
+                            b1.Property<DateOnly>("OccurredOn")
+                                .HasColumnType("date");
+
+                            b1.Property<Guid>("ProtectionOrderId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<string>("ReceivedFrom")
+                                .IsRequired()
+                                .HasMaxLength(20)
+                                .HasColumnType("nvarchar(20)");
+
+                            b1.Property<DateOnly>("ReceivedOn")
+                                .HasColumnType("date");
+
+                            b1.Property<DateTime>("RecordedAtUtc")
+                                .HasColumnType("datetime2");
+
+                            b1.Property<Guid>("RecordedByUserId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<string>("WithdrawReason")
+                                .HasMaxLength(500)
+                                .HasColumnType("nvarchar(500)");
+
+                            b1.Property<DateTime?>("WithdrawnAtUtc")
+                                .HasColumnType("datetime2");
+
+                            b1.Property<Guid?>("WithdrawnByUserId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("ProtectionOrderId");
+
+                            b1.ToTable("ProtectionOrderCustodyNotices", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("ProtectionOrderId");
+                        });
+
+                    b.OwnsMany("Modules.Records.Domain.Entities.ProtectionOrderExpiryChange", "ExpiryChanges", b1 =>
+                        {
+                            b1.Property<Guid>("Id")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<TimeOnly?>("NewExpiresAtTime")
+                                .HasColumnType("time");
+
+                            b1.Property<DateOnly?>("NewExpiresOn")
+                                .HasColumnType("date");
+
+                            b1.Property<string>("NewKind")
+                                .IsRequired()
+                                .HasMaxLength(20)
+                                .HasColumnType("nvarchar(20)");
+
+                            b1.Property<string>("Note")
+                                .HasMaxLength(1000)
+                                .HasColumnType("nvarchar(1000)");
+
+                            b1.Property<TimeOnly?>("PreviousExpiresAtTime")
+                                .HasColumnType("time");
+
+                            b1.Property<DateOnly?>("PreviousExpiresOn")
+                                .HasColumnType("date");
+
+                            b1.Property<string>("PreviousKind")
+                                .IsRequired()
+                                .HasMaxLength(20)
+                                .HasColumnType("nvarchar(20)");
+
+                            b1.Property<Guid>("ProtectionOrderId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<string>("Reason")
+                                .IsRequired()
+                                .HasMaxLength(30)
+                                .HasColumnType("nvarchar(30)");
+
+                            b1.Property<string>("ReceivedFrom")
+                                .IsRequired()
+                                .HasMaxLength(20)
+                                .HasColumnType("nvarchar(20)");
+
+                            b1.Property<DateOnly>("ReceivedOn")
+                                .HasColumnType("date");
+
+                            b1.Property<DateTime>("RecordedAtUtc")
+                                .HasColumnType("datetime2");
+
+                            b1.Property<Guid>("RecordedByUserId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<string>("WithdrawReason")
+                                .HasMaxLength(500)
+                                .HasColumnType("nvarchar(500)");
+
+                            b1.Property<DateTime?>("WithdrawnAtUtc")
+                                .HasColumnType("datetime2");
+
+                            b1.Property<Guid?>("WithdrawnByUserId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("ProtectionOrderId");
+
+                            b1.ToTable("ProtectionOrderExpiryChanges", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("ProtectionOrderId");
+                        });
+
+                    b.OwnsMany("Modules.Records.Domain.Entities.ProtectionOrderModification", "Modifications", b1 =>
+                        {
+                            b1.Property<Guid>("Id")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<string>("CourtText")
+                                .HasMaxLength(200)
+                                .HasColumnType("nvarchar(200)");
+
+                            b1.Property<DateOnly>("ModifiedOn")
+                                .HasColumnType("date");
+
+                            b1.Property<Guid>("ProtectionOrderId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<string>("ReceivedFrom")
+                                .IsRequired()
+                                .HasMaxLength(20)
+                                .HasColumnType("nvarchar(20)");
+
+                            b1.Property<DateOnly>("ReceivedOn")
+                                .HasColumnType("date");
+
+                            b1.Property<DateTime>("RecordedAtUtc")
+                                .HasColumnType("datetime2");
+
+                            b1.Property<Guid>("RecordedByUserId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<string>("Summary")
+                                .HasMaxLength(1000)
+                                .HasColumnType("nvarchar(1000)");
+
+                            b1.Property<string>("WithdrawReason")
+                                .HasMaxLength(500)
+                                .HasColumnType("nvarchar(500)");
+
+                            b1.Property<DateTime?>("WithdrawnAtUtc")
+                                .HasColumnType("datetime2");
+
+                            b1.Property<Guid?>("WithdrawnByUserId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("ProtectionOrderId");
+
+                            b1.ToTable("ProtectionOrderModifications", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("ProtectionOrderId");
+                        });
+
                     b.OwnsMany("Modules.Records.Domain.Entities.ProtectionOrderParty", "Parties", b1 =>
                         {
                             b1.Property<Guid>("Id")
@@ -7550,13 +7814,190 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                                 .HasForeignKey("ProtectionOrderId");
                         });
 
+                    b.OwnsMany("Modules.Records.Domain.Entities.ProtectionOrderRelatedOrder", "RelatedOrders", b1 =>
+                        {
+                            b1.Property<Guid>("Id")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<string>("Kind")
+                                .IsRequired()
+                                .HasMaxLength(30)
+                                .HasColumnType("nvarchar(30)");
+
+                            b1.Property<string>("Note")
+                                .HasMaxLength(500)
+                                .HasColumnType("nvarchar(500)");
+
+                            b1.Property<Guid>("OtherOrderId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<Guid>("ProtectionOrderId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<DateTime>("RecordedAtUtc")
+                                .HasColumnType("datetime2");
+
+                            b1.Property<Guid>("RecordedByUserId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("OtherOrderId");
+
+                            b1.HasIndex("ProtectionOrderId");
+
+                            b1.ToTable("ProtectionOrderRelatedOrders", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("ProtectionOrderId");
+                        });
+
+                    b.OwnsMany("Modules.Records.Domain.Entities.ProtectionOrderServiceEntry", "ServiceEntries", b1 =>
+                        {
+                            b1.Property<Guid>("Id")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<Guid?>("MethodId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<Guid?>("ModificationId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<string>("Notes")
+                                .HasMaxLength(1000)
+                                .HasColumnType("nvarchar(1000)");
+
+                            b1.Property<string>("Outcome")
+                                .IsRequired()
+                                .HasMaxLength(20)
+                                .HasColumnType("nvarchar(20)");
+
+                            b1.Property<string>("Place")
+                                .HasMaxLength(200)
+                                .HasColumnType("nvarchar(200)");
+
+                            b1.Property<Guid>("ProtectionOrderId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<DateTime>("RecordedAtUtc")
+                                .HasColumnType("datetime2");
+
+                            b1.Property<Guid>("RecordedByUserId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<TimeOnly?>("ServedAtTime")
+                                .HasColumnType("time");
+
+                            b1.Property<string>("ServedByText")
+                                .HasMaxLength(150)
+                                .HasColumnType("nvarchar(150)");
+
+                            b1.Property<Guid?>("ServedByUserId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<DateOnly>("ServedOn")
+                                .HasColumnType("date");
+
+                            b1.Property<string>("WithdrawReason")
+                                .HasMaxLength(500)
+                                .HasColumnType("nvarchar(500)");
+
+                            b1.Property<DateTime?>("WithdrawnAtUtc")
+                                .HasColumnType("datetime2");
+
+                            b1.Property<Guid?>("WithdrawnByUserId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("ProtectionOrderId");
+
+                            b1.ToTable("ProtectionOrderServiceEntries", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("ProtectionOrderId");
+                        });
+
+                    b.OwnsMany("Modules.Records.Domain.Entities.ProtectionOrderTermination", "Terminations", b1 =>
+                        {
+                            b1.Property<Guid>("Id")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<string>("CourtText")
+                                .HasMaxLength(200)
+                                .HasColumnType("nvarchar(200)");
+
+                            b1.Property<DateOnly>("EffectiveOn")
+                                .HasColumnType("date");
+
+                            b1.Property<string>("Kind")
+                                .IsRequired()
+                                .HasMaxLength(20)
+                                .HasColumnType("nvarchar(20)");
+
+                            b1.Property<string>("Note")
+                                .HasMaxLength(1000)
+                                .HasColumnType("nvarchar(1000)");
+
+                            b1.Property<Guid>("ProtectionOrderId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<string>("ReceivedFrom")
+                                .IsRequired()
+                                .HasMaxLength(20)
+                                .HasColumnType("nvarchar(20)");
+
+                            b1.Property<DateOnly>("ReceivedOn")
+                                .HasColumnType("date");
+
+                            b1.Property<DateTime>("RecordedAtUtc")
+                                .HasColumnType("datetime2");
+
+                            b1.Property<Guid>("RecordedByUserId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<Guid?>("SupersedingOrderId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<string>("WithdrawReason")
+                                .HasMaxLength(500)
+                                .HasColumnType("nvarchar(500)");
+
+                            b1.Property<DateTime?>("WithdrawnAtUtc")
+                                .HasColumnType("datetime2");
+
+                            b1.Property<Guid?>("WithdrawnByUserId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("ProtectionOrderId");
+
+                            b1.ToTable("ProtectionOrderTerminations", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("ProtectionOrderId");
+                        });
+
                     b.Navigation("Conditions");
+
+                    b.Navigation("CustodyNotices");
+
+                    b.Navigation("ExpiryChanges");
+
+                    b.Navigation("Modifications");
 
                     b.Navigation("Parties");
 
                     b.Navigation("Places");
 
                     b.Navigation("ProtectedContacts");
+
+                    b.Navigation("RelatedOrders");
+
+                    b.Navigation("ServiceEntries");
+
+                    b.Navigation("Terminations");
                 });
 
             modelBuilder.Entity("Modules.Records.Application.ReadModels.AuditLogReadModel", b =>

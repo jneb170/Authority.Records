@@ -1,7 +1,7 @@
 // One arrest, read and edited under its lock, as ArrestDetails.razor does (Documents/specs/web-arrests.md, "Record").
-// This slice edits the arrest's own fields and the arrestee snapshot; the arrestee, incident, location and charge
-// pickers, the lifecycle and the narratives' edits come in later slices, and until then the screen links to the
-// classic page for them, only for users who hold the permission the server checks.
+// It edits the arrest's own fields, the arrestee snapshot, the arrestee, incidents, location and charges, and runs the
+// lifecycle actions (ArrestActions). The narratives' edits, re-copying the snapshot and mugshots stay on the classic
+// page for now, linked only for users who hold the permission the server checks.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useController, useForm, type Control } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -14,6 +14,7 @@ import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { Button } from '../../components/Button';
+import { requestHeadingFocus } from '../../layout/focusHeading';
 import { ErrorSummary, Form, FormTextField, applyServerErrors, fieldId, serverFieldKey } from '../../components/form';
 import { LocationPicker } from '../../components/LocationPicker';
 import { LockBadge } from '../../components/LockBadge';
@@ -34,6 +35,8 @@ import {
   arrestKeys,
   arrestLockRoutes,
   arrestQuery,
+  unlessDeleted,
+  clearArrestDeleted,
   displayNamesQuery,
   picklistSettingQuery,
   saveArrest,
@@ -54,13 +57,24 @@ import {
 import { PicklistField } from './PicklistField';
 import { ArresteePicker } from './ArresteePicker';
 import { IncidentLinks } from './IncidentLinks';
+import { dropHandover, peekHandover } from './handover';
 import { hasLinkChanges, noLinks, reconcileLinks, type StagedLinks } from './links';
+import { ArrestActions } from './ArrestActions';
 import { ArrestCharges } from './ArrestCharges';
 import { ArrestLocation } from './ArrestLocation';
 import { NarrativesSection } from './RelatedSections';
 import { SnapshotSection } from './SnapshotSection';
 import { formatWallClock, formatWallDate, wallClockParts } from './wallClock';
 import styles from './arrests.module.css';
+
+/**
+ * A save refused for one of its incident links, shown on the Incidents section with everything staged kept: an
+ * incident waiting for review (#250), or a link added or removed to a voided or archived incident (the API track's
+ * arrests-to-parity rule; a link already there stays). `record.voided` and `record.archived` also refuse a save of a
+ * voided or archived arrest itself, so they go to the Incidents section only when incident links were staged.
+ */
+const linkOnlyCodes = ['incident.review.pending'];
+const linkOrRecordCodes = ['record.voided', 'record.archived'];
 
 const formId = 'arrest';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -74,10 +88,31 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const editableStatuses = ['Draft', 'Open'];
 
 export function ArrestScreen({ id, modify }: { id: string; modify?: boolean | undefined }) {
-  const { data: arrest, error } = useQuery({ ...arrestQuery(id), refetchOnWindowFocus: true, enabled: uuid.test(id) });
+  const queryClient = useQueryClient();
+  // Renders again once "Try again" clears the deleted mark (nothing observes the mark itself).
+  const [, setRetried] = useState(0);
+  const { data: arrest, error } = useQuery({
+    ...arrestQuery(id),
+    refetchOnWindowFocus: true,
+    enabled: uuid.test(id) ? unlessDeleted(queryClient, id) : false,
+  });
   // The lock timeout, zone and clock are the agency's: the screen waits for them rather than guess.
   const { data: settings, error: settingsError } = useAgencySettings();
   const notFound = error instanceof ApiProblem && error.code === ProblemCodes.notFound;
+  // Deleted in this tab (ArrestActions): its reads are off, so the mark answers as the server's 404 would, even with
+  // the record still cached.
+  if (uuid.test(id) && !unlessDeleted(queryClient, id)())
+    return (
+      <ArrestNotFound
+        // Restored elsewhere (another tab or user) meanwhile: the mark goes and the arrest is read again.
+        onRetry={() => {
+          clearArrestDeleted(queryClient, id);
+          setRetried((n) => n + 1);
+          // The button goes with the screen: the next page heading (the arrest's, or not found) takes focus.
+          requestAnimationFrame(requestHeadingFocus);
+        }}
+      />
+    );
   // Once the arrest is on screen, a failed re-read (on focus, after a lock step) must not unmount the editor and lose
   // unsaved edits on a weak connection: it is shown above the form instead.
   if (arrest && settings)
@@ -119,6 +154,13 @@ function ArrestEditor({
 }) {
   const user = useCurrentUser();
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  // What the new-arrest screen left for this record (handover.ts): taken once, then dropped.
+  const [handover] = useState(() => peekHandover(queryClient, arrest.id));
+  useEffect(() => {
+    if (handover) dropHandover(queryClient, arrest.id);
+  }, [handover, queryClient, arrest.id]);
+  const [createdNotice, setCreatedNotice] = useState(handover !== undefined);
   const zone = settings.timeZoneId;
   const clock = settings.timeDisplayFormat;
   const modes = settings;
@@ -142,12 +184,12 @@ function ArrestEditor({
   // The linked incidents as last read, which the staged links are reconciled with (the section reads the same query).
   const linkedIncidents = useQuery({
     ...arrestIncidentsQuery(arrest.id),
-    enabled: hasPermission(user, Permissions.incidentRead),
+    enabled: hasPermission(user, Permissions.incidentRead) ? unlessDeleted(queryClient, arrest.id) : false,
   });
   // The linked charges as last read, so a staged change someone else already made no longer counts as unsaved.
   const linkedCharges = useQuery({
     ...arrestChargesQuery(arrest.id),
-    enabled: hasPermission(user, Permissions.chargeRead),
+    enabled: hasPermission(user, Permissions.chargeRead) ? unlessDeleted(queryClient, arrest.id) : false,
   });
   const [unplaced, setUnplaced] = useState<string[]>([]);
   const [saved, setSaved] = useState(false);
@@ -190,7 +232,7 @@ function ArrestEditor({
     shouldFocusError: false,
     defaultValues: defaults,
   });
-  const { control, handleSubmit, reset: resetForm, formState, watch } = form;
+  const { control, handleSubmit, reset: resetForm, getFieldState, formState, watch } = form;
   const { field: location } = useController({ name: 'locationId', control });
   const reset = useCallback(
     (values: ArrestFormValues, version: string | null) => {
@@ -211,14 +253,19 @@ function ArrestEditor({
   useEffect(() => {
     linksNow.current = links;
   }, [links]);
+  // `isDirty` is the last render's: a keystroke it has not shown yet is kept (keepDirtyValues) and still counts as
+  // unsaved (keepDirty, for the leave guard), never wiped. A value kept that way was typed over the read the edit
+  // began from, so the baseline and the version stay with that read.
   useEffect(() => {
-    if (!formState.isDirty) {
-      resetForm(defaults);
-      setBaseline(defaults);
-      if (!hasLinkChanges(linksNow.current)) setBaseVersion(arrest.version ?? null);
-      setStartedNameId(arrest.nameId);
-    }
-  }, [defaults, formState.isDirty, resetForm, arrest.nameId, arrest.version]);
+    if (formState.isDirty) return;
+    resetForm(defaults, { keepDirtyValues: true, keepDirty: true });
+    // The form's own record of what was typed (current, unlike the render's formState).
+    const typed = (Object.keys(defaults) as (keyof ArrestFormValues)[]).some((k) => getFieldState(k).isDirty);
+    if (typed) return;
+    setBaseline(defaults);
+    if (!hasLinkChanges(linksNow.current)) setBaseVersion(arrest.version ?? null);
+    setStartedNameId(arrest.nameId);
+  }, [defaults, formState.isDirty, resetForm, getFieldState, arrest.nameId, arrest.version]);
 
   // Renew the lock on input, as the Blazor page does on activity. A typed time drops the choice made for the time
   // before it, so a repeated hour is answered for the time it belongs to and an old choice never overrides the
@@ -238,6 +285,28 @@ function ArrestEditor({
     lock.noteActivity();
     setLinks(update);
   };
+
+  // A create whose follow-up save failed: once editing (?modify=1), the type and charges are staged again, as unsaved
+  // changes the user saves here (spec, "The second step"). Once only.
+  const [unsavedShown, setUnsavedShown] = useState(Boolean(handover?.unsaved));
+  const restaged = useRef(false);
+  useEffect(() => {
+    const unsaved = handover?.unsaved;
+    if (!unsaved || restaged.current || !editing) return;
+    restaged.current = true;
+    if (unsaved.arrestTypeId) form.setValue('arrestTypeId', unsaved.arrestTypeId, { shouldDirty: true });
+    if (unsaved.charges.length > 0) setLinks((l) => ({ ...l, addCharges: [...l.addCharges, ...unsaved.charges] }));
+    // A 400 names its fields: they go on the form now, not only on the next Save.
+    const { handled, unplaced: rest } = applyServerErrors(
+      unsaved.problem,
+      form,
+      (name) => arrestServerFields[serverFieldKey(name)],
+    );
+    if (handled) {
+      setUnplaced(rest);
+      setFailedSubmits((n) => n + 1);
+    }
+  }, [handover, editing, form]);
 
   // Mirrors [RequiresPermission(arrest.write)] on the lock and save commands, and the server's refusal to lock or save
   // a closed or archived arrest. An arrest with no linked name can be saved only once one is chosen (NameId is
@@ -361,8 +430,17 @@ function ArrestEditor({
         requestAnimationFrame(() => document.getElementById('arrest-version-conflict')?.focus());
         return;
       }
-      // An incident waiting for supervisor review refuses link changes (#250): shown on the incidents, all kept.
-      if (e instanceof ApiProblem && e.code === 'incident.review.pending') {
+      // An incident waiting for supervisor review refuses link changes (#250), and so may a voided or archived one:
+      // shown on the incidents, all kept. Elsewhere (the arrest itself, or no Incidents section to show it on) it is
+      // the save's own error.
+      const incidentsStaged =
+        links.primaryIncidentId !== undefined || links.addIncidents.length > 0 || links.removeIncidentIds.length > 0;
+      if (
+        e instanceof ApiProblem &&
+        e.code !== undefined &&
+        hasPermission(user, Permissions.incidentRead) &&
+        (linkOnlyCodes.includes(e.code) || (incidentsStaged && linkOrRecordCodes.includes(e.code)))
+      ) {
         setLinkRefusal(e);
         return;
       }
@@ -454,8 +532,7 @@ function ArrestEditor({
 
   const classic = `/arrests/${arrest.recordNumber}`;
   const bindings = useShortcuts({
-    // The create screen comes with a later slice; until then New opens the classic page.
-    new: mayWrite && !editing ? () => window.location.assign('/arrests/create') : undefined,
+    new: mayWrite && !editing ? () => void navigate({ to: '/arrests/new', search: {} }) : undefined,
     // Also while someone else holds the lock: the server's refusal names them and says whether a take-over is offered.
     modify: mayModify && !editing && !lock.takenOver ? () => void lock.startEditing() : undefined,
     save: editing && !formState.isSubmitting ? () => void submit() : undefined,
@@ -563,6 +640,30 @@ function ArrestEditor({
               ? 'This arrest is no longer there (deleted, or out of your agency). What is on screen is the last copy read'
               : 'Could not refresh the arrest. What is on screen is the last copy read'
           }
+        />
+      )}
+      {createdNotice && handover && (
+        <StatusMessage kind="success" dismissible onDismiss={() => setCreatedNotice(false)}>
+          Arrest #{handover.recordNumber} created.
+          {handover.from && (
+            <>
+              {' '}
+              <Link to="/incidents/$incidentId" params={{ incidentId: handover.from.id }}>
+                Back to incident {handover.from.label}
+              </Link>
+            </>
+          )}
+          {handover.dropped.length > 0 &&
+            ` Not linked, because they were not found in your agency: ${handover.dropped
+              .map((i) => i.incidentNum || `Incident ${i.recordNumber}`)
+              .join(', ')}.`}
+        </StatusMessage>
+      )}
+      {handover?.unsaved && unsavedShown && (
+        <ProblemMessage
+          error={handover.unsaved.problem}
+          action={`Arrest #${handover.recordNumber} was created, but its arrest type and charges are not saved yet. Save to add them`}
+          onDismiss={() => setUnsavedShown(false)}
         />
       )}
       {saved && linkConflicts.length === 0 && (
@@ -785,6 +886,14 @@ function ArrestEditor({
               canReadLocations={can.locations}
             />
           </Form>
+          {/* No action runs over edits not saved: also after a lapsed or lost lock, or a version conflict, while the
+              values wait on screen. */}
+          <ArrestActions
+            arrest={arrest}
+            user={user}
+            editing={editing || lock.mode === 'acquiring' || dirty || blocked !== undefined}
+            heldByOther={heldByOther}
+          />
           {can.charges && (
             <ArrestCharges
               arrest={arrest}
@@ -844,8 +953,8 @@ function ArrestEditor({
           </dl>
           {mayWrite && (
             <p className={styles.asideNote}>
-              To open, finalize, close, archive or delete this arrest, or to copy the arrestee&rsquo;s details from the
-              name record again, use <a href={classic}>the classic view</a>. Mugshots are managed there too.
+              To copy the arrestee&rsquo;s details from the name record again, use{' '}
+              <a href={classic}>the classic view</a>. Mugshots are managed there too.
             </p>
           )}
         </aside>
@@ -937,7 +1046,7 @@ function ChoiceField({ control }: { control: Control<ArrestFormValues> }) {
 }
 
 /** As the Blazor RecordNotFound: say so, and lead back to the list. */
-function ArrestNotFound() {
+function ArrestNotFound({ onRetry }: { onRetry?: () => void }) {
   useEffect(() => {
     document.title = 'Arrest not found — Authority Records';
   }, []);
@@ -946,11 +1055,18 @@ function ArrestNotFound() {
       <PageHeader
         eyebrow="Arrests"
         title="Arrest not found"
-        meta="There is no arrest at this address, or it is not in your agency."
+        meta={
+          onRetry
+            ? 'This arrest was deleted here. If it has been restored since, try again.'
+            : 'There is no arrest at this address, or it is not in your agency.'
+        }
       />
-      <Link to="/arrests" search={{}}>
-        Back to arrests
-      </Link>
+      <div className={styles.linkRow}>
+        {onRetry && <Button onPress={onRetry}>Try again</Button>}
+        <Link to="/arrests" search={{}}>
+          Back to arrests
+        </Link>
+      </div>
     </>
   );
 }

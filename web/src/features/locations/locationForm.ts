@@ -2,7 +2,7 @@
 // The server stays the authority; each rule names what it mirrors. The form is built from sections
 // (sections/*.ts), so the location index upgrade (roadmap 1.12) adds a section without touching the others.
 import { z } from 'zod';
-import type { Location, LocationRequest } from './api';
+import type { Location, LocationRequest, UpdateLocationRequest } from './api';
 import { placeSection } from './sections/place';
 import { citySection } from './sections/city';
 import { streetSection } from './sections/street';
@@ -66,7 +66,7 @@ export function toLocationRequest(
   values: LocationFormValues,
   latest?: Location,
   changed: (field: keyof LocationFormValues) => boolean = () => true,
-): LocationRequest {
+): Required<LocationRequest> {
   const field = <K extends keyof LocationFormValues>(key: K, stored: string | null | undefined) =>
     latest && !changed(key) ? (stored ?? null) : values[key].trim() ? values[key] : null;
   return {
@@ -86,6 +86,20 @@ export function toLocationRequest(
     address: field('address', latest?.address),
     comments: field('comments', latest?.comments),
   } satisfies Required<LocationRequest>;
+}
+
+/**
+ * The PUT body: the fields as for a new location, and `expectedVersion`, the version of the read this edit began from
+ * (the values the form was loaded with). A save over a newer version is refused with 409 `concurrency`, so someone
+ * else's change is never overwritten unseen. A fresh read taken at save time would never be stale, so it is not sent.
+ */
+export function toUpdateLocationRequest(
+  values: LocationFormValues,
+  latest: Location,
+  changed: (field: keyof LocationFormValues) => boolean,
+  expectedVersion: string | null,
+): UpdateLocationRequest {
+  return { ...toLocationRequest(values, latest, changed), expectedVersion } satisfies Required<UpdateLocationRequest>;
 }
 
 /**

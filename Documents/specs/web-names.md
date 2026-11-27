@@ -23,15 +23,19 @@ Keep this list current. A restarted session picks up from the first unchecked li
   Person/Business switch; the possible-duplicate review on save (409
   `name.possible-duplicate` and `name.duplicate-blocked`); unsaved changes kept and guarded
   through a lapsed, lost or failed re-lock.
-- [ ] **PR 4. Create with search before create**. `/app/names/new`: the live
+- [x] **PR 4. Create with search before create** (#287, merged 2026-11-27). `/app/names/new`: the live
   possible-matches panel (`POST /api/v1/names/matches`, results shown only for what is
   typed now), the duplicate review on submit, the "linked to an existing record" answer
   (also for a role that may create but not read names); "New name" from a search carries
   the search into the form (a "Last, First" search seeds the last name; never an
   identifier). The profile's created or linked notice is said once and takes focus. The
   editor takes a lock over through the shared `LockBanner` (#265).
-- [ ] **Item finished**: `ARCHITECTURE.md`, the conventions skill if a pattern changed,
-  the roadmap's status line, report to the conductor.
+- [x] **Item finished** (the closing PR): the record version on save (#278: the version the
+  edit began with; a 409 `concurrency` shown as a lost lock), the profile's section slot for
+  other areas (`profileSections.tsx`, for protection orders, 1.18), the round 2 review nits,
+  `ARCHITECTURE.md` and the conventions skill. No roadmap row tracks the React move of a
+  module (step 4 of `Documents/frontend-stack-decision.md`), so the roadmap is unchanged.
+  Then report to the conductor with "What the API cannot do yet".
 
 ## Who it is for
 

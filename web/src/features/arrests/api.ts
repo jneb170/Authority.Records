@@ -1,7 +1,7 @@
 // Arrests over /api/v1/arrests (Modules.Records.UI/Api/ArrestApiEndpoints.cs). One query-key factory, so every
 // mutation invalidates exactly what it changed. The arrestee snapshot's SSN comes back masked (***-**-1234): nothing
 // here unmasks, logs or stores it, and no query key or URL ever carries one (Documents/specs/web-arrests.md).
-import { keepPreviousData, queryOptions } from '@tanstack/react-query';
+import { keepPreviousData, queryOptions, type QueryClient } from '@tanstack/react-query';
 import { api, unwrap } from '../../api/client';
 import type { components } from '../../api/schema.gen';
 
@@ -54,7 +54,27 @@ export const arrestKeys = {
   charges: (id: string) => ['arrests', 'detail', id, 'charges'] as const,
   incidents: (id: string) => ['arrests', 'detail', id, 'incidents'] as const,
   narratives: (id: string) => ['arrests', 'detail', id, 'narratives'] as const,
+  /** Set in this tab's cache once the arrest is deleted here (ArrestActions); never fetched. */
+  deleted: (id: string) => ['arrests', 'deleted', id] as const,
 };
+
+/** Marks the arrest deleted in this tab, so none of its reads runs again (each would answer 404). */
+export const markArrestDeleted = (client: QueryClient, id: string) => {
+  // Nothing observes the mark, so it is kept until cleared rather than collected after the default five minutes.
+  client.setQueryDefaults(arrestKeys.deleted(id), { gcTime: Infinity });
+  client.setQueryData<boolean>(arrestKeys.deleted(id), true);
+};
+
+/** Clears the mark once the arrest is restored (the list's Undo). */
+export const clearArrestDeleted = (client: QueryClient, id: string) =>
+  client.removeQueries({ queryKey: arrestKeys.deleted(id), exact: true });
+
+/**
+ * `enabled` for every read of one arrest: a function, so the cache is asked when a fetch is decided (a refetch on
+ * focus, an invalidation, a remount) rather than when the screen last rendered.
+ */
+export const unlessDeleted = (client: QueryClient, id: string) => () =>
+  client.getQueryData<boolean>(arrestKeys.deleted(id)) !== true;
 
 export const arrestListQuery = (params: ArrestListParams) =>
   queryOptions({
@@ -117,6 +137,17 @@ export const arrestNarrativesQuery = (id: string) =>
 /** The save under the lock. 200 with the arrest, or 204 for a role that may save but not read it. */
 export const saveArrest = (id: string, body: UpdateArrestRequest) =>
   unwrap(() => api.PUT('/api/v1/arrests/{id}', { params: { path: { id } }, body })) as Promise<Arrest | undefined>;
+
+/** The incident a new arrest starts from (?incident=), for its number and record number. Needs incident.read. */
+export const fromIncidentQuery = (id: string) =>
+  queryOptions({
+    queryKey: ['incidents', 'detail', id],
+    queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/incidents/{id}', { signal, params: { path: { id } } })),
+  });
+
+/** The create: 201 with the arrest, or only { recordNumber } for a role that may create but not read arrests. */
+export const postArrest = (body: components['schemas']['CreateArrestRequest']) =>
+  unwrap(() => api.POST('/api/v1/arrests', { body })) as Promise<Arrest | { recordNumber: number }>;
 
 export const arrestLockRoutes = (id: string) => ({
   acquire: () => unwrap(() => api.POST('/api/v1/arrests/{id}/lock', { params: { path: { id } } })),

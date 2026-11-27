@@ -21,25 +21,71 @@ async function createArrest(page: Page): Promise<{ id: string; recordNumber: num
   return (await response.json()) as { id: string; recordNumber: number };
 }
 
-/** A Draft incident of the test's own, so the link does not depend on the seeded reports or their review status. */
-async function createIncident(page: Page): Promise<{ id: string; recordNumber: number; label: string }> {
+/**
+ * A Draft incident of the test's own, so the link does not depend on the seeded reports or their review status. Its
+ * description carries a word no other incident has (`token`), so a search finds it and only it, however many incidents
+ * exist and however the search orders or caps its results. Letters only: a long run of digits is held back by the
+ * picker's SSN guard (searchTerm.ts), and an ID or number can also match other incidents' numbers.
+ */
+async function createIncident(
+  page: Page,
+): Promise<{ id: string; recordNumber: number; label: string; token: string; createAnswer: string }> {
   const anti = (await (await page.request.get('/api/v1/auth/antiforgery')).json()) as {
     headerName: string;
     requestToken: string;
   };
-  const description = `Arrest link e2e ${Date.now()}`;
+  const token = `arrlink${`${Date.now()}${Math.floor(Math.random() * 1000)}`.replace(/\d/g, (d) => 'abcdefghij'[Number(d)] ?? 'z')}`;
+  const description = `Arrest link e2e ${token}`;
   const response = await page.request.post('/api/v1/incidents', {
     headers: { [anti.headerName]: anti.requestToken },
     data: { incidentNum: '', localNum: '', cfsNum: '', description },
   });
-  expect(response.status(), await response.text()).toBe(201);
+  const createAnswer = `${response.status()} ${await response.text()}`;
+  expect(response.status(), createAnswer).toBe(201);
   const created = (await response.json()) as { id: string; recordNumber: number; details?: { incidentNum?: string } };
   const incidentNum = created.details?.incidentNum ?? '';
   return {
     id: created.id,
     recordNumber: created.recordNumber,
     label: incidentNum || `Incident ${created.recordNumber}`,
+    token,
+    createAnswer,
   };
+}
+
+/**
+ * Waits until the incident search returns the test's own incident. The search reads the IncidentReadModels projection,
+ * which the in-process event dispatch writes after the create commits (and the outbox retries if that dispatch fails),
+ * so a new incident can be missing from it for a moment. A bounded wait for the projection, not a longer UI timeout;
+ * on failure it says what the server last answered.
+ */
+async function waitUntilSearchable(page: Page, incident: { id: string; token: string }) {
+  const deadline = Date.now() + 30_000;
+  let last = '';
+  for (;;) {
+    const r = await page.request.get(`/api/v1/incidents/search?Q=${encodeURIComponent(incident.token)}&PageSize=10`);
+    const body = await r.text();
+    last = `${r.status()} ${body}`;
+    if (
+      r.ok() &&
+      ((JSON.parse(body) as { page?: { items?: { id: string }[] } }).page?.items ?? []).some(
+        (i) => i.id === incident.id,
+      )
+    )
+      return;
+    if (Date.now() > deadline)
+      throw new Error(
+        `The incident search (IncidentReadModels projection) did not return incident ${incident.id} within 30 s. Last answer: ${last}`,
+      );
+    await page.waitForTimeout(500);
+  }
+}
+
+/** Attaches what a failed lookup needs to be read: the server's answers, and who was signed in (a wrong user or quota). */
+async function attachDiagnostics(page: Page, parts: Record<string, string>) {
+  const me = await page.request.get('/api/v1/auth/me').catch(() => undefined);
+  const all = { ...parts, 'GET /auth/me': me ? `${me.status()} ${await me.text()}` : 'No answer.' };
+  for (const [name, body] of Object.entries(all)) await test.info().attach(name, { body, contentType: 'text/plain' });
 }
 
 async function openArrests(page: Page) {
@@ -209,10 +255,32 @@ test('links an incident and changes the arrestee in Modify, saved together and r
   // Scrolled into view first: the page scrolling once the list is open would close it.
   await incidentSearch.scrollIntoViewIfNeeded();
   await incidentSearch.focus();
-  // By its ID: the test's own Draft incident, which no review holds (#250 refuses links to a report under review).
-  await page.keyboard.type(String(incident.recordNumber));
+  // By the word only its description has: the test's own Draft incident, which no review holds (#250 refuses links to
+  // a report under review), and the one option the search can return. Asserted by its ID, never by position.
+  // What the picker's own search answered, attached on failure with the create's answer and the signed-in user: an
+  // empty answer is the server, an item not shown the picker.
+  const answered = page
+    .waitForResponse((r) => r.url().includes('/api/v1/incidents/search') && r.url().includes(incident.token))
+    .catch(() => undefined);
   const option = page.getByRole('option').filter({ hasText: `ID ${incident.recordNumber}` });
-  await expect(option).toBeVisible();
+  let typed = false;
+  try {
+    await waitUntilSearchable(page, incident);
+    typed = true;
+    await page.keyboard.type(incident.token);
+    await expect(option).toBeVisible();
+  } catch (e) {
+    const r = typed ? await answered : undefined;
+    await attachDiagnostics(page, {
+      'POST /incidents (the test incident)': incident.createAnswer,
+      "The picker's incident search": r
+        ? `${r.status()} ${r.url()}\n${await r.text()}`
+        : typed
+          ? 'No search response with the term was seen.'
+          : 'Not typed: the search never returned the incident.',
+    });
+    throw e;
+  }
   await expect(option).not.toContainText('Waiting for review');
   // Chosen with a click, as the incident screens' tests do; the component tests choose with the keyboard.
   await option.click();
@@ -275,5 +343,71 @@ test('adds a charge and sets the location in Modify, saved together and read bac
   const list = page.getByRole('list', { name: 'Charges on this arrest' });
   await expect(list.getByText(charge?.offenseName ?? '', { exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: location?.streetLine ?? '' })).toBeVisible();
+  noErrors();
+});
+
+test('a new arrest from the keyboard: the arrestee, a charge, Create, and the record says so', async ({ page }) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  const charges = (await (await page.request.get('/api/v1/charges?q=theft&effectiveOn=2026-11-20')).json()) as {
+    offenseName: string;
+  }[];
+  const charge = charges[0];
+  expect(charge, 'a charge matching "theft"').toBeDefined();
+  await page.goto('/app/arrests');
+  await page.getByRole('link', { name: /^New arrest/ }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'New arrest' })).toBeVisible();
+
+  const arrestee = page.getByRole('combobox', { name: /^Arrestee/ });
+  await arrestee.focus();
+  await page.keyboard.type('Reyes');
+  await page.getByRole('option', { name: /Reyes/ }).first().click();
+  await expect(page.getByText(/Details are copied from the name record/)).toBeVisible();
+
+  const chargeSearch = page.getByRole('combobox', { name: 'Add a charge' });
+  await chargeSearch.scrollIntoViewIfNeeded();
+  await chargeSearch.focus();
+  await page.keyboard.type(charge?.offenseName ?? '');
+  await page
+    .getByRole('option', { name: new RegExp((charge?.offenseName ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) })
+    .first()
+    .click();
+  await expect(page.getByRole('list', { name: 'Charges the arrest will have' })).toContainText(
+    charge?.offenseName ?? '',
+  );
+
+  await page.getByRole('button', { name: /^Create the arrest/ }).click();
+  await expect(page.getByText(/^Arrest #\d+ created\./)).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Reyes');
+  const list = page.getByRole('list', { name: 'Charges on this arrest' });
+  await expect(list.getByText(charge?.offenseName ?? '', { exact: true })).toBeVisible();
+  noErrors();
+});
+
+test('a draft is opened from its record, another deleted and brought back with Undo', async ({ page }) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  const first = await createArrest(page);
+  await page.goto(`/app/arrests/${first.id}`);
+  await page.getByRole('button', { name: 'Open', exact: true }).click();
+  await expect(page.getByText('Its status changes from Draft to Open.')).toBeVisible();
+  await page.getByRole('button', { name: 'Open the arrest' }).click();
+  await expect(page.getByText('Arrest opened.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Finalize' })).toBeVisible();
+
+  const second = await createArrest(page);
+  await page.goto(`/app/arrests/${second.id}`);
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
+  const notice = page.getByText(`Arrest #${second.recordNumber} deleted.`);
+  await expect(notice).toBeVisible();
+  // The notice takes focus, so a screen reader reads it, and keeps it once the page heading has had its turn.
+  const noticeBox = notice.locator('xpath=ancestor::div[@tabindex="-1"][1]');
+  await expect(noticeBox).toBeFocused();
+  await page.waitForTimeout(300);
+  await expect(noticeBox).toBeFocused();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page).toHaveURL(new RegExp(`/app/arrests/${second.id}$`));
+  await expect(page.getByRole('button', { name: 'Delete', exact: true })).toBeVisible();
   noErrors();
 });

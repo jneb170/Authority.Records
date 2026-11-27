@@ -240,6 +240,36 @@ public sealed class ChargeTests
     }
 
     [Fact]
+    public void SetEffectivePeriod_GivesAnAgencyDefinedRowTheStatutesDates_Once()
+    {
+        // PC 38.02(b-1), added by S.B. 1551 effective 2023-09-01 (roadmap 1.2, section 2A).
+        var charge = CreateCharge();
+        charge.ClearDomainEvents();
+
+        charge.SetEffectivePeriod(new DateOnly(2023, 9, 1), null);
+
+        Assert.Equal((new DateOnly(2023, 9, 1), (DateOnly?)null), (charge.EffectiveFrom, charge.EffectiveTo));
+        Assert.False(charge.IsEffectiveOn(new DateOnly(2023, 8, 31)));
+        Assert.True(charge.IsEffectiveOn(new DateOnly(2023, 9, 1)));
+        var evt = Assert.Single(charge.DomainEvents.OfType<ChargeEffectivePeriodSetDomainEvent>());
+        Assert.Equal(new DateOnly(2023, 9, 1), evt.EffectiveFrom);
+
+        charge.ClearDomainEvents();
+        charge.SetEffectivePeriod(new DateOnly(2023, 9, 1), null);
+        Assert.Empty(charge.DomainEvents);
+    }
+
+    [Fact]
+    public void SetEffectivePeriod_RefusesAnEndBeforeTheStart_AndDpsRows()
+    {
+        var ex = Assert.Throws<DomainException>(() => CreateCharge().SetEffectivePeriod(new DateOnly(2023, 9, 1), new DateOnly(2023, 8, 31)));
+        Assert.Equal("charge.effective_order", ex.Code);
+
+        // A DPS row's period comes from the lists it was imported from.
+        Assert.Throws<DomainException>(() => DpsBurglary().SetEffectivePeriod(null, null));
+    }
+
+    [Fact]
     public void EndEffectivePeriod_RejectsAgencyDefinedRows()
     {
         Assert.Throws<DomainException>(() => CreateCharge().EndEffectivePeriod(V20));

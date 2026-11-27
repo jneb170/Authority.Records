@@ -1,0 +1,128 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { Arrest } from './api';
+import {
+  createArrest,
+  droppedIncidents,
+  needsFollowUpSave,
+  newArrestDefaults,
+  newArrestSchema,
+  toCreateRequest,
+  toFollowUpRequest,
+  type NewArrestPicks,
+  type NewArrestValues,
+} from './createArrest';
+import type { StagedCharge } from './links';
+
+const zone = 'America/Chicago';
+const modes = { ambiguousLocalTime: 'Ask', nonexistentLocalTime: 'Reject' } as const;
+const values = (over: Partial<NewArrestValues> = {}): NewArrestValues => ({
+  ...newArrestDefaults(zone, Date.UTC(2026, 10, 20, 20, 30)),
+  nameId: 'n1',
+  ...over,
+});
+const incA = { id: 'ia', recordNumber: 10011, incidentNum: '26-000111' };
+const incB = { id: 'ib', recordNumber: 10022, incidentNum: '26-000222' };
+const theft = { id: 'c2', offenseName: 'Theft' } as unknown as StagedCharge;
+const picks = (over: Partial<NewArrestPicks> = {}): NewArrestPicks => ({
+  primary: undefined,
+  others: [],
+  charges: [],
+  ...over,
+});
+const created = {
+  id: 'a1',
+  recordNumber: 30001,
+  nameId: 'n1',
+  arrestedAt: '2026-11-20T14:30:00',
+  arrestNum: 'AR-2026-000001',
+  locationId: null,
+  primaryIncidentId: 'ia',
+  version: 'v1',
+} as unknown as Arrest;
+
+describe('a new arrest', () => {
+  it('starts at now on the agency clock, with no arrestee', () => {
+    expect(newArrestDefaults(zone, Date.UTC(2026, 10, 20, 20, 30))).toMatchObject({
+      arrestedAt: '2026-11-20T14:30',
+      nameId: '',
+      timeUnknown: false,
+    });
+  });
+
+  it('asks for the arrestee, and for the time, or the date when the time is unknown', () => {
+    const schema = newArrestSchema({ zone, modes, arrestTypeRequired: true });
+    const errors = (v: NewArrestValues) =>
+      schema.safeParse(v).error?.issues.map((i) => `${String(i.path[0])}: ${i.message}`) ?? [];
+    expect(errors(values({ nameId: '', arrestTypeId: 't1' }))).toEqual(['nameId: Choose the arrestee.']);
+    expect(errors(values({ arrestTypeId: '' }))).toEqual(['arrestTypeId: Choose the arrest type.']);
+    expect(errors(values({ arrestTypeId: 't1', timeUnknown: true, arrestedAt: '2026-11-20' }))).toEqual([]);
+    expect(errors(values({ arrestTypeId: 't1', timeUnknown: true, arrestedAt: '' }))).toEqual([
+      'arrestedAt: Enter the date of the arrest.',
+    ]);
+    // The hour the clocks went back, in an agency that asks: the user says which.
+    expect(errors(values({ arrestTypeId: 't1', arrestedAt: '2026-11-01T01:30' }))).toEqual([
+      'arrestedAtChoice: Choose which of the two times you mean.',
+    ]);
+    expect(errors(values({ arrestTypeId: 't1', arrestedAt: '2026-03-08T02:30' }))[0]).toMatch(/does not exist/);
+  });
+
+  it('creates with the incidents by record number, the primary first, and a date alone when the time is unknown', () => {
+    expect(toCreateRequest(values(), picks({ primary: incA, others: [incB] }), zone, modes)).toEqual({
+      nameId: 'n1',
+      arrestedAt: '2026-11-20T14:30:00',
+      arrestedAtTimeUnknown: false,
+      arrestedAtChoice: null,
+      entryTimeZoneId: zone,
+      arrestNum: null,
+      incidentRecordNumbers: [10011, 10022],
+      primaryIncidentId: 'ia',
+      locationId: null,
+    });
+    expect(
+      toCreateRequest(values({ timeUnknown: true, arrestedAt: '2026-11-20' }), picks(), zone, modes),
+    ).toMatchObject({ arrestedAt: '2026-11-20', arrestedAtTimeUnknown: true });
+    expect(
+      toCreateRequest(values({ arrestedAt: '2026-11-01T01:30', arrestedAtChoice: 'later' }), picks(), zone, modes)
+        .arrestedAtChoice,
+    ).toBe(0);
+  });
+
+  it('saves the type and charges in a second step, from the arrest as created', () => {
+    expect(needsFollowUpSave(values(), picks())).toBe(false);
+    expect(needsFollowUpSave(values({ arrestTypeId: 't1' }), picks())).toBe(true);
+    expect(toFollowUpRequest(values({ arrestTypeId: 't1' }), picks({ charges: [theft] }), created, zone)).toEqual({
+      nameId: 'n1',
+      arrestedAt: '2026-11-20T14:30:00',
+      arrestedAtChoice: null,
+      entryTimeZoneId: zone,
+      arrestNum: 'AR-2026-000001',
+      arrestTypeId: 't1',
+      locationId: null,
+      primaryIncidentId: 'ia',
+      incidentIdsToAdd: [],
+      incidentIdsToRemove: [],
+      chargeIdsToAdd: ['c2'],
+      chargeIdsToRemove: [],
+      atTimeOfName: null,
+      expectedVersion: 'v1',
+    });
+  });
+
+  it('never creates twice: a failed second step is an outcome, and a role that cannot read gets the number', async () => {
+    const save = vi.fn().mockRejectedValue(new Error('refused'));
+    const create = vi.fn().mockResolvedValue(created);
+    const outcome = await createArrest(values({ arrestTypeId: 't1' }), picks(), zone, modes, { create, save });
+    expect(outcome.kind).toBe('partly-saved');
+    expect(create).toHaveBeenCalledTimes(1);
+    const noRead = await createArrest(values({ arrestTypeId: 't1' }), picks(), zone, modes, {
+      create: vi.fn().mockResolvedValue({ recordNumber: 30002 }),
+      save,
+    });
+    expect(noRead).toEqual({ kind: 'no-id', recordNumber: 30002 });
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
+  it('names the incidents the create did not link', () => {
+    expect(droppedIncidents([incA, incB], ['ia'])).toEqual([incB]);
+  });
+});
