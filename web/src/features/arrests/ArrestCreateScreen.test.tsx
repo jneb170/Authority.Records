@@ -21,6 +21,8 @@ const settings = {
 };
 let user = { userId: 'me', permissions: [] as string[] };
 const navigate = vi.fn();
+/** The leave guard the screen set up, to ask it as a navigation would. */
+let blocker: { shouldBlockFn: () => boolean } | undefined;
 const posted: unknown[] = [];
 const saved: unknown[] = [];
 let postAnswer: unknown;
@@ -38,7 +40,10 @@ const created = {
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children: ReactNode }) => <a href="/app/x">{children}</a>,
-  useBlocker: () => ({ status: 'idle' }),
+  useBlocker: (options: { shouldBlockFn: () => boolean }) => {
+    blocker = options;
+    return { status: 'idle' };
+  },
   useNavigate: () => navigate,
 }));
 vi.mock('../../api/agency', () => ({ useAgencySettings: () => ({ data: settings, error: null }) }));
@@ -129,6 +134,8 @@ describe('a new arrest', () => {
     mount(created.primaryIncidentId);
     expect(await screen.findByText('Primary')).toBeInTheDocument();
     await chooseArrestee();
+    // Something entered: leaving now would ask first.
+    expect(blocker?.shouldBlockFn()).toBe(true);
     await userEvent.click(screen.getByRole('button', { name: /^Create the arrest/ }));
     await waitFor(() => expect(posted).toHaveLength(1));
     expect(posted[0]).toMatchObject({
@@ -146,6 +153,8 @@ describe('a new arrest', () => {
       }),
     );
     expect(peekHandover(client, created.id)).toMatchObject({ recordNumber: 30009, dropped: [] });
+    // The arrest exists: the navigation that follows is not held up by the unsaved-changes guard.
+    expect(blocker?.shouldBlockFn()).toBe(false);
   });
 
   it('saves the arrest type in a second step; when that fails, opens the arrest with it staged', async () => {

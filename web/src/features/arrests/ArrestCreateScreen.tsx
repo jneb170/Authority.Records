@@ -131,7 +131,13 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
   const [noId, setNoId] = useState<number>();
   const [unplaced, setUnplaced] = useState<string[]>([]);
   const [failedSubmits, setFailedSubmits] = useState(0);
-  const [leaving, setLeaving] = useState(false);
+  const [leaving, setLeavingState] = useState(false);
+  // Also a ref: the leave guard is asked during the navigation that follows, before a re-render would show the state.
+  const leavingNow = useRef(false);
+  const setLeaving = (on: boolean) => {
+    leavingNow.current = on;
+    setLeavingState(on);
+  };
   const saveAndNew = useRef(false);
 
   const finish = async (outcome: CreateOutcome) => {
@@ -227,8 +233,8 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
     release: cancel,
   });
   const blocker = useBlocker({
-    shouldBlockFn: () => entered && !leaving && noId === undefined,
-    enableBeforeUnload: () => entered && !leaving && noId === undefined,
+    shouldBlockFn: () => entered && !leavingNow.current && noId === undefined,
+    enableBeforeUnload: () => entered && !leavingNow.current && noId === undefined,
     withResolver: true,
   });
 
