@@ -110,8 +110,8 @@ export function occurredOnValues(
  * What a save sends: the fields the user edited (React Hook Form's dirty fields) as typed, every other field as the
  * newest read of the record has it (`latest`). Without this, a field another user changed while this user's lock had
  * lapsed with edits on screen would be sent back as this screen first loaded it, silently reverting their change.
- * The editor also refreshes untouched fields from each newer read (`reset(latest, { keepDirtyValues: true })`); this
- * covers a save sent before that read lands. Occurred-on and which-occurrence go together.
+ * The editor also refreshes untouched fields from each newer read (`useRefreshFromRead` in components/formRefresh.ts);
+ * this covers a save sent before that read lands. Occurred-on and which-occurrence go together.
  */
 export function withLatest(
   values: IncidentFormValues,
