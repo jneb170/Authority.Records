@@ -105,6 +105,8 @@ describe('a new arrest', () => {
       chargeIdsToRemove: [],
       atTimeOfName: null,
       expectedVersion: 'v1',
+      arrestedAtTimeUnknown: null,
+      refreshAtTimeOfName: false,
     });
   });
 

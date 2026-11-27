@@ -1,5 +1,6 @@
 // Lifecycle and readiness on the incident editor (Documents/specs/web-incidents.md, PR 3).
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { expect, test } from './test';
 import { signInAsVisitor, watchForErrors } from './helpers';
 
 /** Starts a draft with only a description, and lands editing it. */

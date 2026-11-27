@@ -111,6 +111,25 @@ public sealed class ArrestTests
         Assert.Equal(arrestedAt, evt.ArrestedAt);
         Assert.Equal("AR-001", evt.ArrestNum);
         Assert.Equal(primaryIncidentId, evt.PrimaryIncidentId);
+        Assert.Null(evt.ArrestTypeId);
+    }
+
+    /// <summary>1.25 PR 8: a type given with the create is on the arrest and on its created event, which the change trail records.</summary>
+    [Fact]
+    public void ATypeGivenWithTheCreate_IsOnTheArrestAndItsCreatedEvent()
+    {
+        var arrestTypeId = Guid.NewGuid();
+        var entered = AgencyLocalTime.FromLocal(new DateTime(2026, 11, 20, 14, 30, 0), TimeZoneInfo.Utc);
+
+        foreach (var arrest in new[]
+        {
+            new ArrestFactory().Create(TestJurisdictionId, TestAgencyId, TestNameId, entered, timeUnknown: false, "AR-002", arrestTypeId: arrestTypeId),
+            new ArrestFactory().Create(TestJurisdictionId, TestAgencyId, TestNameId, DateTime.UtcNow.AddDays(-1), "AR-003", arrestTypeId: arrestTypeId),
+        })
+        {
+            Assert.Equal(arrestTypeId, arrest.ArrestTypeId);
+            Assert.Equal(arrestTypeId, Assert.Single(arrest.DomainEvents.OfType<ArrestCreatedDomainEvent>()).ArrestTypeId);
+        }
     }
 
     [Fact]
@@ -349,6 +368,80 @@ public sealed class ArrestTests
     #endregion
 
     #region SoftDelete and Restore Tests
+
+    // The owner's rule of 26 Nov 2026 (1.25 PR 8): only a draft arrest is deleted, as for incidents and citations.
+    [Fact]
+    public void Delete_DeletesADraft_AndReleasesTheDeletersOwnLock()
+    {
+        var arrest = CreateArrest();
+        arrest.AcquireLock(CreateContext(), TimeSpan.FromMinutes(10));
+
+        arrest.Delete(TestUserId, TimeSpan.FromMinutes(10));
+
+        Assert.True(arrest.IsDeleted);
+        Assert.False(arrest.IsLocked);
+        Assert.Single(arrest.DomainEvents.OfType<ArrestSoftDeletedDomainEvent>());
+    }
+
+    [Fact]
+    public void Delete_RefusesAnArrestPastDraft()
+    {
+        var context = CreateContext();
+        var open = CreateArrest();
+        open.Open(context, DefaultPolicy());
+        var closed = CreateArrest();
+        closed.Open(context, DefaultPolicy());
+        closed.Close(context, DefaultPolicy());
+        var archived = CreateArrest();
+        archived.Open(context, DefaultPolicy());
+        archived.Finalize();
+        archived.Close(context, DefaultPolicy());
+        archived.Archive(context, DefaultPolicy());
+
+        foreach (var arrest in new[] { open, closed, archived })
+        {
+            arrest.ClearDomainEvents();
+            var refused = Assert.Throws<DomainException>(() => arrest.Delete(TestUserId, TimeSpan.FromMinutes(10)));
+            Assert.Equal(Arrest.DeleteNotDraftCode, refused.Code);
+            Assert.False(arrest.IsDeleted);
+            Assert.Empty(arrest.DomainEvents.OfType<ArrestSoftDeletedDomainEvent>());
+        }
+    }
+
+    [Fact]
+    public void Delete_RefusesADraftUnderAnotherUsersLiveLock_AndIsANoOpOnceDeleted()
+    {
+        var arrest = CreateArrest();
+        arrest.AcquireLock(CreateContext(Guid.NewGuid()), TimeSpan.FromMinutes(10));
+
+        Assert.Equal("record.locked", Assert.Throws<DomainException>(() => arrest.Delete(TestUserId, TimeSpan.FromMinutes(10))).Code);
+        Assert.False(arrest.IsDeleted);
+
+        // Past Draft the refusal is that, not the lock: the lock lapses, the status does not.
+        var open = CreateArrest();
+        open.Open(CreateContext(), DefaultPolicy());
+        open.AcquireLock(CreateContext(Guid.NewGuid()), TimeSpan.FromMinutes(10));
+        Assert.Equal(Arrest.DeleteNotDraftCode, Assert.Throws<DomainException>(() => open.Delete(TestUserId, TimeSpan.FromMinutes(10))).Code);
+
+        var deleted = CreateArrest();
+        deleted.Delete(TestUserId, TimeSpan.FromMinutes(10));
+        deleted.ClearDomainEvents();
+        deleted.Delete(TestUserId, TimeSpan.FromMinutes(10));
+        Assert.Empty(deleted.DomainEvents);
+    }
+
+    [Fact]
+    public void Restore_IsNotRestricted_SoAnArrestDeletedPastDraftBeforeTheRuleComesBack()
+    {
+        var arrest = CreateArrest();
+        arrest.Open(CreateContext(), DefaultPolicy());
+        arrest.SoftDelete(TestUserId);
+
+        arrest.Restore(TestUserId);
+
+        Assert.False(arrest.IsDeleted);
+        Assert.Equal(RecordStatus.Open, arrest.Status);
+    }
 
     [Fact]
     public void SoftDelete_MarksRecordAsDeleted()

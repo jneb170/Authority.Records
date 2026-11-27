@@ -28,8 +28,12 @@ public sealed class SaveArrestPageCommandValidator : AbstractValidator<SaveArres
             .CustomAsync(async (at, context, cancellationToken) =>
             {
                 var cmd = context.InstanceToValidate;
-                if (await EntryTimeValidation.IsEnteredAsync(dbFactory, db => db.Arrests.Where(a => a.Id == cmd.ArrestId).Select(a => new StoredRecordTime(a.ArrestedAt, a.ArrestedAtUtc, a.ArrestedAtOffsetMinutes)), at, cmd.ArrestedAtChoice, cancellationToken))
-                    EntryTimeValidation.AddFailures(context, agencyClock, at, cmd.EntryTimeZoneId, cmd.ArrestedAtChoice, "Arrest time cannot be in the future.");
+                // With "time unknown" only the date is stored (midnight), so only the date is checked, as on create.
+                var dateOnly = cmd.ArrestedAtTimeUnknown == true;
+                var entered = dateOnly ? at.Date : at;
+                var choice = dateOnly ? null : cmd.ArrestedAtChoice;
+                if (await EntryTimeValidation.IsEnteredAsync(dbFactory, db => db.Arrests.Where(a => a.Id == cmd.ArrestId).Select(a => new StoredRecordTime(a.ArrestedAt, a.ArrestedAtUtc, a.ArrestedAtOffsetMinutes)), entered, choice, cancellationToken))
+                    EntryTimeValidation.AddFailures(context, agencyClock, entered, cmd.EntryTimeZoneId, choice, "Arrest time cannot be in the future.");
             });
 
         // The arrest page marks the arrest type required when the agency's picklist setting says so (1.25 slice B:
@@ -62,6 +66,10 @@ public sealed class SaveArrestPageCommandValidator : AbstractValidator<SaveArres
         // The arrestee as they were holds what a name holds, under the name's rules (1.25 slice B: the page's inputs
         // bounded these; a client is not behind them). The same widths as the snapshot's columns.
         RuleFor(x => x.AtTimeOfName!).SetValidator(new NameSnapshotInputValidator(agencyClock)).When(x => x.AtTimeOfName is not null);
+
+        RuleFor(x => x.RefreshAtTimeOfName)
+            .Must((cmd, refresh) => !refresh || cmd.AtTimeOfName is null)
+            .WithMessage("Send the arrestee as they were, or copy them afresh from the name, not both.");
 
         RuleFor(x => x.ArrestNum)
             .MaximumLength(ArrestNumMaxLength).WithMessage($"Arrest number must not exceed {ArrestNumMaxLength} characters.");

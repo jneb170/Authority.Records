@@ -288,6 +288,10 @@ minimum length, so a choice that clears the text does not leave the page hidden 
   role and accessible name, as a screen reader would (`web/e2e/incidents.spec.ts`). Visitors are Supervisors; for a
   user the agency does not let do something, change the agency's setting as the admin (`signInAsAdmin`,
   `setAgencySetting`) and put it back afterwards (`web/e2e/lock-takeover.spec.ts`).
+  Import `test` and `expect` from `./test`, not from `@playwright/test` (types such as `Page` still come from
+  there): its fixture prints a failure report to the job log when a test fails (the comboboxes and their lists, the
+  focus, scrolls, the last API calls with their answers, and the main region's accessibility tree), because the
+  HTML report is only an artifact most readers cannot open. ESLint refuses the other import under `web/e2e`.
 - **The axe crawl** (`scripts/demo-browser/a11y.js`) checks each `/app/` page at desktop and phone width in light and
   dark; add the new screens to its `/app/` entries.
 - CI: the `Front end` job (`.github/workflows/deploy.yml`) lints, typechecks, tests, audits and builds; the
