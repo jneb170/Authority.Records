@@ -134,10 +134,16 @@ public sealed class MergeNamesHandler : IRequestHandler<MergeNamesCommand, Merge
         foreach (var warrant in warrants)
         {
             var timeout = await locks.TimeoutForAsync(warrant.AgencyId, cancellationToken);
-            locks.Move(warrant.AgencyId, () => warrant.MoveSubject(retiredId, survivorId, merge.Id, null, userId, timeout));
+            locks.Move(warrant.AgencyId, () => warrant.MoveSubject(retiredId, survivorId, merge.Id, userId, timeout));
             merge.Record(NameMergeEntryKinds.WarrantSubject, warrant.Id);
-            await WarrantRules.RefreshJuvenileForAgencyAsync(_db, warrant, survivor.DateOfBirth, cancellationToken);
         }
+        // D20: every warrant now on the survivor (moved here, or already on it) is worked out again from the survivor's
+        // date of birth as merged, which is not saved yet.
+        foreach (var warrant in warrants.Concat(await _db.Warrants
+                     .IgnoreQueryFilters([QueryFilterNames.Agency, QueryFilterNames.SoftDelete])
+                     .Where(w => w.JurisdictionId == jurisdictionId && w.SubjectNameId == survivorId)
+                     .ToListAsync(cancellationToken)).DistinctBy(w => w.Id))
+            await WarrantRules.RefreshJuvenileForAgencyAsync(_db, warrant, survivor.DateOfBirth, cancellationToken);
 
         // Current involvements only: unlinked ones are history of what the report once said.
         var involvements = await _db.NameInvolvements

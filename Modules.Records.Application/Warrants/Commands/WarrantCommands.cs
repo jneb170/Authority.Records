@@ -3,6 +3,7 @@ using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Primitives;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Warrants;
@@ -49,7 +50,10 @@ public sealed record LinkWarrantRecordsCommand(Guid WarrantId, Guid? IncidentId,
 [Audited(AuditKind.Change, Subject = AuditSubjects.Warrant, SubjectKey = nameof(WarrantId))]
 public sealed record SealWarrantCommand(
     Guid WarrantId,
-    [property: AuditRedact(AuditMask.Omit)] string Reason) : IRequest;
+    [property: AuditRedact(AuditMask.Omit)] string Reason) : IRequest
+{
+    public override string ToString() => $"{nameof(SealWarrantCommand)} {{ WarrantId = {WarrantId} }}";
+}
 
 /// <summary>Unseals a warrant (D21), under the lock. Needs <see cref="Permissions.WarrantWrite"/> as well.</summary>
 [RequiresPermission(Permissions.WarrantConfidential)]
@@ -61,7 +65,10 @@ public sealed record UnsealWarrantCommand(Guid WarrantId) : IRequest;
 [Audited(AuditKind.Change, Subject = AuditSubjects.Warrant, SubjectKey = nameof(WarrantId))]
 public sealed record SoftDeleteWarrantCommand(
     Guid WarrantId,
-    [property: AuditRedact(AuditMask.Omit)] string Reason) : IRequest;
+    [property: AuditRedact(AuditMask.Omit)] string Reason) : IRequest
+{
+    public override string ToString() => $"{nameof(SoftDeleteWarrantCommand)} {{ WarrantId = {WarrantId} }}";
+}
 
 [RequiresPermission(Permissions.WarrantDelete)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Warrant, SubjectKey = nameof(WarrantId))]
@@ -85,7 +92,10 @@ public sealed record ReleaseWarrantLockCommand(Guid WarrantId) : IRequest;
 /// <summary>Takes over the live lock another user holds, with a reason (#127), as the agency's take-over setting allows.</summary>
 [RequiresPermission(Permissions.WarrantWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Warrant, SubjectKey = nameof(WarrantId))]
-public sealed record TakeOverWarrantLockCommand(Guid WarrantId, string Reason) : IRequest;
+public sealed record TakeOverWarrantLockCommand(Guid WarrantId, string Reason) : IRequest
+{
+    public override string ToString() => $"{nameof(TakeOverWarrantLockCommand)} {{ WarrantId = {WarrantId} }}";
+}
 
 /// <summary>The field rules a request can check before the handler; the aggregate checks them again with the agency's date.</summary>
 public sealed class WarrantDetailsValidator : AbstractValidator<WarrantDetails>
@@ -96,21 +106,26 @@ public sealed class WarrantDetailsValidator : AbstractValidator<WarrantDetails>
         RuleFor(x => x.WarrantNumber).NotEmpty().MaximumLength(Warrant.WarrantNumberMaxLength);
         RuleFor(x => x.CourtCaseNumber).MaximumLength(Warrant.CourtCaseNumberMaxLength);
         RuleFor(x => x.IssuingCourtName).NotEmpty().MaximumLength(Warrant.CourtNameMaxLength);
-        RuleFor(x => x.IssuingCourtOri).MaximumLength(Warrant.CourtOriLength);
-        RuleFor(x => x.IssuingState).MaximumLength(2);
+        RuleFor(x => x.IssuingCourtOri).Must(BeAnOri).When(x => !string.IsNullOrWhiteSpace(x.IssuingCourtOri))
+            .WithMessage("The court's ORI is nine letters and digits.");
+        RuleFor(x => x.IssuingState).Must(s => UsStates.Normalize(s!.Trim().ToUpperInvariant()) is not null)
+            .When(x => !string.IsNullOrWhiteSpace(x.IssuingState))
+            .WithMessage("The issuing state must be a two-letter state or territory code.");
         RuleFor(x => x.JudgeName).MaximumLength(Warrant.JudgeNameMaxLength);
-        RuleFor(x => x.ReceivedOn).GreaterThanOrEqualTo(x => x.IssuedOn.AddDays(-1))
+        RuleFor(x => x.IssuedOn).NotEmpty().WithMessage("The issue date is required.");
+        RuleFor(x => x.ReceivedOn).Cascade(CascadeMode.Stop).NotEmpty().WithMessage("The date received is required.")
+            .GreaterThanOrEqualTo(x => x.IssuedOn.AddDays(-1)).When(x => x.IssuedOn != default)
             .WithMessage("The date received cannot be before the issue date.");
         RuleFor(x => x.ExpiresOn).GreaterThan(x => x.IssuedOn).When(x => x.ExpiresOn is not null)
             .WithMessage("A stated expiry date must be after the issue date.");
         RuleFor(x => x.SubjectNameId).NotEmpty().WithMessage("The wanted person is required.");
         RuleFor(x => x.SubjectNameAsOnWarrant).NotEmpty().MaximumLength(Warrant.SubjectNameMaxLength);
         RuleFor(x => x.Level).IsInEnum();
-        RuleFor(x => x.Charges).NotEmpty().WithMessage("A warrant needs at least one charge.")
+        RuleFor(x => x.Charges).Cascade(CascadeMode.Stop).NotEmpty().WithMessage("A warrant needs at least one charge.")
             .Must(c => c.Count <= Warrant.MaxCharges).WithMessage($"A warrant has at most {Warrant.MaxCharges} charges.");
         RuleForEach(x => x.Charges).ChildRules(c =>
         {
-            c.RuleFor(x => x).Must(x => (x.ChargeId is null) != string.IsNullOrWhiteSpace(x.OffenseText))
+            c.RuleFor(x => x).Must(x => (x.ChargeId is null) != string.IsNullOrWhiteSpace(x.OffenseText) && x.ChargeId != Guid.Empty)
                 .WithMessage("Each charge is either chosen from the charge list or written out, one of them.");
             c.RuleFor(x => x.OffenseText).MaximumLength(Warrant.OffenseTextMaxLength);
             c.RuleFor(x => x.Counts).InclusiveBetween(1, Warrant.MaxCounts);
@@ -119,12 +134,17 @@ public sealed class WarrantDetailsValidator : AbstractValidator<WarrantDetails>
             c.RuleFor(x => x.OriginalCaseNumber).MaximumLength(Warrant.OriginalCaseNumberMaxLength);
         });
         RuleFor(x => x.BondKind).IsInEnum();
-        RuleFor(x => x.BondAmount).NotNull().GreaterThan(0).LessThanOrEqualTo(Warrant.MaxBondAmount)
+        RuleFor(x => x.BondAmount).Cascade(CascadeMode.Stop).NotNull().GreaterThan(0).LessThanOrEqualTo(Warrant.MaxBondAmount)
+            .Must(a => decimal.Round(a!.Value, 2) == a.Value).WithMessage("The bond amount is in dollars and cents.")
             .When(x => x.BondKind == WarrantBondKind.Amount);
         RuleFor(x => x.BondAmount).Null().When(x => x.BondKind != WarrantBondKind.Amount)
             .WithMessage("A bond amount is recorded only when the warrant sets an amount.");
+        RuleFor(x => x.BondTypeId).Null().When(x => x.BondKind != WarrantBondKind.Amount)
+            .WithMessage("A bond type is recorded only when the warrant sets an amount.");
         RuleFor(x => x.BondNote).MaximumLength(Warrant.BondNoteMaxLength);
-        RuleFor(x => x.CautionIds).Must(c => c.Count <= Warrant.MaxCautions).WithMessage($"A warrant has at most {Warrant.MaxCautions} cautions.")
+        RuleFor(x => x.CautionIds).Cascade(CascadeMode.Stop).NotNull()
+            .Must(c => c.All(id => id != Guid.Empty)).WithMessage("A caution is not one of the agency's choices.")
+            .Must(c => c.Count <= Warrant.MaxCautions).WithMessage($"A warrant has at most {Warrant.MaxCautions} cautions.")
             .Must(c => c.Distinct().Count() == c.Count).WithMessage("Each caution may be given once.");
         RuleFor(x => x.CautionNote).MaximumLength(Warrant.CautionNoteMaxLength);
         RuleFor(x => x.Extradition).IsInEnum();
@@ -135,13 +155,17 @@ public sealed class WarrantDetailsValidator : AbstractValidator<WarrantDetails>
         RuleFor(x => x.OwnerAgencyName).NotEmpty().When(x => x.StateFileOwner == WarrantStateFileOwner.OtherAgency)
             .WithMessage("Name the agency that enters the warrant in the state file.");
         RuleFor(x => x.OwnerAgencyName).MaximumLength(Warrant.OwnerAgencyNameMaxLength);
-        RuleFor(x => x.OwnerAgencyOri).MaximumLength(Warrant.CourtOriLength);
+        RuleFor(x => x.OwnerAgencyOri).Must(BeAnOri).When(x => !string.IsNullOrWhiteSpace(x.OwnerAgencyOri))
+            .WithMessage("The entering agency's ORI is nine letters and digits.");
         RuleFor(x => x.NotEnteredReason).NotEmpty().When(x => x.StateFileOwner == WarrantStateFileOwner.NotEntered)
             .WithMessage("Say why the warrant is not entered in the state file.");
         RuleFor(x => x.NotEnteredReason).MaximumLength(Warrant.NotEnteredReasonMaxLength);
         RuleFor(x => x.PaperLocation).MaximumLength(Warrant.PaperLocationMaxLength);
         RuleFor(x => x.Notes).MaximumLength(Warrant.NotesMaxLength);
     }
+
+    private static bool BeAnOri(string? value) =>
+        value!.Trim() is { Length: Warrant.CourtOriLength } ori && ori.All(char.IsAsciiLetterOrDigit);
 }
 
 public sealed class CreateWarrantCommandValidator : AbstractValidator<CreateWarrantCommand>

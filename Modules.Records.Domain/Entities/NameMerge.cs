@@ -234,7 +234,7 @@ public static class NameMergeEntryKinds
     public const string ProtectionOrderParty = "ProtectionOrderParty";
 
     /// <summary>
-    /// A warrant's subject moved to the survivor (roadmap 1.16, D27). Detail holds the warrant's id. Left out of every
+    /// A warrant's subject moved to the survivor (roadmap 1.16, D27); the entry's item is the warrant. Left out of every
     /// count a user sees, as protection order parties are: the warrant may be another agency's, or sealed.
     /// </summary>
     public const string WarrantSubject = "WarrantSubject";

@@ -124,7 +124,7 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
                 if (warrant.SubjectNameId != survivorId)
                     continue;
                 var timeout = await locks.TimeoutForAsync(warrant.AgencyId, cancellationToken);
-                locks.Move(warrant.AgencyId, () => warrant.MoveSubject(survivorId, retiredId, merge.Id, null, userId, timeout));
+                locks.Move(warrant.AgencyId, () => warrant.MoveSubject(survivorId, retiredId, merge.Id, userId, timeout));
                 await WarrantRules.RefreshJuvenileAsync(_db, warrant, cancellationToken);
             }
         }

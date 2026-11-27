@@ -171,6 +171,11 @@ public sealed class RestoreWarrantHandler : IRequestHandler<RestoreWarrantComman
     public async Task Handle(RestoreWarrantCommand request, CancellationToken cancellationToken)
     {
         var warrant = await WarrantRules.FindAsync(_db, request.WarrantId, cancellationToken, includeDeleted: true);
+        // D27: a warrant never comes back on a name that has since been deleted, where no name surface would show it.
+        if (warrant.IsDeleted
+            && await Names.Merging.ActiveNames.FindAsync(_db, warrant.SubjectNameId, warrant.JurisdictionId, cancellationToken) is null)
+            throw new DomainException("warrant.restore.subject-deleted",
+                "The wanted person's name record has been deleted, so this warrant cannot be restored. Restore the name first.");
         warrant.Restore(_tenant.GetUserId());
         await _db.SaveChangesAsync(cancellationToken);
     }

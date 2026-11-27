@@ -146,6 +146,8 @@ public sealed record WarrantOnNameDto(
 /// <summary>A name with active warrants the caller can see (D29), for the marker in a name list.</summary>
 public sealed record ActiveWarrantMarkerDto(Guid NameId, int ActiveCount, bool Restricted) : IAuditSubject
 {
+    // The row names the name, not the warrants behind the marker: a list item names one record, and the name section,
+    // which an officer opens to act, records the warrants it showed (sealed ones by id, D21).
     public AuditSubject GetAuditSubject() => AuditSubject.ById(AuditSubjects.Name, NameId);
 }
 

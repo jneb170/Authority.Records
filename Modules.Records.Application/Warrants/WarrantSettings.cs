@@ -47,9 +47,10 @@ internal sealed record WarrantAgency(
         return new WarrantAgency(
             settings.State,
             AgencyTimeZone.FromConfigValue(settings.StoredValue(ConfigurationKeys.TimeZoneId)),
-            WarrantSettings.FirstValidationDays(settings.StoredValue(ConfigurationKeys.WarrantFirstValidationDays)),
-            WarrantSettings.ValidationMonths(settings.StoredValue(ConfigurationKeys.WarrantValidationMonths)),
-            WarrantSettings.SealedNotice(settings.StoredValue(ConfigurationKeys.SealedWarrantNotice)),
+            // Through the catalog (roadmap 1.26), so the readers and the settings page can never drift apart.
+            WarrantSettings.FirstValidationDays(settings.Effective(ConfigurationKeys.WarrantFirstValidationDays)),
+            WarrantSettings.ValidationMonths(settings.Effective(ConfigurationKeys.WarrantValidationMonths)),
+            WarrantSettings.SealedNotice(settings.Effective(ConfigurationKeys.SealedWarrantNotice)),
             settings.State.AdultCriminalAge(settings.StoredValue(ConfigurationKeys.AdultCriminalAge)));
     }
 }

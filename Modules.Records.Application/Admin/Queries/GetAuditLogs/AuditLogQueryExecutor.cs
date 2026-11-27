@@ -45,7 +45,7 @@ internal static class AuditLogQueryExecutor
             .OrderBy(x => x)
             .ToListAsync(cancellationToken);
 
-        query = await ApplyFiltersAsync(db, query, request, cancellationToken);
+        query = await ApplyFiltersAsync(db, query, request, linkAccess, cancellationToken);
         query = ApplySorting(query, request);
 
         var totalCount = await query.CountAsync(cancellationToken);
@@ -123,6 +123,7 @@ internal static class AuditLogQueryExecutor
         IApplicationDbContext db,
         IQueryable<AuditLogReadModel> query,
         AuditLogSearchRequest request,
+        RecordAccess? access,
         CancellationToken cancellationToken)
     {
         if (!string.IsNullOrWhiteSpace(request.Severity))
@@ -137,7 +138,7 @@ internal static class AuditLogQueryExecutor
 
         if (request.RecordNumber.HasValue)
         {
-            var aggregateIds = await FindAggregateIdsByRecordNumberAsync(db, request.RecordNumber.Value, cancellationToken);
+            var aggregateIds = await FindAggregateIdsByRecordNumberAsync(db, request.RecordNumber.Value, access, cancellationToken);
 
             // A change row names its record by id; an access row may name it by number instead (roadmap 1.4, D17).
             var recordNumber = request.RecordNumber.Value;
@@ -182,6 +183,7 @@ internal static class AuditLogQueryExecutor
     private static async Task<HashSet<Guid>> FindAggregateIdsByRecordNumberAsync(
         IApplicationDbContext db,
         long recordNumber,
+        RecordAccess? access,
         CancellationToken cancellationToken)
     {
         var ids = new HashSet<Guid>();
@@ -234,10 +236,12 @@ internal static class AuditLogQueryExecutor
             ids,
             cancellationToken);
 
-        // Warrants (roadmap 1.16): an agency record, so the agency filter keeps another agency's out.
+        // Warrants (roadmap 1.16): an agency record, so the agency filter keeps another agency's out. A sealed one is
+        // found by its number only for a reader who may see sealed warrants (D21), or a platform reader (no access given).
+        var sealedToo = access is null || access.CanReadSealedWarrants;
         await AddAggregateIdsAsync(
             db.Warrants.IgnoreQueryFilters([QueryFilterNames.SoftDelete])
-                .Where(x => x.RecordNumber == recordNumber).Select(x => x.Id),
+                .Where(x => x.RecordNumber == recordNumber && (sealedToo || !x.IsSealed)).Select(x => x.Id),
             ids,
             cancellationToken);
 

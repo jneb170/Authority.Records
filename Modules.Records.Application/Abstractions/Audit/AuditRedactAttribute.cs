@@ -49,9 +49,6 @@ public enum AuditIdentifier
 
     /// <summary>A user name typed at sign-in that no account has (often a password typed in the wrong box).</summary>
     UserName,
-
-    /// <summary>A court document's number: a warrant number, a court's cause or docket number, a state file record number (NIC).</summary>
-    CourtDocumentNumber,
 }
 
 /// <summary>

@@ -229,14 +229,14 @@ public sealed class WarrantTests
     {
         var warrant = Create();
         var survivor = Guid.NewGuid();
-        Assert.Throws<InvalidOperationException>(() => warrant.MoveSubject(Guid.NewGuid(), survivor, null, null, User, TimeSpan.FromMinutes(10)));
-        Assert.Throws<DomainException>(() => warrant.MoveSubject(Subject, Subject, null, null, User, TimeSpan.FromMinutes(10)));
+        Assert.Throws<InvalidOperationException>(() => warrant.MoveSubject(Guid.NewGuid(), survivor, null, User, TimeSpan.FromMinutes(10)));
+        Assert.Throws<DomainException>(() => warrant.MoveSubject(Subject, Subject, null, User, TimeSpan.FromMinutes(10)));
 
         var other = Create();
         other.AcquireLock(new TestContext(Guid.NewGuid()), TimeSpan.FromMinutes(10));
-        Assert.Throws<DomainException>(() => other.MoveSubject(Subject, survivor, null, null, User, TimeSpan.FromMinutes(10)));
+        Assert.Throws<DomainException>(() => other.MoveSubject(Subject, survivor, null, User, TimeSpan.FromMinutes(10)));
 
-        warrant.MoveSubject(Subject, survivor, Guid.NewGuid(), null, User, TimeSpan.FromMinutes(10));
+        warrant.MoveSubject(Subject, survivor, Guid.NewGuid(), User, TimeSpan.FromMinutes(10));
         Assert.Equal(survivor, warrant.SubjectNameId);
         Assert.Contains(warrant.DomainEvents, e => e is WarrantSubjectMovedDomainEvent);
     }

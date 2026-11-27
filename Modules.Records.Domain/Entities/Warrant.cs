@@ -66,8 +66,8 @@ public sealed record WarrantDetails
 /// <remarks>
 /// Events carry ids, enum values and changed field names, never a name, a number as written or free text. The facts are
 /// edited under the lock; what happens to the warrant is recorded without it (D26), so a clerk typing never delays an
-/// officer recording service. <see cref="WarrantStatus"/> is a concurrency token, so two closings saved at once cannot
-/// both commit (D5).
+/// officer recording service. A closing entry changes the warrant's row, whose row version (as every aggregate's) stops
+/// two closings saved at once from both committing (D5).
 /// </remarks>
 public sealed partial class Warrant : LockableAggregateRoot<Warrant>, IMultiTenant, IAgencyOwned
 {
@@ -133,7 +133,7 @@ public sealed partial class Warrant : LockableAggregateRoot<Warrant>, IMultiTena
     public string? PaperLocation { get; private set; }
     public string? Notes { get; private set; }
 
-    /// <summary>Where the warrant stands (D5); a concurrency token.</summary>
+    /// <summary>Where the warrant stands (D5), guarded by the row version.</summary>
     public WarrantStatus WarrantStatus { get; private set; }
 
     /// <summary>The incident, citation and case the warrant came from (D14); changed only by <see cref="LinkRecords"/>.</summary>
@@ -271,10 +271,14 @@ public sealed partial class Warrant : LockableAggregateRoot<Warrant>, IMultiTena
         if (IncidentId == incidentId && CitationId == citationId && CaseId == caseId)
             return false;
 
+        var changed = new List<string>(3);
+        if (IncidentId != incidentId) changed.Add(nameof(IncidentId));
+        if (CitationId != citationId) changed.Add(nameof(CitationId));
+        if (CaseId != caseId) changed.Add(nameof(CaseId));
         IncidentId = incidentId;
         CitationId = citationId;
         CaseId = caseId;
-        AddDomainEvent(new WarrantLinksChangedDomainEvent(Id, incidentId, citationId, caseId, context.UserId));
+        AddDomainEvent(new WarrantLinksChangedDomainEvent(Id, changed, context.UserId));
         return true;
     }
 
@@ -311,7 +315,7 @@ public sealed partial class Warrant : LockableAggregateRoot<Warrant>, IMultiTena
     /// relink (D27), so a warrant never stays on a merged-away name. Index upkeep: it needs no lock, but refuses while
     /// another user is editing the warrant, without naming it.
     /// </summary>
-    public void MoveSubject(Guid fromNameId, Guid toNameId, Guid? mergeId, string? reason, Guid userId, TimeSpan lockTimeout)
+    public void MoveSubject(Guid fromNameId, Guid toNameId, Guid? mergeId, Guid userId, TimeSpan lockTimeout)
     {
         if (SubjectNameId != fromNameId)
             throw new InvalidOperationException("The warrant does not name that person.");
@@ -320,7 +324,7 @@ public sealed partial class Warrant : LockableAggregateRoot<Warrant>, IMultiTena
         EnsureNotLockedByAnother(userId, lockTimeout, "A record linked to one of these names");
 
         SubjectNameId = toNameId;
-        AddDomainEvent(new WarrantSubjectMovedDomainEvent(Id, fromNameId, toNameId, mergeId, reason, userId));
+        AddDomainEvent(new WarrantSubjectMovedDomainEvent(Id, mergeId, userId));
     }
 
     /// <summary>
@@ -439,7 +443,8 @@ public sealed partial class Warrant : LockableAggregateRoot<Warrant>, IMultiTena
                     ?? throw Invalid("Say why the warrant is not entered in the state file.");
                 break;
         }
-        if (d.StateFileOwner != WarrantStateFileOwner.OtherAgency && (d.OwnerAgencyName is not null || d.OwnerAgencyOri is not null))
+        if (d.StateFileOwner != WarrantStateFileOwner.OtherAgency
+            && (!string.IsNullOrWhiteSpace(d.OwnerAgencyName) || !string.IsNullOrWhiteSpace(d.OwnerAgencyOri)))
             throw Invalid("The entering agency is named only when another agency enters the warrant.");
 
         TypeId = d.TypeId;
@@ -537,7 +542,8 @@ public sealed partial class Warrant : LockableAggregateRoot<Warrant>, IMultiTena
         [nameof(SubjectDateOfBirthOnWarrant)] = SubjectDateOfBirthOnWarrant?.ToString("O"),
         [nameof(Level)] = Level.ToString(),
         [nameof(Charges)] = string.Join(';', _charges.OrderBy(c => c.Sequence).Select(c => c.Fingerprint())),
-        ["Bond"] = string.Join('|', BondKind, BondAmount?.ToString(System.Globalization.CultureInfo.InvariantCulture), BondTypeId, BondNote),
+        // Fixed scale: a stored decimal comes back as 425.00 (or "425.0" from SQLite) for an entered 425, the same amount.
+        ["Bond"] = string.Join('|', BondKind, BondAmount?.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture), BondTypeId, BondNote),
         [nameof(Cautions)] = string.Join(';', _cautions.Select(c => c.CautionId).OrderBy(id => id)),
         [nameof(CautionNote)] = CautionNote,
         [nameof(Extradition)] = Extradition.ToString(),

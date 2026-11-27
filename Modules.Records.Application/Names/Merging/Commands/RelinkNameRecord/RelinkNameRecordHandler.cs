@@ -162,7 +162,7 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
                     ?? throw NotFound();
                 if (target.NameType == NameTypes.Business)
                     throw new DomainException("name.link.target", "A warrant's subject must be a person, not a business.");
-                warrant.MoveSubject(request.FromNameId, target.Id, null, reason, userId, lockTimeout);
+                warrant.MoveSubject(request.FromNameId, target.Id, null, userId, lockTimeout);
                 await WarrantRules.RefreshJuvenileAsync(_db, warrant, cancellationToken);
                 await _db.SaveChangesAsync(cancellationToken);
                 break;

@@ -167,8 +167,8 @@ internal static class WarrantRules
             advisories.Add(new("subject-deceased",
                 "The wanted person is recorded as deceased. Check the name record, and recall or cancel this warrant with the court."));
 
-        var number = warrant.WarrantNumber.ToLower();
-        var court = warrant.IssuingCourtName.ToLower();
+        var number = warrant.WarrantNumber.ToLowerInvariant();
+        var court = warrant.IssuingCourtName.ToLowerInvariant();
         var id = warrant.Id;
         var duplicates = await db.Warrants.AsNoTracking()
             .WhereVisibleTo(db.Access)

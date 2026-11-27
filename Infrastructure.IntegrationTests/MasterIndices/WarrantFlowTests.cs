@@ -3,6 +3,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Names.Commands.SoftDeleteName;
 using Modules.Records.Application.Names.Merging.Commands.MergeNames;
+using Modules.Records.Application.Names.Merging.Commands.RelinkNameRecord;
 using Modules.Records.Application.Names.Merging.Commands.UnmergeName;
 using Modules.Records.Application.Names.Merging.Queries.GetNameMergePreview;
 using Modules.Records.Application.Warrants;
@@ -256,7 +257,7 @@ public sealed class WarrantFlowTests : MasterIndexHarness
 
         ActAs(UserB, AgencyA);
         await Send(new UpdateWarrantCommand(created.Id, details, read.Version));
-        await Assert.ThrowsAnyAsync<Exception>(() => Send(new UpdateWarrantCommand(created.Id, details with { JudgeName = "Hon. B" }, read.Version)));
+        await Assert.ThrowsAsync<RecordVersionConflictException>(() => Send(new UpdateWarrantCommand(created.Id, details with { JudgeName = "Hon. B" }, read.Version)));
         await Send(new ReleaseWarrantLockCommand(created.Id));
 
         // An officer reads but cannot take the lock: only writers edit the facts (D26).
@@ -366,10 +367,14 @@ public sealed class WarrantFlowTests : MasterIndexHarness
             Assert.DoesNotContain(SealReason, text);
         }
 
-        // The audit search finds the warrant by its record number.
+        // The audit search finds the sealed warrant by its record number only for an auditor who may read sealed
+        // warrants; the agency administrator, who may not, does not learn that the number is a sealed warrant.
         ActWith(null);
         var rows = (await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(RecordNumber: created.RecordNumber)))).Items;
-        Assert.NotEmpty(rows);
+        Assert.DoesNotContain(rows, r => r.AggregateId == created.Id);
+        ActWith(new HashSet<string>([.. RolePermissions.For(RoleNames.Admin), Permissions.WarrantConfidential]));
+        rows = (await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(RecordNumber: created.RecordNumber)))).Items;
+        Assert.Contains(rows, r => r.AggregateId == created.Id);
     }
 
     [Fact]
@@ -392,6 +397,76 @@ public sealed class WarrantFlowTests : MasterIndexHarness
         await Send(new LinkWarrantRecordsCommand(created.Id, null, null, null));
         ActWith(RecordsClerk);
         Assert.NotNull((await Send(new GetWarrantByIdQuery(created.Id)))!.LinkedIncident);
+    }
+
+    [Fact]
+    public async Task Saving_a_warrant_unchanged_after_a_round_trip_changes_nothing()
+    {
+        var subject = await CreateNameAsync("Sample", "Same");
+        var created = await CreateWarrantAsync(subject);
+        var before = (await Send(new GetWarrantByIdQuery(created.Id)))!;
+
+        // The bond comes back from the database at its stored scale (425.00), the same amount as the 425 sent.
+        await Send(new UpdateWarrantCommand(created.Id, await DetailsAsync(subject), before.Version));
+
+        var after = (await Send(new GetWarrantByIdQuery(created.Id)))!;
+        Assert.Equal(before.Version, after.Version);
+        await using var db = CreateDb();
+        Assert.Null(await db.Warrants.IgnoreQueryFilters().Where(w => w.Id == created.Id).Select(w => w.FactsLastEditedByUserId).SingleAsync());
+    }
+
+    [Fact]
+    public async Task A_deleted_warrant_is_not_restored_onto_a_deleted_name()
+    {
+        var subject = await CreateNameAsync("Sample", "Gone");
+        var created = await CreateWarrantAsync(subject);
+        ActWith(null);
+        await Send(new SoftDeleteWarrantCommand(created.Id, "Entered in error"));
+        await Send(new SoftDeleteNameCommand(subject));
+
+        var refused = await Assert.ThrowsAsync<DomainException>(() => Send(new RestoreWarrantCommand(created.Id)));
+        Assert.Equal("warrant.restore.subject-deleted", refused.Code);
+    }
+
+    [Fact]
+    public async Task Relinking_a_warrants_subject_needs_the_write_permission_a_person_and_a_free_warrant()
+    {
+        var from = await CreateNameAsync("Sample", "From");
+        var to = await CreateNameAsync("Sample", "To");
+        var business = await CreateNameAsync("Acme Pawn", null, nameType: "Business");
+        var created = await CreateWarrantAsync(from);
+
+        ActWith(new HashSet<string>(Supervisor.Where(p => p != Permissions.WarrantWrite)));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            Send(new RelinkNameRecordCommand(NameLinkRecordTypes.WarrantSubject, created.Id, from, to, "Wrong person linked")));
+
+        ActWith(Supervisor);
+        await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new RelinkNameRecordCommand(NameLinkRecordTypes.WarrantSubject, created.Id, from, business, "Wrong person linked")));
+
+        ActAs(UserB, AgencyA);
+        ActWith(RecordsClerk);
+        await Send(new AcquireWarrantLockCommand(created.Id));
+        ActAs(UserA, AgencyA);
+        ActWith(Supervisor);
+        await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new RelinkNameRecordCommand(NameLinkRecordTypes.WarrantSubject, created.Id, from, to, "Wrong person linked")));
+        ActAs(UserB, AgencyA);
+        ActWith(RecordsClerk);
+        await Send(new ReleaseWarrantLockCommand(created.Id));
+
+        ActAs(UserA, AgencyA);
+        ActWith(Supervisor);
+        await Send(new RelinkNameRecordCommand(NameLinkRecordTypes.WarrantSubject, created.Id, from, to, "Wrong person linked"));
+        Assert.Equal(to, (await Send(new GetWarrantByIdQuery(created.Id)))!.Subject.NameId);
+    }
+
+    [Fact]
+    public async Task Blank_hidden_fields_are_taken_as_absent()
+    {
+        var subject = await CreateNameAsync("Sample", "Blank");
+        ActWith(RecordsClerk);
+        await Send(new CreateWarrantCommand(await DetailsAsync(subject) with { OwnerAgencyName = "", OwnerAgencyOri = "" }));
     }
 
     [Fact]

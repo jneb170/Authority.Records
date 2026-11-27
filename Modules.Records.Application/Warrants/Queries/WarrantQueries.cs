@@ -44,7 +44,10 @@ public sealed record GetWarrantsPageQuery(
     string SortField = WarrantSortFields.Received,
     bool SortDescending = true,
     int PageNumber = 1,
-    int PageSize = ListPaging.DefaultPageSize) : IRequest<PagedResult<WarrantListItemDto>>;
+    int PageSize = ListPaging.DefaultPageSize) : IRequest<PagedResult<WarrantListItemDto>>
+{
+    public override string ToString() => $"{nameof(GetWarrantsPageQuery)} {{ PageNumber = {PageNumber}, PageSize = {PageSize} }}";
+}
 
 /// <summary>The columns the warrant list sorts by.</summary>
 public static class WarrantSortFields
@@ -96,7 +99,7 @@ public sealed class GetActiveWarrantsForNamesQueryValidator : AbstractValidator<
 
     public GetActiveWarrantsForNamesQueryValidator()
     {
-        RuleFor(x => x.NameIds).NotNull().Must(ids => ids.Count <= MaxNames).WithMessage($"Ask for at most {MaxNames} names at a time.");
+        RuleFor(x => x.NameIds).Cascade(CascadeMode.Stop).NotNull().Must(ids => ids.Count <= MaxNames).WithMessage($"Ask for at most {MaxNames} names at a time.");
     }
 }
 
@@ -258,10 +261,10 @@ public sealed class GetWarrantsForNameHandlers :
             {
                 asked,
                 Count = active.Count(n => personOf[n] == asked),
-                Restricted = restricted.Any(r => personOf[r.NameId] == asked),
+                Sealed = restricted.Where(r => personOf[r.NameId] == asked).Select(r => r.Id).ToList(),
             })
-            .Where(x => x.Count > 0 || x.Restricted)
-            .Select(x => new ActiveWarrantMarkerDto(x.asked, x.Count, x.Restricted))
+            .Where(x => x.Count > 0 || x.Sealed.Count > 0)
+            .Select(x => new ActiveWarrantMarkerDto(x.asked, x.Count, x.Sealed.Count > 0))
             .ToList();
     }
 
