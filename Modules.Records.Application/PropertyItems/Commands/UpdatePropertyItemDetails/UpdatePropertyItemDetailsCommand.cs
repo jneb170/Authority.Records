@@ -70,6 +70,10 @@ public sealed class UpdatePropertyItemDetailsHandler
         UpdatePropertyItemDetailsCommand request, CancellationToken cancellationToken)
     {
         var item = await PropertyItemRules.FindAsync(_dbContext, _tenantProvider, request.PropertyItemId, cancellationToken);
+        // 1.25 PR 5: a save made against an older version is refused once the lock has been checked, before the body is
+        // checked against the stored item, so a stale save gets the version conflict, not a refusal about a field it did not change.
+        item.EnsureCanEdit(_modificationContext);
+        item.EnsureVersion(request.ExpectedVersion, "property item");
         var details = request.Details.ToDetails();
         await PropertyItemRules.EnsureNcicCodesAsync(_dbContext, _tenantProvider, details, item, cancellationToken);
         details = await PropertyItemRules.ResolveVehicleAsync(_dbContext, _tenantProvider, _currentUser, details, item, cancellationToken);
@@ -82,8 +86,6 @@ public sealed class UpdatePropertyItemDetailsHandler
         await PropertyItemRules.EnsureCorrectionFitsReportsAsync(_dbContext, item, details, _tenantProvider.GetAgencyId(), cancellationToken);
 
         var changed = item.UpdateDetails(details, _modificationContext);
-        // 1.25 PR 5: a save made against an older version is refused, once the lock has been checked.
-        item.EnsureVersion(request.ExpectedVersion, "property item");
         await PropertyItemRules.EnsureVehicleKeepsItemConsistentAsync(
             _dbContext, _tenantProvider, _currentUser, item.VehicleId, item.IsIdentifiable, item.AgencyId,
             linkOrSharingChanges: changed.Contains(nameof(PropertyItem.VehicleId)) || changed.Contains(nameof(PropertyItem.IsIdentifiable)),

@@ -152,6 +152,12 @@ public sealed class PropertyItem : LockableAggregateRoot<PropertyItem>, IMultiTe
     }
 
     /// <summary>
+    /// The lock and lifecycle check a save makes first, so a handler can tell a stale save it is stale before it checks
+    /// the body against the stored item (codes, the vehicle link, the reports) (<see cref="UpdateDetails"/> checks it again).
+    /// </summary>
+    public void EnsureCanEdit(IModificationContext context) => EnsureCanModify(context);
+
+    /// <summary>
     /// Corrects what the item is. A save replaces every field. Raises one event naming the fields
     /// that changed, and nothing when none did. Whether the item may stop being identifiable, or stop
     /// being drugs, depends on its reports, which the caller checks.

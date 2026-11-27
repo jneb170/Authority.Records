@@ -460,6 +460,24 @@ public sealed class PropertyVehicleFlowTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task AStaleSave_ByAReaderWhoCannotSeeTheVehicle_IsAVersionConflict_NotARefusalAboutTheLink()
+    {
+        ActAs(UserA, AgencyA);
+        var vehicle = await VehicleAsync();
+        var item = await ItemAsync(Car(vehicle));
+
+        ActWith(WithoutVehicleRead());
+        var stale = (await Send(new GetPropertyItemByIdQuery(item)))!.Version;
+        // Someone changes the item meanwhile, so the reader's version is old.
+        await Send(new UpdatePropertyItemDetailsCommand(item, Car(null) with { Color = "Silver" }));
+
+        // The reader's stale body also changes a field the link governs: the save is refused as stale, before the
+        // body is checked against the stored item, so the screen offers the reload rather than a refusal it cannot act on.
+        await Assert.ThrowsAsync<RecordVersionConflictException>(() =>
+            Send(new UpdatePropertyItemDetailsCommand(item, Car(null) with { Make = "Honda" }, stale)));
+    }
+
+    [Fact]
     public async Task TheReportsCopy_WithholdsTheVehiclesNumbersAndNames_FromAReaderWithoutVehicleRead()
     {
         ActAs(UserA, AgencyA);
