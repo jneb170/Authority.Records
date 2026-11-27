@@ -1,6 +1,6 @@
 // The shell's landing and "Page not found" (layout/areas.ts): /app lands on the first screen the user can read, and
 // an address that is no screen says so, with one main landmark and a link to that landing.
-import { expect, test } from '@playwright/test';
+import { expect, test } from './test';
 import { signInAsVisitor, watchForErrors } from './helpers';
 
 test('/app lands on the first screen the user can read', async ({ page }) => {

@@ -2,7 +2,8 @@
 // lock, search by serial without the number reaching the address, and property on an incident. The demo seeds five
 // items on its incidents (Modules.Records.UI/Demo/DemoProperty.cs): the laptop (serial 7HXQ2T3) on 26-004583 and the
 // pickup truck (VIN 1FTEW1E50KFA12345) on 26-004595 among them.
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { expect, test } from './test';
 import { signInAsVisitor, watchForErrors } from './helpers';
 
 /** Chooses an option of a React Aria select by the select's label and the option's name. */
