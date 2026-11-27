@@ -95,6 +95,22 @@ public sealed class VehicleMatcherTests
     }
 
     [Fact]
+    public void WeakEvidenceCancelledByAMakeOrYear_IsStillACrossReference_NeverADuplicate()
+    {
+        var result = Compare(Vehicle(plate: "ABC1234", make: "HOND", year: 2003),
+            Vehicle(plate: "ABC1234", current: false, make: "FORD", year: 2019));
+
+        Assert.True(result.IsCandidate);
+        Assert.Equal(0, result.Score);
+        Assert.Equal(MatchStrength.Supporting, result.Strength);
+        Assert.Contains(VehicleMatchEvidence.DifferentMake, result.Evidence);
+
+        // A strong match that survives its conflicts keeps its strength, so it still asks for a review.
+        Assert.Equal(MatchStrength.Strong, Compare(Vehicle(plate: "ABC1234", make: "HOND", year: 2003),
+            Vehicle(plate: "ABC1234", make: "FORD", year: 2019)).Strength);
+    }
+
+    [Fact]
     public void CurrentPlateAndState_IsStrong_PastPlateModerate_NoStateSupporting_OtherStateNothing()
     {
         Assert.Equal(MatchStrength.Strong, Compare(Vehicle(plate: "ABC1234"), Vehicle(plate: "ABC1234")).Strength);

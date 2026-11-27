@@ -184,5 +184,8 @@ public static class VehicleDuplicateOverrideAudit
 
         /// <summary>A save changed the make or model year of a vehicle whose VIN another vehicle has (D10).</summary>
         public const string MakeOrYearChanged = "MakeOrYearChanged";
+
+        /// <summary>A deleted vehicle was restored although another vehicle has had its VIN since (D10).</summary>
+        public const string Restored = "Restored";
     }
 }

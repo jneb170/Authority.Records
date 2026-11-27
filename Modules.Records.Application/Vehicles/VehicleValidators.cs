@@ -173,15 +173,18 @@ internal static class VehicleReasonRules
     /// "ABC-1234"), never inside a word or across the end of one, so a short number of a candidate the user was never
     /// shown cannot refuse "a different car". Each run is also read with look-alike characters folded (the letter O for
     /// the digit 0). A VIN (11 characters or more, which no plate is) is also looked for anywhere in the reason, and so is
-    /// its serial part, the last characters police quote and the VIN search takes, at the end of a word.
+    /// its serial part, the last characters police quote and the VIN search takes, at the end of one word.
     /// </para>
     /// </summary>
     internal static void EnsureNumbersLeftOut(string? reason, IEnumerable<string?> numbers)
     {
+        // Full-width and other compatibility forms read as the plain letters and digits they stand for.
+        reason = reason?.Normalize(System.Text.NormalizationForm.FormKC);
         var runs = WordRuns(reason);
         if (runs.Count == 0)
             return;
         var foldedRuns = runs.Select(r => VehicleNumbers.LookAlikeKey(r)!).ToHashSet(StringComparer.Ordinal);
+        var foldedWords = WordRuns(reason, maxWords: 1).Select(w => VehicleNumbers.LookAlikeKey(w)!).ToList();
         string? text = null, foldedText = null;
 
         foreach (var number in numbers.OfType<string>().Where(n => n.Length >= MinimumNumberLength).Distinct())
@@ -194,9 +197,10 @@ internal static class VehicleReasonRules
 
             text ??= PropertyNumbers.Normalize(reason)!;
             foldedText ??= VehicleNumbers.LookAlikeKey(text)!;
+            // The serial at the end of one word, not of words joined: joined dates and figures ("2004, 352") would form one.
             var serial = VehicleNumbers.LookAlikeKey(number[^Queries.VehicleVinSearch.MinimumSuffixLength..])!;
             if (foldedText.Contains(folded, StringComparison.Ordinal)
-                || foldedRuns.Any(r => r.EndsWith(serial, StringComparison.Ordinal)))
+                || foldedWords.Any(w => w.EndsWith(serial, StringComparison.Ordinal)))
                 throw Refusal();
         }
     }
@@ -208,7 +212,7 @@ internal static class VehicleReasonRules
     /// The reason's words (runs of letters and digits, upper-cased) and every run of adjacent words read together, as long
     /// as a VIN can be.
     /// </summary>
-    internal static IReadOnlyList<string> WordRuns(string? reason)
+    internal static IReadOnlyList<string> WordRuns(string? reason, int maxWords = int.MaxValue)
     {
         if (string.IsNullOrWhiteSpace(reason))
             return [];
@@ -233,7 +237,7 @@ internal static class VehicleReasonRules
         for (var i = 0; i < words.Count; i++)
         {
             var run = string.Empty;
-            for (var j = i; j < words.Count; j++)
+            for (var j = i; j < words.Count && j - i < maxWords; j++)
             {
                 run += words[j];
                 if (run.Length > VehicleNumbers.VinMaxLength)

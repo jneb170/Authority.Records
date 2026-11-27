@@ -235,6 +235,25 @@ public sealed class VehicleMatchingFlowTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task APlateOnAVehicleOfAnotherMakeOrYear_IsStillListed_EvenWhenItsEvidenceIsWeak()
+    {
+        ActAs(UserA, AgencyA);
+        var past = await Send(new CreateVehicleCommand(Accord(null, make: "FORD", year: 2019), Plate(current: false)));
+        var unknownState = await Send(new CreateVehicleCommand(Accord(null, make: "FORD", year: 2019), Plate("XYZ9876", state: null),
+            ReviewedMatchVehicleIds: [past.Id]));
+
+        // A Honda 2003 with no VIN takes both plates: the Fords are other cars, but the plates were theirs.
+        var honda = await Send(new CreateVehicleCommand(Accord(null)));
+        var onPast = await Send(new RecordVehiclePlateCommand(honda.Id, Plate()));
+        var reference = Assert.Single(onPast.CrossReferences);
+        Assert.Equal(past.Id, reference.VehicleId);
+        Assert.Equal(MatchStrength.Supporting, reference.Strength);
+        Assert.True(reference.HasConflicts);
+        Assert.Equal(unknownState.Id, Assert.Single((await Send(new RecordVehiclePlateCommand(honda.Id, Plate("XYZ9876")))).CrossReferences).VehicleId);
+        Assert.Equal(2, (await Send(new GetVehicleCrossReferencesQuery(honda.Id)))!.Count);
+    }
+
+    [Fact]
     public async Task AMakeOrYearChange_MeetsTheVinRuleAgain_SoBlockCannotBeWalkedAround()
     {
         ActAs(UserA, AgencyA);
@@ -283,6 +302,27 @@ public sealed class VehicleMatchingFlowTests : MasterIndexHarness
         await Send(new SoftDeleteVehicleCommand(second.Id));
         await Send(new RestoreVehicleCommand(first.Id));
         Assert.NotNull(await Send(new GetVehicleByIdQuery(first.Id)));
+        Assert.Empty(await OverrideAuditActionsAsync());
+    }
+
+    [Fact]
+    public async Task UnderRequireReason_ARestoreBesideAVehicleWithItsVin_NeedsAReviewAndAReason_AndIsAudited()
+    {
+        await SetAsync(AgencyA, ConfigurationKeys.VehicleDuplicateVinMatch, VehicleDuplicateVinMatchModes.RequireReason);
+        ActAs(UserA, AgencyA);
+        var first = await Send(new CreateVehicleCommand(Accord()));
+        await Send(new SoftDeleteVehicleCommand(first.Id));
+        var second = await Send(new CreateVehicleCommand(Accord()));
+
+        var unreviewed = await Assert.ThrowsAsync<PossibleDuplicateVehicleException>(() => Send(new RestoreVehicleCommand(first.Id)));
+        Assert.False(unreviewed.Blocked);
+        Assert.True(unreviewed.ReasonRequired);
+        Assert.Equal(second.Id, Assert.Single(unreviewed.Matches).VehicleId);
+        await Assert.ThrowsAsync<PossibleDuplicateVehicleException>(
+            () => Send(new RestoreVehicleCommand(first.Id, ReviewedMatchVehicleIds: [second.Id])));
+
+        await Send(new RestoreVehicleCommand(first.Id, [second.Id], "Rebuilt title; both records are kept"));
+        Assert.Equal([VehicleDuplicateOverrideAudit.Actions.Restored], await OverrideAuditActionsAsync());
     }
 
     [Fact]
@@ -301,6 +341,12 @@ public sealed class VehicleMatchingFlowTests : MasterIndexHarness
         var refused = await Assert.ThrowsAsync<DomainException>(() => Send(new CreateVehicleCommand(Accord(null, make: "DODG"), Plate("AB01234"),
             ReviewedMatchVehicleIds: [rental.Id, fleet.Id, chevy.Id], NotDuplicateReason: "Plate ABO 1234 moved from the rental")));
         Assert.Equal("vehicle.reason.number", refused.Code);
+
+        // Figures written next to each other do not make up a VIN's serial either: the Honda's VIN ends 004352.
+        ActAs(UserA, AgencyA);
+        var honda = await Send(new CreateVehicleCommand(Accord()));
+        await Send(new CreateVehicleCommand(Accord(make: "TOYT"), ReviewedMatchVehicleIds: [honda.Id],
+            NotDuplicateReason: "Bought it in 2004, 352 miles on it"));
     }
 
     [Fact]
@@ -339,6 +385,7 @@ public sealed class VehicleMatchingFlowTests : MasterIndexHarness
                      $"The Honda is {Vin.ToLowerInvariant()}",
                      $"The Honda reads {Vin.Replace('0', 'O')} on its title", // the other reading of a VIN
                      "Last eight of the Honda: 3A004352",                     // its serial part
+                     "Plate ＡＢＣ１２３４ moved from the Honda",              // in full-width characters
                  })
         {
             var refused = await Assert.ThrowsAsync<DomainException>(() => Send(new CreateVehicleCommand(
