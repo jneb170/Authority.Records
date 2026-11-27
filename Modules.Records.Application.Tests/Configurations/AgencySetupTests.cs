@@ -112,3 +112,23 @@ public sealed class AgencySetupTests
         public void Invalidate(Guid agencyId) { }
     }
 }
+
+/// <summary>
+/// The recommended number formats never write a run of nine or ten bare digits, which the audit trail masks as a social
+/// security or telephone number wherever someone searches for it (roadmap 1.4, #295).
+/// </summary>
+public sealed class NumberFormatDefaultTests
+{
+    [Theory]
+    [InlineData(ConfigurationKeys.DefaultIncidentFormat)]
+    [InlineData(ConfigurationKeys.DefaultArrestFormat)]
+    [InlineData(ConfigurationKeys.DefaultCitationFormat)]
+    public void A_default_format_never_writes_nine_or_ten_bare_digits(string format)
+    {
+        foreach (var sequence in new long[] { 1, 42, 999_999, 1_000_000, 99_999_999 })
+        {
+            var number = Modules.Records.Domain.Common.Implementations.IncidentNumFormatter.Format(format, 2026, 11, 27, sequence);
+            Assert.DoesNotMatch(@"(?<!\d)\d{9,10}(?!\d)", number);
+        }
+    }
+}
