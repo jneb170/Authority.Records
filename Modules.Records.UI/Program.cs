@@ -109,6 +109,7 @@ builder.Services.AddScoped<
     RevalidatingIdentityAuthenticationStateProvider>();
 
 builder.Services.AddScoped<IIncidentService, IncidentService>();
+builder.Services.AddScoped<IIncidentReviewService, IncidentReviewService>();
 builder.Services.AddScoped<NameAutoLinkNotice>();
 builder.Services.AddScoped<ICaseService, CaseService>();
 builder.Services.AddScoped<IOrganizationService, OrganizationService>();
