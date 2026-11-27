@@ -33,7 +33,8 @@ public static partial class AuditIdentifierNames
     /// </summary>
     public static bool LooksLikeFreeText(string propertyName) => FreeTextPattern().IsMatch(propertyName);
 
-    [GeneratedRegex(@"^(Term|Query|SearchText|Search|Text|Keywords?|FreeText)$|Contains$", RegexOptions.CultureInvariant)]
+    // The "contains" filters not named so too: a place's name, a make or model, a city.
+    [GeneratedRegex(@"^(Term|Query|SearchText|Search|Text|Keywords?|FreeText|CommonPlaceName|Make|Model|City)$|Contains$", RegexOptions.CultureInvariant)]
     private static partial Regex FreeTextPattern();
 
     // Case-sensitive, so "BusinessName" is not read as "ssn"; the all-caps spellings (SSN, DOB, VIN) are listed, and so

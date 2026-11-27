@@ -78,6 +78,19 @@ public sealed class AuditCriteriaTests
     [InlineData("10023", "10023")]
     [InlineData("1234567890123", "1234567890123")]
     [InlineData("Doyle 212-55-1234 call 5125550147", "Doyle [SSN] call [PHONE]")]
+    // Separators a number copied from a PDF or a signature carries: en dash, non-breaking hyphen, no-break space, dot, slash.
+    [InlineData("212\u201355\u20131234", "[SSN]")]
+    [InlineData("212\u201155\u20111234", "[SSN]")]
+    [InlineData("212\u00A055\u00A01234", "[SSN]")]
+    [InlineData("212.55.1234", "[SSN]")]
+    [InlineData("212/55/1234", "[SSN]")]
+    [InlineData("(512) 555\u20130147", "[PHONE]")]
+    [InlineData("512\u00A0555\u00A00147", "[PHONE]")]
+    [InlineData("512/555-0147", "[PHONE]")]
+    // Full-width digits.
+    [InlineData("\uFF12\uFF11\uFF12\uFF15\uFF15\uFF11\uFF12\uFF13\uFF14", "[SSN]")]
+    // A ZIP+4 is not an SSN.
+    [InlineData("78701-1234", "78701-1234")]
     public void Free_text_keeps_the_words_and_masks_ssn_and_phone_shapes(string typed, string kept) =>
         Assert.Equal(kept, AuditCriteria.ScrubFreeText(typed, new NoAuditIdentifierTokenizer()));
 
@@ -90,6 +103,29 @@ public sealed class AuditCriteriaTests
 
         Assert.Equal("[SSN:token:SocialSecurityNumber] / [PHONE:token:Phone]", kept);
         Assert.Equal([(AuditIdentifier.SocialSecurityNumber, "212551234"), (AuditIdentifier.Phone, "5125550147")], tokenizer.Calls);
+    }
+
+    [Fact]
+    public void A_full_width_ssn_is_tokenized_by_its_digits()
+    {
+        var tokenizer = new RecordingTokenizer();
+
+        AuditCriteria.ScrubFreeText("\uFF12\uFF11\uFF12-55-1234", tokenizer);
+
+        Assert.Equal([(AuditIdentifier.SocialSecurityNumber, "212551234")], tokenizer.Calls);
+    }
+
+    [Fact]
+    public void A_run_across_the_length_cut_is_masked_whole()
+    {
+        var term = new string('a', 191) + " 212551234 tail";
+
+        var json = AuditCriteria.Serialize(
+            new Modules.Records.Application.Incidents.Queries.SearchIncidents.SearchIncidentsQuery(term),
+            new NoAuditIdentifierTokenizer());
+
+        Assert.DoesNotContain("2125", json);
+        Assert.DoesNotContain("1255", json);
     }
 
     [Fact]

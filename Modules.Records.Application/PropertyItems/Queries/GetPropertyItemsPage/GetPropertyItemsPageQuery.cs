@@ -33,8 +33,8 @@ namespace Modules.Records.Application.PropertyItems.Queries.GetPropertyItemsPage
 public sealed record GetPropertyItemsPageQuery(
     string? PropertyDescriptionCode = null,
     string? ArticleTypeCode = null,
-    string? Make = null,
-    string? Model = null,
+    [property: AuditRedact(AuditMask.FreeText)] string? Make = null,
+    [property: AuditRedact(AuditMask.FreeText)] string? Model = null,
     [property: AuditRedact(AuditMask.FreeText)] string? DescriptionContains = null,
     bool IdentifiableOnly = true,
     string SortField = PropertyListSortFields.RecordNumber,

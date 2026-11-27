@@ -31,7 +31,9 @@ public sealed partial class SignInPageAuditTests(ApiTestHost host) : IClassFixtu
             (await PostFormAsync(client, "/account/login-mfa", ("Input.Code", Totp.Code(officer.AuthenticatorKey!)))).StatusCode);
         await client.Http.GetAsync("/Account/Logout");
 
-        var form = Assert.Single((await host.AuthenticationRowsAsync()).Skip(before), r => r.EventType == "SignInPage");
+        // The page's own row, and nothing from the sign-in manager: the form never reached it.
+        var form = Assert.Single((await host.AuthenticationRowsAsync()).Skip(before), r => r.UserId is null);
+        Assert.Equal("SignInPage", form.EventType);
         Assert.Equal(AuthenticationActions.SignInFailed, form.ActionType);
         Assert.Equal(AuditSources.Web, form.Source);
         Assert.Null(form.UserId);
@@ -58,6 +60,7 @@ public sealed partial class SignInPageAuditTests(ApiTestHost host) : IClassFixtu
         var row = Assert.Single((await host.AuthenticationRowsAsync()).Skip(before));
         Assert.Equal(AuthenticationActions.SignInFailed, row.ActionType);
         Assert.Equal("DemoSignIn", row.EventType);
+        Assert.Equal(AuditSources.Web, row.Source);
         Assert.Equal("Sign-in refused: the demo is switched off on this server.", row.Message);
     }
 

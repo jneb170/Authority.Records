@@ -196,7 +196,11 @@ public static partial class AuditCriteria
         if (redact.Mask == AuditMask.Token && !string.IsNullOrWhiteSpace(text))
             return tokenizer.Tokenize(redact.Identifier, text) ?? Provided;
         if (redact.Mask == AuditMask.FreeText && value is string typed)
-            return ScrubFreeText(typed.Length > MaxStringLength ? typed[..MaxStringLength] + "…" : typed, tokenizer);
+        {
+            // Scrubbed whole, then cut: a cut first could leave most of a run that crossed it.
+            var kept = ScrubFreeText(typed, tokenizer);
+            return kept.Length > MaxStringLength ? kept[..MaxStringLength] + "…" : kept;
+        }
 
         return Provided;
     }
@@ -209,7 +213,8 @@ public static partial class AuditCriteria
         // One pass, so a token put in for one run is never read as another.
         IdentifierShape().Replace(text, m =>
         {
-            var digits = string.Concat(m.Value.Where(char.IsAsciiDigit));
+            // Any decimal digit (full-width, Arabic-Indic) counts, as the pattern's \d does, so the token is the number's.
+            var digits = string.Concat(m.Value.Where(char.IsDigit).Select(c => (char)('0' + CharUnicodeInfo.GetDecimalDigitValue(c))));
             var (kind, label) = m.Groups["ssn"].Success
                 ? (AuditIdentifier.SocialSecurityNumber, "SSN")
                 : (AuditIdentifier.Phone, "PHONE");
@@ -218,9 +223,11 @@ public static partial class AuditCriteria
             return tokenizer.Tokenize(kind, digits) is { } token ? $"[{label}:{token}]" : $"[{label}]";
         });
 
-    // An SSN (3-2-4 with dashes or spaces, or nine bare digits) is tried before a phone number at each place.
+    // An SSN (3-2-4 with a separator between each group, or nine bare digits) is tried before a phone number at each
+    // place. A separator is any dash (en dash, non-breaking hyphen), any space (no-break space), a dot or a slash: what
+    // a number copied from a PDF or an e-mail signature carries.
     [GeneratedRegex(
-        @"(?<!\d)(?:(?<ssn>\d{3}[- ]\d{2}[- ]\d{4}|\d{9})|(?<phone>(?:\+?1[-. ]?)?(?:\(\d{3}\)|\d{3})[-. ]?\d{3}[-. ]?\d{4}))(?!\d)",
+        @"(?<!\d)(?:(?<ssn>\d{3}[\p{Pd}\p{Zs}./]\d{2}[\p{Pd}\p{Zs}./]\d{4}|\d{9})|(?<phone>(?:\+?1[\p{Pd}\p{Zs}./]?)?(?:\(\d{3}\)|\d{3})[\p{Pd}\p{Zs}./]?\d{3}[\p{Pd}\p{Zs}./]?\d{4}))(?!\d)",
         RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture)]
     private static partial Regex IdentifierShape();
 }
