@@ -144,6 +144,10 @@ public sealed record PostalAddress(
         Canonical(a.Street) is { Length: > 0 } street && street == Canonical(b.Street)
         && Canonical(a.City) == Canonical(b.City);
 
+    /// <summary>True when free text such as a place of service contains <paramref name="address"/>'s street, however written.</summary>
+    public static bool Mentions(string? text, PostalAddress address) =>
+        Canonical(address.Street) is { Length: > 0 } street && $" {Canonical(text)} ".Contains($" {street} ", StringComparison.Ordinal);
+
     private static readonly IReadOnlyDictionary<string, string> Abbreviations = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         ["STREET"] = "ST", ["AVENUE"] = "AVE", ["AV"] = "AVE", ["ROAD"] = "RD", ["DRIVE"] = "DR", ["LANE"] = "LN",

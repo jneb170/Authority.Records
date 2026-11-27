@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Configuration;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
@@ -12,7 +13,7 @@ namespace Shared.Infrastructure.Identity;
 /// (<see cref="DemoUserMatching.LoginEmailConfigKey"/>), matched the way
 /// <see cref="DemoUserMatching.IsDemoPrincipal"/> matches a signed-in principal (#131).
 /// </summary>
-public sealed class DemoAccountDirectory(AuthDbContext authDb, IConfiguration configuration) : IDemoAccountDirectory
+public sealed class DemoAccountDirectory(IServiceScopeFactory scopes, IConfiguration configuration) : IDemoAccountDirectory
 {
     private readonly string _demoEmail =
         DemoUserMatching.ResolveDemoEmail(configuration[DemoUserMatching.LoginEmailConfigKey]);
@@ -24,6 +25,8 @@ public sealed class DemoAccountDirectory(AuthDbContext authDb, IConfiguration co
         if (ids.Count == 0)
             return new HashSet<Guid>();
 
+        await using var lease = AccountsContextLease.Create(scopes);
+        var authDb = lease.Context;
         var visitors = await authDb.UserClaims.AsNoTracking()
             .Where(c => c.ClaimType == DemoUserMatching.DemoVisitorClaimType && ids.Contains(c.UserId))
             .Select(c => c.UserId)
