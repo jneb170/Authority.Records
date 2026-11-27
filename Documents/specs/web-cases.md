@@ -21,9 +21,9 @@ check, unit tests, the affected e2e, the full front-end suite), opened as a draf
 three required checks are green on a head that contains current `master`, and merged by the conductor,
 one at a time. The PRs come from one branch (`claude/sprint-web-cases`), each after the previous merged.
 
-- [ ] **PR a. This specification** (#356), by itself. Attacked by a fresh agent (see
+- [x] **PR a. This specification** (#356, merged), by itself. Attacked by a fresh agent (see
   [Review of this specification](#review-of-this-specification)).
-- [ ] **PR b. The queues and the case page (read).** Reviewed by a fresh agent before the pause; its
+- [x] **PR b. The queues and the case page (read)** (#378, merged). Reviewed by a fresh agent before the pause; its
   10 findings are fixed.
   - The queues: `/app/cases`, the tabs with their counts (the shared `Tabs`, `web/src/components/Tabs.tsx`),
     each queue's columns and badges, the search, paging, "My tasks", the supervisor's caseload, CSV export
@@ -39,7 +39,7 @@ one at a time. The PRs come from one branch (`claude/sprint-web-cases`), each af
   request, #352), reopen, screen in and out; log and strike activity; assign, change, complete and cancel
   tasks; record the solvability factors; write and edit supplements on the shared narratives card, which
   gains a per-narrative edit rule, its own add label and default title (`offersModify: false` from #361
-  for the empty-list hint). One independent review.
+  for the empty-list hint). Two independent reviews (the first found important issues); both rounds fixed.
 - [ ] **PR d. Filings.** Start and edit a draft (defendant, arrest, custody, office, charges with the
   shared `ChargePicker`, checklist), discard, file with the certification, disclose what was not sent,
   record the prosecutor's decision, the prosecutor's number, refile a returned filing, the packet. One
