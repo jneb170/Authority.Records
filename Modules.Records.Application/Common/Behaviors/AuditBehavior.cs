@@ -229,6 +229,9 @@ public sealed class AuditBehavior<TRequest, TResponse>(
         // A refused or failed search keeps its criteria too, redacted as on success: what was tried matters as much.
         // Bounded on their own, so a refusal's error codes are never cut away with long criteria.
         var kept = rule.KeepsCriteria ? SafeCriteria(rule, request) : null;
+        // A request that failed or was cancelled after its change was saved: its change rows are committed, so its row
+        // says so, rather than reading as if nothing happened. The outcome stays what the caller got.
+        var changesCommitted = exception is not null && scope.ChangeRowsWritten;
         string payload;
         if (exception is null)
         {
@@ -237,6 +240,8 @@ public sealed class AuditBehavior<TRequest, TResponse>(
         else
         {
             var described = JsonSerializer.SerializeToNode(RequestExceptionClassifier.Describe(exception))!.AsObject();
+            if (changesCommitted)
+                described["ChangesCommitted"] = true;
             if (kept is not null)
                 described["Criteria"] = JsonNode.Parse(kept);
             payload = described.ToJsonString();
@@ -263,9 +268,10 @@ public sealed class AuditBehavior<TRequest, TResponse>(
             Subjects = subjects,
             ResultCount = resultCount,
             // Records the refusal showed are not what the request was about: "Rejected: change (CreateName). Showed …".
-            Message = shown > 0
-                ? AuditMessages.For(rule.Kind, rule.RequestName, subjects[..^shown], resultCount, outcome) + " " + AuditMessages.Shown(subjects[^shown..])
-                : AuditMessages.For(rule.Kind, rule.RequestName, subjects, resultCount, outcome),
+            Message = (shown > 0
+                    ? AuditMessages.For(rule.Kind, rule.RequestName, subjects[..^shown], resultCount, outcome) + " " + AuditMessages.Shown(subjects[^shown..])
+                    : AuditMessages.For(rule.Kind, rule.RequestName, subjects, resultCount, outcome))
+                + (changesCommitted ? " " + AuditMessages.ChangesCommitted : ""),
             Payload = payload,
         };
     }

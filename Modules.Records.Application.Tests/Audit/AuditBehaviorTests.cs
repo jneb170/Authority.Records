@@ -158,6 +158,36 @@ public sealed class AuditBehaviorTests
     }
 
     [Fact]
+    public async Task A_command_cancelled_after_its_save_says_its_change_was_saved()
+    {
+        // The client went away after the commit: the change rows are in the trail, so the access row must not read as if
+        // nothing happened. Its outcome stays what the caller got.
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            Behavior<ChangeThing, Unit>().Handle(new ChangeThing(Guid.NewGuid()), _ =>
+            {
+                AuditScope.Current!.MarkChangeRowsWritten();
+                throw new OperationCanceledException();
+            }, default));
+
+        var entry = Assert.Single(_writer.Entries);
+        Assert.Equal(AuditOutcomes.Cancelled, entry.Outcome);
+        Assert.EndsWith(AuditMessages.ChangesCommitted, entry.Message);
+        Assert.True(JsonDocument.Parse(entry.Payload).RootElement.GetProperty("ChangesCommitted").GetBoolean());
+    }
+
+    [Fact]
+    public async Task A_command_that_failed_before_its_save_does_not_say_its_change_was_saved()
+    {
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            Behavior<ChangeThing, Unit>().Handle(new ChangeThing(Guid.NewGuid()), _ => throw new OperationCanceledException(), default));
+
+        var entry = Assert.Single(_writer.Entries);
+        Assert.Equal(AuditOutcomes.Cancelled, entry.Outcome);
+        Assert.DoesNotContain(AuditMessages.ChangesCommitted, entry.Message);
+        Assert.False(JsonDocument.Parse(entry.Payload).RootElement.TryGetProperty("ChangesCommitted", out _));
+    }
+
+    [Fact]
     public async Task A_print_writes_its_row_even_when_its_save_recorded_the_output()
     {
         // 1.7's prints record a RecordOutput (a change row); the access row still carries the session and size (D5).
