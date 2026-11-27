@@ -45,7 +45,7 @@ public static class ProtectionOrderApiEndpoints
             .WithSummary("One page of the agency's protection orders, filtered and sorted")
             .WithDescription("Every filter is optional. status may be given more than once (any of them), worked out on today's date in "
                 + "the agency's calendar. search matches the record number or the court's case number, ignoring case. nameId lists the "
-                + "orders naming that person on either side. sort is expires (the default), issued, received or num. "
+                + "orders naming that person on either side. served=false lists the orders not served as they now stand. sort is expires (the default), issued, received or num. "
                 + $"pageSize defaults to {ListPaging.DefaultPageSize}; over {ListPaging.MaxPageSize} is a 400.");
         orders.MapGet("/options", GetOptionsAsync).Produces<ProtectionOrderOptionsDto>()
             .WithSummary("The lists an order form offers the agency (types for its state, conditions, relationships, service methods) and the expiring-soon window");
@@ -187,7 +187,8 @@ public static class ProtectionOrderApiEndpoints
             parameters.Sort ?? ProtectionOrderSortFields.Expires,
             parameters.Descending ?? false,
             parameters.Page ?? 1,
-            parameters.PageSize ?? ListPaging.DefaultPageSize), ct);
+            parameters.PageSize ?? ListPaging.DefaultPageSize,
+            parameters.Served), ct);
 
     private static Task<ProtectionOrderOptionsDto> GetOptionsAsync(ISender sender, CancellationToken ct) =>
         sender.Send(new GetProtectionOrderOptionsQuery(), ct);
@@ -405,6 +406,7 @@ public static class ProtectionOrderApiEndpoints
 /// <param name="ReceivedFromDate">Received on or after this date.</param>
 /// <param name="ReceivedToDate">Received on or before this date.</param>
 /// <param name="Search">The record number or the court's case number, ignoring case.</param>
+/// <param name="Served">True: served as the order now stands (its latest version); false: not served (nothing recorded, attempts only, or the latest modification not served).</param>
 /// <param name="Sort">One of <see cref="ProtectionOrderSortFields"/>: expires (the default), issued, received, num.</param>
 /// <param name="Descending">False (the default) puts the soonest expiry, or the oldest date, first.</param>
 /// <param name="Page">1-based. A page past the last returns the last page.</param>
@@ -422,7 +424,8 @@ public sealed record ProtectionOrderListParameters(
     string? Sort = null,
     bool? Descending = null,
     int? Page = null,
-    int? PageSize = null);
+    int? PageSize = null,
+    bool? Served = null);
 
 /// <summary>Correcting an order: every field of its details (a field left out is cleared), and the version the edit began with.</summary>
 public sealed record UpdateProtectionOrderRequest(ProtectionOrderDetails? Details, Guid? ExpectedVersion = null)

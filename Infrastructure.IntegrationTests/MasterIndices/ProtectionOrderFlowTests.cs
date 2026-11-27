@@ -770,4 +770,46 @@ public sealed class ProtectionOrderFlowTests : MasterIndexHarness
         var confidential = (await Send(new GetProtectionOrderConfidentialDetailsQuery(created.Id)))!;
         Assert.Contains(HiddenStreet.ToUpperInvariant(), Assert.Single(confidential.ServicePlaces).Place);
     }
+
+    [Fact]
+    public async Task The_served_filter_agrees_with_the_orders_service_state()
+    {
+        var restrained = await CreateNameAsync("Roe", "Served");
+        var victim = await CreateNameAsync("Doe", "Served");
+        var today = AgencyToday();
+        ProtectionOrderServiceInput Served(Guid? modificationId = null) =>
+            new(modificationId, ProtectionOrderServiceOutcome.Served, today, ServedByUserId: UserA);
+
+        var nothing = await CreateOrderAsync(restrained, victim);
+        var attempted = await CreateOrderAsync(restrained, victim);
+        var served = await CreateOrderAsync(restrained, victim);
+        var modified = await CreateOrderAsync(restrained, victim);
+        var modifiedServed = await CreateOrderAsync(restrained, victim);
+        var withdrawn = await CreateOrderAsync(restrained, victim);
+
+        ActWith(RecordsClerk);
+        await Send(new RecordProtectionOrderServiceCommand(attempted.Id, new(null, ProtectionOrderServiceOutcome.NotServed, today, ServedByText: "Constable")));
+        await Send(new RecordProtectionOrderServiceCommand(served.Id, Served()));
+        foreach (var id in new[] { modified.Id, modifiedServed.Id })
+        {
+            await Send(new RecordProtectionOrderServiceCommand(id, Served()));
+            var modification = await Send(new RecordProtectionOrderModificationCommand(id, new(today, today, ProtectionOrderSource.CourtOrClerk, Summary: "Distance raised")));
+            if (id == modifiedServed.Id)
+                await Send(new RecordProtectionOrderServiceCommand(id, Served(modification)));
+        }
+        var entry = await Send(new RecordProtectionOrderServiceCommand(withdrawn.Id, Served()));
+        await Send(new WithdrawProtectionOrderServiceCommand(withdrawn.Id, entry, "Wrong order"));
+
+        async Task<HashSet<Guid>> ListAsync(bool servedOnly) => (await Send(new GetProtectionOrdersPageQuery(NameId: victim, Served: servedOnly)))
+            .Items.Select(o => o.Id).ToHashSet();
+        var all = new[] { nothing, attempted, served, modified, modifiedServed, withdrawn };
+        var states = new Dictionary<Guid, ProtectionOrderServiceState>();
+        foreach (var order in all)
+            states[order.Id] = (await Send(new GetProtectionOrderByIdQuery(order.Id)))!.ServiceState;
+
+        Assert.Equal(all.Where(o => states[o.Id] == ProtectionOrderServiceState.Served).Select(o => o.Id).ToHashSet(), await ListAsync(true));
+        Assert.Equal(all.Where(o => states[o.Id] != ProtectionOrderServiceState.Served).Select(o => o.Id).ToHashSet(), await ListAsync(false));
+        Assert.Equal(new HashSet<Guid> { served.Id, modifiedServed.Id }, await ListAsync(true));
+        Assert.Equal(ProtectionOrderServiceState.ModificationNotServed, states[modified.Id]);
+    }
 }

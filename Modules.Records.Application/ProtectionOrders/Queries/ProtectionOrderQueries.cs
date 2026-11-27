@@ -34,7 +34,9 @@ public sealed record GetProtectionOrderConfidentialDetailsQuery(Guid ProtectionO
 
 /// <summary>
 /// One page of the agency's orders. <paramref name="Statuses"/> filters by status on today's date in the agency's
-/// calendar (any of them); <paramref name="Search"/> matches the record number or the court's case number, ignoring case.
+/// calendar (any of them); <paramref name="Search"/> matches the record number or the court's case number, ignoring case;
+/// <paramref name="Served"/> true keeps the orders served as they now stand (the latest standing version has a standing
+/// served entry, <c>ProtectionOrder.ServiceState</c>), false the rest.
 /// </summary>
 [RequiresPermission(Permissions.ProtectionOrderRead)]
 [Audited(AuditKind.List)]
@@ -51,7 +53,8 @@ public sealed record GetProtectionOrdersPageQuery(
     string SortField = ProtectionOrderSortFields.Expires,
     bool SortDescending = false,
     int PageNumber = 1,
-    int PageSize = ListPaging.DefaultPageSize) : IRequest<PagedResult<ProtectionOrderListItemDto>>;
+    int PageSize = ListPaging.DefaultPageSize,
+    bool? Served = null) : IRequest<PagedResult<ProtectionOrderListItemDto>>;
 
 /// <summary>The columns the order list sorts by.</summary>
 public static class ProtectionOrderSortFields
@@ -190,6 +193,8 @@ public sealed class GetProtectionOrdersPageHandler : IRequestHandler<GetProtecti
             query = query.Where(any!);
         }
 
+        if (request.Served is { } served)
+            query = query.Where(served ? ProtectionOrderStatusFilters.Served : ProtectionOrderStatusFilters.NotServed);
         if (request.TypeId is { } typeId)
             query = query.Where(o => o.TypeId == typeId);
         if (request.ReceivedFrom is { } source)
