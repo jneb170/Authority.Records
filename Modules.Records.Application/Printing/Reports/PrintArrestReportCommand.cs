@@ -90,9 +90,9 @@ public sealed class PrintArrestReportHandler(
         // Marked juvenile by the export's fail-safe rule: either known date of birth (the snapshot, else the linked
         // name's), at the arrest or at the primary incident's occurred date.
         var facts = new Export.LinkedRecordFacts(db);
-        await facts.LoadAsync([arrest.NameId], [arrest.PrimaryIncidentId], cancellationToken);
+        await facts.LoadAsync([arrest.NameId], [], cancellationToken, [arrest.Id]);
         var juvenile = Export.ExportContext.WasJuvenile(
-            [person?.DateOfBirth, facts.BirthOf(arrest.NameId)], [arrest.ArrestedAt.Date, facts.OccurredOn(arrest.PrimaryIncidentId, p.Zone)],
+            [person?.DateOfBirth, facts.BirthOf(arrest.NameId)], [arrest.ArrestedAt.Date, facts.OccurredOnOfArrest(arrest.Id, p.Zone)],
             p.AdultCriminalAge);
         string? location = null;
         if (arrest.LocationId is { } locationId && p.Can(Permissions.LocationRead)
@@ -149,7 +149,7 @@ public sealed class PrintArrestReportHandler(
             IReadOnlyList<string> headers = dps ? ["Charge", "Statute", "Level", "DPS code"] : ["Charge", "Statute", "Level"];
             built.Add(new ReportSection(PrintSections.Charges, "Charges", [
                 new ReportTable(headers, charges.Select(c => (IReadOnlyList<string?>)(dps
-                    ? [c.OffenseName, c.StatuteLabel, c.LevelLabel, c.DpsOffenseCode]
+                    ? [c.OffenseName, c.StatuteLabel, c.LevelLabel, string.IsNullOrWhiteSpace(c.DpsOffenseCode) ? ReportPrinter.NoCode : c.DpsOffenseCode]
                     : [c.OffenseName, c.StatuteLabel, c.LevelLabel])).ToList(), "No charges linked."),
             ]));
         }

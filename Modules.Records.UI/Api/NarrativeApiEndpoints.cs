@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using MediatR;
+using Modules.Records.Application.Common.Locks;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Narratives.Commands.AcquireNarrativeLock;
@@ -83,7 +84,7 @@ public static class NarrativeApiEndpoints
     private static Task<IResult> ChangeAsync(IRequest command, Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
         ApiRecordWrites.ChangeAsync(command, Locked(id, sender), c => sender.Send(new GetNarrativeByIdQuery(id), c), sender, users, user, ct);
 
-    private static LockedRecord Locked(Guid id, ISender sender) => new("narrative", id, async ct =>
+    private static LockedRecord Locked(Guid id, ISender sender) => new(LockableRecord.Narrative, id, async ct =>
         await sender.Send(new GetNarrativeByIdQuery(id), ct) is { } narrative
             ? new LockState(narrative.IsLocked, narrative.LockedByUserId)
             : null);

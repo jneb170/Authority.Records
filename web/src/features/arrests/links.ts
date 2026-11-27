@@ -1,8 +1,11 @@
 // What the user has staged to change in the arrest's links while editing: another arrestee, incidents to link or
-// unlink, another primary incident. Nothing is sent until Save, which carries them in the one PUT
-// (UpdateArrestRequest: nameId, primaryIncidentId, incidentIdsToAdd, incidentIdsToRemove), as the classic page does.
+// unlink, another primary incident, charges to add or remove. Nothing is sent until Save, which carries them in the
+// one PUT (UpdateArrestRequest: nameId, primaryIncidentId, incidentIdsToAdd and -Remove, chargeIdsToAdd and -Remove),
+// as the classic page does.
 // Before the save they are reconciled with the newest read, so a link someone else added or removed meanwhile is
 // neither added twice nor removed again (Documents/specs/web-arrests.md, "The save body").
+
+import type { Charge } from '../../api/lookups';
 
 /** An incident as the screen shows it while staged: enough to name it. */
 export interface IncidentRef {
@@ -13,6 +16,15 @@ export interface IncidentRef {
   awaitingReview?: boolean | undefined;
 }
 
+/** A charge from the catalogue search, with the arrest date it was searched for. */
+export type StagedCharge = Charge & {
+  /**
+   * The search's effectiveOn. The server chose this charge for that date (an older date than its oldest code list is
+   * served from that list), so it is not called "not in effect" then; only once the arrest date changes.
+   */
+  foundOn?: string | undefined;
+};
+
 export interface StagedLinks {
   /** Another arrestee, chosen in the name search. The server copies the snapshot from them on save. */
   arrestee?: { id: string; label: string } | undefined;
@@ -20,9 +32,12 @@ export interface StagedLinks {
   primaryIncidentId?: string | undefined;
   addIncidents: IncidentRef[];
   removeIncidentIds: string[];
+  /** Charges chosen in the catalogue search, to link on save. */
+  addCharges: StagedCharge[];
+  removeChargeIds: string[];
 }
 
-export const noLinks: StagedLinks = { addIncidents: [], removeIncidentIds: [] };
+export const noLinks: StagedLinks = { addIncidents: [], removeIncidentIds: [], addCharges: [], removeChargeIds: [] };
 
 /**
  * Whether anything staged would still change the arrest. With the newest read (`latest`, and `linkedIds`, its linked
@@ -33,7 +48,13 @@ export function hasLinkChanges(
   s: StagedLinks,
   linkedIds?: readonly string[],
   latest?: { nameId: string | null; primaryIncidentId?: string | null | undefined },
+  linkedChargeIds?: readonly string[],
 ): boolean {
+  const chargeAdds = linkedChargeIds ? s.addCharges.filter((c) => !linkedChargeIds.includes(c.id)) : s.addCharges;
+  const chargeRemoves = linkedChargeIds
+    ? s.removeChargeIds.filter((id) => linkedChargeIds.includes(id))
+    : s.removeChargeIds;
+  if (chargeAdds.length > 0 || chargeRemoves.length > 0) return true;
   const adds = linkedIds ? s.addIncidents.filter((i) => !linkedIds.includes(i.id)) : s.addIncidents;
   // An unlink of the primary is never sent (reconcileLinks), so it changes nothing.
   const primaryId = s.primaryIncidentId ?? latest?.primaryIncidentId;
@@ -82,6 +103,9 @@ export interface ReconciledLinks {
   primaryIncidentId: string | null;
   incidentIdsToAdd: string[];
   incidentIdsToRemove: string[];
+  /** As staged: the server treats an add already linked, or a remove no longer linked, as nothing to do. */
+  chargeIdsToAdd: string[];
+  chargeIdsToRemove: string[];
   /** Staged removals not sent: the incident is the primary (on the newest read, or as staged). */
   primaryConflicts: string[];
 }
@@ -103,6 +127,62 @@ export function reconcileLinks(
     primaryIncidentId,
     incidentIdsToAdd: s.addIncidents.map((i) => i.id).filter((id) => !linkedIds.includes(id)),
     incidentIdsToRemove: s.removeIncidentIds.filter((id) => linkedIds.includes(id) && id !== primaryIncidentId),
+    chargeIdsToAdd: s.addCharges.map((c) => c.id),
+    chargeIdsToRemove: s.removeChargeIds,
     primaryConflicts,
   };
+}
+
+/** Whether a charge is on the arrest or about to be, so it is not added twice. */
+export const chargeOnArrest = (chargeId: string, linkedChargeIds: readonly string[], s: StagedLinks) =>
+  s.addCharges.some((c) => c.id === chargeId) ||
+  (linkedChargeIds.includes(chargeId) && !s.removeChargeIds.includes(chargeId));
+
+/** Stage a charge to add. Choosing one staged for removal keeps it instead; one already on the arrest is no change. */
+export function stageChargeAdd(s: StagedLinks, charge: StagedCharge, linkedChargeIds: readonly string[]): StagedLinks {
+  if (s.removeChargeIds.includes(charge.id)) {
+    const kept = { ...s, removeChargeIds: s.removeChargeIds.filter((id) => id !== charge.id) };
+    // Someone else unlinked it meanwhile: dropping the removal alone would leave it off the arrest, so it is added.
+    return linkedChargeIds.includes(charge.id) ? kept : { ...kept, addCharges: [...kept.addCharges, charge] };
+  }
+  if (chargeOnArrest(charge.id, linkedChargeIds, s)) return s;
+  return { ...s, addCharges: [...s.addCharges, charge] };
+}
+
+/**
+ * Stage a charge to remove: a staged add is dropped, a linked one marked. A staged add someone else linked meanwhile
+ * is both: the row shows it as linked, so removing it must unlink it.
+ */
+export function stageChargeRemove(
+  s: StagedLinks,
+  chargeId: string,
+  linkedChargeIds: readonly string[] = [],
+): StagedLinks {
+  if (s.addCharges.some((c) => c.id === chargeId)) {
+    const dropped = { ...s, addCharges: s.addCharges.filter((c) => c.id !== chargeId) };
+    return linkedChargeIds.includes(chargeId) && !s.removeChargeIds.includes(chargeId)
+      ? { ...dropped, removeChargeIds: [...s.removeChargeIds, chargeId] }
+      : dropped;
+  }
+  if (s.removeChargeIds.includes(chargeId)) return s;
+  return { ...s, removeChargeIds: [...s.removeChargeIds, chargeId] };
+}
+
+export const undoChargeRemove = (s: StagedLinks, chargeId: string): StagedLinks => ({
+  ...s,
+  removeChargeIds: s.removeChargeIds.filter((id) => id !== chargeId),
+});
+
+/**
+ * Whether a charge is in effect on a date (yyyy-mm-dd). Undefined when either is unknown: the linked charges carry no
+ * dates (RecordChargeDto), only the catalogue's do. The save does not check this; it is a warning.
+ */
+export function chargeInEffectOn(
+  c: { effectiveFrom?: string | null | undefined; effectiveTo?: string | null | undefined },
+  date: string | undefined,
+): boolean | undefined {
+  if (!date || (!c.effectiveFrom && !c.effectiveTo)) return undefined;
+  if (c.effectiveFrom && date < c.effectiveFrom.slice(0, 10)) return false;
+  if (c.effectiveTo && date > c.effectiveTo.slice(0, 10)) return false;
+  return true;
 }

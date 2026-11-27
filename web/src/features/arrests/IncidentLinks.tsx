@@ -15,7 +15,7 @@ import { arrestIncidentsQuery, incidentSearchQuery, type Arrest, type IncidentRe
 import { stageAdd, stagePrimary, stageRemove, undoRemove, type IncidentRef, type StagedLinks } from './links';
 import { looksLikeSsn } from './searchTerm';
 import { useAnnouncement } from './useAnnouncement';
-import { useDebouncedValue } from './useDebouncedValue';
+import { useDebounced } from '../../components/useDebounced';
 import styles from './arrests.module.css';
 
 export interface IncidentLinksProps {
@@ -211,7 +211,7 @@ function IncidentSearch({
   const [text, setText] = useState('');
   // An SSN-shaped term is never sent: it would travel in the search's URL (searchTerm.ts).
   const blocked = looksLikeSsn(text);
-  const term = useDebouncedValue(blocked ? '' : text.trim());
+  const term = useDebounced(blocked ? '' : text.trim());
   const { data, isFetching, error } = useQuery(incidentSearchQuery(term));
   // No results once the box is cleared (after a choice): the last search's results would reopen the list.
   const items: IncidentResult[] = text.trim() && !blocked ? (data?.page.items ?? []) : [];

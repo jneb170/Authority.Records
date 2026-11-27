@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using MediatR;
+using Modules.Records.Application.Common.Locks;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.DTOs;
@@ -123,7 +124,7 @@ public static class LocationApiEndpoints
     private static Task<IResult> TakeOverLockAsync(Guid id, ReasonRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
         ApiRecordWrites.SendAsync(new TakeOverLocationLockCommand(id, request.Reason ?? string.Empty), Locked(id, sender), sender, users, user, ct);
 
-    private static LockedRecord Locked(Guid id, ISender sender) => new("location", id, async ct =>
+    private static LockedRecord Locked(Guid id, ISender sender) => new(LockableRecord.Location, id, async ct =>
         await sender.Send(new GetLocationByIdQuery(id), ct) is { } location
             ? new LockState(location.IsLocked, location.LockedByUserId)
             : null, "jurisdiction");

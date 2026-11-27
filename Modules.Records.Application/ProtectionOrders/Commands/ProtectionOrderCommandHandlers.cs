@@ -1,0 +1,196 @@
+using MediatR;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common;
+using Modules.Records.Application.Common.Locks;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Factories;
+
+namespace Modules.Records.Application.ProtectionOrders.Commands;
+
+public sealed class CreateProtectionOrderHandler : IRequestHandler<CreateProtectionOrderCommand, CreateProtectionOrderResult>
+{
+    private readonly IApplicationDbContext _db;
+    private readonly ITenantProvider _tenant;
+
+    public CreateProtectionOrderHandler(IApplicationDbContext db, ITenantProvider tenant)
+    {
+        _db = db;
+        _tenant = tenant;
+    }
+
+    public async Task<CreateProtectionOrderResult> Handle(CreateProtectionOrderCommand request, CancellationToken cancellationToken)
+    {
+        var agencyId = _tenant.GetAgencyId();
+        var agency = await ProtectionOrderAgency.ReadAsync(_db, agencyId, cancellationToken);
+        var (details, typeValue) = await ProtectionOrderRules.ResolveAsync(_db, _tenant, agency, request.Details, existing: null, cancellationToken);
+
+        var order = new ProtectionOrderFactory().Create(
+            _tenant.GetJurisdictionId(), agencyId, details, request.Expiry, agency.Today(DateTime.UtcNow), _tenant.GetUserId());
+        order.SetRestrainedPersonIsJuvenile(await ProtectionOrderRules.RestrainedPersonIsJuvenileAsync(_db, agency, order, cancellationToken));
+
+        _db.ProtectionOrders.Add(order);
+        await _db.SaveChangesAsync(cancellationToken);
+
+        return new CreateProtectionOrderResult(order.Id, order.RecordNumber, ProtectionOrderRules.Advisories(order, agency.RuleFor(typeValue)));
+    }
+}
+
+public sealed class UpdateProtectionOrderHandler : IRequestHandler<UpdateProtectionOrderCommand, IReadOnlyList<ProtectionOrderAdvisoryDto>>
+{
+    private readonly IApplicationDbContext _db;
+    private readonly ITenantProvider _tenant;
+    private readonly IModificationContext _modification;
+
+    public UpdateProtectionOrderHandler(IApplicationDbContext db, ITenantProvider tenant, IModificationContext modification)
+    {
+        _db = db;
+        _tenant = tenant;
+        _modification = modification;
+    }
+
+    public async Task<IReadOnlyList<ProtectionOrderAdvisoryDto>> Handle(UpdateProtectionOrderCommand request, CancellationToken cancellationToken)
+    {
+        var order = await ProtectionOrderRules.FindAsync(_db, request.ProtectionOrderId, cancellationToken);
+        order.EnsureVersion(request.ExpectedVersion, "protection order");
+        var agency = await ProtectionOrderAgency.ReadAsync(_db, order.AgencyId, cancellationToken);
+
+        // The order's own view withholds a restrained address that is a protected person's (D11), so an edit made from
+        // it sends none: that keeps the stored address, never clears it. Replacing it with another address still works.
+        var input = request.Details.RestrainedAddress is null && order.RestrainedAddressIsProtected()
+            ? request.Details with { RestrainedAddress = order.GetRestrainedAddress() }
+            : request.Details;
+        var (details, typeValue) = await ProtectionOrderRules.ResolveAsync(_db, _tenant, agency, input, order, cancellationToken);
+
+        order.Update(details, _modification, agency.Today(DateTime.UtcNow));
+        order.SetRestrainedPersonIsJuvenile(await ProtectionOrderRules.RestrainedPersonIsJuvenileAsync(_db, agency, order, cancellationToken));
+        await _db.SaveChangesAsync(cancellationToken);
+
+        return ProtectionOrderRules.Advisories(order, agency.RuleFor(typeValue));
+    }
+}
+
+public sealed class UpdateProtectionOrderConfidentialDetailsHandler : IRequestHandler<UpdateProtectionOrderConfidentialDetailsCommand>
+{
+    private readonly IApplicationDbContext _db;
+    private readonly ICurrentUserContext _user;
+    private readonly IModificationContext _modification;
+
+    public UpdateProtectionOrderConfidentialDetailsHandler(IApplicationDbContext db, ICurrentUserContext user, IModificationContext modification)
+    {
+        _db = db;
+        _user = user;
+        _modification = modification;
+    }
+
+    public async Task Handle(UpdateProtectionOrderConfidentialDetailsCommand request, CancellationToken cancellationToken)
+    {
+        ProtectionOrderRules.EnsurePermission(_user, Permissions.ProtectionOrderWrite);
+        var order = await ProtectionOrderRules.FindAsync(_db, request.ProtectionOrderId, cancellationToken);
+        order.UpdateConfidentialDetails(request.Contacts, request.Places, _modification);
+        await _db.SaveChangesAsync(cancellationToken);
+    }
+}
+
+public sealed class SoftDeleteProtectionOrderHandler : IRequestHandler<SoftDeleteProtectionOrderCommand>
+{
+    private readonly IApplicationDbContext _db;
+    private readonly ITenantProvider _tenant;
+    private readonly IModificationContext _modification;
+
+    public SoftDeleteProtectionOrderHandler(IApplicationDbContext db, ITenantProvider tenant, IModificationContext modification)
+    {
+        _db = db;
+        _tenant = tenant;
+        _modification = modification;
+    }
+
+    public async Task Handle(SoftDeleteProtectionOrderCommand request, CancellationToken cancellationToken)
+    {
+        var order = await ProtectionOrderRules.FindAsync(_db, request.ProtectionOrderId, cancellationToken);
+        // Not while someone else has it open: their save would follow a record that is gone.
+        var timeout = await LockTimeoutResolver.ResolveAsync(_db, order.AgencyId, cancellationToken);
+        if (order.IsLockedByAnother(_tenant.GetUserId(), timeout))
+            throw new Domain.Common.Exceptions.DomainException("record.locked",
+                "This order is being edited by another user. Try again when it is released.");
+
+        order.SoftDelete(_tenant.GetUserId(), request.Reason);
+        await _db.SaveChangesAsync(cancellationToken);
+    }
+}
+
+public sealed class RestoreProtectionOrderHandler : IRequestHandler<RestoreProtectionOrderCommand>
+{
+    private readonly IApplicationDbContext _db;
+    private readonly ITenantProvider _tenant;
+
+    public RestoreProtectionOrderHandler(IApplicationDbContext db, ITenantProvider tenant)
+    {
+        _db = db;
+        _tenant = tenant;
+    }
+
+    public async Task Handle(RestoreProtectionOrderCommand request, CancellationToken cancellationToken)
+    {
+        var order = await ProtectionOrderRules.FindAsync(_db, request.ProtectionOrderId, cancellationToken, includeDeleted: true);
+        order.Restore(_tenant.GetUserId());
+        await _db.SaveChangesAsync(cancellationToken);
+    }
+}
+
+/// <summary>The edit lock on an order, as on an arrest: one agency's record, under that agency's lock timeout.</summary>
+public sealed class ProtectionOrderLockHandlers :
+    IRequestHandler<AcquireProtectionOrderLockCommand>,
+    IRequestHandler<RenewProtectionOrderLockCommand>,
+    IRequestHandler<ReleaseProtectionOrderLockCommand>,
+    IRequestHandler<TakeOverProtectionOrderLockCommand>
+{
+    private readonly IApplicationDbContext _db;
+    private readonly ITenantProvider _tenant;
+    private readonly IModificationContext _modification;
+    private readonly ICurrentUserContext _user;
+
+    public ProtectionOrderLockHandlers(
+        IApplicationDbContext db, ITenantProvider tenant, IModificationContext modification, ICurrentUserContext user)
+    {
+        _db = db;
+        _tenant = tenant;
+        _modification = modification;
+        _user = user;
+    }
+
+    public async Task Handle(AcquireProtectionOrderLockCommand request, CancellationToken cancellationToken)
+    {
+        // Anyone who may change the order or record its service may hold the lock (D22).
+        if (!_user.HasPermission(Permissions.ProtectionOrderWrite))
+            ProtectionOrderRules.EnsurePermission(_user, Permissions.ProtectionOrderServe);
+
+        var order = await ProtectionOrderRules.FindAsync(_db, request.ProtectionOrderId, cancellationToken);
+        var timeout = await LockTimeoutResolver.ResolveAsync(_db, order.AgencyId, cancellationToken);
+        order.AcquireLock(_modification, timeout);
+        await _db.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task Handle(RenewProtectionOrderLockCommand request, CancellationToken cancellationToken)
+    {
+        var order = await ProtectionOrderRules.FindAsync(_db, request.ProtectionOrderId, cancellationToken);
+        order.RenewLock(_modification);
+        await _db.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task Handle(ReleaseProtectionOrderLockCommand request, CancellationToken cancellationToken)
+    {
+        var order = await ProtectionOrderRules.FindAsync(_db, request.ProtectionOrderId, cancellationToken);
+        order.ReleaseLock(_modification);
+        await _db.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task Handle(TakeOverProtectionOrderLockCommand request, CancellationToken cancellationToken)
+    {
+        var order = await ProtectionOrderRules.FindAsync(_db, request.ProtectionOrderId, cancellationToken);
+        var agencyId = _tenant.GetAgencyId();
+        var context = await LockTakeover.AuthorizeAsync(_db, _user, _modification, agencyId, cancellationToken);
+        var timeout = await LockTimeoutResolver.ResolveAsync(_db, order.AgencyId, cancellationToken);
+        order.TakeOverLock(context, request.Reason, timeout);
+        await LockTakeover.SaveAsync(_db, cancellationToken);
+    }
+}

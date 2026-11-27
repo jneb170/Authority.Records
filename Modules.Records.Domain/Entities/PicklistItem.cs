@@ -1,3 +1,4 @@
+using Modules.Records.Domain.ProtectionOrders;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Abstractions;
@@ -136,13 +137,16 @@ public sealed class PicklistItem : AggregateRoot, IMultiTenant
 
     /// <summary>Whether an item of the type with the value, existing or not, can never be switched off (see <see cref="CannotBeSwitchedOff"/>).</summary>
     public static bool IsAlwaysOn(string picklistType, string value) =>
-        picklistType == PicklistTypes.PropertyInvolvementRole && PropertyInvolvementRoles.OfficialLossTypes.Contains(value);
+        (picklistType == PicklistTypes.PropertyInvolvementRole && PropertyInvolvementRoles.OfficialLossTypes.Contains(value))
+        // The nine NCIC protection order conditions (roadmap 1.18, D9), so an order can always be recorded in NCIC's terms.
+        || (picklistType == PicklistTypes.ProtectionOrderCondition && NcicProtectionOrderConditions.All.Contains(value));
 
     public void Deactivate()
     {
         if (CannotBeSwitchedOff)
-            throw new DomainException("picklist.locked",
-                "This role is a NIBRS type of loss, so it cannot be switched off. You can change its label.");
+            throw new DomainException("picklist.locked", PicklistType == PicklistTypes.ProtectionOrderCondition
+                ? "This condition is an NCIC protection order condition, so it cannot be switched off. You can change its label."
+                : "This role is a NIBRS type of loss, so it cannot be switched off. You can change its label.");
         IsActive = false;
         AddDomainEvent(new PicklistItemDeactivatedDomainEvent(Id, PicklistType, Value, Label));
     }
