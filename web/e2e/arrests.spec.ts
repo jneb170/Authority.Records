@@ -21,13 +21,19 @@ async function createArrest(page: Page): Promise<{ id: string; recordNumber: num
   return (await response.json()) as { id: string; recordNumber: number };
 }
 
-/** A Draft incident of the test's own, so the link does not depend on the seeded reports or their review status. */
-async function createIncident(page: Page): Promise<{ id: string; recordNumber: number; label: string }> {
+/**
+ * A Draft incident of the test's own, so the link does not depend on the seeded reports or their review status. Its
+ * description carries a word no other incident has (`token`), so a search finds it and only it, however many incidents
+ * exist and however the search orders or caps its results. Letters only: a long run of digits is held back by the
+ * picker's SSN guard (searchTerm.ts), and an ID or number can also match other incidents' numbers.
+ */
+async function createIncident(page: Page): Promise<{ id: string; recordNumber: number; label: string; token: string }> {
   const anti = (await (await page.request.get('/api/v1/auth/antiforgery')).json()) as {
     headerName: string;
     requestToken: string;
   };
-  const description = `Arrest link e2e ${Date.now()}`;
+  const token = `arrlink${`${Date.now()}${Math.floor(Math.random() * 1000)}`.replace(/\d/g, (d) => 'abcdefghij'[Number(d)] ?? 'z')}`;
+  const description = `Arrest link e2e ${token}`;
   const response = await page.request.post('/api/v1/incidents', {
     headers: { [anti.headerName]: anti.requestToken },
     data: { incidentNum: '', localNum: '', cfsNum: '', description },
@@ -39,6 +45,7 @@ async function createIncident(page: Page): Promise<{ id: string; recordNumber: n
     id: created.id,
     recordNumber: created.recordNumber,
     label: incidentNum || `Incident ${created.recordNumber}`,
+    token,
   };
 }
 
@@ -209,8 +216,9 @@ test('links an incident and changes the arrestee in Modify, saved together and r
   // Scrolled into view first: the page scrolling once the list is open would close it.
   await incidentSearch.scrollIntoViewIfNeeded();
   await incidentSearch.focus();
-  // By its ID: the test's own Draft incident, which no review holds (#250 refuses links to a report under review).
-  await page.keyboard.type(String(incident.recordNumber));
+  // By the word only its description has: the test's own Draft incident, which no review holds (#250 refuses links to
+  // a report under review), and the one option the search can return. Asserted by its ID, never by position.
+  await page.keyboard.type(incident.token);
   const option = page.getByRole('option').filter({ hasText: `ID ${incident.recordNumber}` });
   await expect(option).toBeVisible();
   await expect(option).not.toContainText('Waiting for review');
