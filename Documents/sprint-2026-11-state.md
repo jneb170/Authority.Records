@@ -1076,3 +1076,61 @@ what other decisions are needed: none block the sprint (theme pick, required che
 - **Owed broadcasts:** #320 merged -> "merge master" to open web PRs; 1.19 PR 4 -> pseudonym
   marker to Incidents, Names, front end; Permissions #331 merged -> Incidents (web);
   #296 merged -> start Citations in React; #315 merged -> API-1 may require `expectedVersion`.
+
+## 2026-11-27 03:26 hourly check (written 03:45)
+
+- 02:27 #329 merged (NIBRS PR 3b, `754b0a43`): charges carry statute dates; `GET /api/v1/charges/in-effect` live; Incidents (web) told. NIBRS next: PR 4 Texas addendum (migration AddTexasNibrsAddendum).
+- 02:30 Rule: a green migration PR need not regenerate for an unrelated migration (conditions in the rule book; committed locally, **push at the next hourly check**). Told #313, #321, #333, NIBRS; Persistence may veto.
+- 02:29 Asked Persistence to limit "PostgreSQL smoke" to master pushes and PRs that change non-web code, in the sweep PR.
+- 02:33 Persistence: no veto on the migration rule (PR 6 generates InitialPostgres from the model). Every migration PR states "Data steps: none" or what they do; told #313, #321, #333, NIBRS.
+- 02:35 Defect in the shared `useRefreshFromRead`: react-hook-form's reset sets `isSubmitting` false mid-save, so Save comes back and a second PUT can go out; also drops field errors. Incidents (web) fixes the hook in a small PR after #332; Locations (#326), Names (#315) and Arrests (#335) guard locally with a `saving` flag. **Owed:** tell the three when the hook fix merges.
+- 02:35 #321 merged (protection-order history, `1292291a`, migration AddProtectionOrderHistory). Orders have no read model.
+- 02:37 Ruling: a typed reason (amendment, void, reopen, take-over) is record content and stays readable; the audit copy gets the SSN/phone pattern mask, in one place (`AuditLogEntryFactory`), Audit 4b part 2, with a coverage test over `…Reason`/`…Comments` event properties.
+- 02:38 Audit #330 out of draft; merge expected 03:15 to 03:30. NIBRS PR 4 is #334 (migration adds `Incidents.TexasFamilyViolenceOverride` and `IncidentTexasSexOffenses`; data steps none). Arrests PR 5b is #335. Amendments 3a is #333.
+- 02:40 #296 took another round on a real conflict in `web/openapi/v1.json` and `ARCHITECTURE.md`; draft-only delete for citations is in it. Idea, not yet assigned: put the endpoint lists in ARCHITECTURE.md and CLAUDE.md one item per line so API PRs stop conflicting on one sentence.
+- 02:41 **#328 merged** (`1b2790e1`): home-page context fix is on master for the 03:30 deploy; first green PostgreSQL smoke since the race. Approval stood down. QA confirms on a fresh demo at about 03:10. Persistence next: sweep PR (admin services, `Task.WhenAll`, architecture test, smoke path filter), then PR 6 after gate 1 (memory block + one Demo reset, **owed after 03:30**) and a merge hold.
+- 02:45 Permissions told the snapshot refinement late (#331 was green on `7d95b02a`). 4a ready locally (five of six access-review gaps fixed).
+- 02:45 Protection orders PR 4 is #336 (HTTP API, no migration). **For QA's flaky list (owed):** `Infrastructure.IntegrationTests` `CaseManagementFlowTests.Screening_queue_sorts_by_weighted_score_and_flags_cases_under_the_threshold` failed once in a full local run, passed alone 3 times and in its class 114/114.
+- 02:45 QA: home page on a fresh demo with `1b2790e1`: 0 of 40 failures, "Reports needing you" rendered. #315 (Names closing) merged. #320 took another round (spec import lines); merge about 03:20.
+- 02:50 QA found `ObjectDisposedException` in `Shared/KeyboardShortcutHandler.razor:22` (page left while shortcuts.js imports). QA's order after #320: (1) incident-create fixes, own PR; (2) shortcut-handler fix + one-item-per-line docs, one PR.
+- 02:52 **Regression on master since #318 (in the 03:30 deploy):** `incidents.spec.ts:74` fails 2 in 10 locally; the React incident editor finds the form clean right after typing and Release discards the edit without asking. Sent to Incidents (web) as top priority, to fix in the hook PR with the `isSubmitting` and `keepErrors` fixes. **Known issue to state in the 03:30 deploy note.** A PR whose crawl is red on it re-runs once.
+- 02:48 #313 kept its migration under the 02:30 rule after #321; in CI.
+- 03:00 Persistence sweep is **#338** (draft, in review): admin services and two charge validators take a context per call; `ScopedContextHolderTests` architecture test (a new scoped service or validator injecting `IApplicationDbContext`, or anything injecting `AuthDbContext` or `UserManager`, fails Build & Test, naming `AccountsContextLease` or `IApplicationDbContextFactory`); PostgreSQL smoke limited to master pushes and PRs that change non-web code. **Owed when it merges:** broadcast the architecture-test rule to every server track and add it to the rule book.
+- 03:03 **#317 merged** (API PR 8, `4a0245d2`): arrest parity, `arrest.delete.not-draft`, `incident.link.voided` / `incident.link.archived`. API next: PR 15 (search text out of URLs), PR 10 (allowed actions), PR 12a (name profile).
+- 03:03 Master's Accessibility push run for `c9a01117` (#315) was red on `incidents.spec.ts:74` (the #318 hook regression, intermittent; five green master runs before it). #331 re-running once. Permissions cannot open 4a until #331 merges (one branch).
+- 03:05 Property React screens: draft **#339** (also sends `expectedHolderUserId` from the shared takeover hook for every record type; asked it to tell Incidents web before merging).
+- 03:06 1.19: roadmap item **1.27** (pseudonyms on internal records) and the duties row are in #325; told Data the migration rule.
+- 03:09 **#320 merged** (`e2dd2daf`): failed e2e tests print a failure report to the job log; specs import from './test'. Broadcast sent to Incidents, Arrests, Locations, Names (web) and property. QA next: incident-create fix PR; then shortcut handlers + `DriversLicenseScanPanel` + docs in one PR.
+- 03:09 Read-model **PR A is #340** (draft): six projections write from the record's current state; delivered events marked processed (the seed's ~6,000 events no longer replay after `--fresh`, which may also remove the first-run-after-fresh picker failure); in review and CI. PR B after it.
+- 03:10 #333 merged (amendments 3a, `18b7ab8c`); 03:13 #335 merged (arrest narratives in React, `d2327dfe`); 03:18 #319 merged (new-agency setup, `11a8a93a`). QA's incident-create fix is #341 (draft). LocationPicker "action before results" product defect fixed by Locations in #326 (`aa6579f9`, in `SearchComboBox`).
+- 03:19 **Master's Accessibility crawl red on every push run since #315** (`c9a01117`, `4a0245d2` red; `1b2790e1` and all before green) on `incidents.spec.ts:74` and `incident-create.spec.ts:54`, both tries. I had told Permissions it was not #315; corrected. Names (web) bisecting #315; Incidents (web) and QA reading reports. Broadcast to all tracks: no re-runs for those two tests until I say master is green. Blocked: #331, #326, others. Evidence for :54: `GET /api/v1/charges?q=theft&effectiveOn=…` answers 200 with results, no option rendered (client side). `gh api repos/…/actions/workflows/<file>/runs --jq` gives a compact run list (use it instead of the MCP list).
+- 03:21 **Checkpoint deploy triggered** (`deploy.yml`, workflow_dispatch, master at `11a8a93a`). Build & Test green on master through `18b7ab8c`. Known issues to state: React incident editor can discard an edit on Release right after typing; offense picker in React New incident may show no options; both under repair.
+- 03:23 **Retraction.** "Constant since #315" was wrong: of eleven crawl runs started since 02:41, seven passed (heads containing #315) and four failed; #315 touches only names files. The two failures are intermittent, about one in three. All tracks told: re-run the failed crawl job (up to twice), merge on first green. Names released from the bisect. Cost: about twenty minutes of held merges and two rounds of broadcasts. **Check the run list (`gh api …/runs --jq`) before stating a rate or a trigger.**
+- 03:21 #313 merged (vehicle record, `c18abc75`, migration kept under the 02:30 rule; six declines listed for the owner). Next 2b. Property's `PropertyItem.VehicleId` follow-up can start.
+- 03:20 Deploy run 45933615067 queued (master `11a8a93a`). Reminder at 03:34.
+- 03:23 **Cause of `incidents.spec.ts:74` found and fixed** (Incidents web, commit `315f61cb` on #318 was the cause): `useRefreshFromRead`'s full `reset(defaults)` emptied react-hook-form's field registry for a render; a keystroke in that window was dropped, the form stayed clean, Release discarded the edit. Fix on **#332** (`a373ff4d`): `keepFieldsRef`; `useRefreshFromRead(form, latest, { paused })` holds reads during a save; `keepErrors`, `keepIsSubmitted`, `keepSubmitCount`; tests incl. `formRefresh.race.test.tsx`; 30 of 30 e2e locally. **Owed when #332 merges:** tell Locations, Names, Arrests, property to pass their saving flag as `paused` and drop local guards; redeploy.
+- 03:25 Names' numbers: `:74` and `:54` fail 1 in 10 at `1b2790e1` and 1 in 5 at `c9a01117` locally: #315 not the trigger.
+- 03:27 **#341 merged** (`aebf00b9`): incident-create's Ave race fixed; the offense step now searches "theft of trade secrets" (one match) instead of "theft" (90-odd, picked by position while loading: Incidents web's reading of `:54`). QA reads master's `e2dd2daf` run for the report.
+- **Sessions:** all 18 reported within the hour; none failed (list not re-read this hour).
+- **Deploy:** run 45933615067 (master `11a8a93a`): Front end and Build & Test green by
+  03:36:40; Publish Image queued since then (CI queue). Reminder 03:53. **After it: memory
+  block and one Demo reset to Persistence (gate 1); then a second deploy** for #332/#341.
+- **Merged 03:27 to 03:45:** #337 (focus after navigation, `d8ad34d`), #332 (hook fixes,
+  Print/Export, Add arrest, `92466035`). Broadcast 03:42: both e2e fixes are on master; a
+  red crawl on those tests needs master merged, not a re-run (a re-run reuses the old merge
+  commit).
+- **#340 narrowed:** (c) (mark delivered events processed) taken out after review: link
+  rows, mugshots and the state-based projections without a re-check rely on the ordered
+  replay to heal. Same session takes, in order: #340, PR B (ContentVersion), then converting
+  the remaining projections and restoring (c).
+- **#330 / #338 collision settled:** #330 first; #338 merges master and keeps the audit
+  proxies outside its per-call lease. **Owed when #330 merges:** broadcast its tighter
+  `RequestAuditCoverageTests` (Search/List text properties need `AuditRedact(FreeText)` or
+  `AuditKeep`; List items implement `IAuditSubject`) and the `UpdateAsync` tuple return.
+- **#296 priority until 04:05:** API-1 (PR 15, PR 10), #331 and #336 hold their merge until
+  #296 is in. **Owed:** release them when it merges.
+- **Next items when React tracks finish:** Names asked to choose Cases in React or Admin
+  screens; Arrests asked to choose Citations in React or Home; Locations finishing.
+- QA: PR 2 is #346 (three disposal races, one-item-per-line docs, report shows the test's
+  page first). Arrests PR 4b is #347. Amendments 3b is #345.
+- Board version 34.
