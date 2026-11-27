@@ -33,5 +33,9 @@ public sealed class UpdateCitationDetailsCommandValidator : AbstractValidator<Up
         RuleFor(x => x.EntryTimeZoneId)
             .Must(EntryTimeZone.IsValid)
             .WithMessage(EntryTimeZone.InvalidMessage);
+
+        // The column is character varying(50): PostgreSQL refuses a longer value, SQLite never did (roadmap 1.6D).
+        RuleFor(x => x.CitationNum)
+            .MaximumLength(50).WithMessage("Citation number cannot exceed 50 characters.");
     }
 }

@@ -1,0 +1,1258 @@
+using System.Globalization;
+using System.Net;
+using System.Reflection;
+using System.Text.Json;
+using MediatR;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Admin.Queries.GetAuditLogs;
+using Modules.Records.Application.Arrests.Queries.GetArrestsByJurisdiction;
+using Modules.Records.Application.Arrests.Queries.GetArrestsPage;
+using Modules.Records.Application.Cases.Commands.FileCase;
+using Modules.Records.Application.Cases.Commands.LogCaseActivity;
+using Modules.Records.Application.Cases.Commands.SetFilingCaseNumber;
+using Modules.Records.Application.Cases.Queries.GetCaseAssignees;
+using Modules.Records.Application.Cases.Queries.GetCaseByIncident;
+using Modules.Records.Application.Cases.Queries.GetCaseFilings;
+using Modules.Records.Application.Cases.Queries.GetCaseload;
+using Modules.Records.Application.Cases.Queries.GetCases;
+using Modules.Records.Application.Cases.Queries.GetMyCaseTasks;
+using Modules.Records.Application.Charges.Queries.SearchCharges;
+using Modules.Records.Application.Citations.Queries.GetCitationsByJurisdiction;
+using Modules.Records.Application.Citations.Queries.GetCitationsPage;
+using Modules.Records.Application.Common.Paging;
+using Modules.Records.Application.Common.Queries.GetDashboardCounts;
+using Modules.Records.Application.Common.Queries.GetMapMarkers;
+using Modules.Records.Application.Common.Queries.GetRecentActivity;
+using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Incidents.Queries.GetDeletedIncidents;
+using Modules.Records.Application.Incidents.Queries.GetIncidentsByJurisdiction;
+using Modules.Records.Application.Incidents.Queries.GetIncidentsPage;
+using Modules.Records.Application.Incidents.Review.Queries;
+using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
+using Modules.Records.Application.Involvements.Queries.GetInvolvementsByIndexEntry;
+using Modules.Records.Application.Involvements.Queries.GetInvolvementsByOwner;
+using Modules.Records.Application.Involvements.Queries.GetReportPersons;
+using Modules.Records.Application.Locations.Queries.GetLocationsByJurisdiction;
+using Modules.Records.Application.Locations.Queries.GetLocationsPage;
+using Modules.Records.Application.Locations.Queries.SearchLocations;
+using Modules.Records.Application.Names.Duplicates.Queries.GetNameDuplicateCandidates;
+using Modules.Records.Application.Names.Merging.Queries.GetNameLinks;
+using Modules.Records.Application.Names.Merging.Queries.GetNameMerges;
+using Modules.Records.Application.Names.Nicknames.Queries.GetNicknames;
+using Modules.Records.Application.Names.Queries.GetNameProfile;
+using Modules.Records.Application.Names.Queries.GetNameProposedUpdates;
+using Modules.Records.Application.Names.Queries.GetNamesByJurisdiction;
+using Modules.Records.Application.Names.Queries.GetNamesPage;
+using Modules.Records.Application.Names.Queries.SearchNames;
+using Modules.Records.Application.Organization.Queries;
+using Modules.Records.Application.Picklists.Queries.GetPicklistItems;
+using Modules.Records.Application.PropertyItems.Queries.GetPropertyItemsPage;
+using Modules.Records.Application.PropertyItems.Queries.SearchPropertyBySerial;
+using Modules.Records.Application.Relationships.Queries.GetRecordRelationships;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
+using Modules.Records.UI.Api;
+using Modules.Records.UI.Demo;
+using Modules.Records.UI.Tests.Api;
+using Shared.Infrastructure.Identity;
+using Shared.Infrastructure.Persistence;
+using Xunit.Abstractions;
+
+namespace Modules.Records.UI.Tests.Postgres;
+
+/// <summary>
+/// Roadmap 1.6D, PR 3, "the query sweep" (<c>Documents/specs/1.6D-postgresql.md</c>, section 6): the existing suites
+/// run on in-memory SQLite, which takes a <see cref="DateTime"/> of any kind, ignores text lengths and translates every
+/// query it is given. Here the real host runs on PostgreSQL with the demo agency seeded, and every list and search query
+/// a page or <c>/api/v1</c> uses runs with each of its sort columns, both ways, and each of its date filters; the queries
+/// that put a wall-clock value and an instant in one expression run on rows with and without the instant; each create
+/// endpoint is sent text one character longer than its column; and a case filing's disclosed activity is checked to
+/// stay unchanged after a save, although PostgreSQL keeps microseconds where .NET keeps ticks.
+/// </summary>
+/// <remarks>
+/// <para>Requests go as the app sends them: through the HTTP API signed in as the demo account where an endpoint
+/// exists, and otherwise through MediatR in a scope that looks to the host like an <c>/api</c> request, so the tenant
+/// and the user come from the signed-in principal (<see cref="HttpTenantProvider"/>, <see cref="HttpCurrentUserContext"/>)
+/// and the whole pipeline (permissions, validation, the demo limits) runs.</para>
+/// <para>Sort columns and filter values are read from the code (the sort-field constants, the queue enum, the
+/// duplicate statuses), so a new one is swept without changing this file. One fixture, so one host and one seeded
+/// database: the tests in a class run one after another, and the ones that change rows put them back.</para>
+/// </remarks>
+public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper output) : IClassFixture<PostgresHost>
+{
+    private const string DemoEmail = DemoUserDefaults.Email;
+    private const string AdminEmail = DemoUserDefaults.AdminEmail;
+
+    /// <summary>A Supervisor in the demo agency who is not a demo account, so the demo limits (the create quota and the
+    /// per-write size cap, which runs before validation) do not stand between a request and its validator.</summary>
+    private const string OfficerEmail = "sweep.officer@query-sweep.example";
+
+    private const string SuperEmail = "sweep.super@query-sweep.example";
+
+    private static readonly bool[] BothWays = [false, true];
+
+    private static readonly StringComparer EnUs = StringComparer.Create(CultureInfo.GetCultureInfo("en-US"), ignoreCase: false);
+
+    // A window every seeded record falls in, and one none does.
+    private static readonly DateTime WideFrom = new(2000, 1, 1);
+    private static readonly DateTime EmptyFrom = new(1900, 1, 1);
+    private static readonly DateTime EmptyTo = new(1900, 1, 2);
+    private static DateTime WideTo => DateTime.UtcNow.Date.AddDays(2);
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // 1. Every list and search query, each sort column both ways, each date filter.
+    // ---------------------------------------------------------------------------------------------------------------
+
+    [PostgresFact]
+    public async Task TheIncidentLists_RunEverySortBothWays_AndEachDateFilter_ThroughTheApi()
+    {
+        using var client = await SignedInAsync(DemoEmail);
+        var runs = 0;
+
+        foreach (var route in new[] { "/api/v1/incidents", "/api/v1/incidents/deleted" })
+        {
+            var current = route == "/api/v1/incidents";
+            foreach (var sort in ConstantsOf(typeof(IncidentListSortFields)))
+            {
+                foreach (var descending in BothWays)
+                {
+                    var items = IncidentItems(await GetOkAsync(client, $"{route}?sort={sort}&descending={Bool(descending)}&pageSize={ListPaging.MaxPageSize}"));
+                    if (current)
+                        Assert.NotEmpty(items);
+                    if (IncidentSortKeys.TryGetValue(sort, out var key))
+                        AssertOrdered(items.Select(key), descending, $"{route} sorted by {sort}");
+                    runs++;
+                }
+            }
+
+            // The created filters are DateTime: sent as a date, as UTC and with an offset, as a client may send them.
+            foreach (var (label, query, expectRows) in ApiDateWindows("createdFrom", "createdTo", dateOnly: false))
+            {
+                var items = IncidentItems(await GetOkAsync(client, $"{route}?{query}&pageSize={ListPaging.MaxPageSize}"));
+                if (current)
+                    AssertRows(items.Count, expectRows, $"{route} created {label}");
+                runs++;
+            }
+        }
+
+        // The text filters lower-case both sides, so mixed case finds the seeded rows on PostgreSQL too.
+        var first = IncidentItems(await GetOkAsync(client, "/api/v1/incidents")).First();
+        var number = first.GetProperty("details").GetProperty("incidentNum").GetString()!;
+        var byNumber = IncidentItems(await GetOkAsync(client, $"/api/v1/incidents?incidentNum={Uri.EscapeDataString(MixCase(number))}"));
+        Assert.Contains(byNumber, i => i.GetProperty("recordNumber").GetInt64() == first.GetProperty("recordNumber").GetInt64());
+        var status = first.GetProperty("status").GetString()!;
+        Assert.NotEmpty(IncidentItems(await GetOkAsync(client, $"/api/v1/incidents?status={Uri.EscapeDataString(MixCase(status))}")));
+        await GetOkAsync(client, "/api/v1/incidents?status=archived"); // brings archived reports back; the seed may have none
+        runs += 3;
+
+        output.WriteLine($"Incident list and deleted list: {runs} requests.");
+    }
+
+    [PostgresFact]
+    public async Task TheIncidentSearch_AndThePossibleDuplicateCheck_Run_ThroughTheApi()
+    {
+        using var client = await SignedInAsync(DemoEmail);
+
+        var newest = IncidentItems(await GetOkAsync(client, "/api/v1/incidents/search"));
+        Assert.NotEmpty(newest);
+        AssertOrdered(newest.Select(i => (object?)i.GetProperty("recordNumber").GetInt64()), descending: true, "incident search, newest first");
+
+        var sample = newest.First();
+        var recordNumber = sample.GetProperty("recordNumber").GetInt64();
+        foreach (var term in new[] { recordNumber.ToString(CultureInfo.InvariantCulture), sample.GetProperty("details").GetProperty("incidentNum").GetString()! })
+        {
+            var found = IncidentItems(await GetOkAsync(client, $"/api/v1/incidents/search?q={Uri.EscapeDataString(term)}"));
+            Assert.Contains(found, i => i.GetProperty("recordNumber").GetInt64() == recordNumber);
+        }
+        Assert.Single(IncidentItems(await GetOkAsync(client, "/api/v1/incidents/search?q=&pageSize=1&page=2")));
+
+        // The duplicate check compares OccurredOn (an instant) with a window around the value sent.
+        var withPlace = IncidentItems(await GetOkAsync(client, $"/api/v1/incidents?pageSize={ListPaging.MaxPageSize}"))
+            .First(i => i.TryGetProperty("locationId", out var l) && l.ValueKind == JsonValueKind.String
+                        && i.TryGetProperty("occurredOn", out var o) && o.ValueKind == JsonValueKind.String);
+        var occurredOn = withPlace.GetProperty("occurredOn").GetDateTime();
+        foreach (var sent in new[] { occurredOn.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture),
+                                     new DateTimeOffset(occurredOn, TimeSpan.Zero).ToOffset(TimeSpan.FromHours(-6)).ToString("yyyy-MM-dd'T'HH:mm:sszzz", CultureInfo.InvariantCulture) })
+        {
+            var response = await client.PostAsync("/api/v1/incidents/possible-duplicates", new
+            {
+                cfsNumber = withPlace.GetProperty("details").GetProperty("cfsNum").GetString(),
+                locationId = withPlace.GetProperty("locationId").GetGuid(),
+                occurredOn = sent,
+            });
+            var json = await ReadOkAsync(response, "possible duplicates");
+            Assert.Contains(json.EnumerateArray(), d => d.GetProperty("recordNumber").GetInt64() == withPlace.GetProperty("recordNumber").GetInt64());
+        }
+    }
+
+    [PostgresFact]
+    public async Task TheArrestList_RunsEverySortBothWays_AndEachDateFilter_ThroughTheApi()
+    {
+        using var client = await SignedInAsync(DemoEmail);
+        var runs = 0;
+
+        foreach (var sort in ConstantsOf(typeof(ArrestListSortFields)))
+        {
+            foreach (var descending in BothWays)
+            {
+                var items = PageItems(await GetOkAsync(client, $"/api/v1/arrests?sort={sort}&descending={Bool(descending)}&pageSize={ListPaging.MaxPageSize}"));
+                Assert.NotEmpty(items);
+                if (ArrestSortKeys.TryGetValue(sort, out var key))
+                    AssertOrdered(items.Select(key), descending, $"arrests sorted by {sort}");
+                runs++;
+            }
+        }
+
+        foreach (var (label, query, expectRows) in ApiDateWindows("arrestedFrom", "arrestedTo", dateOnly: true))
+        {
+            AssertRows(PageItems(await GetOkAsync(client, $"/api/v1/arrests?{query}")).Count, expectRows, $"arrests {label}");
+            runs++;
+        }
+
+        var sample = PageItems(await GetOkAsync(client, "/api/v1/arrests")).First(a => a.TryGetProperty("suspectName", out var s) && s.ValueKind == JsonValueKind.String);
+        var suspect = sample.GetProperty("suspectName").GetString()!.Split(',')[0].Trim();
+        Assert.Contains(PageItems(await GetOkAsync(client, $"/api/v1/arrests?suspectContains={Uri.EscapeDataString(MixCase(suspect))}")),
+            a => a.GetProperty("id").GetGuid() == sample.GetProperty("id").GetGuid());
+        Assert.NotEmpty(PageItems(await GetOkAsync(client, $"/api/v1/arrests?status={Uri.EscapeDataString(MixCase(sample.GetProperty("status").GetString()!))}")));
+        runs += 2;
+
+        output.WriteLine($"Arrest list: {runs} requests.");
+    }
+
+    [PostgresFact]
+    public async Task TheCitationList_RunsEverySortBothWays_AndEachDateFilter()
+    {
+        var runs = 0;
+        foreach (var sort in ConstantsOf(typeof(CitationListSortFields)))
+        {
+            foreach (var descending in BothWays)
+            {
+                var page = await SendAsync(DemoEmail, new GetCitationsPageQuery(SortField: sort, SortDescending: descending, PageSize: ListPaging.MaxPageSize));
+                Assert.NotEmpty(page.Items);
+                if (CitationSortKeys.TryGetValue(sort, out var key))
+                    AssertOrdered(page.Items.Select(key), descending, $"citations sorted by {sort}");
+                runs++;
+            }
+        }
+
+        foreach (var (label, from, to, expectRows) in DateWindows(WideFrom))
+        {
+            var page = await SendAsync(DemoEmail, new GetCitationsPageQuery(IssuedFrom: from, IssuedTo: to));
+            AssertRows(page.Items.Count, expectRows, $"citations issued {label}");
+            runs++;
+        }
+
+        foreach (var issued in new bool?[] { true, false, null })
+        {
+            foreach (var needsCorrection in BothWays)
+            {
+                await SendAsync(DemoEmail, new GetCitationsPageQuery(IsIssued: issued, NeedsCorrection: needsCorrection));
+                runs++;
+            }
+        }
+
+        var sample = (await SendAsync(DemoEmail, new GetCitationsPageQuery())).Items.First(c => c.Description.Length > 3);
+        var found = await SendAsync(DemoEmail, new GetCitationsPageQuery(DescriptionContains: MixCase(sample.Description[..4])));
+        Assert.Contains(found.Items, c => c.Id == sample.Id);
+        runs++;
+
+        output.WriteLine($"Citation list: {runs} queries.");
+    }
+
+    [PostgresFact]
+    public async Task TheNameList_AndTheNameSearch_RunEverySortBothWays_AndEachDateOfBirthFilter()
+    {
+        using var client = await SignedInAsync(DemoEmail);
+        var runs = 0;
+
+        foreach (var sort in ConstantsOf(typeof(NameListSortFields)))
+        {
+            foreach (var descending in BothWays)
+            {
+                var items = PageItems(await GetOkAsync(client, $"/api/v1/names?sort={sort}&descending={Bool(descending)}&pageSize={ListPaging.MaxPageSize}"));
+                Assert.NotEmpty(items);
+                if (NameSortKeys.TryGetValue(sort, out var key))
+                    AssertOrdered(items.Select(key.Key), key.Reversed ? !descending : descending, $"names sorted by {sort}");
+                runs++;
+            }
+        }
+
+        var oldest = new DateTime(1900, 1, 1);
+        foreach (var (label, query, expectRows) in ApiDateWindows("dateOfBirthFrom", "dateOfBirthTo", dateOnly: true, wideFrom: oldest))
+        {
+            AssertRows(PageItems(await GetOkAsync(client, $"/api/v1/names?{query}")).Count, expectRows, $"names born {label}");
+            runs++;
+        }
+
+        // The Names search page sends the same criteria unpaged.
+        foreach (var (label, from, to, expectRows) in DateWindows(oldest))
+        {
+            AssertRows((await SendAsync(DemoEmail, new SearchNamesQuery(DateOfBirthFrom: from, DateOfBirthTo: to))).Count, expectRows, $"name search born {label}");
+            runs++;
+        }
+
+        var sample = PageItems(await GetOkAsync(client, "/api/v1/names?nameType=Person")).First();
+        var last = sample.GetProperty("lastOrBusinessName").GetString()!;
+        Assert.Contains(PageItems(await GetOkAsync(client, $"/api/v1/names?nameContains={Uri.EscapeDataString(MixCase(last))}")),
+            n => n.GetProperty("id").GetGuid() == sample.GetProperty("id").GetGuid());
+        Assert.Contains(await SendAsync(DemoEmail, new SearchNamesQuery(NameType: "Person", NameContains: MixCase(last))), n => n.Id == sample.GetProperty("id").GetGuid());
+        runs += 2;
+
+        output.WriteLine($"Name list and name search: {runs} requests.");
+    }
+
+    [PostgresFact]
+    public async Task TheLocationList_AndTheLocationSearch_RunEverySortBothWays_AndEachFilter()
+    {
+        using var client = await SignedInAsync(DemoEmail);
+        var runs = 0;
+
+        foreach (var sort in ConstantsOf(typeof(LocationListSortFields)))
+        {
+            foreach (var descending in BothWays)
+            {
+                var items = PageItems(await GetOkAsync(client, $"/api/v1/locations?sort={sort}&descending={Bool(descending)}&pageSize={ListPaging.MaxPageSize}"));
+                Assert.NotEmpty(items);
+                if (LocationSortKeys.TryGetValue(sort, out var key))
+                    AssertOrdered(items.Select(key), descending, $"locations sorted by {sort}");
+                runs++;
+            }
+        }
+
+        var sample = PageItems(await GetOkAsync(client, $"/api/v1/locations?pageSize={ListPaging.MaxPageSize}"))
+            .First(l => !string.IsNullOrEmpty(Text(l, "zip")) && !string.IsNullOrEmpty(Text(l, "city")));
+        var id = sample.GetProperty("id").GetGuid();
+        var street = Text(sample, "streetAddress")!;
+        var city = Text(sample, "city")!;
+        var zip = Text(sample, "zip")!;
+        foreach (var query in new[] { $"addressContains={Uri.EscapeDataString(MixCase(street))}", $"city={Uri.EscapeDataString(MixCase(city))}", $"zip={Uri.EscapeDataString(zip[..3])}" })
+        {
+            Assert.Contains(PageItems(await GetOkAsync(client, $"/api/v1/locations?{query}&pageSize={ListPaging.MaxPageSize}")), l => l.GetProperty("id").GetGuid() == id);
+            runs++;
+        }
+
+        // The search the location picker sends. Contains without lower-casing: case-sensitive on both databases
+        // (the reference's "Case and sorting"), so it is sent the stored case.
+        Assert.Contains(await SendAsync(DemoEmail, new SearchLocationsQuery(AddressContains: street)), l => l.Id == id);
+        Assert.Contains(await SendAsync(DemoEmail, new SearchLocationsQuery(City: city, Zip: zip)), l => l.Id == id);
+        var place = PageItems(await GetOkAsync(client, $"/api/v1/locations?pageSize={ListPaging.MaxPageSize}"))
+            .Select(l => Text(l, "commonPlaceName")).FirstOrDefault(p => !string.IsNullOrEmpty(p));
+        if (place is not null)
+        {
+            Assert.NotEmpty(PageItems(await GetOkAsync(client, $"/api/v1/locations?commonPlaceName={Uri.EscapeDataString(MixCase(place))}")));
+            Assert.NotEmpty(await SendAsync(DemoEmail, new SearchLocationsQuery(CommonPlaceName: place)));
+            runs += 2;
+        }
+        runs += 2;
+
+        output.WriteLine($"Location list and location search: {runs} requests.");
+    }
+
+    [PostgresFact]
+    public async Task TheChargeSearch_RunsWithEachFilter_AndEachEffectiveDate()
+    {
+        using var client = await SignedInAsync(DemoEmail);
+
+        var all = Elements(await GetOkAsync(client, "/api/v1/charges"));
+        Assert.NotEmpty(all);
+        var assault = Elements(await GetOkAsync(client, "/api/v1/charges?q=AsSaUlT"));
+        Assert.NotEmpty(assault);
+        Assert.True(assault.Count < all.Count, "q narrows the charge search");
+        Assert.NotEmpty(Elements(await GetOkAsync(client, $"/api/v1/charges?q=assault&effectiveOn={DateTime.UtcNow:yyyy-MM-dd}")));
+        Assert.NotEmpty(Elements(await GetOkAsync(client, "/api/v1/charges?citationEligibleOnly=true")));
+
+        // The admin charge browser's switches, which the API does not offer.
+        foreach (var inactive in BothWays)
+            foreach (var historical in BothWays)
+                foreach (var otherStates in BothWays)
+                    foreach (var effectiveOn in new DateOnly?[] { null, DateOnly.FromDateTime(DateTime.UtcNow), new DateOnly(2019, 9, 1) })
+                        await SendAsync(AdminEmail, new SearchChargesQuery("theft", inactive, CitationEligibleOnly: false, effectiveOn, historical, otherStates));
+    }
+
+    [PostgresFact]
+    public async Task EveryCaseQueue_Runs_WithAndWithoutASearch_AndTheCaseloadAndTaskLists()
+    {
+        var all = await SendAsync(DemoEmail, new GetCasesQuery(CaseQueue.All));
+        Assert.NotEmpty(all);
+        var term = all.First().IncidentNum;
+        var runs = 0;
+
+        foreach (var queue in Enum.GetValues<CaseQueue>())
+        {
+            foreach (var search in new[] { null, term, "no such case" })
+            {
+                var rows = await SendAsync(DemoEmail, new GetCasesQuery(queue, Search: search));
+                if (search == "no such case")
+                    Assert.Empty(rows);
+                runs++;
+            }
+        }
+
+        // The seed puts cases in these queues, and nothing here takes them out.
+        foreach (var queue in new[] { CaseQueue.Open, CaseQueue.Screening, CaseQueue.Approvals, CaseQueue.Suspended })
+            Assert.NotEmpty(await SendAsync(DemoEmail, new GetCasesQuery(queue)));
+        Assert.Contains(await SendAsync(DemoEmail, new GetCasesQuery(CaseQueue.All, Search: term)), c => c.IncidentNum == term);
+
+        var investigator = all.First(c => c.PrimaryInvestigatorUserId is not null).PrimaryInvestigatorUserId;
+        Assert.NotEmpty(await SendAsync(DemoEmail, new GetCasesQuery(CaseQueue.Open, InvestigatorUserId: investigator)));
+
+        Assert.True((await SendAsync(DemoEmail, new GetCaseQueueCountsQuery())).Open > 0);
+        Assert.NotEmpty(await SendAsync(DemoEmail, new GetCaseloadQuery()));
+        await SendAsync(DemoEmail, new GetMyCaseTasksQuery());
+        Assert.NotEmpty(await SendAsync(DemoEmail, new GetCaseAssigneesQuery()));
+        runs += 9;
+
+        output.WriteLine($"Case queues: {runs} queries.");
+    }
+
+    [PostgresFact]
+    public async Task TheAuditLog_RunsEverySortBothWays_AndEachFilter()
+    {
+        var runs = 0;
+        foreach (var sort in ConstantsOf(typeof(AuditLogSortFields)))
+        {
+            foreach (var descending in BothWays)
+            {
+                var result = await SendAsync(AdminEmail, new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(SortField: sort, SortDescending: descending, PageSize: 200)));
+                Assert.NotEmpty(result.Items);
+                if (AuditSortKeys.TryGetValue(sort, out var key))
+                    AssertOrdered(result.Items.Select(key), descending, $"audit log sorted by {sort}");
+                runs++;
+            }
+        }
+
+        foreach (var (label, from, to, expectRows) in DateWindows(WideFrom))
+        {
+            var result = await SendAsync(AdminEmail, new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(FromUtc: from, ToUtc: to)));
+            AssertRows(result.Items.Count, expectRows, $"audit log {label}");
+            runs++;
+        }
+
+        var sample = (await SendAsync(AdminEmail, new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest()))).Items.First(i => i.RecordNumber is not null);
+        foreach (var request in new[]
+                 {
+                     new AuditLogSearchRequest(Severity: sample.Severity),
+                     new AuditLogSearchRequest(RecordType: sample.RecordType),
+                     new AuditLogSearchRequest(ActionType: sample.ActionType),
+                     new AuditLogSearchRequest(RecordNumber: sample.RecordNumber),
+                     new AuditLogSearchRequest(UserId: sample.UserId),
+                     new AuditLogSearchRequest(SearchText: sample.RecordType),
+                 })
+        {
+            Assert.NotEmpty((await SendAsync(AdminEmail, new GetJurisdictionAuditLogsQuery(request))).Items);
+            runs++;
+        }
+
+        // The Super log runs the same filters and sorts over every jurisdiction, in three scopes.
+        await EnsureAccountAsync(SuperEmail, RoleNames.Super, enrolMfa: false);
+        foreach (var scope in ConstantsOf(typeof(AuditLogScopes)))
+        {
+            foreach (var sort in ConstantsOf(typeof(AuditLogSortFields)))
+            {
+                await SendAsync(SuperEmail, new GetSuperAuditLogsQuery(new AuditLogSearchRequest(SortField: sort, Scope: scope, FromUtc: WideFrom, ToUtc: WideTo)));
+                runs++;
+            }
+        }
+
+        output.WriteLine($"Audit logs: {runs} queries.");
+    }
+
+    [PostgresFact]
+    public async Task TheHomePageQueries_Run_WithEachSinceKind()
+    {
+        var demo = await UserAsync(DemoEmail);
+        Assert.NotEmpty(await SendAsync(DemoEmail, new GetRecentActivityQuery(demo.Id, demo.JurisdictionId, 20, IncludeAllUsers: true)));
+        await SendAsync(DemoEmail, new GetRecentActivityQuery(demo.Id, demo.JurisdictionId, 20, IncludeAllUsers: false));
+
+        foreach (var kind in Enum.GetValues<DateTimeKind>())
+        {
+            var weekAgo = DateTime.SpecifyKind(DateTime.UtcNow.AddDays(-7), kind);
+            var counts = await SendAsync(DemoEmail, new GetDashboardCountsQuery(weekAgo));
+            Assert.True(counts.OpenIncidents > 0, $"open incidents ({kind})");
+
+            var since = DateTime.SpecifyKind(DateTime.UtcNow.AddYears(-5), kind);
+            var markers = await SendAsync(DemoEmail, new GetMapMarkersQuery(demo.JurisdictionId, since));
+            Assert.Equal(markers.Count, await SendAsync(DemoEmail, new CountMapMarkersQuery(demo.JurisdictionId, since)));
+        }
+
+        var everything = await SendAsync(DemoEmail, new GetMapMarkersQuery(demo.JurisdictionId, null));
+        Assert.NotEmpty(everything);
+        Assert.Equal(everything.Count, await SendAsync(DemoEmail, new CountMapMarkersQuery(demo.JurisdictionId, null)));
+    }
+
+    [PostgresFact]
+    public async Task ThePropertyIndex_ReviewQueues_NameQueues_AndUnpagedLists_Run()
+    {
+        var demo = await UserAsync(DemoEmail);
+        var runs = 0;
+
+        // The seed has no property yet; the queries still have to translate.
+        foreach (var sort in ConstantsOf(typeof(PropertyListSortFields)))
+        {
+            foreach (var descending in BothWays)
+            {
+                foreach (var identifiable in BothWays)
+                {
+                    await SendAsync(DemoEmail, new GetPropertyItemsPageQuery(SortField: sort, SortDescending: descending, IdentifiableOnly: identifiable));
+                    runs++;
+                }
+            }
+        }
+        await SendAsync(DemoEmail, new GetPropertyItemsPageQuery("13", "Z", "Apple", "iPhone", "phone"));
+        await SendAsync(DemoEmail, new SearchPropertyBySerialQuery("ABC1234"));
+
+        await SendAsync(DemoEmail, new GetReportsAwaitingReviewQuery());
+        await SendAsync(DemoEmail, new GetReportsReturnedToMeQuery());
+
+        foreach (var status in ConstantsOf(typeof(NameDuplicateStatuses)))
+        {
+            await SendAsync(DemoEmail, new GetNameDuplicateCandidatesQuery(status));
+            runs++;
+        }
+        foreach (var search in new[] { null, "bob", "Robert" })
+        {
+            foreach (var inactive in BothWays)
+            {
+                await SendAsync(AdminEmail, new GetNicknamesQuery(search, inactive));
+                runs++;
+            }
+        }
+
+        Assert.NotEmpty(await SendAsync(DemoEmail, new GetIncidentsByJurisdictionQuery(demo.JurisdictionId)));
+        Assert.NotEmpty(await SendAsync(DemoEmail, new GetArrestsByJurisdictionQuery()));
+        Assert.NotEmpty(await SendAsync(DemoEmail, new GetCitationsByJurisdictionQuery()));
+        Assert.NotEmpty(await SendAsync(DemoEmail, new GetNamesByJurisdictionQuery()));
+        Assert.NotEmpty(await SendAsync(DemoEmail, new GetLocationsByJurisdictionQuery()));
+        await SendAsync(DemoEmail, new GetDeletedIncidentsQuery(demo.JurisdictionId));
+        runs += 10;
+
+        // The Relationships page of each record type, on the first seeded record of each (see the run-demo skill).
+        foreach (var type in ConstantsOf(typeof(RecordRelationshipRecordTypes)))
+        {
+            var first = type == RecordRelationshipRecordTypes.Location ? 20000 : 10000;
+            Assert.NotNull(await SendAsync(DemoEmail, new GetRecordRelationshipsQuery(type, first)));
+            runs++;
+        }
+
+        output.WriteLine($"Property, review, name-index and unpaged lists: {runs} queries.");
+    }
+
+    /// <summary>
+    /// The unit setup screen's queries (roadmap 1.3): units and shifts with and without the inactive ones, the agency's
+    /// people across both contexts, each person's assignments, and each unit's members today, on a date before and after
+    /// it, with and without the units beneath. A <see cref="DateOnly"/> is a <c>date</c> column on PostgreSQL.
+    /// </summary>
+    [PostgresFact]
+    public async Task TheOrganizationQueries_Run_ForEachUnit_AndEachPerson()
+    {
+        var runs = 0;
+        foreach (var inactive in BothWays)
+        {
+            await SendAsync(AdminEmail, new GetShiftsQuery(inactive));
+            await SendAsync(AdminEmail, new GetOrgUnitsQuery(inactive));
+            runs += 2;
+        }
+
+        var units = await SendAsync(AdminEmail, new GetOrgUnitsQuery(IncludeInactive: true));
+        Assert.NotEmpty(units);
+        var people = await SendAsync(AdminEmail, new GetPersonnelQuery());
+        Assert.NotEmpty(people);
+        runs += 2;
+
+        foreach (var person in people)
+        {
+            await SendAsync(AdminEmail, new GetUserAssignmentsQuery(person.UserId));
+            runs++;
+        }
+
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        foreach (var unit in units)
+        {
+            foreach (var on in new DateOnly?[] { null, today.AddYears(-1), today.AddYears(1) })
+            {
+                foreach (var beneath in BothWays)
+                {
+                    await SendAsync(AdminEmail, new GetUnitMembersQuery(unit.Id, on, beneath));
+                    runs++;
+                }
+            }
+        }
+
+        output.WriteLine($"Organization queries: {runs} queries over {units.Count} units and {people.Count} people.");
+    }
+
+    /// <summary>
+    /// The date filters through MediatR, as the Blazor pages send them, with each <see cref="DateTimeKind"/>: a date
+    /// input gives Unspecified, a value computed from <see cref="DateTime.UtcNow"/> gives Utc. Npgsql refuses the wrong
+    /// kind for a column, so each filter must reach the query through the column's converter.
+    /// </summary>
+    [PostgresFact]
+    public async Task TheListDateFilters_TakeEveryDateTimeKind()
+    {
+        var runs = 0;
+        foreach (var (label, from, to, expectRows) in DateWindows(WideFrom))
+        {
+            AssertRows((await SendAsync(DemoEmail, new GetIncidentsPageQuery(new IncidentListFilter(CreatedFrom: from, CreatedTo: to)))).Page.Items.Count, expectRows, $"incidents {label}");
+            AssertRows((await SendAsync(DemoEmail, new GetArrestsPageQuery(ArrestedFrom: from, ArrestedTo: to))).Items.Count, expectRows, $"arrests {label}");
+            runs += 2;
+        }
+        foreach (var (label, from, to, expectRows) in DateWindows(new DateTime(1900, 1, 1)))
+        {
+            AssertRows((await SendAsync(DemoEmail, new GetNamesPageQuery(new NameSearchCriteria(DateOfBirthFrom: from, DateOfBirthTo: to)))).Items.Count, expectRows, $"names {label}");
+            runs++;
+        }
+
+        output.WriteLine($"Date filters by kind: {runs} queries.");
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // 2. Queries that put a wall-clock value (timestamp without time zone) and an instant (with time zone) together.
+    // ---------------------------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// <c>GetInvolvementsByIndexEntryHandler</c> and <c>GetNameLinksHandler</c> sort by <c>InvolvedOn ?? LinkedAtUtc</c>,
+    /// a calendar date or else an instant. In the database PostgreSQL refused that coalesce (timestamp without and with
+    /// time zone), so the first now sorts after loading, as the second always did. One name is linked to three reports:
+    /// first with no involvement date, then dated 2020, then dated 2024. Newest first is the undated one (linked today),
+    /// 2024, 2020, which is not the order they were linked in.
+    /// </summary>
+    [PostgresFact]
+    public async Task Involvements_SortByTheirDate_OrWhenLinked_WithAndWithoutAnInvolvementDate()
+    {
+        using var client = await SignedInAsync(OfficerEmail);
+        var nameId = await CreateNameAsync(client, "Involvementsort");
+
+        var role = (await SendAsync(OfficerEmail, new GetPicklistItemsQuery(PicklistTypes.NameInvolvementRole))).First();
+        var incidents = IncidentItems(await GetOkAsync(client, $"/api/v1/incidents?sort={IncidentListSortFields.RecordNumber}&descending=false"))
+            .Where(i => i.GetProperty("status").GetString() != nameof(RecordStatus.Voided))
+            .Take(3).Select(i => (Id: i.GetProperty("id").GetGuid(), RecordNumber: i.GetProperty("recordNumber").GetInt64())).ToList();
+        Assert.Equal(3, incidents.Count);
+
+        var undated = await SendAsync(OfficerEmail, new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidents[0].Id, nameId, role.Id));
+        var dated2020 = await SendAsync(OfficerEmail, new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidents[1].Id, nameId, role.Id, new DateTime(2020, 1, 15)));
+        var dated2024 = await SendAsync(OfficerEmail, new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidents[2].Id, nameId, role.Id, new DateTime(2024, 6, 1)));
+
+        var involvements = await SendAsync(OfficerEmail, new GetInvolvementsByIndexEntryQuery(MasterIndexTypes.Name, nameId));
+        Assert.Equal(new[] { undated, dated2024, dated2020 }, involvements.Select(i => i.Id));
+        Assert.Null(involvements[0].InvolvedOn);
+        Assert.Equal(new DateTime(2024, 6, 1), involvements[1].InvolvedOn);
+        Assert.Equal(DateTimeKind.Unspecified, involvements[1].InvolvedOn!.Value.Kind); // a calendar date
+        Assert.Equal(DateTimeKind.Utc, involvements[1].LinkedAtUtc.Kind);                 // an instant
+
+        var links = await SendAsync(OfficerEmail, new GetNameLinksQuery(nameId));
+        Assert.Equal(new[] { undated, dated2024, dated2020 },
+            links.Where(l => l.RecordType == NameLinkRecordTypes.Involvement).Select(l => l.RecordId));
+        AssertOrdered(links.Select(l => (object?)l.Date), descending: true, "name links");
+
+        // The other queries that read the same rows.
+        Assert.NotNull(await SendAsync(OfficerEmail, new GetNameProfileQuery(nameId)));
+        await SendAsync(OfficerEmail, new GetNameMergesQuery(nameId));
+        await SendAsync(OfficerEmail, new GetNameProposedUpdatesQuery(nameId));
+        Assert.Contains(await SendAsync(OfficerEmail, new GetInvolvementsByOwnerQuery(InvolvementOwnerTypes.Incident, incidents[1].Id)), i => i.Id == dated2020);
+        await SendAsync(OfficerEmail, new GetReportPersonsQuery(InvolvementOwnerTypes.Incident, incidents[1].Id));
+        Assert.NotNull(await SendAsync(OfficerEmail, new GetRecordRelationshipsQuery(RecordRelationshipRecordTypes.Incident, incidents[1].RecordNumber)));
+    }
+
+    /// <summary>
+    /// The arrest and citation lists sort "when" by the instant: <c>ArrestedAtUtc</c> when the #134 backfill has filled
+    /// it, and otherwise the wall-clock column moved by the agency's offset (and the citation equivalent). Written as a
+    /// coalesce of the two columns, PostgreSQL refused it (timestamp with and without time zone), so the sort is now
+    /// computed from the wall-clock column and the stored offset. One row in the middle loses its instant and offset,
+    /// as a row the backfill has not reached; the order is then the one the rule gives, both ways, and the date
+    /// filters, the map and its count still find it.
+    /// </summary>
+    [PostgresFact]
+    public async Task TheArrestAndCitationLists_SortARowWithoutItsInstant_AmongTheOthers()
+    {
+        using var client = await SignedInAsync(DemoEmail);
+        var demo = await UserAsync(DemoEmail);
+        var shift = await LegacyShiftMinutesAsync(demo.AgencyId);
+
+        var arrests = await ReadAsync(db => db.ArrestReadModels.IgnoreQueryFilters().Where(a => a.AgencyId == demo.AgencyId)
+            .Select(a => new TimedRow(a.Id, a.RecordNumber, a.ArrestedAtUtc, a.ArrestedAtOffsetMinutes, a.ArrestedAt)).ToListAsync());
+        var citations = await ReadAsync(db => db.CitationReadModels.IgnoreQueryFilters().Where(c => c.AgencyId == demo.AgencyId)
+            .Select(c => new TimedRow(c.Id, c.RecordNumber, c.IssuedAtUtc, c.IssuedAtOffsetMinutes, c.IssueDate)).ToListAsync());
+        Assert.True(arrests.Count >= 3 && citations.Count >= 3, "the seed has at least three arrests and three citations");
+        Assert.Contains(arrests, a => a.Utc is not null);
+        Assert.Contains(citations, c => c.Utc is not null);
+        foreach (var row in arrests.Concat(citations).Where(r => r.Utc is not null))
+        {
+            // What the sort relies on: a filled row's wall clock is its instant plus its stored offset.
+            Assert.NotNull(row.Offset);
+            Assert.Equal(row.Utc!.Value, DateTime.SpecifyKind(row.Local.AddMinutes(-row.Offset!.Value), DateTimeKind.Utc));
+        }
+
+        var markersBefore = (await SendAsync(DemoEmail, new GetMapMarkersQuery(demo.JurisdictionId, DateTime.UtcNow.AddYears(-5))))
+            .Select(m => m.RecordId).Order().ToList();
+        var legacyArrest = arrests.OrderBy(a => a.Key(shift)).ElementAt(arrests.Count / 2);
+        var legacyCitation = citations.OrderBy(c => c.Key(shift)).ElementAt(citations.Count / 2);
+        await ExecuteAsync($"UPDATE \"ArrestReadModels\" SET \"ArrestedAtUtc\" = NULL, \"ArrestedAtOffsetMinutes\" = NULL WHERE \"Id\" = '{legacyArrest.Id}'");
+        await ExecuteAsync($"UPDATE \"CitationReadModels\" SET \"IssuedAtUtc\" = NULL, \"IssuedAtOffsetMinutes\" = NULL WHERE \"Id\" = '{legacyCitation.Id}'");
+        try
+        {
+            var arrestRows = arrests.Select(a => a.Id == legacyArrest.Id ? a with { Utc = null, Offset = null } : a).ToList();
+            var citationRows = citations.Select(c => c.Id == legacyCitation.Id ? c with { Utc = null, Offset = null } : c).ToList();
+
+            foreach (var descending in BothWays)
+            {
+                var listed = PageItems(await GetOkAsync(client, $"/api/v1/arrests?sort={ArrestListSortFields.ArrestedAt}&descending={Bool(descending)}&pageSize={ListPaging.MaxPageSize}"))
+                    .Select(a => a.GetProperty("recordNumber").GetInt64()).ToList();
+                Assert.Equal(ExpectedOrder(arrestRows, shift, descending), listed);
+
+                var cited = (await SendAsync(DemoEmail, new GetCitationsPageQuery(SortField: CitationListSortFields.IssueDate, SortDescending: descending, PageSize: ListPaging.MaxPageSize)))
+                    .Items.Select(c => c.RecordNumber).ToList();
+                Assert.Equal(ExpectedOrder(citationRows, shift, descending), cited);
+            }
+
+            // The filters compare the wall-clock column alone, so the row without its instant is still found.
+            var day = legacyArrest.Local.Date;
+            Assert.Contains(PageItems(await GetOkAsync(client, $"/api/v1/arrests?arrestedFrom={day:yyyy-MM-dd}&arrestedTo={day:yyyy-MM-dd}")),
+                a => a.GetProperty("id").GetGuid() == legacyArrest.Id);
+            Assert.Contains((await SendAsync(DemoEmail, new GetCitationsPageQuery(IssuedFrom: legacyCitation.Local.Date, IssuedTo: legacyCitation.Local.Date))).Items,
+                c => c.Id == legacyCitation.Id);
+
+            // The map compares the instant when there is one, and the wall-clock column in the agency's zone when not.
+            var since = DateTime.UtcNow.AddYears(-5);
+            var markers = await SendAsync(DemoEmail, new GetMapMarkersQuery(demo.JurisdictionId, since));
+            Assert.Equal(markersBefore, markers.Select(m => m.RecordId).Order());
+            Assert.Equal(markers.Count, await SendAsync(DemoEmail, new CountMapMarkersQuery(demo.JurisdictionId, since)));
+        }
+        finally
+        {
+            await ExecuteAsync($"UPDATE \"ArrestReadModels\" SET \"ArrestedAtUtc\" = {Timestamp(legacyArrest.Utc)}, \"ArrestedAtOffsetMinutes\" = {Number(legacyArrest.Offset)} WHERE \"Id\" = '{legacyArrest.Id}'");
+            await ExecuteAsync($"UPDATE \"CitationReadModels\" SET \"IssuedAtUtc\" = {Timestamp(legacyCitation.Utc)}, \"IssuedAtOffsetMinutes\" = {Number(legacyCitation.Offset)} WHERE \"Id\" = '{legacyCitation.Id}'");
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // 3. Text one character longer than its column.
+    // ---------------------------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Fields whose create request reaches PostgreSQL with text longer than the column, because no validator stops it:
+    /// PostgreSQL refuses the insert and the API answers 500 (SQLite stores it). The test asserts that current
+    /// behaviour for these, so the gap is written down without failing CI, and fails once a validator is added, when the
+    /// entry should be removed. Key: "route field".
+    /// </summary>
+    /// <remarks>
+    /// Only the <c>/api/v1</c> create endpoints are swept. Commands that only the Blazor pages send are not: the one such
+    /// gap found by reading them, <c>Citation.CitationNum</c>, is refused by its validators since roadmap 1.6D and covered
+    /// by <c>CitationNumberLengthValidatorTests</c>.
+    /// </remarks>
+    private static readonly IReadOnlySet<string> FieldsWithNoLengthValidator = new HashSet<string>(StringComparer.Ordinal)
+    {
+        // Empty: Arrest.ArrestNum was the one field found here, and its validators now refuse a value over 50 characters.
+    };
+
+    /// <summary>Request fields the entity stores under another name: (request type, field) to the entity property.</summary>
+    private static readonly IReadOnlyDictionary<(Type, string), string> StoredAs = new Dictionary<(Type, string), string>
+    {
+        [(typeof(CreateArrestRequest), nameof(CreateArrestRequest.EntryTimeZoneId))] = nameof(Arrest.TimeZoneId),
+    };
+
+    [PostgresFact]
+    public async Task TheCreateEndpoints_RefuseTextLongerThanItsColumn_WithAValidationProblem()
+    {
+        using var client = await SignedInAsync(OfficerEmail);
+        var arrestNameId = await CreateNameAsync(client, "Lengthsweeparrestee");
+        var incident = await ReadOkAsync(await client.PostAsync("/api/v1/incidents", new { description = "Length sweep" }), "incident for narratives", HttpStatusCode.Created);
+        var arrest = await ReadOkAsync(await client.PostAsync("/api/v1/arrests", new { nameId = arrestNameId, arrestedAt = "2026-11-01T10:00:00" }), "arrest for narratives", HttpStatusCode.Created);
+
+        var endpoints = new CreateEndpoint[]
+        {
+            new("/api/v1/incidents", typeof(CreateIncidentRequest), typeof(Incident), () => new() { ["description"] = "Length sweep" }),
+            new("/api/v1/names", typeof(CreateNameRequest), typeof(Name), () => new()
+            {
+                ["nameType"] = NameTypes.Person, ["lastOrBusinessName"] = UniqueSurname("Lengthsweep"), ["firstName"] = "Pat",
+            }),
+            new("/api/v1/locations", typeof(LocationRequest), typeof(Location), () => new()
+            {
+                ["streetNumber"] = "100", ["streetAddress"] = "Length Sweep Rd", ["city"] = "Plano", ["zip"] = "75074",
+            }),
+            new($"/api/v1/incidents/{incident.GetProperty("id").GetGuid()}/narratives", typeof(CreateNarrativeRequest), typeof(Narrative),
+                () => new() { ["title"] = "Length sweep", ["content"] = "Body" }),
+            new("/api/v1/arrests", typeof(CreateArrestRequest), typeof(Arrest), () => new()
+            {
+                ["nameId"] = arrestNameId, ["arrestedAt"] = "2026-11-01T10:00:00",
+            }),
+            new($"/api/v1/arrests/{arrest.GetProperty("id").GetGuid()}/narratives", typeof(CreateRecordNarrativeRequest), typeof(Narrative),
+                () => new() { ["title"] = "Length sweep", ["content"] = "Body" }),
+        };
+
+        var lengths = await ReadAsync(db => Task.FromResult(db.GetService<IDesignTimeModel>().Model));
+        var checkedFields = new List<string>();
+        var unexpected = new List<string>();
+        var noColumn = new List<string>();
+
+        foreach (var endpoint in endpoints)
+        {
+            var columns = StringColumns(lengths.FindEntityType(endpoint.Entity) ?? throw new InvalidOperationException($"{endpoint.Entity.Name} is not in the model."));
+            foreach (var field in endpoint.Request.GetProperties().Where(p => p.PropertyType == typeof(string)))
+            {
+                var json = JsonNamingPolicy.CamelCase.ConvertName(field.Name);
+                var key = $"{RouteKey(endpoint.Route)} {json}";
+                if (!columns.TryGetValue(StoredAs.GetValueOrDefault((endpoint.Request, field.Name), field.Name), out var column))
+                {
+                    noColumn.Add($"{key} (no {endpoint.Entity.Name} column of that name)");
+                    continue;
+                }
+                if (column.MaxLength is not { } max)
+                {
+                    noColumn.Add($"{key} ({endpoint.Entity.Name}.{column.Name} has no maximum length)");
+                    continue;
+                }
+
+                var body = endpoint.Body();
+                body[json] = new string('A', max + 1);
+                var response = await client.PostAsync(endpoint.Route, body);
+                var text = await response.Content.ReadAsStringAsync();
+                var outcome = $"{key}: {endpoint.Entity.Name}.{column.Name} max {max}, answered {(int)response.StatusCode}";
+                checkedFields.Add(outcome);
+
+                if (FieldsWithNoLengthValidator.Contains(key))
+                {
+                    // The documented gap: no validator, and PostgreSQL refuses the value.
+                    if (response.StatusCode != HttpStatusCode.InternalServerError)
+                        unexpected.Add($"{outcome}; listed in {nameof(FieldsWithNoLengthValidator)} but no longer a 500, so remove it: {text}");
+                    continue;
+                }
+
+                if (response.StatusCode != HttpStatusCode.BadRequest)
+                {
+                    unexpected.Add($"{outcome}, not 400: {text}");
+                    continue;
+                }
+                var problem = JsonDocument.Parse(text).RootElement;
+                if (Problem.Code(problem) != ApiProblems.ValidationCode
+                    || !problem.GetProperty("errors").EnumerateObject().Any(e => e.Name.EndsWith(column.Name, StringComparison.OrdinalIgnoreCase)
+                                                                              || e.Name.EndsWith(field.Name, StringComparison.OrdinalIgnoreCase)))
+                    unexpected.Add($"{outcome}, but not a validation problem on the field: {text}");
+            }
+        }
+
+        foreach (var line in checkedFields.Concat(noColumn.Select(n => "skipped: " + n)))
+            output.WriteLine(line);
+        Assert.True(unexpected.Count == 0, string.Join(Environment.NewLine, unexpected));
+        Assert.True(checkedFields.Count >= 20, $"Only {checkedFields.Count} fields were checked.");
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // 4. A disclosed case activity stays unchanged after a save.
+    // ---------------------------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// The robbery's case has a draft filing in the seed. An activity is logged with a time that has sub-microsecond
+    /// digits (PostgreSQL keeps microseconds), the case is filed, something else is saved (the prosecutor's case number,
+    /// another activity), and the filing read back must not list the first activity as changed since it was sent. The
+    /// seeded filed case (the burglary) must not either.
+    /// </summary>
+    [PostgresFact]
+    public async Task ACaseFilingsDisclosedActivity_StaysUnchanged_AfterASave()
+    {
+        var activityType = (await SendAsync(DemoEmail, new GetPicklistItemsQuery(PicklistTypes.CaseActivityType))).First().Value;
+
+        var robbery = await CaseWithDraftFilingAsync();
+        var performedOn = new DateTime((DateTime.UtcNow.AddHours(-1).Ticks / 10 * 10) + 7, DateTimeKind.Utc); // 700 ns past a microsecond
+        var activityId = await SendAsync(DemoEmail, new LogCaseActivityCommand(robbery.CaseId, activityType, performedOn, "Query sweep: logged before filing."));
+
+        var stored = await ReadAsync(db => db.CaseActivities.IgnoreQueryFilters().Where(a => a.Id == activityId).Select(a => a.PerformedOnUtc).SingleAsync());
+        Assert.Equal(performedOn.Ticks / 10 * 10, stored.Ticks); // PostgreSQL dropped the last digit: the case this test is about
+        Assert.Equal(DateTimeKind.Utc, stored.Kind);
+
+        Assert.Equal(1, await SendAsync(DemoEmail, new FileCaseCommand(robbery.FilingId, CaseFilings.Methods[0].Code, Certified: true)));
+        AssertDisclosedUnchanged(await FilingAsync(robbery.CaseId, robbery.FilingId), activityId, "right after filing");
+
+        await SendAsync(DemoEmail, new SetFilingCaseNumberCommand(robbery.FilingId, "SWEEP-1"));
+        var later = await SendAsync(DemoEmail, new LogCaseActivityCommand(robbery.CaseId, activityType, DateTime.UtcNow, "Query sweep: logged after filing."));
+
+        var filing = await FilingAsync(robbery.CaseId, robbery.FilingId);
+        AssertDisclosedUnchanged(filing, activityId, "after saving the case number and another activity");
+        var undisclosed = Assert.Single(filing.Undisclosed);
+        Assert.Equal(later, undisclosed.ItemId);
+        Assert.False(undisclosed.IsChanged);
+
+        // The seed filed the burglary from rows read back from PostgreSQL; only what it logged after filing is new.
+        var burglary = await SendAsync(DemoEmail, new GetCaseByIncidentQuery(10000));
+        Assert.NotNull(burglary);
+        var seeded = await SendAsync(DemoEmail, new GetCaseFilingsQuery(burglary.Summary.Id));
+        Assert.NotNull(seeded);
+        var filed = seeded.Filings.Where(f => f.Disclosures.Count > 0).ToList();
+        Assert.NotEmpty(filed);
+        Assert.All(filed.SelectMany(f => f.Undisclosed), u => Assert.False(u.IsChanged, $"{u.Label} shows as changed since it was sent"));
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // Sending requests as a signed-in user
+    // ---------------------------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Sends a MediatR request as <paramref name="email"/> would through <c>/api</c>: in a request scope of its own whose
+    /// HTTP context is an API request with the account's principal (from the app's claims factory), so the tenant, the
+    /// user and the permission checks come from that principal, as for <see cref="HttpTenantProvider"/> and
+    /// <see cref="HttpCurrentUserContext"/>. The context is set before anything resolves the tenant provider, which is
+    /// chosen per scope by the request path.
+    /// </summary>
+    private Task<T> SendAsync<T>(string email, IRequest<T> request) => SendAsync(email, sender => sender.Send(request));
+
+    private Task SendAsync(string email, IRequest request) => SendAsync(email, async sender =>
+    {
+        await sender.Send(request);
+        return true;
+    });
+
+    private Task<T> SendAsync<T>(string email, Func<ISender, Task<T>> send) =>
+        InApiScopeAsync(email, services => send(services.GetRequiredService<ISender>()));
+
+    private async Task<T> InApiScopeAsync<T>(string email, Func<IServiceProvider, Task<T>> work)
+    {
+        using var scope = host.Services.CreateScope();
+        var services = scope.ServiceProvider;
+        var accessor = services.GetRequiredService<IHttpContextAccessor>();
+        var http = new DefaultHttpContext { RequestServices = services };
+        http.Request.Scheme = "https";
+        http.Request.Host = new HostString("localhost");
+        http.Request.Path = ApiRoutes.V1 + "/query-sweep";
+        accessor.HttpContext = http;
+        try
+        {
+            var users = services.GetRequiredService<UserManager<ApplicationUser>>();
+            var user = await users.FindByEmailAsync(email) ?? throw new InvalidOperationException($"No account {email}.");
+            http.User = await services.GetRequiredService<IUserClaimsPrincipalFactory<ApplicationUser>>().CreateAsync(user);
+            return await work(services);
+        }
+        finally
+        {
+            accessor.HttpContext = null;
+        }
+    }
+
+    /// <summary>A client signed in through the API. The officer account is created on first use, with a second factor.</summary>
+    private async Task<ApiClient> SignedInAsync(string email)
+    {
+        string? key = null;
+        if (email == OfficerEmail)
+            key = await EnsureAccountAsync(OfficerEmail, RoleNames.Supervisor, enrolMfa: true);
+
+        var client = host.NewClient();
+        var password = email == DemoEmail ? PostgresHost.DemoPassword : ApiTestHost.Password;
+        var response = await client.SignInAsync(new TestAccount(Guid.Empty, email, email, key), password);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return client;
+    }
+
+    /// <summary>Creates an account in the demo agency (idempotent) and returns its authenticator key, if it has one.</summary>
+    private async Task<string?> EnsureAccountAsync(string email, string role, bool enrolMfa)
+    {
+        using var scope = host.Services.CreateScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var existing = await users.FindByEmailAsync(email);
+        if (existing is not null)
+            return enrolMfa ? await users.GetAuthenticatorKeyAsync(existing) : null;
+
+        var demo = await users.FindByEmailAsync(DemoEmail) ?? throw new InvalidOperationException("The demo account was not seeded.");
+        var user = new ApplicationUser
+        {
+            UserName = email,
+            Email = email,
+            EmailConfirmed = true,
+            FirstName = "Sweep",
+            LastName = role,
+            IsActive = true,
+            JurisdictionId = demo.JurisdictionId,
+            AgencyId = demo.AgencyId,
+        };
+        Check(await users.CreateAsync(user, ApiTestHost.Password));
+        Check(await users.AddToRoleAsync(user, role));
+        if (!enrolMfa)
+            return null;
+        Check(await users.ResetAuthenticatorKeyAsync(user));
+        Check(await users.SetTwoFactorEnabledAsync(user, true));
+        return await users.GetAuthenticatorKeyAsync(user);
+    }
+
+    private async Task<(Guid Id, Guid JurisdictionId, Guid AgencyId)> UserAsync(string email)
+    {
+        using var scope = host.Services.CreateScope();
+        var user = await scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>().FindByEmailAsync(email)
+            ?? throw new InvalidOperationException($"No account {email}.");
+        return (Guid.Parse(user.Id), user.JurisdictionId, user.AgencyId);
+    }
+
+    /// <summary>Reads through the records context, for arranging and checking rows a test changes.</summary>
+    private async Task<T> ReadAsync<T>(Func<AppDbContext, Task<T>> read)
+    {
+        using var scope = host.Services.CreateScope();
+        await using var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        return await read(db);
+    }
+
+    /// <summary>Runs a statement on the records database.</summary>
+    private Task ExecuteAsync(string sql) => PostgresTestServer.QueryAsync(host.AppDatabase, sql);
+
+    /// <summary>What the arrest and citation lists add to a row the #134 backfill has not reached: minus the agency's offset now.</summary>
+    private Task<double> LegacyShiftMinutesAsync(Guid agencyId) => InApiScopeAsync(DemoEmail, services =>
+        Task.FromResult(-services.GetRequiredService<IAgencyTimeZoneProvider>().GetTimeZone(agencyId).GetUtcOffset(DateTime.UtcNow).TotalMinutes));
+
+    private static async Task<Guid> CreateNameAsync(ApiClient client, string surnamePrefix)
+    {
+        var created = await client.PostAsync("/api/v1/names", new { nameType = NameTypes.Person, lastOrBusinessName = UniqueSurname(surnamePrefix), firstName = "Quinn" });
+        var body = await ReadOkAsync(created, "name", HttpStatusCode.Created);
+        return body.GetProperty("name").GetProperty("id").GetGuid();
+    }
+
+    /// <summary>Letters only, so the name passes the name rules; unique, so the duplicate check finds nothing.</summary>
+    private static string UniqueSurname(string prefix) =>
+        prefix + new string(Guid.NewGuid().ToString("N").Where(char.IsLetter).Take(8).ToArray());
+
+    private async Task<(Guid CaseId, Guid FilingId)> CaseWithDraftFilingAsync()
+    {
+        foreach (var row in await SendAsync(DemoEmail, new GetCasesQuery(CaseQueue.All)))
+        {
+            var filings = await SendAsync(DemoEmail, new GetCaseFilingsQuery(row.Id));
+            if (filings?.Filings.FirstOrDefault(f => f.Status == CaseFilings.Draft) is { } draft)
+                return (row.Id, draft.Id);
+        }
+        throw new InvalidOperationException("The seed has no case with a draft filing.");
+    }
+
+    private async Task<CaseFilingDto> FilingAsync(Guid caseId, Guid filingId)
+    {
+        var filings = await SendAsync(DemoEmail, new GetCaseFilingsQuery(caseId));
+        Assert.NotNull(filings);
+        return filings.Filings.Single(f => f.Id == filingId);
+    }
+
+    /// <summary>The activity went with the filing and is not listed as still to disclose; nothing shows as changed.</summary>
+    private static void AssertDisclosedUnchanged(CaseFilingDto filing, Guid activityId, string when)
+    {
+        var listed = filing.Undisclosed.FirstOrDefault(u => u.ItemType == CaseFilings.ActivityItem && u.ItemId == activityId);
+        Assert.True(listed is null,
+            $"{when}: the activity is listed as {(listed?.IsChanged == true ? "changed since it was sent" : "not yet sent")}.");
+        Assert.All(filing.Undisclosed, u => Assert.False(u.IsChanged, $"{when}: {u.Label} shows as changed since it was sent"));
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // Reading responses and checking order
+    // ---------------------------------------------------------------------------------------------------------------
+
+    private static async Task<JsonElement> GetOkAsync(ApiClient client, string url) =>
+        await ReadOkAsync(await client.GetAsync(url), "GET " + url);
+
+    private static async Task<JsonElement> ReadOkAsync(HttpResponseMessage response, string what, HttpStatusCode expected = HttpStatusCode.OK)
+    {
+        var text = await response.Content.ReadAsStringAsync();
+        Assert.True(response.StatusCode == expected, $"{what}: expected {(int)expected}, got {(int)response.StatusCode}: {text}");
+        return JsonDocument.Parse(text).RootElement;
+    }
+
+    private static List<JsonElement> IncidentItems(JsonElement incidentsPage) =>
+        incidentsPage.GetProperty("page").GetProperty("items").EnumerateArray().ToList();
+
+    private static List<JsonElement> PageItems(JsonElement page) => page.GetProperty("items").EnumerateArray().ToList();
+
+    private static List<JsonElement> Elements(JsonElement json) =>
+        (json.ValueKind == JsonValueKind.Array ? json : json.GetProperty("items")).EnumerateArray().ToList();
+
+    private static string? Text(JsonElement element, string property) =>
+        element.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+
+    private static DateTime? Date(JsonElement element, string property) =>
+        Text(element, property) is { } text ? DateTime.Parse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind) : null;
+
+    private static string Bool(bool value) => value ? "true" : "false";
+
+    /// <summary>"Burglary" becomes "bURGLARY": a filter that ignores case still finds it.</summary>
+    private static string MixCase(string value) =>
+        string.Concat(value.Select((c, i) => i % 2 == 0 ? char.ToLowerInvariant(c) : char.ToUpperInvariant(c)));
+
+    private static void AssertRows(int count, bool expectRows, string what) =>
+        Assert.True(expectRows ? count > 0 : count == 0, $"{what}: {count} rows.");
+
+    /// <summary>
+    /// The keys are in the order asked for. Text compares as the databases' ICU en-US collation does (.NET uses ICU on
+    /// Linux too). Nulls are left out: PostgreSQL puts them last ascending and first descending, SQLite the other way.
+    /// </summary>
+    private static void AssertOrdered(IEnumerable<object?> keys, bool descending, string what)
+    {
+        var present = keys.Where(k => k is not null).ToList();
+        for (var i = 1; i < present.Count; i++)
+        {
+            var (a, b) = (present[i - 1]!, present[i]!);
+            var compared = a is string x && b is string y ? EnUs.Compare(x, y) : Comparer<object>.Default.Compare(a, b);
+            Assert.True(descending ? compared >= 0 : compared <= 0,
+                $"{what} {(descending ? "descending" : "ascending")}: '{a}' comes before '{b}'.");
+        }
+    }
+
+    /// <summary>The public string constants of a class: its sort columns, scopes or statuses.</summary>
+    private static IReadOnlyList<string> ConstantsOf(Type type)
+    {
+        var values = type.GetFields(BindingFlags.Public | BindingFlags.Static)
+            .Where(f => f.IsLiteral && f.FieldType == typeof(string))
+            .Select(f => (string)f.GetRawConstantValue()!)
+            .ToList();
+        Assert.NotEmpty(values);
+        return values;
+    }
+
+    /// <summary>From only, to only, both, and a window with nothing in it, each with every <see cref="DateTimeKind"/>.</summary>
+    private static IEnumerable<(string Label, DateTime? From, DateTime? To, bool ExpectRows)> DateWindows(DateTime wideFrom)
+    {
+        foreach (var kind in Enum.GetValues<DateTimeKind>())
+        {
+            DateTime As(DateTime value) => DateTime.SpecifyKind(value, kind);
+            yield return ($"from ({kind})", As(wideFrom), null, true);
+            yield return ($"to ({kind})", null, As(WideTo), true);
+            yield return ($"from and to ({kind})", As(wideFrom), As(WideTo), true);
+            yield return ($"in an empty window ({kind})", As(EmptyFrom), As(EmptyTo), false);
+        }
+    }
+
+    /// <summary>
+    /// The same windows as query strings. A DateTime parameter is also sent with a time in UTC and with an offset, which
+    /// the binder turns into other kinds; a DateOnly one takes a date alone.
+    /// </summary>
+    private static IEnumerable<(string Label, string Query, bool ExpectRows)> ApiDateWindows(string fromName, string toName, bool dateOnly, DateTime? wideFrom = null)
+    {
+        var formats = dateOnly
+            ? new[] { "yyyy-MM-dd" }
+            : new[] { "yyyy-MM-dd", "yyyy-MM-dd'T'HH:mm:ss'Z'", "yyyy-MM-dd'T'HH:mm:ss'-06:00'" };
+        var from = wideFrom ?? WideFrom;
+        foreach (var format in formats)
+        {
+            string F(DateTime value) => Uri.EscapeDataString(value.ToString(format, CultureInfo.InvariantCulture));
+            yield return ($"from ({format})", $"{fromName}={F(from)}", true);
+            yield return ($"to ({format})", $"{toName}={F(WideTo)}", true);
+            yield return ($"from and to ({format})", $"{fromName}={F(from)}&{toName}={F(WideTo)}", true);
+            yield return ($"in an empty window ({format})", $"{fromName}={F(EmptyFrom)}&{toName}={F(EmptyTo)}", false);
+        }
+    }
+
+    // What each sort column orders by, where the response carries it. A column not listed here is still run.
+    private static readonly Dictionary<string, Func<JsonElement, object?>> IncidentSortKeys = new()
+    {
+        [IncidentListSortFields.RecordNumber] = i => i.GetProperty("recordNumber").GetInt64(),
+        [IncidentListSortFields.IncidentNum] = i => Text(i.GetProperty("details"), "incidentNum"),
+        [IncidentListSortFields.Description] = i => Text(i.GetProperty("details"), "description"),
+        [IncidentListSortFields.Status] = i => Text(i, "status"),
+        [IncidentListSortFields.Arrests] = i => i.GetProperty("arrestCount").GetInt32(),
+        [IncidentListSortFields.Created] = i => Date(i, "createdAtUtc"),
+    };
+
+    private static readonly Dictionary<string, Func<JsonElement, object?>> ArrestSortKeys = new()
+    {
+        [ArrestListSortFields.RecordNumber] = a => a.GetProperty("recordNumber").GetInt64(),
+        [ArrestListSortFields.ArrestNum] = a => Text(a, "arrestNum"),
+        [ArrestListSortFields.Status] = a => Text(a, "status"),
+        // ArrestedAt orders by the instant, which the response does not carry: see the test of a row without it.
+    };
+
+    private static readonly Dictionary<string, (Func<JsonElement, object?> Key, bool Reversed)> NameSortKeys = new()
+    {
+        [NameListSortFields.RecordNumber] = (n => n.GetProperty("recordNumber").GetInt64(), false),
+        [NameListSortFields.NameType] = (n => Text(n, "nameType"), false),
+        [NameListSortFields.LastName] = (n => Text(n, "lastOrBusinessName"), false),
+        [NameListSortFields.FirstName] = (n => Text(n, "firstName"), false),
+        [NameListSortFields.DateOfBirth] = (n => Date(n, "dateOfBirth"), false),
+        [NameListSortFields.Age] = (n => Date(n, "dateOfBirth"), true), // youngest first is the latest date of birth first
+    };
+
+    private static readonly Dictionary<string, Func<JsonElement, object?>> LocationSortKeys = new()
+    {
+        [LocationListSortFields.RecordNumber] = l => l.GetProperty("recordNumber").GetInt64(),
+        [LocationListSortFields.Address] = l => Text(l, "streetAddress"),
+        [LocationListSortFields.City] = l => Text(l, "city"),
+        [LocationListSortFields.Zip] = l => Text(l, "zip"),
+        [LocationListSortFields.CommonPlace] = l => Text(l, "commonPlaceName"),
+    };
+
+    private static readonly Dictionary<string, Func<CitationDto, object?>> CitationSortKeys = new()
+    {
+        [CitationListSortFields.RecordNumber] = c => c.RecordNumber,
+        [CitationListSortFields.CitationNum] = c => c.CitationNum,
+        [CitationListSortFields.Description] = c => c.Description,
+        [CitationListSortFields.Issued] = c => c.IsIssued,
+        // IssueDate orders by the instant: see the test of a row without it.
+    };
+
+    private static readonly Dictionary<string, Func<AuditLogEntryDto, object?>> AuditSortKeys = new()
+    {
+        [AuditLogSortFields.OccurredOnUtc] = e => e.OccurredOnUtc,
+        [AuditLogSortFields.Severity] = e => e.Severity,
+        [AuditLogSortFields.RecordType] = e => e.RecordType,
+        [AuditLogSortFields.ActionType] = e => e.ActionType,
+        // EventType is shown formatted, so the response does not carry the value it sorts by.
+    };
+
+    /// <summary>An arrest's or citation's times as the read model holds them: the #134 instant and offset, and the wall clock.</summary>
+    private sealed record TimedRow(Guid Id, long RecordNumber, DateTime? Utc, short? Offset, DateTime Local)
+    {
+        /// <summary>What the list means to sort by: the instant, or the wall clock moved by the agency's offset.</summary>
+        public DateTime Key(double shiftMinutes) =>
+            DateTime.SpecifyKind(Utc ?? Local.AddMinutes(shiftMinutes), DateTimeKind.Unspecified);
+    }
+
+    private static string Number(short? value) => value?.ToString(CultureInfo.InvariantCulture) ?? "NULL";
+
+    private static List<long> ExpectedOrder(IEnumerable<TimedRow> rows, double shift, bool descending) =>
+        (descending
+            ? rows.OrderByDescending(r => r.Key(shift)).ThenByDescending(r => r.RecordNumber).ThenBy(r => r.Id)
+            : rows.OrderBy(r => r.Key(shift)).ThenBy(r => r.RecordNumber).ThenBy(r => r.Id))
+        .Select(r => r.RecordNumber).ToList();
+
+    private static string Timestamp(DateTime? utc) =>
+        utc is { } value ? $"'{value.ToString("yyyy-MM-dd HH:mm:ss.ffffff", CultureInfo.InvariantCulture)}+00'" : "NULL";
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // The text columns of the model
+    // ---------------------------------------------------------------------------------------------------------------
+
+    private sealed record CreateEndpoint(string Route, Type Request, Type Entity, Func<Dictionary<string, object?>> Body);
+
+    private sealed record Column(string Name, int? MaxLength);
+
+    /// <summary>
+    /// Every string column of an entity, its complex types and owned types, by property name (ignoring case, so the
+    /// request's <c>CfsNum</c> finds the model's <c>CFSNum</c>). Where two have the same name, the shorter limit.
+    /// </summary>
+    private static Dictionary<string, Column> StringColumns(IEntityType entity)
+    {
+        var columns = new Dictionary<string, Column>(StringComparer.OrdinalIgnoreCase);
+        void Add(IEnumerable<IProperty> properties)
+        {
+            foreach (var property in properties.Where(p => p.ClrType == typeof(string)))
+            {
+                var max = property.GetMaxLength();
+                if (!columns.TryGetValue(property.Name, out var known) || (max is not null && (known.MaxLength is null || max < known.MaxLength)))
+                    columns[property.Name] = new Column(property.Name, max);
+            }
+        }
+        void AddComplex(IEnumerable<IComplexProperty> complex)
+        {
+            foreach (var property in complex)
+            {
+                Add(property.ComplexType.GetProperties());
+                AddComplex(property.ComplexType.GetComplexProperties());
+            }
+        }
+
+        Add(entity.GetProperties());
+        AddComplex(entity.GetComplexProperties());
+        foreach (var owned in entity.GetNavigations().Where(n => n.TargetEntityType.IsOwned()))
+            Add(owned.TargetEntityType.GetProperties());
+        return columns;
+    }
+
+    private static string RouteKey(string route) =>
+        string.Join('/', route.Split('/').Select(part => Guid.TryParse(part, out _) ? "{id}" : part));
+
+    private static void Check(IdentityResult result) =>
+        Assert.True(result.Succeeded, string.Join("; ", result.Errors.Select(e => e.Description)));
+}

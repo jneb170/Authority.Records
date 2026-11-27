@@ -4,6 +4,7 @@
 //
 //   scripts/run-local-demo.sh --fresh
 //   node scripts/demo-browser/smoke.js            # or pass routes: node smoke.js /incidents /names
+//   SMOKE_STRICT=1 node scripts/demo-browser/smoke.js   # exit 1 if any page is flagged (CI)
 const { start } = require('./lib');
 
 const routes = process.argv.slice(2).length ? process.argv.slice(2) : [
@@ -12,6 +13,12 @@ const routes = process.argv.slice(2).length ? process.argv.slice(2) : [
   '/locations', '/locations/20000', '/admin/configurations', '/admin/picklists',
   '/admin/test-data', '/admin/read-model-rebuild', '/account/change-password', '/does-not-exist',
 ];
+
+// A route that should answer 404: its own 404, and the console line the browser writes for it, are what it is for.
+const EXPECTED_404 = '/does-not-exist';
+const isExpected = (route, event) => route === EXPECTED_404 && (
+  (event.startsWith('http404: ') && new URL(event.slice('http404: '.length)).pathname === EXPECTED_404)
+  || event === 'console.error: Failed to load resource: the server responded with a status of 404 (Not Found)');
 
 (async () => {
   let problems = 0;
@@ -30,10 +37,11 @@ const routes = process.argv.slice(2).length ? process.argv.slice(2) : [
         }));
         if (await t.blazorError()) t.events.push('blazor-error-ui visible');
         await t.shot(`${vp.name}${r.replace(/\//g, '_') || '_home'}`);
-        const flag = t.events.length || info.hOverflow ? '!!' : 'ok';
+        const events = t.events.filter((e) => !isExpected(r, e));
+        const flag = events.length || info.hOverflow ? '!!' : 'ok';
         if (flag !== 'ok') problems++;
         console.log(`${flag} ${vp.name.padEnd(7)} ${r.padEnd(30)} -> ${info.path} | "${info.title}" | ${info.heading} | rows=${info.rows}${info.hOverflow ? ' | H-OVERFLOW' : ''}`);
-        t.events.forEach((e) => console.log(`     ${e}`));
+        events.forEach((e) => console.log(`     ${e}`));
       } catch (e) {
         problems++;
         console.log(`!! ${vp.name.padEnd(7)} ${r.padEnd(30)} crawl error: ${e.message.split('\n')[0]}`);
@@ -42,4 +50,8 @@ const routes = process.argv.slice(2).length ? process.argv.slice(2) : [
     await t.browser.close();
   }
   console.log(`\n${problems} page(s) flagged. Screenshots: ${require('./lib').SHOTS}`);
-})();
+  if (problems && process.env.SMOKE_STRICT === '1') process.exitCode = 1;
+})().catch((e) => {
+  console.error(e);
+  process.exitCode = 1;
+});
