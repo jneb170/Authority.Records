@@ -64,7 +64,6 @@ public static class PermissionCatalog
 
         new(Permissions.RestrictedJuvenile, "Restricted records", "See juvenile records you did not take part in; each open is logged"),
         new(Permissions.RestrictedSensitive, "Restricted records", "See records marked Sensitive that you did not take part in; each open is logged"),
-        new(Permissions.RestrictedInternal, "Restricted records", "See records marked Internal that you did not take part in; each open is logged"),
 
         new(Permissions.CaseRead, "Cases", "View cases"),
         new(Permissions.CaseWork, "Cases", "Work a case: activity, tasks, closure and suspension requests, prosecutor filings"),

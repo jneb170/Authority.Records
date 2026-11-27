@@ -140,11 +140,14 @@ public class AppDbContext : DbContext, IApplicationDbContext
 
     public DbSet<IncidentContributor> IncidentContributors => Set<IncidentContributor>();
 
-    /// <inheritdoc />
-    public IQueryable<RestrictedRecord> RestrictedRecords => Set<RestrictedRecord>().AsNoTracking();
+    // Never AsNoTracking here: these sets are read inside other queries' WHERE, and EF Core applies AsNoTracking found
+    // anywhere in a query to the whole query, so a command's tracked record would stop being saved.
 
     /// <inheritdoc />
-    public IQueryable<RecordAccessGrant> RecordAccessGrants => Set<RecordAccessGrant>().AsNoTracking();
+    public IQueryable<RestrictedRecord> RestrictedRecords => Set<RestrictedRecord>();
+
+    /// <inheritdoc />
+    public IQueryable<RecordAccessGrant> RecordAccessGrants => Set<RecordAccessGrant>();
 
     public DbSet<PicklistItem> PicklistItems => Set<PicklistItem>();
     public DbSet<PicklistSetting> PicklistSettings => Set<PicklistSetting>();
@@ -218,7 +221,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
     /// hand-built test contexts) sees every record type of the tenant's agency; the request guard still applies.
     /// </summary>
     public RecordAccess Access => (_recordAccess?.Current ?? RecordAccess.AllOf(SafeAgencyId()))
-        .WithRestrictionSources(Set<RestrictedRecord>().AsNoTracking(), Set<RecordAccessGrant>().AsNoTracking());
+        .WithRestrictionSources(Set<RestrictedRecord>(), Set<RecordAccessGrant>());
 
     // ---- The Visibility filter's inputs (roadmap 1.3, D18, D19), read by EF Core on each query ----
 
@@ -383,10 +386,12 @@ public class AppDbContext : DbContext, IApplicationDbContext
         try
         {
             result = await base.SaveChangesAsync(cancellationToken);
+            // Once the write has happened the caller's token no longer stops it (as for the dispatch below): the
+            // restrictions and the commit complete it.
             if (restrictionsTouched.Any)
-                await RecordRestrictionStamper.ApplyAsync(this, restrictionsTouched, TryGetCurrentUserId(), base.SaveChangesAsync, cancellationToken);
+                await RecordRestrictionStamper.ApplyAsync(this, restrictionsTouched, TryGetCurrentUserId(), base.SaveChangesAsync, CancellationToken.None);
             if (ownTransaction is not null)
-                await ownTransaction.CommitAsync(cancellationToken);
+                await ownTransaction.CommitAsync(CancellationToken.None);
         }
         finally
         {

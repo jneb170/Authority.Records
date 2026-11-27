@@ -45,11 +45,10 @@ public static class RolePermissions
             [RoleNames.Super] = Set(Permissions.SuperAuditRead, Permissions.SuperJurisdictions),
             // Every agency permission another default role holds, but the restricted-access ones (RestrictedAccess): the
             // agency administrator gives users their roles, and may give only what they hold (D37).
-            // Until PR 6 (1.3) it also holds the interim restricted-record permissions, so administrators keep seeing the
-            // records they saw before restrictions; PR 6's defaults give the Admin role none of them.
+            // So it sees juvenile and sensitive records only where it took part in them (D16, D27); an agency that wants its
+            // administrators to see them adds the permission on its Roles page.
             [RoleNames.Admin] = Set([.. Reads, .. Writes, .. Supervision, .. Administration, Permissions.NameMerge, Permissions.CaseWork, Permissions.RecordsExport,
-                Permissions.ProtectionOrderWrite, Permissions.RecordsPseudonym, Permissions.ReleaseRead, Permissions.ReleaseWrite,
-                Permissions.RestrictedJuvenile, Permissions.RestrictedSensitive]),
+                Permissions.ProtectionOrderWrite, Permissions.RecordsPseudonym, Permissions.ReleaseRead, Permissions.ReleaseWrite]),
             [RoleNames.Command] = Set([.. Reads, Permissions.AuditRead, Permissions.RecordsExport, Permissions.ReleaseRead,
                 Permissions.RestrictedJuvenile, Permissions.RestrictedSensitive]),
             [RoleNames.Supervisor] = Set([.. Reads, .. Writes, .. Supervision, Permissions.NameMerge, Permissions.CaseWork, Permissions.RecordsExport,
@@ -88,7 +87,6 @@ public static class RolePermissions
         // Records others may not see (roadmap 1.3, D16): juvenile, sensitive and internal records.
         Permissions.RestrictedJuvenile,
         Permissions.RestrictedSensitive,
-        Permissions.RestrictedInternal,
         // A duty kept apart from administration (roadmap 1.19): preparing a public copy is the records unit's work.
         Permissions.ReleasePrepare,
         // A duty kept apart from administration (roadmap 1.19): an issued copy has left the agency and cannot be recalled.

@@ -6191,6 +6191,44 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                     b.ToTable("ProtectionOrders", (string)null);
                 });
 
+            modelBuilder.Entity("Modules.Records.Domain.Entities.RecordAccessGrant", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("GrantedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Reason")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("RecordId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("JurisdictionId", "AgencyId");
+
+                    b.HasIndex("RecordId", "UserId", "Reason")
+                        .IsUnique();
+
+                    b.ToTable("RecordAccessGrants", (string)null);
+                });
+
             modelBuilder.Entity("Modules.Records.Domain.Entities.RecordOutput", b =>
                 {
                     b.Property<Guid>("Id")
@@ -6447,6 +6485,35 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                         .IsUnique();
 
                     b.ToTable("ReleaseRequests", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.RestrictedRecord", b =>
+                {
+                    b.Property<Guid>("RecordId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("ChangedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecordType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Restrictions")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("RecordId");
+
+                    b.HasIndex("JurisdictionId", "AgencyId");
+
+                    b.ToTable("RestrictedRecords", (string)null);
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.Vehicle", b =>

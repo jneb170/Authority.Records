@@ -163,6 +163,26 @@ public static class SettingsCatalog
             // StateProfile.AdultCriminalAge: any whole number in range, raised to the state's floor (a value stored before the floor existed is not used below it).
             ResolveWith = (stored, s) => s.AdultCriminalAge(stored).ToString(),
         },
+        new()
+        {
+            Key = ConfigurationKeys.JuvenileRestrictionRoles,
+            Area = SettingAreas.AgencyAndState,
+            Title = "Roles that make a report a juvenile record",
+            Description = "Person roles on a report (values of the person-role picklist, separated by commas) whose subject, under the " +
+                          "adult criminal age on the date of the conduct, makes the report a juvenile record: only users who hold the " +
+                          "juvenile records permission, or who took part in the report, see it. Suspect and Arrestee are always included. " +
+                          "Remove Runaway for patrol to see runaway reports.",
+            Kind = SettingKind.Structured,
+            DefaultFor = _ => ConfigurationKeys.DefaultJuvenileRestrictionRoles,
+            ToCanonical = v => string.Join(",", ConfigurationKeys.JuvenileRestrictionRolesFrom(v).Order(StringComparer.Ordinal)),
+            Check = v => v.Split(',', StringSplitOptions.TrimEntries).Any(r => r.Length == 0 || r.Length > 50 || r.Any(char.IsWhiteSpace))
+                ? "JuvenileRestrictionRoles must be person-role values separated by commas, such as Arrestee,Runaway,Suspect."
+                : null,
+            LegalBasisFor = s => s.IsTexas
+                ? "A child's records are confidential (Texas Family Code 58.008), so a suspect or arrestee always restricts the report."
+                : "A suspect or arrestee under the adult criminal age always restricts the report.",
+            ResolveWith = (stored, _) => string.Join(",", ConfigurationKeys.JuvenileRestrictionRolesFrom(stored).Order(StringComparer.Ordinal)),
+        },
 
         // ---- Time ----
         new()

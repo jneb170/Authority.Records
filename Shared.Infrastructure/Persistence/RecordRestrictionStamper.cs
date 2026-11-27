@@ -313,8 +313,12 @@ internal static class RecordRestrictionStamper
         return rules;
     }
 
-    /// <summary>The conduct dates when only a UTC instant is known: its date and the day before, so no agency's local date is missed.</summary>
-    private static DateTime?[] AroundUtc(DateTime utc) => [utc.Date, utc.Date.AddDays(-1)];
+    /// <summary>
+    /// The conduct dates when only a UTC instant is known: its date and the day before, so no agency's local date is
+    /// missed. None for an instant never stamped (<see cref="DateTime.MinValue"/>): an unknown date decides nothing.
+    /// </summary>
+    private static DateTime?[] AroundUtc(DateTime utc) =>
+        utc.Date <= DateTime.MinValue.Date ? [] : [utc.Date, utc.Date.AddDays(-1)];
 
     private static async Task<IReadOnlyList<FlagChange>> StampAsync(
         AppDbContext db, string recordType, IReadOnlyCollection<Guid> ids, DateTime now, CancellationToken cancellationToken)

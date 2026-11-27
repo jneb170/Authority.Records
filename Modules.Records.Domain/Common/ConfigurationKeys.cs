@@ -227,7 +227,7 @@ public static class ConfigurationKeys
     /// <summary>The roles every agency restricts on (Texas Family Code 51.02(2), 58.008): suspects and arrestees.</summary>
     public static readonly IReadOnlyList<string> JuvenileRestrictionRoleFloor = ["Suspect", "Arrestee"];
 
-    public const string DefaultJuvenileRestrictionRoles = "Suspect,Arrestee,Runaway";
+    public const string DefaultJuvenileRestrictionRoles = "Arrestee,Runaway,Suspect";
 
     /// <summary>The roles <see cref="JuvenileRestrictionRoles"/> stands for: the stored list, or the default, with the floor.</summary>
     public static IReadOnlySet<string> JuvenileRestrictionRolesFrom(string? stored)

@@ -70,9 +70,9 @@ public sealed class RecordAccess
         RecordRestrictions.Juvenile | RecordRestrictions.Sealed | RecordRestrictions.Sensitive | RecordRestrictions.Internal;
 
     /// <summary>
-    /// The restriction categories the user sees without taking part in the record: <see cref="Permissions.RestrictedJuvenile"/>,
-    /// <see cref="Permissions.RestrictedSensitive"/> and <see cref="Permissions.RestrictedInternal"/>. Sealed is never
-    /// qualified for by a role (D11: inspection by court order, roadmap 1.20).
+    /// The restriction categories the user sees without taking part in the record: <see cref="Permissions.RestrictedJuvenile"/>
+    /// and <see cref="Permissions.RestrictedSensitive"/>; Internal's permission comes with the category (PR 4c). Sealed is
+    /// never qualified for by a role (D11: inspection by court order, roadmap 1.20).
     /// </summary>
     public RecordRestrictions Qualifies { get; }
 
@@ -168,7 +168,6 @@ public sealed class RecordAccess
         var qualifies = RecordRestrictions.None;
         if (hasPermission(Permissions.RestrictedJuvenile)) qualifies |= RecordRestrictions.Juvenile;
         if (hasPermission(Permissions.RestrictedSensitive)) qualifies |= RecordRestrictions.Sensitive;
-        if (hasPermission(Permissions.RestrictedInternal)) qualifies |= RecordRestrictions.Internal;
 
         return new RecordAccess(
             agencyId,

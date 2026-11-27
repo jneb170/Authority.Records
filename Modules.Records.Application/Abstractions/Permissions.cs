@@ -122,10 +122,8 @@ public static class Permissions
     // Who qualifies through their part in a record (author, contributor, investigator, task assignee) is fixed in code.
     /// <summary>See juvenile records (Texas: Family Code 58.008): a subject was under the juvenile age at the conduct.</summary>
     public const string RestrictedJuvenile = "restricted.juvenile";
-    /// <summary>See records marked Sensitive by a person.</summary>
+    /// <summary>See records marked Sensitive by a person (PR 4c applies the mark).</summary>
     public const string RestrictedSensitive = "restricted.sensitive";
-    /// <summary>See records marked Internal (internal affairs, an officer's own case).</summary>
-    public const string RestrictedInternal = "restricted.internal";
 
     // Cases (follow-up investigations)
     public const string CaseRead = "case.read";
@@ -195,7 +193,7 @@ public static class Permissions
         ProtectionOrderRead, ProtectionOrderServe, ProtectionOrderWrite, ProtectionOrderConfidential, ProtectionOrderDelete,
         RecordsRead, RecordsWrite, RecordsDelete, RecordsPrint, RecordsExport, RecordsPseudonym,
         ReleaseRead, ReleaseWrite, ReleasePrepare, ReleaseIssue,
-        RestrictedJuvenile, RestrictedSensitive, RestrictedInternal,
+        RestrictedJuvenile, RestrictedSensitive,
         CaseRead, CaseWork, CaseSupervise,
         ChargeRead, ChargeSeed, PicklistRead, ConfigRead,
         AdminCharges, AdminPicklists, AdminCodeTables, AdminConfig, AdminNameIndex, AdminMaintenance, AdminUsers, AdminAgencies, AdminRoles, AdminOrg,
