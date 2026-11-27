@@ -20,7 +20,7 @@ namespace Modules.Records.Application.PropertyItems.Queries.FindPropertyMatches;
 public sealed record FindPropertyMatchesQuery(
     [property: AuditRedact(AuditMask.Token, AuditIdentifier.SerialNumber)] string? SerialNumber = null,
     [property: AuditRedact(AuditMask.Token, AuditIdentifier.SerialNumber)] string? OwnerAppliedNumber = null,
-    string? Make = null,
+    [property: AuditRedact(AuditMask.FreeText)] string? Make = null,
     string? GunMakeCode = null,
     string? PropertyDescriptionCode = null,
     Guid? ExcludePropertyItemId = null) : IRequest<IReadOnlyList<PropertyMatchCandidateDto>>

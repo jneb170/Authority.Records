@@ -93,12 +93,20 @@ export function ArresteePicker({ current, staged, editing, onChoose, onUndo, onA
   );
 }
 
-function NameSearch({
+/** The name index search, people only (also the new-arrest screen's arrestee search). */
+export function NameSearch({
   onChoose,
   onActivity,
+  label = 'Change the arrestee',
+  id = searchId,
+  fieldError,
 }: {
   onChoose: (name: { id: string; label: string }) => void;
   onActivity?: (() => void) | undefined;
+  label?: string;
+  id?: string;
+  /** A validation error for the arrestee, shown on the search. */
+  fieldError?: string | undefined;
 }) {
   const [text, setText] = useState('');
   const blocked = looksLikeIdentifier(text);
@@ -109,8 +117,9 @@ function NameSearch({
   return (
     <>
       <SearchComboBox<NameResult>
-        id={searchId}
-        label="Change the arrestee"
+        id={id}
+        label={label}
+        error={fieldError}
         // The name index search matches one part of the name (NameContains: the last, first or middle name), so
         // "Doe, John" finds nothing; the hint and the empty text say what it takes, never to add the person.
         description={blocked ? identifierNotSearched : 'Part of the last, first or middle name, such as "Doe".'}

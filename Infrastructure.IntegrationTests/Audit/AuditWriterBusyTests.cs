@@ -20,6 +20,7 @@ namespace Infrastructure.IntegrationTests.Audit;
 /// that cannot be written because another connection holds the write lock fails within the behavior's write timeout,
 /// not the provider's default 30 s, after one retry; and a lock released in time lets the retry write it.
 /// </summary>
+[Collection(AuditWriterTiming.Name)]
 public sealed class AuditWriterBusyTests : IDisposable
 {
     private readonly string _directory = Directory.CreateTempSubdirectory("audit-busy-").FullName;
@@ -69,7 +70,10 @@ public sealed class AuditWriterBusyTests : IDisposable
     [Fact]
     public async Task A_row_naming_as_many_records_as_an_export_may_hold_is_written_inside_the_write_timeout()
     {
-        // The largest export an agency may allow, every record named (D12), on the production provider.
+        // The largest export an agency may allow, every record named (D12), on the production provider. The claim is
+        // the behavior's: the write finishes under the same token AuditBehavior gives it (AuditWriteLimits.WriteTimeout),
+        // so the export is not refused. WriteAsync passes that token, and throws if it runs out. Past it, in production,
+        // the export fails closed (AuditUnavailableException, 503) and the row's transaction rolls back.
         await using var provider = await BuildAsync();
         var subjects = Enumerable.Range(1, ConfigurationKeys.MaxExportMaxRows)
             .Select(n => new AuditSubject(AuditSubjects.Name, Guid.NewGuid(), n))
@@ -79,7 +83,7 @@ public sealed class AuditWriterBusyTests : IDisposable
         var id = await WriteAsync(provider, subjects);
         watch.Stop();
 
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(4), $"took {watch.Elapsed}");
+        Assert.True(watch.Elapsed < AuditWriteLimits.WriteTimeout, $"took {watch.Elapsed}");
         using var scope = provider.CreateScope();
         var row = await scope.ServiceProvider.GetRequiredService<AppDbContext>().AuditLogReadModels
             .Include(a => a.Subjects).AsNoTracking().SingleAsync(a => a.Id == id);
@@ -132,7 +136,7 @@ public sealed class AuditWriterBusyTests : IDisposable
         var entry = Entry(subjects);
         using var scope = provider.CreateScope();
         // The behavior's own token: what AuditBehavior passes.
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var timeout = new CancellationTokenSource(AuditWriteLimits.WriteTimeout);
         await scope.ServiceProvider.GetRequiredService<IAuditWriter>().WriteAsync(entry, timeout.Token);
         return entry.Id;
     }
@@ -180,4 +184,14 @@ public sealed class AuditWriterBusyTests : IDisposable
         public Guid GetUserId() => Guid.Empty;
         public void SetJurisdictionId(Guid jurisdictionId) { }
     }
+}
+
+/// <summary>
+/// The writer's timing tests run on their own, not beside the rest of the suite: they measure the write, and a runner
+/// busy with a thousand other tests measures the runner.
+/// </summary>
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class AuditWriterTiming
+{
+    public const string Name = "Audit writer timing";
 }
