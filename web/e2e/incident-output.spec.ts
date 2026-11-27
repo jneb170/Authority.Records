@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { expect, test } from '@playwright/test';
+import { expect, test } from './test';
 import { openFreeIncident, signInAsVisitor, watchForErrors } from './helpers';
 
 // Print and Export on the incident screens (roadmap 1.7): each is a POST the server logs, and the file is saved under
