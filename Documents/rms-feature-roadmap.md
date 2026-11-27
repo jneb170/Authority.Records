@@ -209,7 +209,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1.6 | Production readiness for real criminal justice information, and the CJIS evidence package | 1 | L | 5 | Demo hosting |
 | 1.7 | Report prints and general data export | 1 | M | 4 | Done: output log, permissions, settings, CSV exports, record prints, HTTP API, screens (spec `Documents/specs/1.7-prints-and-export.md`) |
 | 1.8 | Attachments on any record | 1 | M | 4 | Mugshots only |
-| 1.9 | Vehicle index | 1 | L | 5 | Specified, master indices phase 4 (`Documents/specs/1.9-vehicle-index.md`) |
+| 1.9 | Vehicle index | 1 | L | 5 | In progress: vehicle record and plates built (`Documents/specs/1.9-vehicle-index.md`) |
 | 1.10 | Property index, with the NIBRS property segment | 1 | L | 5 | In progress: item index, property on reports, owner links and the HTTP API built; screens next (`Documents/specs/1.10-property-index.md`) |
 | 1.11 | Property and evidence custody | 1 | L | 5 | Not built |
 | 1.12 | Location index upgrade: intersections, coordinates, beats, premises | 1 | M | 4 | Planned, master indices phase 3 |
@@ -669,7 +669,7 @@ list of stores that 1.20's removal path must clear.
 
 ### 1.9 Vehicle index
 
-Effort L · Value 5 · Status: specified (`Documents/specs/1.9-vehicle-index.md`); the vehicle record, owners and status, vehicles on reports, the API, the screens and the citation snapshot next · See `Documents/master-indices-plan.md`, phase 4 · Depends on: builds on #180
+Effort L · Value 5 · Status: in progress (`Documents/specs/1.9-vehicle-index.md`): the vehicle record and its plates built; matching, owners and status, vehicles on reports, the API, the screens and the citation link next · See `Documents/master-indices-plan.md`, phase 4 · Depends on: builds on #180
 
 Includes VIN validation, plate history, owner links, status history (stolen, recovered,
 towed), and turning `CitationVehicle` into a snapshot of an index record.
@@ -875,7 +875,7 @@ as the Blazor UI.
 
 ### 1.26 Agency configuration and setup
 
-Effort L · Value 5 · Status: in progress (`Documents/specs/1.26-agency-configuration.md`). The settings catalog is built: every setting is declared once with its type, default, range and legal floor, unknown keys are refused, and a setting can be reset to its default. The Agency Settings page lists every setting by area with Default, Changed and reset, and `/api/v1/configuration/settings` serves the same. The settings export to a file and import from one, previewed row by row and applied all or nothing (`/api/v1/configuration/export` and `/import`), picklists and customised roles included (official code tables never imported; no role gains a permission its importer lacks); new-agency setup is next. Editable picklists. · Depends on: nothing to build; later stage with 1.3R (the setup gains the roles and units steps)
+Effort L · Value 5 · Status: in progress (`Documents/specs/1.26-agency-configuration.md`). The settings catalog is built: every setting is declared once with its type, default, range and legal floor, unknown keys are refused, and a setting can be reset to its default. The Agency Settings page lists every setting by area with Default, Changed and reset, and `/api/v1/configuration/settings` serves the same. The settings export to a file and import from one, previewed row by row and applied all or nothing (`/api/v1/configuration/export` and `/import`), picklists and customised roles included (official code tables never imported; no role gains a permission its importer lacks). A jurisdiction admin sets up a new agency from the defaults on the Agencies page or `POST /api/v1/agencies` (state, time zone, clock and number formats checked against the state's rules; non-official picklists seeded; audited under the new agency); an agency's own Admin no longer can. The React setup wizard is next. Editable picklists. · Depends on: nothing to build; later stage with 1.3R (the setup gains the roles and units steps)
 
 **Why.** Configurability is only useful if an agency can find the settings, see the
 recommended value, and get started without configuring everything first. This item turns

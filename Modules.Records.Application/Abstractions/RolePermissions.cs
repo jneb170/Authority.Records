@@ -12,14 +12,14 @@ public static class RolePermissions
     private static readonly string[] Reads =
     [
         Permissions.IncidentRead, Permissions.ArrestRead, Permissions.CitationRead, Permissions.NameRead,
-        Permissions.LocationRead, Permissions.PropertyRead, Permissions.ProtectionOrderRead, Permissions.RecordsRead, Permissions.CaseRead, Permissions.ChargeRead,
+        Permissions.LocationRead, Permissions.PropertyRead, Permissions.VehicleRead, Permissions.ProtectionOrderRead, Permissions.RecordsRead, Permissions.CaseRead, Permissions.ChargeRead,
         Permissions.PicklistRead, Permissions.ConfigRead, Permissions.RecordsPrint,
     ];
 
     private static readonly string[] Writes =
     [
         Permissions.IncidentWrite, Permissions.ArrestWrite, Permissions.CitationWrite, Permissions.NameWrite,
-        Permissions.LocationWrite, Permissions.PropertyWrite, Permissions.ProtectionOrderServe, Permissions.RecordsWrite,
+        Permissions.LocationWrite, Permissions.PropertyWrite, Permissions.VehicleWrite, Permissions.ProtectionOrderServe, Permissions.RecordsWrite,
     ];
 
     /// <summary>Supervisory acts on records and the agency set-up supervisors share with administrators.</summary>
@@ -28,7 +28,7 @@ public static class RolePermissions
         Permissions.IncidentDelete, Permissions.IncidentReopen, Permissions.IncidentArchive, Permissions.IncidentVoid,
         Permissions.IncidentApprove, Permissions.IncidentClear,
         Permissions.ArrestDelete, Permissions.CitationDelete, Permissions.NameDelete, Permissions.LocationDelete,
-        Permissions.PropertyDelete, Permissions.ProtectionOrderDelete, Permissions.RecordsDelete, Permissions.CaseSupervise, Permissions.ChargeSeed, Permissions.AdminPicklists,
+        Permissions.PropertyDelete, Permissions.VehicleDelete, Permissions.VehicleSupervise, Permissions.ProtectionOrderDelete, Permissions.RecordsDelete, Permissions.CaseSupervise, Permissions.ChargeSeed, Permissions.AdminPicklists,
         Permissions.DemoTestData,
     ];
 
@@ -52,8 +52,9 @@ public static class RolePermissions
                 Permissions.ProtectionOrderWrite, Permissions.RecordsPseudonym, Permissions.ReleaseRead, Permissions.ReleaseWrite]),
             [RoleNames.Officer] = Set([.. Reads, .. Writes, Permissions.CaseWork]),
             [RoleNames.Investigator] = Set([.. Reads, .. Writes, Permissions.CaseWork, Permissions.RecordsPseudonym]),
+            // Records processes vehicle releases (roadmap 1.9, D8) and records releases (roadmap 1.19).
             [RoleNames.Records] = Set([.. Reads, .. Writes, Permissions.NameMerge, Permissions.IncidentClear, Permissions.RecordsExport,
-                Permissions.ProtectionOrderWrite, Permissions.ProtectionOrderConfidential,
+                Permissions.VehicleSupervise, Permissions.ProtectionOrderWrite, Permissions.ProtectionOrderConfidential,
                 Permissions.RecordsPseudonym, Permissions.ReleaseRead, Permissions.ReleaseWrite, Permissions.ReleasePrepare, Permissions.ReleaseIssue]),
             [RoleNames.Dispatcher] = Set(Reads),
             [RoleNames.Analyst] = Set([.. Reads, Permissions.RecordsExport]),
@@ -94,9 +95,41 @@ public static class RolePermissions
     public static bool IsGranted(string permission, Func<string, bool> isInRole)
         => ByRole.Any(r => r.Value.Contains(permission) && isInRole(r.Key));
 
-    /// <summary>The roles that hold <paramref name="permission"/> by default, in <see cref="RoleNames.All"/> order.</summary>
+    /// <summary>
+    /// The roles that hold <paramref name="permission"/> by default, in <see cref="RoleNames.All"/> order: for a jurisdiction
+    /// admin's power, the role that holds it without a home agency (<see cref="IsGrantedInJurisdiction"/>).
+    /// </summary>
     public static IReadOnlyList<string> RolesWith(string permission)
-        => RoleNames.All.Where(r => For(r).Contains(permission)).ToArray();
+        => RoleNames.All.Where(r => For(r).Contains(permission)
+            || (JurisdictionByRole.TryGetValue(r, out var held) && held.Contains(permission))).ToArray();
+
+    /// <summary>
+    /// The jurisdiction admin's powers (roadmap 1.26): held by the Admin role of a user with no agency of their own. Only
+    /// a Super user can make such a user (<c>Pages/Super/JurisdictionAdmins.razor</c>; the Users page refuses an agency
+    /// admin a user without one of their agencies), so an agency's own Admin never holds them, and no agency can give them.
+    /// </summary>
+    private static readonly IReadOnlyDictionary<string, IReadOnlySet<string>> JurisdictionByRole =
+        new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal)
+        {
+            [RoleNames.Admin] = Set(Permissions.AgencySetUp),
+        };
+
+    /// <summary>
+    /// Whether a jurisdiction-level permission (<see cref="Permissions.IsJurisdictionLevel"/>) is held. It follows the
+    /// user's own roles and home agency (their <c>agency</c> claim, <see cref="Guid.Empty"/> when they have none), never the
+    /// agency they are working in or that agency's version of a role: the Super role's powers by the Super role, a
+    /// jurisdiction admin's by an Admin with no home agency who is not a Super user (Super users get no tenant access).
+    /// </summary>
+    public static bool IsGrantedInJurisdiction(string permission, Guid homeAgencyId, Func<string, bool> isInRole)
+    {
+        if (!Permissions.IsJurisdictionLevel(permission))
+            return false;
+        if (For(RoleNames.Super).Contains(permission))
+            return isInRole(RoleNames.Super);
+        return homeAgencyId == Guid.Empty
+            && !isInRole(RoleNames.Super)
+            && JurisdictionByRole.Any(r => r.Value.Contains(permission) && isInRole(r.Key));
+    }
 
     private static readonly IReadOnlySet<string> EmptySet = new HashSet<string>();
 

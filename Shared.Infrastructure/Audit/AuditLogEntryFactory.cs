@@ -238,6 +238,21 @@ internal static class AuditLogEntryFactory
         }
 
         // Settings changes name the key and both values, e.g. TimeZoneId (#125).
+        // Roadmap 1.26: setup lists what it applied, so the new agency's trail starts with it.
+        if (domainEvent is AgencySetUpDomainEvent setUp)
+        {
+            var agency = setUp.AgencyName is null ? "the agency" : $"{setUp.AgencyName} ({setUp.AgencyCode})";
+            var what = setUp.NewAgency
+                ? $"Agency {(setUp.AgencyName is null ? string.Empty : agency + " ")}set up from the defaults; the person who set it up was made a member"
+                : $"Missing defaults applied to {agency}";
+            var settings = setUp.SettingsWritten.Count == 0 ? "none" : string.Join(", ", setUp.SettingsWritten);
+            // A count, not the names: some forty picklists would run past the message's length.
+            return new AuditLogMetadata("Warning", "Configuration", "Created", Truncate(
+                $"{what}: state {setUp.State}, time zone {setUp.TimeZoneId}. Settings stored: {settings}. " +
+                $"{setUp.PicklistsSeeded.Count} picklist(s) given their default items. Every other setting follows its default.",
+                AuditMessageMaxLength));
+        }
+
         if (domainEvent is AgencyConfigurationSetDomainEvent set)
         {
             // Roadmap 1.26: a change made by importing a configuration file says so.
@@ -417,6 +432,17 @@ internal static class AuditLogEntryFactory
             };
             var what = nibrs.Segment == IncidentNibrsSegments.Offense ? $"NIBRS offense {nibrs.Label}" : nibrs.Label;
             return new AuditLogMetadata(severity, "Incident", "Nibrs" + nibrs.Segment + nibrs.Change, $"{what} {verb}.");
+        }
+
+        // Vehicle plates (roadmap 1.9): ids only, never the plate (D21), so the message says what happened to "a plate".
+        switch (domainEvent)
+        {
+            case VehiclePlateRecordedDomainEvent:
+                return new AuditLogMetadata("Information", "Vehicle", "PlateRecorded", "Vehicle plate recorded.");
+            case VehiclePlateEndedDomainEvent:
+                return new AuditLogMetadata("Information", "Vehicle", "PlateEnded", "Vehicle plate ended.");
+            case VehiclePlateRemovedDomainEvent:
+                return new AuditLogMetadata("Warning", "Vehicle", "PlateRemoved", "Vehicle plate removed as entered in error.");
         }
 
         // NIBRS arrestee fields (roadmap 1.2): the data elements that changed, never their values, as

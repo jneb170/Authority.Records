@@ -31,6 +31,8 @@ public interface IApplicationDbContext
     DbSet<Name> Names { get; }
     DbSet<Location> Locations { get; }
     DbSet<PropertyItem> PropertyItems { get; }
+    DbSet<Vehicle> Vehicles { get; }
+    DbSet<VehiclePlate> VehiclePlates { get; }
     DbSet<ProtectionOrder> ProtectionOrders { get; }
     DbSet<Mugshot> Mugshots { get; }
     DbSet<MugshotLink> MugshotLinks { get; }
@@ -67,6 +69,7 @@ public interface IApplicationDbContext
     DbSet<NameReadModel> NameReadModels { get; }
     DbSet<LocationReadModel> LocationReadModels { get; }
     DbSet<PropertyItemReadModel> PropertyItemReadModels { get; }
+    DbSet<VehicleReadModel> VehicleReadModels { get; }
     DbSet<MugshotReadModel> MugshotReadModels { get; }
     DbSet<MugshotLinkReadModel> MugshotLinkReadModels { get; }
     DbSet<NarrativeReadModel> NarrativeReadModels { get; }

@@ -281,6 +281,34 @@ public sealed class AgencyRolePermissionsTests : IDisposable
     }
 
     [Fact]
+    public async Task An_agencys_Admin_role_neither_grants_nor_takes_away_agency_setup()
+    {
+        // Roadmap 1.26: a stored Admin row that names jurisdiction.agency-setup, and one that drops everything it can.
+        await using (var db = CreateDb())
+        {
+            var adminA = AgencyRole.Create(JurisdictionId, AgencyA, RoleNames.Admin);
+            adminA.SetPermissions([.. RolePermissions.For(RoleNames.Admin), Permissions.AgencySetUp], RolePermissions.For(RoleNames.Admin).ToArray());
+            var adminB = AgencyRole.Create(JurisdictionId, AgencyB, RoleNames.Admin);
+            adminB.SetPermissions([.. RolePermissions.LockedFor(RoleNames.Admin)], RolePermissions.For(RoleNames.Admin).ToArray());
+            db.AgencyRoles.AddRange(adminA, adminB);
+            await db.SaveChangesAsync();
+        }
+
+        using var scope = _provider.CreateScope();
+        var roles = scope.ServiceProvider.GetRequiredService<IAgencyRolePermissions>();
+        static bool IsAdmin(string role) => role == RoleNames.Admin;
+        var user = Guid.NewGuid();
+
+        Assert.DoesNotContain(Permissions.AgencySetUp, roles.For(AgencyA, RoleNames.Admin));
+        // A's own administrator, working in A: the row does not grant it.
+        Assert.False(roles.IsGrantedToUser(AgencyA, AgencyA, user, Permissions.AgencySetUp, IsAdmin));
+        Assert.False(roles.IsGranted(AgencyA, Permissions.AgencySetUp, IsAdmin));
+        // A jurisdiction admin who is a member of both, working in either: decided by the home agency alone.
+        Assert.True(roles.IsGrantedToUser(AgencyA, Guid.Empty, user, Permissions.AgencySetUp, IsAdmin));
+        Assert.True(roles.IsGrantedToUser(AgencyB, Guid.Empty, user, Permissions.AgencySetUp, IsAdmin));
+    }
+
+    [Fact]
     public async Task The_HTTP_current_user_asks_the_agency_in_its_claim_and_Super_keeps_its_own_powers()
     {
         ActAs(RoleNames.Admin, AgencyA);
