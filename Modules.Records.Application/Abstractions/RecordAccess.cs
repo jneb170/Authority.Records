@@ -141,6 +141,7 @@ public sealed class RecordAccess
         "Citation" => CanReadCitations,
         "Name" => CanReadNames,
         "Location" => CanReadLocations,
+        "Property" => CanReadProperty,
         _ => false,
     };
 
@@ -155,6 +156,7 @@ public sealed class RecordAccess
         "Citation" => CanSeeDeletedCitations,
         "Name" => CanSeeDeletedNames,
         "Location" => CanSeeDeletedLocations,
+        "Property" => CanSeeDeletedPropertyItems,
         _ => false,
     };
 

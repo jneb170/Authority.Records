@@ -53,6 +53,9 @@ internal static class AgencyRecordAccess
             "Location" when !seeDeleted => NotDeletedAsync(db.Locations
                 .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
                 .AnyAsync(x => x.Id == ownerId && x.IsDeleted, cancellationToken)),
+            "Property" when !seeDeleted => NotDeletedAsync(db.PropertyItems
+                .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                .AnyAsync(x => x.Id == ownerId && x.IsDeleted, cancellationToken)),
             _ => Task.FromResult(true)
         };
     }

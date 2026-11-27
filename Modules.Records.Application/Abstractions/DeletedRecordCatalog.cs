@@ -51,6 +51,8 @@ public static class DeletedRecordCatalog
         new("Name", Kind.Record, Permissions.NameDelete, Jurisdiction, null, "The shared index (D29)."),
         new("Location", Kind.Record, Permissions.LocationDelete, Jurisdiction, null, "The shared index (D29)."),
         new("PropertyItem", Kind.Record, Permissions.PropertyDelete, Jurisdiction, null, "The shared index (D29); an item that cannot be told apart stays its agency's."),
+        new("ProtectionOrder", Kind.Record, Permissions.ProtectionOrderDelete, Agency, null,
+            "An order entered by mistake (1.18); restored by protection-order.delete, by id. No list or read shows a deleted order yet."),
 
         // Parts of a record type, seen with it.
         new("IncidentReadModel", Kind.PartOf, null, null, "Incident", "The incident's projection; it keeps deleted incidents, filtered by WhereVisibleTo."),

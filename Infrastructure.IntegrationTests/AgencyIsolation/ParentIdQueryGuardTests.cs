@@ -1,3 +1,4 @@
+using Modules.Records.Application.Common.Paging;
 using System.Collections;
 using System.Reflection;
 using System.Text.Json;
@@ -348,6 +349,11 @@ public sealed class ParentIdQueryGuardTests : MasterIndexHarness
         var type = value.GetType();
         if (type.IsPrimitive || type.IsEnum || value is Guid or DateTime or DateOnly or decimal)
             return value.Equals(Activator.CreateInstance(type));
+
+        // A page always says which page it is (number, size, page count): it is empty when it holds and counts nothing.
+        if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(PagedResult<>))
+            return IsEmpty(type.GetProperty(nameof(PagedResult<object>.Items))!.GetValue(value))
+                   && (int)type.GetProperty(nameof(PagedResult<object>.TotalCount))!.GetValue(value)! == 0;
 
         return type.GetProperties(BindingFlags.Public | BindingFlags.Instance)
             .Where(p => p.GetIndexParameters().Length == 0 && p.Name != "EqualityContract")

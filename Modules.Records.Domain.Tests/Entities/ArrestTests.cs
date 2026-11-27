@@ -374,7 +374,10 @@ public sealed class ArrestTests
         if (status is RecordStatus.Closed or RecordStatus.Archived)
             arrest.Close(context, DefaultPolicy());
         if (status == RecordStatus.Archived)
+        {
+            arrest.Finalize(); // an arrest is archived only once final (1.25 PR 6)
             arrest.Archive(context, DefaultPolicy());
+        }
         arrest.ClearDomainEvents();
 
         var ex = Assert.Throws<DomainException>(() => arrest.Delete(context, TimeSpan.FromMinutes(10)));
