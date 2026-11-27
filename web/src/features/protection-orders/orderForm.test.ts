@@ -110,6 +110,23 @@ describe('the bodies it sends', () => {
     expect(toDetails(v, true).restrainedAddress).toBeNull();
   });
 
+  it('sends the stored county code back while the county is unchanged, and drops it when the county changes', () => {
+    const stored = {
+      street: '1 Main St',
+      city: 'Austin',
+      state: 'TX',
+      zip: null,
+      county: 'Travis',
+      countyCode: '227',
+      isEmpty: false,
+    };
+    const same = complete({ restrainedStreet: '1 Main St', restrainedCity: 'Austin', restrainedCounty: ' travis ' });
+    expect(toDetails(same, false, stored).restrainedAddress?.countyCode).toBe('227');
+    const moved = complete({ restrainedStreet: '1 Main St', restrainedCity: 'Austin', restrainedCounty: 'Williamson' });
+    expect(toDetails(moved, false, stored).restrainedAddress?.countyCode).toBeNull();
+    expect(toDetails(same).restrainedAddress?.countyCode).toBeNull();
+  });
+
   it('puts the server’s field names on the form’s fields', () => {
     expect(serverField('Details.IssuingCourtName')).toBe('issuingCourtName');
     expect(serverField('Details.RestrainedAddress.Zip')).toBe('restrainedZip');

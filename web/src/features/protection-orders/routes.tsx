@@ -24,14 +24,16 @@ const list = createRoute({
   },
 });
 
-// Entering an order needs protection-order.write (and read, to open what was entered); anyone else gets "Page not
-// found". A static segment, ranked before $orderId.
+// Entering an order needs protection-order.write, read (to open what was entered) and name.read (its parties are chosen
+// from the name index; the server refuses without it); anyone else gets "Page not found". A static segment, ranked
+// before $orderId.
 const create = createRoute({
   getParentRoute: () => signedInRoute,
   path: '/protection-orders/new',
   beforeLoad: ({ context }) => {
     requireRead(context.user, Permissions.protectionOrderRead);
     requireRead(context.user, Permissions.protectionOrderWrite);
+    requireRead(context.user, Permissions.nameRead);
   },
   component: ProtectionOrderCreateScreen,
 });

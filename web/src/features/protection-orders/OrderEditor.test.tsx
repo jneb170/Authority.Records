@@ -20,7 +20,7 @@ const settings = {
   narrativeLockTimeoutSeconds: 600,
   hotkeys: { new: 'Alt+N', modify: 'Alt+M', save: 'Alt+S', release: 'Alt+R' },
 };
-const writer = ['protection-order.read', 'protection-order.write', 'records.read'];
+const writer = ['protection-order.read', 'protection-order.write', 'name.read', 'records.read'];
 const user = { userId: 'me', permissions: writer };
 let record: ProtectionOrder;
 const options: ProtectionOrderOptions = {
@@ -167,6 +167,13 @@ describe('correcting an order', () => {
     expect(judge()).toHaveAttribute('readonly');
     expect(screen.queryByRole('button', { name: /^Modify/ })).toBeNull();
     expect(screen.getByRole('button', { name: 'Show the newest version' })).toBeInTheDocument();
+  });
+
+  it('offers no Modify to a writer who may not read names: the save needs them for the parties', async () => {
+    user.permissions = ['protection-order.read', 'protection-order.write', 'records.read'];
+    await show();
+    expect(await screen.findByRole('heading', { name: 'Conditions and protected places' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Modify/ })).toBeNull();
   });
 
   it('offers no Modify to a reader who may not write', async () => {

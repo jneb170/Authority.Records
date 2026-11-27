@@ -231,8 +231,7 @@ export function OrderFields({
         <h3 className={styles.subTitle}>Their address, as on the order</h3>
         {restrainedAddressWithheld ? (
           <p className={styles.note}>
-            Withheld: it is a protected person's address. It is read and changed with the confidential details, and this
-            correction keeps it.
+            Withheld: it is a protected person's address. This correction keeps it as it is; it cannot be changed here.
           </p>
         ) : (
           <div className={styles.grid}>
@@ -249,6 +248,12 @@ export function OrderFields({
         <h2 id={`${formId}-protected`} className={styles.cardTitle}>
           Protected persons
         </h2>
+        {!isCreate && !isReadOnly && (
+          <p className={styles.note}>
+            Removing a person also removes their confidential details. A person whose address the order withholds stays
+            on it until that address is recorded for whoever replaces them.
+          </p>
+        )}
         {errors.protectedParties?.message && (
           <p className={styles.fieldError} id={fieldId(formId, 'protectedParties')}>
             {errors.protectedParties.message}
@@ -379,7 +384,7 @@ export function OrderFields({
         </h2>
         <p className={styles.note}>
           A place's kind and distance only. Its description or address is confidential, and is entered with the
-          confidential details.
+          confidential details{!isCreate && !isReadOnly ? '; removing a place also removes its description' : ''}.
         </p>
         <ul className={styles.list}>
           {places.fields.map((p, i) => (
