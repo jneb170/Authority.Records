@@ -526,6 +526,20 @@ public sealed class AuditBehaviorTests
     }
 
     [Fact]
+    public async Task An_unbounded_list_names_up_to_its_cap_and_counts_the_rest()
+    {
+        // The incident picker on the arrest and citation pages lists every incident of the jurisdiction.
+        var shown = Enumerable.Range(0, AuditBehavior<ListThing, IReadOnlyList<Item>>.MaxListSubjects + 1)
+            .Select(i => new Item(Guid.NewGuid(), i)).ToList();
+
+        await Run(new ListThing(Ssn: null), (IReadOnlyList<Item>)shown);
+
+        var entry = Assert.Single(_writer.Entries);
+        Assert.Equal(shown.Count, entry.ResultCount);
+        Assert.Equal(shown.Take(AuditBehavior<ListThing, IReadOnlyList<Item>>.MaxListSubjects).Select(i => i.GetAuditSubject()), entry.Subjects);
+    }
+
+    [Fact]
     public async Task A_refused_view_releases_the_file_it_opened()
     {
         _writer.FailWith = new InvalidOperationException("audit store down");

@@ -47,6 +47,12 @@ public sealed class AuditBehavior<TRequest, TResponse>(
     /// <summary>The most records one row lists: the largest export an agency may allow, so an export is named whole.</summary>
     public const int MaxSubjects = Modules.Records.Domain.Common.ConfigurationKeys.MaxExportMaxRows;
 
+    /// <summary>
+    /// The most records a List names (D12): every page of a paged list, and the dashboard map or a case queue whole. An
+    /// unbounded picker past it is named in part; <c>ResultCount</c> still says how many it showed.
+    /// </summary>
+    public const int MaxListSubjects = 5_000;
+
     private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
 
     public async Task<TResponse> Handle(TRequest request, RequestHandlerDelegate<TResponse> next, CancellationToken cancellationToken)
@@ -216,10 +222,13 @@ public sealed class AuditBehavior<TRequest, TResponse>(
         int? resultCount = null;
         if (exception is null && rule.Kind is AuditKind.Search or AuditKind.List or AuditKind.Export or AuditKind.View or AuditKind.AuditRead)
         {
-            // D12: a search, an export or a list names every record it returned, held or showed (up to the largest export
-            // an agency may allow): a paged list a page, an unpaged one (the dashboard map, a case queue) all of it. A view
-            // names extra records only when its response names them (IAuditSubjects); an audit read only how many.
-            var cap = MaxSubjects;
+            // D12: a search or an export names every record it returned or holds (up to the largest export an agency may
+            // allow). A list names what it showed: a paged list its page, an unpaged one (the dashboard map, a case queue)
+            // up to MaxListSubjects, with ResultCount saying how many it showed. Unbounded pickers (the incident picker on
+            // the arrest and citation pages) stop there, so a routine page load never writes tens of thousands of rows
+            // under SQLite's single write lock. A view names extra records only when its response names them
+            // (IAuditSubjects); an audit read only how many.
+            var cap = rule.Kind == AuditKind.List ? MaxListSubjects : MaxSubjects;
             var (returned, count) = AuditRequestRule.ResponseSubjects(
                 response, cap, itemsToo: rule.Kind is AuditKind.Search or AuditKind.Export or AuditKind.List);
             if (rule.Kind is AuditKind.Search or AuditKind.List or AuditKind.AuditRead)

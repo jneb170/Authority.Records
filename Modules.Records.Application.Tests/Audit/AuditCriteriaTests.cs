@@ -173,6 +173,9 @@ public sealed class AuditCriteriaTests
         Assert.Equal(userId, JsonDocument.Parse(json).RootElement.GetProperty("UserId").GetString());
         Assert.Equal("Smith [PHONE]", JsonDocument.Parse(AuditCriteria.SerializeArguments(
             [("remark", "Smith 0643870660")], new NoAuditIdentifierTokenizer())).RootElement.GetProperty("Remark").GetString());
+        // Only the hyphenated form: 32 bare hex characters are text like any other.
+        Assert.Equal("aaaa[SSN]aaaaaaaaaaaaaaaaaaa", JsonDocument.Parse(AuditCriteria.SerializeArguments(
+            [("remark", "aaaa123456789aaaaaaaaaaaaaaaaaaa")], new NoAuditIdentifierTokenizer())).RootElement.GetProperty("Remark").GetString());
     }
 
     [Fact]

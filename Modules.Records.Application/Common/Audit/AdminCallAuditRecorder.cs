@@ -51,8 +51,9 @@ public sealed class AdminCallAuditRecorder(
     public static bool InsideRequest => AuditScope.Current is not null;
 
     /// <summary>
-    /// For the audit log viewer: the calls made while it loads (its user and jurisdiction lists) are recorded as
-    /// <see cref="AuditKind.AuditRead"/>, not <see cref="AuditKind.Admin"/>. An Admin row would be visible to every
+    /// For the audit log viewer: the reads made while it loads (its user and jurisdiction lists) are recorded as
+    /// <see cref="AuditKind.AuditRead"/>, not <see cref="AuditKind.Admin"/>. A change made inside the scope stays an
+    /// Admin row, so the scope can never hide an administrator's act. An Admin row would be visible to every
     /// <c>audit.read</c> holder, and would show when someone opened the log, which AuditRead rows are hidden to prevent
     /// (D20, AU-9(4)).
     /// </summary>
@@ -101,7 +102,8 @@ public sealed class AdminCallAuditRecorder(
         }
     }
 
-    private static AuditKind Kind => ReadingAuditLog.Value ? AuditKind.AuditRead : AuditKind.Admin;
+    /// <summary>A read inside <see cref="RecordAsAuditRead"/> is part of reading the audit log; a change never is.</summary>
+    private static AuditKind KindOf(AdminCallAudit call) => ReadingAuditLog.Value && call.IsRead ? AuditKind.AuditRead : AuditKind.Admin;
 
     private AuditAccessEntry Build(AdminCallAudit call)
     {
@@ -126,20 +128,20 @@ public sealed class AdminCallAuditRecorder(
             payload = criteria;
         }
 
-        return Entry(call, payload, AuditMessages.For(Kind, call.RequestName, call.Subjects, call.ResultCount, call.Outcome));
+        return Entry(call, payload, AuditMessages.For(KindOf(call), call.RequestName, call.Subjects, call.ResultCount, call.Outcome));
     }
 
     private AuditAccessEntry Fallback(AdminCallAudit call) =>
         Entry(call with { Subjects = [] }, """{"Unreadable":true}""",
-            AuditMessages.For(Kind, call.RequestName, [], null, call.Outcome));
+            AuditMessages.For(KindOf(call), call.RequestName, [], null, call.Outcome));
 
     private AuditAccessEntry Entry(AdminCallAudit call, string payload, string message)
     {
         var (jurisdictionId, agencyId, userId) = call.Actor ?? AuditActor.Of(tenant);
         return new AuditAccessEntry
         {
-            Category = AuditCategories.Of(Kind),
-            ActionType = Kind.ToString(),
+            Category = AuditCategories.Of(KindOf(call)),
+            ActionType = KindOf(call).ToString(),
             EventType = call.RequestName,
             RequestName = call.RequestName,
             Outcome = call.Outcome,

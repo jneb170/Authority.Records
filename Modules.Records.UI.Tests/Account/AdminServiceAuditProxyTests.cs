@@ -174,6 +174,33 @@ public sealed class AdminServiceAuditProxyTests : IDisposable
     }
 
     [Fact]
+    public async Task A_change_inside_the_audit_read_scope_stays_an_admin_row()
+    {
+        var user = await _host.CreateUserAsync("officer@example.test");
+
+        using (AdminCallAuditRecorder.RecordAsAuditRead())
+            await Users(Super()).UnlockAsync(user.Id);
+
+        Assert.Equal(AuditCategories.Of(AuditKind.Admin), Assert.Single(_rows.Entries).Category);
+    }
+
+    [Fact]
+    public void The_audit_log_viewer_loads_its_lookups_inside_the_audit_read_scope()
+    {
+        // Without it, its user list is an Admin row that shows every audit.read holder when someone opened the log (D20).
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Authority.Records.sln")))
+            dir = dir.Parent;
+        Assert.NotNull(dir);
+        var page = File.ReadAllText(Path.Combine(dir!.FullName, "Modules.Records.UI", "Components", "AuditLogViewer.razor"));
+
+        var scope = page.IndexOf("AdminCallAuditRecorder.RecordAsAuditRead()", StringComparison.Ordinal);
+        Assert.True(scope >= 0, "AuditLogViewer no longer opens RecordAsAuditRead.");
+        Assert.True(page.IndexOf("UserService.GetManageableUsersAsync", StringComparison.Ordinal) > scope);
+        Assert.True(page.IndexOf("UserService.GetAllAsync", StringComparison.Ordinal) > scope);
+    }
+
+    [Fact]
     public async Task A_read_that_answers_no_is_a_successful_read()
     {
         var user = await _host.CreateUserAsync("officer@example.test");
