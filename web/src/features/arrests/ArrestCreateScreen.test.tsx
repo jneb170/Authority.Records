@@ -1,0 +1,247 @@
+// The new-arrest screen with its API replaced: what is sent, and that nothing is ever created twice.
+import type { ReactNode } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { vi } from 'vitest';
+import { axe } from 'vitest-axe';
+import { ApiProblem } from '../../api/problems';
+
+const settings = {
+  agencyId: 'a',
+  agencyName: 'Demo',
+  timeZoneId: 'America/Chicago',
+  timeDisplayFormat: '24h',
+  ambiguousLocalTime: 'Ask',
+  nonexistentLocalTime: 'Reject',
+  state: 'TX',
+  lockTimeoutSeconds: 600,
+  narrativeLockTimeoutSeconds: 600,
+  hotkeys: { new: 'Alt+N', modify: 'F2', save: 'Alt+S', release: 'Escape' },
+};
+let user = { userId: 'me', permissions: [] as string[] };
+const navigate = vi.fn();
+/** The leave guard the screen set up, to ask it as a navigation would. */
+let blocker: { shouldBlockFn: () => boolean } | undefined;
+const posted: unknown[] = [];
+const saved: unknown[] = [];
+let postAnswer: unknown;
+let saveAnswer: unknown;
+const created = {
+  id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+  recordNumber: 30009,
+  nameId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+  arrestedAt: '2026-11-20T14:30:00',
+  arrestNum: 'AR-9',
+  locationId: null,
+  primaryIncidentId: 'aaaa0000-0000-4000-8000-000000000001',
+  version: 'v1',
+};
+
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({ children }: { children: ReactNode }) => <a href="/app/x">{children}</a>,
+  useBlocker: (options: { shouldBlockFn: () => boolean }) => {
+    blocker = options;
+    return { status: 'idle' };
+  },
+  useNavigate: () => navigate,
+}));
+vi.mock('../../api/agency', () => ({ useAgencySettings: () => ({ data: settings, error: null }) }));
+vi.mock('../../auth/session', () => ({
+  useCurrentUser: () => user,
+  hasPermission: (u: typeof user, p: string) => u.permissions.includes(p),
+}));
+vi.mock('./api', async (original) => ({
+  ...(await original<typeof import('./api')>()),
+  fromIncidentQuery: (id: string) => ({
+    queryKey: ['incidents', 'detail', id],
+    queryFn: () =>
+      Promise.resolve({
+        id,
+        recordNumber: 10011,
+        status: fromIncidentStatus,
+        details: { incidentNum: '26-000111' },
+        reviewStatus: fromIncidentReview,
+      }),
+  }),
+  nameSearchQuery: (term: string) => ({
+    queryKey: ['names', 'search', term],
+    queryFn: () =>
+      Promise.resolve({
+        items: [{ id: created.nameId, recordNumber: 10050, lastOrBusinessName: 'Roe', firstName: 'Rick' }],
+      }),
+    enabled: term.length > 0,
+  }),
+  arrestIncidentsQuery: (id: string) => ({
+    queryKey: ['arrests', 'detail', id, 'incidents'],
+    queryFn: () => Promise.resolve([{ incidentId: created.primaryIncidentId }]),
+  }),
+  picklistQuery: (type: string) => ({
+    queryKey: ['picklists', type],
+    queryFn: () => Promise.resolve([{ id: 't1', label: 'On view' }]),
+  }),
+  picklistLabelsQuery: (ids: string[]) => ({ queryKey: ['labels', ids], queryFn: () => Promise.resolve({}) }),
+  picklistSettingQuery: (type: string) => ({
+    queryKey: ['setting', type],
+    queryFn: () => Promise.resolve({ picklistType: type, isRequired: false }),
+  }),
+  postArrest: (body: unknown) => {
+    posted.push(body);
+    return postAnswer instanceof Error ? Promise.reject(postAnswer) : Promise.resolve(postAnswer);
+  },
+  saveArrest: (_id: string, body: unknown) => {
+    saved.push(body);
+    return saveAnswer instanceof Error ? Promise.reject(saveAnswer) : Promise.resolve(saveAnswer);
+  },
+}));
+
+const { ArrestCreateScreen } = await import('./ArrestCreateScreen');
+const { peekHandover } = await import('./handover');
+
+let client: QueryClient;
+/** The status of the incident a new arrest starts from. */
+let fromIncidentStatus = 'Open';
+let fromIncidentReview = 'None';
+
+function mount(incidentId?: string) {
+  client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <ArrestCreateScreen incidentId={incidentId} />
+    </QueryClientProvider>,
+  );
+}
+
+async function chooseArrestee() {
+  await userEvent.type(screen.getByRole('combobox', { name: /^Arrestee/ }), 'Roe');
+  await screen.findByRole('option', { name: /Roe, Rick/ });
+  await userEvent.keyboard('{ArrowDown}{Enter}');
+  await screen.findByText(/Details are copied from the name record/);
+}
+
+describe('a new arrest', () => {
+  beforeEach(() => {
+    fromIncidentStatus = 'Open';
+    fromIncidentReview = 'None';
+    posted.length = 0;
+    saved.length = 0;
+    navigate.mockClear();
+    postAnswer = created;
+    saveAnswer = created;
+    user = {
+      userId: 'me',
+      permissions: ['arrest.read', 'arrest.write', 'name.read', 'incident.read', 'charge.read', 'picklist.read'],
+    };
+  });
+
+  it('asks for the arrestee in the error summary, and passes axe', async () => {
+    const { container } = mount();
+    await userEvent.click(screen.getByRole('button', { name: /^Create the arrest/ }));
+    expect(await screen.findAllByText('Choose the arrestee.')).not.toHaveLength(0);
+    expect(posted).toHaveLength(0);
+    expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('creates from an incident, which is the primary, then opens the arrest, which leads back to it', async () => {
+    mount(created.primaryIncidentId);
+    // Create waits for the incident, so the arrest is never created without it unawares.
+    expect(screen.getByRole('button', { name: /^Create the arrest/ })).toBeDisabled();
+    expect(await screen.findByText('Primary')).toBeInTheDocument();
+    await chooseArrestee();
+    // Something entered: leaving now would ask first.
+    expect(blocker?.shouldBlockFn()).toBe(true);
+    await userEvent.click(screen.getByRole('button', { name: /^Create the arrest/ }));
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]).toMatchObject({
+      nameId: created.nameId,
+      incidentRecordNumbers: [10011],
+      primaryIncidentId: created.primaryIncidentId,
+      entryTimeZoneId: 'America/Chicago',
+    });
+    // Nothing beyond what the create takes was entered: no second step.
+    expect(saved).toHaveLength(0);
+    // The record says it was created (the incident screen would say nothing) and links back to the incident.
+    await waitFor(() =>
+      expect(navigate).toHaveBeenCalledWith({ to: '/arrests/$arrestId', params: { arrestId: created.id } }),
+    );
+    expect(peekHandover(client, created.id)).toMatchObject({
+      recordNumber: 30009,
+      dropped: [],
+      from: { id: created.primaryIncidentId, label: '26-000111' },
+    });
+    // The arrest exists: the navigation that follows is not held up by the unsaved-changes guard.
+    expect(blocker?.shouldBlockFn()).toBe(false);
+  });
+
+  it('does not make an archived incident the primary, and says why, before anything is filled in', async () => {
+    fromIncidentStatus = 'Archived';
+    mount(created.primaryIncidentId);
+    expect(await screen.findByText('Not linked to the incident you came from')).toBeInTheDocument();
+    expect(screen.getByText(/26-000111 is archived, so an arrest cannot be linked to it\./)).toBeInTheDocument();
+    expect(screen.queryByText('Primary')).toBeNull();
+    expect(screen.getByText('Not linked to an incident yet.')).toBeInTheDocument();
+  });
+
+  it('does not make an incident waiting for review the primary either, and says why', async () => {
+    fromIncidentReview = 'Pending';
+    mount(created.primaryIncidentId);
+    expect(
+      await screen.findByText(/26-000111 is waiting for review, so an arrest cannot be linked to it until the review/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Primary')).toBeNull();
+  });
+
+  it('saves the arrest type in a second step; when that fails, opens the arrest with it staged', async () => {
+    saveAnswer = new ApiProblem(400, { status: 400, code: 'validation', title: 'Invalid', detail: 'Refused.' });
+    mount();
+    await chooseArrestee();
+    await userEvent.click(screen.getByRole('button', { name: /Arrest type/ }));
+    await userEvent.click(await screen.findByRole('option', { name: 'On view' }));
+    await userEvent.click(screen.getByRole('button', { name: /^Create the arrest/ }));
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({ arrestTypeId: 't1', expectedVersion: 'v1', atTimeOfName: null });
+    await waitFor(() =>
+      expect(navigate).toHaveBeenCalledWith({
+        to: '/arrests/$arrestId',
+        params: { arrestId: created.id },
+        search: { modify: 1 },
+      }),
+    );
+    expect(peekHandover(client, created.id)?.unsaved).toMatchObject({ arrestTypeId: 't1' });
+    // The arrest exists: it is never created again.
+    expect(posted).toHaveLength(1);
+  });
+
+  it('never sends the create again when it gets no answer, and says how to check', async () => {
+    postAnswer = new TypeError('Failed to fetch');
+    mount();
+    await chooseArrestee();
+    const create = screen.getByRole('button', { name: /^Create the arrest/ });
+    await userEvent.click(create);
+    expect(await screen.findByText('We could not tell whether the arrest was created')).toBeInTheDocument();
+    expect(create).toBeDisabled();
+    // Leaving no longer claims that nothing was created.
+    expect(blocker?.shouldBlockFn()).toBe(false);
+    await userEvent.click(create);
+    expect(posted).toHaveLength(1);
+  });
+
+  it('says the number when the role may create but not read arrests', async () => {
+    postAnswer = { recordNumber: 30010 };
+    user = { ...user, permissions: user.permissions.filter((p) => p !== 'arrest.read') };
+    mount();
+    // Without arrest.read there is no second step, so neither the type nor the charges are offered.
+    expect(screen.queryByRole('button', { name: /Arrest type/ })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Charges' })).toBeNull();
+    await chooseArrestee();
+    await userEvent.click(screen.getByRole('button', { name: /^Create the arrest/ }));
+    expect(await screen.findByText('Arrest #30010 was created')).toBeInTheDocument();
+  });
+
+  it('renders nothing about incidents without incident.read', async () => {
+    user = { ...user, permissions: user.permissions.filter((p) => p !== 'incident.read') };
+    mount();
+    expect(screen.queryByRole('heading', { name: 'Incidents' })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'Link an incident' })).toBeNull();
+  });
+});

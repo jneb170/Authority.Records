@@ -4,14 +4,15 @@
 // Each staging button replaces itself (Unlink becomes Undo, Make primary disappears), so focus moves to the row it
 // acted on, which says what changed, and a polite status announces it.
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { Star, Trash2, Undo2 } from 'lucide-react';
 import { Button } from '../../components/Button';
+import { ApiProblem } from '../../api/problems';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { SearchComboBox } from '../../components/SearchComboBox';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
-import { arrestIncidentsQuery, incidentSearchQuery, type Arrest, type IncidentResult } from './api';
+import { arrestIncidentsQuery, unlessDeleted, incidentSearchQuery, type Arrest, type IncidentResult } from './api';
 import { stageAdd, stagePrimary, stageRemove, undoRemove, type IncidentRef, type StagedLinks } from './links';
 import { looksLikeSsn } from './searchTerm';
 import { useAnnouncement } from './useAnnouncement';
@@ -51,7 +52,11 @@ export function IncidentLinks({
   refusal,
   onActivity,
 }: IncidentLinksProps) {
-  const { data, error, isPending } = useQuery(arrestIncidentsQuery(arrest.id));
+  const queryClient = useQueryClient();
+  const { data, error, isPending } = useQuery({
+    ...arrestIncidentsQuery(arrest.id),
+    enabled: unlessDeleted(queryClient, arrest.id),
+  });
   const [announcement, setAnnouncement] = useAnnouncement();
   const linked = (data ?? []).map((l) => ({
     id: l.incidentId,
@@ -71,6 +76,23 @@ export function IncidentLinks({
   // The staged links whose report waits for review: what the server's refusal is about. Linked incidents carry no
   // review status in the API, so the refusal may instead concern one being unlinked or made primary.
   const awaiting = rows.filter((r) => r.awaitingReview).map(label);
+  // A link refused for a voided or archived incident names it (`incidentId`, #317): the row says so.
+  const refusedLink =
+    refusal instanceof ApiProblem &&
+    (refusal.code === 'incident.link.voided' || refusal.code === 'incident.link.archived')
+      ? {
+          id: refusal.problem.incidentId,
+          recordNumber: refusal.problem.incidentRecordNumber,
+          why: refusal.code === 'incident.link.voided' ? 'Voided' : 'Archived',
+        }
+      : undefined;
+  const refusedRow = refusedLink && rows.find((r) => r.id === refusedLink.id);
+  // Named from the row, or from the number the refusal carries when the incident is not one of them.
+  const refusedName = refusedRow
+    ? label(refusedRow)
+    : refusedLink?.recordNumber !== undefined
+      ? `Incident ${refusedLink.recordNumber}`
+      : undefined;
 
   const act = (next: StagedLinks, id: string, said: string) => {
     onStage(next);
@@ -87,9 +109,13 @@ export function IncidentLinks({
         <ProblemMessage
           error={refusal}
           action={
-            awaiting.length > 0
-              ? `The incident links were not saved. Waiting for review: ${awaiting.join(', ')}`
-              : 'The incident links were not saved. One of the incidents you are linking, unlinking or making primary is waiting for review'
+            refusedLink
+              ? `The incident links were not saved${refusedName ? `: ${refusedName} is ${refusedLink.why.toLowerCase()}` : ''}`
+              : !(refusal instanceof ApiProblem && refusal.code === 'incident.review.pending')
+                ? 'The incident links were not saved'
+                : awaiting.length > 0
+                  ? `The incident links were not saved. Waiting for review: ${awaiting.join(', ')}`
+                  : 'The incident links were not saved. One of the incidents you are linking, unlinking or making primary is waiting for review'
           }
         />
       )}
@@ -119,6 +145,9 @@ export function IncidentLinks({
                   {added && <span className={styles.tag}>To be linked on save</span>}
                   {removed && <span className={styles.tag}>To be unlinked on save</span>}
                   {row.awaitingReview && <span className={styles.tag}>Waiting for review: links cannot change</span>}
+                  {refusedLink?.id === row.id && (
+                    <span className={styles.tag}>{refusedLink.why}: the link was refused</span>
+                  )}
                 </span>
                 <span className={styles.rowMeta}>
                   ID {row.recordNumber}
@@ -199,14 +228,17 @@ export function IncidentLinks({
   );
 }
 
-function IncidentSearch({
+/** The incident search (also the new-arrest screen's). */
+export function IncidentSearch({
   onChoose,
   isOnArrest,
   onActivity,
+  id = searchId,
 }: {
   onChoose: (i: IncidentRef) => void;
   isOnArrest: (id: string) => boolean;
   onActivity?: (() => void) | undefined;
+  id?: string;
 }) {
   const [text, setText] = useState('');
   // An SSN-shaped term is never sent: it would travel in the search's URL (searchTerm.ts).
@@ -214,12 +246,17 @@ function IncidentSearch({
   const term = useDebounced(blocked ? '' : text.trim());
   const { data, isFetching, error } = useQuery(incidentSearchQuery(term));
   // No results once the box is cleared (after a choice): the last search's results would reopen the list.
-  const items: IncidentResult[] = text.trim() && !blocked ? (data?.page.items ?? []) : [];
+  // A voided or archived incident is not offered: the server refuses a link to one (incident.link.voided,
+  // incident.link.archived, #317). Until the search can leave them out itself, this filter does; a refusal still shows
+  // on the section, against the incident it names.
+  const found = text.trim() && !blocked ? (data?.page.items ?? []) : [];
+  const items: IncidentResult[] = found.filter((i) => i.status !== 'Voided' && i.status !== 'Archived');
+  const leftOut = found.length - items.length;
   const name = (i: IncidentResult) => i.details.incidentNum || `Incident ${i.recordNumber}`;
   return (
     <>
       <SearchComboBox<IncidentResult>
-        id={searchId}
+        id={id}
         label="Link an incident"
         description={
           blocked
@@ -270,7 +307,11 @@ function IncidentSearch({
         }}
         // Still loading while the typed text waits out the pause, so "none" is never said before the search ran.
         isLoading={isFetching || term !== (blocked ? '' : text.trim())}
-        emptyText="No incidents match."
+        emptyText={
+          leftOut > 0
+            ? `No incident that can be linked matches. ${leftOut === 1 ? 'One voided or archived incident is' : `${leftOut} voided or archived incidents are`} not offered.`
+            : 'No incidents match.'
+        }
         // A held-back term was never searched: the list stays closed rather than say nothing matched.
         minLength={blocked ? Number.POSITIVE_INFINITY : 1}
       />

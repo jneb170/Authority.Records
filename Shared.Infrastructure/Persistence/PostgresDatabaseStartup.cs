@@ -1,0 +1,332 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Npgsql;
+
+namespace Shared.Infrastructure.Persistence;
+
+/// <summary>
+/// Brings both PostgreSQL databases to the model before the host serves anything (roadmap 1.6D,
+/// <c>Documents/specs/1.6D-postgresql.md</c>). Called from <c>Program</c> when
+/// <c>DefaultDatabaseProvider</c> is PostgreSQL, where the SQLite provider runs its migrations.
+/// </summary>
+/// <remarks>
+/// <para>
+/// It first waits for the server, for up to <see cref="WaitSecondsKey"/> seconds (60 by default): on the
+/// demo host the app does not depend on the database container in Docker Compose (a rollback to a SQLite
+/// image must start without it), so the two may start together.
+/// </para>
+/// <para>
+/// Then, for each context: while the PostgreSQL migration set is empty, which it is until the cutover,
+/// the schema is built from the model with <c>EnsureCreated</c>, as in the tests; once the set exists,
+/// <c>Migrate</c> applies it. Either creates a database that does not exist, so the role needs CREATEDB.
+/// A database that <c>EnsureCreated</c> built is refused once migrations exist (see
+/// <see cref="CreateOrMigrateAsync"/>): migrating it would fail half way.
+/// </para>
+/// <para>Errors and log lines name the setting, never the connection string, which carries the password.</para>
+/// </remarks>
+public static class PostgresDatabaseStartup
+{
+    /// <summary>How long startup waits for the PostgreSQL server to accept connections, in seconds.</summary>
+    public const string WaitSecondsKey = "Database:StartupWaitSeconds";
+
+    public const int DefaultWaitSeconds = 60;
+
+    // A connection refused before the server listens, or one it ends while starting or shutting down.
+    private static readonly string[] StartingUpStates = { "57P03", "57P01", "53300" };
+
+    public static async Task PrepareAsync(
+        IServiceProvider services,
+        IConfiguration configuration,
+        ILogger logger,
+        CancellationToken cancellationToken = default)
+    {
+        var app = Parse(configuration, isAuth: false);
+        var auth = Parse(configuration, isAuth: true);
+
+        // Decision 2: two databases, as SQLite has two files. One database would give both contexts one
+        // migration history table, and EnsureCreated would skip the second context's tables.
+        if (string.Equals(app.Host, auth.Host, StringComparison.OrdinalIgnoreCase)
+            && app.Port == auth.Port
+            && string.Equals(app.Database, auth.Database, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException(
+                $"ConnectionStrings:{DatabaseProviderResolver.PostgresAppConnectionStringName} and " +
+                $"ConnectionStrings:{DatabaseProviderResolver.PostgresAuthConnectionStringName} name the same database. " +
+                "The records and the accounts need a database each (Documents/specs/1.6D-postgresql.md, decision 2).");
+        }
+
+        var wait = TimeSpan.FromSeconds(Math.Max(0, configuration.GetValue(WaitSecondsKey, DefaultWaitSeconds)));
+        await WaitForServerAsync(app, DatabaseProviderResolver.PostgresAppConnectionStringName, wait, logger, cancellationToken);
+        if (!string.Equals(app.Host, auth.Host, StringComparison.OrdinalIgnoreCase) || app.Port != auth.Port)
+            await WaitForServerAsync(auth, DatabaseProviderResolver.PostgresAuthConnectionStringName, wait, logger, cancellationToken);
+
+        using var scope = services.CreateScope();
+        var records = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var accounts = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
+
+        await CreateOrMigrateAsync(records, app.Database!, logger, cancellationToken);
+        await CreateOrMigrateAsync(accounts, auth.Database!, logger, cancellationToken);
+
+        // The demo's accounts, once, from its SQLite file (PR 4), and only while neither database holds a row: at the
+        // cutover, or on any start after one that failed before the seeder ran, since a failed import commits nothing
+        // (the container restarts by itself). Never into an accounts database emptied beside records that are there.
+        // Before the bootstrapper and the seeder, which run after this returns, so neither creates an account the
+        // copy is about to bring. Fails closed.
+        if (LegacyAuthImport.HasFile(configuration))
+        {
+            var empty = await HoldsNoRowsAsync(records, cancellationToken) && await HoldsNoRowsAsync(accounts, cancellationToken);
+            await LegacyAuthImport.RunIfNeededAsync(configuration, accounts, databasesAreEmpty: empty, logger, cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// Whether no table of the context's model holds a row (the migrations history is not one of them). Decided from
+    /// queries that succeeded, never from a failed connection, which Npgsql's <c>Exists</c> can report as a missing
+    /// database.
+    /// </summary>
+    internal static async Task<bool> HoldsNoRowsAsync(DbContext db, CancellationToken cancellationToken)
+    {
+        var model = db.GetService<IDesignTimeModel>().Model;
+        var defaultSchema = model.GetDefaultSchema();
+        await db.Database.OpenConnectionAsync(cancellationToken);
+        try
+        {
+            var connection = (NpgsqlConnection)db.Database.GetDbConnection();
+            foreach (var table in model.GetRelationalModel().Tables.Where(t => !t.IsExcludedFromMigrations))
+            {
+                var schema = table.Schema ?? defaultSchema;
+                var name = schema is null ? Quote(table.Name) : $"{Quote(schema)}.{Quote(table.Name)}";
+                await using var command = new NpgsqlCommand($"SELECT EXISTS (SELECT 1 FROM {name})", connection);
+                if ((bool)(await command.ExecuteScalarAsync(cancellationToken))!)
+                    return false;
+            }
+
+            return true;
+        }
+        finally
+        {
+            await db.Database.CloseConnectionAsync();
+        }
+
+        static string Quote(string identifier) => "\"" + identifier.Replace("\"", "\"\"") + "\"";
+    }
+
+    /// <summary>
+    /// Whether the database does not exist yet or has no tables. Only the refusal to migrate a database
+    /// <c>EnsureCreated</c> built reads it, so a reset connection misread as a missing database just lets
+    /// <c>Migrate</c> fail in its transaction; the accounts import never decides by it (<see cref="HoldsNoRowsAsync"/>).
+    /// </summary>
+    private static async Task<bool> IsNewAsync(DbContext db, CancellationToken cancellationToken)
+    {
+        var creator = db.GetService<IRelationalDatabaseCreator>();
+        return !await creator.ExistsAsync(cancellationToken) || !await creator.HasTablesAsync(cancellationToken);
+    }
+
+    private static NpgsqlConnectionStringBuilder Parse(IConfiguration configuration, bool isAuth)
+    {
+        var name = isAuth
+            ? DatabaseProviderResolver.PostgresAuthConnectionStringName
+            : DatabaseProviderResolver.PostgresAppConnectionStringName;
+        NpgsqlConnectionStringBuilder builder;
+        try
+        {
+            builder = new NpgsqlConnectionStringBuilder(
+                DatabaseProviderResolver.GetConnectionString(configuration, DatabaseProvider.Postgres, isAuth));
+        }
+        catch (ArgumentException)
+        {
+            // The parser's message can quote the string; this one does not.
+            throw new InvalidOperationException($"ConnectionStrings:{name} is not a valid PostgreSQL connection string.");
+        }
+
+        if (string.IsNullOrWhiteSpace(builder.Database))
+            throw new InvalidOperationException($"ConnectionStrings:{name} must name a database (Database=...).");
+        return builder;
+    }
+
+    /// <summary>
+    /// Returns once the server answers: either the database exists, or the server says it does not (it is
+    /// up, and the context will create it). Refused credentials fail at once; waiting would not help.
+    /// </summary>
+    internal static async Task WaitForServerAsync(
+        NpgsqlConnectionStringBuilder target,
+        string settingName,
+        TimeSpan wait,
+        ILogger logger,
+        CancellationToken cancellationToken)
+    {
+        var probe = new NpgsqlConnectionStringBuilder(target.ConnectionString)
+        {
+            Pooling = false,
+            Timeout = 5,
+        };
+        var deadline = DateTime.UtcNow + wait;
+        var attempt = 0;
+        while (true)
+        {
+            attempt++;
+            try
+            {
+                await using var connection = new NpgsqlConnection(probe.ConnectionString);
+                await connection.OpenAsync(cancellationToken);
+                return;
+            }
+            catch (PostgresException error) when (error.SqlState == PostgresErrorCodes.InvalidCatalogName)
+            {
+                return; // 3D000: the server is up and the database is not there yet.
+            }
+            catch (PostgresException error) when (error.SqlState is PostgresErrorCodes.InvalidPassword
+                                                       or PostgresErrorCodes.InvalidAuthorizationSpecification)
+            {
+                throw new InvalidOperationException(
+                    $"PostgreSQL refused the credentials in ConnectionStrings:{settingName} ({error.SqlState}).", error);
+            }
+            catch (Exception error) when (IsWorthWaitingFor(error) && DateTime.UtcNow < deadline)
+            {
+                if (attempt == 1 || attempt % 10 == 0)
+                {
+                    // Npgsql's connection messages name the host and port, never the password.
+                    logger.LogWarning(
+                        "Waiting for the PostgreSQL server named by ConnectionStrings:{Setting}: {Reason}",
+                        settingName, error.Message);
+                }
+
+                await Task.Delay(TimeSpan.FromSeconds(1), cancellationToken);
+            }
+            catch (Exception error) when (IsWorthWaitingFor(error))
+            {
+                throw new InvalidOperationException(
+                    $"The PostgreSQL server named by ConnectionStrings:{settingName} did not accept a connection within " +
+                    $"{wait.TotalSeconds:0} seconds ({WaitSecondsKey}): {error.Message}", error);
+            }
+            catch (PostgresException error)
+            {
+                // Any other refusal, such as no CONNECT privilege (42501): name the setting, as the others do.
+                throw new InvalidOperationException(
+                    $"PostgreSQL refused the connection named by ConnectionStrings:{settingName} ({error.SqlState}).", error);
+            }
+            catch (NpgsqlException error)
+            {
+                // A failure that waiting would not change, such as no password given or TLS refused.
+                throw new InvalidOperationException(
+                    $"Could not connect with ConnectionStrings:{settingName}: {error.Message}", error);
+            }
+        }
+    }
+
+    private static bool IsWorthWaitingFor(Exception error) => error switch
+    {
+        PostgresException postgres => StartingUpStates.Contains(postgres.SqlState),
+        // No answer at all: refused, unreachable, timed out, or the name not yet in DNS (a socket, I/O or timeout
+        // error inside). Not a missing password or a refused TLS handshake, which waiting would not change.
+        NpgsqlException npgsql => npgsql.IsTransient,
+        TimeoutException => true,
+        _ => false,
+    };
+
+    private static async Task CreateOrMigrateAsync(DbContext db, string database, ILogger logger, CancellationToken cancellationToken)
+    {
+        var context = db.GetType().Name;
+        if (db.Database.GetMigrations().Any())
+        {
+            if (!await IsNewAsync(db, cancellationToken) && !(await db.Database.GetAppliedMigrationsAsync(cancellationToken)).Any())
+            {
+                throw new InvalidOperationException(
+                    $"The PostgreSQL database '{database}' ({context}) has tables but no applied migrations: it was built " +
+                    "from the model before the PostgreSQL migration set existed. Migrating it would fail half way. Drop " +
+                    "it and start again (on the demo, deploy.sh does this when it rolls back a cutover).");
+            }
+
+            await db.Database.MigrateAsync(cancellationToken);
+            await RequireTheModelsTablesAsync(db, database, cancellationToken);
+            logger.LogInformation("PostgreSQL database {Database} ({Context}) is migrated.", database, context);
+            return;
+        }
+
+        // Until the cutover there is no PostgreSQL migration set, so the schema comes from the model, as
+        // in the tests (Documents/specs/1.6D-postgresql.md, section 5). No database outside a test or a
+        // local demo runs PostgreSQL before then.
+        // EnsureCreated adds nothing to a database that already has tables, so a schema built by an earlier commit
+        // stays as it was; the check below refuses one that lacks a table or a column. That only happens to a local or
+        // test database, which is dropped and built again.
+        var created = await db.Database.EnsureCreatedAsync(cancellationToken);
+        await RequireTheModelsTablesAsync(db, database, cancellationToken);
+        logger.LogWarning(
+            "PostgreSQL database {Database} ({Context}): {Outcome}. There is no PostgreSQL migration set yet (roadmap 1.6D).",
+            database, context,
+            created
+                ? "schema created from the model"
+                : "schema already present, with every table and column of the model; types and indexes are not " +
+                  "compared, so after a model change drop the database (run-local-demo.sh --fresh)");
+    }
+
+    /// <summary>
+    /// Refuses to start unless every table and column of the context's model is in the database. <c>EnsureCreated</c>
+    /// leaves a database that already has tables as it is, so without this the host would start on a schema built by an
+    /// earlier commit's model, on a database that belongs to something else, or, when the two connection strings name
+    /// one database in different words (<c>localhost</c> and <c>127.0.0.1</c>), with the records' tables and none of the
+    /// accounts', and fail only when a page reads what is missing. Column types are not compared.
+    /// </summary>
+    public static async Task RequireTheModelsTablesAsync(DbContext db, string database, CancellationToken cancellationToken = default)
+    {
+        // The design-time model: the runtime one does not keep which tables migrations leave out.
+        var model = db.GetService<IDesignTimeModel>().Model;
+        var tables = model.GetRelationalModel().Tables.Where(t => !t.IsExcludedFromMigrations).ToList();
+
+        var present = new HashSet<(string, string, string)>();
+        string? currentSchema;
+        var connection = (NpgsqlConnection)db.Database.GetDbConnection();
+        await db.Database.OpenConnectionAsync(cancellationToken);
+        try
+        {
+            // A table the model gives no schema is created in the connection's current schema, the first on its
+            // search path that exists: public by default, but not when the role or the connection string sets it.
+            await using (var schema = new NpgsqlCommand("SELECT current_schema()", connection))
+                currentSchema = await schema.ExecuteScalarAsync(cancellationToken) as string;
+
+            await using var command = new NpgsqlCommand(
+                "SELECT n.nspname, c.relname, a.attname FROM pg_catalog.pg_attribute a " +
+                "JOIN pg_catalog.pg_class c ON c.oid = a.attrelid " +
+                "JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace " +
+                "WHERE c.relkind IN ('r', 'p') AND a.attnum > 0 AND NOT a.attisdropped " +
+                "AND n.nspname NOT IN ('pg_catalog', 'information_schema')",
+                connection);
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            while (await reader.ReadAsync(cancellationToken))
+                present.Add((reader.GetString(0), reader.GetString(1), reader.GetString(2)));
+        }
+        finally
+        {
+            await db.Database.CloseConnectionAsync();
+        }
+
+        var defaultSchema = model.GetDefaultSchema() ?? currentSchema
+            ?? throw new InvalidOperationException(
+                $"The search path of the connection to the PostgreSQL database '{database}' ({db.GetType().Name}) names no " +
+                "schema that exists, so the app's tables cannot be found. Fix the role's search_path or Search Path= in the " +
+                "connection string.");
+        var expected = tables
+            .SelectMany(t => t.Columns.Select(c => (Schema: t.Schema ?? defaultSchema, Table: t.Name, Column: c.Name)))
+            .ToList();
+        var presentTables = present.Select(p => (p.Item1, p.Item2)).ToHashSet();
+        var missingTables = expected.Select(e => (e.Schema, e.Table)).Distinct().Where(t => !presentTables.Contains(t)).ToList();
+        var missingColumns = expected.Where(e => presentTables.Contains((e.Schema, e.Table)) && !present.Contains(e)).ToList();
+        if (missingTables.Count == 0 && missingColumns.Count == 0)
+            return;
+
+        var examples = missingTables.Select(t => $"table {t.Schema}.{t.Table}")
+            .Concat(missingColumns.Select(c => $"column {c.Schema}.{c.Table}.{c.Column}"))
+            .Take(3);
+        throw new InvalidOperationException(
+            $"The PostgreSQL database '{database}' ({db.GetType().Name}) lacks {missingTables.Count} table(s) and " +
+            $"{missingColumns.Count} column(s) of the model, such as {string.Join(", ", examples)}. Either an earlier " +
+            "commit's model built it, or it belongs to something else, or both connection strings reach one database " +
+            "under different names. Point the setting at the right database, or drop this one so it is built again " +
+            "(scripts/run-local-demo.sh --fresh does that locally).");
+    }
+}

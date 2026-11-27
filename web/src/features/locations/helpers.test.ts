@@ -35,6 +35,14 @@ describe('picklist values', () => {
     expect(picklistLabel(items, '')).toBe('—');
     expect(picklistLabel(undefined, 'n')).toBe('…');
   });
+
+  it("names an item outside the agency's list by its jurisdiction label when the API gives one", () => {
+    expect(picklistLabel(items, 'gone', { gone: 'Ter' })).toBe("Ter (not in your agency's list)");
+    expect(picklistOptions(items, 'gone', { gone: 'Ter' }).at(-1)).toEqual({
+      id: 'gone',
+      label: "Ter (not in your agency's list)",
+    });
+  });
 });
 
 describe('list search parameters', () => {

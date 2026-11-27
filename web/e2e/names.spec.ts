@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './test';
 import { displayNameOf, signInAsVisitor, watchForErrors } from './helpers';
 
 test('search by part of a name, refine, and open the profile; Back restores the search', async ({ page }) => {
@@ -125,12 +125,21 @@ test('a supervisor takes over the lock on a name; the former holder is told and 
   const holderName = await displayNameOf(holder);
   await holder.getByRole('button', { name: /^Modify/ }).click();
   await expect(holder.getByText('You are editing')).toBeVisible();
-  const unsaved = `Holder ${Date.now().toString(36)}`;
-  await holder.getByRole('textbox', { name: 'Place of birth' }).fill(unsaved);
-
+  // The taker opens the name now, before the holder's save, so what the holder saves reaches the taker only through a
+  // later read (the refused Modify's or the take-over's).
   await signInAsVisitor(taker);
   const takerName = await displayNameOf(taker);
   await taker.goto(url);
+  // The holder saves one field, then locks again and types more.
+  const savedByHolder = `Saved${Date.now().toString(36)}`;
+  await holder.getByRole('textbox', { name: 'Middle name' }).fill(savedByHolder);
+  await holder.getByRole('button', { name: /^Save/ }).click();
+  await expect(holder.getByText('Saved.')).toBeVisible();
+  await holder.getByRole('button', { name: /^Modify/ }).click();
+  await expect(holder.getByText('You are editing')).toBeVisible();
+  const unsaved = `Holder ${Date.now().toString(36)}`;
+  await holder.getByRole('textbox', { name: 'Place of birth' }).fill(unsaved);
+
   await taker.getByRole('button', { name: /^Modify/ }).click();
   await taker.getByRole('button', { name: /Take over the lock/ }).click();
   const dialog = taker.getByRole('dialog', { name: `Take over ${holderName}’s lock?` });
@@ -141,6 +150,9 @@ test('a supervisor takes over the lock on a name; the former holder is told and 
   await taker.getByRole('textbox', { name: 'Place of birth' }).fill(newest);
   await taker.getByRole('button', { name: /^Save/ }).click();
   await expect(taker.getByText('Saved.')).toBeVisible();
+  // The field the taker left alone keeps what the holder saved after the taker's first load: the save sent it as the
+  // newest read had it, not as the page first loaded it.
+  await expect(taker.getByText(new RegExp(`^${savedByHolder}$`, 'i'))).toBeVisible();
 
   // The former holder's save is not sent over the newer one; what they typed stays, read only, until they choose.
   await holder.getByRole('button', { name: /^Save/ }).click();
@@ -204,6 +216,32 @@ test('a new name starts from the search, shows the possible matches while typing
   await page.reload();
   await expect(page.getByRole('heading', { level: 1, name: new RegExp(`^${unique}, Quinn`) })).toBeVisible();
   await expect(page.getByText('Created.')).toHaveCount(0);
+  noErrors();
+});
+
+test('deleting a name leaves for the list, where the notice says so and keeps focus', async ({ page }) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  // A name of the test's own, so no other test's name is deleted.
+  const unique = `Zyd${Date.now().toString(36)}`;
+  await page.goto('/app/names/new');
+  await page.getByRole('textbox', { name: /Last name/ }).fill(unique);
+  await page.getByRole('textbox', { name: 'First name' }).fill('Dana');
+  await page.getByRole('button', { name: /Create name/ }).click();
+  await expect(page.getByRole('heading', { level: 1, name: new RegExp(`^${unique}, Dana`) })).toBeVisible();
+
+  await page.getByRole('button', { name: /^Modify/ }).click();
+  await page.getByRole('button', { name: 'Delete name' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Names' })).toBeVisible();
+  const notice = page.getByText(/Name No\. \d+ deleted\./);
+  await expect(notice).toBeVisible();
+  // The notice keeps focus once the page has settled: the shell's focus-on-navigate does not take it back to the
+  // heading for the replace navigation that clears the notice from history.
+  const wrapper = notice.locator('xpath=ancestor::div[@tabindex="-1"][1]');
+  await expect(wrapper).toBeFocused();
+  await page.waitForTimeout(500);
+  await expect(wrapper).toBeFocused();
   noErrors();
 });
 

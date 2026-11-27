@@ -1,0 +1,94 @@
+name: PostgreSQL smoke
+
+# Starts the app the way the demo will run it after the 1.6D cutover (Documents/specs/1.6D-postgresql.md):
+# the published UI host in the Production environment, on PostgreSQL, with the demo seeded
+# (scripts/run-local-demo.sh --fresh --postgres), then crawls every page at desktop and phone width as a demo
+# visitor (scripts/demo-browser/smoke.js). It prints how long the app took from start to answering: the
+# demo host's deploy allows 180 seconds.
+#
+# The PostgreSQL is the one installed on the runner image (.github/actions/test-postgres), as in Build & Test,
+# so nothing is pulled. Not a required check. Until the cutover the accessibility crawl stays on SQLite.
+
+on:
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: postgres-smoke-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_VERSION: '10.0.x'
+
+jobs:
+  smoke:
+    name: PostgreSQL smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set the demo work directory
+        run: echo "DEMO_WORK_DIR=$RUNNER_TEMP/authority-demo" >> "$GITHUB_ENV"
+
+      - name: Setup .NET ${{ env.DOTNET_VERSION }}
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: web/.nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Start PostgreSQL
+        id: postgres
+        uses: ./.github/actions/test-postgres
+
+      - name: Install Playwright
+        run: |
+          npm install --no-save --no-package-lock playwright@1.63.0
+          npx playwright install --with-deps chromium
+
+      - name: Start the app on PostgreSQL
+        env:
+          DEMO_POSTGRES: ${{ steps.postgres.outputs.connection-string }}
+        run: scripts/run-local-demo.sh --fresh --postgres
+
+      # Fails on any flagged page: a script or console error, the Blazor error bar, an HTTP error other than the
+      # 404 the crawl asks for, or a page wider than the screen.
+      - name: Crawl
+        env:
+          SMOKE_STRICT: '1'
+        run: node scripts/demo-browser/smoke.js
+
+      # Fails the job on a server error the pages hid, such as a query PostgreSQL refused while a page still
+      # rendered. Runs after a failed crawl too, so both are reported.
+      - name: No server errors in the app log
+        if: success() || failure()
+        run: |
+          if grep -nE '^(fail|crit): ' "$DEMO_WORK_DIR/app.log"; then
+            echo "::error::The app logged errors during the crawl (above)."
+            exit 1
+          fi
+
+      - name: Upload screenshots
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: postgres-smoke-screenshots
+          path: ${{ env.DEMO_WORK_DIR }}/shots
+          if-no-files-found: ignore
+
+      - name: Show the app log
+        if: always()
+        run: tail -n 200 "$DEMO_WORK_DIR/app.log" || true
+
+      - name: Stop the app
+        if: always()
+        run: scripts/run-local-demo.sh --stop || true

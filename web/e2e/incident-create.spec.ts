@@ -1,5 +1,6 @@
 // Start a report and its pickers (Documents/specs/web-incidents.md, PR 2), driven by keyboard and by role and name.
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { expect, test } from './test';
 import { signInAsVisitor, watchForErrors } from './helpers';
 
 /** Opens a draft or open report nobody holds: other tests add reports, so the list's order moves. */
@@ -19,14 +20,37 @@ async function chooseFirst(page: Page, picker: string, text: string) {
   // Focus, then type as a user does: fill() may scroll the page after the list has opened, and React Aria closes a
   // popover when the page under it scrolls.
   await box.clear();
+  // The lookup's answer for the whole term, attached on failure with the signed-in user: an empty answer is the
+  // server (or its data), a result not shown the picker.
+  const term = `=${encodeURIComponent(text).toLowerCase()}`;
+  const answered = page
+    .waitForResponse((r) => r.url().includes('/api/v1/') && new URL(r.url()).search.toLowerCase().includes(term))
+    .catch(() => undefined);
   await page.keyboard.type(text);
-  // Wait for a result (the list's "Searching…" line is an option to the accessibility tree too).
-  await expect(
-    page
-      .getByRole('option')
-      .filter({ hasText: new RegExp(text, 'i') })
-      .first(),
-  ).toBeVisible();
+  try {
+    // Wait for a result (the list's "Searching…" line is an option to the accessibility tree too). Not the picker's
+    // own action ("New location from “Ave”…"), which matches the typed text and is listed before the answer comes:
+    // ArrowDown and Enter would then start a new location instead of choosing one.
+    await expect(
+      page
+        .getByRole('option')
+        .filter({ hasText: new RegExp(text, 'i') })
+        .filter({ hasNotText: /^New \w+ from “/ })
+        .first(),
+    ).toBeVisible();
+  } catch (e) {
+    const r = await answered;
+    const me = await page.request.get('/api/v1/auth/me').catch(() => undefined);
+    await test.info().attach(`The ${picker} lookup for "${text}"`, {
+      body: r ? `${r.status()} ${r.url()}\n${await r.text()}` : 'No lookup response with the term was seen.',
+      contentType: 'text/plain',
+    });
+    await test.info().attach('GET /auth/me', {
+      body: me ? `${me.status()} ${await me.text()}` : 'No answer.',
+      contentType: 'text/plain',
+    });
+    throw e;
+  }
   await box.press('ArrowDown');
   await box.press('Enter');
 }
@@ -49,9 +73,11 @@ test('a report started with its time, place and an offense lands in the editor, 
   await page.getByLabel('Occurred on').fill(when);
   await chooseFirst(page, 'Location', 'Ave');
   await expect(page.getByRole('button', { name: 'Clear the location' })).toBeVisible();
-  await chooseFirst(page, 'Add an offense', 'theft');
+  // One charge only matches, so the test does not rely on the order of results (the search returns substring matches).
+  await chooseFirst(page, 'Add an offense', 'theft of trade secrets');
   const offenses = page.getByRole('list', { name: 'Offenses' });
   await expect(offenses.getByRole('listitem')).toHaveCount(1);
+  await expect(offenses).toContainText('THEFT OF TRADE SECRETS');
   await expect(offenses).toContainText('To be added');
 
   await page.keyboard.press('Alt+s');

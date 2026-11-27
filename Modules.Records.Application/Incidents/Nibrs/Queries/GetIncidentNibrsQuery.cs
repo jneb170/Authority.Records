@@ -3,7 +3,9 @@ using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Names.Merging;
+using Modules.Records.Application.Nibrs.Arrestees;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Nibrs;
@@ -11,7 +13,11 @@ using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.Incidents.Nibrs.Queries;
 
-/// <summary>The incident's NIBRS offense, victim and offender segments, the problems the NIBRS check finds, and what the linked charges suggest.</summary>
+/// <summary>
+/// The incident's NIBRS report: its administrative, offense, victim, offender and arrestee
+/// segments, the problems the NIBRS check finds, and what the linked charges suggest. Arrestee
+/// details are shown only to a reader who may open the arrests and citations behind them.
+/// </summary>
 [RequiresPermission(Permissions.IncidentRead)]
 [Audited(AuditKind.View, Subject = AuditSubjects.Incident, SubjectKey = nameof(IncidentId))]
 public sealed record GetIncidentNibrsQuery(Guid IncidentId) : IRequest<IncidentNibrsDto>;
@@ -23,7 +29,9 @@ public sealed record IncidentNibrsDto(
     IReadOnlyList<IncidentOffenderDto> Offenders,
     IReadOnlyList<NibrsFinding> Findings,
     IReadOnlyList<IncidentChargeNibrs> Charges,
-    IncidentNibrsAdministrativeDto Administrative)
+    IncidentNibrsAdministrativeDto Administrative,
+    IReadOnlyList<IncidentArresteeDto> Arrestees,
+    IncidentNibrsTexasDto? Texas = null)
 {
     public int ErrorCount => Findings.Count(f => f.Severity == NibrsFindingSeverity.Error);
     public int WarningCount => Findings.Count(f => f.Severity == NibrsFindingSeverity.Warning);
@@ -50,6 +58,7 @@ public sealed record IncidentNibrsDto(
 /// <param name="ReportsCargoTheft">The agency reports DE 2A (setting <c>NibrsReportsCargoTheft</c>).</param>
 /// <param name="UsesCargoTheft">An offense on the incident is one DE 2A applies to, and the agency reports it.</param>
 /// <param name="ExceptionalClearance">A to E, or null for N = Not Applicable.</param>
+/// <param name="ClearedByArrest">The incident has a reported arrestee, which clears it (not stored: derived, as the FBI derives it).</param>
 public sealed record IncidentNibrsAdministrativeDto(
     string? Ori,
     string StateCode,
@@ -57,11 +66,26 @@ public sealed record IncidentNibrsAdministrativeDto(
     bool UsesCargoTheft,
     bool? CargoTheft,
     string? ExceptionalClearance,
-    DateOnly? ExceptionalClearanceDate)
+    DateOnly? ExceptionalClearanceDate,
+    bool ClearedByArrest = false)
 {
     public string? ExceptionalClearanceLabel =>
         ExceptionalClearance is null ? null : NibrsCodes.ClearedExceptionally.Describe(ExceptionalClearance);
 }
+
+/// <summary>
+/// The Texas DPS addendum on the incident (roadmap 1.2), for an agency whose state has it; null
+/// otherwise, even when Texas data is stored from before a change of state.
+/// </summary>
+/// <param name="FamilyViolence">Segment 8's indicator: derived, overridden, and why.</param>
+/// <param name="SexualAssault">Segment 9's lines.</param>
+/// <param name="OffersSexualAssault">The screen shows the Segment 9 editor: the incident has 11A to 11D, 370 or 64A, or already has a line.</param>
+public sealed record IncidentNibrsTexasDto(
+    TexasFamilyViolenceIndicator FamilyViolence,
+    IReadOnlyList<IncidentTexasSexOffenseDto> SexualAssault,
+    bool OffersSexualAssault);
+
+public sealed record IncidentTexasSexOffenseDto(Guid Id, string Label, TexasSexOffenseLine Line);
 
 public sealed record IncidentOffenseDto(Guid Id, string OffenseCode, string OffenseName, string CrimeAgainst, IncidentOffenseDetails Details);
 
@@ -88,12 +112,13 @@ public sealed class GetIncidentNibrsValidator : AbstractValidator<GetIncidentNib
     public GetIncidentNibrsValidator() => RuleFor(x => x.IncidentId).NotEmpty();
 }
 
-public sealed class GetIncidentNibrsHandler(IApplicationDbContext db, ITenantProvider tenant)
+public sealed class GetIncidentNibrsHandler(IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext reader)
     : IRequestHandler<GetIncidentNibrsQuery, IncidentNibrsDto>
 {
     public async Task<IncidentNibrsDto> Handle(GetIncidentNibrsQuery request, CancellationToken cancellationToken)
     {
         var incident = await db.Incidents.AsNoTracking()
+                           .WhereVisibleTo(db.Access)
                            .FirstOrDefaultAsync(i => i.Id == request.IncidentId && i.JurisdictionId == tenant.GetJurisdictionId(), cancellationToken)
                        ?? throw new InvalidOperationException("Incident not found.");
 
@@ -139,8 +164,21 @@ public sealed class GetIncidentNibrsHandler(IApplicationDbContext db, ITenantPro
                 survivors[id] = (survivor.Id, survivor.RecordNumber);
         }
 
-        var context = await IncidentNibrsContext.BuildAsync(db, incident, cancellationToken);
-        var findings = NibrsIncidentCheck.Run(incident, context).ToList();
+        var (context, arrests, _) = await IncidentNibrsContext.BuildWithArrestsAsync(db, incident, cancellationToken);
+        var findings = NibrsArresteeViews.Redact(NibrsIncidentCheck.Run(incident, context), context.ArresteeList, arrests.WaitingOn(incident.Id), reader).ToList();
+
+        // RMS-008 (specification section 2A): a charge linked before the incident's date moved
+        // outside its period keeps its link, and the view says so. Only a known occurrence date counts.
+        if (await IncidentNibrsSupport.IncidentLocalDateAsync(db, incident, cancellationToken) is { } occurred)
+        {
+            var date = DateOnly.FromDateTime(occurred);
+            foreach (var charge in charges.Where(c => !c.IsEffectiveOn(date)))
+            {
+                findings.Add(new NibrsFinding("RMS-008", NibrsRules.Get("RMS-008").Severity, "Offense", null, charge.OffenseName,
+                    $"\"{charge.OffenseName}\" was not in effect on {date:yyyy-MM-dd}, the date of the incident ({Period(charge)}). "
+                    + "Link the charge in effect on that date, or correct the date."));
+            }
+        }
         if (survivors.Count > 0)
         {
             long? NumberOf(Guid id) => names.TryGetValue(id, out var n) ? n.RecordNumber : null;
@@ -155,10 +193,28 @@ public sealed class GetIncidentNibrsHandler(IApplicationDbContext db, ITenantPro
             context.ReportsCargoTheft && NibrsOffenseFields.UsesCargoTheft(incident.Offenses.Select(o => o.OffenseCode)),
             incident.CargoTheft,
             incident.ExceptionalClearance,
-            incident.ExceptionalClearanceDate);
+            incident.ExceptionalClearanceDate,
+            ClearedByArrest: offenses.Count > 0 && context.ArresteeList.Count > 0);
 
-        return new IncidentNibrsDto(incident.Id, offenses, victims, offenders, findings, charges, administrative);
+        IncidentNibrsTexasDto? texas = null;
+        if (context.State.HasTexasNibrsAddendum)
+        {
+            var lines = incident.TexasSexOffenses.Select(l => new IncidentTexasSexOffenseDto(l.Id, l.Label, l.Line)).ToList();
+            var offers = lines.Count > 0 || incident.Offenses.Any(o => o.OffenseCode is "11A" or "11B" or "11C" or "11D" or "370" or "64A");
+            texas = new IncidentNibrsTexasDto(TexasFamilyViolence.Evaluate(incident), lines, offers);
+        }
+
+        return new IncidentNibrsDto(incident.Id, offenses, victims, offenders, findings, charges, administrative,
+            NibrsArresteeViews.ForIncident(context.ArresteeList, reader), texas);
     }
+
+    private static string Period(IncidentChargeNibrs charge) => (charge.EffectiveFrom, charge.EffectiveTo) switch
+    {
+        ({ } from, { } to) => $"in effect from {from:yyyy-MM-dd} to {to:yyyy-MM-dd}",
+        ({ } from, null) => $"in effect from {from:yyyy-MM-dd}",
+        (null, { } to) => $"in effect until {to:yyyy-MM-dd}",
+        _ => "always in effect",
+    };
 
     /// <summary>
     /// Segments of one kind whose names are now the same person, because one of the names was

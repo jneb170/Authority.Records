@@ -44,10 +44,15 @@ submitted for review, roadmap 1.1; `clear`: the NIBRS exceptional clearance, roa
 arrests, citations, names and locations, `name.merge`, `records.read`/`write`/`delete` for what hangs off
 any record (narratives, people on reports, mugshots, related records, dashboard and map),
 `records.print` and `records.export` for printing a record and exporting a list (1.7; each one is also
-logged in the output log, `RecordOutput`), `case.read`,
+logged in the output log, `RecordOutput`), `records.pseudonym` for recording a victim's pseudonym on an incident (1.19, core), `release.read`, `release.write`,
+`release.prepare` and `release.issue` for the records request log and release copies (1.19, module `release`; Records holds all four,
+Supervisor and Admin read and log, Command reads; prepare and issue are restricted access), `case.read`,
 `case.work` and `case.supervise`, `charge.read`, `charge.seed`, `picklist.read`, `config.read`, the
 `admin.*` set (charges, picklists, code tables, config, name index, maintenance, users, agencies, roles),
-`audit.read`, `demo.test-data`, and `super.audit-read` and `super.jurisdictions` for the Super role.
+`audit.read`, `demo.test-data`, `super.audit-read` and `super.jurisdictions` for the Super role, and
+`jurisdiction.agency-setup` (1.26) for a jurisdiction admin: the Admin role of a user with no home agency,
+whatever agency they are working in (`RolePermissions.IsGrantedInJurisdiction`). The jurisdiction-level ones
+(`Permissions.IsJurisdictionLevel`: `super.*` and `jurisdiction.*`) are in no module and no agency role.
 `RolePermissions` is the default role set. For the six roles that predate permissions it reproduces
 exactly the access the old role lists gave (migration step 2); `Command` (the reads and `audit.read`) and
 `Analyst` (the reads) were added with step 4. `records.print` is in every role's reads; `records.export`
@@ -69,8 +74,9 @@ a role never changed has no row, and a row whose `Permissions` is null (the agen
 again) follows the default, including permissions later added to it. `IAgencyRolePermissions` answers
 every check for the user's active agency from a cache that the command clears; the UI's
 `BlazorCurrentUserContext`, `HttpCurrentUserContext` and the page policies'
-`PermissionAuthorizationHandler` all ask it, so the screens and the server agree. Safeguards: `super.*`
-cannot be given to an agency role, `Super` is not editable, and `Admin` always keeps `admin.users` and
+`PermissionAuthorizationHandler` all ask it (`IsGrantedToUser`, which settles a jurisdiction-level permission
+from the user's home agency instead), so the screens and the server agree. Safeguards: `super.*` and
+`jurisdiction.*` cannot be given to an agency role, `Super` is not editable, and `Admin` always keeps `admin.users` and
 `admin.roles` (`RolePermissions.LockedFor`). Each change is audited with what was added and removed.
 Not yet: creating, renaming or retiring roles, per-agency or dated role assignments (a user's roles are
 still Identity roles, the same in every agency they belong to) and scope.
@@ -102,6 +108,13 @@ units: the `InvestigativeUnit` picklist is retired, its items became top-level u
 `SeedDefaultOrgUnitsCommand` creates the six defaults for an agency with none. The `OrganizationScope` setting
 (`AgencyWide` default, or `Units`) is stored now and read by scopes (1.3 PR 5). Shared master-index records (names,
 locations, property) stay jurisdiction-wide; only their links to agency records are filtered (spec D29).
+
+**Restricted-access permissions (1.3, D27, D37).** A permission that opens records or details the rest of the agency
+may not see (`protection-order.confidential` now; `restricted.*`, sealing and release later) goes in
+`RolePermissions.RestrictedAccess`, deliberately: it is the only exemption `AdminRoleDefaultsTests` allows from "the
+Admin role holds by default every permission another default role holds", Admin never holds it by default, nobody adds
+it to a role without holding it, and giving a user a role that holds it is recorded in the access audit
+(`RestrictedAccessGiven`) under D27's default mode, Warn.
 
 **What a user may see in queries (1.3).** `IApplicationDbContext.Access` is a `RecordAccess` snapshot: the active
 agency, the user, and which record types the user can read (a case needs `case.read` and `incident.read`). Every query

@@ -33,6 +33,31 @@ public interface IAgencyRolePermissions
     bool IsGranted(Guid agencyId, Guid userId, string permission, Func<string, bool> isInRole)
         => IsGranted(agencyId, permission, isInRole);
 
+    /// <summary>
+    /// Every permission the roles a user is in (asked through <paramref name="isInRole"/>) grant in
+    /// <paramref name="agencyId"/>, as the roles are stored, before module switches and unit limits: what the user
+    /// holds by their roles, which is what D37 ("nobody grants what they do not hold") compares a grant with. Not an
+    /// access check: ask <see cref="IsGranted(Guid, Guid, string, Func{string, bool})"/> for that.
+    /// </summary>
+    IReadOnlySet<string> GrantedBy(Guid agencyId, Func<string, bool> isInRole)
+        => RoleNames.All.Where(isInRole).SelectMany(role => For(agencyId, role)).ToHashSet(StringComparer.Ordinal);
+
     /// <summary>Forgets the cached roles of <paramref name="agencyId"/>, after one of them changed.</summary>
     void Invalidate(Guid agencyId);
+}
+
+public static class AgencyRolePermissionsExtensions
+{
+    /// <summary>
+    /// True when the signed-in user holds <paramref name="permission"/>: a jurisdiction-level one through their own roles
+    /// and home agency (<see cref="RolePermissions.IsGrantedInJurisdiction"/>; <see cref="Guid.Empty"/> when they have
+    /// none), never the agency they work in; any other in <paramref name="agencyId"/>, the agency they are working in, as
+    /// <see cref="IAgencyRolePermissions.IsGranted(Guid, Guid, string, Func{string, bool})"/> answers it for
+    /// <paramref name="userId"/>. Every check that has the user's principal goes through this.
+    /// </summary>
+    public static bool IsGrantedToUser(
+        this IAgencyRolePermissions roles, Guid agencyId, Guid homeAgencyId, Guid userId, string permission, Func<string, bool> isInRole)
+        => Permissions.IsJurisdictionLevel(permission)
+            ? RolePermissions.IsGrantedInJurisdiction(permission, homeAgencyId, isInRole)
+            : roles.IsGranted(agencyId, userId, permission, isInRole);
 }

@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Audit;
 using System.Diagnostics;
@@ -6,6 +7,7 @@ using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Common.Exceptions;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Incidents;
 using Modules.Records.Application.Configurations.Transfer;
 using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
@@ -24,6 +26,8 @@ namespace Modules.Records.UI.Api;
 /// validator's property names, as the UI receives them), a body that is not valid JSON, or a missing antiforgery
 /// token (<c>antiforgery</c>).</description></item>
 /// <item><term>401</term><description>Not signed in (<c>unauthenticated</c>). Never a redirect to the sign-in page.</description></item>
+/// <item><term>403</term><description><see cref="ModuleSwitchedOffException"/> from <c>AuthorizationBehavior</c> when the
+/// request's module is switched off for the agency (<c>module-switched-off</c>, naming the module and what it depends on).</description></item>
 /// <item><term>403</term><description><see cref="UnauthorizedAccessException"/> from <c>AuthorizationBehavior</c>
 /// (<c>forbidden</c>) (including a lock takeover the agency's <c>LockTakeoverRoles</c> setting does not allow the caller's roles),
 /// or a session that has not passed a required second factor (<c>mfa-required</c>).</description></item>
@@ -41,7 +45,11 @@ namespace Modules.Records.UI.Api;
 /// <item><term>413</term><description>A body over the route's size limit (<c>too-large</c>), such as a configuration
 /// file over 1 MB.</description></item>
 /// <item><term>422</term><description>Any other domain rule refusal (the domain's code, e.g.
-/// <c>incident.narrative.closed</c>), or a refusal the application layer raised with a message for the user.</description></item>
+/// <c>incident.narrative.closed</c>), or a refusal the application layer raised with a message for the user. A link
+/// refused because of its incident (<c>incident.link.voided</c>, <c>incident.link.archived</c>) also carries
+/// <c>incidentId</c> and <c>incidentRecordNumber</c>. A citation that cannot be issued yet is
+/// <c>citation.issue.incomplete</c>, with the <c>problems</c> that block it (each a <c>code</c> and a
+/// <c>message</c>).</description></item>
 /// <item><term>429</term><description>The per-visitor demo quota (<c>demo-limit</c>) or the sign-in rate limit
 /// (<c>rate-limited</c>).</description></item>
 /// <item><term>500</term><description>Anything else (<c>server-error</c>), logged with the trace id.</description></item>
@@ -54,6 +62,13 @@ public static class ApiProblems
     public const string ValidationCode = "validation";
     public const string UnauthenticatedCode = "unauthenticated";
     public const string ForbiddenCode = "forbidden";
+
+    /// <summary>
+    /// 403 for a request whose module the agency switched off (roadmap 1.3), with <c>module</c> and <c>moduleName</c>,
+    /// and <c>dependsOn</c> and <c>dependsOnName</c> when the module is off because one it needs is. Not a 404: the
+    /// route and the records exist, and the refusal is the agency's configuration, which any of its users may know.
+    /// </summary>
+    public const string ModuleSwitchedOffCode = "module-switched-off";
     public const string MfaRequiredCode = "mfa-required";
     public const string NotFoundCode = "not-found";
     public const string ConcurrencyCode = "concurrency";
@@ -135,6 +150,15 @@ public static class ApiProblems
         // Thrown instead of answered when RouteHandlerOptions.ThrowOnBadRequest is on (Development).
         BadHttpRequestException bad => ForStatus(bad.StatusCode),
 
+        ModuleSwitchedOffException off => Problem(StatusCodes.Status403Forbidden, ModuleSwitchedOffCode, "Module switched off",
+            off.Message, new Dictionary<string, object?>
+            {
+                ["module"] = off.Module.Key,
+                ["moduleName"] = off.Module.Name,
+                ["dependsOn"] = off.Cause.Key == off.Module.Key ? null : off.Cause.Key,
+                ["dependsOnName"] = off.Cause.Key == off.Module.Key ? null : off.Cause.Name,
+            }),
+
         // AuthorizationBehavior's message is for the user; one the framework throws (file access) may name a path.
         UnauthorizedAccessException denied => Problem(StatusCodes.Status403Forbidden, ForbiddenCode, "Forbidden",
             IsOurs(denied) ? denied.Message : "You don't have permission to do this."),
@@ -163,9 +187,18 @@ public static class ApiProblems
         DomainException { Code: LockTakeoverConflictCode } lost =>
             Problem(StatusCodes.Status409Conflict, lost.Code, "Record lock", lost.Message),
 
+        // What keeps a citation from being issued, as the page lists it (spec decision 11).
+        CitationNotReadyToIssueException incomplete => Problem(StatusCodes.Status422UnprocessableEntity, incomplete.Code,
+            "Citation not ready to issue", incomplete.Message,
+            new Dictionary<string, object?> { ["problems"] = incomplete.Problems }),
+
         // The agency's configuration changed between an import's preview and the import: preview again.
         DomainException { Code: ConfigurationChangedCode } changed =>
             Problem(StatusCodes.Status409Conflict, changed.Code, "Configuration changed", changed.Message),
+
+        // A link refused because of the incident (1.25 PR 8): which one, so a screen puts the message on that link.
+        IncidentLinkRefusedException link => Problem(StatusCodes.Status422UnprocessableEntity, link.Code, "Refused", link.Message,
+            new Dictionary<string, object?> { ["incidentId"] = link.IncidentId, ["incidentRecordNumber"] = link.IncidentRecordNumber }),
 
         AggregateDomainException many => Problem(StatusCodes.Status422UnprocessableEntity, many.Code, "Refused",
             string.Join(" ", many.Errors.Select(e => e.Message))),

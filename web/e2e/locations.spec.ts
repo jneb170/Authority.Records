@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { expect, test } from './test';
 import { signInAsVisitor, watchForErrors } from './helpers';
 
 async function openLocations(page: Page) {
@@ -64,6 +65,65 @@ test('editing under the lock: a client error in the summary, then a save that is
   noErrors();
 });
 
+test('a newer read landing while editing keeps the edit, and the save over it is still refused', async ({ page }) => {
+  // The record's read stays fresh for 15 s: a controlled clock lets the focus refetch bring the newer read on screen.
+  await page.clock.install();
+  const noErrors = watchForErrors(page, [409]);
+  await signInAsVisitor(page);
+  await openLocations(page);
+  await openFreeLocation(page, 3);
+  const id = new URL(page.url()).pathname.split('/').pop() ?? '';
+
+  await page.getByRole('button', { name: /^Modify/ }).click();
+  await expect(page.getByText('You are editing')).toBeVisible();
+  const comments = page.getByRole('textbox', { name: 'Comments' });
+  await comments.fill('Changed on screen, not saved yet.');
+
+  // Another save moves the version and changes a field this user did not touch.
+  const read = (await (await page.request.get(`/api/v1/locations/${id}`)).json()) as Record<string, unknown>;
+  const token = (await (await page.request.get('/api/v1/auth/antiforgery')).json()) as {
+    headerName: string;
+    requestToken: string;
+  };
+  const place = `Saved elsewhere ${Date.now() % 100000}`;
+  const fields = [
+    'streetNumber',
+    'preDirectionId',
+    'streetAddress',
+    'streetTypeId',
+    'postDirectionId',
+    'aptSuite',
+    'city',
+    'stateId',
+    'zip',
+    'countryId',
+    'coordinates',
+    'address',
+    'comments',
+  ];
+  const elsewhere = await page.request.put(`/api/v1/locations/${id}`, {
+    headers: { [token.headerName]: token.requestToken },
+    data: {
+      ...Object.fromEntries(fields.map((f) => [f, read[f] ?? null])),
+      commonPlaceName: place,
+      expectedVersion: read.version,
+    },
+  });
+  expect(elsewhere.status(), await elsewhere.text()).toBeLessThan(300);
+
+  // The newer read lands on screen: the untouched field follows it, the edit stays.
+  await page.clock.fastForward('00:40');
+  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
+  await expect(page.getByRole('textbox', { name: 'Common place name' })).toHaveValue(place);
+  await expect(comments).toHaveValue('Changed on screen, not saved yet.');
+
+  // The edit began from the version before that save: saving it is refused, not saved over the other change.
+  await page.getByRole('button', { name: /^Save/ }).click();
+  await expect(page.getByText(/Someone else saved this location after you started editing/)).toBeVisible();
+  await expect(comments).toHaveValue('Changed on screen, not saved yet.');
+  noErrors();
+});
+
 test('a location another user is editing is read only and says who when Modify is refused', async ({ browser }) => {
   const a = await (await browser.newContext()).newPage();
   const b = await (await browser.newContext()).newPage();
@@ -77,6 +137,10 @@ test('a location another user is editing is read only and says who when Modify i
   await signInAsVisitor(b);
   await b.goto(url);
   await expect(b.getByText(/Read only while/)).toBeVisible();
+  // Named, not "another user": the lock badge reads the holder's display name.
+  await expect(b.getByText(/Locked · Demo Visitor/).first()).toBeVisible();
+  // The server refuses a delete while another user holds the lock, so it is not offered.
+  await expect(b.getByRole('button', { name: 'Delete location' })).toHaveCount(0);
   await expect(b.getByRole('textbox', { name: 'Comments' })).toHaveAttribute('readonly', '');
   // Modify asks the server, which refuses and names the holder (take-over: lock-takeover.spec.ts).
   await b.getByRole('button', { name: /^Modify/ }).click();
@@ -192,4 +256,32 @@ test('the same address typed again is found, whatever way it is typed or was sto
   const matches = page.getByRole('region', { name: 'Already in the index' });
   await expect(matches.getByRole('status')).toContainText('1 at number 4521');
   await expect(matches.getByRole('link', { name: new RegExp(word) })).toBeVisible();
+});
+
+test('deleting a location returns to the list, where Undo restores it', async ({ page }) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  await page.goto('/app/locations/new');
+  const street = `Deleted ${Date.now() % 100000}`;
+  await page.getByRole('textbox', { name: /Street name/ }).fill(street);
+  await page.getByRole('textbox', { name: /^City/ }).fill('Plano');
+  await page.keyboard.press('Alt+s');
+  await expect(page.getByRole('heading', { level: 1, name: street })).toBeVisible();
+  await expect(page.getByText('by you')).toBeVisible();
+
+  // Deleted while editing: the lock is released first, so the restored record is not left locked.
+  await page.keyboard.press('F2');
+  await expect(page.getByText('You are editing')).toBeVisible();
+  await page.getByRole('button', { name: 'Delete location' }).click();
+  const dialog = page.getByRole('alertdialog', { name: /Delete location #\d+\?/ });
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await dialog.getByRole('button', { name: 'Delete' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Locations' })).toBeVisible();
+  await expect(page.getByText(/Location #\d+ deleted\./)).toBeVisible();
+
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: street })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Modify/ })).toBeVisible();
+  await expect(page.getByText('Locked by you')).toHaveCount(0);
+  noErrors();
 });

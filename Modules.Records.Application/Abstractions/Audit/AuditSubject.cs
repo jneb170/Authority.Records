@@ -30,6 +30,9 @@ public static class AuditSubjects
     /// <summary>An item in the property index (roadmap 1.10).</summary>
     public const string PropertyItem = "PropertyItem";
 
+    /// <summary>A vehicle in the vehicle index (roadmap 1.9).</summary>
+    public const string Vehicle = "Vehicle";
+
     /// <summary>A prosecutor filing of a case (its packet, disclosures and filing), by its id.</summary>
     public const string CaseFiling = "CaseFiling";
 
@@ -39,10 +42,19 @@ public static class AuditSubjects
     /// <summary>A protection order (roadmap 1.18), by its id or record number.</summary>
     public const string ProtectionOrder = "ProtectionOrder";
 
+    /// <summary>A public information request (roadmap 1.19), by its id.</summary>
+    public const string ReleaseRequest = "ReleaseRequest";
+
+    /// <summary>A release copy of a record under a request (roadmap 1.19), by its id.</summary>
+    public const string ReleaseCopy = "ReleaseCopy";
+
+    /// <summary>A victim pseudonym (roadmap 1.19, CCP ch. 58), by its id.</summary>
+    public const string VictimPseudonym = "VictimPseudonym";
+
     public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal)
     {
         Incident, Arrest, Citation, Name, Location, Narrative, Case, Mugshot, Involvement, Charge, User, Role,
-        CaseFiling, NameMerge, PropertyItem, ProtectionOrder,
+        CaseFiling, NameMerge, PropertyItem, Vehicle, ProtectionOrder, ReleaseRequest, ReleaseCopy, VictimPseudonym,
     };
 
     /// <summary>

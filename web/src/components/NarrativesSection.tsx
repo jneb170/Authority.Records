@@ -1,0 +1,795 @@
+// A record's narratives, shared by every record that has them (the incident report; arrests, citations and cases
+// next), over the owner's /{owner}/{id}/narratives routes and /api/v1/narratives/{id}. The owner passes what differs
+// (NarrativeOwner): its list and add routes, who may write, whether it is being edited, what else a change makes
+// stale, and its own lock's activity. A narrative is added at once, as the classic pages do, and edited under its own
+// lock (narrativeLockTimeoutSeconds), so two people can write different narratives of one record. Who may write is the
+// server's (IncidentNarrativeGuard and the owners' commands): the section offers what the owner says it may, and shows
+// any refusal as the server words it. Lost text is the worst failure (rms-data-entry): on any refusal, a lapsed lock or
+// a failed refresh of the list the text stays in the box, a narrative being added stays on screen when the record
+// leaves edit mode, a newer version saved meanwhile is pointed out before a save would replace it, and leaving with
+// unsaved text asks first. Nothing goes to browser storage. The record's hotkeys do not reach through a narrative: Save
+// there saves the narrative, and Release (Escape by default) does nothing.
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import {
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+  type QueryFunctionContext,
+  type QueryKey,
+} from '@tanstack/react-query';
+import { useBlocker } from '@tanstack/react-router';
+import { Pencil, Plus, Save, Trash2, X } from 'lucide-react';
+import type { AgencySettings } from '../api/agency';
+import { deleteNarrative, narrativeLockRoutes, saveNarrative, type Narrative } from '../api/narratives';
+import { ApiProblem, ProblemCodes, type LockHolder } from '../api/problems';
+import { Permissions } from '../auth/permissions';
+import { hasPermission, type CurrentUser } from '../auth/session';
+import { Button } from './Button';
+import { ConfirmDialog } from './ConfirmDialog';
+import { ProblemMessage } from './ProblemMessage';
+import { StatusMessage } from './StatusMessage';
+import { TextField, type TextFieldProps } from './fields';
+import { serverFieldKey } from './form';
+import { matchesBinding } from '../layout/shortcuts';
+import { NewestReadNotSeen, TakeOverDialog } from '../locks/TakeOverDialog';
+import { useRecordLock } from '../locks/useRecordLock';
+import { focusAfterDialog } from './focusAfterDialog';
+import { formatInstant, utcInstant } from '../time/zonedTime';
+import styles from './NarrativesSection.module.css';
+
+/** Narrative.MaxTitleLength and MaxContentLength (CreateNarrativeValidator, UpdateNarrativeContentValidator). */
+export const narrativeLimits = { title: 200, content: 1_000_000 } as const;
+
+export interface NarrativeValues {
+  title: string;
+  content: string;
+}
+
+/** What the validators check without the server: a title, and both within their lengths. */
+export function checkNarrative(v: NarrativeValues): Partial<Record<keyof NarrativeValues, string>> {
+  const errors: Partial<Record<keyof NarrativeValues, string>> = {};
+  if (!v.title.trim()) errors.title = 'Enter a title.';
+  else if (v.title.trim().length > narrativeLimits.title)
+    errors.title = `Must be ${narrativeLimits.title} characters or fewer.`;
+  if (v.content.length > narrativeLimits.content)
+    errors.content = `Must be ${narrativeLimits.content.toLocaleString('en-US')} characters or fewer.`;
+  return errors;
+}
+
+/** A server validation error on its field (`Title`, `Content`); anything else stays a problem message. */
+function placeErrors(error: unknown): Partial<Record<keyof NarrativeValues, string>> | undefined {
+  if (!(error instanceof ApiProblem) || error.code !== ProblemCodes.validation) return undefined;
+  const placed: Partial<Record<keyof NarrativeValues, string>> = {};
+  for (const [name, messages] of Object.entries(error.problem.errors ?? {})) {
+    const key = serverFieldKey(name);
+    if (key === 'title' || key === 'content') placed[key] = messages.join(' ');
+  }
+  return Object.keys(placed).length ? placed : undefined;
+}
+
+/**
+ * The owner's narratives in display order (GET /{owner}/{id}/narratives): its query options, as the owner's area
+ * builds them with `queryOptions`. `queryFn` is a method so a key-specific fetch fits (methods are checked bivariantly).
+ */
+export interface NarrativeList {
+  queryKey: QueryKey;
+  queryFn?(context: QueryFunctionContext): Narrative[] | Promise<Narrative[]>;
+}
+
+/** What a record that has narratives gives the section: everything that differs from one owner to another. */
+export interface NarrativeOwner {
+  list: NarrativeList;
+  /** Adds a narrative to the owner (POST /{owner}/{id}/narratives), saved at once. */
+  add: (title: string, content: string) => Promise<unknown>;
+  /** Other queries a narrative change makes stale, such as the incident's readiness list. */
+  alsoInvalidates?: readonly QueryKey[];
+  /** The owner's write permission with records.write: add and edit. */
+  mayWrite: boolean;
+  /** The owner's write permission with records.delete: delete. */
+  mayDelete: boolean;
+  /**
+   * Add, edit and delete are offered now: this user is editing the owner (its lock held) and its state lets its
+   * narratives change.
+   */
+  isEditing: boolean;
+  /** Typing in a narrative renews the owner's own lock too, so a long narrative does not let it lapse. */
+  onActivity: () => void;
+  /** What the owner is called in the section's words: "report", "arrest". */
+  noun: string;
+}
+
+export interface NarrativesSectionProps {
+  owner: NarrativeOwner;
+  user: CurrentUser;
+  settings: AgencySettings;
+  /** The add form's title field id, for a link to it (the incident's readiness list). */
+  addTitleId: string;
+  /** The section heading's id: the focus goes there after a narrative is deleted. */
+  headingId: string;
+}
+
+/** After a narrative changes: the owner's list, and what else the owner says the change makes stale. */
+async function refreshAfterChange(queryClient: QueryClient, owner: NarrativeOwner) {
+  await queryClient.invalidateQueries({ queryKey: owner.list.queryKey });
+  for (const queryKey of owner.alsoInvalidates ?? []) await queryClient.invalidateQueries({ queryKey });
+}
+
+export function NarrativesSection({ owner, user, settings, addTitleId, headingId }: NarrativesSectionProps) {
+  const { isEditing, mayWrite, mayDelete, onActivity, noun } = owner;
+  // GetNarrativesByOwnerQuery needs records.read; without it the card says so rather than show a refusal.
+  const mayRead = hasPermission(user, Permissions.recordsRead);
+  const { data, error } = useQuery({ ...owner.list, enabled: mayRead });
+  // The narrative being edited, as it was when Edit was pressed: the editor stays on screen with the user's text even if
+  // a refresh of the list no longer has it (another user deleted it).
+  const [editing, setEditing] = useState<Narrative>();
+  const editingId = editing?.id;
+  // After the editor closes, its row's Edit button takes the focus back.
+  const [focusRow, setFocusRow] = useState<string>();
+  // Text typed into "Add a narrative": while there is some, the form stays when the owner leaves edit mode (a Save,
+  // Release or a lapsed lock), because adding needs the permission, not the owner's lock (the server's narrative guard
+  // for every owner type).
+  const [addHasText, setAddHasText] = useState(false);
+  const when = (utc: string) => formatInstant(utcInstant(utc), settings.timeZoneId, settings.timeDisplayFormat);
+
+  if (!mayRead) return <p className={styles.muted}>Your role cannot read narratives.</p>;
+  if (!data)
+    return error ? (
+      <ProblemMessage error={error} action="Could not load the narratives" />
+    ) : (
+      <p aria-busy="true" className={styles.muted}>
+        Loading the narratives…
+      </p>
+    );
+  // A failed refresh keeps the list it had, and the forms with what was typed in them.
+  const gone = editing !== undefined && !data.some((n) => n.id === editing.id);
+  const shown = gone ? [...data, editing] : data;
+
+  return (
+    <>
+      {error && <ProblemMessage error={error} action="Could not refresh the narratives; showing the last list read" />}
+      {shown.length === 0 ? (
+        <p className={styles.muted}>
+          No narratives on this {noun} yet.{!isEditing && mayWrite ? ' Press Modify to add one.' : ''}
+        </p>
+      ) : (
+        <ol className={styles.narrativeList} aria-label="Narratives">
+          {shown.map((n) =>
+            editingId === n.id ? (
+              <li key={n.id}>
+                <NarrativeEditor
+                  narrative={n}
+                  gone={gone}
+                  owner={owner}
+                  timeoutSeconds={settings.narrativeLockTimeoutSeconds}
+                  hotkeys={settings.hotkeys}
+                  onActivity={onActivity}
+                  onDone={() => {
+                    setEditing(undefined);
+                    setFocusRow(n.id);
+                  }}
+                />
+              </li>
+            ) : (
+              <li key={n.id}>
+                <NarrativeView
+                  narrative={n}
+                  written={when(n.createdAtUtc)}
+                  updated={n.updatedAtUtc !== n.createdAtUtc ? when(n.updatedAtUtc) : undefined}
+                  canEdit={isEditing && mayWrite && editingId === undefined}
+                  canDelete={isEditing && mayDelete && editingId === undefined}
+                  owner={owner}
+                  heldByOther={n.isLocked && n.lockedByUserId !== user.userId}
+                  onEdit={() => setEditing(n)}
+                  takeFocus={focusRow === n.id}
+                  onFocusTaken={() => setFocusRow(undefined)}
+                  onDeleted={() => focusAfterDialog(() => document.getElementById(headingId))}
+                />
+              </li>
+            ),
+          )}
+        </ol>
+      )}
+      {(isEditing || addHasText) && mayWrite && (
+        <AddNarrative
+          owner={owner}
+          titleId={addTitleId}
+          onActivity={onActivity}
+          isEditing={isEditing}
+          onHasText={setAddHasText}
+          hotkeys={settings.hotkeys}
+        />
+      )}
+    </>
+  );
+}
+
+function NarrativeView({
+  narrative,
+  written,
+  updated,
+  canEdit,
+  canDelete,
+  heldByOther,
+  owner,
+  onEdit,
+  takeFocus,
+  onFocusTaken,
+  onDeleted,
+}: {
+  narrative: Narrative;
+  written: string;
+  updated: string | undefined;
+  canEdit: boolean;
+  canDelete: boolean;
+  /** The list's last word on the narrative's lock, which can be stale (an expired lock stays marked until the sweep). */
+  heldByOther: boolean;
+  owner: NarrativeOwner;
+  onEdit: () => void;
+  /** The editor of this narrative just closed: its Edit button (or its heading) takes the focus back. */
+  takeFocus: boolean;
+  onFocusTaken: () => void;
+  onDeleted: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const editRef = useRef<HTMLButtonElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (!takeFocus) return;
+    (editRef.current ?? headingRef.current)?.focus();
+    onFocusTaken();
+  }, [takeFocus, onFocusTaken]);
+  const [confirming, setConfirming] = useState(false);
+  const [problem, setProblem] = useState<unknown>();
+  const remove = async () => {
+    setConfirming(false);
+    setProblem(undefined);
+    try {
+      await deleteNarrative(narrative.id);
+      // The row goes with the refresh: the section heading takes the focus rather than the page.
+      onDeleted();
+      await refreshAfterChange(queryClient, owner);
+    } catch (e) {
+      setProblem(e);
+    }
+  };
+  const headingId = `narrative-${narrative.id}`;
+  return (
+    <article aria-labelledby={headingId} className={styles.narrative}>
+      <header className={styles.narrativeHeader}>
+        <h3 id={headingId} ref={headingRef} tabIndex={-1} className={styles.narrativeTitle}>
+          {narrative.title || 'Untitled'}
+          {narrative.isSupplement && <span className={styles.tag}>Supplement</span>}
+          {heldByOther && <span className={styles.tag}>Being edited</span>}
+        </h3>
+        <p className={styles.muted}>
+          Written {written}
+          {updated ? ` · changed ${updated}` : ''}
+        </p>
+      </header>
+      <p className={styles.narrativeText}>{narrative.content || '(no text)'}</p>
+      {problem !== undefined && (
+        <ProblemMessage
+          error={problem}
+          action="Could not delete the narrative"
+          onDismiss={() => setProblem(undefined)}
+        />
+      )}
+      {(canEdit || canDelete) && (
+        <div className={styles.formActions}>
+          {canEdit && (
+            // Not disabled by the list's lock flag: taking the lock decides, and its refusal says who holds it.
+            <Button ref={editRef} onPress={onEdit}>
+              <Pencil aria-hidden="true" />
+              Edit <span className="sr-only">{narrative.title}</span>
+            </Button>
+          )}
+          {canDelete && (
+            // The server's delete does not check the narrative's lock, so the screen keeps a writer's text safe here.
+            <Button variant="quiet" onPress={() => setConfirming(true)} isDisabled={heldByOther}>
+              <Trash2 aria-hidden="true" />
+              Delete <span className="sr-only">{narrative.title}</span>
+            </Button>
+          )}
+        </div>
+      )}
+      <ConfirmDialog
+        isOpen={confirming}
+        title="Delete this narrative?"
+        confirmLabel="Delete narrative"
+        onCancel={() => setConfirming(false)}
+        onConfirm={() => void remove()}
+      >
+        “{narrative.title}” is removed from the {owner.noun}. A records administrator can restore it.
+      </ConfirmDialog>
+    </article>
+  );
+}
+
+function AddNarrative({
+  owner,
+  titleId,
+  onActivity,
+  isEditing,
+  onHasText,
+  hotkeys,
+}: {
+  owner: NarrativeOwner;
+  titleId: string;
+  onActivity: () => void;
+  /** The owner is in edit mode; when it is not, the form is here only to keep text typed before it left. */
+  isEditing: boolean;
+  onHasText: (hasText: boolean) => void;
+  hotkeys: Hotkeys;
+}) {
+  const queryClient = useQueryClient();
+  const [values, setValues] = useState<NarrativeValues>({ title: '', content: '' });
+  const [errors, setErrors] = useState<Partial<Record<keyof NarrativeValues, string>>>({});
+  const [problem, setProblem] = useState<unknown>();
+  const [busy, setBusy] = useState(false);
+  const [added, setAdded] = useState<string>();
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  const dirty = Boolean(values.title || values.content);
+  useEffect(() => onHasText(dirty), [dirty, onHasText]);
+
+  const set = (field: keyof NarrativeValues) => (value: string) => {
+    onActivity();
+    setValues((v) => ({ ...v, [field]: value }));
+    setErrors((e) => ({ ...e, [field]: undefined }));
+    setAdded(undefined);
+  };
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (busy) return;
+    const found = checkNarrative(values);
+    setErrors(found);
+    if (Object.keys(found).length) return;
+    setBusy(true);
+    setProblem(undefined);
+    try {
+      await owner.add(values.title.trim(), values.content);
+      setAdded(values.title.trim());
+      setValues({ title: '', content: '' });
+      await refreshAfterChange(queryClient, owner);
+    } catch (e) {
+      // The text stays in the box: nothing typed is lost to a refusal.
+      const placed = placeErrors(e);
+      if (placed) setErrors(placed);
+      else setProblem(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    // Not inside the owner's form: a narrative is saved by itself (the section's Add), not with the owner's Save.
+    <form
+      ref={formRef}
+      onSubmit={(e) => void submit(e)}
+      noValidate
+      aria-label="Add a narrative"
+      className={styles.narrativeForm}
+    >
+      <h3 className={styles.subTitle}>Add a narrative</h3>
+      <LeaveGuard dirty={dirty} />
+      {added && (
+        <StatusMessage kind="success" dismissible onDismiss={() => setAdded(undefined)}>
+          Narrative “{added}” added.
+        </StatusMessage>
+      )}
+      {!isEditing && (
+        <StatusMessage kind="info">
+          The {owner.noun} left edit mode; your narrative is still here. Add it, or discard it.
+        </StatusMessage>
+      )}
+      <NarrativeFields
+        idPrefix="new-narrative"
+        titleId={titleId}
+        values={values}
+        errors={errors}
+        set={set}
+        onKey={(e) => keepHotkeys(e, hotkeys, () => formRef.current?.requestSubmit())}
+      />
+      {problem !== undefined && (
+        <ProblemMessage error={problem} action="Could not add the narrative" onDismiss={() => setProblem(undefined)} />
+      )}
+      <div className={styles.formActions}>
+        <Button type="submit" variant="primary" isDisabled={busy}>
+          <Plus aria-hidden="true" />
+          {busy ? 'Adding…' : 'Add narrative'}
+        </Button>
+        {!isEditing && (
+          <Button variant="quiet" onPress={() => setConfirmDiscard(true)} isDisabled={busy}>
+            <X aria-hidden="true" />
+            Discard
+          </Button>
+        )}
+      </div>
+      <ConfirmDialog
+        isOpen={confirmDiscard}
+        title="Discard this narrative?"
+        confirmLabel="Discard"
+        onCancel={() => setConfirmDiscard(false)}
+        onConfirm={() => {
+          setConfirmDiscard(false);
+          setValues({ title: '', content: '' });
+        }}
+      >
+        The narrative you typed is not saved and is lost.
+      </ConfirmDialog>
+    </form>
+  );
+}
+
+function NarrativeEditor({
+  narrative,
+  gone,
+  owner,
+  timeoutSeconds,
+  hotkeys,
+  onActivity,
+  onDone,
+}: {
+  narrative: Narrative;
+  /** The list no longer has this narrative (deleted meanwhile): the text stays, to be copied. */
+  gone: boolean;
+  owner: NarrativeOwner;
+  timeoutSeconds: number;
+  hotkeys: Hotkeys;
+  onActivity: () => void;
+  onDone: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const refresh = () => void queryClient.invalidateQueries({ queryKey: owner.list.queryKey });
+  const lock = useRecordLock(`narrative:${narrative.id}`, timeoutSeconds, narrativeLockRoutes(narrative.id), refresh);
+  const [values, setValues] = useState<NarrativeValues>({ title: narrative.title, content: narrative.content });
+  const [saved, setSaved] = useState<NarrativeValues>({ title: narrative.title, content: narrative.content });
+  const [errors, setErrors] = useState<Partial<Record<keyof NarrativeValues, string>>>({});
+  const [problem, setProblem] = useState<unknown>();
+  const [busy, setBusy] = useState(false);
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const [keptMessage, setKeptMessage] = useState(false);
+  const dirty = values.title !== saved.title || values.content !== saved.content;
+  // Whether the user has typed here: until then a fresh read may replace what the editor shows.
+  const typed = useRef(false);
+  // A version saved by someone else since this editor read the narrative, found when the lock was taken again after a
+  // lapse: pointed out, because a save replaces the whole text.
+  const [newer, setNewer] = useState<NarrativeValues & { version: string | undefined }>();
+  // The version the editor's text began from (#278), sent with each save: a save over a version someone else saved
+  // meanwhile is refused with `concurrency` rather than replacing their text.
+  const baseVersion = useRef(narrative.version);
+  const titleFieldId = `narrative-${narrative.id}-title`;
+  useEffect(() => {
+    document.getElementById(titleFieldId)?.focus();
+  }, [titleFieldId]);
+
+  // Take the narrative's lock, then read the narrative again: the list may predate another user's save, and saving
+  // that older text would undo it (as NarrativesSection.BeginEditAsync reloads on the classic page). The refusal
+  // (another writer) is shown, and the text stays.
+  // The newest version, read once the lock is this editor's.
+  const readNewest = async () => {
+    const list = await queryClient.fetchQuery({ ...owner.list, staleTime: 0 });
+    const fresh = list.find((n) => n.id === narrative.id);
+    if (!fresh) throw new Error('This narrative was deleted. Cancel to return to the list.');
+    return fresh;
+  };
+  // After a take-over, the text starts from the newest version: the previous holder may have saved just before.
+  const startFromNewest = async () => {
+    // The take-over went through, but without the newest version there is nothing safe to edit: the hook lets the lock
+    // go again, and the dialog says so (not that the take-over was refused).
+    const fresh = await readNewest().catch(() => {
+      throw new NewestReadNotSeen();
+    });
+    typed.current = false;
+    setValues({ title: fresh.title, content: fresh.content });
+    setSaved({ title: fresh.title, content: fresh.content });
+    baseVersion.current = fresh.version;
+    setNewer(undefined);
+  };
+  // Take-over (#265), offered as the server's refusal allows it (`canTakeOver`, from the agency's LockTakeoverRoles),
+  // and only from a refused Edit, before anything was typed: the take-over then edits from the newest version.
+  const [takeOverFrom, setTakeOverFrom] = useState<LockHolder>();
+  const lockMessageRef = useRef<HTMLDivElement>(null);
+
+  const begin = async () => {
+    if (!(await lock.startEditing())) return;
+    try {
+      const fresh = await readNewest();
+      const latest = { title: fresh.title, content: fresh.content };
+      if (!typed.current) {
+        setValues(latest);
+        setSaved(latest);
+        baseVersion.current = fresh.version;
+      } else if (fresh.version !== baseVersion.current) {
+        // The text on screen began from an older version: it stays, and the save would be refused until the user
+        // starts from the newest one.
+        setNewer({ ...latest, version: fresh.version });
+        setSaved(latest);
+      }
+    } catch (e) {
+      setProblem(e);
+    }
+  };
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- state changes only once the lock request answers
+    void begin();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the editor opens
+  }, []);
+
+  const set = (field: keyof NarrativeValues) => (value: string) => {
+    typed.current = true;
+    lock.noteActivity();
+    onActivity();
+    setValues((v) => ({ ...v, [field]: value }));
+    setErrors((e) => ({ ...e, [field]: undefined }));
+    setKeptMessage(false);
+  };
+
+  const save = async (keepEditing: boolean) => {
+    if (busy) return;
+    const found = checkNarrative(values);
+    setErrors(found);
+    if (Object.keys(found).length) return;
+    setBusy(true);
+    setProblem(undefined);
+    try {
+      const updated = await saveNarrative(narrative.id, {
+        title: values.title.trim(),
+        content: values.content,
+        expectedVersion: baseVersion.current,
+      });
+      if (updated && typeof updated === 'object' && 'version' in updated) baseVersion.current = updated.version;
+      setSaved(values);
+      setNewer(undefined);
+      // The owner's list, and what it says an edit makes stale (the incident's readiness counts narratives with text).
+      await refreshAfterChange(queryClient, owner);
+      if (keepEditing) {
+        setKeptMessage(true);
+      } else {
+        await lock.stopEditing().catch(() => undefined);
+        onDone();
+      }
+    } catch (e) {
+      const placed = placeErrors(e);
+      if (placed) setErrors(placed);
+      else setProblem(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const cancel = async () => {
+    setConfirmCancel(false);
+    // Release only a lock this editor holds: in any other mode the lock is not ours (lapsed, taken over, refused), and
+    // a release could clear another user's lock for a role allowed to override locks.
+    if (lock.mode === 'editing') await lock.stopEditing().catch(() => undefined);
+    else lock.markReleased();
+    onDone();
+  };
+
+  const editing = lock.mode === 'editing';
+  const takeOver = lock.takeOver;
+  const lostLock = lock.mode === 'lapsed' || lock.mode === 'lost' || (lock.mode === 'view' && lock.problem);
+  const offerFrom =
+    lock.takeOver && lock.mode === 'view' && !dirty && lock.problem?.problem.canTakeOver === true
+      ? (lock.problem.problem.lockedBy ?? undefined)
+      : undefined;
+  return (
+    <>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          // A dialog's form (the take-over) submits through the React tree too: only this form's own submit saves.
+          if (e.target === e.currentTarget) void save(false);
+        }}
+        noValidate
+        aria-label={`Edit the narrative ${narrative.title}`}
+        className={styles.narrativeForm}
+      >
+        <h3 className={styles.subTitle}>Edit “{narrative.title || 'Untitled'}”</h3>
+        <LeaveGuard dirty={dirty} />
+        {lock.mode === 'acquiring' && <p aria-busy="true">Taking the narrative's lock…</p>}
+        {gone && (
+          <StatusMessage kind="warning" title={`This narrative is no longer on the ${owner.noun}`}>
+            Someone deleted it while you were editing. Copy anything you need from the text below, then Cancel.
+          </StatusMessage>
+        )}
+        {newer && (
+          <StatusMessage
+            kind="warning"
+            title="Someone saved a newer version"
+            actions={
+              <Button
+                onPress={() => {
+                  typed.current = false;
+                  setValues({ title: newer.title, content: newer.content });
+                  baseVersion.current = newer.version;
+                  setNewer(undefined);
+                }}
+              >
+                Show the newest version
+              </Button>
+            }
+          >
+            While your lock had lapsed, another user changed this narrative, so saving your text is refused. Copy
+            anything of yours you need, then show the newest version and work from theirs.
+          </StatusMessage>
+        )}
+        {lostLock && (
+          // Focusable, so a refused take-over can put the focus on the message that says why.
+          <div ref={lockMessageRef} tabIndex={-1} className={styles.anchorTarget}>
+            <StatusMessage
+              kind="warning"
+              title="You are not holding this narrative's lock"
+              // After a take-over, editing again starts only from the newest version: Cancel, then Edit.
+              actions={
+                lock.takenOver ? undefined : (
+                  <>
+                    <Button onPress={() => void begin()}>Try to edit again</Button>
+                    {offerFrom && <Button onPress={() => setTakeOverFrom(offerFrom)}>Take over the lock</Button>}
+                  </>
+                )
+              }
+            >
+              {lock.problem?.problem.detail ??
+                'The lock lapsed or another user holds it. Your text is still here; save it once you hold the lock again.'}
+            </StatusMessage>
+          </div>
+        )}
+        {editing && lock.expiring && (
+          <StatusMessage kind="warning" actions={<Button onPress={() => void lock.keepEditing()}>Keep editing</Button>}>
+            The narrative's lock lapses in {lock.secondsLeft} seconds without input.
+          </StatusMessage>
+        )}
+        {keptMessage && (
+          <StatusMessage kind="success" dismissible onDismiss={() => setKeptMessage(false)}>
+            Saved. You are still editing.
+          </StatusMessage>
+        )}
+        <NarrativeFields
+          idPrefix={`narrative-${narrative.id}`}
+          values={values}
+          errors={errors}
+          set={set}
+          isReadOnly={!editing}
+          onKey={(e) => keepHotkeys(e, hotkeys, () => editing && void save(true))}
+        />
+        {problem !== undefined && (
+          <ProblemMessage
+            error={problem}
+            action="Could not save the narrative"
+            onDismiss={() => setProblem(undefined)}
+          />
+        )}
+        <div className={styles.formActions}>
+          <Button type="submit" variant="primary" isDisabled={!editing || busy}>
+            <Save aria-hidden="true" />
+            Save
+          </Button>
+          <Button onPress={() => void save(true)} isDisabled={!editing || busy}>
+            Save and keep editing
+          </Button>
+          {/* Not while the lock is being taken: a release sent before the acquire lands would leave the lock held. */}
+          <Button
+            variant="quiet"
+            onPress={() => (dirty ? setConfirmCancel(true) : void cancel())}
+            isDisabled={busy || lock.mode === 'acquiring'}
+          >
+            <X aria-hidden="true" />
+            Cancel
+          </Button>
+        </div>
+        <ConfirmDialog
+          isOpen={confirmCancel}
+          title="Discard your changes to this narrative?"
+          confirmLabel="Discard"
+          onCancel={() => setConfirmCancel(false)}
+          onConfirm={() => void cancel()}
+        >
+          The text you changed since the last save is lost.
+        </ConfirmDialog>
+      </form>
+      {takeOver && (
+        <TakeOverDialog
+          holder={takeOverFrom}
+          onCancel={() => setTakeOverFrom(undefined)}
+          onConfirm={(reason, holderId) => takeOver(reason, holderId, startFromNewest)}
+          onDone={() => {
+            setTakeOverFrom(undefined);
+            focusAfterDialog(() => document.getElementById(titleFieldId));
+          }}
+          onRefused={() => {
+            // The offer goes with the refusal: the focus goes to the message that says why, as in LockBanner.
+            setTakeOverFrom(undefined);
+            focusAfterDialog(() => lockMessageRef.current);
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+function NarrativeFields({
+  idPrefix,
+  titleId,
+  values,
+  errors,
+  set,
+  isReadOnly,
+  onKey,
+}: {
+  onKey: NonNullable<TextFieldProps['onKeyDown']>;
+  idPrefix: string;
+  titleId?: string;
+  values: NarrativeValues;
+  errors: Partial<Record<keyof NarrativeValues, string>>;
+  set: (field: keyof NarrativeValues) => (value: string) => void;
+  isReadOnly?: boolean;
+}) {
+  return (
+    <>
+      <TextField
+        id={titleId ?? `${idPrefix}-title`}
+        label="Title"
+        isRequired
+        value={values.title}
+        onChange={set('title')}
+        error={errors.title}
+        maxLength={narrativeLimits.title}
+        isReadOnly={isReadOnly}
+        onKeyDown={onKey}
+      />
+      <TextField
+        id={`${idPrefix}-content`}
+        label="Narrative"
+        multiline
+        rows={12}
+        value={values.content}
+        onChange={set('content')}
+        error={errors.content}
+        description={`${values.content.length.toLocaleString('en-US')} characters`}
+        isReadOnly={isReadOnly}
+        onKeyDown={onKey}
+      />
+    </>
+  );
+}
+
+/** Leaving the screen (a link in the app, closing the tab) with unsaved narrative text asks first. */
+function LeaveGuard({ dirty }: { dirty: boolean }) {
+  const blocker = useBlocker({ shouldBlockFn: () => dirty, enableBeforeUnload: () => dirty, withResolver: true });
+  return (
+    <ConfirmDialog
+      isOpen={blocker.status === 'blocked'}
+      title="Leave without saving the narrative?"
+      confirmLabel="Leave"
+      onCancel={() => blocker.reset?.()}
+      onConfirm={() => blocker.proceed?.()}
+    >
+      The narrative text you have not saved is lost.
+    </ConfirmDialog>
+  );
+}
+
+type Hotkeys = AgencySettings['hotkeys'];
+
+/**
+ * The owner's hotkeys stop at a narrative form: Save there saves the narrative (`save`), and Release does nothing,
+ * so a key pressed while writing never saves or releases the record around it.
+ */
+function keepHotkeys(
+  event: Parameters<NonNullable<TextFieldProps['onKeyDown']>>[0],
+  hotkeys: Hotkeys,
+  save: () => void,
+) {
+  if (matchesBinding(event, hotkeys.save)) {
+    event.preventDefault();
+    save();
+  } else if (!(matchesBinding(event, hotkeys.release) || matchesBinding(event, hotkeys.new))) {
+    // Any other key goes on as usual; the owner's Release and New stop here (React Aria stops the event by default).
+    event.continuePropagation();
+  }
+}

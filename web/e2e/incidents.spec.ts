@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './test';
 import { openFreeIncident, signInAsVisitor, watchForErrors } from './helpers';
 
 test('the list sorts and pages in the URL, so Back restores it', async ({ page }) => {
@@ -132,5 +132,99 @@ test('a save over a version saved meanwhile is refused, and the newest version c
   await expect(description).toHaveValue('Changed on screen, not saved yet.');
   await page.getByRole('button', { name: 'Discard my changes and show the newest version' }).click();
   await expect(description).toHaveValue('Saved elsewhere meanwhile.');
+  noErrors();
+});
+
+test('a newer read landing while editing keeps the edit, and the save over it is still refused', async ({ page }) => {
+  // The record's read stays fresh for 30 s: a controlled clock lets the focus refetch bring the newer read on screen.
+  await page.clock.install();
+  const noErrors = watchForErrors(page, [409]);
+  await signInAsVisitor(page);
+  await page.goto('/app/incidents/new');
+  await page.getByRole('textbox', { name: 'Description' }).fill(`Newer read ${Date.now()}`);
+  await page.getByRole('button', { name: /Create report/ }).click();
+  await expect(page.getByText('You are editing')).toBeVisible();
+  const id = new URL(page.url()).pathname.split('/').pop() ?? '';
+
+  const description = page.getByRole('textbox', { name: 'Description' });
+  await description.fill('Changed on screen, not saved yet.');
+
+  // Another save moves the version and changes a field this user did not touch.
+  const read = (await (await page.request.get(`/api/v1/incidents/${id}`)).json()) as {
+    details: { incidentNum: string; localNum?: string | null; description?: string | null };
+    locationId?: string | null;
+    occurredOn?: string | null;
+    occurredOnTimeZoneId?: string | null;
+  };
+  const token = (await (await page.request.get('/api/v1/auth/antiforgery')).json()) as {
+    headerName: string;
+    requestToken: string;
+  };
+  const cfs = `CFS-${Date.now() % 100000}`;
+  const elsewhere = await page.request.put(`/api/v1/incidents/${id}`, {
+    headers: { [token.headerName]: token.requestToken },
+    data: {
+      incidentNum: read.details.incidentNum,
+      cfsNum: cfs,
+      localNum: read.details.localNum,
+      description: read.details.description,
+      locationId: read.locationId,
+      occurredOn: read.occurredOn,
+      occurredOnTimeZoneId: read.occurredOnTimeZoneId,
+      chargeIdsToAdd: [],
+      chargeIdsToRemove: [],
+    },
+  });
+  expect(elsewhere.status(), await elsewhere.text()).toBeLessThan(300);
+
+  // The newer read lands on screen: the untouched field follows it, the edit stays.
+  await page.clock.fastForward('00:40');
+  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
+  await expect(page.getByRole('textbox', { name: 'CFS number' })).toHaveValue(cfs);
+  await expect(description).toHaveValue('Changed on screen, not saved yet.');
+
+  // The edit began from the version before that save: saving it is refused, not saved over the other change.
+  await page.getByRole('button', { name: /^Save/ }).click();
+  await expect(page.getByText('Someone else changed this record')).toBeVisible();
+  noErrors();
+});
+
+test('Save cannot be pressed again while the save is still refreshing the report', async ({ page }) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  await page.goto('/app/incidents/new');
+  await page.getByRole('textbox', { name: 'Description' }).fill(`One save ${Date.now()}`);
+  await page.getByRole('button', { name: /Create report/ }).click();
+  await expect(page.getByText('You are editing')).toBeVisible();
+  const id = new URL(page.url()).pathname.split('/').pop() ?? '';
+
+  // Hold the reads that follow the save, so the save stays in flight after its answer is in the cache.
+  const puts: string[] = [];
+  page.on('request', (r) => {
+    if (r.method() === 'PUT' && r.url().endsWith(`/api/v1/incidents/${id}`)) puts.push(r.url());
+  });
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  // Resolved when the first read after the save is held: the save's answer is in the cache by then.
+  let holding: () => void = () => undefined;
+  const isHolding = new Promise<void>((resolve) => (holding = resolve));
+  await page.route(`**/api/v1/incidents/${id}`, async (route) => {
+    if (route.request().method() === 'GET' && puts.length > 0) {
+      holding();
+      await held;
+    }
+    await route.continue();
+  });
+
+  await page.getByRole('textbox', { name: 'Description' }).fill('Saved once.');
+  await page.keyboard.press('Alt+s');
+  await isHolding;
+  // The save's answer is in the cache and its re-read is held: the hotkey, and Enter in a one-line field, do nothing.
+  await page.keyboard.press('Alt+s');
+  await page.getByRole('textbox', { name: 'CFS number' }).press('Enter');
+  release();
+  await expect(page.getByText('Saved.')).toBeVisible();
+  expect(puts).toHaveLength(1);
+  await expect(page.getByText('Someone else changed this record')).toHaveCount(0);
   noErrors();
 });

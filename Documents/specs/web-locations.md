@@ -16,16 +16,22 @@ Keep this list current. A restarted session picks up from the first unchecked li
 
 - [x] **PR 1: this specification** (#252, merged 2026-11-26), by itself. Attacked by a fresh
       agent on 2026-11-26; its 13 findings are folded in.
-- [x] **PR 2: list, record, edit and new** (#256). `/app/locations` (search, filters, sort
+- [x] **PR 2: list, record, edit and new** (#256, merged 2026-11-26). `/app/locations` (search, filters, sort
       and paging in the URL), `/app/locations/$locationId` (every field the Blazor page shows;
       Modify, Save and Release under the record lock; links to the classic page for what the
       API cannot do yet) and `/app/locations/new` (the possible-match check, "Save and
       new"); the navigation entry moves to `to`; the router line; Vitest, Playwright and the
       axe crawl entries. The planned PR 3 (new location) was folded into this PR.
-- [ ] **PR 4: the map**, once the API serves the map key and start point (see
-      [API gaps](#api-gaps)). Until then the screens show the marked gap below.
-- [ ] **Item finished**: `ARCHITECTURE.md`, the conventions skill if a pattern changed,
-      report to the conductor.
+- [x] **PR 3: what #241 and #262 unblocked, and the map** (#274). Users' names for the lock holder
+      and for created and updated by (`GET /users/display-names`, `records.read`); labels for
+      picklist items outside the agency's list (`GET /picklist-items`); Delete on the record
+      for `location.delete` (not while another user holds the lock) and Undo on the list,
+      which restores it; the map (`GET /locations/map-settings`, `location.read`). The
+      planned PR 4 (the map) is folded into this PR.
+- [x] **Item finished** (#274): `ARCHITECTURE.md`, the conventions skill (the lock holder's
+      name), report to the conductor. Left for later: the relationships view, lock takeover
+      in the shared banner, open by record number, and the possible-duplicate check on save
+      (waits for roadmap 1.12); the map is untested against a real key (the demo has none).
 
 ## Who it is for
 
@@ -106,7 +112,8 @@ The navigation entry "Locations" in `web/src/layout/navigation.tsx` changes from
 - **Count** in the header meta ("1,204 locations"); the empty state says whether filters
   are applied and offers to clear them.
 - **New location** (header action, Alt+N) for `location.write` only, to `/app/locations/new`.
-- **Lock column**: "Locked by you" or "Locked" (`LockBadge`); the holder's name is a gap.
+- **Lock column**: "Locked by you", or "Locked · {name}" (`LockBadge`) with the holder's name from
+  `GET /users/display-names` for `records.read` holders (PR 3), else "Locked".
 
 ### Record: `/app/locations/$locationId`
 
@@ -126,21 +133,24 @@ The navigation entry "Locations" in `web/src/layout/navigation.tsx` changes from
   with its part of the Zod schema, its labels and its server-field map; `locationForm.ts`
   merges them, and `LocationFields.tsx` lays them out. Rules that cross sections (1.12's
   "an intersection has no street number but two streets") go in one form-level
-  `superRefine` in `locationForm.ts`, not in a section. The map fills fields through one
-  function per section (`fromPlace(place)`), so a new section says what it takes from a
-  map pick and the map does not know every field.
+  `superRefine` in `locationForm.ts`, not in a section. A map pick becomes form values in
+  one pure function, `map/placeFields.ts`; a section that 1.12 adds and that a map pick
+  should fill (an intersection's second street, a beat) adds its fields there.
 - **Record facts** aside: record #, created, and updated only when the record has been
   modified (agency zone and clock, `formatInstant`), each "by you" when the id is the
-  signed-in user, else "by another user" until names can be read (gap).
+  signed-in user, else by name from `GET /users/display-names` for `records.read` holders
+  (PR 3), else "by another user".
 - **Picklists**: read mode shows the item's label in a read-only field; edit mode is a select
   with "Not set" first. An item id that is not in the user's agency's active list (retired,
-  or a sibling agency's) reads "Not in your agency's list" and stays an option in edit
-  mode, so a save sends it back unchanged unless the user picks another. Without
+  or a sibling agency's) is named from `GET /picklist-items` ("Ter (not in your agency's
+  list)", PR 3; "Not in your agency's list" when that label cannot be read) and stays an
+  option in edit mode, so a save sends it back unchanged unless the user picks another. Without
   `picklist.read` (a 403) the fields read "Not available" and are not editable, and the
   save sends the loaded ids.
-- **Delete and restore** are not in the API yet. A user with `location.delete` sees "To
-  delete this location, use the classic view" with a link. Nothing is offered to a user the
-  server would refuse. **Lock take-over** is `LockBanner`'s own, over
+- **Delete** (PR 3): a "Delete location" button for `location.delete`, hidden while another
+  user holds the lock (the server refuses then); a confirmation names the record and says
+  unsaved changes are lost. The list it returns to says "Location #n deleted." with
+  **Undo**, which restores it and opens it again. **Lock take-over** is `LockBanner`'s own, over
   `POST /locations/{id}/lock/take-over` (PR #265); `classicHref` is no longer shown for it.
 
 ### Editing
@@ -155,6 +165,15 @@ The navigation entry "Locations" in `web/src/layout/navigation.tsx` changes from
   error until the screen handles it. A field the user did not change goes back exactly as
   loaded; a changed field that is blank is sent as `null`. Text is never trimmed (the server
   stores what it gets; the required rule refuses blanks and spaces, as `NotEmpty` does).
+- **Record versions** (#278): the save body is `UpdateLocationRequest`
+  (`toUpdateLocationRequest`), whose `expectedVersion` is the version of the read the
+  form's values were loaded from: the screen moves it only while the form is clean, so a
+  fresh read taken after the user typed never makes a stale edit look current. That read
+  still replaces every field the user has not edited, and keeps the edits and the leave
+  guard (`useRefreshFromRead` and `useEditBaseVersion`, `components/formRefresh.ts`). A 409
+  `concurrency` (someone else saved after this edit began, e.g. while the lock had
+  lapsed) is shown as a lost lock: the lock is let go, what was typed stays read only to
+  copy, Modify is not offered, and **Show the newest version** re-reads and replaces it.
 - After a save: the record is re-read, "Saved.", and the lock is released (Blazor keeps it;
   see [Decisions](#decisions-taken)). A failed release only leaves the lock to lapse.
 - Release with unsaved edits asks: Discard and release, or Cancel (focus on Cancel).
@@ -234,29 +253,39 @@ address: keyboard and screen-reader users type the fields.
   follow if agencies ask (default off).
 - **Edit and new**: "Pick from map" opens a map centred on the record's coordinates, else
   the agency's start point. A labelled "Search for an address" box, a click on the map, or
-  a dragged marker fills the fields through each section's `fromPlace`: a value Google
-  returns replaces the field, one it does not keeps what is there. The route is parsed into
+  a dragged marker fills the fields (`map/placeFields.ts`): a value Google returns replaces
+  the field, and one it does not return keeps what is there, except that a new street (a
+  route) replaces the whole street, so a street number, unit, direction or type Google does
+  not give is cleared rather than kept from the old street. A picklist field is never
+  touched while its list is unavailable. The route is parsed into
   pre-direction, street name, post-direction and street type by `parseStreet.ts`, a port of
   `Modules.Records.Application/Locations/StreetParser.cs` with its test cases
   (`StreetParserTests.cs`), which handles post-directions; the state and country match the
   agency's picklist items by value. Filled fields are marked dirty and announced ("Address
   filled from the map") in a polite live region. Coordinates typed into the field move the
-  marker.
-- **What reaches Google**: the coordinates of a map that is opened, and what is typed into
-  the map's search box. Nothing typed into the form's own fields.
-- **Keyboard**: Escape inside the map's search box and its suggestions is left to them (the
-  Release and Cancel shortcuts ignore it there); the map container has a label; Google's
+  marker once the typing pauses.
+- **What reaches Google**: while a map is open, its coordinates, what is typed into the
+  map's search box, the point picked, and coordinates typed into the form's GPS field (the
+  map pans there once the typing pauses). Nothing typed into the form's other fields, and nothing while the map
+  is closed. The note above the map says so.
+- **Keyboard**: Escape inside the map's search box is left to it (the Release and Cancel
+  shortcuts ignore it there); elsewhere in the map section Escape releases or cancels as on
+  the rest of the form; the map container has a label; Google's
   own axe findings, if any, go into the crawl's baseline with a reason.
-- **Google's current APIs**: `PlaceAutocompleteElement` (the legacy `Autocomplete` the
-  Blazor page uses is closed to new keys) and `AdvancedMarkerElement` (which needs a map
-  id; PR 4 settles where it comes from, with the API track). Loaded with Google's script
-  only when the screen needs it (the CSP already allows Google's hosts,
-  `SecurityHeadersMiddleware.cs`), once per page, behind `web/src/features/locations/map/`,
-  with `@types/google.maps` as a dev dependency. Vitest tests use a stub of
-  `google.maps`, since the demo and CI have no key.
-- **Until the key and start point are served**, the Map section shows a status message:
-  "The map is not in the new interface yet. To see this place on a map or pick it from one,
-  open the classic view." It is marked in the code as the gap.
+- **Built in PR 3** with `GET /locations/map-settings` (`location.read`): the key (the
+  section is not shown without one, as on the Blazor page) and the agency's start point.
+  Two choices changed from the plan above, both recorded under Decisions:
+  - **The search is our own labelled field and a Find button**, geocoded by Google's
+    `Geocoder`, rather than Google's `PlaceAutocompleteElement`. That element draws its own
+    input inside Google's markup, where our label, error wiring and keyboard handling cannot
+    reach; ours is keyboard-first and passes the axe checks. Enter in it searches, and
+    Escape in it stays there. There are no suggestions while typing; Find picks Google's best match.
+  - **The pin is `google.maps.Marker`**, not `AdvancedMarkerElement`, which needs a map id
+    no setting provides yet. `Marker` is deprecated (a console warning, not an error) but
+    supported; moving to `AdvancedMarkerElement` is a follow-up once a map id setting exists.
+  - Loaded only when the user opens the map (`map/loadGoogleMaps.ts`, no inline script);
+    `@types/google.maps` is a dev dependency. Tested in Vitest against a stub of
+    `google.maps` (`map/LocationMap.test.tsx`), because the demo and CI have no key.
 
 ## API gaps
 
@@ -265,15 +294,15 @@ change `/api/v1`; each goes to the conductor for the API track.
 
 | Gap | Blazor source | Needed for | Planned in |
 |---|---|---|---|
-| The map key and start point. Blazor gives the key only to the location pages and the location search modal, while `GET /agency/settings` needs only `config.read`, which every role holds. So: served to `location.read` holders only (its own route, such as `GET /locations/map-settings`, or a field filled only for them), `null` when the jurisdiction has none; the start point from `MapStartCoordinates`, code default 39.8283, -98.5795, whose validation 1.26 owns; and the map id `AdvancedMarkerElement` needs | `IGoogleMapsConfigService`, `ConfigurationKeys.MapStartCoordinates` | the map (PR 4) | API track: `GET /locations/map-settings` (`location.read`), in its PR after #241 |
+| The map key and start point. Blazor gives the key only to the location pages and the location search modal, while `GET /agency/settings` needs only `config.read`, which every role holds. So: served to `location.read` holders only (its own route, such as `GET /locations/map-settings`, or a field filled only for them), `null` when the jurisdiction has none; the start point from `MapStartCoordinates`, code default 39.8283, -98.5795, whose validation 1.26 owns; and the map id `AdvancedMarkerElement` needs | `IGoogleMapsConfigService`, `ConfigurationKeys.MapStartCoordinates` | the map (PR 3) | On `master` (#262): `GET /locations/map-settings`; used by the map (PR 3) |
 | Response schemas on `POST /locations` (201 `LocationDto` or `CreatedRecordResponse`) and `PUT /locations/{id}` (200 `LocationDto`, 204), as `IncidentApiEndpoints.cs` has them | – | typed create and save answers; until then `api.ts` checks the answer at run time | On `master` (#241); the 201 that carries only `{ recordNumber }` is still undocumented, so `api.ts` keeps its run-time check |
-| Soft delete `DELETE /locations/{id}` and `POST /{id}/restore` | `SoftDeleteLocationCommand`, `RestoreLocationCommand` | Delete on the record | On `master` (#241); the screens use it in the next PR |
-| Lock takeover `POST /locations/{id}/lock/take-over` | `TakeOverLocationLockCommand` | takeover in the lock banner | On `master` (#241); the screens use it in the next PR |
-| Read by record number `GET /locations/by-number/{n}` | `GetLocationByRecordNumberQuery` | a typed record # or a classic URL | On `master` (#241); the screens use it in the next PR |
+| Soft delete `DELETE /locations/{id}` and `POST /{id}/restore` | `SoftDeleteLocationCommand`, `RestoreLocationCommand` | Delete on the record | On `master` (#241); used in PR 3 |
+| Lock takeover `POST /locations/{id}/lock/take-over` | `TakeOverLocationLockCommand` | takeover in the lock banner | On `master` (#241); the shared lock banner's (another session), not this item's |
+| Read by record number `GET /locations/by-number/{n}` | `GetLocationByRecordNumberQuery` | a typed record # or a classic URL | On `master` (#241); not used yet: the screens address a location by id |
 | Relationships `GET /locations/by-number/{n}/relationships` | `GetRecordRelationshipsQuery` | the Relationships tab | 1.25 slice F |
 | A possible-duplicate check for an unsaved location (a POST, as the 1.25 spec chose for checks on unsaved forms, so typed addresses stay out of URLs and logs), matching on normalised parts | – (Blazor has none) | the search before create | Declined by the API track: what counts as the same address is a new matching rule, so it belongs to roadmap 1.12 (Indices track). The `GET /locations` contains-match stays until then |
-| Users' display names: the lock holder on list rows, created by and modified by | `IUserLookupService` | names instead of "another user" | API track: `GET /users/display-names?ids=` (`records.read`), in its PR after #241 |
-| Picklist labels by id across the jurisdiction (inactive and sibling agencies' items) | `GetPicklistItemsByIdsQuery` | labels instead of "Not in your agency's list" | On `master` (#241): `GET /picklist-items?ids=`, labels jurisdiction-wide, retired items included. The screens use it in the next PR |
+| Users' display names: the lock holder on list rows, created by and modified by | `IUserLookupService` | names instead of "another user" | On `master` (#262): `GET /users/display-names`; used in PR 3 |
+| Picklist labels by id across the jurisdiction (inactive and sibling agencies' items) | `GetPicklistItemsByIdsQuery` | labels instead of "Not in your agency's list" | On `master` (#241): `GET /picklist-items?ids=`, labels jurisdiction-wide, retired items included. Used in PR 3 |
 | Filter the list by state code rather than by one agency's item id | – (Blazor has the same limit) | the state filter across the jurisdiction | not planned; noted |
 
 Each gap is shown honestly on screen: a link to the classic page where it does the job, a
@@ -290,6 +319,8 @@ neutral label where it does not.
 | Possible matches | On leaving street name or city, five rows, non-blocking, over-matching | Search before create without a request per keystroke; two units at one address are valid |
 | Coordinates format | A hint, not an error | The server accepts any text up to 100; the client must not refuse what the server allows |
 | Map in read mode | "Show map", not loaded by itself | Each load sends a location to Google; the user decides |
+| Map search | Our own labelled field geocoded by Google, not `PlaceAutocompleteElement` | Its input lives in Google's markup, out of reach of our label, errors and keys |
+| Map pin | `google.maps.Marker` until a map id setting exists | `AdvancedMarkerElement` needs a map id; `Marker` still works |
 | Route parsing | Port `StreetParser.cs` with its tests, not `LocationParseHelper.cs` | Tested, and handles post-directions |
 | State on a new location | The agency's state | Texas first, any state: the default comes from the agency |
 
@@ -319,5 +350,5 @@ at desktop and phone width, light and dark.
 ## Not in this item
 
 The location picker on other screens (incident, name), the relationships view in React,
-delete and restore (until the API has them), the location index upgrade (1.12),
-removing the Blazor pages.
+opening a location by record number, the location index upgrade (1.12), removing the
+Blazor pages.

@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # Run the Blazor UI host locally the way production runs it: published output,
-# ASPNETCORE_ENVIRONMENT=Production, SQLite, demo account + sample dataset seeded.
+# ASPNETCORE_ENVIRONMENT=Production, SQLite (or PostgreSQL with --postgres), demo
+# account + sample dataset seeded.
 # Mirrors the ENV block in the Dockerfile. Intended for manual QA and for agents
 # driving the app with Playwright (see scripts/demo-browser/).
 #
 # Usage:
 #   scripts/run-local-demo.sh            # publish (if needed) and start in the background
-#   scripts/run-local-demo.sh --fresh    # also wipe the SQLite databases first (re-seed)
+#   scripts/run-local-demo.sh --fresh    # also wipe the databases first (re-seed)
+#   scripts/run-local-demo.sh --postgres # PostgreSQL instead of SQLite (roadmap 1.6D)
 #   scripts/run-local-demo.sh --stop     # stop the instance running from DEMO_WORK_DIR
 #   scripts/run-local-demo.sh --sdk-only # only install the .NET 10 SDK if missing; start nothing
 #   scripts/run-local-demo.sh --no-web   # do not build the React app in web/ (served at /app/)
@@ -18,24 +20,39 @@
 #   DEMO_CREATE_LIMIT   Demo__RateLimit__MaxCreatesPerWindow (default: production default, 30/hour
 #                       per demo visitor account; raise it for heavy create testing)
 #   DEMO_LOG_LEVEL      Logging__LogLevel__Default (default Warning, as in production)
+#   DEMO_POSTGRES       with --postgres: an Npgsql connection string with no database, for a
+#                       role that may create databases (CI sets it from .github/actions/test-postgres).
+#                       Unset: this machine's own PostgreSQL, started (and installed with apt) if
+#                       needed, with a role authority_demo whose password is kept in DEMO_WORK_DIR.
+#                       The two databases are named after DEMO_PORT (authority_demo_<port>_app and
+#                       _auth), so instances on different ports run side by side. The role is one
+#                       for the machine: a start from another DEMO_WORK_DIR gives it that
+#                       directory's password, so restart an instance still running from the first.
+#                       Until the 1.6D cutover the tables come from the model, once: the app refuses
+#                       a database that lacks a table or column; after a change to the model, start
+#                       with --fresh.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WORK="${DEMO_WORK_DIR:-/tmp/authority-demo}"
 PORT="${DEMO_PORT:-8080}"
+# The port also names the PostgreSQL databases, so only digits.
+[[ "$PORT" =~ ^[0-9]+$ ]] || { echo "DEMO_PORT must be a number, not '$PORT'." >&2; exit 2; }
 BASE="http://127.0.0.1:${PORT}"
 
 FRESH=0
+POSTGRES=0
 STOP=0
 SDK_ONLY=0
 NO_WEB=0
 for arg in "$@"; do
   case "$arg" in
     --fresh) FRESH=1 ;;
+    --postgres) POSTGRES=1 ;;
     --stop) STOP=1 ;;
     --sdk-only) SDK_ONLY=1 ;;
     --no-web) NO_WEB=1 ;;
-    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,/^set -euo pipefail/{/^set -euo pipefail/d;p;}' "$0"; exit 0 ;;
     *) echo "Unknown argument: $arg" >&2; exit 2 ;;
   esac
 done
@@ -102,7 +119,15 @@ fi
 # 3. Publish. Run the *published* output: running bin/Release with
 #    ASPNETCORE_ENVIRONMENT=Production makes /_framework/blazor.server.js return 500
 #    (the static web assets manifest points at the source tree), so Blazor never starts.
-mkdir -p "$WORK"
+# Private to this user: it holds the PostgreSQL password, the Data Protection keys and the published app.
+[[ -d "$WORK" ]] || install -d -m 700 "$WORK"
+[[ -O "$WORK" ]] || { echo "$WORK belongs to another user; set DEMO_WORK_DIR to a directory of your own." >&2; exit 1; }
+# A shared directory such as /tmp (sticky, or writable by its group or by everyone) is not made private: that would
+# break it for others.
+if [[ -k "$WORK" || -n "$(find "$WORK" -maxdepth 0 \( -perm -o+w -o -perm -g+w \) 2>/dev/null)" ]]; then
+  echo "$WORK is a shared directory; set DEMO_WORK_DIR to a directory of your own inside it." >&2; exit 1
+fi
+chmod 700 "$WORK"   # one made by an earlier run may be readable by others
 echo "Publishing Modules.Records.UI to $WORK/pub…"
 dotnet publish "$ROOT/Modules.Records.UI" -c Release -o "$WORK/pub" -nologo -v quiet >/dev/null
 
@@ -114,6 +139,82 @@ if [[ "$FRESH" == 1 && -d "$WORK/data" ]]; then
 fi
 mkdir -p "$WORK/data/db" "$WORK/data/keys" "$WORK/data/uploads/mugshots"
 
+# 4b. PostgreSQL (--postgres): a role and two databases with the ICU en-US collation the demo host
+#     uses (a local cluster defaults to C.UTF-8, which sorts by code point). The app creates the
+#     tables at startup. Admin statements go to psql: as the postgres operating-system user for this
+#     machine's cluster, or with DEMO_POSTGRES's own credentials.
+PG_APP_DB="authority_demo_${PORT}_app"
+PG_AUTH_DB="authority_demo_${PORT}_auth"
+pg_admin() {
+  if [[ -n "${DEMO_POSTGRES:-}" ]]; then
+    # The password, if any, through the environment, not psql's command line.
+    PGPASSWORD="$(pg_password "$DEMO_POSTGRES")" psql -X -q -At -v ON_ERROR_STOP=1 -d "$(pg_conninfo "$DEMO_POSTGRES" postgres)" "$@"
+  elif [[ "$(id -u)" == 0 ]]; then
+    runuser -u postgres -- psql -X -q -At -v ON_ERROR_STOP=1 -p "${PG_PORT:-5432}" -d postgres "$@"
+  else
+    sudo -u postgres psql -X -q -At -v ON_ERROR_STOP=1 -p "${PG_PORT:-5432}" -d postgres "$@"
+  fi
+}
+pg_password() { sed -n 's/.*[Pp]assword=\([^;]*\).*/\1/p' <<<"$1"; }
+# An Npgsql connection string (Host=...;Username=...) as libpq keywords, with <database>; no password.
+pg_conninfo() {
+  local out="" part key value
+  IFS=';' read -ra parts <<<"$1"
+  for part in "${parts[@]}"; do
+    [[ "$part" == *=* ]] || continue
+    key="$(tr '[:upper:]' '[:lower:]' <<<"${part%%=*}" | tr -d ' ')"
+    value="${part#*=}"
+    case "$key" in
+      host|server) out+=" host='$value'" ;;
+      port) out+=" port='$value'" ;;
+      username|userid|user) out+=" user='$value'" ;;
+    esac
+  done
+  printf '%s dbname=%s' "$out" "$2"
+}
+if [[ "$POSTGRES" == 1 ]]; then
+  if [[ -n "${DEMO_POSTGRES:-}" ]]; then
+    PG_BASE="$DEMO_POSTGRES"
+    PG_OWNER=""
+  else
+    as_root() { if [[ "$(id -u)" == 0 ]]; then "$@"; else sudo "$@"; fi; }
+    if ! command -v pg_lsclusters >/dev/null 2>&1; then
+      echo "Installing PostgreSQL (apt)…"
+      as_root apt-get update -qq && as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq postgresql >/dev/null
+    fi
+    # The first cluster pg_lsclusters lists; the app connects to its port.
+    read -r PG_VER PG_NAME PG_PORT PG_STATUS _ < <(pg_lsclusters -h | head -n 1) \
+      || { echo "PostgreSQL is installed but has no cluster (pg_lsclusters lists none); create one with pg_createcluster." >&2; exit 1; }
+    if [[ "$PG_STATUS" != online* ]]; then
+      echo "Starting the local PostgreSQL cluster $PG_VER/$PG_NAME…"
+      as_root pg_ctlcluster "$PG_VER" "$PG_NAME" start 2>/dev/null || as_root service postgresql start
+    fi
+    for _ in $(seq 1 30); do pg_admin -c 'SELECT 1' >/dev/null 2>&1 && break; sleep 1; done
+    PG_OWNER=authority_demo
+    # 32 hex digits, made here; anything else in the file is replaced, since it goes into SQL run as postgres.
+    if [[ ! -f "$WORK/postgres-password" || ! "$(<"$WORK/postgres-password")" =~ ^[0-9a-f]{32}$ ]]; then
+      rm -f "$WORK/postgres-password"   # so the new file gets the umask's mode, not the old one's
+      (umask 077; od -An -tx1 -N16 /dev/urandom | tr -d ' \n' > "$WORK/postgres-password")
+    fi
+    # On standard input, so the password is on no command line. No CREATEDB: this script creates both databases.
+    printf "DO \$\$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '%s') THEN CREATE ROLE %s; END IF; END \$\$;\nALTER ROLE %s WITH LOGIN NOCREATEDB NOSUPERUSER PASSWORD '%s';\n" \
+      "$PG_OWNER" "$PG_OWNER" "$PG_OWNER" "$(cat "$WORK/postgres-password")" | pg_admin >/dev/null
+    PG_BASE="Host=127.0.0.1;Port=$PG_PORT;Username=$PG_OWNER;Password=$(cat "$WORK/postgres-password")"
+  fi
+  stop_app
+  for db in "$PG_APP_DB" "$PG_AUTH_DB"; do
+    if [[ "$FRESH" == 1 ]]; then
+      echo "Dropping the database $db"
+      pg_admin -c "DROP DATABASE IF EXISTS \"$db\" WITH (FORCE)"
+    fi
+    if [[ "$(pg_admin -c "SELECT count(*) FROM pg_database WHERE datname = '$db'")" == 0 ]]; then
+      pg_admin -c "CREATE DATABASE \"$db\" TEMPLATE template0 ENCODING 'UTF8' LOCALE_PROVIDER icu ICU_LOCALE 'en-US'${PG_OWNER:+ OWNER $PG_OWNER}"
+    fi
+    # Only the owner connects (by default every role may).
+    pg_admin -c "REVOKE CONNECT, TEMPORARY ON DATABASE \"$db\" FROM PUBLIC"
+  done
+fi
+
 # 5. Start in the background with production-equivalent configuration.
 stop_app
 echo "Starting on $BASE (log: $WORK/app.log)"
@@ -121,9 +222,15 @@ echo "Starting on $BASE (log: $WORK/app.log)"
   cd "$WORK/pub"
   export ASPNETCORE_ENVIRONMENT=Production
   export ASPNETCORE_URLS="$BASE"
-  export DefaultDatabaseProvider=Sqlite
-  export ConnectionStrings__SqliteAppConnection="Data Source=$WORK/data/db/app.db;Cache=Shared;Foreign Keys=True"
-  export ConnectionStrings__SqliteAuthConnection="Data Source=$WORK/data/db/auth.db;Cache=Shared;Foreign Keys=True"
+  if [[ "$POSTGRES" == 1 ]]; then
+    export DefaultDatabaseProvider=Postgres
+    export ConnectionStrings__PostgresAppConnection="$PG_BASE;Database=$PG_APP_DB;Maximum Pool Size=15"
+    export ConnectionStrings__PostgresAuthConnection="$PG_BASE;Database=$PG_AUTH_DB;Maximum Pool Size=15"
+  else
+    export DefaultDatabaseProvider=Sqlite
+    export ConnectionStrings__SqliteAppConnection="Data Source=$WORK/data/db/app.db;Cache=Shared;Foreign Keys=True"
+    export ConnectionStrings__SqliteAuthConnection="Data Source=$WORK/data/db/auth.db;Cache=Shared;Foreign Keys=True"
+  fi
   export DataProtection__KeysPath="$WORK/data/keys"
   export Mugshots__StoragePath="$WORK/data/uploads/mugshots"
   export Demo__AdminPassword="${DEMO_ADMIN_PASSWORD:-Local-Admin-1!}"
@@ -135,9 +242,10 @@ echo "Starting on $BASE (log: $WORK/app.log)"
 
 # 6. Wait for readiness. Poll HTTP rather than grepping the log: at the production log
 #    level (Warning) the "Demo account ready" Information line is never written.
+STARTED_AT=$SECONDS
 for _ in $(seq 1 90); do
   if curl -fs -o /dev/null "$BASE/Account/Login"; then
-    echo "Ready: $BASE  (click 'Explore the live demo', or sign in as admin@demo.authorityrecords.dev)"
+    echo "Ready after $((SECONDS - STARTED_AT)) s: $BASE  (click 'Explore the live demo', or sign in as admin@demo.authorityrecords.dev)"
     exit 0
   fi
   if ! kill -0 "$(cat "$WORK/app.pid")" 2>/dev/null; then

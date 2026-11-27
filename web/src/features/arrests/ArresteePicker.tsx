@@ -93,12 +93,23 @@ export function ArresteePicker({ current, staged, editing, onChoose, onUndo, onA
   );
 }
 
-function NameSearch({
+/** The name index search, people only (also the new-arrest screen's arrestee search). */
+export function NameSearch({
   onChoose,
   onActivity,
+  label = 'Change the arrestee',
+  id = searchId,
+  fieldError,
+  onTyped,
 }: {
   onChoose: (name: { id: string; label: string }) => void;
   onActivity?: (() => void) | undefined;
+  label?: string;
+  id?: string;
+  /** A validation error for the arrestee, shown on the search. */
+  fieldError?: string | undefined;
+  /** What is typed, when it is a name term (never an identifier): the new-name dialog starts from it. */
+  onTyped?: ((term: string) => void) | undefined;
 }) {
   const [text, setText] = useState('');
   const blocked = looksLikeIdentifier(text);
@@ -109,8 +120,9 @@ function NameSearch({
   return (
     <>
       <SearchComboBox<NameResult>
-        id={searchId}
-        label="Change the arrestee"
+        id={id}
+        label={label}
+        error={fieldError}
         // The name index search matches one part of the name (NameContains: the last, first or middle name), so
         // "Doe, John" finds nothing; the hint and the empty text say what it takes, never to add the person.
         description={blocked ? identifierNotSearched : 'Part of the last, first or middle name, such as "Doe".'}
@@ -118,6 +130,7 @@ function NameSearch({
         onInputChange={(value) => {
           setText(value);
           onActivity?.();
+          onTyped?.(safeNameTerm(value) ?? '');
         }}
         items={items}
         getKey={(n) => n.id}

@@ -132,6 +132,58 @@ public sealed class AgencyRolePermissionsTests : IDisposable
     }
 
     [Fact]
+    public async Task Nobody_grants_a_permission_they_do_not_hold_but_anyone_may_take_one_away()
+    {
+        // D37: agency A's administrators no longer hold audit.read (taking it away is always allowed).
+        ActAs(RoleNames.Admin, AgencyA);
+        var admin = (await Send(new GetAgencyRolesQuery())).Single(r => r.Name == RoleNames.Admin);
+        var withoutAudit = admin.Permissions.Where(p => p != Permissions.AuditRead).ToList();
+        var version = await Send(new SetAgencyRolePermissionsCommand(RoleNames.Admin, withoutAudit, admin.Version));
+        Assert.False(CurrentUserHas(Permissions.AuditRead));
+
+        // Nor may they give it to another role, or back to their own, a reset to the default included.
+        var dispatcher = (await Send(new GetAgencyRolesQuery())).Single(r => r.Name == RoleNames.Dispatcher);
+        var toDispatcher = await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new SetAgencyRolePermissionsCommand(
+            RoleNames.Dispatcher, [.. dispatcher.Permissions, Permissions.AuditRead, Permissions.RecordsExport], dispatcher.Version)));
+        Assert.Contains("You don't hold: audit.read.", toDispatcher.Message);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new SetAgencyRolePermissionsCommand(
+            RoleNames.Admin, [.. withoutAudit, Permissions.AuditRead], version)));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new SetAgencyRolePermissionsCommand(
+            RoleNames.Admin, RolePermissions.For(RoleNames.Admin).ToList(), version)));
+        Assert.False(CurrentUserHas(Permissions.AuditRead));
+        ActAs(RoleNames.Dispatcher, AgencyA);
+        Assert.False(CurrentUserHas(Permissions.AuditRead));
+
+        // What they hold they may still give, and what a role already has may stay.
+        ActAs(RoleNames.Admin, AgencyA);
+        await Send(new SetAgencyRolePermissionsCommand(
+            RoleNames.Dispatcher, [.. dispatcher.Permissions, Permissions.RecordsExport], dispatcher.Version));
+        var command = (await Send(new GetAgencyRolesQuery())).Single(r => r.Name == RoleNames.Command);
+        Assert.Contains(Permissions.AuditRead, command.Permissions);
+        await Send(new SetAgencyRolePermissionsCommand(
+            RoleNames.Command, command.Permissions.Where(p => p != Permissions.RecordsExport).ToList(), command.Version));
+        Assert.Contains(Permissions.AuditRead, (await Send(new GetAgencyRolesQuery())).Single(r => r.Name == RoleNames.Command).Permissions);
+
+        // Another agency's administrators are not affected.
+        ActAs(RoleNames.Admin, AgencyB);
+        var dispatcherB = (await Send(new GetAgencyRolesQuery())).Single(r => r.Name == RoleNames.Dispatcher);
+        await Send(new SetAgencyRolePermissionsCommand(
+            RoleNames.Dispatcher, [.. dispatcherB.Permissions, Permissions.AuditRead], dispatcherB.Version));
+    }
+
+    [Fact]
+    public async Task A_restricted_access_permission_is_never_added_to_a_role_by_an_editor_who_lacks_it()
+    {
+        // D37 holds for role edits even for restricted access (D27): Admin does not hold protection-order.confidential by
+        // default, so it cannot put it on a role, its own or another; only the Records role holds it by default.
+        ActAs(RoleNames.Admin, AgencyA);
+        var supervisor = (await Send(new GetAgencyRolesQuery())).Single(r => r.Name == RoleNames.Supervisor);
+        var refused = await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new SetAgencyRolePermissionsCommand(
+            RoleNames.Supervisor, [.. supervisor.Permissions, Permissions.ProtectionOrderConfidential], supervisor.Version)));
+        Assert.Contains(Permissions.ProtectionOrderConfidential, refused.Message);
+    }
+
+    [Fact]
     public async Task A_save_over_someone_elses_change_is_refused()
     {
         ActAs(RoleNames.Admin, AgencyA);
@@ -226,6 +278,34 @@ public sealed class AgencyRolePermissionsTests : IDisposable
         Assert.Equal(
             roles.For(AgencyA, RoleNames.Admin).Order(StringComparer.Ordinal),
             shown.Single(r => r.Name == RoleNames.Admin).Permissions.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task An_agencys_Admin_role_neither_grants_nor_takes_away_agency_setup()
+    {
+        // Roadmap 1.26: a stored Admin row that names jurisdiction.agency-setup, and one that drops everything it can.
+        await using (var db = CreateDb())
+        {
+            var adminA = AgencyRole.Create(JurisdictionId, AgencyA, RoleNames.Admin);
+            adminA.SetPermissions([.. RolePermissions.For(RoleNames.Admin), Permissions.AgencySetUp], RolePermissions.For(RoleNames.Admin).ToArray());
+            var adminB = AgencyRole.Create(JurisdictionId, AgencyB, RoleNames.Admin);
+            adminB.SetPermissions([.. RolePermissions.LockedFor(RoleNames.Admin)], RolePermissions.For(RoleNames.Admin).ToArray());
+            db.AgencyRoles.AddRange(adminA, adminB);
+            await db.SaveChangesAsync();
+        }
+
+        using var scope = _provider.CreateScope();
+        var roles = scope.ServiceProvider.GetRequiredService<IAgencyRolePermissions>();
+        static bool IsAdmin(string role) => role == RoleNames.Admin;
+        var user = Guid.NewGuid();
+
+        Assert.DoesNotContain(Permissions.AgencySetUp, roles.For(AgencyA, RoleNames.Admin));
+        // A's own administrator, working in A: the row does not grant it.
+        Assert.False(roles.IsGrantedToUser(AgencyA, AgencyA, user, Permissions.AgencySetUp, IsAdmin));
+        Assert.False(roles.IsGranted(AgencyA, Permissions.AgencySetUp, IsAdmin));
+        // A jurisdiction admin who is a member of both, working in either: decided by the home agency alone.
+        Assert.True(roles.IsGrantedToUser(AgencyA, Guid.Empty, user, Permissions.AgencySetUp, IsAdmin));
+        Assert.True(roles.IsGrantedToUser(AgencyB, Guid.Empty, user, Permissions.AgencySetUp, IsAdmin));
     }
 
     [Fact]

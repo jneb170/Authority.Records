@@ -7,7 +7,7 @@ import { useController, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useBlocker, useNavigate } from '@tanstack/react-router';
-import { ExternalLink, MapPin } from 'lucide-react';
+import { ExternalLink, MapPin, Plus } from 'lucide-react';
 import { useAgencySettings, type AgencySettings } from '../../api/agency';
 import { ApiProblem, ProblemCodes } from '../../api/problems';
 import { Permissions } from '../../auth/permissions';
@@ -15,6 +15,8 @@ import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ErrorSummary, Form, FormTextField, applyServerErrors, fieldId, serverFieldKey } from '../../components/form';
+import { PrintReportButton } from '../../components/DownloadButtons';
+import { useEditBaseVersion, useRefreshFromRead } from '../../components/formRefresh';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusBadge } from '../../components/StatusBadge';
@@ -25,6 +27,7 @@ import { useRecordLock } from '../../locks/useRecordLock';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import { formatInstant, resolveLocal, utcInstant } from '../../time/zonedTime';
 import { NotFoundScreen } from '../../layout/NotFoundScreen';
+import { unlessDeleted } from '../../api/deletedRecords';
 import { locationQuery } from '../../api/lookups';
 import {
   incidentChargesQuery,
@@ -32,18 +35,19 @@ import {
   incidentLockRoutes,
   incidentQuery,
   incidentReviewQuery,
-  unlessDeleted,
+  printIncidentReport,
   saveIncident,
   type Incident,
 } from './api';
 import { DuplicateWarning } from './DuplicateWarning';
-import { focusAfterDialog } from './focusAfterDialog';
+import { focusAfterDialog } from '../../components/focusAfterDialog';
 import { incidentEditability } from './editability';
 import { takeHandover } from './handover';
 import { LifecycleBar } from './LifecycleBar';
 import { lifecycleActions, readinessStep } from './lifecycle';
-import { NarrativesSection } from './NarrativesSection';
-import { incidentApproval } from './review/approval';
+import { NarrativesSection } from '../../components/NarrativesSection';
+import { incidentNarrativeOwner } from './incidentNarratives';
+import { incidentApproval, reviewGates } from './review/approval';
 import { ReadinessPanel } from './ReadinessPanel';
 import { ReviewSlot } from './review/ReviewSlot';
 import { StateBanners } from './StateBanners';
@@ -156,12 +160,12 @@ function IncidentEditor({
   // The location is a form value without a text input: bind it, so choosing one re-renders and marks the form dirty.
   const { field: location } = useController({ name: 'locationId', control });
 
-  // A fresh read of the record (after a save, on focus, after Modify) replaces every value the user has not edited, and
-  // keeps the edits: a change another user saved while this user's lock had lapsed shows up, and is not sent back as
-  // this screen first loaded it (withLatest does the same for the save itself).
-  useEffect(() => {
-    reset(defaults, { keepDirtyValues: true });
-  }, [defaults, reset]);
+  // A fresh read of the record replaces every value the user has not edited, and keeps the edits and the dirty state
+  // (components/formRefresh.ts; withLatest does the same for the save itself).
+  // From Save to its end (the cache updated, the reads refreshed, the form reset): no refresh, and no second Save.
+  const [sending, setSending] = useState(false);
+  const sendingRef = useRef(false);
+  useRefreshFromRead(form, defaults, { paused: sending });
 
   // Renew the lock on input, as the Blazor page does on activity.
   useEffect(() => {
@@ -209,13 +213,9 @@ function IncidentEditor({
     setStaged(change);
   };
   const pending = formState.isDirty || hasStagedCharges(staged);
-  // The version the edits on screen began from (#278): the record as shown when the first change was made. While
-  // nothing is changed it follows each read; from the first change it stays, so a save over a version someone else
-  // saved meanwhile (after a lapse or a take-over) is refused with `concurrency` rather than undoing their work.
-  const baseVersion = useRef(incident.version);
-  useEffect(() => {
-    if (!pending) baseVersion.current = incident.version;
-  });
+  // The version the edits on screen began from (#278), sent with the save: refused with `concurrency` if someone saved
+  // meanwhile (after a lapse or a take-over).
+  const baseVersion = useEditBaseVersion(incident.version, pending);
   // The record carries the holder's id only; a refused Modify (409) names them. The banner takes that name, and the
   // take-over it offers, only while the refusal names the holder the record shows (`userId`).
   const holder = incident.isLocked
@@ -232,6 +232,10 @@ function IncidentEditor({
   };
 
   const save = async (values: IncidentFormValues, keepLock = false): Promise<boolean> => {
+    // Enter in a field, the hotkey and the button all come here: one save at a time.
+    if (sendingRef.current) return false;
+    sendingRef.current = true;
+    setSending(true);
     setSaveError(undefined);
     setUnplaced([]);
     setSaved(false);
@@ -261,6 +265,9 @@ function IncidentEditor({
         setSaveError(e);
       }
       return false;
+    } finally {
+      sendingRef.current = false;
+      setSending(false);
     }
   };
   const submit = handleSubmit(
@@ -282,11 +289,12 @@ function IncidentEditor({
   // Whether the agency requires approval now: the report's review says (review/approval.ts). A deleted report has none.
   const { data: review } = useQuery({
     ...incidentReviewQuery(incident.id),
-    enabled: unlessDeleted(queryClient, incident.id),
+    enabled: unlessDeleted(queryClient, incidentKeys.detail(incident.id)),
     retry: false,
   });
   const approval = incidentApproval(review);
-  const actions = lifecycleActions(incident, user, editing, heldByOther, approval);
+  const gates = reviewGates(review, incident);
+  const actions = lifecycleActions(incident, user, editing, heldByOther, gates);
   const readinessRef = useRef<HTMLDivElement>(null);
   const doneRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -298,7 +306,7 @@ function IncidentEditor({
     new: hasPermission(user, Permissions.incidentWrite) ? () => void navigate({ to: '/incidents/new' }) : undefined,
     // Also on a record someone else holds: the refusal names them and says whether this user may take over.
     modify: canEdit && !editing && !lock.takenOver ? () => void lock.startEditing() : undefined,
-    save: editing && !formState.isSubmitting ? () => void submit() : undefined,
+    save: editing && !formState.isSubmitting && !sending ? () => void submit() : undefined,
     release: editing ? () => void release() : undefined,
   });
 
@@ -346,10 +354,22 @@ function IncidentEditor({
           </>
         }
         actions={
-          <a className={styles.secondaryLink} href={`/incidents/${incident.recordNumber}`}>
-            <ExternalLink aria-hidden="true" />
-            Open in the classic view
-          </a>
+          <>
+            {/* A deleted report has no print (the route answers 404 for it). */}
+            {!incident.isDeleted && (
+              <PrintReportButton
+                user={user}
+                readPermission={Permissions.incidentRead}
+                print={printIncidentReport(incident.id)}
+                fallbackName={`incident-${incident.recordNumber}.pdf`}
+                hasUnsavedChanges={editing && pending}
+              />
+            )}
+            <a className={styles.secondaryLink} href={`/incidents/${incident.recordNumber}`}>
+              <ExternalLink aria-hidden="true" />
+              Open in the classic view
+            </a>
+          </>
         }
       />
 
@@ -378,7 +398,7 @@ function IncidentEditor({
           </StatusMessage>
         </div>
       )}
-      <StateBanners incident={incident} zone={zone} clock={clock} approval={approval} review={review} />
+      <StateBanners incident={incident} zone={zone} clock={clock} approval={approval} />
       {/* Deleted, voided, closed and archived reports already say so in StateBanners. */}
       {!canEdit &&
         !incident.isLocked &&
@@ -388,14 +408,30 @@ function IncidentEditor({
         incident.status !== 'Archived' &&
         editability.reason && <StatusMessage kind="info">{editability.reason}</StatusMessage>}
 
-      <ReviewSlot incident={incident} />
+      <ReviewSlot
+        incident={incident}
+        // Submitting freezes the report as saved: not while it is being edited or the lock taken, not with values
+        // still unsaved on screen (after a lapsed or lost lock, or handed over from Create report), and not while
+        // someone else holds it.
+        hold={
+          lock.mode === 'lapsed' || lock.mode === 'lost'
+            ? 'lapsed'
+            : lock.mode !== 'view' || unsaved
+              ? 'editing'
+              : heldByOther
+                ? 'heldByOther'
+                : undefined
+        }
+        zone={zone}
+        clock={clock}
+      />
 
       <LockBanner
         form={formId}
         lock={lock}
         holder={holder}
         canEdit={canEdit}
-        isSaving={formState.isSubmitting}
+        isSaving={formState.isSubmitting || sending}
         onRelease={() => void release()}
         shortcuts={{
           modify: showBinding(bindings?.modify),
@@ -408,6 +444,7 @@ function IncidentEditor({
         incident={incident}
         actions={actions}
         pending={pending}
+        isSaving={sending}
         save={saveForTransition}
         onEditingEnded={async (a) => {
           // Close leaves edit mode and lets the lock go; void and delete release it on the server.
@@ -430,7 +467,7 @@ function IncidentEditor({
         <ReadinessPanel
           ref={readinessRef}
           incidentId={incident.id}
-          next={readinessStep(incident, approval)}
+          next={readinessStep(incident, gates, editing)}
           targets={{
             OccurredOn: [fieldId(formId, 'occurredOn')],
             Location: [fieldId(formId, 'locationId'), 'incident-location'],
@@ -596,11 +633,12 @@ function IncidentEditor({
               Narratives
             </h2>
             <NarrativesSection
-              incidentId={incident.id}
+              owner={incidentNarrativeOwner(incident.id, user, {
+                isEditing: editing && editability.sections.narratives,
+                onActivity: () => lock.noteActivity(),
+              })}
               user={user}
               settings={settings}
-              isEditing={editing && editability.sections.narratives}
-              onActivity={() => lock.noteActivity()}
               addTitleId="new-narrative-title"
               headingId="sec-narratives"
             />
@@ -630,6 +668,25 @@ function IncidentEditor({
             <dt>Updated</dt>
             <dd>{formatInstant(utcInstant(incident.updatedAtUtc), zone, clock)}</dd>
           </dl>
+          {/* A new arrest from this report (/app/arrests/new?incident=, #311): it starts with this report as the primary
+              incident and comes back here. Offered with arrest.write; not on a deleted report (not found). A voided or
+              archived report takes no new arrest link (incident.link.voided, incident.link.archived, #317; the
+              conductor's ruling of 2026-11-27), nor one waiting for review (IncidentReviewFreeze,
+              incident.review.pending): the card says so instead of offering a form that cannot be saved. */}
+          {hasPermission(user, Permissions.arrestWrite) &&
+            !incident.isDeleted &&
+            (incident.isVoided ? (
+              <p className={styles.muted}>A voided report takes no new arrests.</p>
+            ) : incident.status === 'Archived' ? (
+              <p className={styles.muted}>An archived report takes no new arrests.</p>
+            ) : incident.reviewStatus === 'Pending' ? (
+              <p className={styles.muted}>An arrest can be added to this report once its review is decided.</p>
+            ) : (
+              <Link className={styles.secondaryLink} to="/arrests/new" search={{ incident: incident.id }}>
+                <Plus aria-hidden="true" />
+                Add arrest
+              </Link>
+            ))}
           {/* The related records view moves here with 1.25 slice F; until then it is the classic page's. */}
           <a className={styles.secondaryLink} href={`/incidents/${incident.recordNumber}/relationships`}>
             <ExternalLink aria-hidden="true" />

@@ -31,7 +31,7 @@ with the rule book's changes. After every merge of `master`, re-check `web/opena
   - Link and unlink incidents (incident search), make one primary; staged and sent in the one save, reconciled with
     the newest read; a refusal for an incident under review shown on the Incidents section, naming the staged
     incidents that wait for review.
-- [ ] **PR 3b. Location and charges, under the lock** (in review), with the shared `LocationPicker`, `ChargePicker`
+- [x] **PR 3b. Location and charges, under the lock** (#301, merged 2026-11-27), with the shared `LocationPicker`, `ChargePicker`
   and `useDebounced` from `web/src/components/` (#282).
   - The location: the shared picker in Modify (search, or a new location), a form field sent as typed or, untouched,
     as the newest read has it; read mode shows its address, linked to its record.
@@ -42,11 +42,27 @@ with the rule book's changes. After every merge of `master`, re-check `web/opena
     someone else's (made while this user's lock had lapsed) is refused. A 409 `concurrency` ends the edit as a lost
     lock does: the lock is released, the values stay on screen read only, Save and Modify go, focus moves to the
     message, and "Show the newest version" resets the form.
-- [ ] **PR 4. New arrest.**
+- [x] **PR 4. New arrest** (#311).
   - `/app/arrests/new`, and `?incident=<id>` from an incident.
-  - One screen: arrestee, time, number, type, primary and other incidents, location and charges, saved in one step.
-  - "Save and new"; New (button and hotkey) opens it.
-- [ ] **PR 5. Lifecycle and narratives.**
+  - One screen: arrestee, time, number, type, primary and other incidents, location and charges, saved in one press.
+  - "Create and start another"; New (button and hotkey) opens it.
+- [ ] **PR 4b. A new name from the new-arrest form** (in review). "New name…" (name.write): last, first, middle,
+  date of birth, sex and race; the index searched first (`POST /names/matches`) with a match to choose instead; the
+  create carries the matches passed over, and the server's duplicate check is the shared review panel
+  (`components/DuplicateReview.tsx`, `api/names.ts`, #315). Also: a link refused for a voided or archived incident
+  (`incident.link.voided`, `incident.link.archived`, #317) is named and marked on its row from the refusal's
+  `incidentId`, and the pickers leave out archived incidents as well as voided ones.
+- [x] **PR 5a. Lifecycle** (#327). Open, Finalize, Close, Archive (once final), Delete for a draft, with Undo on
+  the list. Outside edit mode, and only while nobody else holds the lock.
+  - After a delete no read of the arrest runs again: each one's `enabled` asks the cache when a fetch is decided
+    (`unlessDeleted`, `api.ts`), and Undo clears the mark.
+  - A save refused for a link to a voided or archived incident (`record.voided`, `record.archived`) is shown on the
+    Incidents section in the server's words, everything staged kept.
+  - A newer read never wipes an edit the last render had not shown (`keepDirtyValues`, `keepDirty`).
+- [x] **PR 5b. Narratives** (#335), on the shared narratives card (`components/NarrativesSection.tsx`, #318):
+  add, edit under the narrative's own lock, delete, while the arrest is being edited in Draft or Open
+  (`arrestNarratives.ts`). The record's refresh and edit version move onto the shared `formRefresh` hooks.
+- [ ] **PR 5. Lifecycle and narratives** (split into 5a and 5b above).
   - Open, finalize, close, archive, delete, with restore offered after a delete.
   - Narratives: list, add, edit under the narrative's own lock, delete.
   - Lock take-over is the shared `LockBanner`'s (#265, on `master` since PR 3): the record passes `holder.userId`, has no
@@ -228,6 +244,8 @@ column:
     linked.
   - In edit mode (PR 3), "Link incident" searches `/incidents/search`, and the primary has no Remove, because the
     server refuses it. Making another linked incident primary is one action.
+  - A Voided incident is not offered, in this picker or the new-arrest one: linking to one is refused (the conductor's
+    ruling, 2026-11-27). The filter is the client's until the search has its own; a refusal still shows here.
 - **Narratives** (PR 5): see [Narratives](#narratives). Until then the section lists them read-only.
 - **A record type the user cannot read is not rendered at all** (the conductor's rule from QA, 2026-11-26): its
   module switched off for the agency, or its read permission missing, both of which `/auth/me` reports as a missing
@@ -381,7 +399,9 @@ what the create could not take.
 3. **Arrest number.** Optional, "Generated when left blank", as the server does.
 4. **Arrest type.** Required when the agency's setting says so.
 5. **Primary incident** and **other incidents**, by search.
-   - From an incident (`?incident=<incident id>`), the incident is the primary, and Cancel and Save go back to it.
+   - From an incident (`?incident=<incident id>`), the incident is the primary. Create waits until it is read.
+     Cancel goes back to it; a created arrest opens with "Back to incident …" in its notice, since the incident screen
+     would not say the arrest was created.
      The incident screens' "Add arrest" opens this screen (their PR 5; the conductor is told).
 6. **Location**, by the shared location picker.
 7. **Charges**, by the charge picker filtered to the arrest date. They are staged in a list with Remove.
@@ -404,7 +424,7 @@ incident, location and zone.
     are not offered at all (`arrest.read` is needed for them).
 - **The links are checked on the read-back.** An incident that the create dropped (not found in the agency) is named
   in a warning on the record.
-- Afterwards it goes to the record ("Arrest #n created."), or back to the incident.
+- Afterwards it goes to the record ("Arrest #n created.", with a link back to the incident it was started from).
 - "Save and new" keeps the incident (when there was one) and clears the rest.
 
 Escape with data entered asks before discarding. Escape that a picker or dialog handles (`leftToControl`) does not ask.
@@ -412,30 +432,29 @@ A 429 `demo-limit` is shown as its problem, with the data kept.
 
 ### Lifecycle (PR 5)
 
-The record's actions, in the Record section and the header's action menu, each with a `ConfirmDialog` that says what
-it does, using the classic page's wording:
+The record's actions, in the Record section's **Status** card, each with a `ConfirmDialog` that says what it does,
+using the classic page's wording. All of them are offered outside edit mode only, never while edits wait unsaved
+(after a lapsed or lost lock, or a version conflict) or while Modify is taking the lock, and not while another user's
+lock is recorded (see "Decisions taken"):
 
 | Action | Shown when | Note |
 |---|---|---|
-| Open | status Draft, `arrest.write`, nobody else holds a live lock | "Its status changes from Draft to Open." |
-| Finalize | status Open or Closed, not yet final, `arrest.write`, nobody else holds a live lock | "It is marked final. Closing its incidents requires it." The server is the one that decides |
-| Close | status Open, `arrest.write`, and the user is editing (holds the lock) | "After closing you can archive it, or release it. A closed arrest cannot be edited or locked again." The 422 with the agency's unmet rules is shown as the server words it |
-| Archive | status Closed, and the user still holds the lock | "Archiving cannot be undone." |
-| Delete | status Draft, `arrest.delete`, and the user is editing | The owner decided on 2026-11-26 that only a draft arrest can be deleted (the conductor's note); the server enforces it |
+| Open | status Draft, `arrest.write` | "Its status changes from Draft to Open." |
+| Finalize | status Open or Closed, not yet final, `arrest.write` | "It is marked final. Closing its incidents requires it, and it must be final before it is archived." The server is the one that decides |
+| Close | status Open, `arrest.write` | "A closed arrest cannot be edited. Once it is final it can be archived." The 422 with the agency's unmet rules is shown as the server words it |
+| Archive | status Closed and final, `arrest.write` | "Archiving cannot be undone. An archived arrest is the permanent record." A closed arrest that is not final is offered Finalize first |
+| Delete | status Draft, `arrest.delete` | The owner decided on 2026-11-26 that only a draft arrest can be deleted (the conductor's note). The server does not refuse a delete in another status yet (see [API gaps](#api-gaps)) |
 
-- **Close is offered only while editing**, as on the classic page. After Close the screen keeps the lock, makes the
-  fields read only, and offers only Archive and Release. Closing outside edit mode would leave an arrest nobody can
-  archive, because a Closed arrest cannot be locked.
-- **Once that lock is released or lapses**, the arrest cannot be archived from any screen; the Record section says so
-  (see [API gaps](#api-gaps)).
-- **Open and Finalize** are offered outside edit mode as well: their handlers check only that nobody else is editing.
-- **While another user holds a live lock**, the shared `LockBanner` offers Modify (and take-over where the server
-  allows it). The lifecycle actions are not shown, because the server refuses them, and the banner says why.
-- **Unsaved edits** are saved or discarded first (see [Editing](#record-apparrestsarrestid)), and every action renews
-  the lock first while editing.
+- **No action needs this user's lock.** Every handler checks only that nobody else is editing
+  (`RecordLockRules.EnsureNotBeingEditedByAnother`), so Close and Archive are offered outside edit mode, and a closed
+  arrest can be archived once it is final.
+- **While another user holds the lock**, the shared `LockBanner` says who; the lifecycle actions are not shown,
+  because the server refuses them.
+- **After an action**, the result takes focus (the button pressed may be gone), and the arrest and its incidents are
+  read again; after a refusal too, so the buttons and the banner follow the server.
 - **One function.** The table is the classic page's button visibility in one tested function (`arrestActions`), not
   a lifecycle the client enforces. An unknown status offers nothing. Every action still shows the server's refusal as
-  a `ProblemMessage`, and the record is read again after every action. When the API serves the actions it allows, the
+  a `ProblemMessage`, and the record is read again after every action, refused or not. When the API serves the actions it allows, the
   screen uses that instead and deletes the function (see [API gaps](#api-gaps)).
 
 After a delete the screen goes to the list with "Arrest #n deleted." and an "Undo" that restores it
@@ -452,10 +471,17 @@ The section lists the narratives in display order, with title, the start of the 
 - Edit (`records.write` and `arrest.write`) uses the narrative's own lock (`/narratives/{id}/lock`, with the
   agency's `narrativeLockTimeoutSeconds`), separate from the arrest's.
 - Delete is for `records.delete` and `arrest.write`.
-- Add, edit and delete are offered only while the arrest is Draft or Open. The server refuses all three once it is
-  closed, archived or deleted.
-- Add, edit and delete do not wait for the arrest's Save, as on the classic page, and the section says so. While the
-  arrest is being edited they renew its lock first.
+- Add, edit and delete are offered only while the arrest is being edited (Modify) in Draft or Open, as on the
+  classic page. The server refuses all three once it is closed, archived, void or deleted
+  (`IncidentNarrativeGuard.EnsureMayWriteOwnerRecordAsync`), and without `arrest.write`.
+- The card is the incident screens' (`components/NarrativesSection.tsx`), with the arrest as its owner
+  (`arrestNarratives.ts`); it is not rendered at all without `records.read`.
+- Add, edit and delete do not wait for the arrest's Save, as on the classic page, and the section says so. Typing in
+  a narrative renews the arrest's lock too (the card's `onActivity`), so a long narrative does not let it lapse.
+- Text typed into "Add a narrative" goes with the screen when a Draft is deleted from view mode (unless the card's
+  leave guard stops the navigation); the server would refuse it on a deleted arrest anyway.
+- After the arrest is deleted in this tab, its narratives are not read again: the owner's read answers from the cache
+  (`arrestNarratives.ts`), since the shared card sets the query's `enabled` itself.
 
 ## Keyboard and accessibility
 
@@ -479,7 +505,9 @@ The section lists the narratives in display order, with title, the start of the 
 `web/src/auth/permissions.ts` gains `arrestWrite`, `arrestDelete`, `recordsWrite` and `recordsDelete`. The incident
 branch already adds `chargeRead`, `picklistRead` and `locationWrite`; merge, do not duplicate. The navigation entry
 keeps `anyOf: [arrest.read]`, as `NavMenu.razor` has it. Permissions only hide what the server refuses, and every
-call still handles a 403.
+call still handles a 403. Every arrest route (the list, a record by id or number, a new arrest) answers "Page not
+found" to a user without `arrest.read` (`requireRead` in `web/src/layout/areas.ts`, from #308), so a role with
+`arrest.write` alone reaches none of them.
 
 | Element | Shown for |
 |---|---|
@@ -503,9 +531,9 @@ agency-setting approach of the lock take-over branch, or Vitest with a stubbed u
 | Filter panel | Open by default | Suspect and date are the usual way in; one less step |
 | SSN-shaped search terms | Not sent and not put in the URL, in every search box | An identifier must not travel in a URL (the Names API's rule) |
 | Changing the arrestee | The server copies the snapshot on save; the copy is edited in a second save | The API refuses a mask sent with a new name, and the screen must never handle the new number |
-| Charges and type on create | Create, then one locked save built from the 201 body | One step for the officer; the contract lacks both (gap below); a failed second step keeps the data staged on the record |
-| Close | Only while editing; then Archive or Release | A Closed arrest cannot be locked, and Archive needs the lock |
-| Other lifecycle buttons | The classic page's visibility in one tested function; Open and Finalize also outside edit mode | The API does not say which actions it allows; the server still refuses, and the function goes when it does |
+| Charges and type on create | Create, then one save of the Draft built from the 201 body, without the lock (a Draft saves without it, as `Arrest.UpdateDetails` allows and the incident create does) | One step for the officer; the contract lacks both (gap below); a failed second step opens the arrest in Modify with them staged and the server's answer shown |
+| Lifecycle actions | Outside edit mode only, never while edits wait unsaved (after a lapsed or lost lock, or a version conflict), and not while someone else holds the lock; Archive only once final | Every handler checks only that nobody else is editing (`RecordLockRules`), none needs this user's lock; a save or release first means no action runs over unsaved edits; Archive refuses a non-final arrest (`arrest.archive.not-final`), so Finalize is offered first |
+| Which actions are offered | The classic page's visibility by status in one tested function (`arrestActions`), within the rule above | The API does not say which actions it allows; the server still refuses, and the function goes when it does |
 | Date change on a time-unknown arrest | Requires a time | The server records any changed time as known; a legal record must not gain a midnight nobody entered |
 | Name quick-create | A search-before-create dialog in the form (`/names/matches`, `POST /names`) | The officer types each fact once and stays in one form |
 | "Copy current Name" | Classic link | Not possible over the API for the same name |
@@ -543,6 +571,11 @@ classic page.
     must take bare digits (the ID, local and CFS numbers), so the start of an SSN typed without separators is sent as
     `Q` at a typing pause; only a full SSN and the start of one typed with separators are held back (PR 3 review,
     round 3).
+14. ~~**Only a draft arrest can be deleted, on the server.**~~ On `master` with #317: a delete past Draft answers 422
+    `arrest.delete.not-draft` (`Arrest.Delete`), shown by the Status card as the server words it.
+15. ~~**A link-specific refusal code.**~~ On `master` with #317: `incident.link.voided` and `incident.link.archived`
+    (422, with `incidentId` and `incidentRecordNumber`) on the create, the save and the link commands. The Incidents
+    section names and marks the incident; `record.voided` and `record.archived` are only ever the arrest itself.
 
 Not gaps, but other tracks' work: the NIBRS arrestee segment (NIBRS track), arrest report printing (Data track, 1.7),
 booking (not in the sprint). The record screen leaves a place for each: a "NIBRS" section and a "Print" action appear

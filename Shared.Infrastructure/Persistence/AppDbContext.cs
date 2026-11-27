@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
@@ -15,6 +16,7 @@ using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Organization;
 using Shared.Infrastructure.Audit;
+using Shared.Infrastructure.Maintenance;
 using Shared.Infrastructure.Outbox;
 using System.Collections.Generic;
 using System.Linq.Expressions;
@@ -67,6 +69,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<NameReadModel> NameReadModels => Set<NameReadModel>();
     public DbSet<LocationReadModel> LocationReadModels => Set<LocationReadModel>();
     public DbSet<PropertyItemReadModel> PropertyItemReadModels => Set<PropertyItemReadModel>();
+    public DbSet<VehicleReadModel> VehicleReadModels => Set<VehicleReadModel>();
     public DbSet<MugshotReadModel> MugshotReadModels => Set<MugshotReadModel>();
     public DbSet<MugshotLinkReadModel> MugshotLinkReadModels => Set<MugshotLinkReadModel>();
     public DbSet<NarrativeReadModel> NarrativeReadModels => Set<NarrativeReadModel>();
@@ -98,6 +101,8 @@ public class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<Name> Names => Set<Name>();
     public DbSet<Location> Locations => Set<Location>();
     public DbSet<PropertyItem> PropertyItems => Set<PropertyItem>();
+    public DbSet<Vehicle> Vehicles => Set<Vehicle>();
+    public DbSet<VehiclePlate> VehiclePlates => Set<VehiclePlate>();
     public DbSet<ProtectionOrder> ProtectionOrders => Set<ProtectionOrder>();
     public DbSet<Mugshot> Mugshots => Set<Mugshot>();
     public DbSet<MugshotLink> MugshotLinks => Set<MugshotLink>();
@@ -117,6 +122,8 @@ public class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<CaseFilingExport> CaseFilingExports => Set<CaseFilingExport>();
     public DbSet<RecordOutput> RecordOutputs => Set<RecordOutput>();
     public DbSet<AgencyPrintLogo> AgencyPrintLogos => Set<AgencyPrintLogo>();
+    public DbSet<ReleaseRequest> ReleaseRequests => Set<ReleaseRequest>();
+    public DbSet<VictimPseudonym> VictimPseudonyms => Set<VictimPseudonym>();
     public DbSet<NameInvolvement> NameInvolvements => Set<NameInvolvement>();
     public DbSet<LocationInvolvement> LocationInvolvements => Set<LocationInvolvement>();
     public DbSet<PropertyInvolvement> PropertyInvolvements => Set<PropertyInvolvement>();
@@ -146,7 +153,8 @@ public class AppDbContext : DbContext, IApplicationDbContext
         ILogger<AppDbContext>? logger = null,
         IUserLookupService? userLookupService = null,
         IRecordAccessContext? recordAccess = null,
-        IUserOrganization? organization = null)
+        IUserOrganization? organization = null,
+        IOptions<ApplicationMaintenanceOptions>? maintenanceOptions = null)
         : base(options)
     {
         _tenantProvider = tenantProvider;
@@ -155,6 +163,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
         _userLookupService = userLookupService;
         _recordAccess = recordAccess;
         _organization = organization;
+        _immediateDispatchTimeout = ImmediateDispatchTimeoutOrDefault(maintenanceOptions?.Value);
     }
 
     private readonly IRecordAccessContext? _recordAccess;
@@ -224,7 +233,8 @@ public class AppDbContext : DbContext, IApplicationDbContext
         ILogger<AppDbContext>? logger = null,
         IUserLookupService? userLookupService = null,
         IRecordAccessContext? recordAccess = null,
-        IUserOrganization? organization = null)
+        IUserOrganization? organization = null,
+        IOptions<ApplicationMaintenanceOptions>? maintenanceOptions = null)
         : base(options)
     {
         _tenantProvider = tenantProvider;
@@ -233,6 +243,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
         _userLookupService = userLookupService;
         _recordAccess = recordAccess;
         _organization = organization;
+        _immediateDispatchTimeout = ImmediateDispatchTimeoutOrDefault(maintenanceOptions?.Value);
     }
 
     public override int SaveChanges()
@@ -354,32 +365,65 @@ public class AppDbContext : DbContext, IApplicationDbContext
         // Projection handlers are idempotent, so the outbox processor's later
         // dispatch is a safe no-op.
         if (domainEvents.Count > 0)
+            await DispatchCommittedEventsAsync(domainEvents, tenantId);
+
+        return result;
+    }
+
+    /// <summary>How long one committed event's in-process handlers may run (<see cref="ApplicationMaintenanceOptions.ImmediateDispatchTimeout"/>).</summary>
+    private readonly TimeSpan _immediateDispatchTimeout;
+
+    /// <summary>The longest timeout a <see cref="CancellationTokenSource"/> takes (about 24.8 days).</summary>
+    private static readonly TimeSpan LongestDispatchTimeout = TimeSpan.FromMilliseconds(int.MaxValue);
+
+    /// <summary>
+    /// The configured timeout: the default when it is not positive (zero would give up on every dispatch at once), and
+    /// at most <see cref="LongestDispatchTimeout"/> (a longer one, meant as "no timeout", would make every
+    /// <see cref="CancellationTokenSource"/> throw and leave every event to the outbox).
+    /// </summary>
+    private static TimeSpan ImmediateDispatchTimeoutOrDefault(ApplicationMaintenanceOptions? options)
+    {
+        var configured = options?.ImmediateDispatchTimeout;
+        if (configured is not { } timeout || timeout <= TimeSpan.Zero)
+            return new ApplicationMaintenanceOptions().ImmediateDispatchTimeout;
+        return timeout > LongestDispatchTimeout ? LongestDispatchTimeout : timeout;
+    }
+
+    /// <summary>
+    /// Brings the read models up to date with a save whose transaction has committed. Cancelling the caller's token
+    /// cannot stop it: that token (an HTTP request's <c>RequestAborted</c> when a browser aborts its fetch, a navigation,
+    /// a closed tab, a proxy timeout) was for the write, and the write has happened, so a search, list or count must show
+    /// it when the save returns. Each event has a token of its own that is cancelled after
+    /// <see cref="ApplicationMaintenanceOptions.ImmediateDispatchTimeout"/>. The dispatch still awaits its handlers: a
+    /// handler ends early only where it observes the token (between database commands; on SQLite a command waiting on a
+    /// locked database ends at the provider's command timeout), and a handler's own save starts a dispatch with a
+    /// timeout of its own. When an event fails (a handler error, or the cancelled token), it and the events after it are left to
+    /// the outbox processor rather than dispatched here out of order: a later event's handler may read what the failed
+    /// one should have written (a link projection copies the incident's number from the incident's read model). The
+    /// processor delivers them in <c>OccurredOnUtc</c> order. Nothing is lost: every outbox row was written in the same
+    /// transaction, and none is marked processed here.
+    /// </summary>
+    private async Task DispatchCommittedEventsAsync(IReadOnlyList<IDomainEvent> domainEvents, Guid? tenantId)
+    {
+        for (var i = 0; i < domainEvents.Count; i++)
         {
             try
             {
-                await _domainEventDispatcher.DispatchAsync(domainEvents, cancellationToken);
+                using var timeout = new CancellationTokenSource(_immediateDispatchTimeout);
+                await _domainEventDispatcher.DispatchAsync(domainEvents[i], timeout.Token);
             }
             catch (Exception ex)
             {
-                var aggregateIds = domainEvents
-                    .Select(domainEvent => domainEvent.AggregateId)
-                    .Distinct()
-                    .ToArray();
-                var eventTypes = domainEvents
-                    .Select(domainEvent => domainEvent.GetType().Name)
-                    .Distinct()
-                    .ToArray();
-
+                var leftToOutbox = domainEvents.Skip(i).ToList();
                 _logger.LogError(
                     ex,
                     "Immediate domain event dispatch failed after commit. Write model changes succeeded and the outbox will retry asynchronously. TenantId: {TenantId}; AggregateIds: {AggregateIds}; EventTypes: {EventTypes}",
                     tenantId,
-                    aggregateIds,
-                    eventTypes);
+                    leftToOutbox.Select(domainEvent => domainEvent.AggregateId).Distinct().ToArray(),
+                    leftToOutbox.Select(domainEvent => domainEvent.GetType().Name).Distinct().ToArray());
+                return;
             }
         }
-
-        return result;
     }
 
     /// <summary>
@@ -407,16 +451,20 @@ public class AppDbContext : DbContext, IApplicationDbContext
 
     /// <summary>
     /// Which agency's audit trail a row belongs to (issue #118): the owner of an agency-owned
-    /// aggregate; none for the shared master index (names, locations, identifiable property items), whose history every
+    /// aggregate or of its settings, picklists and roles (<see cref="IAgencyAudited"/>); none for the shared master index (names, locations, identifiable property items), whose history every
     /// agency in the jurisdiction can see; otherwise the acting user's agency, so that e.g.
     /// narratives and links written while working an incident stay with that agency.
     /// </summary>
     private static Guid? ResolveAuditAgencyId(AggregateRoot? aggregate, Guid? actorAgencyId) => aggregate switch
     {
         IAgencyOwned owned => owned.AgencyId,
+        // An agency's settings, picklists and roles: its own trail, even when a jurisdiction admin changed them (1.26).
+        IAgencyAudited { AgencyId: var agencyId } when agencyId != Guid.Empty => agencyId,
         // An item that cannot be told apart is its agency's only (roadmap 1.10, D6), and so is its history.
         PropertyItem { IsIdentifiable: false } item => item.AgencyId,
-        Name or Location or PropertyItem => null,
+        // An unidentified vehicle is its agency's only (roadmap 1.9, D1), and so is its history.
+        Vehicle { IsIdentified: false } vehicle => vehicle.AgencyId,
+        Name or Location or PropertyItem or Vehicle => null,
         _ => actorAgencyId
     };
 
@@ -498,7 +546,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
     /// SQLite has no IDENTITY columns, so RecordNumber (a SqlServer identity column)
     /// is assigned here for newly added aggregates. Mirrors the SqlServer seeds
     /// (10000 for most aggregates, 20000 for Location, 30000 for Narrative, 40000 for
-    /// PropertyItem) and increments by one, keeping
+    /// PropertyItem, 50000 for Vehicle and for ProtectionOrder) and increments by one, keeping
     /// the short, sequential, URL-friendly numbers users expect. No-op on SqlServer.
     /// </summary>
     private void AssignSqliteRecordNumbers()
@@ -513,6 +561,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
         AssignSqliteRecordNumbers<Location>(seed: 20000);
         AssignSqliteRecordNumbers<Narrative>(seed: 30000);
         AssignSqliteRecordNumbers<PropertyItem>(seed: 40000);
+        AssignSqliteRecordNumbers<Vehicle>(seed: 50000);
         AssignSqliteRecordNumbers<ProtectionOrder>(seed: 50000);
     }
 
@@ -635,6 +684,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
             ["[DpsListVersion] IS NULL"] = "\"DpsListVersion\" IS NULL",
             ["[DpsListVersion] IS NOT NULL"] = "\"DpsListVersion\" IS NOT NULL",
             ["[IsDeleted] = 0"] = "\"IsDeleted\" = false",
+            ["[WithdrawnAtUtc] IS NULL"] = "\"WithdrawnAtUtc\" IS NULL",
         };
 
     // The annotation UseIdentityColumn(seed, increment) leaves on a property. Read by name because the
@@ -708,6 +758,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
         modelBuilder.Entity<Location>().Property(x => x.RecordNumber).ValueGeneratedNever();
         modelBuilder.Entity<Narrative>().Property(x => x.RecordNumber).ValueGeneratedNever();
         modelBuilder.Entity<PropertyItem>().Property(x => x.RecordNumber).ValueGeneratedNever();
+        modelBuilder.Entity<Vehicle>().Property(x => x.RecordNumber).ValueGeneratedNever();
         modelBuilder.Entity<ProtectionOrder>().Property(x => x.RecordNumber).ValueGeneratedNever();
 
         // datetime2 is SQL Server-specific; SQLite stores DateTime as TEXT.
@@ -855,6 +906,20 @@ public class AppDbContext : DbContext, IApplicationDbContext
         modelBuilder.Entity<PropertyItemReadModel>()
             .HasQueryFilter(QueryFilterNames.Agency,
                 p => !IsAgencyScoped || p.IsIdentifiable || p.AgencyId == CurrentAgencyId);
+
+        // Vehicles are a shared index, but a vehicle with no VIN, plate or owner-applied number is the
+        // entering agency's only (roadmap 1.9, D1). Named Agency, as for property items.
+        modelBuilder.Entity<Vehicle>()
+            .HasQueryFilter(QueryFilterNames.Agency,
+                v => !IsAgencyScoped || v.IsIdentified || v.AgencyId == CurrentAgencyId);
+        modelBuilder.Entity<VehicleReadModel>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, v => v.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<VehicleReadModel>()
+            .HasQueryFilter(QueryFilterNames.Agency,
+                v => !IsAgencyScoped || v.IsIdentified || v.AgencyId == CurrentAgencyId);
+        // A vehicle's plates are a child with no aggregate filters; they get the jurisdiction's by hand.
+        modelBuilder.Entity<VehiclePlate>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, p => p.JurisdictionId == CurrentTenantId);
     }
 
 

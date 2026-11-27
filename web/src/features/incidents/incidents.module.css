@@ -425,40 +425,48 @@
   vertical-align: -0.1em;
 }
 
-/* Narratives (web-incidents PR 4). */
-.narrativeList {
+/* Report approval (1.1): review/ReviewSlot.tsx */
+.review {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
-  margin: 0 0 var(--space-4);
-  padding: 0;
-  list-style: none;
-}
-
-.narrative {
-  padding: var(--space-3) var(--space-4);
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
+  padding: var(--space-3);
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-md);
 }
 
-.narrativeHeader p {
-  margin: var(--space-1) 0 0;
-}
-
-.narrativeTitle {
+.reviewHeading {
   margin: 0;
-  font-size: var(--font-size-400);
+  font-size: var(--font-size-300);
 }
 
-.narrativeText {
-  margin: var(--space-3) 0;
+.reviewStatus {
+  font-weight: 600;
+}
+
+.reviewNote {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-200);
+}
+
+.reviewHistory table {
+  width: 100%;
+  margin-top: var(--space-2);
+  border-collapse: collapse;
+  font-size: var(--font-size-200);
+}
+
+.reviewHistory th,
+.reviewHistory td {
+  padding: var(--space-1) var(--space-2);
+  border-top: var(--border-width) solid var(--color-border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.reviewComments {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  line-height: var(--line-height);
-}
-
-.narrativeForm {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
 }

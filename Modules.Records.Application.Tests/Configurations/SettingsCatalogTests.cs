@@ -1,3 +1,5 @@
+using Modules.Records.Application.Release;
+using Modules.Records.Application.Vehicles;
 using System.Reflection;
 using System.Text.RegularExpressions;
 using Modules.Records.Application.Cases;
@@ -123,6 +125,7 @@ public sealed class SettingsCatalogTests
     [InlineData(ConfigurationKeys.OrganizationScope)]
     [InlineData(ConfigurationKeys.ReportApprovalMode)]
     [InlineData(ConfigurationKeys.ReportApprovalNibrsErrors)]
+    [InlineData(ConfigurationKeys.ReportAmendmentMode)]
     public void A_choice_offers_exactly_its_modes(string key)
     {
         IReadOnlyList<string> modes = key switch
@@ -139,6 +142,8 @@ public sealed class SettingsCatalogTests
             ConfigurationKeys.OrganizationScope => OrganizationScopes.All,
             ConfigurationKeys.ReportApprovalMode => ReportApprovalModes.All,
             ConfigurationKeys.ReportApprovalNibrsErrors => ReportApprovalNibrsModes.All,
+            // Only Audited until RequiresReapproval acts (1.1 PR 3c).
+            ConfigurationKeys.ReportAmendmentMode => [ReportAmendmentModes.Audited],
             _ => CaseFilingChecklistModes.All,
         };
         var definition = SettingsCatalog.Get(key);
@@ -200,6 +205,7 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.NarrativeLockTimeoutSeconds, null }, { ConfigurationKeys.NarrativeLockTimeoutSeconds, "7200" }, { ConfigurationKeys.NarrativeLockTimeoutSeconds, "10" }, { ConfigurationKeys.NarrativeLockTimeoutSeconds, "x" },
         { ConfigurationKeys.LockTakeoverRoles, null }, { ConfigurationKeys.LockTakeoverRoles, "admin; Records" }, { ConfigurationKeys.LockTakeoverRoles, "None" }, { ConfigurationKeys.LockTakeoverRoles, "Dispatcher" }, { ConfigurationKeys.LockTakeoverRoles, "Nobody" },
         { ConfigurationKeys.CaseIntakeMode, null }, { ConfigurationKeys.CaseIntakeMode, " Manual " }, { ConfigurationKeys.CaseIntakeMode, "Later" },
+        { ConfigurationKeys.VehicleRequiredFields, null }, { ConfigurationKeys.VehicleRequiredFields, "plate,make" }, { ConfigurationKeys.VehicleRequiredFields, "None" }, { ConfigurationKeys.VehicleRequiredFields, "Wheels" },
         { ConfigurationKeys.CaseStalledAfterDays, null }, { ConfigurationKeys.CaseStalledAfterDays, "7" }, { ConfigurationKeys.CaseStalledAfterDays, "0" },
         { ConfigurationKeys.CaseSupplementIntervalDays, null }, { ConfigurationKeys.CaseSupplementIntervalDays, "0" }, { ConfigurationKeys.CaseSupplementIntervalDays, "400" },
         { ConfigurationKeys.CaseFilingInCustodyDays, null }, { ConfigurationKeys.CaseFilingInCustodyDays, "3" }, { ConfigurationKeys.CaseFilingInCustodyDays, "31" },
@@ -223,8 +229,20 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.ReportApprovalRequired, "Arrest" }, { ConfigurationKeys.ReportApprovalRequired, "Citation" }, { ConfigurationKeys.ReportApprovalRequired, " " },
         { ConfigurationKeys.ReportApprovalMode, null }, { ConfigurationKeys.ReportApprovalMode, " SelfApproval " }, { ConfigurationKeys.ReportApprovalMode, "selfapproval" }, { ConfigurationKeys.ReportApprovalMode, "Anyone" },
         { ConfigurationKeys.ReportApprovalNibrsErrors, null }, { ConfigurationKeys.ReportApprovalNibrsErrors, "Block" }, { ConfigurationKeys.ReportApprovalNibrsErrors, "Ignore" },
+        { ConfigurationKeys.ReportAmendmentMode, null }, { ConfigurationKeys.ReportAmendmentMode, "RequiresReapproval" }, { ConfigurationKeys.ReportAmendmentMode, "Never" },
         { ConfigurationKeys.AgencyOri, null }, { ConfigurationKeys.AgencyOri, " tx0000000 " }, { ConfigurationKeys.AgencyOri, "TX-12345" },
         { ConfigurationKeys.NibrsReportsCargoTheft, null }, { ConfigurationKeys.NibrsReportsCargoTheft, "no" }, { ConfigurationKeys.NibrsReportsCargoTheft, "Maybe" },
+        { ConfigurationKeys.ReleaseResponseDays, null }, { ConfigurationKeys.ReleaseResponseDays, "5" }, { ConfigurationKeys.ReleaseResponseDays, "0" }, { ConfigurationKeys.ReleaseResponseDays, "61" },
+        { ConfigurationKeys.ReleaseResponseDayKind, null }, { ConfigurationKeys.ReleaseResponseDayKind, "CalendarDays" }, { ConfigurationKeys.ReleaseResponseDayKind, "Fortnights" },
+        { ConfigurationKeys.ReleaseDueSoonBusinessDays, null }, { ConfigurationKeys.ReleaseDueSoonBusinessDays, "0" }, { ConfigurationKeys.ReleaseDueSoonBusinessDays, "11" },
+        { ConfigurationKeys.ReleaseObservedOptionalHolidays, null }, { ConfigurationKeys.ReleaseObservedOptionalHolidays, "yomkippur, GoodFriday" },
+        { ConfigurationKeys.ReleaseObservedOptionalHolidays, "none" }, { ConfigurationKeys.ReleaseObservedOptionalHolidays, "Diwali" },
+        { ConfigurationKeys.ReleaseObservedHolidayDays, null }, { ConfigurationKeys.ReleaseObservedHolidayDays, "2027-07-05" }, { ConfigurationKeys.ReleaseObservedHolidayDays, "July 5" },
+        { ConfigurationKeys.ReleaseNonBusinessDays, null }, { ConfigurationKeys.ReleaseNonBusinessDays, " 2026-12-31, 2026-12-28,2026-12-31" }, { ConfigurationKeys.ReleaseNonBusinessDays, "31/12/2026" },
+        { ConfigurationKeys.ReleaseIssueSeparation, null }, { ConfigurationKeys.ReleaseIssueSeparation, "PreparerMayIssue" }, { ConfigurationKeys.ReleaseIssueSeparation, "Anyone" },
+        { ConfigurationKeys.ReleaseCopyMarking, null }, { ConfigurationKeys.ReleaseCopyMarking, "" }, { ConfigurationKeys.ReleaseCopyMarking, " Copy for the requester. " }, { ConfigurationKeys.ReleaseCopyMarking, new string('M', 201) },
+        { ConfigurationKeys.ReleaseRedactionNotice, null }, { ConfigurationKeys.ReleaseRedactionNotice, " Ask us about any redaction. " }, { ConfigurationKeys.ReleaseRedactionNotice, new string('N', 501) },
+        { ConfigurationKeys.NibrsArrestTypeMap, null }, { ConfigurationKeys.NibrsArrestTypeMap, " OnView = o , Custodial=T " }, { ConfigurationKeys.NibrsArrestTypeMap, "OnView=Q" },
     };
 
     /// <summary>What the print reader falls back to for the heading when the agency has none and its name is unknown.</summary>
@@ -298,6 +316,7 @@ public sealed class SettingsCatalogTests
                 return ((int)(await LockTimeoutResolver.ResolveAsync(db, agencyId, key, ConfigurationKeys.DefaultNarrativeLockTimeoutSeconds, ct)).TotalSeconds).ToString();
             case ConfigurationKeys.LockTakeoverRoles: return List(await LockTakeoverRoles.ResolveAsync(db, agencyId, ct), LockTakeoverRoles.None);
             case ConfigurationKeys.CaseIntakeMode: return await CaseCommandSupport.GetIntakeModeAsync(db, agencyId, ct);
+            case ConfigurationKeys.VehicleRequiredFields: return List((await VehicleSettings.GetAsync(db, agencyId, ct)).RequiredFields, VehicleRequiredFields.None);
             case ConfigurationKeys.CaseStalledAfterDays: return (await CaseCommandSupport.GetClockAsync(db, agencyId, DateTime.UtcNow, ct)).StalledAfterDays.ToString();
             case ConfigurationKeys.CaseSupplementIntervalDays: return (await CaseCommandSupport.GetClockAsync(db, agencyId, DateTime.UtcNow, ct)).SupplementIntervalDays.ToString();
             case ConfigurationKeys.CaseFilingInCustodyDays: return (await CaseCommandSupport.GetClockAsync(db, agencyId, DateTime.UtcNow, ct)).InCustodyFilingDays.ToString();
@@ -350,10 +369,32 @@ public sealed class SettingsCatalogTests
                 return (await Modules.Records.Application.Incidents.Review.IncidentReviewSupport.GetPolicyAsync(db, agencyId, ReportApprovalTypes.Incident, ct)).Mode;
             case ConfigurationKeys.ReportApprovalNibrsErrors:
                 return (await Modules.Records.Application.Incidents.Review.IncidentReviewSupport.GetPolicyAsync(db, agencyId, ReportApprovalTypes.Incident, ct)).NibrsMode;
+            case ConfigurationKeys.ReportAmendmentMode:
+                return (await Modules.Records.Application.Incidents.Review.IncidentReviewSupport.GetPolicyAsync(db, agencyId, ReportApprovalTypes.Incident, ct)).AmendmentMode;
             case FilingCustodyDays: return (await Modules.Records.Application.Cases.Filing.CaseFilingSupport.GetSettingsAsync(db, agencyId, ct)).InCustodyDays.ToString();
             case ConfigurationKeys.AgencyOri: return (await AgencyNibrsSettings.GetAsync(db, agencyId, ct)).Ori;
+            case ConfigurationKeys.NibrsArrestTypeMap:
+                return string.Join("; ", (await AgencyNibrsSettings.GetAsync(db, agencyId, ct)).ArrestTypeMap.Entries.Select(e => $"{e.Key}={e.Value}"));
             case ConfigurationKeys.NibrsReportsCargoTheft:
                 return (await AgencyNibrsSettings.GetAsync(db, agencyId, ct)).ReportsCargoTheft ? NibrsSettings.Yes : NibrsSettings.No;
+            case ConfigurationKeys.ReleaseResponseDays: return (await ReleaseSettings.ReadAsync(db, agencyId, ct)).ResponseDays.ToString();
+            case ConfigurationKeys.ReleaseResponseDayKind: return (await ReleaseSettings.ReadAsync(db, agencyId, ct)).ResponseDayKind;
+            case ConfigurationKeys.ReleaseDueSoonBusinessDays: return (await ReleaseSettings.ReadAsync(db, agencyId, ct)).DueSoonBusinessDays.ToString();
+            case ConfigurationKeys.ReleaseObservedOptionalHolidays:
+                return List((await ReleaseSettings.ReadAsync(db, agencyId, ct)).ObservedOptionalHolidays, ReleaseSettingValues.None);
+            case ConfigurationKeys.ReleaseObservedHolidayDays:
+            {
+                var days = (await ReleaseSettings.ReadAsync(db, agencyId, ct)).ObservedHolidayDays;
+                return days.Count == 0 ? null : string.Join(",", days.Select(d => d.ToString(ReleaseSettingValues.DateFormat, System.Globalization.CultureInfo.InvariantCulture)));
+            }
+            case ConfigurationKeys.ReleaseNonBusinessDays:
+            {
+                var days = (await ReleaseSettings.ReadAsync(db, agencyId, ct)).NonBusinessDays;
+                return days.Count == 0 ? null : string.Join(",", days.Select(d => d.ToString(ReleaseSettingValues.DateFormat, System.Globalization.CultureInfo.InvariantCulture)));
+            }
+            case ConfigurationKeys.ReleaseIssueSeparation: return (await ReleaseSettings.ReadAsync(db, agencyId, ct)).IssueSeparation;
+            case ConfigurationKeys.ReleaseCopyMarking: return (await ReleaseSettings.ReadAsync(db, agencyId, ct)).CopyMarking;
+            case ConfigurationKeys.ReleaseRedactionNotice: return (await ReleaseSettings.ReadAsync(db, agencyId, ct)).RedactionNotice;
             default: throw new ArgumentOutOfRangeException(nameof(key), key, "No reader test for this key.");
         }
     }

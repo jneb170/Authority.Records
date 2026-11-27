@@ -229,6 +229,9 @@ public sealed class CountMapMarkersHandlerTests
         public DbSet<Name>                          Names                          => throw new NotImplementedException();
         public DbSet<Location>                      Locations                      => throw new NotImplementedException();
         public DbSet<PropertyItem> PropertyItems => throw new NotImplementedException();
+        public DbSet<Vehicle> Vehicles => throw new NotImplementedException();
+        public DbSet<VehiclePlate> VehiclePlates => throw new NotImplementedException();
+        public DbSet<VehicleReadModel> VehicleReadModels => throw new NotImplementedException();
         public DbSet<ProtectionOrder> ProtectionOrders => throw new NotImplementedException();
         public DbSet<PropertyInvolvement> PropertyInvolvements => throw new NotImplementedException();
         public DbSet<PropertyReportItemNumber> PropertyReportItemNumbers => throw new NotImplementedException();
@@ -253,6 +256,8 @@ public sealed class CountMapMarkersHandlerTests
         public DbSet<CaseFilingExport> CaseFilingExports => throw new NotImplementedException();
         public DbSet<RecordOutput> RecordOutputs => throw new NotImplementedException();
         public DbSet<AgencyPrintLogo> AgencyPrintLogos => throw new NotImplementedException();
+        public DbSet<ReleaseRequest> ReleaseRequests => throw new NotImplementedException();
+        public DbSet<VictimPseudonym> VictimPseudonyms => throw new NotImplementedException();
         public DbSet<CaseReadModel> CaseReadModels => throw new NotImplementedException();
         public DbSet<NameReadModel>                 NameReadModels                 => throw new NotImplementedException();
         public DbSet<MugshotReadModel>              MugshotReadModels              => throw new NotImplementedException();

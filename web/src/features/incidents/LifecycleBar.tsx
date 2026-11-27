@@ -11,7 +11,7 @@ import { ProblemMessage } from '../../components/ProblemMessage';
 import { TextField } from '../../components/fields';
 import dialogStyles from '../../components/ConfirmDialog.module.css';
 import { incidentKeys, incidentReadinessQuery, runLifecycle, type Incident } from './api';
-import { focusAfterDialog } from './focusAfterDialog';
+import { focusAfterDialog } from '../../components/focusAfterDialog';
 import { reasonMax, type LifecycleAction } from './lifecycle';
 import styles from './incidents.module.css';
 
@@ -20,6 +20,8 @@ export interface LifecycleBarProps {
   actions: LifecycleAction[];
   /** Unsaved edits on screen. */
   pending: boolean;
+  /** The form's own save is in flight: no action until it is done (one that saves first would not start). */
+  isSaving?: boolean;
   /** Saves the form; resolves true when saved. Its own errors are shown by the form. */
   save: () => Promise<boolean>;
   /** After an action that ends editing on the server (close, void, delete). */
@@ -34,6 +36,7 @@ export function LifecycleBar({
   incident,
   actions,
   pending,
+  isSaving = false,
   save,
   onEditingEnded,
   onDone,
@@ -110,7 +113,7 @@ export function LifecycleBar({
           <Button
             key={a.id}
             variant={a.destructive ? 'danger' : 'secondary'}
-            isDisabled={busy}
+            isDisabled={busy || isSaving}
             onPress={() => press(a)}
           >
             {a.label}
