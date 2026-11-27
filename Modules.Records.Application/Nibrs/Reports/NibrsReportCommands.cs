@@ -36,6 +36,13 @@ public sealed record RecordNibrsAcceptanceCommand(
 {
     /// <summary>The source record, so a refused acceptance names it (roadmap 1.4).</summary>
     public IEnumerable<AuditSubject> GetAuditSubjects() => [AuditSubject.ById(AuditSubjects.FromOwnerType(SourceKind.ToString()), SourceId)];
+
+    /// <summary>
+    /// Never prints the confirmation number, typed by a clerk with no format check (the audit trail scrubs it, #369):
+    /// a log line that quotes the request quotes this.
+    /// </summary>
+    public override string ToString() =>
+        $"{nameof(RecordNibrsAcceptanceCommand)} {{ SourceKind = {SourceKind}, SourceId = {SourceId}, AcceptedOn = {AcceptedOn:yyyy-MM-dd} }}";
 }
 
 /// <summary>
@@ -172,13 +179,15 @@ public sealed class RecordNibrsDeletionHandler(
         var access = db.Access;
         var reportType = NibrsReportState.TypeOf(request.SourceKind);
 
+        // The source first, so a record of another agency, or one the caller may not read, is "Incident not found." (a 404
+        // over HTTP) rather than a report that was never accepted (a 422): the route names the record, not the report.
+        await NibrsReportCommandSupport.EnsureSourceReadableOrDeletedAsync(db, access, jurisdictionId, request.SourceKind, request.SourceId, cancellationToken);
+
         // The row is the agency's and readable only with its source kind's read permission.
         var state = await db.NibrsReportStates.WhereVisibleTo(access)
                         .FirstOrDefaultAsync(s => s.JurisdictionId == jurisdictionId && s.SourceKind == request.SourceKind
                                                   && s.SourceId == request.SourceId && s.ReportType == reportType, cancellationToken)
                     ?? throw new InvalidOperationException("NIBRS report not found. The state never accepted a report of this record.");
-
-        await NibrsReportCommandSupport.EnsureSourceReadableOrDeletedAsync(db, access, jurisdictionId, request.SourceKind, request.SourceId, cancellationToken);
 
         var settings = await AgencyNibrsSettings.GetAsync(db, state.AgencyId, cancellationToken);
         state.RecordDeletion(request.DeletedOn, settings.Today(DateTime.UtcNow), modification.UserId, DateTime.UtcNow);
