@@ -1,3 +1,4 @@
+using Modules.Records.Application.PropertyItems;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Involvements.Commands.LinkPropertyInvolvement;
 using Modules.Records.Application.Involvements.Commands.UpdatePropertyInvolvement;
@@ -24,7 +25,7 @@ namespace Infrastructure.IntegrationTests.MasterIndices;
 /// </summary>
 public sealed class PropertyOwnerFlowTests : MasterIndexHarness
 {
-    private static PropertyItemDetails Laptop(string serial = "C02XK1234") => new()
+    private static PropertyItemDetailsInput Laptop(string serial = "C02XK1234") => new()
     {
         PropertyDescriptionCode = "07",
         Make = "Apple",
@@ -34,7 +35,7 @@ public sealed class PropertyOwnerFlowTests : MasterIndexHarness
 
     private Task<Guid> Role(string value) => RoleAsync(PicklistTypes.PropertyInvolvementRole, value);
 
-    private async Task<Guid> ItemAsync(PropertyItemDetails details) => (await Send(new CreatePropertyItemCommand(details))).Id;
+    private async Task<Guid> ItemAsync(PropertyItemDetailsInput details) => (await Send(new CreatePropertyItemCommand(details))).Id;
 
     private async Task<Guid> StolenAsync(Guid incident, Guid item, Guid? owner = null) =>
         await Send(new LinkPropertyInvolvementCommand(InvolvementOwnerTypes.Incident, incident, item, await Role("7"), null,
@@ -204,7 +205,7 @@ public sealed class PropertyOwnerFlowTests : MasterIndexHarness
         var owner = await CreateNameAsync("Reyes", "Ana");
         var other = await CreateNameAsync("Okafor", "Chidi");
         var incident = await CreateIncidentAsync();
-        var cash = await ItemAsync(new PropertyItemDetails
+        var cash = await ItemAsync(new PropertyItemDetailsInput
         {
             PropertyDescriptionCode = "20", IsIdentifiable = false, SerialNumberState = PropertySerialStates.None
         });

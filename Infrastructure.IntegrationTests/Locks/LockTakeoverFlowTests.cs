@@ -10,7 +10,9 @@ using Modules.Records.Application.Arrests.Commands.AcquireArrestLock;
 using Modules.Records.Application.Arrests.Commands.TakeOverArrestLock;
 using Modules.Records.Application.Citations.Commands.AcquireCitationLock;
 using Modules.Records.Application.Citations.Commands.TakeOverCitationLock;
+using Modules.Records.Application.Common.Locks;
 using Modules.Records.Application.Common.Locks.CanTakeOverLocks;
+using Modules.Records.Application.Common.Locks.CanTakeOverRecordLock;
 using Modules.Records.Application.Common.Locks.GetLockTakeoverNotice;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Incidents.Commands.AcquireIncidentLock;
@@ -277,9 +279,13 @@ public sealed class LockTakeoverFlowTests : IDisposable
         var id = await SeedAsync(type);
         AsOfficer();
         await AcquireAsync(type, id);
+        Assert.False(await Send(new CanTakeOverRecordLockQuery(Record(type), id)));
 
+        // The advice agrees with the takeover: offered to the supervisor, then not, once the lock is theirs.
         AsSupervisor();
+        Assert.True(await Send(new CanTakeOverRecordLockQuery(Record(type), id)));
         await TakeOverAsync(type, id);
+        Assert.False(await Send(new CanTakeOverRecordLockQuery(Record(type), id)));
 
         using var scope = _provider.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -301,10 +307,51 @@ public sealed class LockTakeoverFlowTests : IDisposable
         await Send(new AcquireNameLockCommand(nameId));
 
         AsSupervisor();
+        Assert.False(await Send(new CanTakeOverRecordLockQuery(LockableRecord.Name, nameId)));
         var ex = await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
             Send(new TakeOverNameLockCommand(nameId, Reason)));
         Assert.Contains("another agency", ex.Message);
     }
+
+    /// <summary>
+    /// 1.25 PR 6: a record the caller cannot reach answers no, as the takeover refuses it: another agency's arrest
+    /// (the agency filter hides it), and a narrative attached to no record (only its author reaches it), whose access
+    /// check refuses it as not found.
+    /// </summary>
+    [Fact]
+    public async Task ARecordTheCallerCannotReach_IsNotOfferedForTakeover()
+    {
+        Guid arrestId, narrativeId;
+        using (var scope = _provider.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var arrest = new Arrest(_jurisdictionId, _otherAgencyId, null, DateTime.UtcNow.AddDays(-1), "AR-9", null);
+            arrest.AcquireLock(new UserModificationContext(_otherAgencyOfficer), TimeSpan.FromMinutes(30));
+            var narrative = new Narrative(_jurisdictionId, "Note", "Unattached");
+            narrative.AcquireLock(new UserModificationContext(_officer), TimeSpan.FromHours(4), _agencyId);
+            db.Arrests.Add(arrest);
+            db.Narratives.Add(narrative);
+            await db.SaveChangesAsync();
+            (arrestId, narrativeId) = (arrest.Id, narrative.Id);
+        }
+
+        AsSupervisor();
+        Assert.False(await Send(new CanTakeOverRecordLockQuery(LockableRecord.Arrest, arrestId)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new TakeOverArrestLockCommand(arrestId, Reason)));
+        Assert.False(await Send(new CanTakeOverRecordLockQuery(LockableRecord.Narrative, narrativeId)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new TakeOverNarrativeLockCommand(narrativeId, Reason)));
+        Assert.False(await Send(new CanTakeOverRecordLockQuery(LockableRecord.Incident, Guid.NewGuid())));
+    }
+
+    private static LockableRecord Record(string type) => type switch
+    {
+        "arrest" => LockableRecord.Arrest,
+        "citation" => LockableRecord.Citation,
+        "name" => LockableRecord.Name,
+        "location" => LockableRecord.Location,
+        "narrative" => LockableRecord.Narrative,
+        _ => LockableRecord.Incident,
+    };
 
     [Fact]
     public async Task TheLoserOfTwoSimultaneousTakeovers_IsToldInWords()

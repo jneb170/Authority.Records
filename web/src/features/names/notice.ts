@@ -1,9 +1,11 @@
-// What one Names screen tells the next through the history entry's state (never the URL).
+// What one Names screen tells the next through the history entry's state (never the URL): from the new-name form,
+// created, or an existing record used by the agency's automatic linking with the details proposed as updates to it;
+// from the profile, the record number of a name just deleted.
+export type NameNotice = { kind: 'created' } | { kind: 'linked'; detailsProposed: string[] };
+
 declare module '@tanstack/history' {
   interface HistoryState {
-    /** The record number of a name just deleted, for the search to say so. */
+    nameNotice?: NameNotice;
     nameDeleted?: number;
   }
 }
-
-export {};
