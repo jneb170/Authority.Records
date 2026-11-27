@@ -715,6 +715,88 @@
         },
         "type": "object"
       },
+      "AssessCaseSolvabilityRequest": {
+        "properties": {
+          "presentFactors": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "presentFactors"
+        ],
+        "type": "object"
+      },
+      "AssignCaseRequest": {
+        "properties": {
+          "investigatorUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "unitId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "investigatorUserId"
+        ],
+        "type": "object"
+      },
+      "AssignCaseTaskRequest": {
+        "properties": {
+          "assigneeUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "dueOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "instructions": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "typeCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "typeCode",
+          "instructions",
+          "assigneeUserId",
+          "dueOn"
+        ],
+        "type": "object"
+      },
       "AssignUserRequest": {
         "properties": {
           "endsOn": {
@@ -779,6 +861,363 @@
       "AssignmentPosition": {
         "type": "integer"
       },
+      "CaseActivityDto": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "isStruck": {
+            "type": "boolean"
+          },
+          "loggedOnUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "narrativeId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "narrativeRecordNumber": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "narrativeTitle": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "performedByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "performedByUserId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "performedOnUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "strikeReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "struckByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "struckOnUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "summary": {
+            "type": "string"
+          },
+          "typeCode": {
+            "type": "string"
+          },
+          "typeLabel": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "typeCode",
+          "typeLabel",
+          "performedOnUtc",
+          "performedByUserId",
+          "performedByName",
+          "loggedOnUtc",
+          "summary",
+          "narrativeId",
+          "narrativeRecordNumber",
+          "narrativeTitle",
+          "isStruck",
+          "struckOnUtc",
+          "struckByName",
+          "strikeReason"
+        ],
+        "type": "object"
+      },
+      "CaseApprovalDto": {
+        "properties": {
+          "pending": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CaseClosureRequestDto"
+              }
+            ]
+          },
+          "returned": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CaseClosureRequestDto"
+              }
+            ]
+          },
+          "selfApprovalAllowed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "pending",
+          "returned",
+          "selfApprovalAllowed"
+        ],
+        "type": "object"
+      },
+      "CaseAssigneeDto": {
+        "properties": {
+          "displayName": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "userId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "userId",
+          "displayName",
+          "role"
+        ],
+        "type": "object"
+      },
+      "CaseClearanceInput": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "conditionsConfirmed": {
+            "type": "boolean"
+          },
+          "date": {
+            "format": "date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "date",
+          "conditionsConfirmed"
+        ],
+        "type": "object"
+      },
+      "CaseClosureRequestDto": {
+        "properties": {
+          "decidedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "decidedByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "decidedByUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "decisionNote": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "disposition": {
+            "type": "string"
+          },
+          "dispositionLabel": {
+            "type": "string"
+          },
+          "exceptionalClearanceCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "exceptionalClearanceDate": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "exceptionalClearanceLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "requestedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "requestedByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "requestedByUserId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "disposition",
+          "dispositionLabel",
+          "reason",
+          "requestedByUserId",
+          "requestedByName",
+          "requestedAtUtc",
+          "outcome",
+          "decidedByUserId",
+          "decidedByName",
+          "decidedAtUtc",
+          "decisionNote"
+        ],
+        "type": "object"
+      },
+      "CaseDetailDto": {
+        "properties": {
+          "activities": {
+            "items": {
+              "$ref": "#/components/schemas/CaseActivityDto"
+            },
+            "type": "array"
+          },
+          "approval": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CaseApprovalDto"
+              }
+            ]
+          },
+          "dispositionReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/CaseHistoryEntryDto"
+            },
+            "type": "array"
+          },
+          "incidentHasLinkedArrest": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "screening": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CaseScreeningDto"
+              }
+            ]
+          },
+          "solvability": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CaseSolvabilityDto"
+              }
+            ]
+          },
+          "stalledAfterDays": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/CaseListItemDto"
+          },
+          "supplementIntervalDays": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/CaseTaskDto"
+            },
+            "type": "array"
+          },
+          "today": {
+            "format": "date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "summary",
+          "dispositionReason",
+          "incidentHasLinkedArrest",
+          "history",
+          "activities",
+          "stalledAfterDays",
+          "tasks",
+          "supplementIntervalDays",
+          "today"
+        ],
+        "type": "object"
+      },
       "CaseExportRequest": {
         "properties": {
           "investigatorUserId": {
@@ -807,8 +1246,1347 @@
         },
         "type": "object"
       },
+      "CaseFilingChargeDto": {
+        "properties": {
+          "chargeId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "counts": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "dpsOffenseCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "level": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "offenseName": {
+            "type": "string"
+          },
+          "sequence": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "statute": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "sequence",
+          "chargeId",
+          "offenseName",
+          "statute",
+          "level",
+          "dpsOffenseCode",
+          "counts"
+        ],
+        "type": "object"
+      },
+      "CaseFilingChecklistDto": {
+        "properties": {
+          "answer": {
+            "type": "string"
+          },
+          "answerLabel": {
+            "type": "string"
+          },
+          "itemCode": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "itemCode",
+          "label",
+          "answer",
+          "answerLabel",
+          "note"
+        ],
+        "type": "object"
+      },
+      "CaseFilingDisclosureDto": {
+        "properties": {
+          "certifiedByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "disclosedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "isSupplemental": {
+            "type": "boolean"
+          },
+          "itemCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "number": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "number",
+          "disclosedAtUtc",
+          "certifiedByName",
+          "itemCount",
+          "isSupplemental"
+        ],
+        "type": "object"
+      },
+      "CaseFilingDto": {
+        "properties": {
+          "acceptedCharges": {
+            "items": {
+              "$ref": "#/components/schemas/CaseFilingChargeDto"
+            },
+            "type": "array"
+          },
+          "arrestId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "arrestNum": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "arrestedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "canRefile": {
+            "type": "boolean"
+          },
+          "charges": {
+            "items": {
+              "$ref": "#/components/schemas/CaseFilingChargeDto"
+            },
+            "type": "array"
+          },
+          "checklist": {
+            "items": {
+              "$ref": "#/components/schemas/CaseFilingChecklistDto"
+            },
+            "type": "array"
+          },
+          "custodyLabel": {
+            "type": "string"
+          },
+          "custodyStatus": {
+            "type": "string"
+          },
+          "daysInCustody": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "decidedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "decidedByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "decisionNote": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "declineReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "declineReasonLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "defendantName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "defendantNameId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "disclosures": {
+            "items": {
+              "$ref": "#/components/schemas/CaseFilingDisclosureDto"
+            },
+            "type": "array"
+          },
+          "draftedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "draftedByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "filedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "filedByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "isAwaitingDecision": {
+            "type": "boolean"
+          },
+          "isDraft": {
+            "type": "boolean"
+          },
+          "isInCustodyOverdue": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "methodLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "namesHiddenArrest": {
+            "default": false,
+            "type": "boolean"
+          },
+          "number": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "prosecutorCaseNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "prosecutorOffice": {
+            "type": "string"
+          },
+          "prosecutorOfficeId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "refiledByNumber": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "refilesNumber": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "statusLabel": {
+            "type": "string"
+          },
+          "takesDisclosures": {
+            "type": "boolean"
+          },
+          "unansweredChecklistCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "undisclosed": {
+            "items": {
+              "$ref": "#/components/schemas/UndisclosedItemDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "status",
+          "statusLabel",
+          "defendantNameId",
+          "defendantName",
+          "arrestId",
+          "arrestNum",
+          "arrestedAtUtc",
+          "prosecutorOfficeId",
+          "prosecutorOffice",
+          "custodyStatus",
+          "custodyLabel",
+          "daysInCustody",
+          "isInCustodyOverdue",
+          "refilesNumber",
+          "refiledByNumber",
+          "draftedAtUtc",
+          "draftedByName",
+          "filedAtUtc",
+          "filedByName",
+          "methodLabel",
+          "prosecutorCaseNumber",
+          "decidedAtUtc",
+          "decidedByName",
+          "declineReason",
+          "declineReasonLabel",
+          "decisionNote",
+          "charges",
+          "acceptedCharges",
+          "checklist",
+          "disclosures",
+          "undisclosed"
+        ],
+        "type": "object"
+      },
+      "CaseFilingsDto": {
+        "properties": {
+          "arrests": {
+            "items": {
+              "$ref": "#/components/schemas/FilingArrestOptionDto"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "canStartFiling": {
+            "type": "boolean"
+          },
+          "caseId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "checklistBlocks": {
+            "type": "boolean"
+          },
+          "checklistItems": {
+            "items": {
+              "$ref": "#/components/schemas/FilingOptionDto"
+            },
+            "type": "array"
+          },
+          "defendants": {
+            "items": {
+              "$ref": "#/components/schemas/FilingDefendantOptionDto"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "disclosableCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "filings": {
+            "items": {
+              "$ref": "#/components/schemas/CaseFilingDto"
+            },
+            "type": "array"
+          },
+          "inCustodyDays": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "offices": {
+            "items": {
+              "$ref": "#/components/schemas/FilingOptionDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "caseId",
+          "canStartFiling",
+          "checklistBlocks",
+          "inCustodyDays",
+          "disclosableCount",
+          "filings",
+          "defendants",
+          "arrests",
+          "offices",
+          "checklistItems"
+        ],
+        "type": "object"
+      },
+      "CaseHistoryEntryDto": {
+        "properties": {
+          "byName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "byUserId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "detail": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "onUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "onUtc",
+          "kind",
+          "title",
+          "detail",
+          "reason",
+          "byUserId",
+          "byName"
+        ],
+        "type": "object"
+      },
+      "CaseListItemDto": {
+        "properties": {
+          "ageDays": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "assignedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "assignedUnitId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "assignedUnitName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "awaitingApproval": {
+            "type": "boolean"
+          },
+          "awaitingScreening": {
+            "default": false,
+            "type": "boolean"
+          },
+          "belowScreeningThreshold": {
+            "default": false,
+            "type": "boolean"
+          },
+          "closedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "daysInCustodyUnfiled": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "daysInStatus": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "daysSinceActivity": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "disposition": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "filingDraftCount": {
+            "default": 0,
+            "format": "int32",
+            "type": "integer"
+          },
+          "filingInCustodySinceUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "filingNeedsRefiling": {
+            "default": false,
+            "type": "boolean"
+          },
+          "filingsAwaitingDecision": {
+            "default": 0,
+            "format": "int32",
+            "type": "integer"
+          },
+          "hasOverdueTask": {
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "incidentId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "incidentNum": {
+            "type": "string"
+          },
+          "incidentOccurredOn": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "incidentRecordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "incidentSummary": {
+            "type": "string"
+          },
+          "isFelony": {
+            "default": false,
+            "type": "boolean"
+          },
+          "isInCustodyFilingOverdue": {
+            "default": false,
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "isOverdue": {
+            "type": "boolean"
+          },
+          "isStalled": {
+            "type": "boolean"
+          },
+          "isSupplementOverdue": {
+            "type": "boolean"
+          },
+          "lastActivityAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lastSupplementAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "latestFilingStatus": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nextTaskDueOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "openTaskCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "openedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "pendingRequestDisposition": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "pendingRequestKind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "pendingRequestedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "pendingRequestedByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "pendingRequestedByUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "primaryInvestigatorName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "primaryInvestigatorUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "requestReturnedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "screeningDecision": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "solvabilityFactors": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "solvabilityScore": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "statusChangedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "supplementDueOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "toFile": {
+            "type": "boolean"
+          },
+          "topOffense": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "topOffenseLevel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "unfiledArrestAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "incidentId",
+          "incidentRecordNumber",
+          "incidentNum",
+          "incidentSummary",
+          "incidentOccurredOn",
+          "status",
+          "primaryInvestigatorUserId",
+          "primaryInvestigatorName",
+          "assignedUnitId",
+          "assignedUnitName",
+          "disposition",
+          "openedAtUtc",
+          "assignedAtUtc",
+          "statusChangedAtUtc",
+          "closedAtUtc",
+          "ageDays",
+          "daysInStatus",
+          "lastActivityAtUtc",
+          "daysSinceActivity",
+          "isStalled",
+          "lastSupplementAtUtc",
+          "openTaskCount",
+          "nextTaskDueOn",
+          "hasOverdueTask",
+          "supplementDueOn",
+          "isSupplementOverdue"
+        ],
+        "type": "object"
+      },
       "CaseQueue": {
         "type": "integer"
+      },
+      "CaseQueueCountsDto": {
+        "properties": {
+          "awaitingApproval": {
+            "default": 0,
+            "format": "int32",
+            "type": "integer"
+          },
+          "closed": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "inCustodyFilingDays": {
+            "default": 0,
+            "format": "int32",
+            "type": "integer"
+          },
+          "mine": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "myOverdueTasks": {
+            "default": 0,
+            "format": "int32",
+            "type": "integer"
+          },
+          "myReturnedRequests": {
+            "default": 0,
+            "format": "int32",
+            "type": "integer"
+          },
+          "myTasks": {
+            "default": 0,
+            "format": "int32",
+            "type": "integer"
+          },
+          "open": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "overdue": {
+            "default": 0,
+            "format": "int32",
+            "type": "integer"
+          },
+          "solvabilityWeighted": {
+            "default": false,
+            "type": "boolean"
+          },
+          "stalled": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "stalledAfterDays": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "supplementIntervalDays": {
+            "default": 0,
+            "format": "int32",
+            "type": "integer"
+          },
+          "suspended": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "toFile": {
+            "default": 0,
+            "format": "int32",
+            "type": "integer"
+          },
+          "toFileInCustodyOverdue": {
+            "default": 0,
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "toScreen": {
+            "default": 0,
+            "format": "int32",
+            "type": "integer"
+          },
+          "unassigned": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "mine",
+          "unassigned",
+          "open",
+          "suspended",
+          "closed",
+          "stalled",
+          "stalledAfterDays"
+        ],
+        "type": "object"
+      },
+      "CaseScreeningDto": {
+        "properties": {
+          "decision": {
+            "type": "string"
+          },
+          "declineReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "declineReasonLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "screenedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "screenedByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "decision",
+          "declineReason",
+          "declineReasonLabel",
+          "screenedAtUtc",
+          "screenedByName"
+        ],
+        "type": "object"
+      },
+      "CaseSearchRequest": {
+        "properties": {
+          "investigatorUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "page": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "queue": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CaseQueue"
+              }
+            ]
+          },
+          "search": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "CaseSolvabilityAssessmentDto": {
+        "properties": {
+          "assessedByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "assessedByUserId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "assessedOnUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "factors": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "score": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "factors",
+          "score",
+          "assessedOnUtc",
+          "assessedByUserId",
+          "assessedByName"
+        ],
+        "type": "object"
+      },
+      "CaseSolvabilityDto": {
+        "properties": {
+          "current": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CaseSolvabilityAssessmentDto"
+              }
+            ]
+          },
+          "earlier": {
+            "items": {
+              "$ref": "#/components/schemas/CaseSolvabilityAssessmentDto"
+            },
+            "type": "array"
+          },
+          "isWeighted": {
+            "type": "boolean"
+          },
+          "maxScore": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "reportedByUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "suggested": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "suggestionReasons": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "threshold": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "weights": {
+            "additionalProperties": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "current",
+          "earlier",
+          "suggested",
+          "suggestionReasons",
+          "weights",
+          "isWeighted",
+          "maxScore",
+          "threshold",
+          "reportedByUserId"
+        ],
+        "type": "object"
+      },
+      "CaseStatus": {
+        "enum": [
+          "Unassigned",
+          "Active",
+          "PendingLab",
+          "PendingWarrant",
+          "PendingProsecution",
+          "Suspended",
+          "Closed",
+          null
+        ]
+      },
+      "CaseTaskDto": {
+        "properties": {
+          "assignedByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "assignedByUserId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "assignedOnUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "assigneeName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "assigneeUserId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "cancelReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "cancelledByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "cancelledOnUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "caseId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "completedActivityId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "completedByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "completedOnUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "daysOverdue": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "dueOn": {
+            "format": "date",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "instructions": {
+            "type": "string"
+          },
+          "isOpen": {
+            "type": "boolean"
+          },
+          "isOverdue": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string"
+          },
+          "typeCode": {
+            "type": "string"
+          },
+          "typeLabel": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "caseId",
+          "typeCode",
+          "typeLabel",
+          "instructions",
+          "assigneeUserId",
+          "assigneeName",
+          "dueOn",
+          "status",
+          "isOverdue",
+          "daysOverdue",
+          "assignedOnUtc",
+          "assignedByUserId",
+          "assignedByName",
+          "completedOnUtc",
+          "completedByName",
+          "completedActivityId",
+          "cancelledOnUtc",
+          "cancelledByName",
+          "cancelReason"
+        ],
+        "type": "object"
+      },
+      "CaseTaskListItemDto": {
+        "properties": {
+          "caseStatus": {
+            "type": "string"
+          },
+          "incidentNum": {
+            "type": "string"
+          },
+          "incidentRecordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "incidentSummary": {
+            "type": "string"
+          },
+          "primaryInvestigatorName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "task": {
+            "$ref": "#/components/schemas/CaseTaskDto"
+          }
+        },
+        "required": [
+          "task",
+          "incidentRecordNumber",
+          "incidentNum",
+          "incidentSummary",
+          "caseStatus",
+          "primaryInvestigatorName"
+        ],
+        "type": "object"
+      },
+      "CaseloadRowDto": {
+        "properties": {
+          "active": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "investigatorName": {
+            "type": "string"
+          },
+          "investigatorUserId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "oldestDays": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "overdue": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pending": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "stalled": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "total": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "investigatorUserId",
+          "investigatorName",
+          "active",
+          "pending",
+          "total",
+          "oldestDays",
+          "stalled",
+          "overdue"
+        ],
+        "type": "object"
+      },
+      "ChangeCaseStatusRequest": {
+        "properties": {
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CaseStatus"
+              }
+            ]
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "type": "object"
+      },
+      "ChangeCaseTaskRequest": {
+        "properties": {
+          "assigneeUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "dueOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "assigneeUserId",
+          "dueOn"
+        ],
+        "type": "object"
       },
       "ChangeInvolvementRoleRequest": {
         "properties": {
@@ -1953,6 +3731,84 @@
         ],
         "type": "object"
       },
+      "CloseCaseRequest": {
+        "properties": {
+          "disposition": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "exceptionalClearance": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CaseClearanceInput"
+              }
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "disposition",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "ClosureDecisionRequest": {
+        "properties": {
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "requestId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "requestId"
+        ],
+        "type": "object"
+      },
+      "CompleteCaseTaskRequest": {
+        "properties": {
+          "narrativeId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "performedAt": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "summary": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "performedAt",
+          "summary"
+        ],
+        "type": "object"
+      },
       "ConfigurationImportPreview": {
         "properties": {
           "baseFingerprint": {
@@ -2658,6 +4514,18 @@
         ],
         "type": "object"
       },
+      "CreatedItemResponse": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
       "CurrentUserResponse": {
         "properties": {
           "agencyId": {
@@ -2723,6 +4591,15 @@
           "isDemoUser",
           "switchedOffModules"
         ],
+        "type": "object"
+      },
+      "DiscloseToProsecutorRequest": {
+        "properties": {
+          "certified": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
         "type": "object"
       },
       "EndAssignmentRequest": {
@@ -2829,6 +4706,751 @@
         "required": [
           "key",
           "value"
+        ],
+        "type": "object"
+      },
+      "FileCaseRequest": {
+        "properties": {
+          "certified": {
+            "default": false,
+            "type": "boolean"
+          },
+          "method": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "prosecutorCaseNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "method"
+        ],
+        "type": "object"
+      },
+      "FilingArrestOptionDto": {
+        "properties": {
+          "arrestId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "arrestNum": {
+            "type": "string"
+          },
+          "arrestedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "charges": {
+            "items": {
+              "$ref": "#/components/schemas/FilingChargeOptionDto"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nameId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "arrestId",
+          "recordNumber",
+          "arrestNum",
+          "arrestedAtUtc",
+          "nameId",
+          "name",
+          "charges"
+        ],
+        "type": "object"
+      },
+      "FilingCaseNumberRequest": {
+        "properties": {
+          "prosecutorCaseNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "prosecutorCaseNumber"
+        ],
+        "type": "object"
+      },
+      "FilingChargeInput": {
+        "properties": {
+          "chargeId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "counts": {
+            "default": 1,
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "chargeId"
+        ],
+        "type": "object"
+      },
+      "FilingChargeOptionDto": {
+        "properties": {
+          "chargeId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "dpsOffenseCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "level": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "offenseName": {
+            "type": "string"
+          },
+          "statute": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "chargeId",
+          "offenseName",
+          "statute",
+          "level",
+          "dpsOffenseCode"
+        ],
+        "type": "object"
+      },
+      "FilingChecklistInput": {
+        "properties": {
+          "answer": {
+            "type": "string"
+          },
+          "itemCode": {
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "itemCode",
+          "answer"
+        ],
+        "type": "object"
+      },
+      "FilingDefendantOptionDto": {
+        "properties": {
+          "dateOfBirth": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isLikelyDefendant": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "nameId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "roles": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "nameId",
+          "name",
+          "dateOfBirth",
+          "roles",
+          "isLikelyDefendant"
+        ],
+        "type": "object"
+      },
+      "FilingDisclosureResponse": {
+        "properties": {
+          "disclosureNumber": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "disclosureNumber"
+        ],
+        "type": "object"
+      },
+      "FilingOptionDto": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "label"
+        ],
+        "type": "object"
+      },
+      "FilingPacket": {
+        "properties": {
+          "activities": {
+            "items": {
+              "$ref": "#/components/schemas/FilingPacketActivity"
+            },
+            "type": "array"
+          },
+          "agencyName": {
+            "type": "string"
+          },
+          "arrest": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/FilingPacketArrest"
+              }
+            ]
+          },
+          "caseNumber": {
+            "type": "string"
+          },
+          "charges": {
+            "items": {
+              "$ref": "#/components/schemas/FilingPacketCharge"
+            },
+            "type": "array"
+          },
+          "checklist": {
+            "items": {
+              "$ref": "#/components/schemas/FilingPacketChecklistItem"
+            },
+            "type": "array"
+          },
+          "custodyStatus": {
+            "type": "string"
+          },
+          "defendant": {
+            "$ref": "#/components/schemas/FilingPacketPerson"
+          },
+          "disclosureNumber": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "filedAt": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "filedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "filingMethod": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "filingNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "generatedAt": {
+            "type": "string"
+          },
+          "incidentRecordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "isPreview": {
+            "type": "boolean"
+          },
+          "isSupplemental": {
+            "type": "boolean"
+          },
+          "narratives": {
+            "items": {
+              "$ref": "#/components/schemas/FilingPacketNarrative"
+            },
+            "type": "array"
+          },
+          "notices": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "offense": {
+            "$ref": "#/components/schemas/FilingPacketOffense"
+          },
+          "officers": {
+            "items": {
+              "$ref": "#/components/schemas/FilingPacketOfficer"
+            },
+            "type": "array"
+          },
+          "persons": {
+            "items": {
+              "$ref": "#/components/schemas/FilingPacketPerson"
+            },
+            "type": "array"
+          },
+          "prosecutorCaseNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "prosecutorOffice": {
+            "type": "string"
+          },
+          "refilesFilingNumber": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "schemaVersion": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "statement": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/FilingPacketStatement"
+              }
+            ]
+          },
+          "timeZoneName": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "schemaVersion",
+          "title",
+          "agencyName",
+          "caseNumber",
+          "incidentRecordNumber",
+          "filingNumber",
+          "disclosureNumber",
+          "isPreview",
+          "isSupplemental",
+          "generatedAt",
+          "timeZoneName",
+          "prosecutorOffice",
+          "prosecutorCaseNumber",
+          "filedAt",
+          "filedBy",
+          "filingMethod",
+          "refilesFilingNumber",
+          "defendant",
+          "custodyStatus",
+          "arrest",
+          "charges",
+          "offense",
+          "officers",
+          "persons",
+          "narratives",
+          "activities",
+          "checklist",
+          "statement",
+          "notices"
+        ],
+        "type": "object"
+      },
+      "FilingPacketActivity": {
+        "properties": {
+          "changeNote": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "performedAt": {
+            "type": "string"
+          },
+          "performedBy": {
+            "type": "string"
+          },
+          "struck": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "summary": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "performedAt",
+          "type",
+          "performedBy",
+          "summary",
+          "struck",
+          "changeNote"
+        ],
+        "type": "object"
+      },
+      "FilingPacketArrest": {
+        "properties": {
+          "arrestNumber": {
+            "type": "string"
+          },
+          "arrestedAt": {
+            "type": "string"
+          },
+          "arrestingOfficer": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "location": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "arrestNumber",
+          "arrestedAt",
+          "location",
+          "arrestingOfficer"
+        ],
+        "type": "object"
+      },
+      "FilingPacketCharge": {
+        "properties": {
+          "counts": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "dpsOffenseCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "level": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "offense": {
+            "type": "string"
+          },
+          "sequence": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "stage": {
+            "type": "string"
+          },
+          "statute": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "sequence",
+          "stage",
+          "offense",
+          "statute",
+          "level",
+          "dpsOffenseCode",
+          "counts"
+        ],
+        "type": "object"
+      },
+      "FilingPacketChecklistItem": {
+        "properties": {
+          "answer": {
+            "type": "string"
+          },
+          "item": {
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "item",
+          "answer",
+          "note"
+        ],
+        "type": "object"
+      },
+      "FilingPacketNarrative": {
+        "properties": {
+          "author": {
+            "type": "string"
+          },
+          "changeNote": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "content": {
+            "type": "string"
+          },
+          "lastChangedAt": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "writtenAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "recordNumber",
+          "title",
+          "author",
+          "writtenAt",
+          "lastChangedAt",
+          "content",
+          "changeNote"
+        ],
+        "type": "object"
+      },
+      "FilingPacketOffense": {
+        "properties": {
+          "location": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "occurredOn": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "summary": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "occurredOn",
+          "location",
+          "summary"
+        ],
+        "type": "object"
+      },
+      "FilingPacketOfficer": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "name"
+        ],
+        "type": "object"
+      },
+      "FilingPacketPerson": {
+        "properties": {
+          "address": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "dateOfBirth": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "driversLicense": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "height": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "identifiers": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isJuvenile": {
+            "type": "boolean"
+          },
+          "isProtected": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "phone": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "race": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "role": {
+            "type": "string"
+          },
+          "sex": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "weight": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "role",
+          "name",
+          "dateOfBirth",
+          "sex",
+          "race",
+          "height",
+          "weight",
+          "driversLicense",
+          "identifiers",
+          "address",
+          "phone",
+          "isProtected",
+          "isJuvenile"
+        ],
+        "type": "object"
+      },
+      "FilingPacketRequest": {
+        "properties": {
+          "disclosureNumber": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "FilingPacketStatement": {
+        "properties": {
+          "authority": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "certifiedAt": {
+            "type": "string"
+          },
+          "certifiedBy": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "certifiedBy",
+          "certifiedAt",
+          "authority"
         ],
         "type": "object"
       },
@@ -4305,6 +6927,42 @@
         ],
         "type": "object"
       },
+      "LogCaseActivityRequest": {
+        "properties": {
+          "narrativeId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "performedAt": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "summary": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "typeCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "typeCode",
+          "performedAt",
+          "summary"
+        ],
+        "type": "object"
+      },
       "MatchEvidenceDto": {
         "properties": {
           "code": {
@@ -5393,6 +8051,47 @@
           "items": {
             "items": {
               "$ref": "#/components/schemas/ArrestDto"
+            },
+            "type": "array"
+          },
+          "lastItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalPages": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "totalCount",
+          "pageNumber",
+          "pageSize"
+        ],
+        "type": "object"
+      },
+      "PagedResultOfCaseListItemDto": {
+        "properties": {
+          "firstItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CaseListItemDto"
             },
             "type": "array"
           },
@@ -6516,6 +9215,60 @@
         ],
         "type": "object"
       },
+      "RecordFilingDecisionRequest": {
+        "properties": {
+          "acceptedCharges": {
+            "items": {
+              "$ref": "#/components/schemas/FilingChargeInput"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "decision": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "declineReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "prosecutorCaseNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "taskDueOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "taskTypeCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "decision"
+        ],
+        "type": "object"
+      },
       "RecordLockResponse": {
         "properties": {
           "canTakeOver": {
@@ -7029,6 +9782,61 @@
         ],
         "type": "object"
       },
+      "ScreenInCaseRequest": {
+        "properties": {
+          "investigatorUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "unitId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "unitId"
+        ],
+        "type": "object"
+      },
+      "ScreenOutCaseRequest": {
+        "properties": {
+          "declineReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "explanation": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "victimNotifiedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "declineReason",
+          "explanation"
+        ],
+        "type": "object"
+      },
       "SecondFactorRequest": {
         "properties": {
           "code": {
@@ -7364,6 +10172,61 @@
         ],
         "type": "object"
       },
+      "StartCaseFilingRequest": {
+        "properties": {
+          "arrestId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "charges": {
+            "items": {
+              "$ref": "#/components/schemas/FilingChargeInput"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "custodyStatus": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "defendantNameId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "prosecutorOfficeId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "refilesFilingId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "defendantNameId",
+          "arrestId",
+          "prosecutorOfficeId",
+          "custodyStatus",
+          "charges"
+        ],
+        "type": "object"
+      },
       "SubmitForReviewRequest": {
         "properties": {
           "approveNow": {
@@ -7375,6 +10238,27 @@
         },
         "required": [
           "approveNow"
+        ],
+        "type": "object"
+      },
+      "SuspendCaseRequest": {
+        "properties": {
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "suspensionReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "suspensionReason",
+          "reason"
         ],
         "type": "object"
       },
@@ -7425,6 +10309,42 @@
         },
         "required": [
           "reason"
+        ],
+        "type": "object"
+      },
+      "UndisclosedItemDto": {
+        "properties": {
+          "atUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "isChanged": {
+            "type": "boolean"
+          },
+          "itemId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "itemType": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "lastDisclosureNumber": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "itemType",
+          "itemId",
+          "label",
+          "atUtc",
+          "lastDisclosureNumber"
         ],
         "type": "object"
       },
@@ -7658,6 +10578,63 @@
         "required": [
           "nameId",
           "arrestedAt"
+        ],
+        "type": "object"
+      },
+      "UpdateCaseFilingRequest": {
+        "properties": {
+          "arrestId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "charges": {
+            "items": {
+              "$ref": "#/components/schemas/FilingChargeInput"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "checklist": {
+            "items": {
+              "$ref": "#/components/schemas/FilingChecklistInput"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "custodyStatus": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "defendantNameId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "prosecutorOfficeId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "defendantNameId",
+          "arrestId",
+          "prosecutorOfficeId",
+          "custodyStatus",
+          "charges"
         ],
         "type": "object"
       },
@@ -9655,6 +12632,271 @@
         ]
       }
     },
+    "/api/v1/case-activities/{activityId}/strike": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "activityId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Strike an activity-log entry, with the reason: it stays in the log, marked struck",
+        "tags": [
+          "Cases"
+        ]
+      }
+    },
+    "/api/v1/case-tasks/{taskId}": {
+      "put": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "taskId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeCaseTaskRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Give an open task to another assignee or a new due date",
+        "tags": [
+          "Cases"
+        ]
+      }
+    },
+    "/api/v1/case-tasks/{taskId}/cancel": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "taskId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Cancel an open task, with the reason",
+        "tags": [
+          "Cases"
+        ]
+      }
+    },
+    "/api/v1/case-tasks/{taskId}/complete": {
+      "post": {
+        "description": "201 with the activity entry's id.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "taskId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompleteCaseTaskRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedItemResponse"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Complete a task, logging the work in the case's activity log",
+        "tags": [
+          "Cases"
+        ]
+      }
+    },
+    "/api/v1/cases": {
+      "get": {
+        "description": "queue is the Cases page's queue by number (default 2): 0 Mine, 1 Unassigned, 2 Open, 3 Stalled, 4 Overdue, 5 Suspended, 6 Closed, 7 All, 8 Screening, 9 Approvals, 10 Filing. Filters that carry no typed text only. To search by incident number or summary, POST /cases/search: typed search text never travels in a URL, which proxies, browser history and the audit trail keep.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "Queue",
+            "schema": {
+              "$ref": "#/components/schemas/CaseQueue"
+            }
+          },
+          {
+            "in": "query",
+            "name": "InvestigatorUserId",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Page",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "PageSize",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfCaseListItemDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "One page of a case queue, in the queue's order, as on the Cases page",
+        "tags": [
+          "Cases"
+        ]
+      }
+    },
+    "/api/v1/cases/assignees": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CaseAssigneeDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The users who can hold cases and tasks in the agency",
+        "tags": [
+          "Cases"
+        ]
+      }
+    },
+    "/api/v1/cases/caseload": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CaseloadRowDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Each investigator's open cases, for a supervisor (case.supervise)",
+        "tags": [
+          "Cases"
+        ]
+      }
+    },
+    "/api/v1/cases/counts": {
+      "get": {
+        "description": "toFileInCustodyOverdue is null when your roles cannot read arrests.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaseQueueCountsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "How many cases each queue holds, as the Cases page's tabs show",
+        "tags": [
+          "Cases"
+        ]
+      }
+    },
     "/api/v1/cases/export": {
       "post": {
         "description": "`queue` is a number: 0 Mine, 1 Unassigned, 2 Open (the default), 3 Stalled, 4 Overdue, 5 Suspended, 6 Closed, 8 Screening, 9 Approvals, 10 Filing (7, all, is not offered: the page lists the tabs). At most 500 cases, as the queue shows them. Optional body: the list's filters and sort. Needs records.export and the list's read permission. Every matching row is exported, with only the columns the list shows; rows for a person under the agency's adult criminal age are withheld and counted in a note. A filter matching more rows than the agency's ExportMaxRows is a 422 `refused`, and the refusal is logged. The file ends with the agency's marking and the output number it is logged under.",
@@ -9689,6 +12931,384 @@
         "summary": "Export a case queue to CSV",
         "tags": [
           "Prints and exports"
+        ]
+      }
+    },
+    "/api/v1/cases/my-tasks": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CaseTaskListItemDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Your open tasks, on any case (up to 500)",
+        "tags": [
+          "Cases"
+        ]
+      }
+    },
+    "/api/v1/cases/search": {
+      "post": {
+        "description": "queue is the Cases page's queue by number (default 2): 0 Mine, 1 Unassigned, 2 Open, 3 Stalled, 4 Overdue, 5 Suspended, 6 Closed, 7 All, 8 Screening, 9 Approvals, 10 Filing. The list's filters, with the typed search, in the body (with the antiforgery token) rather than the URL.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CaseSearchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfCaseListItemDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "One page of a case queue, searched by incident number or summary",
+        "tags": [
+          "Cases"
+        ]
+      }
+    },
+    "/api/v1/cases/{caseId}": {
+      "get": {
+        "description": "incidentHasLinkedArrest is null when your roles cannot read arrests.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "caseId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaseDetailDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "One case: its summary, history, activity log, tasks, screening, solvability and approval state",
+        "tags": [
+          "Cases"
+        ]
+      }
+    },
+    "/api/v1/cases/{caseId}/activity": {
+      "post": {
+        "description": "For the primary investigator or a supervisor. 201 with the entry's id; GET the case to read it.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "caseId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LogCaseActivityRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedItemResponse"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Log an entry in the case's activity log",
+        "tags": [
+          "Cases"
+        ]
+      }
+    },
+    "/api/v1/cases/{caseId}/approve-closure": {
+      "post": {
+        "description": "Names the request approved (requestId, as read in approval.pending.id). A 409 concurrency when another request is waiting now.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "caseId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClosureDecisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaseDetailDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Approve the suspension or closure request waiting on the case (case.supervise)",
+        "tags": [
+          "Cases"
+        ]
+      }
+    },
+    "/api/v1/cases/{caseId}/assign": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "caseId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssignCaseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaseDetailDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Assign the case to an investigator, optionally in a unit (case.supervise)",
+        "tags": [
+          "Cases"
+        ]
+      }
+    },
+    "/api/v1/cases/{caseId}/close": {
+      "post": {
+        "description": "For a supervisor, or the primary investigator where the agency lets investigators approve their own; anyone else is refused (403) and asks with request-closure. The ClearedExceptionally disposition needs exceptionalClearance, and closing a case clears its incident (incident.clear).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "caseId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloseCaseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaseDetailDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Close the case in one step, with its disposition",
+        "tags": [
+          "Cases"
+        ]
+      }
+    },
+    "/api/v1/cases/{caseId}/filings": {
+      "get": {
+        "description": "defendants is null when your roles cannot read names, and arrests when they cannot read arrests.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "caseId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaseFilingsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The case's filings with the prosecutor, what each has not received yet, and the choices the filing forms offer",
+        "tags": [
+          "Cases"
+        ]
+      },
+      "post": {
+        "description": "201 with the filing's id; GET the case's filings to read it.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "caseId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartCaseFilingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedItemResponse"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Start a filing with the prosecutor, as a draft",
+        "tags": [
+          "Cases"
+        ]
+      }
+    },
+    "/api/v1/cases/{caseId}/reopen": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "caseId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaseDetailDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Reopen a suspended or closed case, with the reason (case.supervise)",
+        "tags": [
+          "Cases"
         ]
       }
     },
@@ -9737,6 +13357,481 @@
         "summary": "Print the case's report (PDF)",
         "tags": [
           "Prints and exports"
+        ]
+      }
+    },
+    "/api/v1/cases/{caseId}/request-closure": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "caseId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloseCaseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaseDetailDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Ask a supervisor to approve closing the case, with its disposition",
+        "tags": [
+          "Cases"
+        ]
+      }
+    },
+    "/api/v1/cases/{caseId}/request-suspension": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "caseId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SuspendCaseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaseDetailDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Ask a supervisor to approve suspending the case",
+        "tags": [
+          "Cases"
+        ]
+      }
+    },
+    "/api/v1/cases/{caseId}/return-closure": {
+      "post": {
+        "description": "Names the request returned (requestId, as read in approval.pending.id). A 409 concurrency when another request is waiting now.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "caseId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClosureDecisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaseDetailDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Return the waiting request to the investigator, with a note (case.supervise)",
+        "tags": [
+          "Cases"
+        ]
+      }
+    },
+    "/api/v1/cases/{caseId}/screen-in": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "caseId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScreenInCaseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaseDetailDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Screen the case in for follow-up, to a unit and optionally an investigator (case.supervise)",
+        "tags": [
+          "Cases"
+        ]
+      }
+    },
+    "/api/v1/cases/{caseId}/screen-out": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "caseId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScreenOutCaseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaseDetailDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Screen the case out: not assigned for follow-up (case.supervise)",
+        "tags": [
+          "Cases"
+        ]
+      }
+    },
+    "/api/v1/cases/{caseId}/solvability": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "caseId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssessCaseSolvabilityRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaseDetailDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Record which solvability factors are present",
+        "tags": [
+          "Cases"
+        ]
+      }
+    },
+    "/api/v1/cases/{caseId}/status": {
+      "post": {
+        "description": "status is Active, PendingLab, PendingWarrant or PendingProsecution, by name. Suspend, close and reopen have their own routes.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "caseId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeCaseStatusRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaseDetailDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Move a worked case between Active and its pending statuses",
+        "tags": [
+          "Cases"
+        ]
+      }
+    },
+    "/api/v1/cases/{caseId}/suspend": {
+      "post": {
+        "description": "For a supervisor, or the primary investigator where the agency lets investigators approve their own; anyone else is refused (403) and asks with request-suspension.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "caseId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SuspendCaseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaseDetailDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Suspend the case in one step",
+        "tags": [
+          "Cases"
+        ]
+      }
+    },
+    "/api/v1/cases/{caseId}/tasks": {
+      "post": {
+        "description": "201 with the task's id; GET the case to read it.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "caseId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssignCaseTaskRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedItemResponse"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Assign a task on the case",
+        "tags": [
+          "Cases"
+        ]
+      }
+    },
+    "/api/v1/cases/{caseId}/unassign": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "caseId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaseDetailDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Return the case to the unassigned queue, with the reason (case.supervise)",
+        "tags": [
+          "Cases"
+        ]
+      }
+    },
+    "/api/v1/cases/{caseId}/withdraw-closure-request": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "caseId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaseDetailDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Withdraw your waiting suspension or closure request",
+        "tags": [
+          "Cases"
         ]
       }
     },
@@ -10771,6 +14866,254 @@
         ]
       }
     },
+    "/api/v1/filings/{filingId}": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "filingId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Discard a draft filing",
+        "tags": [
+          "Cases"
+        ]
+      },
+      "put": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "filingId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateCaseFilingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Replace a draft filing's defendant, arrest, office, custody status, charges and checklist",
+        "tags": [
+          "Cases"
+        ]
+      }
+    },
+    "/api/v1/filings/{filingId}/case-number": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "filingId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FilingCaseNumberRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Record or clear the prosecutor's own number for the filing",
+        "tags": [
+          "Cases"
+        ]
+      }
+    },
+    "/api/v1/filings/{filingId}/decision": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "filingId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordFilingDecisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Record the prosecutor's decision on the filing",
+        "tags": [
+          "Cases"
+        ]
+      }
+    },
+    "/api/v1/filings/{filingId}/disclose": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "filingId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiscloseToProsecutorRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilingDisclosureResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Send the prosecutor what the filing has not disclosed yet: a further disclosure",
+        "tags": [
+          "Cases"
+        ]
+      }
+    },
+    "/api/v1/filings/{filingId}/file": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "filingId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FileCaseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilingDisclosureResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Send the filing to the prosecutor: its first disclosure",
+        "tags": [
+          "Cases"
+        ]
+      }
+    },
+    "/api/v1/filings/{filingId}/packet": {
+      "post": {
+        "description": "Each export is logged on the filing. With disclosureNumber, the packet as that disclosure sent it; without, on a draft, a preview of what filing would send.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "filingId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FilingPacketRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilingPacket"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Export the filing packet: what a disclosure sent the prosecutor, or a draft's preview",
+        "tags": [
+          "Cases"
+        ]
+      }
+    },
     "/api/v1/incidents": {
       "get": {
         "parameters": [
@@ -10911,6 +15254,39 @@
         "summary": "One incident, by its record number (the number in the incident pages' addresses)",
         "tags": [
           "Incidents"
+        ]
+      }
+    },
+    "/api/v1/incidents/by-number/{recordNumber}/case": {
+      "get": {
+        "description": "404 when the incident has no case, or you cannot see it.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "recordNumber",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaseDetailDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The case on an incident, by the incident's record number (the number in the case page's address)",
+        "tags": [
+          "Cases"
         ]
       }
     },
@@ -11533,6 +15909,38 @@
         "summary": "The arrests linked to an incident",
         "tags": [
           "Arrests"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/case": {
+      "post": {
+        "description": "For an incident opened before case management, or in an agency that opens cases by hand. Answers the existing case when the incident already has one. 201 with the case; or with only { id } when your roles may open cases but not read them.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaseDetailDto"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Open the case on an incident (case.supervise), which then waits in the unassigned queue",
+        "tags": [
+          "Cases"
         ]
       }
     },
@@ -15226,6 +19634,9 @@
     },
     {
       "name": "Citations"
+    },
+    {
+      "name": "Cases"
     },
     {
       "name": "Modules"
