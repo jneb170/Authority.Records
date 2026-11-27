@@ -95,6 +95,21 @@ function anOrder(overrides: Partial<ProtectionOrder> = {}): ProtectionOrder {
         pseudonymOnFile: false,
         addressConfidentialityParticipant: false,
       },
+      {
+        id: 'p2',
+        role: 'Protected',
+        nameId: 'n2',
+        nameRecordNumber: null,
+        displayName: null,
+        dateOfBirth: null,
+        nameAsOnOrder: null,
+        relationshipId: null,
+        relationshipLabel: null,
+        courtExcludedDetails: false,
+        applicantAddressProtected: false,
+        pseudonymOnFile: false,
+        addressConfidentialityParticipant: false,
+      },
     ],
     conditions: [],
     places: [],
@@ -189,6 +204,12 @@ describe('the order page', () => {
     expect(screen.getByText(/place withheld \(a protected address\)/)).toBeInTheDocument();
     expect(screen.getByText('Confirm the expiry with the court.')).toBeInTheDocument();
     expect(screen.getByText(/Confidential details are recorded/)).toBeInTheDocument();
+    // Without incident.read and arrest.read, the links the server withholds are not rows at all, never "None".
+    expect(screen.queryByText('Incident', { selector: 'dt' })).toBeNull();
+    expect(screen.queryByText('Arrest', { selector: 'dt' })).toBeNull();
+    // A party whose name the server withholds is said to be withheld, with no link to a page the reader cannot open.
+    expect(screen.getByText(/Name withheld/)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Name record' })).toBeNull();
     expect((await axe(container)).violations).toEqual([]);
   });
 });

@@ -3,12 +3,14 @@
 // correction and the history's actions come in the next slice.
 import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
+import { ApiProblem, ProblemCodes } from '../../api/problems';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { displayNamesQuery } from '../locations/api';
-import { protectionOrderQuery } from './api';
+import { protectionOrderByNumberQuery, protectionOrderQuery } from './api';
 import { OrderStatus } from './OrderStatus';
 import { Conditions, History, OrderFacts, Parties, Service, historyUserIds } from './orderSections';
 import { serviceLabel } from './labels';
@@ -30,6 +32,7 @@ export function ProtectionOrderScreen({ id }: { id: string }) {
       : 'Protection order — Authority Records';
   }, [order]);
 
+  if (error instanceof ApiProblem && error.code === ProblemCodes.notFound) return <OrderNotFound />;
   if (error) return <ProblemMessage error={error} action="Could not load the protection order" />;
   if (!order) return <p className={styles.muted}>Loading the protection order…</p>;
 
@@ -72,5 +75,33 @@ export function ProtectionOrderScreen({ id }: { id: string }) {
         <History order={order} names={names} />
       </div>
     </>
+  );
+}
+
+/** An order by its record number (the audit log links this way): opens it by id, replacing the address. */
+export function ProtectionOrderByNumberScreen({ recordNumber }: { recordNumber: string }) {
+  const n = /^\d{1,18}$/.test(recordNumber) ? Number(recordNumber) : NaN;
+  const { data, error } = useQuery({ ...protectionOrderByNumberQuery(n), enabled: Number.isSafeInteger(n) });
+  const navigate = useNavigate();
+  useEffect(() => {
+    if (data) void navigate({ to: '/protection-orders/$orderId', params: { orderId: data.id }, replace: true });
+  }, [data, navigate]);
+  if (!Number.isSafeInteger(n) || (error instanceof ApiProblem && error.code === ProblemCodes.notFound))
+    return <OrderNotFound />;
+  if (error) return <ProblemMessage error={error} action="Could not load the protection order" />;
+  return <p aria-busy="true">Loading the protection order…</p>;
+}
+
+/** Another agency's order, a deleted one, or none: the API cannot tell them apart and neither does the screen. */
+function OrderNotFound() {
+  useEffect(() => {
+    document.title = 'Protection order not found — Authority Records';
+  }, []);
+  return (
+    <PageHeader
+      eyebrow="Protection orders"
+      title="Protection order not found"
+      meta="There is no protection order at this address, or it is not in your agency."
+    />
   );
 }

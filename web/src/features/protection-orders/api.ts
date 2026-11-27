@@ -38,6 +38,7 @@ export const protectionOrderKeys = {
   all: ['protection-orders'] as const,
   list: (params: ProtectionOrderListParams) => ['protection-orders', 'list', params] as const,
   detail: (id: string) => ['protection-orders', 'detail', id] as const,
+  byNumber: (n: number) => ['protection-orders', 'by-number', n] as const,
   options: ['protection-orders', 'options'] as const,
   onName: (nameId: string) => ['protection-orders', 'on-name', nameId] as const,
 };
@@ -72,6 +73,16 @@ export const protectionOrderQuery = (id: string) =>
     queryKey: protectionOrderKeys.detail(id),
     queryFn: ({ signal }) =>
       unwrap(() => api.GET('/api/v1/protection-orders/{id}', { signal, params: { path: { id } } })),
+  });
+
+/** One order by its record number: the audit log's links use the number (AuditLogQueryExecutor). */
+export const protectionOrderByNumberQuery = (recordNumber: number) =>
+  queryOptions({
+    queryKey: protectionOrderKeys.byNumber(recordNumber),
+    queryFn: ({ signal }) =>
+      unwrap(() =>
+        api.GET('/api/v1/protection-orders/by-number/{recordNumber}', { signal, params: { path: { recordNumber } } }),
+      ),
   });
 
 /** The orders on a person's name record, in force first (the name profile's section). */

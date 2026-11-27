@@ -4,6 +4,8 @@
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import type { components } from '../../api/schema.gen';
+import { Permissions } from '../../auth/permissions';
+import { hasPermission, useCurrentUser } from '../../auth/session';
 import type { ProtectionOrder } from './api';
 import {
   appliesToLabel,
@@ -62,6 +64,11 @@ const userText = (names: Names, id: string | null | undefined) =>
   id ? (names?.[id] ?? 'A user of the agency') : undefined;
 
 export function OrderFacts({ order }: { order: ProtectionOrder }) {
+  const user = useCurrentUser();
+  // The server answers no link both when none is recorded and when the caller cannot read that type: the row is shown
+  // only to a reader of the type, so a withheld link never reads as "None".
+  const canReadIncidents = hasPermission(user, Permissions.incidentRead);
+  const canReadArrests = hasPermission(user, Permissions.arrestRead);
   return (
     <Card id="order-facts" title="The order">
       <Facts>
@@ -85,20 +92,24 @@ export function OrderFacts({ order }: { order: ProtectionOrder }) {
             : addressText(order.restrainedAddress)}
         </Fact>
         <Fact label="Other terms">{order.otherTerms}</Fact>
-        <Fact label="Incident">
-          {order.linkedIncident && (
-            <Link to="/incidents/$incidentId" params={{ incidentId: order.linkedIncident.id }}>
-              Incident #{order.linkedIncident.recordNumber}
-            </Link>
-          )}
-        </Fact>
-        <Fact label="Arrest">
-          {order.linkedArrest && (
-            <Link to="/arrests/$arrestId" params={{ arrestId: order.linkedArrest.id }}>
-              Arrest #{order.linkedArrest.recordNumber}
-            </Link>
-          )}
-        </Fact>
+        {canReadIncidents && (
+          <Fact label="Incident">
+            {order.linkedIncident && (
+              <Link to="/incidents/$incidentId" params={{ incidentId: order.linkedIncident.id }}>
+                Incident #{order.linkedIncident.recordNumber}
+              </Link>
+            )}
+          </Fact>
+        )}
+        {canReadArrests && (
+          <Fact label="Arrest">
+            {order.linkedArrest && (
+              <Link to="/arrests/$arrestId" params={{ arrestId: order.linkedArrest.id }}>
+                Arrest #{order.linkedArrest.recordNumber}
+              </Link>
+            )}
+          </Fact>
+        )}
       </Facts>
       {order.hasConfidentialDetails && (
         <p className={styles.note}>
@@ -117,9 +128,14 @@ export function Parties({ order }: { order: ProtectionOrder }) {
         {order.parties.map((p) => (
           <li key={p.id}>
             <strong>{roleLabel(p.role)}: </strong>
-            <Link to="/names/$nameId" params={{ nameId: p.nameId }}>
-              {p.displayName ?? (p.nameRecordNumber ? `Name #${p.nameRecordNumber}` : 'Name record')}
-            </Link>
+            {/* The server withholds a name from a caller who cannot read names: then no link to a page they cannot open. */}
+            {p.displayName || p.nameRecordNumber ? (
+              <Link to="/names/$nameId" params={{ nameId: p.nameId }}>
+                {p.displayName ?? `Name #${p.nameRecordNumber}`}
+              </Link>
+            ) : (
+              'Name withheld'
+            )}
             {p.nameAsOnOrder && <> (on the order: {p.nameAsOnOrder})</>}
             {p.relationshipLabel && <>, {p.relationshipLabel.toLowerCase()}</>}
             {partyFlags(p).length > 0 && <span className={styles.muted}> · {partyFlags(p).join(' · ')}</span>}
@@ -177,6 +193,16 @@ export function PlaceList({ places }: { places: Schemas['ProtectionOrderPlaceDto
         </li>
       ))}
     </ul>
+  );
+}
+
+/** Another order of the agency, linked; one the server gives no number for (deleted, or not visible) is said in words. */
+function OtherOrder({ id, number }: { id: string; number: number | null }) {
+  if (number === null) return <>an order you cannot see</>;
+  return (
+    <Link to="/protection-orders/$orderId" params={{ orderId: id }}>
+      order #{number}
+    </Link>
   );
 }
 
@@ -258,10 +284,7 @@ export function History({ order, names }: { order: ProtectionOrder; names: Names
                 {sourceLabel(t.receivedFrom).toLowerCase()})
                 {t.supersedingOrderId && (
                   <>
-                    , superseded by{' '}
-                    <Link to="/protection-orders/$orderId" params={{ orderId: t.supersedingOrderId }}>
-                      order #{t.supersedingOrderRecordNumber ?? '—'}
-                    </Link>
+                    , superseded by <OtherOrder id={t.supersedingOrderId} number={t.supersedingOrderRecordNumber} />
                   </>
                 )}
                 {t.courtText && <>. {t.courtText}</>}
@@ -323,10 +346,7 @@ export function History({ order, names }: { order: ProtectionOrder; names: Names
           <ul className={styles.list}>
             {h.relatedOrders.map((r) => (
               <li key={r.linkId}>
-                {relationLabel(r.kind, r.incoming)}{' '}
-                <Link to="/protection-orders/$orderId" params={{ orderId: r.otherOrderId }}>
-                  order #{r.otherRecordNumber ?? '—'}
-                </Link>
+                {relationLabel(r.kind, r.incoming)} <OtherOrder id={r.otherOrderId} number={r.otherRecordNumber} />
                 {r.note && <>: {r.note}</>}
               </li>
             ))}

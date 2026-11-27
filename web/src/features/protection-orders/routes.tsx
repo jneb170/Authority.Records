@@ -7,7 +7,7 @@ import { Permissions } from '../../auth/permissions';
 import { requireRead } from '../../layout/areas';
 import { signedInRoute } from '../../routes/base';
 import { ProtectionOrderListScreen } from './ProtectionOrderListScreen';
-import { ProtectionOrderScreen } from './ProtectionOrderScreen';
+import { ProtectionOrderByNumberScreen, ProtectionOrderScreen } from './ProtectionOrderScreen';
 import { protectionOrderListSearch, withDefaults } from './listSearch';
 
 const readable = ({ context }: { context: { user: Parameters<typeof requireRead>[0] } }) =>
@@ -23,6 +23,17 @@ const list = createRoute({
   },
 });
 
+// A static segment: the router ranks it before $orderId. The audit log links to an order by its record number.
+const byNumber = createRoute({
+  getParentRoute: () => signedInRoute,
+  path: '/protection-orders/by-number/$recordNumber',
+  beforeLoad: readable,
+  component: function ProtectionOrderByNumberRoute() {
+    const { recordNumber } = byNumber.useParams();
+    return <ProtectionOrderByNumberScreen recordNumber={recordNumber} />;
+  },
+});
+
 const detail = createRoute({
   getParentRoute: () => signedInRoute,
   path: '/protection-orders/$orderId',
@@ -33,4 +44,4 @@ const detail = createRoute({
   },
 });
 
-export const protectionOrderRoutes = [list, detail] as const;
+export const protectionOrderRoutes = [list, byNumber, detail] as const;

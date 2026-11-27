@@ -538,7 +538,7 @@ public sealed class ProtectionOrderFlowTests : MasterIndexHarness
         var rows = (await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(RecordNumber: created.RecordNumber)))).Items;
         Assert.NotEmpty(rows);
         Assert.All(rows, r => Assert.Equal("ProtectionOrder", r.RecordType));
-        Assert.Contains(rows, r => r.NavigationUrl == $"/app/protection-orders/{created.RecordNumber}");
+        Assert.Contains(rows, r => r.NavigationUrl == $"/app/protection-orders/by-number/{created.RecordNumber}");
 
         ActWith(new HashSet<string>(command.Where(p => p != Permissions.ProtectionOrderRead)));
         rows = (await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(RecordType: "ProtectionOrder")))).Items;
