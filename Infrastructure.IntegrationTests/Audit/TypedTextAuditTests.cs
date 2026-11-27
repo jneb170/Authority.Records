@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Common.Primitives;
 using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Entities;
@@ -118,6 +119,19 @@ public sealed class TypedTextAuditTests
             Assert.DoesNotContain(Ssn, entry.Message + entry.Payload);
             Assert.DoesNotContain(Phone, entry.Message + entry.Payload);
         }
+    }
+
+    [Theory]
+    [InlineData("DPS-0001", ", confirmation DPS-0001.")]
+    [InlineData("123456789", ", confirmation [SSN].")]
+    public void A_nibrs_confirmation_number_reads_as_typed_unless_it_is_shaped_like_an_ssn_or_a_phone(string typed, string ending)
+    {
+        // The state's confirmation number, typed by a records clerk with no format check (1.2). The report keeps it as
+        // typed; its change row masks a run shaped like an SSN or a phone number, as any typed text (#369's review).
+        var accepted = new NibrsReportAcceptedDomainEvent(Guid.NewGuid(), NibrsReportSourceKind.Incident, Guid.NewGuid(), 10023,
+            NibrsReportType.GroupAIncident, "fingerprint", new DateOnly(2026, 11, 27), typed, null, Guid.NewGuid());
+
+        Assert.EndsWith(ending, Message(accepted));
     }
 
     [Fact]

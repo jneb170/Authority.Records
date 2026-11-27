@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.Roles;
 using Modules.Records.UI.Services;
 using Modules.Records.UI.Tests.Demo;
@@ -218,6 +219,26 @@ public sealed class UserRoleAssignmentTests : IDisposable
         using var scope = _host.Provider.CreateScope();
         var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
         return await users.GetSecurityStampAsync((await users.FindByIdAsync(user.Id))!);
+    }
+
+    [Fact]
+    public async Task The_restricted_access_warning_is_joined_to_the_administration_call_that_gave_it()
+    {
+        // Roadmap 1.4, PR 4b part 2: the administration proxy sets the call's caller around it (AccountAuditContext);
+        // the warning row takes the call's correlation id, as its Account rows do, so the two read together.
+        var admin = await UserAsync("admin@a.test", [RoleNames.Admin], AgencyA);
+        var clerk = await UserAsync("clerk@a.test", [RoleNames.Officer], AgencyA);
+        var call = Guid.NewGuid();
+
+        IdentityResult given;
+        using (AccountAuditContext.Begin(new AccountAuditContext.Caller(
+                   (Guid.NewGuid(), AgencyA, Guid.Parse(admin.Id)), WebOrigin.Source, WebOrigin.ClientAddress, WebOrigin.SessionId, call)))
+            given = await UpdateAsync(admin, clerk, [RoleNames.Records]);
+
+        Assert.True(given.Succeeded, string.Join(" ", given.Errors.Select(e => e.Description)));
+        var row = Assert.Single(_audit.Entries);
+        Assert.Equal(UserRoleAssignmentRule.RestrictedAccessGivenAction, row.ActionType);
+        Assert.Equal(call, row.CorrelationId);
     }
 
     [Fact]
