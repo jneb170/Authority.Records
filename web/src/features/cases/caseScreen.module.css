@@ -276,3 +276,77 @@
   margin-right: var(--space-2);
   color: var(--color-text-muted);
 }
+
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.stepDone {
+  outline: none;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.stepForm {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  align-items: start;
+  gap: var(--space-3) var(--space-4);
+}
+
+.stepForm > :global(*):has(textarea),
+.stepForm > [role='status'],
+.stepForm > [role='alert'],
+.stepButtons {
+  grid-column: 1 / -1;
+}
+
+.stepButtons {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.warnings {
+  margin: 0;
+  padding-left: var(--space-5);
+}
+
+.itemActions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.solvabilityForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+
+.factorFieldset {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr));
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.factorFieldset legend {
+  margin-bottom: var(--space-2);
+  font-weight: 600;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
