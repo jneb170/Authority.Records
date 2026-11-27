@@ -75,7 +75,7 @@ Authority.Records is a law-enforcement records management system (RMS) for incid
 UI service or /api endpoint → MediatR command/query → domain aggregate(s) via IApplicationDbContext and factories → EF Core persistence → domain event dispatch → read-model/projector updates
 ```
 
-**Core aggregates:** `Incident` (Draft → Open → Closed → Archived, with supervisor reopen from Closed), `Arrest`, `Citation`, `Charge` (reference data), `Case` (the investigative file on an incident), and the master-index records `Name`, `Location`, `Narrative` and `PropertyItem`. Cross-aggregate relationships are `IncidentArrestLink` and `IncidentCitationLink`.
+**Core aggregates:** `Incident` (Draft → Open → Closed → Archived, with supervisor reopen from Closed), `Arrest`, `Citation`, `Charge` (reference data), `Case` (the investigative file on an incident), and the master-index records `Name`, `Location`, `Narrative`, `PropertyItem` and `Vehicle` (with its plates, person links and, per agency, `VehicleStatusEntry`). Cross-aggregate relationships are `IncidentArrestLink` and `IncidentCitationLink`.
 
 ## Key conventions
 
