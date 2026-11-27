@@ -64,7 +64,7 @@ public sealed class AuditBehavior<TRequest, TResponse>(
         var scope = new AuditScope(Guid.NewGuid(), origin.Source, origin.ClientAddress, origin.SessionId);
         // Who acts, read before the handler runs: a principal revalidated away mid-request must not lose the row its
         // agency or user.
-        var actor = Actor();
+        var actor = AuditActor.Of(tenant);
         var occurredOnUtc = TruncateToMilliseconds(DateTime.UtcNow);
         var stopwatch = Stopwatch.StartNew();
 
@@ -319,32 +319,6 @@ public sealed class AuditBehavior<TRequest, TResponse>(
         {
             _logger.LogWarning(exception, "Could not read the audit subjects of {RequestName}.", rule.RequestName);
             return [];
-        }
-    }
-
-    /// <summary>
-    /// The actor's jurisdiction, agency and user (D19). An agency user's row always carries their active agency; a
-    /// caller with no agency (Super, background work) gets neither jurisdiction nor agency, so the row is never shown
-    /// to an agency's administrators as jurisdiction-wide.
-    /// </summary>
-    private (Guid? JurisdictionId, Guid? AgencyId, Guid? UserId) Actor()
-    {
-        var userId = Try(tenant.GetUserId);
-        var agencyId = Try(tenant.GetAgencyId);
-        var jurisdictionId = agencyId is null ? null : Try(tenant.GetJurisdictionId);
-        return (jurisdictionId, agencyId, userId);
-    }
-
-    private static Guid? Try(Func<Guid> read)
-    {
-        try
-        {
-            var value = read();
-            return value == Guid.Empty ? null : value;
-        }
-        catch (Exception)
-        {
-            return null;
         }
     }
 

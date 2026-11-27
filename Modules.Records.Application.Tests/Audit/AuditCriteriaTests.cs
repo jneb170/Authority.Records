@@ -138,6 +138,39 @@ public sealed class AuditCriteriaTests
         Assert.Equal("Doyle [SSN]", JsonDocument.Parse(json).RootElement.GetProperty("Term").GetString());
     }
 
+    [Fact]
+    public void Unmarked_text_is_scrubbed_as_typed_text_so_the_criteria_fail_closed()
+    {
+        // A filter named like nothing in particular: its name cannot say whether a user typed an SSN into it.
+        var json = AuditCriteria.Serialize(new Filters("Smith 123-45-6789", "Expires", ["Open", "512 555 0147"]),
+            new NoAuditIdentifierTokenizer());
+        var root = JsonDocument.Parse(json).RootElement;
+
+        Assert.Equal("Smith [SSN]", root.GetProperty("Remark").GetString());
+        Assert.Equal(["Open", "[PHONE]"], root.GetProperty("Labels").EnumerateArray().Select(e => e.GetString()));
+    }
+
+    [Fact]
+    public void Text_marked_to_keep_is_written_as_given()
+    {
+        var json = AuditCriteria.Serialize(new Filters(null, "123456789", null), new NoAuditIdentifierTokenizer());
+
+        Assert.Equal("123456789", JsonDocument.Parse(json).RootElement.GetProperty("SortField").GetString());
+    }
+
+    [Fact]
+    public void Two_reads_that_differ_only_in_a_masked_list_are_told_apart()
+    {
+        // The comparison digest once turned any list into its type name, so these would have coalesced as one read.
+        var first = AuditCriteria.SerializeForComparison(new Filters(null, null, ["Open"]));
+        var second = AuditCriteria.SerializeForComparison(new Filters(null, null, ["Closed"]));
+
+        Assert.NotEqual(first, second);
+        Assert.Equal(first, AuditCriteria.SerializeForComparison(new Filters(null, null, ["Open"])));
+    }
+
+    private sealed record Filters(string? Remark, [property: AuditKeep] string? SortField, IReadOnlyList<string>? Labels);
+
     private sealed record Unmarked(string HomePhone, string Email, string LastName);
 
     private sealed record HoldsADomainRecord(PropertyItemDetails Details);

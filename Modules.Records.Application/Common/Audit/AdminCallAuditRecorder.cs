@@ -1,0 +1,140 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.Extensions.Logging;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Domain.Abstractions;
+
+namespace Modules.Records.Application.Common.Audit;
+
+/// <summary>One call to an administration service made outside MediatR, as the recorder writes it (D15).</summary>
+/// <param name="RequestName">The service and method, e.g. <c>UserManagementService.Update</c>.</param>
+/// <param name="IsRead">A read: refused when its row cannot be written (D9), as a MediatR read is.</param>
+/// <param name="Arguments">The call's arguments by parameter name, masked by <see cref="AuditCriteria.SerializeArguments"/>.</param>
+/// <param name="Subjects">The records the call was about or returned.</param>
+/// <param name="ErrorCodes">The codes of a refused result (never its descriptions, which can quote what was typed).</param>
+/// <param name="ResultCount">How many records a read returned.</param>
+/// <param name="Actor">Who called, read before the call (<see cref="AdminCallAuditRecorder.ReadActor"/>), as the
+/// pipeline reads it before the handler: a call that changes the caller's own account must not lose its attribution.</param>
+public sealed record AdminCallAudit(
+    string RequestName,
+    bool IsRead,
+    IReadOnlyList<(string Name, object? Value)> Arguments,
+    IReadOnlyList<AuditSubject> Subjects,
+    string Outcome,
+    DateTime OccurredOnUtc,
+    TimeSpan Elapsed,
+    IReadOnlyList<string>? ErrorCodes = null,
+    int? ResultCount = null,
+    Exception? Exception = null,
+    (Guid? JurisdictionId, Guid? AgencyId, Guid? UserId)? Actor = null);
+
+/// <summary>
+/// Writes the <see cref="AuditKind.Admin"/> row for a call to an administration service that reads and writes
+/// <c>AuthDbContext</c> without MediatR (roadmap 1.4, D15; CJIS AU-2 c (4)): the user, agency and jurisdiction
+/// management services, wrapped by a recording proxy in the UI host. Every call is recorded, reads and refusals
+/// included, attributed like any access row (D19).
+/// </summary>
+/// <remarks>
+/// A read whose row cannot be written is refused with <see cref="AuditUnavailableException"/>, as a MediatR read is
+/// (D9). A change, a refusal or a failure whose row cannot be written is logged and the call's result stands.
+/// </remarks>
+public sealed class AdminCallAuditRecorder(
+    IAuditWriter writer,
+    IAuditOrigin origin,
+    ITenantProvider tenant,
+    IAuditIdentifierTokenizer tokenizer,
+    ILogger<AdminCallAuditRecorder> logger)
+{
+    /// <summary>True inside a MediatR request, whose own row already covers what it calls (D4).</summary>
+    public static bool InsideRequest => AuditScope.Current is not null;
+
+    /// <summary>The caller's jurisdiction, agency and user (D19), to read before the call.</summary>
+    public (Guid? JurisdictionId, Guid? AgencyId, Guid? UserId) ReadActor() => AuditActor.Of(tenant);
+
+    public async Task RecordAsync(AdminCallAudit call)
+    {
+        AuditAccessEntry entry;
+        try
+        {
+            entry = Build(call);
+        }
+        catch (Exception exception)
+        {
+            // A row that cannot be built is a row that cannot be written: the same rule applies.
+            entry = Fallback(call);
+            logger.LogWarning(exception, "Could not build the audit row for {RequestName}.", call.RequestName);
+        }
+
+        try
+        {
+            // The behavior's bound, never a caller's token: a page navigated away from does not skip its row.
+            using var timeout = new CancellationTokenSource(AuditWriteLimits.WriteTimeout);
+            await writer.WriteAsync(entry, timeout.Token);
+        }
+        catch (Exception exception)
+        {
+            logger.LogCritical(exception,
+                "Audit logging failed for {RequestName} ({Outcome}). CJIS AU-5 requires audit staff to be alerted.",
+                entry.RequestName, entry.Outcome);
+            if (call.IsRead && call.Outcome == AuditOutcomes.Succeeded && call.Exception is null)
+                throw new AuditUnavailableException(exception);
+        }
+    }
+
+    private AuditAccessEntry Build(AdminCallAudit call)
+    {
+        var criteria = AuditCriteria.SerializeArguments(call.Arguments, tokenizer);
+        string payload;
+        if (call.Exception is not null)
+        {
+            var described = JsonSerializer.SerializeToNode(RequestExceptionClassifier.Describe(call.Exception))!.AsObject();
+            described["Criteria"] = JsonNode.Parse(criteria);
+            payload = described.ToJsonString();
+        }
+        else if (call.ErrorCodes is { Count: > 0 } codes)
+        {
+            payload = new JsonObject
+            {
+                ["Errors"] = new JsonArray(codes.Select(c => (JsonNode?)JsonValue.Create(c)).ToArray()),
+                ["Criteria"] = JsonNode.Parse(criteria),
+            }.ToJsonString();
+        }
+        else
+        {
+            payload = criteria;
+        }
+
+        return Entry(call, payload, AuditMessages.For(AuditKind.Admin, call.RequestName, call.Subjects, call.ResultCount, call.Outcome));
+    }
+
+    private AuditAccessEntry Fallback(AdminCallAudit call) =>
+        Entry(call with { Subjects = [] }, """{"Unreadable":true}""",
+            AuditMessages.For(AuditKind.Admin, call.RequestName, [], null, call.Outcome));
+
+    private AuditAccessEntry Entry(AdminCallAudit call, string payload, string message)
+    {
+        var (jurisdictionId, agencyId, userId) = call.Actor ?? AuditActor.Of(tenant);
+        return new AuditAccessEntry
+        {
+            Category = AuditCategories.Of(AuditKind.Admin),
+            ActionType = nameof(AuditKind.Admin),
+            EventType = call.RequestName,
+            RequestName = call.RequestName,
+            Outcome = call.Outcome,
+            Severity = call.Outcome is AuditOutcomes.Succeeded or AuditOutcomes.NotFound or AuditOutcomes.Cancelled ? "Information" : "Warning",
+            OccurredOnUtc = new DateTime(call.OccurredOnUtc.Ticks - call.OccurredOnUtc.Ticks % TimeSpan.TicksPerMillisecond, DateTimeKind.Utc),
+            JurisdictionId = jurisdictionId,
+            AgencyId = agencyId,
+            UserId = userId,
+            Source = origin.Source,
+            ClientAddress = origin.ClientAddress,
+            SessionId = origin.SessionId,
+            CorrelationId = Guid.NewGuid(),
+            DurationMs = (int)Math.Min(int.MaxValue, call.Elapsed.TotalMilliseconds),
+            Subjects = call.Subjects,
+            ResultCount = call.ResultCount,
+            Message = message,
+            Payload = payload,
+        };
+    }
+}

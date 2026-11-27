@@ -48,7 +48,7 @@ public sealed record GetProtectionOrdersPageQuery(
     DateOnly? ReceivedFromDate = null,
     DateOnly? ReceivedToDate = null,
     [property: AuditRedact(AuditMask.FreeText)] string? Search = null,
-    string SortField = ProtectionOrderSortFields.Expires,
+    [property: AuditKeep] string SortField = ProtectionOrderSortFields.Expires,
     bool SortDescending = false,
     int PageNumber = 1,
     int PageSize = ListPaging.DefaultPageSize) : IRequest<PagedResult<ProtectionOrderListItemDto>>;

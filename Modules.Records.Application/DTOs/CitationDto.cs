@@ -1,3 +1,5 @@
+using Modules.Records.Application.Abstractions.Audit;
+
 namespace Modules.Records.Application.DTOs;
 
 public sealed record CitationDto(
@@ -31,4 +33,7 @@ public sealed record CitationDto(
     // appearance's zone at its wall-clock time.
     string? IssuedAtZone = null,
     bool IssuedAtTimeUnknown = false,
-    string? CourtAppearanceZone = null);
+    string? CourtAppearanceZone = null) : IAuditSubject
+{
+    public AuditSubject GetAuditSubject() => new(AuditSubjects.Citation, Id, RecordNumber);
+}

@@ -16,7 +16,7 @@ namespace Modules.Records.Application.Names.Queries.GetNamesPage;
 [Audited(AuditKind.List)]
 public sealed record GetNamesPageQuery(
     NameSearchCriteria? Criteria = null,
-    string SortField = NameListSortFields.RecordNumber,
+    [property: AuditKeep] string SortField = NameListSortFields.RecordNumber,
     bool SortDescending = true,
     int PageNumber = 1,
     int PageSize = ListPaging.DefaultPageSize)

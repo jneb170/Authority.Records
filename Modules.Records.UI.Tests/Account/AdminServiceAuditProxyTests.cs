@@ -1,0 +1,214 @@
+using System.Reflection;
+using System.Security.Claims;
+using System.Text.Json;
+using Microsoft.AspNetCore.Components.Authorization;
+using MediatR;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common.Audit;
+using Modules.Records.Application.Common.Behaviors;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.UI.Services;
+using Modules.Records.UI.Services.Audit;
+using Modules.Records.UI.Tests.Demo;
+using Shared.Infrastructure.Identity;
+using Shared.Infrastructure.Persistence;
+
+namespace Modules.Records.UI.Tests.Account;
+
+/// <summary>
+/// Roadmap 1.4, D15 (CJIS AU-2 c (4)): every call to the user, agency and jurisdiction management services is an Admin
+/// row, reads and refusals included, because they work on <c>AuthDbContext</c> without MediatR.
+/// </summary>
+public sealed class AdminServiceAuditProxyTests : IDisposable
+{
+    private static readonly Guid AdminJurisdiction = Guid.NewGuid();
+    private static readonly Guid AdminAgency = Guid.NewGuid();
+    private static readonly Guid AdminUser = Guid.NewGuid();
+
+    private readonly IdentityTestHost _host = new();
+    private readonly Rows _rows = new();
+
+    public static TheoryData<Type> Services => [typeof(IUserManagementService), typeof(IAgencyManagementService), typeof(IJurisdictionManagementService)];
+
+    [Theory]
+    [MemberData(nameof(Services))]
+    public void Every_method_of_an_administration_service_is_asynchronous(Type service)
+    {
+        // The proxy records a call once its task ends; a synchronous method would have to block on the audit write.
+        var synchronous = service.GetMethods()
+            .Where(m => m.ReturnType != typeof(Task)
+                && !(m.ReturnType.IsGenericType && m.ReturnType.GetGenericTypeDefinition() == typeof(Task<>)))
+            .Select(m => m.Name)
+            .ToList();
+
+        Assert.True(synchronous.Count == 0, $"{service.Name}: {string.Join(", ", synchronous)} must return a Task to be audited.");
+    }
+
+    [Fact]
+    public async Task A_refused_out_of_agency_unlock_is_recorded_as_denied_with_its_code()
+    {
+        var user = await _host.CreateUserAsync("officer@example.test");
+
+        var result = await Users(Outsider()).UnlockAsync(user.Id);
+
+        Assert.False(result.Succeeded);
+        var row = Assert.Single(_rows.Entries);
+        Assert.Equal(AuditCategories.Of(AuditKind.Admin), row.Category);
+        Assert.Equal("UserManagementService.Unlock", row.RequestName);
+        Assert.Equal(AuditOutcomes.Denied, row.Outcome);
+        Assert.Equal("Warning", row.Severity);
+        Assert.Equal([AuditSubject.ById(AuditSubjects.User, Guid.Parse(user.Id))], row.Subjects);
+        Assert.Equal((AdminJurisdiction, AdminAgency, AdminUser), (row.JurisdictionId!.Value, row.AgencyId!.Value, row.UserId!.Value));
+        Assert.Equal(["OutsideAgency"], JsonDocument.Parse(row.Payload).RootElement.GetProperty("Errors").EnumerateArray().Select(e => e.GetString()));
+        Assert.Equal("session-7", row.SessionId);
+    }
+
+    [Fact]
+    public async Task A_user_list_read_names_every_user_it_returned()
+    {
+        var jurisdiction = Guid.NewGuid();
+        var first = await _host.CreateUserAsync("one@example.test", jurisdictionId: jurisdiction);
+        var second = await _host.CreateUserAsync("two@example.test", jurisdictionId: jurisdiction);
+
+        var listed = await Users(Super()).GetByJurisdictionAsync(jurisdiction);
+
+        Assert.Equal(2, listed.Count);
+        var row = Assert.Single(_rows.Entries);
+        Assert.Equal(AuditOutcomes.Succeeded, row.Outcome);
+        Assert.Equal(2, row.ResultCount);
+        Assert.Contains(AuditSubject.ById(AuditSubjects.Jurisdiction, jurisdiction), row.Subjects);
+        Assert.Contains(AuditSubject.ById(AuditSubjects.User, Guid.Parse(first.Id)), row.Subjects);
+        Assert.Contains(AuditSubject.ById(AuditSubjects.User, Guid.Parse(second.Id)), row.Subjects);
+    }
+
+    [Fact]
+    public async Task A_password_reset_never_writes_the_password()
+    {
+        var user = await _host.CreateUserAsync("officer@example.test");
+
+        var result = await Users(Super()).ResetPasswordAsync(user.Id, "N3w-Secret-Phrase!");
+
+        Assert.True(result.Succeeded);
+        var row = Assert.Single(_rows.Entries);
+        Assert.Equal(AuditOutcomes.Succeeded, row.Outcome);
+        Assert.DoesNotContain("N3w-Secret-Phrase!", row.Payload);
+        Assert.Equal(AuditCriteria.Provided, JsonDocument.Parse(row.Payload).RootElement.GetProperty("NewPassword").GetString());
+    }
+
+    [Fact]
+    public async Task A_missing_user_is_recorded_as_not_found()
+    {
+        var missing = Guid.NewGuid().ToString();
+
+        Assert.Null(await Users(Super()).GetByIdAsync(missing));
+
+        var row = Assert.Single(_rows.Entries);
+        Assert.Equal(AuditOutcomes.NotFound, row.Outcome);
+        Assert.Equal([AuditSubject.ById(AuditSubjects.User, Guid.Parse(missing))], row.Subjects);
+    }
+
+    [Fact]
+    public async Task A_read_whose_row_cannot_be_written_is_refused()
+    {
+        await _host.CreateUserAsync("officer@example.test");
+        _rows.Fail = true;
+
+        await Assert.ThrowsAsync<AuditUnavailableException>(() => Users(Super()).GetAllAsync());
+    }
+
+    [Fact]
+    public async Task A_change_whose_row_cannot_be_written_still_returns_its_result()
+    {
+        var user = await _host.CreateUserAsync("officer@example.test");
+        _rows.Fail = true;
+
+        var result = await Users(Super()).UnlockAsync(user.Id);
+
+        Assert.True(result.Succeeded);
+    }
+
+    [Fact]
+    public async Task A_call_inside_a_request_is_covered_by_the_requests_row()
+    {
+        var user = await _host.CreateUserAsync("officer@example.test");
+
+        var behavior = new AuditBehavior<UnlockFromAHandler, Unit>(
+            _rows, new Origin(), new Tenant(), new NoAuditIdentifierTokenizer(), new AuditReadCoalescer());
+
+        await behavior.Handle(new UnlockFromAHandler(), async _ =>
+        {
+            await Users(Super()).UnlockAsync(user.Id);
+            return Unit.Value;
+        }, default);
+
+        // The request's own row, and none from the proxy.
+        var row = Assert.Single(_rows.Entries);
+        Assert.Equal(nameof(UnlockFromAHandler), row.RequestName);
+    }
+
+    [Audited(AuditKind.Admin)]
+    private sealed record UnlockFromAHandler : IRequest<Unit>;
+
+    private IUserManagementService Users(ClaimsPrincipal caller)
+    {
+        var scope = _host.Provider.CreateScope();
+        var service = new UserManagementService(
+            scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>(),
+            scope.ServiceProvider.GetRequiredService<AuthDbContext>(),
+            scope.ServiceProvider.GetRequiredService<IServiceScopeFactory>(),
+            _host.Configuration,
+            new FixedAuthState(caller),
+            NullLogger<UserManagementService>.Instance);
+        var recorder = new AdminCallAuditRecorder(
+            _rows, new Origin(), new Tenant(), new NoAuditIdentifierTokenizer(), NullLogger<AdminCallAuditRecorder>.Instance);
+        return AdminServiceAuditProxy<IUserManagementService>.Create(service, recorder);
+    }
+
+    private static ClaimsPrincipal Super() => new(new ClaimsIdentity(
+        [new Claim(ClaimTypes.NameIdentifier, AdminUser.ToString()), new Claim(ClaimTypes.Role, AgencyMembership.SuperRole)], "test"));
+
+    private static ClaimsPrincipal Outsider() => new(new ClaimsIdentity(
+        [new Claim(ClaimTypes.NameIdentifier, AdminUser.ToString()), new Claim(ClaimTypes.Role, "Admin")], "test"));
+
+    public void Dispose() => _host.Dispose();
+
+    private sealed class Rows : IAuditWriter
+    {
+        private readonly List<AuditAccessEntry> _entries = [];
+
+        public bool Fail { get; set; }
+
+        public IReadOnlyList<AuditAccessEntry> Entries => [.. _entries];
+
+        public Task WriteAsync(AuditAccessEntry entry, CancellationToken cancellationToken)
+        {
+            if (Fail)
+                throw new InvalidOperationException("The audit database is unavailable.");
+            _entries.Add(entry);
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class Origin : IAuditOrigin
+    {
+        public string Source => AuditSources.Web;
+        public string? ClientAddress => "203.0.113.4";
+        public string? SessionId => "session-7";
+    }
+
+    private sealed class Tenant : ITenantProvider
+    {
+        public Guid GetAgencyId() => AdminAgency;
+        public Guid GetJurisdictionId() => AdminJurisdiction;
+        public Guid GetUserId() => AdminUser;
+        public void SetJurisdictionId(Guid jurisdictionId) { }
+    }
+
+    private sealed class FixedAuthState(ClaimsPrincipal user) : AuthenticationStateProvider
+    {
+        public override Task<AuthenticationState> GetAuthenticationStateAsync() => Task.FromResult(new AuthenticationState(user));
+    }
+}
