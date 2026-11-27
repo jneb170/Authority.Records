@@ -15,6 +15,7 @@ import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ErrorSummary, Form, FormTextField, applyServerErrors, fieldId, serverFieldKey } from '../../components/form';
+import { PrintReportButton } from '../../components/DownloadButtons';
 import { useEditBaseVersion, useRefreshFromRead } from '../../components/formRefresh';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
@@ -33,6 +34,7 @@ import {
   incidentLockRoutes,
   incidentQuery,
   incidentReviewQuery,
+  printIncidentReport,
   unlessDeleted,
   saveIncident,
   type Incident,
@@ -341,10 +343,22 @@ function IncidentEditor({
           </>
         }
         actions={
-          <a className={styles.secondaryLink} href={`/incidents/${incident.recordNumber}`}>
-            <ExternalLink aria-hidden="true" />
-            Open in the classic view
-          </a>
+          <>
+            {/* A deleted report has no print (the route answers 404 for it). */}
+            {!incident.isDeleted && (
+              <PrintReportButton
+                user={user}
+                readPermission={Permissions.incidentRead}
+                print={printIncidentReport(incident.id)}
+                fallbackName={`incident-${incident.recordNumber}.pdf`}
+                hasUnsavedChanges={editing && pending}
+              />
+            )}
+            <a className={styles.secondaryLink} href={`/incidents/${incident.recordNumber}`}>
+              <ExternalLink aria-hidden="true" />
+              Open in the classic view
+            </a>
+          </>
         }
       />
 

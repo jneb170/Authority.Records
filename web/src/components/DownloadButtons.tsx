@@ -1,0 +1,123 @@
+// Print and Export (roadmap 1.7) for any record or list in the app: a record's report as a PDF, a list as CSV, both
+// from the server's output routes (api/download.ts), which log every file under its output number. A button shows
+// only where the server would hand the file out: records.print or records.export, with the record type's own read
+// permission. /auth/me leaves out the permissions of a module the agency has switched off, so neither button shows
+// for one. The server still decides each file (a section the user may not read is left out of a print and named on
+// its front page; an export over the agency's ExportMaxRows is refused), and a refusal is shown as the server words it.
+import { useState, type ReactNode } from 'react';
+import { FileDown, Printer } from 'lucide-react';
+import { fetchFile, saveFile, type DownloadedFile } from '../api/download';
+import { Permissions } from '../auth/permissions';
+import { hasPermission, type CurrentUser } from '../auth/session';
+import { Button } from './Button';
+import { ProblemMessage } from './ProblemMessage';
+import styles from './DownloadButtons.module.css';
+
+type Send = Parameters<typeof fetchFile>[0];
+
+interface DownloadButtonProps {
+  label: string;
+  icon: ReactNode;
+  /** What the button is doing while the server builds the file: "Preparing the report…". */
+  busyLabel: string;
+  /** What failed, for an error's title: "Could not print the report". */
+  failure: string;
+  send: Send;
+  fallbackName: string;
+  /** Said with the download, as a reminder of what the file holds. */
+  note?: string;
+}
+
+function DownloadButton({ label, icon, busyLabel, failure, send, fallbackName, note }: DownloadButtonProps) {
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState<DownloadedFile>();
+  const [problem, setProblem] = useState<unknown>();
+  const download = async () => {
+    setBusy(true);
+    setDone(undefined);
+    setProblem(undefined);
+    try {
+      const file = await fetchFile(send, fallbackName);
+      saveFile(file);
+      setDone(file);
+    } catch (e) {
+      setProblem(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className={styles.download}>
+      <Button onPress={() => void download()} isPending={busy}>
+        {icon}
+        {busy ? busyLabel : label}
+      </Button>
+      <p className={styles.outcome} role="status">
+        {done && `Downloaded ${done.fileName}.${note ? ` ${note}` : ''}`}
+      </p>
+      {problem !== undefined && (
+        <div className={styles.problem}>
+          <ProblemMessage error={problem} action={failure} onDismiss={() => setProblem(undefined)} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+export interface PrintReportButtonProps {
+  user: CurrentUser;
+  /** The record type's read permission (incident.read, arrest.read, case.read). */
+  readPermission: string;
+  /** The record's print route: `() => api.POST('/api/v1/incidents/{id}/report', { ..., parseAs: 'blob' })`. */
+  print: Send;
+  /** The name to save under if the server gives none. */
+  fallbackName: string;
+  /** The record has changes not saved yet: the print is of the saved record, and the download says so. */
+  hasUnsavedChanges?: boolean;
+}
+
+/** Prints the record's report (PDF) with the agency's default sections. */
+export function PrintReportButton({
+  user,
+  readPermission,
+  print,
+  fallbackName,
+  hasUnsavedChanges,
+}: PrintReportButtonProps) {
+  if (!hasPermission(user, Permissions.recordsPrint) || !hasPermission(user, readPermission)) return null;
+  return (
+    <DownloadButton
+      label="Print report"
+      icon={<Printer aria-hidden="true" />}
+      busyLabel="Preparing the report…"
+      failure="Could not print the report"
+      send={print}
+      fallbackName={fallbackName}
+      note={hasUnsavedChanges ? 'It shows the saved record, without the changes not saved yet.' : undefined}
+    />
+  );
+}
+
+export interface ExportCsvButtonProps {
+  user: CurrentUser;
+  /** The list's read permission (incident.read, arrest.read, name.read…). */
+  readPermission: string;
+  /** The list's export route, with the list's filters and sort in the body. */
+  exportList: Send;
+  fallbackName: string;
+}
+
+/** Exports the list, as filtered and sorted, every page of it, to CSV. */
+export function ExportCsvButton({ user, readPermission, exportList, fallbackName }: ExportCsvButtonProps) {
+  if (!hasPermission(user, Permissions.recordsExport) || !hasPermission(user, readPermission)) return null;
+  return (
+    <DownloadButton
+      label="Export to CSV"
+      icon={<FileDown aria-hidden="true" />}
+      busyLabel="Preparing the export…"
+      failure="Could not export the list"
+      send={exportList}
+      fallbackName={fallbackName}
+    />
+  );
+}

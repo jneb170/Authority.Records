@@ -80,6 +80,27 @@ export const incidentListQuery = (params: IncidentListParams) =>
     placeholderData: keepPreviousData,
   });
 
+/**
+ * The list as filtered and sorted, every page of it, as CSV (POST /incidents/export). The filters go in the body, as
+ * the list query sends them, never in the URL.
+ */
+export const exportIncidentList = (params: IncidentListParams) => () =>
+  api.POST('/api/v1/incidents/export', {
+    body: {
+      incidentNum: params.q || null,
+      status: params.status || null,
+      createdFrom: params.from || null,
+      createdTo: params.to || null,
+      sort: params.sort ?? null,
+      descending: params.desc ?? null,
+    },
+    parseAs: 'blob',
+  });
+
+/** The report as a PDF with the agency's default sections (POST /incidents/{id}/report). */
+export const printIncidentReport = (id: string) => () =>
+  api.POST('/api/v1/incidents/{id}/report', { params: { path: { id } }, body: null, parseAs: 'blob' });
+
 /** One page of the agency's incidents (GET /incidents), for a query under another key. */
 export const fetchIncidentList = (params: IncidentListParams, signal?: AbortSignal) =>
   unwrap(() =>
