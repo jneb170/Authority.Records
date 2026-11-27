@@ -240,6 +240,23 @@ public abstract class LockableAggregateRoot<TAggregate>
         AddDomainEvent(new LockReleasedDomainEvent<TAggregate>(Id, context.UserId));
     }
 
+    /// <summary>
+    /// A record deleted under a lock leaves it unlocked (1.25 PR 7, found by the citations session). Before, the lock
+    /// stayed: the holder's release after the delete was a 404, and a restore brought the record back still locked to
+    /// them. The delete commands refuse a live lock of anyone else's, so what is cleared here is the deleter's own lock or
+    /// one that lapsed; it is recorded as a release by the deleter, as the lock trail records every other release.
+    /// </summary>
+    public override void SoftDelete(Guid userId)
+    {
+        base.SoftDelete(userId);
+        if (LockedByUserId is null)
+            return;
+
+        LockedByUserId = null;
+        LockedAtUtc = null;
+        AddDomainEvent(new LockReleasedDomainEvent<TAggregate>(Id, userId));
+    }
+
     protected virtual void EnsureCanModify(IModificationContext context)
     {
         AuthorizationPolicy.EnsureCanModify(

@@ -9,5 +9,8 @@ public sealed class TakeOverNameLockCommandValidator : AbstractValidator<TakeOve
     {
         RuleFor(x => x.NameId).NotEmpty();
         RuleFor(x => x.Reason).LockTakeoverReason();
+
+        RuleFor(x => x.ExpectedHolderUserId)
+            .NotEqual(Guid.Empty).WithMessage("The expected holder must be a user, or left out.");
     }
 }
