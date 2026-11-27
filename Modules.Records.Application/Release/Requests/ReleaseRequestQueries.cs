@@ -33,8 +33,8 @@ public static class ReleaseDueWindows
 [RequiresPermission(Permissions.ReleaseRead)]
 [Audited(AuditKind.List)]
 public sealed record GetReleaseRequestsQuery(
-    IReadOnlyList<string>? Statuses = null,
-    string Due = ReleaseDueWindows.All,
+    [property: AuditKeep] IReadOnlyList<string>? Statuses = null,
+    [property: AuditKeep] string Due = ReleaseDueWindows.All,
     Guid? AssignedToUserId = null,
     int PageNumber = 1,
     int PageSize = ListPaging.DefaultPageSize) : IRequest<PagedResult<ReleaseRequestListItemDto>>;

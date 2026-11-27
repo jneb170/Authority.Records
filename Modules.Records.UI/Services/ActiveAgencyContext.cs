@@ -27,10 +27,16 @@ public interface IActiveAgencyContext
     IDisposable AcquireSelectionLock();
 }
 
+/// <remarks>
+/// It reads the signed-in user's own profile and agencies through the management services' implementations, not their
+/// interfaces. Those interfaces are behind recording proxies (roadmap 1.4, D15), which need <c>ITenantProvider</c>, and
+/// <c>BlazorTenantProvider</c> needs this context: through the interfaces, the two would build each other. Loading a
+/// session's own agencies is not administration, and the session's sign-in is already in the trail.
+/// </remarks>
 public sealed class ActiveAgencyContext(
     AuthenticationStateProvider authStateProvider,
-    IUserManagementService userManagementService,
-    IAgencyManagementService agencyManagementService,
+    UserManagementService userManagementService,
+    AgencyManagementService agencyManagementService,
     IHttpContextAccessor httpContextAccessor,
     IJSRuntime jsRuntime) : IActiveAgencyContext
 {
