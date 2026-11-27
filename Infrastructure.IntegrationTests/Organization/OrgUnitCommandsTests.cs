@@ -374,7 +374,7 @@ public sealed class OrgUnitCommandsTests : OrganizationHarness
         if (accepted)
             await Send(command);
         else
-            Assert.Contains("OrganizationScope must be one of: AgencyWide, Units.",
+            Assert.Contains("What unit and division scope cover must be one of: AgencyWide, Units.",
                 (await Assert.ThrowsAsync<ValidationException>(() => Send(command))).Message);
     }
 

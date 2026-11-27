@@ -50,6 +50,8 @@ internal sealed class RecordPageSaveTestDbContext(DbContextOptions<RecordPageSav
     public DbSet<CaseFilingExport> CaseFilingExports => throw new NotImplementedException();
     public DbSet<RecordOutput> RecordOutputs => throw new NotImplementedException();
     public DbSet<AgencyPrintLogo> AgencyPrintLogos => throw new NotImplementedException();
+    public DbSet<ReleaseRequest> ReleaseRequests => throw new NotImplementedException();
+    public DbSet<VictimPseudonym> VictimPseudonyms => throw new NotImplementedException();
     public DbSet<CaseReadModel> CaseReadModels => throw new NotImplementedException();
 
     public DbSet<IncidentReadModel> IncidentReadModels => throw new NotImplementedException();
@@ -59,6 +61,9 @@ internal sealed class RecordPageSaveTestDbContext(DbContextOptions<RecordPageSav
     public DbSet<LocationReadModel> LocationReadModels { get; set; } = null!;
     public DbSet<PropertyItemReadModel> PropertyItemReadModels { get; set; } = null!;
     public DbSet<PropertyItem> PropertyItems { get; set; } = null!;
+    public DbSet<Vehicle> Vehicles { get; set; } = null!;
+    public DbSet<VehiclePlate> VehiclePlates { get; set; } = null!;
+    public DbSet<VehicleReadModel> VehicleReadModels { get; set; } = null!;
     public DbSet<ProtectionOrder> ProtectionOrders { get; set; } = null!;
     public DbSet<PropertyInvolvement> PropertyInvolvements { get; set; } = null!;
     public DbSet<PropertyReportItemNumber> PropertyReportItemNumbers { get; set; } = null!;

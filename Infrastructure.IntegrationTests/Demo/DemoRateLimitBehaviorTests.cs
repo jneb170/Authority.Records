@@ -11,8 +11,11 @@ using Modules.Records.Application.Common.Behaviors;
 using Modules.Records.Application.Common.Exceptions;
 using Modules.Records.Application.Incidents.Commands.CreateIncident;
 using Modules.Records.Application.Mugshots.Commands.UploadMugshot;
+using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Vehicles.Commands;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.DomainEvents;
+using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Factories;
 using Modules.Records.Domain.ValueObjects;
 using Shared.Infrastructure.Persistence;
@@ -158,6 +161,42 @@ public sealed class DemoRateLimitBehaviorTests : IDisposable
             HandleUpload(upload, isDemo: true, options, () => nextCalled = true));
 
         Assert.False(nextCalled);
+    }
+
+    [Fact]
+    public async Task Vehicles_CountAgainstTheCreateCap_AndAPlateRecordIsRefusedAtIt()
+    {
+        var options = new DemoRateLimitOptions { MaxCreatesPerWindow = 3, WindowMinutes = 60 };
+        await SeedVehiclesAsync(_demoUserId, count: 2);
+
+        var plate = new RecordVehiclePlateCommand(Guid.NewGuid(),
+            new VehiclePlateInput("ABC1234", null, true, null, false, null, null, null, null, null));
+        var nextCalled = false;
+        await RunBehavior<RecordVehiclePlateCommand, Guid>(plate, Guid.NewGuid(), isDemo: true, options, () => nextCalled = true);
+        Assert.True(nextCalled);
+
+        await SeedVehiclesAsync(_demoUserId, count: 1); // the bucket is full now
+        nextCalled = false;
+        await Assert.ThrowsAsync<DemoLimitExceededException>(() =>
+            RunBehavior<RecordVehiclePlateCommand, Guid>(plate, Guid.NewGuid(), isDemo: true, options, () => nextCalled = true));
+        Assert.False(nextCalled);
+    }
+
+    private async Task SeedVehiclesAsync(Guid userId, int count)
+    {
+        using var scope = _provider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var ids = new List<Guid>();
+        for (var i = 0; i < count; i++)
+        {
+            var vehicle = new Vehicle(_jurisdictionId, _agencyId, new VehicleDetails { MakeCode = "HOND" });
+            db.Vehicles.Add(vehicle);
+            ids.Add(vehicle.Id);
+        }
+        await db.SaveChangesAsync();
+        await db.Vehicles.IgnoreQueryFilters()
+            .Where(x => ids.Contains(x.Id))
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.CreatedBy, userId).SetProperty(x => x.CreatedAt, DateTime.UtcNow));
     }
 
     [Fact]

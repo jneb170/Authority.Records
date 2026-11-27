@@ -34,7 +34,9 @@ public sealed class AuditInterceptor : SaveChangesInterceptor
             {
                 entry.Entity.SetCreatedAudit(userId, now);
             }
-            else if (entry.State == EntityState.Modified && !IsLockOnlyChange(entry))
+            // Opening an amendment with the lock (1.1 PR 3) is taking the lock, not an edit: it leaves "modified by" alone.
+            else if (entry.State == EntityState.Modified &&
+                     !IsLockOnlyChange(entry, e => e is Modules.Records.Domain.DomainEvents.IncidentAmendmentStartedDomainEvent))
             {
                 entry.Entity.SetModifiedAudit(userId, now);
             }
@@ -65,9 +67,15 @@ public sealed class AuditInterceptor : SaveChangesInterceptor
     /// read-model rebuild that copies them, don't name whoever last pressed Modify. The audit log
     /// still records every lock event.
     /// </summary>
-    internal static bool IsLockOnlyChange(EntityEntry<AggregateRoot> entry)
+    internal static bool IsLockOnlyChange(EntityEntry<AggregateRoot> entry) => IsLockOnlyChange(entry, _ => false);
+
+    /// <summary>
+    /// As <see cref="IsLockOnlyChange(EntityEntry{AggregateRoot})"/>, counting the events <paramref name="alsoLock"/>
+    /// accepts as part of taking the lock too (an amendment opened with it, roadmap 1.1 PR 3).
+    /// </summary>
+    internal static bool IsLockOnlyChange(EntityEntry<AggregateRoot> entry, Func<IDomainEvent, bool> alsoLock)
     {
-        if (!entry.Entity.DomainEvents.All(IsLockEvent))
+        if (!entry.Entity.DomainEvents.All(e => IsLockEvent(e) || alsoLock(e)))
             return false;
 
         var modified = entry.Properties.Where(p => p.IsModified).Select(p => p.Metadata.Name).ToList();

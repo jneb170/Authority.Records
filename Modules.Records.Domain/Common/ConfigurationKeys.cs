@@ -259,6 +259,12 @@ public static class ConfigurationKeys
     public const string PropertyStolenNotice = "PropertyStolenNotice";
 
     /// <summary>
+    /// What every vehicle record must carry (roadmap 1.9, D9): a comma-separated list of
+    /// <see cref="VehicleRequiredFields"/> codes, or "None" (default).
+    /// </summary>
+    public const string VehicleRequiredFields = "VehicleRequiredFields";
+
+    /// <summary>
     /// How many days before its stated expiry an order in effect is flagged "expiring soon" on lists and name records
     /// (roadmap 1.18, D15). Whole number 0 to 90; 0 switches the flag off. Read through
     /// <c>ProtectionOrderSettings.ExpiringSoonDays</c>.
@@ -446,6 +452,13 @@ public static class ConfigurationKeys
     /// </summary>
     public const string ReportApprovalNibrsErrors = "ReportApprovalNibrsErrors";
 
+    /// <summary>
+    /// What a change to an approved report needs (1.1 PR 3). One of <see cref="ReportAmendmentModes"/>: "Audited"
+    /// (default) records the amendment and its reason and keeps the report approved; "RequiresReapproval" sends it back
+    /// for approval on the first change in the amendment.
+    /// </summary>
+    public const string ReportAmendmentMode = "ReportAmendmentMode";
+
     // ---- Prints and exports (1.7) ----
 
     /// <summary>
@@ -496,6 +509,44 @@ public static class ConfigurationKeys
     public const int DefaultExportMaxRows = 10_000;
     public const int MinExportMaxRows = 100;
     public const int MaxExportMaxRows = 50_000;
+
+    // ---- Records release (roadmap 1.19, Documents/specs/1.19-records-release.md) ----
+
+    /// <summary>
+    /// The agency's own target for answering a public records request, in <see cref="ReleaseResponseDayKind"/> days
+    /// after it is received. Never later than the state's statutory date (Texas: the 10th business day, Gov't Code
+    /// 552.301(b)); outside a state with a law on file, 0 means no target and the clerk enters each due date.
+    /// </summary>
+    public const string ReleaseResponseDays = "ReleaseResponseDays";
+
+    /// <summary><c>BusinessDays</c> or <c>CalendarDays</c>: how <see cref="ReleaseResponseDays"/> is counted.</summary>
+    public const string ReleaseResponseDayKind = "ReleaseResponseDayKind";
+
+    /// <summary>How many business days before a deadline the request queue marks a request "due soon"; 0 switches it off.</summary>
+    public const string ReleaseDueSoonBusinessDays = "ReleaseDueSoonBusinessDays";
+
+    public const int DefaultReleaseDueSoonBusinessDays = 3;
+
+    /// <summary>The optional holidays the officer for public information observes (Texas: Gov't Code 552.0031(c)).</summary>
+    public const string ReleaseObservedOptionalHolidays = "ReleaseObservedOptionalHolidays";
+
+    /// <summary>
+    /// The days on which the agency observes a statutory holiday that falls on a weekend: each the Friday before or the
+    /// Monday after it (Texas: 552.0031(e), whichever the body observes).
+    /// </summary>
+    public const string ReleaseObservedHolidayDays = "ReleaseObservedHolidayDays";
+
+    /// <summary>The agency's designated nonbusiness days, as dates (Texas: at most 10 a calendar year, 552.0031(f)).</summary>
+    public const string ReleaseNonBusinessDays = "ReleaseNonBusinessDays";
+
+    /// <summary>Whether someone who decided a release copy's contents may also issue it.</summary>
+    public const string ReleaseIssueSeparation = "ReleaseIssueSeparation";
+
+    /// <summary>The agency's line printed on every page of a release copy, after the fixed public-copy line.</summary>
+    public const string ReleaseCopyMarking = "ReleaseCopyMarking";
+
+    /// <summary>The agency's notice printed after the list of what a release copy withholds.</summary>
+    public const string ReleaseRedactionNotice = "ReleaseRedactionNotice";
 }
 
 /// <summary>Values for <see cref="ConfigurationKeys.CaseIntakeMode"/>.</summary>
