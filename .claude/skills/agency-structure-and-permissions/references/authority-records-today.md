@@ -103,6 +103,13 @@ units: the `InvestigativeUnit` picklist is retired, its items became top-level u
 (`AgencyWide` default, or `Units`) is stored now and read by scopes (1.3 PR 5). Shared master-index records (names,
 locations, property) stay jurisdiction-wide; only their links to agency records are filtered (spec D29).
 
+**Restricted-access permissions (1.3, D27, D37).** A permission that opens records or details the rest of the agency
+may not see (`protection-order.confidential` now; `restricted.*`, sealing and release later) goes in
+`RolePermissions.RestrictedAccess`, deliberately: it is the only exemption `AdminRoleDefaultsTests` allows from "the
+Admin role holds by default every permission another default role holds", Admin never holds it by default, nobody adds
+it to a role without holding it, and giving a user a role that holds it is recorded in the access audit
+(`RestrictedAccessGiven`) under D27's default mode, Warn.
+
 **What a user may see in queries (1.3).** `IApplicationDbContext.Access` is a `RecordAccess` snapshot: the active
 agency, the user, and which record types the user can read (a case needs `case.read` and `incident.read`). Every query
 over incidents, arrests, citations, cases and involvements applies it with `WhereVisibleTo`

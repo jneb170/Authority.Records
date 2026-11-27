@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Roles;
 using Modules.Records.UI.Services;
 using Modules.Records.UI.Tests.Demo;
@@ -25,11 +26,16 @@ public sealed class UserRoleAssignmentTests : IDisposable
     private static readonly Guid AgencyB = Guid.NewGuid();
 
     private readonly AgencyRoleGrants _grants = new();
+    private readonly CapturingAuditWriter _audit = new();
     private readonly IdentityTestHost _host;
 
     public UserRoleAssignmentTests()
     {
-        _host = new IdentityTestHost(configure: services => services.AddSingleton<IAgencyRolePermissions>(_grants));
+        _host = new IdentityTestHost(configure: services =>
+        {
+            services.AddSingleton<IAgencyRolePermissions>(_grants);
+            services.AddSingleton<IAuditWriter>(_audit);
+        });
     }
 
     [Fact]
@@ -229,6 +235,28 @@ public sealed class UserRoleAssignmentTests : IDisposable
         Assert.True(given.Succeeded, string.Join(" ", given.Errors.Select(e => e.Description)));
         Assert.Equal([RoleNames.Records], await RolesOfAsync(clerk));
 
+        // The access audit is the control in Warn mode: a warning row naming who gave which role, to whom, and what.
+        var row = Assert.Single(_audit.Entries);
+        Assert.Equal((AuditCategories.Account, UserRoleAssignmentRule.RestrictedAccessGivenAction, "Warning", AgencyA),
+            (row.Category, row.ActionType, row.Severity, row.AgencyId!.Value));
+        Assert.Equal(Guid.Parse(admin.Id), row.UserId);
+        Assert.Contains(clerk.Id, row.Payload);
+        Assert.Contains(Permissions.ProtectionOrderConfidential, row.Message);
+        Assert.Contains(RoleNames.Records, row.Message);
+
+        // A grant the audit trail cannot record is not made (fail closed).
+        var second = await UserAsync("clerk2@a.test", [RoleNames.Officer], AgencyA);
+        _audit.Fail = true;
+        var unrecorded = await UpdateAsync(admin, second, [RoleNames.Records]);
+        Assert.Contains(unrecorded.Errors, e => e.Code == UserRoleAssignmentRule.AuditUnavailableCode);
+        Assert.Equal([RoleNames.Officer], await RolesOfAsync(second));
+        _audit.Fail = false;
+
+        // A grant of roles whose permissions the administrator holds writes no such row.
+        _audit.Entries.Clear();
+        Assert.True((await UpdateAsync(admin, second, [RoleNames.Officer, RoleNames.Supervisor])).Succeeded);
+        Assert.Empty(_audit.Entries);
+
         // Still never to themselves (D27), whatever the role opens.
         Assert.Contains((await UpdateAsync(admin, admin, [RoleNames.Admin, RoleNames.Records])).Errors,
             e => e.Code == UserRoleAssignmentRule.OwnRolesCode);
@@ -346,6 +374,20 @@ public sealed class UserRoleAssignmentTests : IDisposable
     }
 
     public void Dispose() => _host.Dispose();
+
+    private sealed class CapturingAuditWriter : IAuditWriter
+    {
+        public List<AuditAccessEntry> Entries { get; } = [];
+        public bool Fail { get; set; }
+
+        public Task WriteAsync(AuditAccessEntry entry, CancellationToken cancellationToken)
+        {
+            if (Fail)
+                throw new InvalidOperationException("The audit store is unavailable.");
+            Entries.Add(entry);
+            return Task.CompletedTask;
+        }
+    }
 
     private sealed class FixedAuthState(ClaimsPrincipal user) : AuthenticationStateProvider
     {

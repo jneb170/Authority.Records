@@ -1,4 +1,5 @@
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using System.Security.Claims;
@@ -136,14 +137,6 @@ public sealed class UserManagementService(
         using var scope = serviceScopeFactory.CreateScope();
         var rolePermissions = scope.ServiceProvider.GetRequiredService<IAgencyRolePermissions>();
         var refusal = UserRoleAssignmentRule.Refusal(rolePermissions, callerRoles.Contains, callerAgencies, list);
-        if (refusal is null
-            && UserRoleAssignmentRule.RestrictedAccessGiven(rolePermissions, callerRoles.Contains, list) is { Count: > 0 } restricted)
-        {
-            // D27's default mode, Warn: user administration and restricted access are separate duties, so the grant stands.
-            logger.LogWarning(
-                "Restricted access given by an administrator who does not hold it: {Permissions}, through {Roles}, by {AdminId}.",
-                string.Join(", ", restricted), string.Join(", ", list.Select(g => g.Role).Distinct()), await GetCallerIdAsync());
-        }
         return refusal is null
             ? null
             : IdentityResult.Failed(new IdentityError { Code = UserRoleAssignmentRule.RoleNotHeldCode, Description = refusal });
@@ -240,6 +233,69 @@ public sealed class UserManagementService(
             })
             : null;
 
+    /// <summary>
+    /// Writes an access-audit row (category <c>Account</c>, action <c>RestrictedAccessGiven</c>, a warning) for each agency
+    /// where <paramref name="grants"/> give the user a restricted-access permission the caller does not hold: allowed under
+    /// D27's default mode, Warn, so the row is the control, and it is written before anything is saved. If it cannot be
+    /// written the grant is refused, as a read is when its row cannot be (roadmap 1.4, D9).
+    /// </summary>
+    private async Task<IdentityResult?> AuditRestrictedAccessGivenAsync(string targetUserId, IReadOnlyCollection<(string Role, Guid AgencyId)> grants)
+    {
+        if (grants.Count == 0)
+            return null;
+
+        var callerRoles = await GetCallerStoredRolesAsync();
+        using var scope = serviceScopeFactory.CreateScope();
+        var rolePermissions = scope.ServiceProvider.GetRequiredService<IAgencyRolePermissions>();
+        var byAgency = grants
+            .GroupBy(g => g.AgencyId)
+            .Select(g => (AgencyId: g.Key, Roles: g.Select(x => x.Role).Distinct().ToList(),
+                Permissions: UserRoleAssignmentRule.RestrictedAccessGiven(rolePermissions, callerRoles.Contains, g.ToList())))
+            .Where(x => x.Permissions.Count > 0)
+            .ToList();
+        if (byAgency.Count == 0)
+            return null;
+
+        var caller = (await authStateProvider.GetAuthenticationStateAsync()).User;
+        var origin = scope.ServiceProvider.GetService<IAuditOrigin>() ?? SystemAuditOrigin.Instance;
+        try
+        {
+            var writer = scope.ServiceProvider.GetRequiredService<IAuditWriter>();
+            foreach (var (agencyId, roles, permissions) in byAgency)
+            {
+                await writer.WriteAsync(new AuditAccessEntry
+                {
+                    Category = AuditCategories.Account,
+                    ActionType = UserRoleAssignmentRule.RestrictedAccessGivenAction,
+                    EventType = "UserRoleAssigned",
+                    Outcome = AuditOutcomes.Succeeded,
+                    Severity = "Warning",
+                    OccurredOnUtc = DateTime.UtcNow,
+                    JurisdictionId = Guid.TryParse(caller.FindFirst("jurisdiction")?.Value, out var jurisdiction) ? jurisdiction : null,
+                    AgencyId = agencyId,
+                    UserId = Guid.TryParse(caller.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var callerId) ? callerId : null,
+                    Source = origin.Source,
+                    ClientAddress = origin.ClientAddress,
+                    SessionId = origin.SessionId,
+                    RequestName = "UserManagement.AssignRoles",
+                    Message = $"Role {string.Join(", ", roles)} given with restricted access the administrator does not hold "
+                              + $"({string.Join(", ", permissions)}), under D27's Warn mode.",
+                    Payload = System.Text.Json.JsonSerializer.Serialize(new { targetUserId, roles, permissions }),
+                }, CancellationToken.None);
+            }
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "The audit trail could not record a grant of restricted access, so it was refused.");
+            return IdentityResult.Failed(new IdentityError
+            {
+                Code = UserRoleAssignmentRule.AuditUnavailableCode,
+                Description = "The audit trail could not record this grant of restricted access, so it was not made. Try again.",
+            });
+        }
+        return null;
+    }
+
     public async Task<(IdentityResult Result, string? UserId)> CreateAsync(
         string firstName, string lastName, string email, string password,
         Guid jurisdictionId, Guid primaryAgencyId,
@@ -273,6 +329,12 @@ public sealed class UserManagementService(
 
         var result = await userManager.CreateAsync(user, password);
         if (!result.Succeeded) return (result, null);
+
+        if (callerAgencies is not null && roleList.Count > 0
+            && await AuditRestrictedAccessGivenAsync(user.Id,
+                roleList.SelectMany(role => agencyList.Append(primaryAgencyId).Where(a => a != Guid.Empty).Distinct().Select(a => (role, a))).ToList())
+                is { } unaudited)
+            return (unaudited, user.Id);
 
         if (roleList.Count > 0)
             await userManager.AddToRolesAsync(user, roleList);
@@ -319,6 +381,7 @@ public sealed class UserManagementService(
 
         var requestedAgencies = agencyIds.ToList();
         var callerAgencies = await GetCallerAgencyIdsAsync();
+        List<(string Role, Guid AgencyId)> grantList = [];
         if (callerAgencies is not null)
         {
             var targetAgencies = await AgencyMembership.GetAgencyIdsAsync(authDb, userId);
@@ -350,9 +413,14 @@ public sealed class UserManagementService(
             var kept = currentRoles.Intersect(desiredRoles).ToList();
             var grants = toAdd.SelectMany(role => finalAgencies.Select(agency => (role, agency)))
                 .Concat(kept.SelectMany(role => finalAgencies.Where(a => !targetAgencies.Contains(a)).Select(agency => (role, agency))));
-            if (await RoleGrantRefusalAsync(callerAgencies, grants) is { } refusal)
+            grantList = grants.ToList();
+            if (await RoleGrantRefusalAsync(callerAgencies, grantList) is { } refusal)
                 return refusal;
         }
+
+        // Restricted access given under D27's Warn mode is recorded before anything is saved (fail closed).
+        if (await AuditRestrictedAccessGivenAsync(userId, grantList) is { } unaudited)
+            return unaudited;
 
         user.FirstName = firstName;
         user.LastName = lastName;

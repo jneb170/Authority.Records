@@ -32,6 +32,11 @@ public static class UserRoleAssignmentRule
 
     public const string UnknownRoleCode = "UnknownRole";
 
+    /// <summary>The access-audit action of a grant of restricted access the assigner does not hold (D27, Warn).</summary>
+    public const string RestrictedAccessGivenAction = "RestrictedAccessGiven";
+
+    public const string AuditUnavailableCode = "AuditUnavailable";
+
     public const string ManagedBySuperOnlyCode = "ManagedBySuperOnly";
     public const string ManagedBySuperOnly =
         "A user with no home agency (a jurisdiction admin) is managed by Super users only.";
