@@ -1,0 +1,563 @@
+// The guided setup of a new agency (roadmap 1.26, Documents/specs/1.26-agency-configuration.md, "Front end"): the
+// agency, then its time zone, clock and numbering with live previews, then a review of what setup stores and what the
+// agency still has to add. It sends the same request as the Set up an agency form on the classic Agencies page
+// (SetUpAgencyCommand, POST /api/v1/agencies), so the catalog's checks for the chosen state apply unchanged. Only a
+// jurisdiction admin holds jurisdiction.agency-setup (routes.tsx); the server still decides.
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useController, useForm, type Control, type FieldErrors } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useQuery } from '@tanstack/react-query';
+import { useBlocker } from '@tanstack/react-router';
+import { ArrowLeft, ArrowRight, Building2, Check } from 'lucide-react';
+import { Button } from '../../components/Button';
+import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { SelectField } from '../../components/fields';
+import { ErrorSummary, Form, FormTextField, applyServerErrors, fieldId, serverFieldKey } from '../../components/form';
+import { PageHeader } from '../../components/PageHeader';
+import { ProblemMessage } from '../../components/ProblemMessage';
+import { StatusMessage } from '../../components/StatusMessage';
+import { formatInstant } from '../../time/zonedTime';
+import { setUpAgency, setupDefaultsQuery, type SetUpResult, type SetupDefaults } from './api';
+import {
+  fieldOf,
+  initialValues,
+  isKnownZone,
+  numberFields,
+  previewNumber,
+  serverFieldFor,
+  setupLabels,
+  setupSchema,
+  stepOf,
+  steps,
+  toSetUpRequest,
+  zoneLabel,
+  type SetupFieldName,
+  type SetupValues,
+} from './setupForm';
+import styles from './agencies.module.css';
+
+const formId = 'agency-setup';
+const otherZone = '__other__';
+
+export function AgencySetupScreen() {
+  const defaults = useQuery(setupDefaultsQuery);
+  useEffect(() => {
+    document.title = 'Set up an agency — Authority Records';
+  }, []);
+
+  if (defaults.error)
+    return (
+      <>
+        <PageHeader eyebrow="Administration" title="Set up an agency" />
+        <ProblemMessage error={defaults.error} action="Could not load the setup defaults" />
+      </>
+    );
+  if (!defaults.data) return <p aria-busy="true">Loading the defaults…</p>;
+  return <SetupWizard defaults={defaults.data} />;
+}
+
+function SetupWizard({ defaults }: { defaults: SetupDefaults }) {
+  const labels = useMemo(() => setupLabels(defaults), [defaults]);
+  const blank = useMemo(() => initialValues(defaults), [defaults]);
+  const fieldFor = useMemo(() => serverFieldFor(defaults), [defaults]);
+  const form = useForm<SetupValues>({
+    resolver: zodResolver(setupSchema),
+    shouldFocusError: false,
+    defaultValues: blank,
+  });
+  const { control, formState, handleSubmit, trigger, getFieldState, reset } = form;
+
+  const [step, setStep] = useState(0);
+  const current = steps[Math.min(step, steps.length - 1)] ?? steps[0];
+  const [result, setResult] = useState<SetUpResult>();
+  const [saveError, setSaveError] = useState<unknown>();
+  const [unplaced, setUnplaced] = useState<string[]>([]);
+  const [failedSubmits, setFailedSubmits] = useState(0);
+  const stepHeading = useRef<HTMLHeadingElement>(null);
+  const moved = useRef(false);
+
+  // After Next, Back or a refusal, focus goes to the step's heading, so a screen reader hears where it is. Not on the
+  // first render: the page's h1 has it then.
+  useEffect(() => {
+    if (moved.current) stepHeading.current?.focus();
+  }, [step]);
+  const goTo = (next: number) => {
+    moved.current = true;
+    setStep(next);
+  };
+
+  // The first step that has an error, after a refused submit (the client's checks or the server's).
+  const firstStepWithError = () => {
+    const invalid = (Object.keys(blank) as SetupFieldName[]).filter((f) => getFieldState(f).invalid);
+    return invalid.length ? Math.min(...invalid.map(stepOf)) : undefined;
+  };
+
+  const next = async () => {
+    if (await trigger([...current.fields])) {
+      setUnplaced([]);
+      goTo(step + 1);
+    } else {
+      setFailedSubmits((n) => n + 1);
+    }
+  };
+
+  const submit = () =>
+    handleSubmit(
+      async (values) => {
+        setSaveError(undefined);
+        setUnplaced([]);
+        try {
+          setResult(await setUpAgency(toSetUpRequest(values)));
+        } catch (e) {
+          const { handled, unplaced: rest } = applyServerErrors(e, form, (n) => fieldFor(serverFieldKey(n)));
+          if (!handled) {
+            setSaveError(e);
+            return;
+          }
+          setUnplaced(rest);
+          setFailedSubmits((n) => n + 1);
+          const at = firstStepWithError();
+          if (at !== undefined && at !== step) goTo(at);
+        }
+      },
+      () => {
+        setFailedSubmits((n) => n + 1);
+        const at = firstStepWithError();
+        if (at !== undefined && at !== step) goTo(at);
+      },
+    )();
+
+  // Read during render: React Hook Form computes isDirty only for a form that reads it.
+  const entered = formState.isDirty && !result;
+  const blocker = useBlocker({
+    shouldBlockFn: () => entered,
+    enableBeforeUnload: () => entered,
+    withResolver: true,
+  });
+
+  if (result)
+    return (
+      <SetupDone
+        result={result}
+        defaults={defaults}
+        onAnother={() => {
+          reset(blank);
+          setResult(undefined);
+          moved.current = false;
+          setStep(0);
+        }}
+      />
+    );
+
+  const last = step === steps.length - 1;
+  // The summary links to fields, so it lists this step's errors; a refusal on another step moves to that step.
+  const stepErrors: FieldErrors<SetupValues> = Object.fromEntries(
+    Object.entries(formState.errors).filter(([name]) => stepOf(name as SetupFieldName) === step),
+  ) as FieldErrors<SetupValues>;
+
+  return (
+    <>
+      <nav aria-label="Breadcrumb" className={styles.breadcrumb}>
+        <ol>
+          <li>
+            <a href="/admin/agencies">Agencies</a>
+          </li>
+          <li aria-current="page">Set up an agency</li>
+        </ol>
+      </nav>
+      <PageHeader
+        eyebrow="Administration"
+        title="Set up an agency"
+        meta="A new agency in your jurisdiction, on the recommended defaults. Everything here can be changed later on its settings page."
+      />
+
+      <ol className={styles.steps} aria-label="Setup steps">
+        {steps.map((s, i) => (
+          <li key={s.id} aria-current={i === step ? 'step' : undefined} className={styles.step}>
+            <span className={styles.stepNumber} aria-hidden="true">
+              {i < step ? <Check /> : i + 1}
+            </span>
+            {s.title}
+            {i < step && <span className="sr-only"> (done)</span>}
+          </li>
+        ))}
+      </ol>
+
+      {saveError !== undefined && (
+        <ProblemMessage
+          error={saveError}
+          action="Could not set up the agency"
+          onDismiss={() => setSaveError(undefined)}
+        />
+      )}
+      <ErrorSummary formId={formId} errors={stepErrors} labels={labels} other={unplaced} submitCount={failedSubmits} />
+
+      <Form
+        id={formId}
+        label="Set up an agency"
+        className={styles.wizard}
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (formState.isSubmitting) return;
+          void (last ? submit() : next());
+        }}
+      >
+        <h2 ref={stepHeading} tabIndex={-1} className={styles.stepHeading}>
+          Step {step + 1} of {steps.length}: {current.title}
+        </h2>
+
+        {current.id === 'agency' && <AgencyStep defaults={defaults} control={control} labels={labels} />}
+        {current.id === 'time' && <TimeStep defaults={defaults} control={control} labels={labels} />}
+        {current.id === 'review' && (
+          <ReviewStep defaults={defaults} values={form.getValues()} labels={labels} onChange={goTo} />
+        )}
+
+        <div className={styles.actions}>
+          {step > 0 && (
+            <Button variant="secondary" isDisabled={formState.isSubmitting} onPress={() => goTo(step - 1)}>
+              <ArrowLeft aria-hidden="true" />
+              Back
+            </Button>
+          )}
+          <Button type="submit" variant="primary" isDisabled={formState.isSubmitting}>
+            {last ? (
+              <>
+                <Building2 aria-hidden="true" />
+                {formState.isSubmitting ? 'Setting up…' : 'Set up the agency'}
+              </>
+            ) : (
+              <>
+                Next
+                <ArrowRight aria-hidden="true" />
+              </>
+            )}
+          </Button>
+        </div>
+      </Form>
+
+      <ConfirmDialog
+        isOpen={blocker.status === 'blocked'}
+        title="Leave without setting up the agency?"
+        confirmLabel="Leave"
+        onCancel={() => blocker.reset?.()}
+        onConfirm={() => blocker.proceed?.()}
+      >
+        The agency is not set up yet. Leaving discards what you have entered.
+      </ConfirmDialog>
+    </>
+  );
+}
+
+interface StepProps {
+  defaults: SetupDefaults;
+  control: Control<SetupValues>;
+  labels: Record<SetupFieldName, string>;
+}
+
+/** A select bound to the form, with its id for the error summary. */
+function FormSelect({
+  name,
+  control,
+  label,
+  options,
+  description,
+  isRequired,
+}: {
+  name: SetupFieldName;
+  control: Control<SetupValues>;
+  label: string;
+  options: { id: string; label: string }[];
+  description?: ReactNode;
+  isRequired?: boolean;
+}) {
+  const { field, fieldState } = useController({ name, control });
+  return (
+    <SelectField
+      id={fieldId(formId, name)}
+      label={label}
+      options={options}
+      selectedKey={field.value}
+      onSelectionChange={(key) => {
+        field.onChange(key);
+        field.onBlur();
+      }}
+      description={description}
+      isRequired={isRequired}
+      error={fieldState.error?.message}
+    />
+  );
+}
+
+function AgencyStep({ defaults, control, labels }: StepProps) {
+  const state = fieldOf(defaults, 'state');
+  return (
+    <div className={styles.fields}>
+      <FormTextField
+        formId={formId}
+        name="name"
+        control={control}
+        label={labels.name}
+        isRequired
+        maxLength={200}
+        autoComplete="off"
+        description="As it appears on reports, for example Plano Police Department."
+      />
+      <FormTextField
+        formId={formId}
+        name="code"
+        control={control}
+        label={labels.code}
+        isRequired
+        maxLength={20}
+        mono
+        autoComplete="off"
+        description="A short code, unique in your jurisdiction: letters, digits and hyphens, stored in capitals."
+      />
+      <FormSelect
+        name="state"
+        control={control}
+        label={labels.state}
+        isRequired
+        options={(state?.allowedValues ?? []).map((s) => ({ id: s.code, label: `${s.label} (${s.code})` }))}
+        description="Decides the state's legal minimums and forms, checked against every value that follows. Your jurisdiction's state is chosen to start."
+      />
+    </div>
+  );
+}
+
+function TimeStep({ defaults, control, labels }: StepProps) {
+  const zone = useController({ name: 'timeZoneId', control });
+  const clock = useController({ name: 'timeDisplayFormat', control });
+  const zoneField = fieldOf(defaults, 'timeZoneId');
+  const clockField = fieldOf(defaults, 'timeDisplayFormat');
+  const suggestions = zoneField?.suggestions ?? [];
+  // A zone the server does not suggest (any IANA zone is accepted) is typed instead.
+  const [typing, setTyping] = useState(() => !suggestions.includes(zone.field.value));
+  const [now] = useState(() => new Date());
+  const value = zone.field.value.trim();
+  const zonePreview = !value
+    ? undefined
+    : isKnownZone(value)
+      ? `Now in this zone: ${formatInstant(now.getTime(), value, clock.field.value)}.`
+      : 'Not a zone this browser knows; the server checks it when the agency is set up.';
+
+  return (
+    <div className={styles.fields}>
+      <SelectField
+        id={fieldId(formId, typing ? 'timeZoneChoice' : 'timeZoneId')}
+        label={typing ? 'Time zone list' : labels.timeZoneId}
+        isRequired={!typing}
+        options={[
+          ...suggestions.map((z) => ({ id: z, label: zoneLabel(z) })),
+          { id: otherZone, label: 'Another zone…' },
+        ]}
+        selectedKey={typing ? otherZone : zone.field.value}
+        onSelectionChange={(key) => {
+          if (key === otherZone) {
+            setTyping(true);
+            zone.field.onChange('');
+          } else {
+            setTyping(false);
+            zone.field.onChange(key);
+          }
+          zone.field.onBlur();
+        }}
+        description={typing ? 'Choose a zone from the list, or type its id below.' : zonePreview}
+        error={typing ? undefined : zone.fieldState.error?.message}
+      />
+      {typing && (
+        <FormTextField
+          formId={formId}
+          name="timeZoneId"
+          control={control}
+          label={labels.timeZoneId}
+          isRequired
+          mono
+          autoComplete="off"
+          description={zonePreview ?? 'An IANA time zone id, for example America/Chicago.'}
+        />
+      )}
+      <FormSelect
+        name="timeDisplayFormat"
+        control={control}
+        label={labels.timeDisplayFormat}
+        isRequired
+        options={(clockField?.allowedValues ?? []).map((c) => ({ id: c.code, label: c.label }))}
+        description="How times are shown and entered on every screen and report."
+      />
+
+      <fieldset className={styles.group}>
+        <legend>Record numbers</legend>
+        <p className={styles.muted}>
+          yyyy or yy is the year, mm the month, dd the day, and one run of x the sequence, zero-padded to its length.
+          The year is required because the sequence restarts every year. Keep a prefix or a dash: nine or ten bare
+          digits look like a social security or telephone number, which the audit trail masks.
+        </p>
+        {numberFields.map((name) => (
+          <NumberFormatField key={name} name={name} control={control} label={labels[name]} now={now} />
+        ))}
+      </fieldset>
+    </div>
+  );
+}
+
+function NumberFormatField({
+  name,
+  control,
+  label,
+  now,
+}: {
+  name: (typeof numberFields)[number];
+  control: Control<SetupValues>;
+  label: string;
+  now: Date;
+}) {
+  const { field } = useController({ name, control });
+  const preview = field.value.trim() ? previewNumber(field.value.trim(), now) : '';
+  return (
+    <FormTextField
+      formId={formId}
+      name={name}
+      control={control}
+      label={label}
+      isRequired
+      mono
+      maxLength={50}
+      autoComplete="off"
+      description={preview ? `The first number this year: ${preview}` : undefined}
+    />
+  );
+}
+
+function ReviewStep({
+  defaults,
+  values,
+  labels,
+  onChange,
+}: {
+  defaults: SetupDefaults;
+  values: SetupValues;
+  labels: Record<SetupFieldName, string>;
+  onChange: (step: number) => void;
+}) {
+  const choice = (name: SetupFieldName) => {
+    const value = values[name];
+    const allowed = fieldOf(defaults, name)?.allowedValues.find((c) => c.code === value);
+    if (name === 'timeZoneId') return zoneLabel(value);
+    if (name === 'state' && allowed) return `${allowed.label} (${allowed.code})`;
+    return allowed?.label ?? value;
+  };
+  const isDefault = (name: SetupFieldName) => fieldOf(defaults, name)?.defaultValue === values[name];
+  const rows: { name: SetupFieldName; mono?: boolean }[] = [
+    { name: 'name' },
+    { name: 'code', mono: true },
+    { name: 'state' },
+    { name: 'timeZoneId' },
+    { name: 'timeDisplayFormat' },
+    ...numberFields.map((name) => ({ name, mono: true })),
+  ];
+  return (
+    <>
+      <dl className={styles.review}>
+        {rows.map(({ name, mono }) => (
+          <div key={name} className={styles.reviewRow}>
+            <dt>{labels[name]}</dt>
+            <dd>
+              <span className={mono ? styles.mono : undefined}>
+                {name === 'code' ? values.code.trim().toUpperCase() : choice(name)}
+              </span>
+              {name !== 'name' && name !== 'code' && isDefault(name) && (
+                <span className={styles.muted}> (the default)</span>
+              )}
+            </dd>
+            <dd>
+              <Button variant="quiet" onPress={() => onChange(stepOf(name))}>
+                Change<span className="sr-only"> {labels[name]}</span>
+              </Button>
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <section aria-labelledby={`${formId}-applies`} className={styles.group}>
+        <h3 id={`${formId}-applies`}>What setup stores</h3>
+        <ul>
+          {defaults.applies.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+      </section>
+      <section aria-labelledby={`${formId}-still`} className={styles.group}>
+        <h3 id={`${formId}-still`}>What the agency adds itself</h3>
+        <ul>
+          {defaults.stillToAdd.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+      </section>
+    </>
+  );
+}
+
+function SetupDone({
+  result,
+  defaults,
+  onAnother,
+}: {
+  result: SetUpResult;
+  defaults: SetupDefaults;
+  onAnother: () => void;
+}) {
+  // The page changed under the user: the new heading takes the focus, as after a navigation.
+  useEffect(() => {
+    document.querySelector<HTMLElement>('[data-page-heading]')?.focus();
+  }, []);
+  const { settingsWritten, picklistsSeeded } = result.defaults;
+  // The result names the setting keys stored; the setup fields give their titles.
+  const title = (key: string) => defaults.fields.find((f) => f.key === key)?.title ?? key;
+  return (
+    <>
+      <PageHeader
+        eyebrow="Administration"
+        title={`${result.name} (${result.code}) is set up`}
+        meta="It is active and runs on the recommended defaults. You are a member of it, so you can add its first administrator."
+      />
+      <div className={styles.done}>
+        <StatusMessage kind="success">
+          {result.name} is set up. Its settings page shows every setting it follows by default.
+        </StatusMessage>
+        <section aria-labelledby="setup-stored" className={styles.group}>
+          <h2 id="setup-stored">What setup stored</h2>
+          <ul>
+            <li>
+              {settingsWritten.length === 0
+                ? 'No setting: every one follows its recommended default.'
+                : `Settings: ${settingsWritten.map(title).join(', ')}. Every other setting follows its recommended default.`}
+            </li>
+            <li>
+              {picklistsSeeded.length === 1
+                ? '1 picklist was given its default items.'
+                : `${picklistsSeeded.length} picklists were given their default items.`}
+            </li>
+          </ul>
+        </section>
+        <section aria-labelledby="setup-next" className={styles.group}>
+          <h2 id="setup-next">What to add next</h2>
+          <ul>
+            {defaults.stillToAdd.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+        </section>
+        <div className={styles.actions}>
+          <a href="/admin/users" className={styles.primaryLink}>
+            Add the first administrator on the Users page
+          </a>
+          <a href="/admin/agencies">Go to Agencies</a>
+          <Button variant="secondary" onPress={onAnother}>
+            Set up another agency
+          </Button>
+        </div>
+      </div>
+    </>
+  );
+}
