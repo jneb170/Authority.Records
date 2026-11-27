@@ -146,4 +146,39 @@ internal static class AgencyScopeExtensions
         => access.AgencyId == Guid.Empty
             ? throw new InvalidOperationException("Protections cannot be read without an active agency.")
             : query.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).Where(x => x.AgencyId == access.AgencyId);
+
+    /// <summary>
+    /// The active agency's person involvements, read only to decide a protection (roadmap 1.19): a juvenile or a
+    /// protected victim on an incident is found whatever the caller can read. Unlinked rows are the caller's to filter.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">Without an active agency: an empty read would look like no one on the report.</exception>
+    public static IQueryable<NameInvolvement> ReadToDecide(this IQueryable<NameInvolvement> query, RecordAccess access)
+        => access.AgencyId == Guid.Empty
+            ? throw new InvalidOperationException("Protections cannot be read without an active agency.")
+            : query.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).Where(x => x.AgencyId == access.AgencyId);
+
+    /// <summary>
+    /// The jurisdiction's locations (a shared index), deleted ones included, read only to decide a protection (roadmap
+    /// 1.19: a protected person's recorded address). <paramref name="access"/> is taken for symmetry, as for names.
+    /// </summary>
+    public static IQueryable<Location> ReadToDecide(this IQueryable<Location> query, RecordAccess access)
+        => query.IgnoreQueryFilters([QueryFilterNames.SoftDelete]);
+
+    /// <summary>The active agency's arrest name copies, read only to decide a protection (a juvenile arrestee, D12).</summary>
+    public static IQueryable<ArrestNameSnapshot> ReadToDecide(this IQueryable<ArrestNameSnapshot> query, RecordAccess access)
+        => access.AgencyId == Guid.Empty
+            ? throw new InvalidOperationException("Protections cannot be read without an active agency.")
+            : query.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).Where(x => x.AgencyId == access.AgencyId);
+
+    /// <summary>The active agency's citation name copies, read only to decide a protection (a juvenile cited, D12).</summary>
+    public static IQueryable<CitationNameSnapshot> ReadToDecide(this IQueryable<CitationNameSnapshot> query, RecordAccess access)
+        => access.AgencyId == Guid.Empty
+            ? throw new InvalidOperationException("Protections cannot be read without an active agency.")
+            : query.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).Where(x => x.AgencyId == access.AgencyId);
+
+    /// <summary>The active agency's release copies the caller may read (roadmap 1.19); the incident's own visibility is checked by the handler.</summary>
+    public static IQueryable<ReleaseCopy> WhereVisibleTo(this IQueryable<ReleaseCopy> query, RecordAccess access)
+        => access.CanReadRelease && access.AgencyId != Guid.Empty
+            ? query.Where(x => x.AgencyId == access.AgencyId)
+            : query.Where(_ => false);
 }
