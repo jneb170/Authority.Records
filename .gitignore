@@ -372,6 +372,9 @@ FodyWeavers.xsd
 # AWS deploy: generated per-deploy / host-only settings (may contain secrets)
 deploy/aws/.env
 deploy/aws/app.env
+# PostgreSQL passwords, created on the host by deploy.sh (roadmap 1.6D); never committed.
+deploy/aws/postgres.env
+deploy/aws/postgres-init.env
 
 # Claude Code agent worktrees (temporary checkouts, e.g. the /ship independent review)
 .claude/worktrees/
