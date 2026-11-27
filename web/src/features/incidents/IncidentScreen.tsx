@@ -279,7 +279,11 @@ function IncidentEditor({
     });
 
   // Whether the agency requires approval now: the report's review says (review/approval.ts). A deleted report has none.
-  const { data: review } = useQuery({ ...incidentReviewQuery(incident.id), enabled: !incident.isDeleted });
+  const { data: review } = useQuery({
+    ...incidentReviewQuery(incident.id),
+    enabled: !incident.isDeleted,
+    retry: false,
+  });
   const approval = incidentApproval(review);
   const actions = lifecycleActions(incident, user, editing, heldByOther, approval);
   const readinessRef = useRef<HTMLDivElement>(null);
@@ -425,6 +429,7 @@ function IncidentEditor({
         <ReadinessPanel
           ref={readinessRef}
           incidentId={incident.id}
+          isDeleted={incident.isDeleted}
           next={readinessStep(incident, approval)}
           targets={{
             OccurredOn: [fieldId(formId, 'occurredOn')],

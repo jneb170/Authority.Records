@@ -26,9 +26,10 @@ const labels: Record<string, string> = {
 
 export const ReadinessPanel = forwardRef<
   HTMLDivElement,
-  { incidentId: string; next: string; targets: ReadinessTargets }
->(function ReadinessPanel({ incidentId, next, targets }, ref) {
-  const { data, error } = useQuery(incidentReadinessQuery(incidentId));
+  { incidentId: string; next: string; targets: ReadinessTargets; isDeleted: boolean }
+>(function ReadinessPanel({ incidentId, next, targets, isDeleted }, ref) {
+  // A deleted report has no readiness (404): never asked for, not even in the moment before this panel unmounts.
+  const { data, error } = useQuery({ ...incidentReadinessQuery(incidentId), enabled: !isDeleted, retry: false });
   if (error || !data) return null;
   if (data.isComplete)
     return (
