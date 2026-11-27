@@ -1,5 +1,6 @@
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations;
+using Modules.Records.Application.Nibrs.Arrestees;
 using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Entities;
 
@@ -8,7 +9,12 @@ namespace Modules.Records.Application.Incidents.Nibrs;
 /// <summary>Builds the <see cref="NibrsCheckContext"/> the NIBRS check runs an incident against.</summary>
 public static class IncidentNibrsContext
 {
-    public static async Task<NibrsCheckContext> BuildAsync(IApplicationDbContext db, Incident incident, CancellationToken cancellationToken)
+    public static async Task<NibrsCheckContext> BuildAsync(IApplicationDbContext db, Incident incident, CancellationToken cancellationToken) =>
+        (await BuildWithArrestsAsync(db, incident, cancellationToken)).Context;
+
+    /// <summary>The context, and the linked arrests and citations it took the arrestees from (roadmap 1.2).</summary>
+    public static async Task<(NibrsCheckContext Context, NibrsArrestSet Arrests, AgencyNibrsSettings Settings)> BuildWithArrestsAsync(
+        IApplicationDbContext db, Incident incident, CancellationToken cancellationToken)
     {
         var settings = await AgencyNibrsSettings.GetAsync(db, incident.AgencyId, cancellationToken);
 
@@ -18,11 +24,17 @@ public static class IncidentNibrsContext
         var occurred = await IncidentNibrsSupport.IncidentLocalDateAsync(db, incident, cancellationToken)
                        ?? IncidentNibrsSupport.ToAgencyDate(incident.CreatedAt, settings.TimeZone);
 
-        return new NibrsCheckContext(
+        var arrests = await NibrsArresteeLoader.ForIncidentAsync(db, incident, settings, cancellationToken);
+        var waiting = arrests.WaitingOn(incident.Id).Select(a => a.Apprehension.Label).ToList();
+
+        var context = new NibrsCheckContext(
             settings.State,
             settings.Ori,
             settings.ReportsCargoTheft,
             DateOnly.FromDateTime(occurred),
-            settings.Today(DateTime.UtcNow));
+            settings.Today(DateTime.UtcNow),
+            arrests.ArresteesOn(incident.Id),
+            waiting);
+        return (context, arrests, settings);
     }
 }

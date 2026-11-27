@@ -1,3 +1,4 @@
+using Modules.Records.Application.Nibrs.Arrestees;
 using Modules.Records.Domain.Common;
 using Modules.Records.Application.Names.Merging;
 using MediatR;
@@ -53,6 +54,9 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
         // incident links is refused.
         if (!_dbContext.Access.CanReadIncidents && (incidentIdsToAdd.Count > 0 || incidentIdsToRemove.Count > 0))
             throw new InvalidOperationException("One or more linked incidents were not found.");
+
+        // Roadmap 1.2: the NIBRS arrestee fields follow this save's person, type and charges.
+        var nibrsRefill = await NibrsArresteeRefill.CaptureAsync(_dbContext, citation, cancellationToken);
 
         Name? name = null;
         if (request.DefendantNameId.HasValue)
@@ -255,6 +259,7 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
             }
         }
 
+        await nibrsRefill.ApplyAsync(_dbContext, citation, _modificationContext, cancellationToken, chargeIdsToAdd, chargeIdsToRemove);
         await _dbContext.SaveChangesAsync(cancellationToken);
     }
 

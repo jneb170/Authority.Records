@@ -1,6 +1,7 @@
 // Drives supervisor review of incident reports (roadmap 1.1) through the Blazor pages of a fresh local demo, as a
 // demo visitor (a Supervisor in an agency that allows self-approval). Exits 1 on the first step that doesn't do what
-// it should, or on any page error. It changes the demo data, so run it on a fresh instance:
+// it should, or on any page error. It changes the demo data, so run it on a fresh instance, before the React e2e
+// (web/e2e/incident-review.spec.ts leaves #10007 Returned, and this script expects it Not submitted after withdrawing):
 //
 //   scripts/run-local-demo.sh --fresh
 //   node scripts/demo-browser/review-flow.js
