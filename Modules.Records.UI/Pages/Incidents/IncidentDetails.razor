@@ -9,6 +9,7 @@
 @using Modules.Records.Application.Abstractions
 @using Modules.Records.Domain.Abstractions
 @inject IIncidentService IncidentService
+@inject IIncidentReviewService Reviews
 @inject IArrestService ArrestService
 @inject ICitationService CitationService
 @inject IChargeService ChargeService
@@ -192,12 +193,39 @@ else if (_incident is not null)
                          ShowStatusActions="@(_incident.Status is nameof(RecordStatus.Draft) or nameof(RecordStatus.Open))"
                          ShowDeleteActions="@(opening && _canDelete)">
             <StatusActions>
-                @* Same check as the Open and Close commands: the agency's IncidentRequiredFields (#123). *@
-                <button class="btn btn-sm @(opening ? "btn-success" : "btn-warning")"
-                        disabled="@(!(_readiness?.IsComplete ?? false))"
-                        @onclick="() => RequestTransition(opening)">
-                    <i class="bi @(opening ? "bi-folder2-open" : "bi-lock") me-1" aria-hidden="true"></i>@(opening ? "Open report" : "Close report")
-                </button>
+                @* Where only an approval opens or closes the report (roadmap 1.1), the server says so per report and the
+                   bar offers Submit instead; the commands refuse Open and Close there whatever the page shows. *@
+                @if (_review is not null && (opening ? _review.Actions.OpenNeedsApproval : _review.Actions.CloseNeedsApproval))
+                {
+                    @if (_review.Actions.CanSubmit)
+                    {
+                        @if (_review.Actions.CanApproveNow)
+                        {
+                            <button class="btn btn-sm btn-success" disabled="@(!(_readiness?.IsComplete ?? false))"
+                                    @onclick="() => SubmitFromModifyModeAsync(approveNow: true)">
+                                <i class="bi bi-check2-circle me-1" aria-hidden="true"></i>@(opening ? "Approve and open" : "Approve my report")
+                            </button>
+                        }
+                        <button class="btn btn-sm @(_review.Actions.CanApproveNow ? "btn-outline-primary" : "btn-primary")"
+                                disabled="@(!(_readiness?.IsComplete ?? false))"
+                                @onclick="() => SubmitFromModifyModeAsync(approveNow: false)">
+                            <i class="bi bi-send me-1" aria-hidden="true"></i>Submit for review
+                        </button>
+                    }
+                    else if (_review.Actions.CannotSubmitReason is { } cannotSubmit)
+                    {
+                        <span class="small text-muted record-readiness-hint">@cannotSubmit</span>
+                    }
+                }
+                else
+                {
+                    @* Same check as the Open and Close commands: the agency's IncidentRequiredFields (#123). *@
+                    <button class="btn btn-sm @(opening ? "btn-success" : "btn-warning")"
+                            disabled="@(!(_readiness?.IsComplete ?? false))"
+                            @onclick="() => RequestTransition(opening)">
+                        <i class="bi @(opening ? "bi-folder2-open" : "bi-lock") me-1" aria-hidden="true"></i>@(opening ? "Open report" : "Close report")
+                    </button>
+                }
                 @if (_readiness is { IsComplete: false })
                 {
                     <span class="small text-muted record-readiness-hint">
@@ -212,6 +240,11 @@ else if (_incident is not null)
                 </button>
             </DeleteActions>
         </RecordActionBar>
+    }
+
+    @if (!_incident.IsDeleted)
+    {
+        <IncidentReviewPanel IncidentId="_incident.Id" Revision="_reviewRevision" InModifyMode="_modifyMode" OnChanged="ReviewChangedAsync" />
     }
 
     <ConfirmDialog Visible="_showDeleteConfirm"
@@ -548,6 +581,8 @@ else if (_incident is not null)
     private bool _showDeleteConfirm;
     private bool _showVoidDialog;
     private bool _showOpenConfirm;
+    private Modules.Records.Application.Incidents.Review.Queries.IncidentReviewDto? _review;
+    private int _reviewRevision;
     private bool _showCloseConfirm;
     private bool _showArchiveConfirm;
     private bool _showReopenDialog;
@@ -557,7 +592,9 @@ else if (_incident is not null)
     /// <summary>Only drafts and open reports can be edited; closed ones are reopened first (#123).</summary>
     private bool CanModifyReport =>
         _incident is { IsDeleted: false, IsVoided: false } &&
-        _incident.Status is nameof(RecordStatus.Draft) or nameof(RecordStatus.Open);
+        _incident.Status is nameof(RecordStatus.Draft) or nameof(RecordStatus.Open) &&
+        // A report waiting for review is frozen until it is approved, returned or withdrawn (roadmap 1.1).
+        _incident.ReviewStatus != ReviewStatuses.Pending;
     private bool _canDelete;
     private bool _canReopen;
     private bool _canArchive;
@@ -762,6 +799,10 @@ else if (_incident is not null)
                 _readiness = CanModifyReport
                     ? await IncidentService.GetReadinessAsync(_incident.Id)
                     : null;
+                // The review drives Open and Close where the agency reviews reports (roadmap 1.1).
+                try { _review = await Reviews.GetAsync(_incident.Id); }
+                catch (Exception) { _review = null; }
+                _reviewRevision++;
 
                 // Bulk-resolve lock names for linked arrests and citations
                 var linkedIds = (_arrests ?? []).Where(a => a.IsLocked && a.LockedByUserId.HasValue)
@@ -1043,18 +1084,40 @@ else if (_incident is not null)
     private async Task ConfirmOpenAsync()
     {
         _showOpenConfirm = false;
-        var approved = false;
-        await RunActionAsync(async () => approved = await IncidentService.OpenAsync(_incidentId), "Incident opened.");
-        if (approved && _actionError is null)
+        await RunActionAsync(() => IncidentService.OpenAsync(_incidentId), "Incident opened.");
+    }
+
+    /// <summary>
+    /// Submit from the action bar (roadmap 1.1): the saved report goes to review, or is approved in the same step where
+    /// the server allows it. Submitting releases this user's lock, so modify mode ends without releasing it again.
+    /// </summary>
+    private async Task SubmitFromModifyModeAsync(bool approveNow)
+    {
+        _actionError = null;
+        if (HasPendingChanges)
         {
-            // Submitting released this user's lock, so modify mode ends without releasing it again.
-            StopLockTimer();
-            _modifyMode = false;
-            ReleaseAgencySelectionLock();
-            ClearPendingChanges();
-            await LoadAsync();
-            _successMessage = "Incident approved and opened. You approved your own report, as this agency allows; it is recorded as a self-approval.";
+            _actionError = "Save your changes before you submit the report.";
+            return;
         }
+
+        await RunActionAsync(() => Reviews.SubmitAsync(_incidentId, approveNow), string.Empty);
+        if (_actionError is not null)
+            return;
+
+        StopLockTimer();
+        _modifyMode = false;
+        ReleaseAgencySelectionLock();
+        ClearPendingChanges();
+        await LoadAsync();
+        _successMessage = approveNow
+            ? "Report approved, recorded as a self-approval, which this agency allows."
+            : "Report submitted for review. It can't be changed until a reviewer approves or returns it, or you withdraw it.";
+    }
+
+    private async Task ReviewChangedAsync(string message)
+    {
+        await LoadAsync();
+        _successMessage = message;
     }
 
     private async Task ConfirmCloseAsync()

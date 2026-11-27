@@ -774,13 +774,15 @@ public sealed record CitationIssueCheckResponse(
 /// <summary>A configuration file to compare with the caller's agency.</summary>
 /// <param name="Document">The file, as <c>GET /configuration/export</c> returns it.</param>
 /// <param name="ChangeStateAndTimeZone">Take the file's state and time zone; without it the agency keeps its own.</param>
-public sealed record PreviewConfigurationImportRequest(AgencyConfigurationDocument? Document, bool ChangeStateAndTimeZone = false)
+/// <param name="Sections">The sections to compare; left out, every section the file lists. Import with the same.</param>
+public sealed record PreviewConfigurationImportRequest(
+    AgencyConfigurationDocument? Document, bool ChangeStateAndTimeZone = false, IReadOnlyList<string>? Sections = null)
 {
-    public PreviewAgencyConfigurationImportQuery ToQuery() => new(Document!, ChangeStateAndTimeZone);
+    public PreviewAgencyConfigurationImportQuery ToQuery() => new(Document!, ChangeStateAndTimeZone, Sections);
 }
 
 /// <summary>A configuration file to apply to the caller's agency, after its preview.</summary>
-/// <param name="Sections">The sections to import, each one the file lists.</param>
+/// <param name="Sections">The sections to import, each one the file lists; left out, all of them. The same as the preview's.</param>
 /// <param name="BaseFingerprint">The preview's <c>baseFingerprint</c>.</param>
 public sealed record ImportConfigurationRequest(
     AgencyConfigurationDocument? Document,
@@ -789,5 +791,5 @@ public sealed record ImportConfigurationRequest(
     bool ChangeStateAndTimeZone = false)
 {
     public ImportAgencyConfigurationCommand ToCommand() =>
-        new(Document!, Sections ?? [], BaseFingerprint ?? string.Empty, ChangeStateAndTimeZone);
+        new(Document!, Sections ?? Document?.Sections ?? [], BaseFingerprint ?? string.Empty, ChangeStateAndTimeZone);
 }

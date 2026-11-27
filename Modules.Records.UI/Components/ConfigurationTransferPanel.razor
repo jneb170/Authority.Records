@@ -16,7 +16,9 @@
         <p class="small text-muted mb-2">
             Export saves your agency's settings to a file. Import compares a file, from a test agency or a starter
             configuration, with your settings, shows what would change, and applies it only when you confirm.
-            A setting the file leaves out goes back to its default. The file holds no records, users or secrets.
+            A setting or role the file leaves out goes back to its default, and a picklist item it leaves out is switched off.
+            Official code tables are never imported, and no role gains a permission you do not hold. The file holds no records,
+            users or secrets.
         </p>
         @* Built in this circuit, for the agency the user is working in (an /api link would act as their primary agency). *@
         <div class="mb-3">
@@ -41,7 +43,8 @@
                 <p class="small mb-2">
                     From <strong>@(_preview.Source?.AgencyName ?? "an unnamed agency")</strong> (@_preview.Source?.State):
                     @Count(ImportRowKind.Add) to add, @Count(ImportRowKind.Change) to change,
-                    @Count(ImportRowKind.ResetToDefault) to reset to the default, @Count(ImportRowKind.Unchanged) unchanged,
+                    @Count(ImportRowKind.ResetToDefault) to reset to the default, @Count(ImportRowKind.Deactivate) to switch off,
+                    @Count(ImportRowKind.Unchanged) unchanged,
                     @Count(ImportRowKind.Skipped) skipped, @Count(ImportRowKind.Refused) refused.
                 </p>
 
@@ -71,14 +74,15 @@
                 {
                     <table class="table table-sm small align-middle" style="table-layout: fixed">
                         <caption class="visually-hidden">What the import would change</caption>
-                        <colgroup><col style="width: 25%" /><col style="width: 14%" /><col style="width: 18%" /><col style="width: 18%" /><col style="width: 25%" /></colgroup>
+                        <colgroup><col style="width: 10%" /><col style="width: 22%" /><col style="width: 12%" /><col style="width: 18%" /><col style="width: 18%" /><col style="width: 20%" /></colgroup>
                         <thead>
-                            <tr><th scope="col">Setting</th><th scope="col">Result</th><th scope="col">Now</th><th scope="col">From the file</th><th scope="col">Why</th></tr>
+                            <tr><th scope="col">Section</th><th scope="col">Item</th><th scope="col">Result</th><th scope="col">Now</th><th scope="col">From the file</th><th scope="col">Why</th></tr>
                         </thead>
                         <tbody>
                             @foreach (var r in shown)
                             {
                                 <tr>
+                                    <td>@SectionText(r.Section)</td>
                                     <td class="text-break">@(r.Title ?? r.Key)<br /><small class="text-muted"><code>@r.Key</code></small></td>
                                     @* The result in words, and for a refusal in bold red as well (not colour alone, nor a row colour that dims the key). *@
                                     <td class="@(r.Kind == ImportRowKind.Refused ? "text-danger fw-semibold" : null)">@KindText(r.Kind)</td>
@@ -150,6 +154,14 @@
         return $"{what} Nothing was changed. Try again, and if it keeps failing, report the time it happened.";
     }
 
+    private static string SectionText(string section) => section switch
+    {
+        ConfigurationSections.Settings => "Setting",
+        ConfigurationSections.Picklists => "Picklist",
+        ConfigurationSections.Roles => "Role",
+        _ => section,
+    };
+
     private int Count(ImportRowKind kind) => _preview?.Rows.Count(r => r.Kind == kind) ?? 0;
 
     private static string KindText(ImportRowKind kind) => kind switch
@@ -158,6 +170,7 @@
         ImportRowKind.Change => "Changed",
         ImportRowKind.ResetToDefault => "Reset to default",
         ImportRowKind.Unchanged => "Unchanged",
+        ImportRowKind.Deactivate => "Switched off",
         ImportRowKind.Skipped => "Skipped",
         _ => "Refused",
     };
@@ -233,7 +246,7 @@
             var result = await ConfigService.ImportAsync(_document!, _preview!.BaseFingerprint, _changeStateAndTimeZone);
             Clear();
             await OnImported.InvokeAsync(
-                $"Imported: {result.Added} added, {result.Changed} changed, {result.Reset} reset to the default, {result.Unchanged} unchanged, {result.Skipped} skipped.");
+                $"Imported: {result.Added} added, {result.Changed} changed, {result.Reset} reset to the default, {result.Deactivated} switched off, {result.Unchanged} unchanged, {result.Skipped} skipped.");
         }
         catch (ValidationException ex)
         {
