@@ -423,6 +423,35 @@ public sealed class NibrsApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
     }
 
     [Fact]
+    public async Task TheView_NamesTheLinkedPerson_OnlyToAReaderOfTheNameIndex()
+    {
+        // An agency whose Dispatcher role reads incidents but not names.
+        var agency = Guid.NewGuid();
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Dispatcher,
+            RolePermissions.For(RoleNames.Dispatcher).Where(p => p != Permissions.NameRead).ToArray());
+        var supervisorAccount = await host.CreateUserAsync(RoleNames.Supervisor, agency);
+        using var supervisor = await host.SignedInAsync(supervisorAccount);
+        using var withoutNames = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Dispatcher, agency));
+
+        var created = await supervisor.PostAsync("/api/v1/names", new { nameType = "Person", lastOrBusinessName = "Quill", firstName = "Ada" });
+        var nameId = (await JsonAsync(created, HttpStatusCode.Created)).GetProperty("name").GetProperty("id").GetGuid();
+        var id = await CreateCompleteIncidentAsync(supervisor, "Robbery of a named victim");
+        await host.SendAsAsync(supervisorAccount, new SaveIncidentOffenseCommand(id, null, "120", Robbery));
+        await host.SendAsAsync(supervisorAccount, new SaveIncidentVictimCommand(id, null, new IncidentVictimDetails
+        {
+            VictimType = "I", NameId = nameId, OffenseCodes = ["120"],
+        }));
+
+        var named = Assert.Single((await NibrsAsync(supervisor, id)).GetProperty("victims").EnumerateArray());
+        Assert.Equal("Quill, Ada", named.GetProperty("nameDisplay").GetString());
+        Assert.Equal(JsonValueKind.Number, named.GetProperty("nameRecordNumber").ValueKind);
+
+        var unnamed = Assert.Single((await NibrsAsync(withoutNames, id)).GetProperty("victims").EnumerateArray());
+        Assert.Equal(JsonValueKind.Null, unnamed.GetProperty("nameDisplay").ValueKind);
+        Assert.Equal(JsonValueKind.Null, unnamed.GetProperty("nameRecordNumber").ValueKind);
+    }
+
+    [Fact]
     public async Task TheQueue_FiltersByStatus_Pages_AndLeavesOutReportsTheReaderMayNotRead()
     {
         // An agency whose Records role holds nibrs.report but not arrest.read.

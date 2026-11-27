@@ -93,7 +93,7 @@ public sealed record IncidentTexasSexOffenseDto(Guid Id, string Label, TexasSexO
 
 public sealed record IncidentOffenseDto(Guid Id, string OffenseCode, string OffenseName, string CrimeAgainst, IncidentOffenseDetails Details);
 
-/// <param name="NameDisplay">"LAST, FIRST" of the linked name, or null.</param>
+/// <param name="NameDisplay">"LAST, FIRST" of the linked name, or null (also for a reader without <c>name.read</c>).</param>
 public sealed record IncidentVictimDto(
     Guid Id,
     int SequenceNumber,
@@ -137,8 +137,11 @@ public sealed class GetIncidentNibrsHandler(IApplicationDbContext db, ITenantPro
                 .Select(n => new { n.Id, n.RecordNumber, n.LastOrBusinessName, n.FirstName, n.MergedIntoNameId })
                 .ToDictionaryAsync(n => n.Id, cancellationToken);
 
+        // The linked person's name and record number are master name index data: a reader without name.read sees the
+        // segment's own descriptors but not who it is, as the arrest views decide (ArrestDtoMapper).
+        var canReadNames = db.Access.CanReadNames;
         (string? Display, long? Number) NameOf(Guid? id) =>
-            id is { } key && names.TryGetValue(key, out var n)
+            canReadNames && id is { } key && names.TryGetValue(key, out var n)
                 ? (string.IsNullOrWhiteSpace(n.FirstName) ? n.LastOrBusinessName : $"{n.LastOrBusinessName}, {n.FirstName}", n.RecordNumber)
                 : (null, null);
 

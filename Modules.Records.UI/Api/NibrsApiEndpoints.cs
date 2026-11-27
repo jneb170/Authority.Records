@@ -76,11 +76,14 @@ public static class NibrsApiEndpoints
                 + "victim and offender (422 nibrs.texas.duplicate-line). extended is required with codes 03, 06 or 08, and its blank fields take "
                 + "the matching NIBRS victim's and offender's values.");
         incident.MapPut("/texas/sexual-assault/{lineId:guid}", UpdateTexasSexOffenseAsync).Produces(StatusCodes.Status204NoContent)
-            .WithSummary("Replace a Texas sexual assault line (every field; one left out is cleared)")
-            .WithDescription("Needs incident.write. A line that is not on the incident is a 404.");
+            .WithSummary("Replace a Texas sexual assault line")
+            .WithDescription("Needs incident.write. Texas agencies only: 404 nibrs.texas.unavailable elsewhere. The NIBRS segments' lock rules "
+                + "apply. Every field is replaced, except that blank extended fields take the matching NIBRS victim's and offender's values, as "
+                + "on adding. A line that is not on the incident is a 404.");
         incident.MapDelete("/texas/sexual-assault/{lineId:guid}", RemoveTexasSexOffenseAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Remove a Texas sexual assault line")
-            .WithDescription("Needs incident.write. A line that is not on the incident is a 404.");
+            .WithDescription("Needs incident.write. Texas agencies only: 404 nibrs.texas.unavailable elsewhere. The NIBRS segments' lock rules "
+                + "apply. A line that is not on the incident is a 404.");
 
         incident.MapPost("/acceptance", RecordAcceptanceAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Record that the state accepted the incident's report as shown")

@@ -23284,7 +23284,7 @@
     },
     "/api/v1/incidents/{id}/nibrs/texas/sexual-assault/{lineId}": {
       "delete": {
-        "description": "Needs incident.write. A line that is not on the incident is a 404.",
+        "description": "Needs incident.write. Texas agencies only: 404 nibrs.texas.unavailable elsewhere. The NIBRS segments' lock rules apply. A line that is not on the incident is a 404.",
         "parameters": [
           {
             "in": "path",
@@ -23316,7 +23316,7 @@
         ]
       },
       "put": {
-        "description": "Needs incident.write. A line that is not on the incident is a 404.",
+        "description": "Needs incident.write. Texas agencies only: 404 nibrs.texas.unavailable elsewhere. The NIBRS segments' lock rules apply. Every field is replaced, except that blank extended fields take the matching NIBRS victim's and offender's values, as on adding. A line that is not on the incident is a 404.",
         "parameters": [
           {
             "in": "path",
@@ -23352,7 +23352,7 @@
             "description": "No Content"
           }
         },
-        "summary": "Replace a Texas sexual assault line (every field; one left out is cleared)",
+        "summary": "Replace a Texas sexual assault line",
         "tags": [
           "NIBRS"
         ]
