@@ -44,7 +44,12 @@ public sealed record ProtectionOrderDto(
     bool IsLocked,
     Guid? LockedByUserId,
     DateTime? CreatedAtUtc,
-    Guid Version) : IAuditSubject
+    Guid Version,
+    ProtectionOrderServiceState ServiceState,
+    ProtectionOrderHistoryDto History,
+    // The incident and the arrest the order arose from: null when none is recorded or the caller cannot read that type.
+    ProtectionOrderLinkedRecordDto? LinkedIncident,
+    ProtectionOrderLinkedRecordDto? LinkedArrest) : IAuditSubject
 {
     public AuditSubject GetAuditSubject() => AuditSubject.ById(AuditSubjects.ProtectionOrder, Id);
 }
@@ -110,7 +115,8 @@ public sealed record ProtectionOrderListItemDto(
     bool ExpiringSoon,
     bool InForce,
     ProtectionOrderNameSummaryDto? RestrainedPerson,
-    IReadOnlyList<ProtectionOrderNameSummaryDto> ProtectedPersons) : IAuditSubject
+    IReadOnlyList<ProtectionOrderNameSummaryDto> ProtectedPersons,
+    ProtectionOrderServiceState ServiceState) : IAuditSubject
 {
     public AuditSubject GetAuditSubject() => AuditSubject.ById(AuditSubjects.ProtectionOrder, Id);
 }
@@ -137,7 +143,10 @@ public sealed record ProtectionOrderOnNameDto(
     IReadOnlyList<ProtectionOrderNameSummaryDto> OtherParties,
     IReadOnlyList<string> Conditions,
     IReadOnlyList<ProtectionOrderPlaceDto> Places,
-    IReadOnlyList<ProtectionOrderAdvisoryDto> Advisories) : IAuditSubject
+    IReadOnlyList<ProtectionOrderAdvisoryDto> Advisories,
+    ProtectionOrderServiceState ServiceState,
+    // The latest custody notice still standing (D20): "recorded as confined since ...".
+    ProtectionOrderCustodyNoticeDto? Custody) : IAuditSubject
 {
     public AuditSubject GetAuditSubject() => AuditSubject.ById(AuditSubjects.ProtectionOrder, Id);
 }
@@ -153,7 +162,12 @@ public sealed record ProtectionOrderConfidentialDetailsDto(
     IReadOnlyList<ProtectionOrderAdvisoryDto> Advisories,
     // The restrained person's address as on the order, here too, since the order's own view withholds it when it is a
     // protected person's (RestrainedAddressWithheld).
-    PostalAddress? RestrainedAddress);
+    PostalAddress? RestrainedAddress,
+    // The places of service the order's view withholds because they name a protected person's address (PR 3).
+    IReadOnlyList<ProtectedServicePlaceDto> ServicePlaces);
+
+/// <summary>A place of service withheld from the order's view (D11).</summary>
+public sealed record ProtectedServicePlaceDto(Guid ServiceEntryId, string Place);
 
 public sealed record ProtectedContactDto(
     Guid PartyId,
@@ -175,3 +189,100 @@ public sealed record ProtectionOrderOptionsDto(
 
 /// <summary>An active picklist item an order may use. <see cref="NcicCode"/> is set for conditions only.</summary>
 public sealed record ProtectionOrderOptionDto(Guid Id, string Value, string Label, string? NcicCode);
+
+/// <summary>An order's history (roadmap 1.18, PR 3), withdrawn entries included and marked, oldest first.</summary>
+public sealed record ProtectionOrderHistoryDto(
+    IReadOnlyList<ProtectionOrderServiceEntryDto> Service,
+    IReadOnlyList<ProtectionOrderModificationDto> Modifications,
+    IReadOnlyList<ProtectionOrderExpiryChangeDto> ExpiryChanges,
+    IReadOnlyList<ProtectionOrderCustodyNoticeDto> CustodyNotices,
+    IReadOnlyList<ProtectionOrderTerminationDto> Terminations,
+    IReadOnlyList<ProtectionOrderRelatedOrderDto> RelatedOrders);
+
+/// <summary>Who withdrew an entry, when and why; null while it stands.</summary>
+public sealed record ProtectionOrderWithdrawalDto(Guid ByUserId, DateTime AtUtc, string Reason);
+
+public sealed record ProtectionOrderServiceEntryDto(
+    Guid Id,
+    Guid? ModificationId,
+    ProtectionOrderServiceOutcome Outcome,
+    DateOnly ServedOn,
+    TimeOnly? ServedAtTime,
+    Guid? MethodId,
+    string? MethodLabel,
+    Guid? ServedByUserId,
+    string? ServedByText,
+    // Null and PlaceWithheld when the place names a protected person's address (D11); read with the confidential details.
+    string? Place,
+    bool PlaceWithheld,
+    string? Notes,
+    Guid RecordedByUserId,
+    DateTime RecordedAtUtc,
+    ProtectionOrderWithdrawalDto? Withdrawal);
+
+public sealed record ProtectionOrderModificationDto(
+    Guid Id,
+    DateOnly ModifiedOn,
+    DateOnly ReceivedOn,
+    ProtectionOrderSource ReceivedFrom,
+    string? CourtText,
+    string? Summary,
+    Guid RecordedByUserId,
+    DateTime RecordedAtUtc,
+    ProtectionOrderWithdrawalDto? Withdrawal);
+
+public sealed record ProtectionOrderExpiryChangeDto(
+    Guid Id,
+    ProtectionOrderExpiryKind PreviousKind,
+    DateOnly? PreviousExpiresOn,
+    TimeOnly? PreviousExpiresAtTime,
+    ProtectionOrderExpiryKind NewKind,
+    DateOnly? NewExpiresOn,
+    TimeOnly? NewExpiresAtTime,
+    ProtectionOrderExpiryChangeReason Reason,
+    DateOnly ReceivedOn,
+    ProtectionOrderSource ReceivedFrom,
+    string? Note,
+    Guid RecordedByUserId,
+    DateTime RecordedAtUtc);
+
+public sealed record ProtectionOrderCustodyNoticeDto(
+    Guid Id,
+    ProtectionOrderCustodyKind Kind,
+    DateOnly OccurredOn,
+    DateOnly ReceivedOn,
+    ProtectionOrderSource ReceivedFrom,
+    string? Note,
+    Guid RecordedByUserId,
+    DateTime RecordedAtUtc,
+    ProtectionOrderWithdrawalDto? Withdrawal);
+
+public sealed record ProtectionOrderTerminationDto(
+    Guid Id,
+    ProtectionOrderTerminationKind Kind,
+    DateOnly EffectiveOn,
+    DateOnly ReceivedOn,
+    ProtectionOrderSource ReceivedFrom,
+    string? CourtText,
+    Guid? SupersedingOrderId,
+    // Null when the superseding order is not one the caller can see.
+    long? SupersedingOrderRecordNumber,
+    string? Note,
+    Guid RecordedByUserId,
+    DateTime RecordedAtUtc,
+    ProtectionOrderWithdrawalDto? Withdrawal);
+
+/// <summary>
+/// A link between this order and another of the agency (D18). <paramref name="Incoming"/>: recorded on the other order
+/// (its kind reads from the other order's side). The other order's number is null when the caller cannot see it.
+/// </summary>
+public sealed record ProtectionOrderRelatedOrderDto(
+    Guid LinkId,
+    Guid OtherOrderId,
+    long? OtherRecordNumber,
+    ProtectionOrderRelationKind Kind,
+    bool Incoming,
+    string? Note);
+
+/// <summary>A record of another type an order arose from, shown only to a caller who may read that type.</summary>
+public sealed record ProtectionOrderLinkedRecordDto(Guid Id, long RecordNumber);

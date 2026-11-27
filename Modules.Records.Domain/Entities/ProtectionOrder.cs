@@ -92,7 +92,7 @@ public sealed record ProtectedPlaceDescriptionInput(Guid PlaceId, string? Descri
 /// them, so a user who may not see them can edit the rest without wiping them. Events carry ids and field names,
 /// never a name, an address or free text.
 /// </remarks>
-public sealed class ProtectionOrder : LockableAggregateRoot<ProtectionOrder>, IMultiTenant, IAgencyOwned
+public sealed partial class ProtectionOrder : LockableAggregateRoot<ProtectionOrder>, IMultiTenant, IAgencyOwned
 {
     public const int CourtNameMaxLength = 100;
     public const int CourtOriLength = 9;
@@ -179,6 +179,14 @@ public sealed class ProtectionOrder : LockableAggregateRoot<ProtectionOrder>, IM
     public bool RestrainedAddressIsProtected() =>
         GetRestrainedAddress() is { Street: not null } restrained
         && _protectedContacts.Any(c => c.GetAddress() is { Street: not null } address && PostalAddress.SamePlace(address, restrained));
+
+    /// <summary>
+    /// True when <paramref name="text"/> names the street address of a protected person (D11): a service place written as
+    /// "100 Elm St" at a shared home. Compared as places (case, punctuation, suffix and direction words ignored).
+    /// </summary>
+    public bool MentionsProtectedAddress(string? text) =>
+        !string.IsNullOrWhiteSpace(text)
+        && _protectedContacts.Any(c => c.GetAddress() is { Street: not null } address && PostalAddress.Mentions(text, address));
 
     /// <summary>True when any confidential detail is recorded, so a reader without the permission can be told it exists.</summary>
     public bool HasConfidentialDetails() =>
@@ -384,9 +392,12 @@ public sealed class ProtectionOrder : LockableAggregateRoot<ProtectionOrder>, IM
         AddDomainEvent(new ProtectionOrderRestoredDomainEvent(Id, userId));
     }
 
-    /// <summary>The facts the status is derived from, with the type's rule supplied by the caller (D7).</summary>
-    public ProtectionOrderStatusFacts StatusFacts(bool expiryMayMoveByLaw, DateOnly? terminatedOn = null) =>
-        new(EffectiveOn, ExpiryKind, ExpiresOn, terminatedOn, expiryMayMoveByLaw);
+    /// <summary>
+    /// The facts the status is derived from, with the type's rule supplied by the caller (D7): the standing
+    /// termination's effective date, if any (D17).
+    /// </summary>
+    public ProtectionOrderStatusFacts StatusFacts(bool expiryMayMoveByLaw) =>
+        new(EffectiveOn, ExpiryKind, ExpiresOn, StandingTermination()?.EffectiveOn, expiryMayMoveByLaw);
 
     private void ApplyFacts(ProtectionOrderDetails d, DateOnly agencyToday)
     {
