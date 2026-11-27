@@ -23,6 +23,9 @@ public sealed class CreateArrestCommandValidator : AbstractValidator<CreateArres
                 context.InstanceToValidate.ArrestedAtTimeUnknown ? null : context.InstanceToValidate.ArrestedAtChoice,
                 "Arrest time cannot be in the future."));
 
+        RuleFor(x => x.ArrestNum)
+            .MaximumLength(SaveArrestPageCommandValidator.ArrestNumMaxLength).WithMessage($"Arrest number must not exceed {SaveArrestPageCommandValidator.ArrestNumMaxLength} characters.");
+
         RuleFor(x => x.EntryTimeZoneId)
             .Must(EntryTimeZone.IsValid)
             .WithMessage(EntryTimeZone.InvalidMessage);

@@ -105,6 +105,21 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
         }
         kept += involvementIds.Count - involvements.Count;
 
+        // An owner unlinked since the merge, or relinked to someone else, stays as it is.
+        var propertyOwnerIds = Ids(merge, NameMergeEntryKinds.PropertyOwner);
+        var owned = await _db.PropertyInvolvements
+            .IgnoreQueryFilters([QueryFilterNames.Agency, QueryFilterNames.SoftDelete])
+            .Where(i => i.JurisdictionId == jurisdictionId && propertyOwnerIds.Contains(i.Id))
+            .ToListAsync(cancellationToken);
+        foreach (var involvement in owned)
+        {
+            var moved = !involvement.IsDeleted && involvement.OwnerNameId == survivorId;
+            if (moved)
+                involvement.MoveOwnerLink(survivorId, retiredId, merge.Id, null, userId);
+            Count(moved);
+        }
+        kept += propertyOwnerIds.Count - owned.Count;
+
         // A segment removed since the merge, relinked to someone else, or whose incident now lists
         // the retired name in the same segment, stays as it is.
         var victimIds = Ids(merge, NameMergeEntryKinds.IncidentVictim);

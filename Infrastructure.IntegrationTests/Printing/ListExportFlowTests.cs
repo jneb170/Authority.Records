@@ -236,6 +236,54 @@ public sealed class ListExportFlowTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task A_juvenile_is_withheld_though_the_exporter_cannot_read_names_or_incidents()
+    {
+        // A protective check does not get weaker because the caller sees less: the linked name's date of birth and the
+        // incident's occurred date still decide, though this exporter holds neither name.read nor incident.read.
+        var youngName = await CreateNameAsync("Hiddenyoung", "Jo", new DateTime(2010, 6, 1));
+        var adultName = await CreateNameAsync("Shownadult", "Pat", new DateTime(1980, 2, 3));
+        var dob = DateTime.Today.AddYears(-17).AddDays(-20);
+        var conductName = await CreateNameAsync("Hiddenconduct", "Kit", dob);
+        var incidentId = await CreateIncidentAsync(number: "26-HIDDEN1");
+        await using (var db = CreateDb())
+        {
+            var incident = await db.Incidents.SingleAsync(i => i.Id == incidentId);
+            var context = new Modules.Records.Domain.Common.Implementations.UserModificationContext(UserA);
+            incident.AcquireLock(context, TimeSpan.FromMinutes(5));
+            incident.UpdateDetails(incident.Details, DateTime.SpecifyKind(DateTime.Today.AddDays(-40), DateTimeKind.Utc), context);
+            db.Arrests.AddRange(
+                new Arrest(JurisdictionId, AgencyA, youngName, new DateTime(2025, 7, 1, 10, 0, 0), "AR-HIDDEN1", null),
+                new Arrest(JurisdictionId, AgencyA, conductName, DateTime.Today.AddDays(-1).AddHours(9), "AR-HIDDEN2", incidentId),
+                new Arrest(JurisdictionId, AgencyA, adultName, DateTime.Today.AddDays(-1).AddHours(9), "AR-SHOWN", incidentId));
+            await db.SaveChangesAsync();
+        }
+
+        ActWith(new HashSet<string>
+        {
+            Modules.Records.Application.Abstractions.Permissions.RecordsExport,
+            Modules.Records.Application.Abstractions.Permissions.ArrestRead,
+        });
+        var listed = await Send(new GetArrestsPageQuery());
+        var export = await Send(new ExportArrestListCommand(new GetArrestsPageQuery()));
+        ActWith(null);
+
+        // The rows carry no copy of the person's date of birth, nor (for this reader) the primary incident: only the
+        // records the exporter cannot read know them.
+        Assert.Equal(3, listed.TotalCount);
+        Assert.All(listed.Items, a => Assert.Null(a.AtTimeOfName?.DateOfBirth));
+        Assert.All(listed.Items, a => Assert.Null(a.PrimaryIncidentId));
+        Assert.Equal(1, export.RowCount);
+        Assert.Equal(2, export.WithheldCount);
+        var text = Text(export);
+        Assert.Contains("AR-SHOWN", text);
+        Assert.DoesNotContain("AR-HIDDEN", text);
+        // The dates only decided: no date of birth, incident number or occurred date is in the file.
+        Assert.DoesNotContain("1980-02-03", text);
+        Assert.DoesNotContain("26-HIDDEN1", text);
+        Assert.DoesNotContain(DateTime.Today.AddDays(-40).ToString("yyyy-MM-dd"), text);
+    }
+
+    [Fact]
     public async Task The_agencys_adult_age_decides_who_is_withheld()
     {
         await CreateNameAsync("Ageboundary", "Ivy", DateTime.Today.AddYears(-17).AddDays(-30));

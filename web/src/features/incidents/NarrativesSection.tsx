@@ -14,7 +14,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useBlocker } from '@tanstack/react-router';
 import { Pencil, Plus, Save, Trash2, X } from 'lucide-react';
 import type { AgencySettings } from '../../api/agency';
-import { ApiProblem, ProblemCodes } from '../../api/problems';
+import { ApiProblem, ProblemCodes, type LockHolder } from '../../api/problems';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, type CurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
@@ -24,6 +24,7 @@ import { StatusMessage } from '../../components/StatusMessage';
 import { TextField, type TextFieldProps } from '../../components/fields';
 import { serverFieldKey } from '../../components/form';
 import { matchesBinding } from '../../layout/shortcuts';
+import { NewestReadNotSeen, TakeOverDialog } from '../../locks/TakeOverDialog';
 import { useRecordLock } from '../../locks/useRecordLock';
 import { focusAfterDialog } from './focusAfterDialog';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
@@ -447,15 +448,35 @@ function NarrativeEditor({
   // Take the narrative's lock, then read the narrative again: the list may predate another user's save, and saving
   // that older text would undo it (as NarrativesSection.BeginEditAsync reloads on the classic page). The refusal
   // (another writer) is shown, and the text stays.
+  // The newest version, read once the lock is this editor's.
+  const readNewest = async () => {
+    const list = await queryClient.fetchQuery({ ...narrativesQuery(incidentId), staleTime: 0 });
+    const fresh = list.find((n) => n.id === narrative.id);
+    if (!fresh) throw new Error('This narrative was deleted. Cancel to return to the list.');
+    return fresh;
+  };
+  // After a take-over, the text starts from the newest version: the previous holder may have saved just before.
+  const startFromNewest = async () => {
+    // The take-over went through, but without the newest version there is nothing safe to edit: the hook lets the lock
+    // go again, and the dialog says so (not that the take-over was refused).
+    const fresh = await readNewest().catch(() => {
+      throw new NewestReadNotSeen();
+    });
+    typed.current = false;
+    setValues({ title: fresh.title, content: fresh.content });
+    setSaved({ title: fresh.title, content: fresh.content });
+    baseVersion.current = fresh.version;
+    setNewer(undefined);
+  };
+  // Take-over (#265), offered as the server's refusal allows it (`canTakeOver`, from the agency's LockTakeoverRoles),
+  // and only from a refused Edit, before anything was typed: the take-over then edits from the newest version.
+  const [takeOverFrom, setTakeOverFrom] = useState<LockHolder>();
+  const lockMessageRef = useRef<HTMLDivElement>(null);
+
   const begin = async () => {
     if (!(await lock.startEditing())) return;
     try {
-      const list = await queryClient.fetchQuery({ ...narrativesQuery(incidentId), staleTime: 0 });
-      const fresh = list.find((n) => n.id === narrative.id);
-      if (!fresh) {
-        setProblem(new Error('This narrative was deleted. Cancel to return to the list.'));
-        return;
-      }
+      const fresh = await readNewest();
       const latest = { title: fresh.title, content: fresh.content };
       if (!typed.current) {
         setValues(latest);
@@ -530,107 +551,145 @@ function NarrativeEditor({
   };
 
   const editing = lock.mode === 'editing';
+  const takeOver = lock.takeOver;
   const lostLock = lock.mode === 'lapsed' || lock.mode === 'lost' || (lock.mode === 'view' && lock.problem);
+  const offerFrom =
+    lock.takeOver && lock.mode === 'view' && !dirty && lock.problem?.problem.canTakeOver === true
+      ? (lock.problem.problem.lockedBy ?? undefined)
+      : undefined;
   return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        void save(false);
-      }}
-      noValidate
-      aria-label={`Edit the narrative ${narrative.title}`}
-      className={styles.narrativeForm}
-    >
-      <h3 className={styles.subTitle}>Edit “{narrative.title || 'Untitled'}”</h3>
-      <LeaveGuard dirty={dirty} />
-      {lock.mode === 'acquiring' && <p aria-busy="true">Taking the narrative's lock…</p>}
-      {gone && (
-        <StatusMessage kind="warning" title="This narrative is no longer on the report">
-          Someone deleted it while you were editing. Copy anything you need from the text below, then Cancel.
-        </StatusMessage>
-      )}
-      {newer && (
-        <StatusMessage
-          kind="warning"
-          title="Someone saved a newer version"
-          actions={
-            <Button
-              onPress={() => {
-                typed.current = false;
-                setValues({ title: newer.title, content: newer.content });
-                baseVersion.current = newer.version;
-                setNewer(undefined);
-              }}
-            >
-              Show the newest version
-            </Button>
-          }
-        >
-          While your lock had lapsed, another user changed this narrative, so saving your text is refused. Copy anything
-          of yours you need, then show the newest version and work from theirs.
-        </StatusMessage>
-      )}
-      {lostLock && (
-        <StatusMessage
-          kind="warning"
-          title="You are not holding this narrative's lock"
-          // After a take-over, editing again starts only from the newest version: Cancel, then Edit.
-          actions={lock.takenOver ? undefined : <Button onPress={() => void begin()}>Try to edit again</Button>}
-        >
-          {lock.problem?.problem.detail ??
-            'The lock lapsed or another user holds it. Your text is still here; save it once you hold the lock again.'}
-        </StatusMessage>
-      )}
-      {editing && lock.expiring && (
-        <StatusMessage kind="warning" actions={<Button onPress={() => void lock.keepEditing()}>Keep editing</Button>}>
-          The narrative's lock lapses in {lock.secondsLeft} seconds without input.
-        </StatusMessage>
-      )}
-      {keptMessage && (
-        <StatusMessage kind="success" dismissible onDismiss={() => setKeptMessage(false)}>
-          Saved. You are still editing.
-        </StatusMessage>
-      )}
-      <NarrativeFields
-        idPrefix={`narrative-${narrative.id}`}
-        values={values}
-        errors={errors}
-        set={set}
-        isReadOnly={!editing}
-        onKey={(e) => keepHotkeys(e, hotkeys, () => editing && void save(true))}
-      />
-      {problem !== undefined && (
-        <ProblemMessage error={problem} action="Could not save the narrative" onDismiss={() => setProblem(undefined)} />
-      )}
-      <div className={styles.formActions}>
-        <Button type="submit" variant="primary" isDisabled={!editing || busy}>
-          <Save aria-hidden="true" />
-          Save
-        </Button>
-        <Button onPress={() => void save(true)} isDisabled={!editing || busy}>
-          Save and keep editing
-        </Button>
-        {/* Not while the lock is being taken: a release sent before the acquire lands would leave the lock held. */}
-        <Button
-          variant="quiet"
-          onPress={() => (dirty ? setConfirmCancel(true) : void cancel())}
-          isDisabled={busy || lock.mode === 'acquiring'}
-        >
-          <X aria-hidden="true" />
-          Cancel
-        </Button>
-      </div>
-      <ConfirmDialog
-        isOpen={confirmCancel}
-        title="Discard your changes to this narrative?"
-        confirmLabel="Discard"
-        onCancel={() => setConfirmCancel(false)}
-        onConfirm={() => void cancel()}
+    <>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          // A dialog's form (the take-over) submits through the React tree too: only this form's own submit saves.
+          if (e.target === e.currentTarget) void save(false);
+        }}
+        noValidate
+        aria-label={`Edit the narrative ${narrative.title}`}
+        className={styles.narrativeForm}
       >
-        The text you changed since the last save is lost.
-      </ConfirmDialog>
-    </form>
+        <h3 className={styles.subTitle}>Edit “{narrative.title || 'Untitled'}”</h3>
+        <LeaveGuard dirty={dirty} />
+        {lock.mode === 'acquiring' && <p aria-busy="true">Taking the narrative's lock…</p>}
+        {gone && (
+          <StatusMessage kind="warning" title="This narrative is no longer on the report">
+            Someone deleted it while you were editing. Copy anything you need from the text below, then Cancel.
+          </StatusMessage>
+        )}
+        {newer && (
+          <StatusMessage
+            kind="warning"
+            title="Someone saved a newer version"
+            actions={
+              <Button
+                onPress={() => {
+                  typed.current = false;
+                  setValues({ title: newer.title, content: newer.content });
+                  baseVersion.current = newer.version;
+                  setNewer(undefined);
+                }}
+              >
+                Show the newest version
+              </Button>
+            }
+          >
+            While your lock had lapsed, another user changed this narrative, so saving your text is refused. Copy
+            anything of yours you need, then show the newest version and work from theirs.
+          </StatusMessage>
+        )}
+        {lostLock && (
+          // Focusable, so a refused take-over can put the focus on the message that says why.
+          <div ref={lockMessageRef} tabIndex={-1} className={styles.anchorTarget}>
+            <StatusMessage
+              kind="warning"
+              title="You are not holding this narrative's lock"
+              // After a take-over, editing again starts only from the newest version: Cancel, then Edit.
+              actions={
+                lock.takenOver ? undefined : (
+                  <>
+                    <Button onPress={() => void begin()}>Try to edit again</Button>
+                    {offerFrom && <Button onPress={() => setTakeOverFrom(offerFrom)}>Take over the lock</Button>}
+                  </>
+                )
+              }
+            >
+              {lock.problem?.problem.detail ??
+                'The lock lapsed or another user holds it. Your text is still here; save it once you hold the lock again.'}
+            </StatusMessage>
+          </div>
+        )}
+        {editing && lock.expiring && (
+          <StatusMessage kind="warning" actions={<Button onPress={() => void lock.keepEditing()}>Keep editing</Button>}>
+            The narrative's lock lapses in {lock.secondsLeft} seconds without input.
+          </StatusMessage>
+        )}
+        {keptMessage && (
+          <StatusMessage kind="success" dismissible onDismiss={() => setKeptMessage(false)}>
+            Saved. You are still editing.
+          </StatusMessage>
+        )}
+        <NarrativeFields
+          idPrefix={`narrative-${narrative.id}`}
+          values={values}
+          errors={errors}
+          set={set}
+          isReadOnly={!editing}
+          onKey={(e) => keepHotkeys(e, hotkeys, () => editing && void save(true))}
+        />
+        {problem !== undefined && (
+          <ProblemMessage
+            error={problem}
+            action="Could not save the narrative"
+            onDismiss={() => setProblem(undefined)}
+          />
+        )}
+        <div className={styles.formActions}>
+          <Button type="submit" variant="primary" isDisabled={!editing || busy}>
+            <Save aria-hidden="true" />
+            Save
+          </Button>
+          <Button onPress={() => void save(true)} isDisabled={!editing || busy}>
+            Save and keep editing
+          </Button>
+          {/* Not while the lock is being taken: a release sent before the acquire lands would leave the lock held. */}
+          <Button
+            variant="quiet"
+            onPress={() => (dirty ? setConfirmCancel(true) : void cancel())}
+            isDisabled={busy || lock.mode === 'acquiring'}
+          >
+            <X aria-hidden="true" />
+            Cancel
+          </Button>
+        </div>
+        <ConfirmDialog
+          isOpen={confirmCancel}
+          title="Discard your changes to this narrative?"
+          confirmLabel="Discard"
+          onCancel={() => setConfirmCancel(false)}
+          onConfirm={() => void cancel()}
+        >
+          The text you changed since the last save is lost.
+        </ConfirmDialog>
+      </form>
+      {takeOver && (
+        <TakeOverDialog
+          holder={takeOverFrom}
+          onCancel={() => setTakeOverFrom(undefined)}
+          onConfirm={(reason, holderId) => takeOver(reason, holderId, startFromNewest)}
+          onDone={() => {
+            setTakeOverFrom(undefined);
+            focusAfterDialog(() => document.getElementById(titleFieldId));
+          }}
+          onRefused={() => {
+            // The offer goes with the refusal: the focus goes to the message that says why, as in LockBanner.
+            setTakeOverFrom(undefined);
+            focusAfterDialog(() => lockMessageRef.current);
+          }}
+        />
+      )}
+    </>
   );
 }
 

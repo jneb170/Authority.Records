@@ -44,6 +44,7 @@ public class RecordReportPdfDocumentTests
     [InlineData(true, "DRAFT", "Smith & Jones, attorneys")]
     [InlineData(false, null, null)]
     [InlineData(true, "VOID", null)]
+    [InlineData(false, "NOT APPROVED", "A recipient with a long name, Collin County District Attorney's Office")]
     public void Renders_a_multi_page_pdf(bool withLogo, string? watermark, string? recipient)
     {
         var pdf = new RecordReportPdfDocument(Report(withLogo ? Png : null, watermark, recipient)).GeneratePdf();
