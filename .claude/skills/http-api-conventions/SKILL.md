@@ -283,6 +283,29 @@ tighten or loosen that.
 - **What the page fixes:** no detail is recorded from a source report (the profile panel records
   none).
 
+## Photos and the licence scan (1.25 PR 12b)
+
+- **Photos** have the same routes on a name and an arrest: `GET /{names|arrests}/{id}/mugshots`,
+  `POST` the same path (an upload), `POST .../{mugshotId}/primary`, `DELETE .../{mugshotId}`.
+  Each photo's `publicUrl` serves the image (`MugshotEndpoints`, the same cookie).
+- **An upload is `multipart/form-data`**: one `file`, `makePrimary`, `capturedAt` (an instant with
+  its offset). The endpoint refuses a body over `MugshotImages.MaxBytes` (5 MB, the validator's
+  limit) before reading it: 413 `too-large`, and Kestrel's `RequestSizeLimit` stops a larger body
+  sooner. The antiforgery token goes in the header, as for JSON: the host's own antiforgery
+  check (`UseAntiforgery`, which a form binding asks for) reads the same header. A file whose
+  bytes do not begin as its declared type's (JPEG, PNG, WebP) is a 400 on `Content`: the
+  validator, so the page is held to it too.
+- **Photos change under the record's own edit rules** (`MugshotOwnerRules`): a name's while
+  nobody else edits it, an arrest's freely as a draft, under the editor's lock once open, never
+  once closed (it cannot be locked, so 409 `record.lock.required`).
+- **The licence scan** is `POST /names/licence-scan` with `{ payload }` (`name.write`): the
+  scanner's text never travels in a URL or reaches the audit trail. A scan that cannot be read
+  answers `success: false` with an `error`. Names and the address come back in ordinary case, as
+  the page fills them in (the card prints capitals), with the card's codes as the agency's
+  picklist items. `POST /names/{id}/licence-address` adds the card's address (a location found or
+  created, `locationCreated`); the handler cases it and holds the state and country to the
+  agency's picklists.
+
 ## Arrests: what a screen sends and reads (1.25 PR 8)
 
 - **A create is one save:** `POST /arrests` takes `arrestTypeId` and `chargeIds` with the
