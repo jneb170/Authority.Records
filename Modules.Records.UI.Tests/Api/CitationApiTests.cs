@@ -827,6 +827,74 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
     }
 
     [Fact]
+    public async Task ACitation_IsNotLinkedToOrUnlinkedFromAVoidedOrArchivedIncident()
+    {
+        // The conductor's ruling (1.25 PR 8's IncidentLinkRules), on the citation's paths as on the arrest's. An agency
+        // of its own, so its citation numbers count only this test's citations; it opens reports without review.
+        var agency = Guid.NewGuid();
+        await host.SetAgencySettingAsync(agency, ConfigurationKeys.ReportApprovalRequired, ReportApprovalTypes.None);
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
+        async Task<Guid> OpenedAsync()
+        {
+            var id = await CreateCompleteIncidentAsync(officer);
+            await JsonAsync(await officer.PostAsync($"/api/v1/incidents/{id}/open"));
+            return id;
+        }
+        var linkedThenVoided = await OpenedAsync();
+        var voided = await OpenedAsync();
+        var archived = await OpenedAsync();
+        await JsonAsync(await supervisor.PostAsync($"/api/v1/incidents/{voided}/void", new { reason = "Duplicate report" }));
+        await JsonAsync(await officer.PostAsync($"/api/v1/incidents/{archived}/close"));
+        await JsonAsync(await supervisor.PostAsync($"/api/v1/incidents/{archived}/archive"));
+        var numbers = new Dictionary<Guid, long>();
+        foreach (var incident in new[] { linkedThenVoided, voided, archived })
+            numbers[incident] = (await JsonAsync(await officer.GetAsync($"/api/v1/incidents/{incident}"))).GetProperty("recordNumber").GetInt64();
+        void Names(JsonElement problem, string code, Guid incidentId)
+        {
+            Assert.Equal(code, Problem.Code(problem));
+            Assert.Equal(incidentId, problem.GetProperty("incidentId").GetGuid());
+            Assert.Equal(numbers[incidentId], problem.GetProperty("incidentRecordNumber").GetInt64());
+        }
+
+        var id = await CreateCitationAsync(officer, incidentRecordNumbers: [numbers[linkedThenVoided]]);
+        var first = await JsonAsync(await officer.GetAsync($"/api/v1/citations/{id}"));
+        await JsonAsync(await supervisor.PostAsync($"/api/v1/incidents/{linkedThenVoided}/void", new { reason = "Opened for the wrong call" }));
+
+        // The save: no link added to a voided or archived incident, and the one to the now-voided incident not removed.
+        var save = new { description = "Speeding", issueDate = "2026-11-20T14:30:00" };
+        async Task RefusedAsync(object extra, string code, Guid incidentId)
+        {
+            var body = JsonSerializer.SerializeToElement(save, ApiClient.Json).EnumerateObject()
+                .Concat(JsonSerializer.SerializeToElement(extra, ApiClient.Json).EnumerateObject())
+                .ToDictionary(p => p.Name, p => (object)p.Value);
+            Names(await Problem.ReadAsync(await officer.PutAsync($"/api/v1/citations/{id}", body), HttpStatusCode.UnprocessableEntity), code, incidentId);
+        }
+        await RefusedAsync(new { incidentIdsToAdd = new[] { voided } }, "incident.link.voided", voided);
+        await RefusedAsync(new { incidentIdsToAdd = new[] { archived } }, "incident.link.archived", archived);
+        await RefusedAsync(new { incidentIdsToRemove = new[] { linkedThenVoided } }, "incident.link.voided", linkedThenVoided);
+
+        // The link it already has stays, and the rest of the citation saves.
+        var saved = await JsonAsync(await officer.PutAsync($"/api/v1/citations/{id}", new { description = "Speeding, corrected", issueDate = "2026-11-20T14:30:00" }));
+        Assert.Equal("Speeding, corrected", saved.GetProperty("description").GetString());
+        Assert.Equal(linkedThenVoided, Assert.Single((await JsonAsync(await officer.GetAsync($"/api/v1/citations/{id}/incidents"))).EnumerateArray())
+            .GetProperty("incidentId").GetGuid());
+
+        // On create, by record number, refused before the citation number is taken: the next citation has the number
+        // after this test's first.
+        foreach (var (incident, code) in new[] { (voided, "incident.link.voided"), (archived, "incident.link.archived") })
+            Names(await Problem.ReadAsync(await officer.PostAsync("/api/v1/citations", new
+            {
+                description = "Speeding", issueDate = "2026-11-20T14:30:00", incidentRecordNumbers = new[] { numbers[incident] },
+            }), HttpStatusCode.UnprocessableEntity), code, incident);
+        var next = await JsonAsync(await officer.GetAsync($"/api/v1/citations/{await CreateCitationAsync(officer)}"));
+        Assert.Equal(Sequence(first) + 1, Sequence(next));
+
+        static int Sequence(JsonElement citation) =>
+            int.Parse(System.Text.RegularExpressions.Regex.Match(citation.GetProperty("citationNum").GetString()!, @"(\d+)$").Value);
+    }
+
+    [Fact]
     public async Task OpenApiDocument_DescribesTheCitationRoutes_TheTimeOnTheClock_AndTheFlagsByName()
     {
         using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));

@@ -216,6 +216,14 @@ export async function createIncident(body: CreateIncidentRequest): Promise<Incid
 export const saveIncident = (id: string, body: UpdateIncidentRequest) =>
   unwrap(() => api.PUT('/api/v1/incidents/{id}', { params: { path: { id } }, body }));
 
+/**
+ * Takes an approved report for editing (1.1 PR 3): opens an amendment with the reason and takes the lock, as
+ * `POST /lock` does. Passed to `useRecordLock`'s `startEditing` as the acquire wherever the review's
+ * `actions.modifyNeedsAmendment` is set.
+ */
+export const startAmendment = (id: string, reason: string) =>
+  unwrap(() => api.POST('/api/v1/incidents/{id}/amendments', { params: { path: { id } }, body: { reason } }));
+
 export const incidentLockRoutes = (id: string) => ({
   acquire: () => unwrap(() => api.POST('/api/v1/incidents/{id}/lock', { params: { path: { id } } })),
   renew: () => unwrap(() => api.POST('/api/v1/incidents/{id}/lock/renew', { params: { path: { id } } })),

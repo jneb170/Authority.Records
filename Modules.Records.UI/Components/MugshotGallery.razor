@@ -1,5 +1,6 @@
 @inject IAgencyClock Clock
 @using FluentValidation
+@using Modules.Records.Domain.Common.Exceptions
 @inject IMugshotService MugshotService
 
 <div class="card record-content-card mb-4 mugshot-gallery-section">
@@ -329,6 +330,16 @@
             _error = ex.Message;
         }
         catch (IOException ex)
+        {
+            _error = ex.Message;
+        }
+        // The record's edit rules (1.25 PR 12b): another user took the lock over, or the record was closed, since edit
+        // mode began. Shown here rather than ending the circuit, so the rest of the page's unsaved work is kept.
+        catch (DomainException ex)
+        {
+            _error = ex.Message;
+        }
+        catch (UnauthorizedAccessException ex)
         {
             _error = ex.Message;
         }

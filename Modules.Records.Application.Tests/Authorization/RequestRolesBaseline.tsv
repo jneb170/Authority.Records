@@ -17,6 +17,7 @@ Modules.Records.Application.Arrests.Commands.SoftDeleteArrest.SoftDeleteArrestCo
 Modules.Records.Application.Arrests.Commands.TakeOverArrestLock.TakeOverArrestLockCommand	Admin,Investigator,Officer,Records,Supervisor	arrests
 Modules.Records.Application.Arrests.Commands.UnlinkArrestFromIncident.UnlinkArrestFromIncidentCommand	Admin,Investigator,Officer,Records,Supervisor	arrests
 Modules.Records.Application.Arrests.Commands.UpdateArrestDetails.UpdateArrestDetailsCommand	Admin,Investigator,Officer,Records,Supervisor	arrests
+Modules.Records.Application.Arrests.Queries.GetArrestActions.GetArrestActionsQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	arrests
 Modules.Records.Application.Arrests.Queries.GetArrestById.GetArrestByIdQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	arrests
 Modules.Records.Application.Arrests.Queries.GetArrestByRecordNumber.GetArrestByRecordNumberQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	arrests
 Modules.Records.Application.Arrests.Queries.GetArrestsByIncident.GetArrestsByIncidentQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	arrests
@@ -53,11 +54,13 @@ Modules.Records.Application.Cases.Commands.UnassignCase.UnassignCaseCommand	Admi
 Modules.Records.Application.Cases.Commands.UpdateCaseFiling.UpdateCaseFilingCommand	Admin,Investigator,Officer,Supervisor	cases
 Modules.Records.Application.Cases.Commands.WithdrawCaseClosureRequest.WithdrawCaseClosureRequestCommand	Admin,Investigator,Officer,Supervisor	cases
 Modules.Records.Application.Cases.Queries.GetCaseAssignees.GetCaseAssigneesQuery	Admin,Investigator,Officer,Supervisor	cases
+Modules.Records.Application.Cases.Queries.GetCaseById.GetCaseByIdQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	cases
 Modules.Records.Application.Cases.Queries.GetCaseByIncident.GetCaseByIncidentQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	cases
 Modules.Records.Application.Cases.Queries.GetCaseFilings.GetCaseFilingsQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	cases
 Modules.Records.Application.Cases.Queries.GetCaseload.GetCaseloadQuery	Admin,Supervisor	cases
 Modules.Records.Application.Cases.Queries.GetCases.GetCaseQueueCountsQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	cases
 Modules.Records.Application.Cases.Queries.GetCases.GetCasesQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	cases
+Modules.Records.Application.Cases.Queries.GetCasesPage.GetCasesPageQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	cases
 Modules.Records.Application.Cases.Queries.GetMyCaseTasks.GetMyCaseTasksQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	cases
 Modules.Records.Application.Charges.Commands.ActivateCharge.ActivateChargeCommand	Admin	administration
 Modules.Records.Application.Charges.Commands.CorrectChargeCodes.CorrectChargeCodesCommand	Admin	administration
@@ -158,6 +161,7 @@ Modules.Records.Application.Incidents.Nibrs.Commands.SetIncidentCargoTheftComman
 Modules.Records.Application.Incidents.Nibrs.Queries.GetIncidentNibrsQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	incidents
 Modules.Records.Application.Incidents.Queries.FindPossibleDuplicateIncidents.FindPossibleDuplicateIncidentsQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	incidents
 Modules.Records.Application.Incidents.Queries.GetDeletedIncidents.GetDeletedIncidentsQuery	Admin,Supervisor	incidents
+Modules.Records.Application.Incidents.Queries.GetIncidentActions.GetIncidentActionsQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	incidents
 Modules.Records.Application.Incidents.Queries.GetIncidentById.GetIncidentByIdQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	incidents
 Modules.Records.Application.Incidents.Queries.GetIncidentByRecordNumber.GetIncidentByRecordNumberQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	incidents
 Modules.Records.Application.Incidents.Queries.GetIncidentReadiness.GetIncidentReadinessQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	incidents
@@ -346,6 +350,10 @@ Modules.Records.Application.ProtectionOrders.Queries.GetProtectionOrderOptionsQu
 Modules.Records.Application.ProtectionOrders.Queries.GetProtectionOrdersForNameQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	protection-orders
 Modules.Records.Application.ProtectionOrders.Queries.GetProtectionOrdersPageQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	protection-orders
 Modules.Records.Application.Relationships.Queries.GetRecordRelationships.GetRecordRelationshipsQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	records
+Modules.Records.Application.Release.Copies.CreateReleaseCopyCommand	Records	release
+Modules.Records.Application.Release.Copies.DiscardReleaseCopyCommand	Records	release
+Modules.Records.Application.Release.Copies.GetReleaseCopyQuery	Admin,Command,Records,Supervisor	release
+Modules.Records.Application.Release.Copies.SetReleaseCopyDecisionsCommand	Records	release
 Modules.Records.Application.Release.Pseudonyms.GetIncidentPseudonymsQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	records
 Modules.Records.Application.Release.Pseudonyms.RecordPseudonymDutyCommand	Admin,Investigator,Records,Supervisor	records
 Modules.Records.Application.Release.Pseudonyms.RecordVictimPseudonymCommand	Admin,Investigator,Records,Supervisor	records
@@ -386,3 +394,6 @@ Modules.Records.Application.Incidents.Nibrs.Commands.SetTexasFamilyViolenceComma
 Modules.Records.Application.Incidents.Nibrs.Commands.AddTexasSexOffenseCommand	Admin,Investigator,Officer,Records,Supervisor	incidents
 Modules.Records.Application.Incidents.Nibrs.Commands.UpdateTexasSexOffenseCommand	Admin,Investigator,Officer,Records,Supervisor	incidents
 Modules.Records.Application.Incidents.Nibrs.Commands.RemoveTexasSexOffenseCommand	Admin,Investigator,Officer,Records,Supervisor	incidents
+Modules.Records.Application.Nibrs.Reports.RecordNibrsAcceptanceCommand	Admin,Records,Supervisor	records
+Modules.Records.Application.Nibrs.Reports.RecordNibrsDeletionCommand	Admin,Records,Supervisor	records
+Modules.Records.Application.Nibrs.Reports.GetNibrsWorkQueueQuery	Admin,Records,Supervisor	records

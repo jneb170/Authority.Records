@@ -34,7 +34,7 @@
             {
                 <div class="small text-muted mb-2">
                     Not filed with a prosecutor.
-                    @if (_data.Arrests.Count > 0)
+                    @if (_data.Arrests is { Count: > 0 })
                     {
                         <span class="text-body">@(_data.Arrests.Count == 1 ? "An arrest is" : $"{_data.Arrests.Count} arrests are") linked to the incident with no filing.</span>
                     }
@@ -49,7 +49,7 @@
                             <div class="case-timeline-title">
                                 Filing @f.Number
                                 <span class="badge @StatusBadge(f.Status) ms-1">@f.StatusLabel</span>
-                                @if (f.IsInCustodyOverdue)
+                                @if (f.IsInCustodyOverdue == true)
                                 {
                                     <span class="badge text-bg-danger ms-1">In custody @CasePanel.AgeText(f.DaysInCustody ?? 0), past the @(_data.InCustodyDays)-day deadline</span>
                                 }
@@ -59,7 +59,7 @@
                                 }
                             </div>
                             <div class="small">
-                                <strong>@f.DefendantName</strong> · @f.ProsecutorOffice · @f.CustodyLabel
+                                <strong>@(f.DefendantName ?? "Defendant (you cannot read names)")</strong> · @f.ProsecutorOffice · @f.CustodyLabel
                                 @if (f.ArrestNum is not null)
                                 {
                                     <span> · arrest @f.ArrestNum</span>
@@ -410,12 +410,12 @@
 
     private RenderFragment DetailsForm(CaseFilingDto? filing) => __builder =>
     {
-        var arrests = _data!.Arrests.Where(a => a.NameId is null || _defendantRaw is null || a.NameId.ToString() == _defendantRaw).ToList();
+        var arrests = (_data!.Arrests ?? []).Where(a => a.NameId is null || _defendantRaw is null || a.NameId.ToString() == _defendantRaw).ToList();
         <div class="record-grid-3">
             <FormField Label="Defendant" For="filing-defendant" Required="true">
                 <select id="filing-defendant" class="form-select form-select-sm" value="@_defendantRaw" @onchange="DefendantChanged">
                     <option value="">— Choose —</option>
-                    @foreach (var d in _data.Defendants)
+                    @foreach (var d in _data.Defendants ?? [])
                     {
                         <option value="@d.NameId">@d.Name@(d.DateOfBirth is null ? "" : $" ({d.DateOfBirth})") – @d.Roles</option>
                     }
@@ -453,7 +453,11 @@
                 </select>
             </FormField>
         </div>
-        @if (_data.Defendants.Count == 0)
+        @if (_data.Defendants is null)
+        {
+            <div class="small text-muted">Your roles cannot read names, so a defendant cannot be chosen here.</div>
+        }
+        else if (_data.Defendants.Count == 0)
         {
             <div class="small text-muted">Add the suspect to the incident's people, or link the arrest, to name the defendant.</div>
         }
@@ -661,9 +665,9 @@
         _form = FormKind.Start;
         _formFilingId = null;
         _refilesId = null;
-        var likely = _data!.Defendants.FirstOrDefault(d => d.IsLikelyDefendant);
+        var likely = (_data!.Defendants ?? []).FirstOrDefault(d => d.IsLikelyDefendant);
         _defendantRaw = likely?.NameId.ToString();
-        var arrest = _data.Arrests.FirstOrDefault(a => likely is not null && a.NameId == likely.NameId);
+        var arrest = (_data.Arrests ?? []).FirstOrDefault(a => likely is not null && a.NameId == likely.NameId);
         _arrestRaw = arrest?.ArrestId.ToString();
         _custody = arrest is null ? CaseFilings.AtLargeNoWarrant : CaseFilings.InCustody;
         _officeRaw = _data.Offices.Count == 1 ? _data.Offices[0].Id.ToString() : null;
@@ -723,7 +727,7 @@
     private void DefendantChanged(ChangeEventArgs e)
     {
         _defendantRaw = string.IsNullOrEmpty(e.Value?.ToString()) ? null : e.Value!.ToString();
-        var arrest = _data!.Arrests.FirstOrDefault(a => a.ArrestId.ToString() == _arrestRaw);
+        var arrest = (_data!.Arrests ?? []).FirstOrDefault(a => a.ArrestId.ToString() == _arrestRaw);
         if (arrest?.NameId is { } n && n.ToString() != _defendantRaw)
             _arrestRaw = null;
     }
@@ -731,7 +735,7 @@
     private void ArrestChanged(ChangeEventArgs e)
     {
         _arrestRaw = string.IsNullOrEmpty(e.Value?.ToString()) ? null : e.Value!.ToString();
-        var arrest = _data!.Arrests.FirstOrDefault(a => a.ArrestId.ToString() == _arrestRaw);
+        var arrest = (_data!.Arrests ?? []).FirstOrDefault(a => a.ArrestId.ToString() == _arrestRaw);
         if (arrest is null)
             return;
         if (arrest.NameId is { } n)

@@ -294,7 +294,7 @@ internal static class DemoCases
             var disclosure = caseRecord.File(filing, method, null, certified: true, disclosable.Refs, checklistBlocks: false, investigator, filedAt);
             var packet = await FilingPacketBuilder.BuildAsync(
                 db, sp.GetRequiredService<ICaseAssigneeDirectory>(), sp.GetRequiredService<IUserLookupService>(),
-                caseRecord, filing, disclosure, disclosable, investigator, filedAt, CancellationToken.None);
+                sp.GetRequiredService<ICurrentUserContext>(), caseRecord, filing, disclosure, disclosable, investigator, filedAt, CancellationToken.None);
             db.CaseFilingPackets.Add(filing.StorePacket(disclosure.Number, packet.Serialize(), filedAt));
 
             if (story.Outcome == CaseFilings.Accepted && story.DecidedDaysAgo is { } decidedDaysAgo)

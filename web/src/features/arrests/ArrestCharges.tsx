@@ -9,15 +9,9 @@ import { Button } from '../../components/Button';
 import { ChargePicker, chargeSummary } from '../../components/ChargePicker';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
+import { useChargesInEffect } from '../../api/useChargesInEffect';
 import { arrestChargesQuery, unlessDeleted, type Arrest } from './api';
-import {
-  chargeInEffectOn,
-  chargeOnArrest,
-  stageChargeAdd,
-  stageChargeRemove,
-  undoChargeRemove,
-  type StagedLinks,
-} from './links';
+import { chargeOnArrest, stageChargeAdd, stageChargeRemove, undoChargeRemove, type StagedLinks } from './links';
 import { useAnnouncement } from './useAnnouncement';
 import { formatWallDate } from './wallClock';
 import styles from './arrests.module.css';
@@ -51,11 +45,6 @@ interface Row {
   isActive: boolean;
   isCitationEligible: boolean;
   linkedAtUtc?: string | undefined;
-  /** Only a charge from the catalogue search carries its dates. */
-  effectiveFrom?: string | null | undefined;
-  effectiveTo?: string | null | undefined;
-  /** The arrest date the search offered it for (links.ts, StagedCharge). */
-  foundOn?: string | undefined;
 }
 
 export function ArrestCharges({ arrest, time, editing, staged, onStage, arrestedOn, onActivity }: ArrestChargesProps) {
@@ -85,11 +74,14 @@ export function ArrestCharges({ arrest, time, editing, staged, onStage, arrested
         summary: summary(c),
         isActive: c.isActive,
         isCitationEligible: c.isCitationEligible,
-        effectiveFrom: c.effectiveFrom,
-        effectiveTo: c.effectiveTo,
-        foundOn: c.foundOn,
       })),
   ];
+  // The server's answer for every row, linked or staged; none while the date or the answer is unknown. A row being
+  // removed is still asked about (so staging a removal does not ask again) but shows no warning.
+  const effect = useChargesInEffect(
+    arrestedOn,
+    rows.map((r) => r.chargeId),
+  );
 
   const act = (next: StagedLinks, id: string, said: string) => {
     onStage(next);
@@ -109,73 +101,75 @@ export function ArrestCharges({ arrest, time, editing, staged, onStage, arrested
       ) : rows.length === 0 ? (
         !error && <p className={styles.muted}>No charges linked.</p>
       ) : (
-        <ul className={styles.rows} aria-label="Charges on this arrest">
-          {rows.map((row) => {
-            const removed = staged.removeChargeIds.includes(row.chargeId);
-            const added = row.linkedAtUtc === undefined;
-            // Not for the date the search offered it for: the server chose it for that date.
-            const inEffect = row.foundOn === arrestedOn ? undefined : chargeInEffectOn(row, arrestedOn);
-            return (
-              <li
-                key={row.chargeId}
-                id={rowId(row.chargeId)}
-                tabIndex={-1}
-                className={removed || !row.isActive ? styles.inactive : undefined}
-              >
-                <span className={styles.rowTitle}>
-                  {removed ? <del>{row.offenseName}</del> : row.offenseName}
-                  {added && <span className={styles.tag}>To be added on save</span>}
-                  {removed && <span className={styles.tag}>To be removed on save</span>}
-                  {!row.isActive && <span className={styles.tag}>Inactive</span>}
-                  {row.isCitationEligible && <span className={styles.tag}>Citation eligible</span>}
-                </span>
-                <span className={styles.rowMeta}>{row.summary || '—'}</span>
-                {row.linkedAtUtc && (
-                  <span className={styles.rowMeta}>
-                    Linked {formatInstant(utcInstant(row.linkedAtUtc), time.zone, time.clock)}
+        <>
+          {effect.checkFailed && <p className={styles.muted}>Could not check the charges against the arrest date.</p>}
+          <ul className={styles.rows} aria-label="Charges on this arrest">
+            {rows.map((row) => {
+              const removed = staged.removeChargeIds.includes(row.chargeId);
+              const added = row.linkedAtUtc === undefined;
+              const inEffect = removed ? undefined : effect.inEffect(row.chargeId);
+              return (
+                <li
+                  key={row.chargeId}
+                  id={rowId(row.chargeId)}
+                  tabIndex={-1}
+                  className={removed || !row.isActive ? styles.inactive : undefined}
+                >
+                  <span className={styles.rowTitle}>
+                    {removed ? <del>{row.offenseName}</del> : row.offenseName}
+                    {added && <span className={styles.tag}>To be added on save</span>}
+                    {removed && <span className={styles.tag}>To be removed on save</span>}
+                    {!row.isActive && <span className={styles.tag}>Inactive</span>}
+                    {row.isCitationEligible && <span className={styles.tag}>Citation eligible</span>}
                   </span>
-                )}
-                {/* The save does not check effective dates, so this warns and does not block. */}
-                {inEffect === false && arrestedOn && (
-                  <span className={styles.rowMeta}>
-                    Not in effect on {formatWallDate(arrestedOn)}. Check the charge.
-                  </span>
-                )}
-                {editing && (
-                  <span className={styles.linkRow}>
-                    {removed ? (
-                      <Button
-                        variant="quiet"
-                        onPress={() =>
-                          act(undoChargeRemove(staged, row.chargeId), row.chargeId, `${row.offenseName} stays.`)
-                        }
-                      >
-                        <Undo2 aria-hidden="true" />
-                        Undo removal of {row.offenseName}
-                      </Button>
-                    ) : (
-                      <Button
-                        variant="quiet"
-                        onPress={() =>
-                          act(
-                            stageChargeRemove(staged, row.chargeId, linkedIds),
-                            row.chargeId,
-                            added
-                              ? `${row.offenseName} will not be added.`
-                              : `${row.offenseName} will be removed on save.`,
-                          )
-                        }
-                      >
-                        <Trash2 aria-hidden="true" />
-                        Remove {row.offenseName}
-                      </Button>
-                    )}
-                  </span>
-                )}
-              </li>
-            );
-          })}
-        </ul>
+                  <span className={styles.rowMeta}>{row.summary || '—'}</span>
+                  {row.linkedAtUtc && (
+                    <span className={styles.rowMeta}>
+                      Linked {formatInstant(utcInstant(row.linkedAtUtc), time.zone, time.clock)}
+                    </span>
+                  )}
+                  {/* The save does not check effective dates, so this warns and does not block. */}
+                  {inEffect === false && arrestedOn && (
+                    <span className={styles.rowMeta}>
+                      Not in effect on {formatWallDate(arrestedOn)}. Check the charge.
+                    </span>
+                  )}
+                  {editing && (
+                    <span className={styles.linkRow}>
+                      {removed ? (
+                        <Button
+                          variant="quiet"
+                          onPress={() =>
+                            act(undoChargeRemove(staged, row.chargeId), row.chargeId, `${row.offenseName} stays.`)
+                          }
+                        >
+                          <Undo2 aria-hidden="true" />
+                          Undo removal of {row.offenseName}
+                        </Button>
+                      ) : (
+                        <Button
+                          variant="quiet"
+                          onPress={() =>
+                            act(
+                              stageChargeRemove(staged, row.chargeId, linkedIds),
+                              row.chargeId,
+                              added
+                                ? `${row.offenseName} will not be added.`
+                                : `${row.offenseName} will be removed on save.`,
+                            )
+                          }
+                        >
+                          <Trash2 aria-hidden="true" />
+                          Remove {row.offenseName}
+                        </Button>
+                      )}
+                    </span>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </>
       )}
       <p role="status" className="sr-only">
         {announcement}
@@ -191,7 +185,7 @@ export function ArrestCharges({ arrest, time, editing, staged, onStage, arrested
             onChoose={(charge) => {
               const kept = staged.removeChargeIds.includes(charge.id) && linkedIds.includes(charge.id);
               const already = chargeOnArrest(charge.id, linkedIds, staged);
-              onStage(stageChargeAdd(staged, { ...charge, foundOn: arrestedOn }, linkedIds));
+              onStage(stageChargeAdd(staged, charge, linkedIds));
               say(
                 kept
                   ? `${charge.offenseName} stays.`

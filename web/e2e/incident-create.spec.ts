@@ -1,7 +1,7 @@
 // Start a report and its pickers (Documents/specs/web-incidents.md, PR 2), driven by keyboard and by role and name.
 import type { Page } from '@playwright/test';
 import { expect, test } from './test';
-import { signInAsVisitor, watchForErrors } from './helpers';
+import { pressModify, signInAsVisitor, watchForErrors } from './helpers';
 
 /** Opens a draft or open report nobody holds: other tests add reports, so the list's order moves. */
 async function openEditableIncident(page: Page) {
@@ -118,7 +118,7 @@ test('in the editor an offense is added and removed with the save, and Escape in
   const noErrors = watchForErrors(page);
   await signInAsVisitor(page);
   await openEditableIncident(page);
-  await page.getByRole('button', { name: /^Modify/ }).click();
+  await pressModify(page);
   await expect(page.getByText('You are editing')).toBeVisible();
 
   // The section, not the list: a report with no offenses shows a sentence instead of an empty list.
@@ -147,7 +147,7 @@ test('in the editor an offense is added and removed with the save, and Escape in
   await expect(page.getByText('Saved.')).toBeVisible();
   await expect(offenses.getByRole('listitem')).toHaveCount(before + 1);
 
-  await page.getByRole('button', { name: /^Modify/ }).click();
+  await pressModify(page);
   await offenses
     .getByRole('listitem')
     .last()

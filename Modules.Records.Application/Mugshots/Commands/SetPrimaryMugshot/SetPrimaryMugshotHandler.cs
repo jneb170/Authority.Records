@@ -1,3 +1,4 @@
+using Modules.Records.Domain.Abstractions;
 using Modules.Records.Application.Common;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -8,16 +9,22 @@ namespace Modules.Records.Application.Mugshots.Commands.SetPrimaryMugshot;
 public sealed class SetPrimaryMugshotHandler : IRequestHandler<SetPrimaryMugshotCommand>
 {
     private readonly IApplicationDbContext _dbContext;
+    private readonly IModificationContext _modificationContext;
+    private readonly ICurrentUserContext _currentUser;
 
-    public SetPrimaryMugshotHandler(IApplicationDbContext dbContext)
+    public SetPrimaryMugshotHandler(IApplicationDbContext dbContext, IModificationContext modificationContext, ICurrentUserContext currentUser)
     {
         _dbContext = dbContext;
+        _modificationContext = modificationContext;
+        _currentUser = currentUser;
     }
 
     public async Task Handle(SetPrimaryMugshotCommand request, CancellationToken cancellationToken)
     {
+        MugshotOwnerRules.EnsureMayWritePhotos(_currentUser, request.OwnerType);
         await AgencyRecordAccess.EnsureCanAccessOwnerAsync(
             _dbContext, request.OwnerType, request.OwnerId, cancellationToken);
+        await MugshotOwnerRules.EnsureMayChangePhotosAsync(_dbContext, request.OwnerType, request.OwnerId, _modificationContext, cancellationToken);
 
         var links = await _dbContext.MugshotLinks
             .Where(l => l.OwnerType == request.OwnerType && l.OwnerId == request.OwnerId)

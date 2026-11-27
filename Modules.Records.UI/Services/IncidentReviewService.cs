@@ -22,6 +22,9 @@ public interface IIncidentReviewService
 
     Task ReturnAsync(Guid incidentId, Guid reviewId, string comments);
 
+    /// <summary>Takes the approved report for editing: its lock and an amendment with the reason (1.1 PR 3).</summary>
+    Task StartAmendmentAsync(Guid incidentId, string reason);
+
     Task<PagedResult<ReviewQueueItemDto>> GetAwaitingAsync(int pageNumber = 1, int pageSize = 10);
 
     Task<PagedResult<ReviewQueueItemDto>> GetReturnedToMeAsync(int pageNumber = 1, int pageSize = 10);
@@ -40,6 +43,9 @@ public sealed class IncidentReviewService(ISender sender) : IIncidentReviewServi
 
     public Task ReturnAsync(Guid incidentId, Guid reviewId, string comments) =>
         sender.Send(new ReturnIncidentReportCommand(incidentId, reviewId, comments));
+
+    public Task StartAmendmentAsync(Guid incidentId, string reason) =>
+        sender.Send(new StartIncidentAmendmentCommand(incidentId, reason));
 
     public Task<PagedResult<ReviewQueueItemDto>> GetAwaitingAsync(int pageNumber = 1, int pageSize = 10) =>
         sender.Send(new GetReportsAwaitingReviewQuery(pageNumber, pageSize));
