@@ -75,6 +75,8 @@ export function NewNameDialog({ typed, onCancel, onChosen }: NewNameDialogProps)
   });
   // Once the dialog is closed or a person chosen, an answer still on its way changes nothing.
   const done = useRef(false);
+  // A search or create is out: no other person can be chosen and nothing closes until it answers.
+  const busyNow = useRef(false);
   const finish = (name: { id: string; label: string }) => {
     if (done.current) return;
     done.current = true;
@@ -90,6 +92,7 @@ export function NewNameDialog({ typed, onCancel, onChosen }: NewNameDialogProps)
     setValues((s) => ({ ...s, [f]: v }));
     setMatches(undefined);
     setDuplicate(undefined);
+    setErrors((e) => ({ ...e, [f]: undefined }));
   };
   const [errors, setErrors] = useState<Partial<Record<Field, string>>>({});
   const [busy, setBusy] = useState(false);
@@ -131,6 +134,7 @@ export function NewNameDialog({ typed, onCancel, onChosen }: NewNameDialogProps)
   };
 
   const run = async (step: () => Promise<void>) => {
+    busyNow.current = true;
     setBusy(true);
     setProblem(undefined);
     try {
@@ -153,6 +157,7 @@ export function NewNameDialog({ typed, onCancel, onChosen }: NewNameDialogProps)
         setProblem(e);
       }
     } finally {
+      busyNow.current = false;
       setBusy(false);
     }
   };
@@ -161,7 +166,7 @@ export function NewNameDialog({ typed, onCancel, onChosen }: NewNameDialogProps)
     // A portal inside the arrest's form in the React tree: keep this submit from reaching that form.
     event.preventDefault();
     event.stopPropagation();
-    if (busy || unreadable !== undefined) return;
+    if (busyNow.current || unreadable !== undefined) return;
     if (!values.lastOrBusinessName.trim()) {
       setErrors({ lastOrBusinessName: 'Enter the last name.' });
       return;
@@ -169,8 +174,7 @@ export function NewNameDialog({ typed, onCancel, onChosen }: NewNameDialogProps)
     setErrors({});
     void run(async () => {
       if (matches === undefined) {
-        const controller = new AbortController();
-        const found = await findMatches({ ...person(), maxResults: 5 }, controller.signal);
+        const found = await findMatches({ ...person(), maxResults: 5 }, new AbortController().signal);
         const candidates = (found as MatchCandidate[] | undefined) ?? [];
         if (candidates.length > 0) {
           setMatches(candidates);
@@ -189,6 +193,8 @@ export function NewNameDialog({ typed, onCancel, onChosen }: NewNameDialogProps)
       value={values[f]}
       onChange={set(f)}
       error={errors[f]}
+      // Read only while a search or create is out: it sends the values as they were when pressed.
+      isReadOnly={busy}
       {...extra}
     />
   );
@@ -252,6 +258,7 @@ export function NewNameDialog({ typed, onCancel, onChosen }: NewNameDialogProps)
                 mode="create"
                 isSending={busy}
                 onOpen={(nameId) => {
+                  if (busyNow.current) return;
                   const m = duplicate.matches.find((x) => x.candidate.nameId === nameId)?.candidate;
                   finish({ id: nameId, label: m ? nameLabel(m) : 'The chosen name' });
                 }}
@@ -273,8 +280,9 @@ export function NewNameDialog({ typed, onCancel, onChosen }: NewNameDialogProps)
               <Button isDisabled={busy} onPress={cancel}>
                 {unreadable !== undefined ? 'Close' : 'Cancel'}
               </Button>
+              {/* Not disabled while busy: the focus stays on it (the submit ignores a second press meanwhile). */}
               {!duplicate && (
-                <Button type="submit" variant="primary" isDisabled={busy || unreadable !== undefined}>
+                <Button type="submit" variant="primary" isDisabled={unreadable !== undefined}>
                   {matches && matches.length > 0 ? 'None of these: create the name' : 'Find or create the name'}
                 </Button>
               )}

@@ -7,6 +7,8 @@ import { axe } from 'vitest-axe';
 import { ApiProblem } from '../../api/problems';
 
 let matchAnswer: unknown[] = [];
+/** When set, the search waits for it. */
+let matchPending: Promise<void> | undefined;
 let createAnswer: unknown;
 /** When set, the create waits for it. */
 let createPending: Promise<unknown> | undefined;
@@ -17,7 +19,7 @@ vi.mock('../../api/names', async (original) => ({
   ...(await original<typeof import('../../api/names')>()),
   findMatches: (body: unknown) => {
     matched.push(body);
-    return Promise.resolve(matchAnswer);
+    return matchPending ? matchPending.then(() => matchAnswer) : Promise.resolve(matchAnswer);
   },
   createName: (body: unknown) => {
     createdBodies.push(body);
@@ -68,6 +70,7 @@ describe('a new name from the new-arrest form', () => {
     onChosen.mockClear();
     onCancel.mockClear();
     createPending = undefined;
+    matchPending = undefined;
     createAnswer = {
       recordNumber: 10100,
       linkedToExisting: false,
@@ -166,5 +169,26 @@ describe('a new name from the new-arrest form', () => {
     await waitFor(() => expect(onChosen).toHaveBeenCalledTimes(1));
     expect(onChosen).toHaveBeenCalledWith({ id: 'n-new', label: 'Doe, Jane' });
     expect(onCancel).not.toHaveBeenCalled();
+  });
+
+  it('keeps the focus on the button and the fields read only while the search is out', async () => {
+    matchAnswer = [doe];
+    let answer: () => void = () => undefined;
+    matchPending = new Promise<void>((r) => {
+      answer = r;
+    });
+    mount();
+    const find = screen.getByRole('button', { name: 'Find or create the name' });
+    await userEvent.click(find);
+    await waitFor(() => expect(matched).toHaveLength(1));
+    expect(find).toHaveFocus();
+    expect(screen.getByRole('textbox', { name: /^Last name/ })).toHaveAttribute('readonly');
+    // A second press meanwhile sends nothing.
+    await userEvent.click(find);
+    expect(matched).toHaveLength(1);
+    answer();
+    expect(await screen.findByText('These people are already in the name index')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: /^Last name/ })).not.toHaveAttribute('readonly');
+    expect(createdBodies).toHaveLength(0);
   });
 });

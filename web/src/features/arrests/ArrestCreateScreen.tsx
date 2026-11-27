@@ -134,7 +134,10 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
   // A voided or archived incident cannot have an arrest linked (incident.link.voided, incident.link.archived): it is
   // not made the primary, and the section says why, before anything is filled in.
   const fromIncidentStatus = fromIncident.data?.status;
-  const fromIncidentClosedTo = fromIncidentStatus === 'Voided' || fromIncidentStatus === 'Archived';
+  // A report waiting for review refuses a new link too (incident.review.pending): the same, with its own reason.
+  const fromIncidentPendingReview = fromIncident.data?.reviewStatus === 'Pending';
+  const fromIncidentClosedTo =
+    fromIncidentStatus === 'Voided' || fromIncidentStatus === 'Archived' || fromIncidentPendingReview;
   // Seeded once, when the incident is first read (state adjusted while rendering, not in an effect).
   const [seededFrom, setSeededFrom] = useState<string>();
   const fromData = fromIncident.data;
@@ -420,6 +423,7 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
               onCancel={() => setCreatingName(false)}
               onChosen={(n) => {
                 setCreatingName(false);
+                setNameTyped('');
                 chooseArrestee(n);
               }}
             />
@@ -507,7 +511,9 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
             {fromIncidentClosedTo && fromIncident.data && (
               <StatusMessage kind="warning" title="Not linked to the incident you came from">
                 {fromIncident.data.details.incidentNum || `Incident ${fromIncident.data.recordNumber}`} is{' '}
-                {fromIncidentStatus === 'Voided' ? 'voided' : 'archived'}, so an arrest cannot be linked to it.
+                {fromIncidentPendingReview
+                  ? 'waiting for review, so an arrest cannot be linked to it until the review is decided.'
+                  : `${fromIncidentStatus === 'Voided' ? 'voided' : 'archived'}, so an arrest cannot be linked to it.`}
               </StatusMessage>
             )}
             {fromIncident.error && (

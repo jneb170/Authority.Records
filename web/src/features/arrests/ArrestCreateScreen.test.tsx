@@ -61,7 +61,7 @@ vi.mock('./api', async (original) => ({
         recordNumber: 10011,
         status: fromIncidentStatus,
         details: { incidentNum: '26-000111' },
-        reviewStatus: 'None',
+        reviewStatus: fromIncidentReview,
       }),
   }),
   nameSearchQuery: (term: string) => ({
@@ -101,6 +101,7 @@ const { peekHandover } = await import('./handover');
 let client: QueryClient;
 /** The status of the incident a new arrest starts from. */
 let fromIncidentStatus = 'Open';
+let fromIncidentReview = 'None';
 
 function mount(incidentId?: string) {
   client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
@@ -121,6 +122,7 @@ async function chooseArrestee() {
 describe('a new arrest', () => {
   beforeEach(() => {
     fromIncidentStatus = 'Open';
+    fromIncidentReview = 'None';
     posted.length = 0;
     saved.length = 0;
     navigate.mockClear();
@@ -178,6 +180,15 @@ describe('a new arrest', () => {
     expect(screen.getByText(/26-000111 is archived, so an arrest cannot be linked to it\./)).toBeInTheDocument();
     expect(screen.queryByText('Primary')).toBeNull();
     expect(screen.getByText('Not linked to an incident yet.')).toBeInTheDocument();
+  });
+
+  it('does not make an incident waiting for review the primary either, and says why', async () => {
+    fromIncidentReview = 'Pending';
+    mount(created.primaryIncidentId);
+    expect(
+      await screen.findByText(/26-000111 is waiting for review, so an arrest cannot be linked to it until the review/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Primary')).toBeNull();
   });
 
   it('saves the arrest type in a second step; when that fails, opens the arrest with it staged', async () => {

@@ -244,7 +244,10 @@ function ArrestEditor({
   // A fresh read (after a save, on focus, after Modify) replaces every value the user has not edited and keeps the
   // edits (formRefresh.ts). Only a new read resets; a change in what is staged does not, so a 204's cleared snapshot
   // is not replaced by the read before the save.
-  useRefreshFromRead(form, defaults);
+  // Paused while this screen's own save is out: its answer lands in the cache before it has finished, and a refresh
+  // then would end the form's submitting state and offer Save again (formRefresh.ts).
+  const [saving, setSaving] = useState(false);
+  useRefreshFromRead(form, defaults, { paused: saving });
   // The version the edit began from (record versions, #278): it follows each read until the first change, typed or
   // staged (an arrestee, primary, link or charge), so a save over someone else's (made while this user's lock had
   // lapsed) is refused with a 409 `concurrency` rather than putting these values over theirs.
@@ -348,19 +351,11 @@ function ArrestEditor({
     }
   }, [autoModify, autoStarted, canEdit, heldByOther, lock]);
 
-  // The save's own flag: react-hook-form's isSubmitting turns false whenever the form is reset, and the save's own
-  // answer resets it (useRefreshFromRead) while the save still waits for its re-read, so Save and Release would come
-  // back and a second PUT could go out (answered 409 as if someone else had saved).
-  const [saving, setSaving] = useState(false);
-  const savingNow = useRef(false);
   const save = async (values: ArrestFormValues) => {
-    if (savingNow.current) return;
-    savingNow.current = true;
     setSaving(true);
     try {
       await saveOnce(values);
     } finally {
-      savingNow.current = false;
       setSaving(false);
     }
   };
@@ -554,8 +549,8 @@ function ArrestEditor({
     new: mayWrite && !editing ? () => void navigate({ to: '/arrests/new', search: {} }) : undefined,
     // Also while someone else holds the lock: the server's refusal names them and says whether a take-over is offered.
     modify: mayModify && !editing && !lock.takenOver ? () => void lock.startEditing() : undefined,
-    save: editing && !formState.isSubmitting && !saving ? () => void submit() : undefined,
-    release: editing && !saving ? () => void release() : undefined,
+    save: editing && !formState.isSubmitting ? () => void submit() : undefined,
+    release: editing && !formState.isSubmitting ? () => void release() : undefined,
   });
 
   // Leaving with unsaved edits asks first, also after the lock lapsed or was lost (the values wait for Modify again).
@@ -749,7 +744,7 @@ function ArrestEditor({
         lock={lock}
         holder={holder}
         canEdit={mayModify}
-        isSaving={formState.isSubmitting || saving}
+        isSaving={formState.isSubmitting}
         onRelease={() => void release()}
         shortcuts={{
           modify: showBinding(bindings?.modify),
