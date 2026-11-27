@@ -124,6 +124,9 @@ Modules.Records.Application.Configurations.Queries.GetAgencySettings.GetAgencySe
 Modules.Records.Application.Configurations.Queries.GetAgencyStateSettings.GetAgencyStateSettingsQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	reference
 Modules.Records.Application.Configurations.Queries.GetClientSettings.GetClientSettingsQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	reference
 Modules.Records.Application.Configurations.Queries.GetNameIndexSettings.GetNameIndexSettingsQuery	Admin	administration
+Modules.Records.Application.Configurations.Setup.ApplyAgencyDefaultsCommand	Admin	-
+Modules.Records.Application.Configurations.Setup.GetAgencySetupDefaultsQuery	Admin	-
+Modules.Records.Application.Configurations.Setup.SetUpAgencyCommand	Admin	-
 Modules.Records.Application.Configurations.Transfer.ExportAgencyConfigurationQuery	Admin	administration
 Modules.Records.Application.Configurations.Transfer.ImportAgencyConfigurationCommand	Admin	administration
 Modules.Records.Application.Configurations.Transfer.PreviewAgencyConfigurationImportQuery	Admin	administration
@@ -164,6 +167,7 @@ Modules.Records.Application.Incidents.Queries.GetIncidentsPage.GetIncidentsPageQ
 Modules.Records.Application.Incidents.Queries.SearchIncidents.SearchIncidentsQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	incidents
 Modules.Records.Application.Incidents.Review.Commands.ApproveIncidentReportCommand	Admin,Supervisor	incidents
 Modules.Records.Application.Incidents.Review.Commands.ReturnIncidentReportCommand	Admin,Supervisor	incidents
+Modules.Records.Application.Incidents.Review.Commands.StartIncidentAmendmentCommand	Admin,Investigator,Officer,Records,Supervisor	incidents
 Modules.Records.Application.Incidents.Review.Commands.SubmitIncidentForReviewCommand	Admin,Investigator,Officer,Records,Supervisor	incidents
 Modules.Records.Application.Incidents.Review.Commands.WithdrawIncidentReviewCommand	Admin,Investigator,Officer,Records,Supervisor	incidents
 Modules.Records.Application.Incidents.Review.Queries.GetIncidentReviewQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	incidents

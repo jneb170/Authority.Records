@@ -168,10 +168,14 @@ public static class ReportApprovalNibrsModes
 /// The agency's review settings for one report type, read when a command runs (never cached on the record).
 /// Built by the application layer from <c>AgencyConfiguration</c>.
 /// </summary>
-public sealed record ReportReviewPolicy(bool ApprovalRequired, string Mode, string NibrsMode)
+public sealed record ReportReviewPolicy(
+    bool ApprovalRequired, string Mode, string NibrsMode, string AmendmentMode = ReportAmendmentModes.Default)
 {
     public bool AllowsSelfApproval => Mode == ReportApprovalModes.SelfApproval;
     public bool BlocksOnNibrsErrors => NibrsMode == ReportApprovalNibrsModes.Block;
+
+    /// <summary>A change made in an amendment sends the approved report back for approval (PR 3).</summary>
+    public bool AmendmentRequiresReapproval => AmendmentMode == ReportAmendmentModes.RequiresReapproval;
 
     /// <summary>No approval needed; the behaviour before 1.1.</summary>
     public static ReportReviewPolicy NotRequired { get; } =
@@ -187,4 +191,30 @@ public static class ReportReviewRules
 {
     /// <summary>Longest return comment or approval note.</summary>
     public const int MaxCommentsLength = 2000;
+
+    /// <summary>Longest reason for amending an approved report.</summary>
+    public const int MaxAmendmentReasonLength = 500;
+}
+
+/// <summary>
+/// What a change to an approved report needs (roadmap 1.1 PR 3, the <c>ReportAmendmentMode</c> setting). Either way
+/// it is made in an amendment that records who, when and why, and every change is in the audit trail.
+/// </summary>
+public static class ReportAmendmentModes
+{
+    /// <summary>The amendment and the audit trail are the record of the change; the report stays approved.</summary>
+    public const string Audited = "Audited";
+
+    /// <summary>The first change in an amendment sends the report back for approval (<see cref="ReviewStatuses.Amended"/>).</summary>
+    public const string RequiresReapproval = "RequiresReapproval";
+
+    public const string Default = Audited;
+
+    public static readonly IReadOnlyList<string> All = [Audited, RequiresReapproval];
+
+    public static string FromConfigValue(string? value)
+    {
+        var trimmed = value?.Trim();
+        return trimmed is not null && All.Contains(trimmed) ? trimmed : Default;
+    }
 }

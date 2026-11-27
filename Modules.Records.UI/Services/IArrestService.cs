@@ -26,7 +26,6 @@ public interface IArrestService
     Task CloseAsync(Guid id);
     Task ArchiveAsync(Guid id);
     Task FinalizeAsync(Guid id);
-    Task UpdateDetailsAsync(Guid id, Guid nameId, DateTime arrestedAt, Guid? arrestTypeId = null, string arrestNum = "", Guid? locationId = null, Guid? primaryIncidentId = null, NameSnapshotInput? atTimeOfName = null);
     Task SavePageAsync(
         Guid id,
         Guid nameId,

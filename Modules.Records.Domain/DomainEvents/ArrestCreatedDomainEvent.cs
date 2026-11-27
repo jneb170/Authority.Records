@@ -11,5 +11,7 @@ public sealed record ArrestCreatedDomainEvent(
     DateTime? ArrestedAtUtc = null,
     short? ArrestedAtOffsetMinutes = null,
     string? TimeZoneId = null,
-    bool ArrestedAtTimeUnknown = false)
+    bool ArrestedAtTimeUnknown = false,
+    // 1.25 PR 8: the type given with the create. Absent from payloads written before it, so a replay reads null.
+    Guid? ArrestTypeId = null)
     : DomainEvent;
