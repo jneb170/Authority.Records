@@ -431,7 +431,7 @@ describe('the arrest record', () => {
     await userEvent.clear(number);
     await userEvent.type(number, 'AR-9');
     await userEvent.click(firstSave());
-    expect(await screen.findByText('Someone else changed this arrest')).toBeInTheDocument();
+    expect(await screen.findByText('This arrest changed since you began editing')).toBeInTheDocument();
     // The edit is over: the lock goes, so do Save and Modify, and focus goes to the message.
     await waitFor(() => expect(screen.queryByText(/You are editing/)).toBeNull());
     await waitFor(() => expect(document.getElementById('arrest-version-conflict')).toHaveFocus());
@@ -442,9 +442,12 @@ describe('the arrest record', () => {
     expect(number).toHaveAttribute('readonly');
     expect(saved).toHaveLength(1);
     await userEvent.click(screen.getByRole('button', { name: 'Show the newest version' }));
+    // The typed values go only with the user's word, and focus lands on the form, not the page body.
+    await userEvent.click(await screen.findByRole('button', { name: 'Discard and show the newest' }));
     expect(screen.getByRole('textbox', { name: 'Arrest number' })).toHaveValue('AR-1');
-    expect(screen.queryByText('Someone else changed this arrest')).toBeNull();
+    expect(screen.queryByText('This arrest changed since you began editing')).toBeNull();
     expect(screen.getByRole('button', { name: /^Modify/ })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Details' })).toHaveFocus());
   });
 
   it('keeps the version the edit began from while only links or charges are staged', async () => {

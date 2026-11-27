@@ -287,8 +287,8 @@ arrest, using the incident branch's `withLatest` and `reset(latest, { keepDirtyV
   last save under the same lock (a 204's version from the read after it; when that read fails, none is sent, which the server
   does not check, rather than one this user's own save replaced). Never the newest read's version, which would let a
   save over another user's through. A 409 `concurrency` ends the edit as a lost lock does: the lock is released, the
-  values stay on screen, read only, Save and Modify go until "Show the newest version" resets the form, and focus
-  moves to the message.
+  values stay on screen, read only (leaving the page asks first), Save and Modify go until "Show the newest version"
+  resets the form (asking first when values were typed), and focus moves to the message, then to the Details heading.
 
 This follows the conventions skill, so a save after a lapsed lock cannot revert a change another user made meanwhile.
 When the API adds an expected version for saves, the conductor says so and it is sent too.

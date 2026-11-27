@@ -463,7 +463,16 @@ function ArrestEditor({
   });
 
   // Leaving with unsaved edits asks first, also after the lock lapsed or was lost (the values wait for Modify again).
-  const unsaved = dirty && (editing || lock.mode === 'lapsed' || lock.mode === 'lost');
+  // After a version conflict the edit is over but its values are kept to copy: leaving asks first, as after a lost lock.
+  const unsaved =
+    dirty && (editing || lock.mode === 'lapsed' || lock.mode === 'lost' || blocked === 'version-conflict');
+  const [confirmNewest, setConfirmNewest] = useState(false);
+  // The message and its button go once the newest version is shown: focus goes to the Details heading, where the
+  // form starts again, never to the page body.
+  const showNewestHere = () => {
+    showNewest();
+    requestAnimationFrame(() => document.getElementById('arrest-sec-details')?.focus());
+  };
   const blocker = useBlocker({ shouldBlockFn: () => unsaved, enableBeforeUnload: () => unsaved, withResolver: true });
 
   const snapshot = arrest.atTimeOfName;
@@ -578,17 +587,19 @@ function ArrestEditor({
         <StatusMessage kind="error" title="The arrestee changed while you were editing">
           Another user linked this arrest to {arrest.suspectName ?? 'another person'}. Your changes to the arrestee
           details were made for the person you started with, so they were not saved.{' '}
-          <Button variant="quiet" onPress={showNewest}>
+          <Button variant="quiet" onPress={showNewestHere}>
             Show the newest version
           </Button>
         </StatusMessage>
       )}
       {blocked === 'version-conflict' && (
         <div id="arrest-version-conflict" tabIndex={-1}>
-          <StatusMessage kind="error" title="Someone else changed this arrest">
-            It was saved by another user after you began editing, so your changes were not saved. They stay below, read
-            only, so you can copy them.{' '}
-            <Button variant="quiet" onPress={showNewest}>
+          {/* Not "by another user": the same user may have saved it in another tab or on the classic page. */}
+          <StatusMessage kind="error" title="This arrest changed since you began editing">
+            It was saved again after you began editing, so your changes were not saved. They stay below, read only, so
+            you can copy them.{' '}
+            {/* Discarding what was typed asks first, as Show the newest version does after a lost lock. */}
+            <Button variant="quiet" onPress={() => (dirty ? setConfirmNewest(true) : showNewestHere())}>
               Show the newest version
             </Button>
           </StatusMessage>
@@ -639,7 +650,7 @@ function ArrestEditor({
         <div className={styles.column}>
           <Form id={formId} label="Arrest" onSubmit={(e) => void submit(e)} className={styles.column}>
             <section className={styles.card} aria-labelledby="arrest-sec-details">
-              <h2 id="arrest-sec-details" className={styles.cardTitle}>
+              <h2 id="arrest-sec-details" className={styles.cardTitle} tabIndex={-1}>
                 Details
               </h2>
               <div className={styles.grid}>
@@ -865,6 +876,18 @@ function ArrestEditor({
       >
         Your changes to the arrestee details will be discarded. {pendingArrestee?.label}&rsquo;s details are copied from
         the name record when you save.
+      </ConfirmDialog>
+      <ConfirmDialog
+        isOpen={confirmNewest}
+        title="Discard your changes?"
+        confirmLabel="Discard and show the newest"
+        onCancel={() => setConfirmNewest(false)}
+        onConfirm={() => {
+          setConfirmNewest(false);
+          showNewestHere();
+        }}
+      >
+        Showing the newest version replaces the changes you typed. Copy anything you want to keep first.
       </ConfirmDialog>
       <ConfirmDialog
         isOpen={confirmRelease}
