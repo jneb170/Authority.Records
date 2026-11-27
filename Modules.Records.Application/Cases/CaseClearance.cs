@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Configurations;
+using Modules.Records.Application.Nibrs.Arrestees;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -105,6 +106,28 @@ internal static class CaseClearance
             throw new Domain.Common.Exceptions.DomainException("nibrs.clearance.future-date",
                 "The exceptional clearance date can't be after today (DE 5, error 105).");
         }
+
+        await EnsureNotClearedByArrestAsync(db, caseRecord.IncidentId, caseRecord.JurisdictionId, clearance.Date, settings, cancellationToken);
+    }
+
+    /// <summary>
+    /// Refuses an exceptional clearance dated on or after an arrest the incident reports: the
+    /// incident was cleared by that arrest, and DE 4 does not apply to an incident already cleared
+    /// by arrest (error 071 reports the same conflict when the arrest is linked later). An arrest
+    /// after the clearance date leaves the clearance standing, as the FBI keeps it.
+    /// </summary>
+    public static async Task EnsureNotClearedByArrestAsync(
+        IApplicationDbContext db, Guid incidentId, Guid jurisdictionId, DateOnly date, AgencyNibrsSettings settings, CancellationToken cancellationToken)
+    {
+        var arrests = await NibrsArresteeLoader.ForIncidentAsync(db, incidentId, jurisdictionId, settings, cancellationToken);
+        // The message names no arrest: whoever clears may not be allowed to open the arrests.
+        if (arrests.ArresteesOn(incidentId).Any(a => a.Primary.ArrestDate <= date))
+        {
+            throw new Domain.Common.Exceptions.DomainException("nibrs.clearance.arrested",
+                $"An arrest reported on this incident was made on or before {date:yyyy-MM-dd}, so the incident is cleared by arrest and can't be "
+                + "cleared exceptionally on that date (DE 4, error 071). Check the arrests linked to it: correct a date, or turn off "
+                + "\"report as arrestee\" on a link whose arrest did not clear this incident.");
+        }
     }
 
     /// <summary>
@@ -129,6 +152,8 @@ internal static class CaseClearance
                        ?? throw new InvalidOperationException("The case's incident was not found, so it can't be cleared.");
         var settings = await AgencyNibrsSettings.GetAsync(db, incident.AgencyId, cancellationToken);
         var lockTimeout = await LockTimeoutResolver.ResolveAsync(db, incident.AgencyId, cancellationToken);
+
+        await EnsureNotClearedByArrestAsync(db, incident.Id, incident.JurisdictionId, clearance.Date, settings, cancellationToken);
 
         var reason = incident.IsClearedExceptionally ? ReplacedByCaseClosure : null;
         incident.ClearExceptionally(

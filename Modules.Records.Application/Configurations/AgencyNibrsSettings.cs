@@ -6,11 +6,13 @@ namespace Modules.Records.Application.Configurations;
 
 /// <summary>
 /// The agency settings NIBRS reporting reads, resolved with their defaults: the state, the ORI
-/// (null when unset or invalid), whether the agency reports cargo theft, and its time zone, for
-/// agency-local dates.
+/// (null when unset or invalid), whether the agency reports cargo theft, its time zone, for
+/// agency-local dates, and how its arrest types report as DE 43.
 /// </summary>
 public sealed record AgencyNibrsSettings(StateProfile State, string? Ori, bool ReportsCargoTheft, TimeZoneInfo TimeZone)
 {
+    public NibrsArrestTypeMap ArrestTypeMap { get; init; } = NibrsArrestTypeMap.DefaultMap;
+
     /// <summary>The agency's date now.</summary>
     public DateOnly Today(DateTime utcNow) =>
         DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utcNow, DateTimeKind.Utc), TimeZone));
@@ -18,7 +20,11 @@ public sealed record AgencyNibrsSettings(StateProfile State, string? Ori, bool R
     /// <summary>Reads the agency's NIBRS settings in one query.</summary>
     public static async Task<AgencyNibrsSettings> GetAsync(IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken)
     {
-        string[] keys = [ConfigurationKeys.AgencyState, ConfigurationKeys.AgencyOri, ConfigurationKeys.NibrsReportsCargoTheft, ConfigurationKeys.TimeZoneId];
+        string[] keys =
+        [
+            ConfigurationKeys.AgencyState, ConfigurationKeys.AgencyOri, ConfigurationKeys.NibrsReportsCargoTheft,
+            ConfigurationKeys.TimeZoneId, ConfigurationKeys.NibrsArrestTypeMap,
+        ];
         var values = await db.AgencyConfigurations.AsNoTracking()
             .Where(c => c.AgencyId == agencyId && keys.Contains(c.Key))
             .Select(c => new { c.Key, c.Value })
@@ -29,6 +35,9 @@ public sealed record AgencyNibrsSettings(StateProfile State, string? Ori, bool R
             StateProfile.FromConfigValue(Value(ConfigurationKeys.AgencyState)),
             NibrsSettings.Ori(Value(ConfigurationKeys.AgencyOri)),
             NibrsSettings.ReportsCargoTheft(Value(ConfigurationKeys.NibrsReportsCargoTheft)),
-            AgencyTimeZone.FromConfigValue(Value(ConfigurationKeys.TimeZoneId)));
+            AgencyTimeZone.FromConfigValue(Value(ConfigurationKeys.TimeZoneId)))
+        {
+            ArrestTypeMap = NibrsArrestTypeMap.FromConfigValue(Value(ConfigurationKeys.NibrsArrestTypeMap)),
+        };
     }
 }
