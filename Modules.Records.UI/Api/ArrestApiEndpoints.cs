@@ -54,6 +54,11 @@ public static class ArrestApiEndpoints
 
         arrests.MapGet("/", ListAsync).Produces<PagedResult<ArrestDto>>()
             .WithSummary("One page of the agency's arrests, filtered and sorted as on the Arrests list");
+        arrests.MapPost("/search", (ArrestListParameters? filters, ISender sender, CancellationToken ct) => ListAsync(filters ?? new(), sender, ct))
+            .Produces<PagedResult<ArrestDto>>()
+            .WithSummary("The Arrests list, with its filters in the body: what to send when a filter holds what a person typed")
+            .WithDescription("The same filters, limits and answer as GET /arrests. A POST so that a suspect's name never travels in a URL, "
+                + "which proxy logs and browser history keep. Nothing is changed.");
         arrests.MapGet("/{id:guid}", GetAsync).WithName(GetRouteName).Produces<ArrestDto>()
             .WithSummary("One arrest");
         arrests.MapGet("/by-number/{recordNumber:long}", GetByRecordNumberAsync).Produces<ArrestDto>()
@@ -259,7 +264,10 @@ public static class ArrestApiEndpoints
     private static string? NullIfBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
 }
 
-/// <summary>The Arrests list's filters, sort and page as query string values. Every one is optional.</summary>
+/// <summary>
+/// The Arrests list's filters, sort and page: query string values for <c>GET /arrests</c>, or the JSON body of
+/// <c>POST /arrests/search</c>, which a client uses when a filter holds what a person typed. Every one is optional.
+/// </summary>
 /// <param name="SuspectContains">Contained in the arrestee's last or business name, first name, or "Last, First", ignoring case.</param>
 /// <param name="ArrestedFrom">Arrested on or after this date (<c>2026-11-01</c>).</param>
 /// <param name="ArrestedTo">Arrested on or before this date (the whole day).</param>

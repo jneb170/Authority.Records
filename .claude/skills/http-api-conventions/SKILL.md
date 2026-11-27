@@ -62,6 +62,23 @@ Wiring is in `Modules.Records.UI/Api/RecordsApi.cs`: `AddRecordsApi` (services, 
   headers keep URLs. A query on an SSN, licence or FBI number takes it in a POST body and
   needs the token too (`POST /api/v1/names/matches`); that is why the names list has no
   licence-number filter although the Names page does (`NameListParameters`).
+- **Typed search text never travels in a URL either** (1.25 PR 15). A box a person types into can
+  hold anything, a name or the start of an SSN typed without separators among them. So a list or
+  search that takes free text about a person or a place has a POST form that takes the same
+  parameters record as its JSON body, answers the same, and needs the token: `POST
+  /incidents/search`, `/arrests/search`, `/names/search`, `/locations/search`. A client sends
+  typed text there; the GET stays for links and filters that carry none (an empty incident
+  search, a status, a date). Free text about no one, such as the charge catalog's `q`, stays a
+  GET. A new list or search with such a filter gets both forms from the start. The body's
+  property names are camelCase (`q`, `pageSize`, `suspectContains`), while the OpenAPI
+  document spells the GET's query parameters as the record does (`Q`, `PageSize`); the
+  server reads either case, and the generated types follow the document. The incident
+  search's `excludeVoidedAndArchived` leaves out the incidents no arrest or citation is
+  linked to: a picker that links one sends it. It ranks an exact record, incident, CFS or
+  local number first, then numbers that start with the term, then every other match, each
+  newest first, so the number a person was given is on the first page; `totalCount` says
+  how many matched, for a picker to ask for a narrower term. A new search over record
+  numbers ranks the same way.
 - **Not built yet:** per-agency client credentials for systems (CAD, other agencies).
   When they come, the tenant comes from the credential, never from the request.
 
@@ -146,7 +163,7 @@ in the remarks on `ApiProblems`:
 | 400 | `bad-request`, `antiforgery` | A body that is not valid JSON or does not bind; a missing or bad token |
 | 401 | `unauthenticated` | Not signed in |
 | 403 | `forbidden`, `module-switched-off`, `mfa-required` | `AuthorizationBehavior` (and a lock takeover the agency's `LockTakeoverRoles` does not allow); the request's module is switched off for the agency (403, not 404: the route and records exist, and the refusal is the agency's configuration, which its users may know); a session without a second factor |
-| 404 | `not-found` | `ApiProblems.NotFound("incident")` (scope "agency"), `NotFound("name", "jurisdiction")` for the shared indices, or a handler's "Name record not found.", whose first word (or "Property item") gives the record and the scope |
+| 404 | `not-found` | `ApiProblems.NotFound("incident")` (scope "agency"), `NotFound("name", "jurisdiction")` for the shared indices, or a handler's "Name record not found.", whose first word (or "Property item", "Protection order") gives the record and the scope |
 | 409 | the domain's `record.lock*` code | A lock refusal, with `lockedBy` and `canTakeOver` when another user holds it, and `takenOver` when the caller's own lock was taken over |
 | 409 | `record.lock.takeover.conflict` | A lock takeover that lost a race with another takeover or a save |
 | 409 | `concurrency` | `DbUpdateConcurrencyException` |
@@ -206,9 +223,16 @@ tighten or loosen that.
   that nobody can lock). It runs the take-over handlers' own checks
   (`LockTakeover.EnsureAllowedAsync`, `EnsureCanTakeOverLock`), so the advice and the
   takeover never disagree (1.25 PR 6); the pages' takeover button asks the same query. A
-  client shows the button from it and copies none of the rules. The query itself needs
-  `records.read`, which every default role holds; a role an agency left without it is told
-  no, though its takeover would go through.
+  client shows the button from it and copies none of the rules.
+- **`records.read` shows who holds a lock** (agreed with the Permissions track after #314's
+  review). A takeover needs it beside the record's write permission, checked first in
+  `LockTakeover.EnsureAllowedAsync`, so the advice and the command agree for every role an
+  agency builds: a role without it is offered no takeover and is refused one (403). The
+  holder and the taker are named only for a caller with it, through
+  `GetUserDisplayNamesQuery`, the request behind `GET /users/display-names`; for anyone else
+  `displayName` is null (and a narrative, read under `records.read`, names no holder at
+  all). Every default role holds it, and D34 will make every record write permission
+  require it. No data migration: it is a tighter use of an existing permission.
 - **Takeover** (issue #127) is `POST /{id}/lock/take-over` with `{ "reason": "...",
   "expectedHolderUserId": "..." }` (`TakeOverRequest`), sending the type's
   `TakeOver*LockCommand`. A role the agency's setting leaves out is a 403; a missing reason
@@ -324,7 +348,9 @@ between (1.25 PR 5).
   `record.lock.ownership`, which brings the take-over notice (1.25 slice C).
 - **Soft delete is `DELETE /{id}`** (204), restore `POST /{id}/restore`, under the type's
   delete permission. Only a draft incident or citation is deleted, a citation only before it
-  is issued (`incident.delete.not-draft`, `citation.delete.not-draft`, in the aggregates). A deleted incident still reads, with `isDeleted` set, because the
+  is issued (`incident.delete.not-draft`, `citation.delete.not-draft`, in the aggregates). A delete that takes a
+  reason (a protection order) takes `{ "reason": "..." }` in the DELETE's body (`ReasonRequest`, `[FromBody]`), never in
+  the query string. A deleted incident still reads, with `isDeleted` set, because the
   incident page shows it read-only and its read model keeps it; a deleted arrest, citation, name,
   location, property item or narrative is a 404 on every route but restore until restored. A deleted list is offered only through a paged
   query (`GET /incidents/deleted`).
@@ -340,7 +366,10 @@ between (1.25 PR 5).
   instead (an entry of the property on an incident,
   `/incidents/{id}/property/{involvementId}`), the endpoint reads the parent's list first and
   answers 404 for a child that is not on the parent the route names
-  (`PropertyApiEndpoints.NotOnIncidentAsync`), so the parent id is never ignored. Once the
+  (`PropertyApiEndpoints.NotOnIncidentAsync`), so the parent id is never ignored. A command that
+  takes both ids (a protection order's history entry, `/protection-orders/{id}/service/{entryId}/withdraw`)
+  lets the aggregate refuse an entry that is not on it with a code of its own
+  (`protection-order.entry.not-found`), which the endpoint answers as the 404. Once the
   route's records are known to be there, a handler's "Location record not found." is about an
   id in the body, not the route: `ApiProblems.ForReferencedRecord` answers it as a 422.
 
@@ -403,7 +432,9 @@ between (1.25 PR 5).
   string from the start, with `[JsonConverter(typeof(JsonStringEnumConverter<T>))]` on
   the enum: the settings view's `SettingKind` and `SettingStatus`
   (`/api/v1/configuration/settings`) are, and a citation's `ViolationFlagKey` and
-  `ViolationFlagSource`, whose numbers are not stable (the key is stored by name).
+  `ViolationFlagSource`, whose numbers are not stable (the key is stored by name). A domain enum is made a string
+  for HTTP only, by a converter in the HTTP JSON options, so the audit trail and the outbox keep numbers: the
+  protection orders' enumerations (`ProtectionOrderApiEndpoints.AddJsonConverters`, 1.18) are.
 - **Paging.** Lists answer `PagedResult<T>` (or `IncidentsPage`) from the list page's own
   query, with `page` (1-based; past the last returns the last), `pageSize` (default
   `ListPaging.DefaultPageSize`, over `ListPaging.MaxPageSize` is a 400 from the query's
