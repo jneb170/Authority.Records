@@ -155,21 +155,18 @@ public sealed class MergeNamesHandler : IRequestHandler<MergeNamesCommand, Merge
 
         // Owners recorded on property involvements (D11), current ones only, in every agency, as
         // for the person involvements above. An owner is not a role, so nothing can be listed twice.
-        // Only the reviewer's agency's are counted in the result: the preview shows no other
-        // agency's count (#118), and a count here would tell the reviewer another agency's report
-        // names the person.
+        // Counted like the other links on agency records (D35): each agency's in its own audit row,
+        // and in the result only those the reviewer can see (NameMergeLinkView: their agency, the
+        // property read permission and a report they can see).
         var owned = await _db.PropertyInvolvements
             .IgnoreQueryFilters([QueryFilterNames.Agency])
             .Where(i => i.JurisdictionId == jurisdictionId && i.OwnerNameId == retiredId)
             .ToListAsync(cancellationToken);
-        var countOwners = _currentUser.HasPermission(Permissions.PropertyRead);
-        var readableReports = _db.Access.ReadableReportTypes;
         foreach (var involvement in owned)
         {
             involvement.MoveOwnerLink(retiredId, survivorId, merge.Id, null, userId);
             merge.Record(NameMergeEntryKinds.PropertyOwner, involvement.Id);
-            if (involvement.AgencyId == reviewerAgencyId && countOwners && readableReports.Contains(involvement.OwnerType))
-                reportLinks++;
+            CountLink(involvement.AgencyId);
         }
 
         // NIBRS victims and offenders. A segment stays when the incident already lists the survivor

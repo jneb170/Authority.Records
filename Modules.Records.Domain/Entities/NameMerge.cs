@@ -263,7 +263,7 @@ public static class NameMergeEntryKinds
     /// The kinds that are links on an agency's records (arrests, citations, filings, people on reports, NIBRS victims and
     /// offenders), as opposed to changes to the shared index's names themselves, which every reader of the names sees.
     /// </summary>
-    public static readonly IReadOnlyList<string> ReportLinks = [Arrest, Citation, CaseFiling, Involvement, IncidentVictim, IncidentOffender];
+    public static readonly IReadOnlyList<string> ReportLinks = [Arrest, Citation, CaseFiling, Involvement, PropertyOwner, IncidentVictim, IncidentOffender];
 
     /// <summary>True for a link on an agency's records (<see cref="ReportLinks"/>).</summary>
     public static bool IsReportLink(string? kind) => kind is not null && ReportLinks.Contains(kind);

@@ -143,7 +143,7 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
             var ownedRows = await _db.InvolvementReadModels
                 .AsNoTracking()
                 .Where(i => ownedIds.Contains(i.Id))
-                .WhereVisibleTo(access)
+                .WhereVisibleTo(access, _db)
                 .ToListAsync(cancellationToken);
             var owned = await InvolvementDtoMapper.ToDtosAsync(_db, ownedRows, cancellationToken);
             links.AddRange(owned

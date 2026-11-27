@@ -116,11 +116,29 @@ internal sealed class NameMergeLinkView
                 .ToList();
         }
 
+        // An owner of property on a report (D11) goes with the report too, and with the property read permission, as
+        // the merge preview counts them.
+        var propertyOwnerIds = Ids(NameMergeEntryKinds.PropertyOwner);
+        var propertyOwners = new List<(Guid Id, string OwnerType, Guid OwnerId)>();
+        if (propertyOwnerIds.Count > 0 && access.CanReadProperty)
+        {
+            var agencyId = access.AgencyId;
+            propertyOwners = (await db.PropertyInvolvements.AsNoTracking()
+                    .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                    .Where(i => propertyOwnerIds.Contains(i.Id) && i.AgencyId == agencyId)
+                    .Select(i => new { i.Id, i.OwnerType, i.OwnerId })
+                    .ToListAsync(cancellationToken))
+                .Where(i => access.CanReadOwner(i.OwnerType))
+                .Select(i => (i.Id, i.OwnerType, i.OwnerId))
+                .ToList();
+        }
+
+        var owned = involvements.Concat(propertyOwners).ToList();
         var incidentIds = list
             .Where(l => l.Kind is NameMergeEntryKinds.IncidentVictim or NameMergeEntryKinds.IncidentOffender)
             .Select(l => Guid.TryParse(l.Detail, out var id) ? id : Guid.Empty)
             .Where(id => id != Guid.Empty)
-            .Concat(involvements.Where(i => i.OwnerType == InvolvementOwnerTypes.Incident).Select(i => i.OwnerId))
+            .Concat(owned.Where(i => i.OwnerType == InvolvementOwnerTypes.Incident).Select(i => i.OwnerId))
             .Distinct()
             .ToList();
         var visibleIncidents = incidentIds.Count == 0
@@ -132,7 +150,7 @@ internal sealed class NameMergeLinkView
                 .Select(i => i.Id)
                 .ToListAsync(cancellationToken)).ToHashSet();
 
-        var arrestOwners = involvements.Where(i => i.OwnerType == InvolvementOwnerTypes.Arrest).Select(i => i.OwnerId).Distinct().ToList();
+        var arrestOwners = owned.Where(i => i.OwnerType == InvolvementOwnerTypes.Arrest).Select(i => i.OwnerId).Distinct().ToList();
         var visibleArrestOwners = arrestOwners.Count == 0
             ? []
             : (await db.Arrests.AsNoTracking()
@@ -142,7 +160,7 @@ internal sealed class NameMergeLinkView
                 .Select(a => a.Id)
                 .ToListAsync(cancellationToken)).ToHashSet();
 
-        var citationOwners = involvements.Where(i => i.OwnerType == InvolvementOwnerTypes.Citation).Select(i => i.OwnerId).Distinct().ToList();
+        var citationOwners = owned.Where(i => i.OwnerType == InvolvementOwnerTypes.Citation).Select(i => i.OwnerId).Distinct().ToList();
         var visibleCitationOwners = citationOwners.Count == 0
             ? []
             : (await db.Citations.AsNoTracking()
@@ -152,15 +170,15 @@ internal sealed class NameMergeLinkView
                 .Select(c => c.Id)
                 .ToListAsync(cancellationToken)).ToHashSet();
 
-        Add(NameMergeEntryKinds.Involvement, involvements
-            .Where(i => i.OwnerType switch
-            {
-                InvolvementOwnerTypes.Incident => visibleIncidents.Contains(i.OwnerId),
-                InvolvementOwnerTypes.Arrest => visibleArrestOwners.Contains(i.OwnerId),
-                InvolvementOwnerTypes.Citation => visibleCitationOwners.Contains(i.OwnerId),
-                _ => false,
-            })
-            .Select(i => i.Id));
+        bool OwnerVisible((Guid Id, string OwnerType, Guid OwnerId) i) => i.OwnerType switch
+        {
+            InvolvementOwnerTypes.Incident => visibleIncidents.Contains(i.OwnerId),
+            InvolvementOwnerTypes.Arrest => visibleArrestOwners.Contains(i.OwnerId),
+            InvolvementOwnerTypes.Citation => visibleCitationOwners.Contains(i.OwnerId),
+            _ => false,
+        };
+        Add(NameMergeEntryKinds.Involvement, involvements.Where(OwnerVisible).Select(i => i.Id));
+        Add(NameMergeEntryKinds.PropertyOwner, propertyOwners.Where(OwnerVisible).Select(i => i.Id));
 
         return new NameMergeLinkView(visible, visibleIncidents);
     }
