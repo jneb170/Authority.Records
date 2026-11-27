@@ -42,7 +42,9 @@ namespace Modules.Records.UI.Api;
 /// <item><term>413</term><description>A body over the route's size limit (<c>too-large</c>), such as a configuration
 /// file over 1 MB.</description></item>
 /// <item><term>422</term><description>Any other domain rule refusal (the domain's code, e.g.
-/// <c>incident.narrative.closed</c>), or a refusal the application layer raised with a message for the user.</description></item>
+/// <c>incident.narrative.closed</c>), or a refusal the application layer raised with a message for the user. A link
+/// refused because of its incident (<c>incident.link.voided</c>, <c>incident.link.archived</c>) also carries
+/// <c>incidentId</c> and <c>incidentRecordNumber</c>.</description></item>
 /// <item><term>429</term><description>The per-visitor demo quota (<c>demo-limit</c>) or the sign-in rate limit
 /// (<c>rate-limited</c>).</description></item>
 /// <item><term>500</term><description>Anything else (<c>server-error</c>), logged with the trace id.</description></item>

@@ -148,6 +148,7 @@ in the remarks on `ApiProblems`:
 | 409 | `name.possible-duplicate`, `name.duplicate-blocked` | The name duplicate check (issue #128), with `matches`, `blocked`, `reasonRequired`, `reasonMissing` |
 | 409 | `property.possible-duplicate` | The property item duplicate check (1.10, D9), with `matches`, `reasonRequired`, `reasonMissing` |
 | 413 | `too-large` | A body over the route's `RequestSizeLimit`, which Kestrel applies (the configuration import's 1 MB); the test server does not, so test the endpoint's metadata |
+| 422 | `incident.link.voided`, `incident.link.archived` | A link to or from a voided or archived incident (`IncidentLinkRefusedException`, 1.25 PR 8), with `incidentId` and `incidentRecordNumber` |
 | 422 | the domain's code, or `refused` | Any other `DomainException`; an `InvalidOperationException` a handler wrote for the user |
 | 429 | `demo-limit`, `rate-limited` | The demo quota; the sign-in limit |
 | 500 | `server-error` | Anything else, logged with the trace id |
@@ -243,12 +244,12 @@ tighten or loosen that.
   save, and in the link and unlink commands (`IncidentLinkRules`). The codes are the link's own,
   not the record's `record.voided`, and the 422 names the incident (`incidentId`,
   `incidentRecordNumber`), so a screen puts the message on that link. A link it already has
-  stays and the rest of the save goes through.
+  stays and the rest of the save goes through. Citations get the same rule with the citations
+  slice; until it is on `master`, a citation save still links a voided incident.
 - **Delete:** only a draft arrest is deleted (422 `arrest.delete.not-draft`, in `Arrest.Delete`),
-  as only a draft incident is (`incident.delete.not-draft`) and a draft, unissued citation
-  (`citation.delete.not-draft`): the owner's rule, fixed, not a setting. A restore is not
-  restricted. Citations get the same rule with the citations slice; until it is
-  on `master`, a citation save still links a voided incident.
+  as only a draft incident is (`incident.delete.not-draft`): the owner's rule, fixed, not a
+  setting. A restore is not restricted. The citations session adds the same rule for a
+  citation (`citation.delete.not-draft`, a draft that is not issued) with the citations slice.
 - **Times:** an arrest answers `arrestedAt` (the time on the clock), `arrestedAtZone` (its
   label), `arrestedAtTimeZoneId` (the IANA zone it was entered in) and `arrestedAtUtc` (the
   instant, with a Z).
