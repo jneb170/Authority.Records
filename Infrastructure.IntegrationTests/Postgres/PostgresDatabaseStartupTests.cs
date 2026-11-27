@@ -1,4 +1,5 @@
 using Infrastructure.IntegrationTests.Common;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -99,6 +100,89 @@ public sealed class PostgresDatabaseStartupTests
         Assert.Empty(database.Query("SELECT 1 FROM pg_tables WHERE schemaname = 'public' AND tablename = 'Incidents'"));
 
         await PostgresDatabaseStartup.RequireTheModelsTablesAsync(app, database.Name);
+    }
+
+    /// <summary>
+    /// A start that fails after building the databases (here the account import refuses its file) drops what it built,
+    /// so the next start, which the container makes by itself, meets the same empty server and fails the same way: it
+    /// never goes on with an empty accounts database beside a records database that now has tables, which the import
+    /// would no longer fill and the seeder would (roadmap 1.6D, PR 4).
+    /// </summary>
+    [PostgresFact]
+    public async Task AFailedStart_DropsTheDatabasesItBuilt_SoTheNextStartDecidesTheSameWay()
+    {
+        var server = new NpgsqlConnectionStringBuilder(PostgresTestServer.ConnectionString!) { Pooling = false };
+        var suffix = Guid.NewGuid().ToString("N");
+        var appName = $"authority_test_{suffix}_app";
+        var authName = $"authority_test_{suffix}_auth";
+        var file = Path.Combine(Path.GetTempPath(), $"not-accounts-{suffix}.db");
+        await using (var sqlite = new SqliteConnection($"Data Source={file};Pooling=False"))
+        {
+            await sqlite.OpenAsync();
+            await using var create = sqlite.CreateCommand();
+            create.CommandText = "CREATE TABLE \"Incidents\" (\"Id\" TEXT PRIMARY KEY)";
+            await create.ExecuteNonQueryAsync();
+        }
+
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["DefaultDatabaseProvider"] = "Postgres",
+                ["ConnectionStrings:PostgresAppConnection"] = new NpgsqlConnectionStringBuilder(server.ConnectionString) { Database = appName }.ConnectionString,
+                ["ConnectionStrings:PostgresAuthConnection"] = new NpgsqlConnectionStringBuilder(server.ConnectionString) { Database = authName }.ConnectionString,
+                [PostgresDatabaseStartup.WaitSecondsKey] = "5",
+                [LegacyAuthImport.SqlitePathKey] = file,
+            })
+            .Build();
+        var services = new ServiceCollection();
+        services.AddScoped(_ =>
+        {
+            var options = new DbContextOptionsBuilder<AppDbContext>();
+            Shared.Infrastructure.DependencyInjection.ConfigureProvider(options, DatabaseProvider.Postgres, isAuth: false, configuration);
+            return new AppDbContext(options.Options, new TestTenantProvider(Guid.NewGuid(), Guid.NewGuid()), new TestDomainEventDispatcher());
+        });
+        services.AddScoped(_ =>
+        {
+            var options = new DbContextOptionsBuilder<AuthDbContext>();
+            Shared.Infrastructure.DependencyInjection.ConfigureProvider(options, DatabaseProvider.Postgres, isAuth: true, configuration);
+            return new AuthDbContext(options.Options);
+        });
+        await using var provider = services.BuildServiceProvider();
+
+        try
+        {
+            foreach (var start in new[] { "first", "second" })
+            {
+                var error = await Assert.ThrowsAsync<InvalidOperationException>(
+                    () => PostgresDatabaseStartup.PrepareAsync(provider, configuration, NullLogger.Instance));
+                Assert.Contains("no AspNetUsers table", error.Message);
+                Assert.True(await DatabaseCountAsync(server, appName, authName) == 0, $"the {start} start left a database it built");
+            }
+        }
+        finally
+        {
+            await using var connection = new NpgsqlConnection(Maintenance(server));
+            await connection.OpenAsync();
+            foreach (var name in new[] { appName, authName })
+            {
+                await using var drop = new NpgsqlCommand($"DROP DATABASE IF EXISTS \"{name}\" WITH (FORCE)", connection);
+                await drop.ExecuteNonQueryAsync();
+            }
+            SqliteConnection.ClearAllPools();
+            File.Delete(file);
+        }
+    }
+
+    private static string Maintenance(NpgsqlConnectionStringBuilder server) =>
+        new NpgsqlConnectionStringBuilder(server.ConnectionString) { Database = "postgres" }.ConnectionString;
+
+    private static async Task<long> DatabaseCountAsync(NpgsqlConnectionStringBuilder server, params string[] names)
+    {
+        await using var connection = new NpgsqlConnection(Maintenance(server));
+        await connection.OpenAsync();
+        await using var count = new NpgsqlCommand("SELECT count(*) FROM pg_database WHERE datname = ANY(@names)", connection);
+        count.Parameters.AddWithValue("names", names);
+        return (long)(await count.ExecuteScalarAsync())!;
     }
 
     /// <summary>

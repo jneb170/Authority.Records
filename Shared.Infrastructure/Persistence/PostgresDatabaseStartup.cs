@@ -66,8 +66,57 @@ public static class PostgresDatabaseStartup
             await WaitForServerAsync(auth, DatabaseProviderResolver.PostgresAuthConnectionStringName, wait, logger, cancellationToken);
 
         using var scope = services.CreateScope();
-        await CreateOrMigrateAsync(scope.ServiceProvider.GetRequiredService<AppDbContext>(), app.Database!, logger, cancellationToken);
-        await CreateOrMigrateAsync(scope.ServiceProvider.GetRequiredService<AuthDbContext>(), auth.Database!, logger, cancellationToken);
+        var records = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var accounts = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
+
+        // A database this start finds without tables is one it builds. If anything below fails, those are dropped again,
+        // so the next start (the container restarts by itself) meets the same empty server and decides the same way.
+        // Otherwise it would go on with what this one left: after a failed import, an empty accounts database beside a
+        // records database that now has tables, which the import must not fill (see LegacyAuthImport) and the seeder
+        // would, so the demo's accounts would never be carried over.
+        var built = new List<(DbContext Context, string Database)>();
+        try
+        {
+            if (await IsNewAsync(records, cancellationToken))
+                built.Add((records, app.Database!));
+            await CreateOrMigrateAsync(records, app.Database!, logger, cancellationToken);
+            if (await IsNewAsync(accounts, cancellationToken))
+                built.Add((accounts, auth.Database!));
+            await CreateOrMigrateAsync(accounts, auth.Database!, logger, cancellationToken);
+
+            // The demo's accounts, once, from its SQLite file (PR 4), and only into databases this start built, as at the
+            // cutover. Before the bootstrapper and the seeder, which run after this returns, so neither creates an
+            // account the copy is about to bring. Fails closed.
+            await LegacyAuthImport.RunIfNeededAsync(configuration, accounts, databasesAreNew: built.Count == 2, logger, cancellationToken);
+        }
+        catch (Exception error) when (built.Count > 0)
+        {
+            foreach (var (context, database) in built)
+            {
+                try
+                {
+                    await context.Database.EnsureDeletedAsync(CancellationToken.None);
+                    logger.LogWarning(
+                        "Dropped the PostgreSQL database {Database}, which this start built, because startup failed ({Reason}); the next start builds it again.",
+                        database, error.GetType().Name);
+                }
+                catch (Exception dropError)
+                {
+                    logger.LogError(
+                        "Could not drop the PostgreSQL database {Database}, which this start built ({Reason}); drop it before the next start.",
+                        database, dropError.GetType().Name);
+                }
+            }
+
+            throw;
+        }
+    }
+
+    /// <summary>Whether the database does not exist yet or has no tables, so that this start builds it.</summary>
+    private static async Task<bool> IsNewAsync(DbContext db, CancellationToken cancellationToken)
+    {
+        var creator = db.GetService<IRelationalDatabaseCreator>();
+        return !await creator.ExistsAsync(cancellationToken) || !await creator.HasTablesAsync(cancellationToken);
     }
 
     private static NpgsqlConnectionStringBuilder Parse(IConfiguration configuration, bool isAuth)
@@ -177,10 +226,7 @@ public static class PostgresDatabaseStartup
         var context = db.GetType().Name;
         if (db.Database.GetMigrations().Any())
         {
-            var creator = db.GetService<IRelationalDatabaseCreator>();
-            if (await creator.ExistsAsync(cancellationToken)
-                && !(await db.Database.GetAppliedMigrationsAsync(cancellationToken)).Any()
-                && await creator.HasTablesAsync(cancellationToken))
+            if (!await IsNewAsync(db, cancellationToken) && !(await db.Database.GetAppliedMigrationsAsync(cancellationToken)).Any())
             {
                 throw new InvalidOperationException(
                     $"The PostgreSQL database '{database}' ({context}) has tables but no applied migrations: it was built " +
@@ -225,7 +271,7 @@ public static class PostgresDatabaseStartup
         var tables = model.GetRelationalModel().Tables.Where(t => !t.IsExcludedFromMigrations).ToList();
 
         var present = new HashSet<(string, string, string)>();
-        string currentSchema;
+        string? currentSchema;
         var connection = (NpgsqlConnection)db.Database.GetDbConnection();
         await db.Database.OpenConnectionAsync(cancellationToken);
         try
@@ -233,7 +279,7 @@ public static class PostgresDatabaseStartup
             // A table the model gives no schema is created in the connection's current schema, the first on its
             // search path that exists: public by default, but not when the role or the connection string sets it.
             await using (var schema = new NpgsqlCommand("SELECT current_schema()", connection))
-                currentSchema = await schema.ExecuteScalarAsync(cancellationToken) as string ?? "public";
+                currentSchema = await schema.ExecuteScalarAsync(cancellationToken) as string;
 
             await using var command = new NpgsqlCommand(
                 "SELECT n.nspname, c.relname, a.attname FROM pg_catalog.pg_attribute a " +
@@ -251,7 +297,11 @@ public static class PostgresDatabaseStartup
             await db.Database.CloseConnectionAsync();
         }
 
-        var defaultSchema = model.GetDefaultSchema() ?? currentSchema;
+        var defaultSchema = model.GetDefaultSchema() ?? currentSchema
+            ?? throw new InvalidOperationException(
+                $"The search path of the connection to the PostgreSQL database '{database}' ({db.GetType().Name}) names no " +
+                "schema that exists, so the app's tables cannot be found. Fix the role's search_path or Search Path= in the " +
+                "connection string.");
         var expected = tables
             .SelectMany(t => t.Columns.Select(c => (Schema: t.Schema ?? defaultSchema, Table: t.Name, Column: c.Name)))
             .ToList();
