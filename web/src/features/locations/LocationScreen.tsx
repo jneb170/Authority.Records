@@ -26,11 +26,13 @@ import {
   LocationPicklists,
   deleteLocation,
   displayNamesQuery,
+  locationDeletion,
   locationKeys,
   locationLockRoutes,
   locationQuery,
   picklistQuery,
   saveLocation,
+  unlessDeleted,
   type Location,
   type LocationsPage,
 } from './api';
@@ -54,7 +56,8 @@ export function LocationScreen({ id }: { id: string }) {
   const { data: location, error } = useQuery({
     ...locationQuery(id),
     refetchOnWindowFocus: true,
-    enabled: uuid.test(id),
+    // Decided when a fetch would start: while a delete runs, no re-read goes out to answer 404.
+    enabled: uuid.test(id) ? unlessDeleted(id) : false,
   });
   // The lock timeout, zone and clock are the agency's: the screen waits for them rather than guess.
   const { data: settings, error: settingsError } = useAgencySettings();
@@ -223,6 +226,10 @@ function LocationEditor({
     await sendDelete();
   };
   const sendDelete = async () => {
+    // From here no read of this location starts, and one already on its way (the lock's release re-reads the record)
+    // is cancelled, so none reaches the server after the delete.
+    locationDeletion.begin(location.id);
+    await queryClient.cancelQueries({ queryKey: locationKeys.detail(location.id) });
     try {
       await deleteLocation(location.id);
       leaving.current = true;
@@ -239,10 +246,13 @@ function LocationEditor({
       // Refused (another user took the lock in the meantime, a changed role, already deleted, no connection): say so
       // as a failed delete, put the record back as the server has it (the user chose to discard the edits, and the
       // lock is no longer theirs) and re-read it, so its lock and Delete are shown as they now are.
+      locationDeletion.end(location.id);
       setDeleteError(e);
       reset(defaults);
       await queryClient.invalidateQueries({ queryKey: locationKeys.detail(location.id) });
     } finally {
+      // Once the screen has left and its query is gone, a later visit reads the location afresh (and says not found).
+      locationDeletion.end(location.id);
       setDeleting(false);
     }
   };
