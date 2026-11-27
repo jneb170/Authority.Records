@@ -43,7 +43,8 @@ namespace Modules.Records.UI.Api;
 /// see <see cref="WallClockDateTimeJsonConverter"/>. An arrest's incidents are linked and unlinked through the save, as
 /// on the page, which does so under the arrest's lock: the stand-alone link commands, which check neither the lock nor
 /// the arrest's status, are not exposed.</para>
-/// <para>A deleted arrest leaves the arrest read model, so every route but restore answers 404 for it.</para>
+/// <para>A deleted arrest leaves the arrest read model, so every route but restore answers 404 for it, and <c>actions</c> but for a
+/// caller who may restore it.</para>
 /// <para>The arrestee snapshot's SSN is masked in every answer (<c>***-**-1234</c>); a save that sends the mask back
 /// keeps the stored number.</para>
 /// </remarks>

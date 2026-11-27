@@ -19,9 +19,9 @@ namespace Modules.Records.Application.Arrests.Queries.GetArrestActions;
 /// The arrest's lifecycle actions the caller may take now, each with the refusal its command would give (1.25 PR 10),
 /// asked of each command's own handler (<see cref="TransitionChecks"/>), as for incidents.
 /// </summary>
-/// <remarks>Audited as reference data, as the record's lock state is; the record's read is audited by its own query.</remarks>
+/// <remarks>Audited as a view of the arrest, as for incidents (<c>GetIncidentActionsQuery</c>).</remarks>
 [RequiresPermission(Permissions.ArrestRead)]
-[Audited(AuditKind.Reference)]
+[Audited(AuditKind.View, Subject = AuditSubjects.Arrest, SubjectKey = nameof(ArrestId))]
 public sealed record GetArrestActionsQuery(Guid ArrestId) : IRequest<ArrestActionsDto?>;
 
 /// <summary>What the caller may do with the arrest now (1.25 PR 10). See <see cref="RecordActionDto"/>.</summary>
@@ -54,31 +54,35 @@ public sealed class GetArrestActionsHandler(
             .Where(a => a.Id == request.ArrestId)
             .Select(a => new { a.Status, a.IsDeleted, a.IsFinalized })
             .FirstOrDefaultAsync(cancellationToken);
-        if (arrest is null)
+        // A deleted arrest is otherwise a 404 on every route but restore, which needs arrest.delete: only a caller who may
+        // restore it learns it is there.
+        if (arrest is null || (arrest.IsDeleted && !currentUser.HasPermission(Permissions.ArrestDelete)))
             return null;
 
         var id = request.ArrestId;
         Task<RecordActionDto> Check<TRequest>(TRequest command) where TRequest : IRequest =>
             TransitionChecks.CheckAsync(services, currentUser, command, cancellationToken);
 
+        // A deleted arrest's commands do not find it: only its restore is asked.
         if (arrest.IsDeleted)
         {
             var deleted = RecordActionDto.No(RecordActionDto.DeletedCode, "This arrest is deleted. Restore it first.");
-            return new ArrestActionsDto(id, deleted, deleted, deleted, deleted,
-                Delete: RecordActionDto.No(RecordActionDto.NoChangeCode, "This arrest is already deleted."),
+            return new ArrestActionsDto(id, deleted, deleted, deleted, deleted, deleted,
                 Restore: await Check(new RestoreArrestCommand(id)));
         }
 
-        // A transition to where the arrest already is goes through and changes nothing: not one to offer.
-        RecordActionDto Already(string state) => RecordActionDto.No(RecordActionDto.NoChangeCode, $"This arrest is already {state}.");
+        // A command that would go through but leave the arrest where it is (finalizing a final arrest) is not one to
+        // offer. Asked first, so a refusal is still the command's own.
+        static RecordActionDto Unless(bool already, string state, RecordActionDto answer) =>
+            answer.Allowed && already ? RecordActionDto.No(RecordActionDto.NoChangeCode, $"This arrest is {state}.") : answer;
 
         return new ArrestActionsDto(
             id,
-            Open: arrest.Status == RecordStatus.Open ? Already("open") : await Check(new OpenArrestCommand(id)),
-            Finalize: arrest.IsFinalized ? Already("final") : await Check(new FinalizeArrestCommand(id)),
-            Close: arrest.Status == RecordStatus.Closed ? Already("closed") : await Check(new CloseArrestCommand(id)),
+            Open: Unless(arrest.Status == RecordStatus.Open, "already open", await Check(new OpenArrestCommand(id))),
+            Finalize: Unless(arrest.IsFinalized, "already final", await Check(new FinalizeArrestCommand(id))),
+            Close: Unless(arrest.Status == RecordStatus.Closed, "already closed", await Check(new CloseArrestCommand(id))),
             Archive: await Check(new ArchiveArrestCommand(id)),
             Delete: await Check(new SoftDeleteArrestCommand(id)),
-            Restore: RecordActionDto.No(RecordActionDto.NoChangeCode, "This arrest isn't deleted."));
+            Restore: Unless(true, "not deleted", await Check(new RestoreArrestCommand(id))));
     }
 }

@@ -16,7 +16,8 @@ public sealed class RecordActionsApiTests(ApiTestHost host) : IClassFixture<ApiT
 {
     private const string Reason = "Checked by a test";
 
-    private static readonly string[] IncidentLifecycle = ["open", "close", "archive", "void", "reopen", "delete", "restore"];
+    private static readonly string[] IncidentLifecycle =
+        ["open", "close", "archive", "void", "reopen", "delete", "restore", "submit", "withdraw", "approve", "return"];
     private static readonly string[] ArrestLifecycle = ["open", "finalize", "close", "archive", "delete", "restore"];
 
     [Fact]
@@ -60,16 +61,22 @@ public sealed class RecordActionsApiTests(ApiTestHost host) : IClassFixture<ApiT
         Assert.True(closed["archive"].Allowed);
 
         Assert.Equal("Open", await StatusAfterAsync(supervisor.PostAsync($"{path}/reopen", new { reason = Reason })));
+        Assert.True((await AgreesAsync(supervisor, path, IncidentLifecycle, IncidentCommand))["close"].Allowed);
         Assert.Equal("Closed", await StatusAfterAsync(supervisor.PostAsync($"{path}/close")));
+        Assert.True((await AgreesAsync(supervisor, path, IncidentLifecycle, IncidentCommand))["archive"].Allowed);
         Assert.Equal("Archived", await StatusAfterAsync(supervisor.PostAsync($"{path}/archive")));
         var archived = await AgreesAsync(supervisor, path, IncidentLifecycle, IncidentCommand);
         Assert.Equal("record.archived", archived["archive"].Code);
         Assert.Equal("record.archived", archived["close"].Code);
 
-        if (archived["void"].Allowed)
-            Assert.Equal("Voided", await StatusAfterAsync(supervisor.PostAsync($"{path}/void", new { reason = Reason })));
-        else
-            await AgreesAsync(supervisor, path, ["void"], IncidentCommand);
+        // An archived report may still be voided (Incident.Void), and a void one takes nothing more.
+        Assert.True(archived["void"].Allowed);
+        Assert.Equal("Voided", await StatusAfterAsync(supervisor.PostAsync($"{path}/void", new { reason = Reason })));
+        var voided = await AgreesAsync(supervisor, path, IncidentLifecycle, IncidentCommand);
+        Assert.Equal("action.no-change", voided["void"].Code);
+        Assert.Equal("record.voided", voided["archive"].Code);
+        // To a user who may not void, a void report says so, not that there is nothing to change.
+        Assert.Equal("forbidden", (await AgreesAsync(officer, path, IncidentLifecycle, IncidentCommand))["void"].Code);
     }
 
     [Fact]
@@ -85,7 +92,7 @@ public sealed class RecordActionsApiTests(ApiTestHost host) : IClassFixture<ApiT
 
         foreach (var (path, lifecycle, command) in new[]
                  {
-                     (incident, IncidentLifecycle, (Func<ApiClient, string, string, Task<HttpResponseMessage>>)IncidentCommand),
+                     (incident, IncidentLifecycle, (Func<ApiClient, string, string, Task<HttpResponseMessage?>>)IncidentCommand),
                      (arrest, ArrestLifecycle, ArrestCommand),
                  })
         {
@@ -112,8 +119,7 @@ public sealed class RecordActionsApiTests(ApiTestHost host) : IClassFixture<ApiT
 
         var deleted = await ActionsAsync(supervisor, path);
         Assert.True(deleted["restore"].Allowed);
-        Assert.Equal("action.no-change", deleted["delete"].Code);
-        foreach (var action in new[] { "open", "close", "archive", "void", "reopen", "submit", "withdraw", "approve", "return" })
+        foreach (var action in new[] { "open", "close", "archive", "void", "reopen", "delete", "submit", "withdraw", "approve", "return" })
             Assert.Equal("record.deleted", deleted[action].Code);
         // Its commands answer that it is not found, which is why the actions say why instead.
         Assert.Equal(HttpStatusCode.NotFound, (await supervisor.PostAsync($"{path}/open")).StatusCode);
@@ -135,7 +141,8 @@ public sealed class RecordActionsApiTests(ApiTestHost host) : IClassFixture<ApiT
         var deletedArrest = await ActionsAsync(supervisor, arrest);
         Assert.True(deletedArrest["restore"].Allowed);
         Assert.Equal("record.deleted", deletedArrest["finalize"].Code);
-        Assert.Equal("forbidden", (await ActionsAsync(officer, arrest))["restore"].Code);
+        // To a reader who may not restore it, a deleted arrest is not there, as on its other routes.
+        Assert.Equal(HttpStatusCode.NotFound, (await officer.GetAsync($"{arrest}/actions")).StatusCode);
     }
 
     /// <summary>
@@ -151,22 +158,34 @@ public sealed class RecordActionsApiTests(ApiTestHost host) : IClassFixture<ApiT
         var id = await CreateCompleteIncidentAsync(officer);
         var path = $"/api/v1/incidents/{id}";
 
+        // A draft still missing the agency's required fields is not submitted: the submit's own refusal.
+        var incomplete = await AgreesAsync(officer, $"/api/v1/incidents/{await CreateIncidentAsync(officer)}", IncidentLifecycle, IncidentCommand);
+        Assert.Equal("incident.incomplete", incomplete["submit"].Code);
+
         var draft = await AgreesAsync(officer, path, IncidentLifecycle, IncidentCommand);
         Assert.Equal("incident.review.required", draft["open"].Code);
         Assert.True(draft["submit"].Allowed);
         var review = (await JsonAsync(await officer.GetAsync($"{path}/review"))).GetProperty("actions");
         Assert.True(review.GetProperty("openNeedsApproval").GetBoolean());
 
+        // Under another user's live lock the submit is refused as the command refuses it.
+        using var other = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        Assert.Equal(HttpStatusCode.NoContent, (await other.PostAsync($"{path}/lock")).StatusCode);
+        Assert.Equal("record.locked", (await AgreesAsync(officer, path, IncidentLifecycle, IncidentCommand))["submit"].Code);
+        Assert.Equal(HttpStatusCode.NoContent, (await other.DeleteAsync($"{path}/lock")).StatusCode);
+
         await JsonAsync(await officer.PostAsync($"{path}/review/submit", new { }));
-        var submitted = await ActionsAsync(officer, path);
+        var submitted = await AgreesAsync(officer, path, IncidentLifecycle, IncidentCommand);
         Assert.False(submitted["submit"].Allowed);
         Assert.False(string.IsNullOrWhiteSpace(submitted["submit"].Reason));
         Assert.True(submitted["withdraw"].Allowed);
-        Assert.False(submitted["approve"].Allowed);
+        Assert.Equal("forbidden", submitted["approve"].Code);
 
-        var reviewers = await ActionsAsync(supervisor, path);
+        var reviewers = await AgreesAsync(supervisor, path, IncidentLifecycle, IncidentCommand);
         Assert.True(reviewers["approve"].Allowed);
         Assert.True(reviewers["return"].Allowed);
+        Assert.Equal("Approved", (await JsonAsync(await supervisor.PostAsync($"{path}/review/approve",
+            new { reviewId = await PendingReviewAsync(supervisor, path) }))).GetProperty("reviewStatus").GetString());
     }
 
     [Fact]
@@ -183,8 +202,11 @@ public sealed class RecordActionsApiTests(ApiTestHost host) : IClassFixture<ApiT
         Assert.Equal("record.invalid.transition", draft["close"].Code);
         Assert.Equal("arrest.archive.not-final", draft["archive"].Code);
         Assert.Equal("forbidden", draft["delete"].Code);
-        Assert.Equal("action.no-change", draft["restore"].Code);
-        Assert.True((await AgreesAsync(supervisor, path, ArrestLifecycle, ArrestCommand))["delete"].Allowed);
+        // The permission comes first: the officer may not restore at all; to the supervisor there is nothing to restore.
+        Assert.Equal("forbidden", draft["restore"].Code);
+        var supervisors = await AgreesAsync(supervisor, path, ArrestLifecycle, ArrestCommand);
+        Assert.True(supervisors["delete"].Allowed);
+        Assert.Equal("action.no-change", supervisors["restore"].Code);
 
         Assert.Equal("Open", await StatusAfterAsync(officer.PostAsync($"{path}/open")));
         var opened = await AgreesAsync(officer, path, ArrestLifecycle, ArrestCommand);
@@ -207,25 +229,31 @@ public sealed class RecordActionsApiTests(ApiTestHost host) : IClassFixture<ApiT
 
     /// <summary>
     /// The answer runs each command's checks without saving: the record is as it was, a draft is neither opened nor
-    /// deleted, and neither the checks nor the answer write an audit row, as a lock state read writes none.
+    /// deleted, and the only audit row is the answer's own view of the record. The checks write none: asking is not an
+    /// attempt, and an officer's screen would otherwise leave a refused row for each action their role lacks.
     /// </summary>
     [Fact]
-    public async Task AskingSavesNothing_AndWritesNoAuditRow()
+    public async Task AskingSavesNothing_AndIsAuditedAsAViewOfTheRecord()
     {
         var agency = await AgencyOpeningReportsDirectlyAsync();
         var account = await host.CreateUserAsync(RoleNames.Supervisor, agency);
         using var supervisor = await host.SignedInAsync(account);
-        var incident = $"/api/v1/incidents/{await CreateCompleteIncidentAsync(supervisor)}";
-        var arrest = $"/api/v1/arrests/{await CreateArrestAsync(supervisor)}";
+        var incidentId = await CreateCompleteIncidentAsync(supervisor);
+        var arrestId = await CreateArrestAsync(supervisor);
+        var incident = $"/api/v1/incidents/{incidentId}";
+        var arrest = $"/api/v1/arrests/{arrestId}";
         var incidentBefore = await JsonAsync(await supervisor.GetAsync(incident));
         var arrestBefore = await JsonAsync(await supervisor.GetAsync(arrest));
-        var rowsBefore = (await host.AuditRowsForAsync(account.UserId)).Count;
+        var rowsBefore = (await host.AuditRowsForAsync(account.UserId)).Select(r => r.Id).ToHashSet();
 
         var incidentActions = await ActionsAsync(supervisor, incident);
         var arrestActions = await ActionsAsync(supervisor, arrest);
         Assert.True(incidentActions["open"].Allowed && incidentActions["delete"].Allowed);
         Assert.True(arrestActions["open"].Allowed && arrestActions["delete"].Allowed);
-        Assert.Equal(rowsBefore, (await host.AuditRowsForAsync(account.UserId)).Count);
+        var written = (await host.AuditRowsForAsync(account.UserId)).Where(r => !rowsBefore.Contains(r.Id)).ToList();
+        Assert.Equal(2, written.Count);
+        Assert.Single(written, r => r.Category == "View" && r.RequestName == "GetIncidentActionsQuery" && r.AggregateId == incidentId);
+        Assert.Single(written, r => r.Category == "View" && r.RequestName == "GetArrestActionsQuery" && r.AggregateId == arrestId);
 
         foreach (var (path, before) in new[] { (incident, incidentBefore), (arrest, arrestBefore) })
         {
@@ -313,7 +341,7 @@ public sealed class RecordActionsApiTests(ApiTestHost host) : IClassFixture<ApiT
     /// are not sent.
     /// </summary>
     private static async Task<Dictionary<string, Answer>> AgreesAsync(
-        ApiClient client, string path, IEnumerable<string> lifecycle, Func<ApiClient, string, string, Task<HttpResponseMessage>> command)
+        ApiClient client, string path, IEnumerable<string> lifecycle, Func<ApiClient, string, string, Task<HttpResponseMessage?>> command)
     {
         var answers = await ActionsAsync(client, path);
         foreach (var action in lifecycle)
@@ -322,7 +350,9 @@ public sealed class RecordActionsApiTests(ApiTestHost host) : IClassFixture<ApiT
             if (answer.Allowed || answer.Code is "action.no-change" or "record.deleted")
                 continue;
 
-            var response = await command(client, path, action);
+            // A decision on a review names the review waiting; with none, there is nothing a client could send.
+            if (await command(client, path, action) is not { } response)
+                continue;
             var text = await response.Content.ReadAsStringAsync();
             Assert.False(response.IsSuccessStatusCode, $"{action} was refused by the actions ({answer.Code}) but went through: {text}");
             Assert.True(answer.Code == JsonDocument.Parse(text).RootElement.GetProperty("code").GetString(),
@@ -331,17 +361,35 @@ public sealed class RecordActionsApiTests(ApiTestHost host) : IClassFixture<ApiT
         return answers;
     }
 
-    private static Task<HttpResponseMessage> IncidentCommand(ApiClient client, string path, string action) => action switch
+    private static async Task<HttpResponseMessage?> IncidentCommand(ApiClient client, string path, string action)
     {
-        "delete" => client.DeleteAsync(path),
-        "void" or "reopen" => client.PostAsync($"{path}/{action}", new { reason = Reason }),
-        _ => client.PostAsync($"{path}/{action}"),
-    };
+        switch (action)
+        {
+            case "delete":
+                return await client.DeleteAsync(path);
+            case "void" or "reopen":
+                return await client.PostAsync($"{path}/{action}", new { reason = Reason });
+            case "submit":
+                return await client.PostAsync($"{path}/review/submit", new { });
+            case "withdraw" or "approve" or "return":
+                if (await PendingReviewAsync(client, path) is not { } reviewId)
+                    return null;
+                return await client.PostAsync($"{path}/review/{action}",
+                    action == "return" ? new { reviewId, comments = Reason } : (object)new { reviewId });
+            default:
+                return await client.PostAsync($"{path}/{action}");
+        }
+    }
 
-    private static Task<HttpResponseMessage> ArrestCommand(ApiClient client, string path, string action) => action switch
+    private static async Task<Guid?> PendingReviewAsync(ApiClient client, string path) =>
+        (await JsonAsync(await client.GetAsync($"{path}/review"))).GetProperty("pendingReviewId") is { ValueKind: JsonValueKind.String } id
+            ? id.GetGuid()
+            : null;
+
+    private static async Task<HttpResponseMessage?> ArrestCommand(ApiClient client, string path, string action) => action switch
     {
-        "delete" => client.DeleteAsync(path),
-        _ => client.PostAsync($"{path}/{action}"),
+        "delete" => await client.DeleteAsync(path),
+        _ => await client.PostAsync($"{path}/{action}"),
     };
 
     private static async Task<string?> StatusAfterAsync(Task<HttpResponseMessage> request) =>

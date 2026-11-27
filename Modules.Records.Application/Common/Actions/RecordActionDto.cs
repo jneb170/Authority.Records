@@ -2,9 +2,10 @@ namespace Modules.Records.Application.Common.Actions;
 
 /// <summary>
 /// Whether the caller may take one of a record's lifecycle actions now (1.25 PR 10), and if not, why: the code and the
-/// message the action's own command would refuse it with (<c>record.locked</c>, <c>incident.review.required</c>,
-/// <c>forbidden</c> and the rest), or <see cref="NoChangeCode"/> where the command would go through and change nothing
-/// (closing a closed record), or <see cref="DeletedCode"/> for a deleted record's actions other than its restore.
+/// message the action's own command would refuse it with (<c>forbidden</c> first, then <c>record.locked</c>,
+/// <c>incident.review.required</c> and the rest), or <see cref="NoChangeCode"/> where the command would go through and
+/// change nothing (closing a closed record), or <see cref="DeletedCode"/> for every action of a deleted record but its
+/// restore.
 /// </summary>
 public sealed record RecordActionDto(bool Allowed, string? Code, string? Reason)
 {

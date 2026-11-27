@@ -20,16 +20,27 @@ internal static class TransitionChecks
     /// <summary>The reason a void or reopen is checked with: the answer is whether it would go through with one.</summary>
     public const string PlaceholderReason = "Asked whether this action is allowed.";
 
-    public static async Task<RecordActionDto> CheckAsync<TRequest>(
+    /// <summary>Asks a command without an answer (<see cref="IRequest"/>).</summary>
+    public static Task<RecordActionDto> CheckAsync<TRequest>(
         IServiceProvider services, ICurrentUserContext currentUser, TRequest request, CancellationToken cancellationToken)
-        where TRequest : IRequest
+        where TRequest : IRequest =>
+        RunAsync(services.GetRequiredService<IRequestHandler<TRequest>>(), currentUser, request, cancellationToken);
+
+    /// <summary>Asks a command that answers with a value (<see cref="IRequest{TResponse}"/>, a submit's review id).</summary>
+    public static Task<RecordActionDto> CheckAsync<TRequest, TResponse>(
+        IServiceProvider services, ICurrentUserContext currentUser, TRequest request, CancellationToken cancellationToken)
+        where TRequest : IRequest<TResponse> =>
+        RunAsync(services.GetRequiredService<IRequestHandler<TRequest, TResponse>>(), currentUser, request, cancellationToken);
+
+    /// <param name="handler">The command's handler: transient, so it, and the database context it was given, are this check's own.</param>
+    private static async Task<RecordActionDto> RunAsync<TRequest>(
+        object handler, ICurrentUserContext currentUser, TRequest request, CancellationToken cancellationToken)
     {
         if (typeof(TRequest).GetCustomAttribute<RequiresPermissionAttribute>() is { } required &&
             !currentUser.HasPermission(required.Permission))
             return RecordActionDto.No("forbidden", "You don't have permission to do this.");
 
-        // Handlers are transient, so this one, and the database context it is given, are its own.
-        var check = services.GetRequiredService<IRequestHandler<TRequest>>() as ITransitionCheck<TRequest>
+        var check = handler as ITransitionCheck<TRequest>
                     ?? throw new InvalidOperationException($"The handler of {typeof(TRequest).Name} cannot be asked whether it would go through.");
         try
         {
@@ -48,7 +59,8 @@ internal static class TransitionChecks
     /// </summary>
     public static RecordActionDto? Refusal(Exception exception) => exception switch
     {
-        UnauthorizedAccessException denied when RequestExceptionClassifier.IsOurs(denied) => RecordActionDto.No("forbidden", denied.Message),
+        UnauthorizedAccessException denied => RecordActionDto.No("forbidden",
+            RequestExceptionClassifier.IsOurs(denied) ? denied.Message : "You don't have permission to do this."),
         AggregateDomainException many => RecordActionDto.No(many.Code, string.Join(" ", many.Errors.Select(e => e.Message))),
         DomainException domain => RecordActionDto.No(domain.Code, domain.Message),
         ValidationException validation => RecordActionDto.No("validation",
