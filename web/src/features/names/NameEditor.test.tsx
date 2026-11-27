@@ -168,6 +168,7 @@ beforeEach(() => {
   saveName.mockReset();
   readName.mockReset();
   readName.mockImplementation(() => Promise.resolve(record));
+  readsOfRecord.mockReset();
   readsOfRecord.mockImplementation(() => Promise.resolve(record));
   deleteName.mockReset();
   navigate.mockReset();
@@ -483,6 +484,29 @@ describe('the name editor', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Carver, Marcus' })).toBeInTheDocument();
     expect(await screen.findByText('The newest version of this name is shown.')).toBeInTheDocument();
     expect(screen.queryByText('Someone saved a newer version of this name')).toBeNull();
+  });
+
+  it('compares the newest read with the version the refused save sent, not the one on screen', async () => {
+    const u = await open({ ...base, version: 'v1' } as Name);
+    await u.clear(lastName());
+    await u.type(lastName(), 'Cartwright');
+    // A newer version read during the edit: the edit keeps its base (v1), the screen now holds v2.
+    record = { ...base, version: 'v2' } as Name;
+    act(() => client.setQueryData(['names', 'detail', base.id], record));
+    let refuse: (e: unknown) => void = () => undefined;
+    saveName.mockImplementationOnce(() => new Promise((_, reject) => (refuse = reject)));
+    await u.click(screen.getByRole('button', { name: /^Save/ }));
+    await waitFor(() => expect(saveName).toHaveBeenCalledTimes(1));
+    expect(saveName.mock.calls[0]?.[1]).toMatchObject({ expectedVersion: 'v1' });
+    // Typed back to v2 as shown while the save is out; v2 is the version the refusal was about.
+    await u.clear(lastName());
+    await u.type(lastName(), 'Carter');
+    await act(async () =>
+      refuse(new ApiProblem(409, { code: 'concurrency', title: 'Changed', detail: 'Someone saved a newer.' } as never)),
+    );
+    expect(await screen.findByText('The newest version of this name is shown.')).toBeInTheDocument();
+    expect(screen.queryByText('Someone saved a newer version of this name')).toBeNull();
+    expect(screen.getByRole('button', { name: /^Modify/ })).toBeInTheDocument();
   });
 
   it('sends the version the edit began with, and shows a newer one saved meanwhile as a lost lock', async () => {

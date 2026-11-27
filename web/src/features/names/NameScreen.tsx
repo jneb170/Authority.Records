@@ -160,7 +160,7 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
   // Someone saved a newer version after this edit began (409 `concurrency`, #278): shown as a lost lock. The changes
   // stay on screen read only, no Save or Modify is offered, and "Show the newest version" starts again from theirs.
   const [stale, setStale] = useState(false);
-  // The version on screen when the save was refused: the newer one has been read once the record shows another.
+  // The version the refused save began from: the newer one has been read once the record shows another.
   const [staleOn, setStaleOn] = useState<string>();
   const staleRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -239,10 +239,12 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
     setUnplaced([]);
     setSaved(false);
     setSending(true);
+    // The version the save says the edits began from: a refusal as stale means the server holds a newer one.
+    const sentVersion = baseVersion.current;
     try {
       const updated = await saveName(name.id, {
         ...toUpdateRequest(values, name, review, (f) => Boolean(formState.dirtyFields[f])),
-        expectedVersion: baseVersion.current ?? null,
+        expectedVersion: sentVersion ?? null,
       });
       setDuplicate(undefined);
       if (updated) queryClient.setQueryData(nameKeys.detail(name.id), updated);
@@ -269,7 +271,7 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
         // With nothing changed there is nothing to keep: the refusal says why, and the newer read shows.
         if (formState.isDirty) {
           setStale(true);
-          setStaleOn(name.version);
+          setStaleOn(sentVersion);
         } else setSaveError(e);
         await lock.stopEditing().catch(() => undefined);
         void queryClient.invalidateQueries({ queryKey: nameKeys.all });
@@ -322,6 +324,7 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
   if (stale && !unsaved && name.version !== staleOn) {
     setStale(false);
     setConfirmRelease(false);
+    setNewestError(undefined);
     setShowingNewest(true);
   }
   // The version the edits on screen began from (#278): while nothing is changed it follows each read, which the form
