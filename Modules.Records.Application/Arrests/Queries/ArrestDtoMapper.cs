@@ -34,7 +34,11 @@ internal static class ArrestDtoMapper
             .Distinct()
             .ToList();
 
-        var names = nameIds.Count > 0
+        // The arrestee's name and record number from the name index only for a reader who can read names (roadmap 1.3;
+        // the citations session's finding, 1.25): without name.read the arrest still says a name is linked (nameId), and
+        // its own record of the person (atTimeOfName) is shown, but not the index's current name or the record to open.
+        var canReadNames = dbContext.Access.CanReadNames;
+        var names = nameIds.Count > 0 && canReadNames
             ? await dbContext.NameReadModels
                 .AsNoTracking()
                 .Where(n => nameIds.Contains(n.Id))

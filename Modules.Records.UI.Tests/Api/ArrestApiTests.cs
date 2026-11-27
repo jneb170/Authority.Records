@@ -527,6 +527,21 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         Assert.Equal(nameId, saved.GetProperty("nameId").GetGuid());
         Assert.Equal(locationId, saved.GetProperty("locationId").GetGuid());
         Assert.Equal("2026-11-20T15:00:00", saved.GetProperty("arrestedAt").GetString());
+
+        // Nor is such a role told the name index's name or record number (the citations session's finding): the arrest
+        // says a name is linked, and its own record of the person is there; the supervisor, who reads names, gets both.
+        var listed = Assert.Single((await JsonAsync(await officer.GetAsync($"/api/v1/arrests?pageSize=200"))).GetProperty("items").EnumerateArray(),
+            a => a.GetProperty("id").GetGuid() == id);
+        foreach (var arrest in new[] { saved, await JsonAsync(await officer.GetAsync($"/api/v1/arrests/{id}")), listed })
+        {
+            Assert.Equal(nameId, arrest.GetProperty("nameId").GetGuid());
+            Assert.Equal(JsonValueKind.Null, arrest.GetProperty("suspectName").ValueKind);
+            Assert.Equal(JsonValueKind.Null, arrest.GetProperty("nameRecordNumber").ValueKind);
+            Assert.Equal(JsonValueKind.Object, arrest.GetProperty("atTimeOfName").ValueKind);
+        }
+        var full = await JsonAsync(await supervisor.GetAsync($"/api/v1/arrests/{id}"));
+        Assert.Equal(JsonValueKind.String, full.GetProperty("suspectName").ValueKind);
+        Assert.Equal(JsonValueKind.Number, full.GetProperty("nameRecordNumber").ValueKind);
     }
 
     /// <summary>

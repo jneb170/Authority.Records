@@ -233,6 +233,10 @@ tighten or loosen that.
 
 ## Arrests: what a screen sends and reads (1.25 PR 8)
 
+- **Without `name.read`** an arrest (read, list, save answer) carries its `nameId` and its own
+  record of the person (`atTimeOfName`), but no `suspectName` or `nameRecordNumber`: those are the
+  name index's, as `primaryIncidentRecordNumber` is the incidents'. A screen shows the snapshot,
+  never "no name linked" while `nameId` is set.
 - **A create is one save:** `POST /arrests` takes `arrestTypeId` and `chargeIds` with the
   rest. The type is one of the agency's active arrest types; each charge is one the charge
   picker would offer for the arrest's date (the agency's own catalog, active, its state's,
