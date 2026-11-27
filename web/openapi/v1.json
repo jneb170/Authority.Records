@@ -6253,6 +6253,175 @@
         ],
         "type": "object"
       },
+      "IncidentArresteeDto": {
+        "properties": {
+          "arrestDate": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "canOpen": {
+            "type": "boolean"
+          },
+          "details": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/NibrsArresteeDetails"
+              }
+            ]
+          },
+          "kind": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/NibrsArrestSourceKind"
+              }
+            ]
+          },
+          "label": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "multipleArresteeIndicator": {
+            "type": "string"
+          },
+          "recordId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "records": {
+            "items": {
+              "$ref": "#/components/schemas/NibrsArrestRecordDto"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "sequenceLabel": {
+            "type": "string"
+          },
+          "sequenceNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "transactionNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "typeOfArrest": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "sequenceNumber",
+          "sequenceLabel",
+          "multipleArresteeIndicator",
+          "canOpen",
+          "kind",
+          "recordId",
+          "transactionNumber",
+          "arrestDate",
+          "typeOfArrest",
+          "details",
+          "records"
+        ],
+        "type": "object"
+      },
+      "IncidentChargeNibrs": {
+        "properties": {
+          "chargeId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "effectiveFrom": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "effectiveTo": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "groupACandidates": {
+            "items": {
+              "$ref": "#/components/schemas/NibrsOffense"
+            },
+            "type": "array"
+          },
+          "mappedCodeCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "mappingKind": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/NibrsMappingKind"
+              }
+            ]
+          },
+          "mappingText": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "offenseName": {
+            "type": "string"
+          },
+          "singleGroupACode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "startKnown": {
+            "default": true,
+            "type": "boolean"
+          },
+          "statuteCitation": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "chargeId",
+          "offenseName",
+          "statuteCitation",
+          "mappingKind",
+          "groupACandidates",
+          "mappingText",
+          "mappedCodeCount"
+        ],
+        "type": "object"
+      },
       "IncidentCitationLinkDto": {
         "properties": {
           "citationId": {
@@ -6533,6 +6702,346 @@
             ]
           }
         },
+        "type": "object"
+      },
+      "IncidentNibrsAdministrativeDto": {
+        "properties": {
+          "cargoTheft": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "clearedByArrest": {
+            "default": false,
+            "type": "boolean"
+          },
+          "exceptionalClearance": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "exceptionalClearanceDate": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "exceptionalClearanceLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ori": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reportsCargoTheft": {
+            "type": "boolean"
+          },
+          "stateCode": {
+            "type": "string"
+          },
+          "usesCargoTheft": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ori",
+          "stateCode",
+          "reportsCargoTheft",
+          "usesCargoTheft",
+          "cargoTheft",
+          "exceptionalClearance",
+          "exceptionalClearanceDate"
+        ],
+        "type": "object"
+      },
+      "IncidentNibrsDto": {
+        "properties": {
+          "administrative": {
+            "$ref": "#/components/schemas/IncidentNibrsAdministrativeDto"
+          },
+          "arrestees": {
+            "items": {
+              "$ref": "#/components/schemas/IncidentArresteeDto"
+            },
+            "type": "array"
+          },
+          "charges": {
+            "items": {
+              "$ref": "#/components/schemas/IncidentChargeNibrs"
+            },
+            "type": "array"
+          },
+          "chargesSuggestGroupA": {
+            "type": "boolean"
+          },
+          "errorCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/NibrsFinding"
+            },
+            "type": "array"
+          },
+          "incidentId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "offenders": {
+            "items": {
+              "$ref": "#/components/schemas/IncidentOffenderDto"
+            },
+            "type": "array"
+          },
+          "offenses": {
+            "items": {
+              "$ref": "#/components/schemas/IncidentOffenseDto"
+            },
+            "type": "array"
+          },
+          "reportStatus": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/NibrsReportStatusDto"
+              }
+            ]
+          },
+          "texas": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/IncidentNibrsTexasDto"
+              }
+            ]
+          },
+          "unreportedChargeCodes": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "victims": {
+            "items": {
+              "$ref": "#/components/schemas/IncidentVictimDto"
+            },
+            "type": "array"
+          },
+          "warningCount": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "incidentId",
+          "offenses",
+          "victims",
+          "offenders",
+          "findings",
+          "charges",
+          "administrative",
+          "arrestees"
+        ],
+        "type": "object"
+      },
+      "IncidentNibrsTexasDto": {
+        "properties": {
+          "familyViolence": {
+            "$ref": "#/components/schemas/TexasFamilyViolenceIndicator"
+          },
+          "offersSexualAssault": {
+            "type": "boolean"
+          },
+          "sexualAssault": {
+            "items": {
+              "$ref": "#/components/schemas/IncidentTexasSexOffenseDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "familyViolence",
+          "sexualAssault",
+          "offersSexualAssault"
+        ],
+        "type": "object"
+      },
+      "IncidentOffenderDetails": {
+        "properties": {
+          "age": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ethnicity": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nameId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "race": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sex": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "IncidentOffenderDto": {
+        "properties": {
+          "details": {
+            "$ref": "#/components/schemas/IncidentOffenderDetails"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "isUnknown": {
+            "type": "boolean"
+          },
+          "nameDisplay": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nameRecordNumber": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "sequenceLabel": {
+            "type": "string"
+          },
+          "sequenceNumber": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "sequenceNumber",
+          "sequenceLabel",
+          "isUnknown",
+          "nameDisplay",
+          "nameRecordNumber",
+          "details"
+        ],
+        "type": "object"
+      },
+      "IncidentOffenseDetails": {
+        "properties": {
+          "attemptedCompleted": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "biasMotivations": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "criminalActivities": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "locationType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "methodOfEntry": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "offenderSuspectedOfUsing": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "premisesEntered": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "weapons": {
+            "items": {
+              "$ref": "#/components/schemas/NibrsWeapon"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "IncidentOffenseDto": {
+        "properties": {
+          "crimeAgainst": {
+            "type": "string"
+          },
+          "details": {
+            "$ref": "#/components/schemas/IncidentOffenseDetails"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "offenseCode": {
+            "type": "string"
+          },
+          "offenseName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "offenseCode",
+          "offenseName",
+          "crimeAgainst",
+          "details"
+        ],
         "type": "object"
       },
       "IncidentReadinessDto": {
@@ -6836,6 +7345,159 @@
         },
         "type": "object"
       },
+      "IncidentTexasSexOffenseDto": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "line": {
+            "$ref": "#/components/schemas/TexasSexOffenseLine"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "line"
+        ],
+        "type": "object"
+      },
+      "IncidentVictimDetails": {
+        "properties": {
+          "age": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "circumstances": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "ethnicity": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "injuries": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "justifiableHomicideCircumstance": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nameId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "offenseCodes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "officerActivity": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "officerAssignment": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "officerOtherOri": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "race": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "relationships": {
+            "items": {
+              "$ref": "#/components/schemas/NibrsRelationship"
+            },
+            "type": "array"
+          },
+          "residentStatus": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sex": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "victimType": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "IncidentVictimDto": {
+        "properties": {
+          "details": {
+            "$ref": "#/components/schemas/IncidentVictimDetails"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "nameDisplay": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nameRecordNumber": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "sequenceLabel": {
+            "type": "string"
+          },
+          "sequenceNumber": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "sequenceNumber",
+          "sequenceLabel",
+          "nameDisplay",
+          "nameRecordNumber",
+          "details"
+        ],
+        "type": "object"
+      },
       "IncidentsPage": {
         "properties": {
           "hiddenArchivedCount": {
@@ -7050,6 +7712,45 @@
         ],
         "type": "object"
       },
+      "LinkPersonRequest": {
+        "properties": {
+          "nameId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "roleId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "nameId",
+          "roleId"
+        ],
+        "type": "object"
+      },
+      "LinkPersonResponse": {
+        "properties": {
+          "involvementId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "linkedToExisting": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "involvementId",
+          "linkedToExisting"
+        ],
+        "type": "object"
+      },
       "LinkPropertyRequest": {
         "properties": {
           "facts": {
@@ -7144,6 +7845,89 @@
         },
         "required": [
           "link"
+        ],
+        "type": "object"
+      },
+      "LinkedArresteeDto": {
+        "properties": {
+          "ageAtTime": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "date": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "dateOfBirth": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "nameId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nameRecordNumber": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "race": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "recordNum": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "recordType": {
+            "type": "string"
+          },
+          "sex": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "recordType",
+          "recordId",
+          "recordNumber",
+          "recordNum",
+          "date",
+          "nameId",
+          "nameRecordNumber",
+          "displayName",
+          "dateOfBirth",
+          "ageAtTime",
+          "sex",
+          "race"
         ],
         "type": "object"
       },
@@ -10459,8 +11243,481 @@
         ],
         "type": "object"
       },
+      "NibrsAge": {
+        "properties": {
+          "high": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "isInfant": {
+            "type": "boolean"
+          },
+          "isJuvenile": {
+            "type": "boolean"
+          },
+          "isRange": {
+            "type": "boolean"
+          },
+          "isUnknown": {
+            "type": "boolean"
+          },
+          "low": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "value": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "years": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "NibrsArrestRecordDto": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "isPrimary": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "isReportable": {
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/NibrsArrestSourceKind"
+          },
+          "number": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "number",
+          "isReportable",
+          "isPrimary"
+        ],
+        "type": "object"
+      },
+      "NibrsArrestSourceKind": {
+        "enum": [
+          "Arrest",
+          "Citation",
+          null
+        ]
+      },
+      "NibrsArresteeDetails": {
+        "properties": {
+          "age": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "armedWith": {
+            "items": {
+              "$ref": "#/components/schemas/NibrsWeapon"
+            },
+            "type": "array"
+          },
+          "armedWithText": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "arrestOffenseCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ethnicity": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isAdult": {
+            "type": "boolean"
+          },
+          "isJuvenile": {
+            "type": "boolean"
+          },
+          "isPossibleJuvenile": {
+            "type": "boolean"
+          },
+          "juvenileDisposition": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "parsedAge": {
+            "$ref": "#/components/schemas/NibrsAge"
+          },
+          "race": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "residentStatus": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sex": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "typeOfArrest": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "NibrsFinding": {
+        "properties": {
+          "errorNumber": {
+            "type": "string"
+          },
+          "itemId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "itemLabel": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "segment": {
+            "type": "string"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/NibrsFindingSeverity"
+          }
+        },
+        "required": [
+          "errorNumber",
+          "severity",
+          "segment",
+          "itemId",
+          "itemLabel",
+          "message"
+        ],
+        "type": "object"
+      },
+      "NibrsFindingSeverity": {
+        "enum": [
+          "Error",
+          "Warning"
+        ]
+      },
       "NibrsMappingKind": {
         "type": "integer"
+      },
+      "NibrsOffense": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "crimeAgainst": {
+            "type": "string"
+          },
+          "federalOnly": {
+            "type": "boolean"
+          },
+          "group": {
+            "$ref": "#/components/schemas/NibrsOffenseGroup"
+          },
+          "groupName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "crimeAgainst",
+          "group",
+          "federalOnly"
+        ],
+        "type": "object"
+      },
+      "NibrsOffenseGroup": {
+        "enum": [
+          "GroupA",
+          "GroupB"
+        ]
+      },
+      "NibrsRelationship": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "offenderSequenceNumber": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "offenderSequenceNumber",
+          "code"
+        ],
+        "type": "object"
+      },
+      "NibrsReportKeys": {
+        "properties": {
+          "date": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "number": {
+            "type": "string"
+          },
+          "ori": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "ori",
+          "number",
+          "date"
+        ],
+        "type": "object"
+      },
+      "NibrsReportSourceKind": {
+        "enum": [
+          "Incident",
+          "Arrest",
+          "Citation"
+        ]
+      },
+      "NibrsReportStatus": {
+        "enum": [
+          "Accepted",
+          "ChangedSinceAcceptance",
+          "DeletionNeeded",
+          "Deleted"
+        ]
+      },
+      "NibrsReportStatusDto": {
+        "properties": {
+          "acceptedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "acceptedKeys": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/NibrsReportKeys"
+              }
+            ]
+          },
+          "acceptedOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "acceptedReference": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "changeSummary": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "currentFingerprint": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "deletedOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isReported": {
+            "type": "boolean"
+          },
+          "notReportedReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reportType": {
+            "$ref": "#/components/schemas/NibrsReportType"
+          },
+          "sourceId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "sourceKind": {
+            "$ref": "#/components/schemas/NibrsReportSourceKind"
+          },
+          "status": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/NibrsReportStatus"
+              }
+            ]
+          }
+        },
+        "required": [
+          "sourceKind",
+          "sourceId",
+          "reportType",
+          "isReported",
+          "notReportedReason",
+          "currentFingerprint",
+          "status",
+          "changeSummary",
+          "acceptedOn",
+          "acceptedAtUtc",
+          "acceptedReference",
+          "acceptedKeys",
+          "deletedOn"
+        ],
+        "type": "object"
+      },
+      "NibrsReportType": {
+        "enum": [
+          "GroupAIncident",
+          "GroupBArrest"
+        ]
+      },
+      "NibrsWeapon": {
+        "properties": {
+          "automatic": {
+            "default": false,
+            "type": "boolean"
+          },
+          "code": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "NibrsWorkQueueItemDto": {
+        "properties": {
+          "acceptedNumber": {
+            "type": "string"
+          },
+          "acceptedOn": {
+            "format": "date",
+            "type": "string"
+          },
+          "changeSummary": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "changedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reportId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "reportType": {
+            "$ref": "#/components/schemas/NibrsReportType"
+          },
+          "sourceId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "sourceKind": {
+            "$ref": "#/components/schemas/NibrsReportSourceKind"
+          },
+          "sourceRecordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/NibrsReportStatus"
+          }
+        },
+        "required": [
+          "reportId",
+          "sourceKind",
+          "sourceId",
+          "sourceRecordNumber",
+          "reportType",
+          "status",
+          "acceptedNumber",
+          "acceptedOn",
+          "changedAtUtc",
+          "changeSummary"
+        ],
+        "type": "object"
       },
       "OffenseLevel": {
         "type": "integer"
@@ -10738,6 +11995,47 @@
           "items": {
             "items": {
               "$ref": "#/components/schemas/NameDto"
+            },
+            "type": "array"
+          },
+          "lastItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalPages": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "totalCount",
+          "pageNumber",
+          "pageSize"
+        ],
+        "type": "object"
+      },
+      "PagedResultOfNibrsWorkQueueItemDto": {
+        "properties": {
+          "firstItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/NibrsWorkQueueItemDto"
             },
             "type": "array"
           },
@@ -14040,6 +15338,49 @@
         ],
         "type": "object"
       },
+      "RecordNibrsAcceptanceRequest": {
+        "properties": {
+          "acceptedOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expectedFingerprint": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reference": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "expectedFingerprint",
+          "acceptedOn"
+        ],
+        "type": "object"
+      },
+      "RecordNibrsDeletionRequest": {
+        "properties": {
+          "deletedOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "deletedOn"
+        ],
+        "type": "object"
+      },
       "RecordProtectionOrderCustodyNoticeRequest": {
         "properties": {
           "notice": {
@@ -14148,6 +15489,290 @@
         },
         "required": [
           "toRecordNumber"
+        ],
+        "type": "object"
+      },
+      "ReportPersonDto": {
+        "properties": {
+          "ageAtTime": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "descriptionAtTime": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "estimatedAgeHigh": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "estimatedAgeLow": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "involvedOn": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "involvementId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "linkedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "nameId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "nameRecordDeleted": {
+            "type": "boolean"
+          },
+          "nameRecordDiffers": {
+            "type": "boolean"
+          },
+          "nameRecordNumber": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "roleId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "roleLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "roleValue": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sequenceNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "snapshot": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReportPersonSnapshotDto"
+              }
+            ]
+          },
+          "statementTaken": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        },
+        "required": [
+          "involvementId",
+          "nameId",
+          "nameRecordNumber",
+          "nameRecordDeleted",
+          "roleId",
+          "roleValue",
+          "roleLabel",
+          "sequenceNumber",
+          "involvedOn",
+          "snapshot",
+          "ageAtTime",
+          "statementTaken",
+          "estimatedAgeLow",
+          "estimatedAgeHigh",
+          "descriptionAtTime",
+          "nameRecordDiffers",
+          "linkedAtUtc"
+        ],
+        "type": "object"
+      },
+      "ReportPersonSnapshotDto": {
+        "properties": {
+          "address": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "capturedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "dateOfBirth": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "ethnicity": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "eyeColor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "firstName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "hairColor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "heightInches": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "isUnidentified": {
+            "type": "boolean"
+          },
+          "lastOrBusinessName": {
+            "type": "string"
+          },
+          "middleName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nameType": {
+            "type": "string"
+          },
+          "phone": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "phoneExtension": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "race": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sex": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "skinTone": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sourceNameRecordNumber": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "suffix": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "weightLbs": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "nameType",
+          "displayName",
+          "lastOrBusinessName",
+          "firstName",
+          "middleName",
+          "suffix",
+          "sex",
+          "race",
+          "ethnicity",
+          "dateOfBirth",
+          "heightInches",
+          "weightLbs",
+          "hairColor",
+          "eyeColor",
+          "skinTone",
+          "isUnidentified",
+          "address",
+          "phone",
+          "phoneExtension",
+          "sourceNameRecordNumber",
+          "capturedAtUtc"
+        ],
+        "type": "object"
+      },
+      "ReportPersonsDto": {
+        "properties": {
+          "arrestees": {
+            "items": {
+              "$ref": "#/components/schemas/LinkedArresteeDto"
+            },
+            "type": "array"
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/ReportPersonDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "people",
+          "arrestees"
         ],
         "type": "object"
       },
@@ -14762,6 +16387,56 @@
         ],
         "type": "object"
       },
+      "SetCargoTheftRequest": {
+        "properties": {
+          "cargoTheft": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        },
+        "required": [
+          "cargoTheft"
+        ],
+        "type": "object"
+      },
+      "SetExceptionalClearanceRequest": {
+        "properties": {
+          "code": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "conditionsConfirmed": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "date": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "code",
+          "date",
+          "conditionsConfirmed",
+          "reason"
+        ],
+        "type": "object"
+      },
       "SetModuleUnitsRequest": {
         "properties": {
           "expectedVersion": {
@@ -14815,6 +16490,20 @@
         },
         "required": [
           "value"
+        ],
+        "type": "object"
+      },
+      "SetTexasFamilyViolenceRequest": {
+        "properties": {
+          "override": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        },
+        "required": [
+          "override"
         ],
         "type": "object"
       },
@@ -15190,6 +16879,171 @@
         },
         "required": [
           "termination"
+        ],
+        "type": "object"
+      },
+      "TexasFamilyViolenceIndicator": {
+        "properties": {
+          "applies": {
+            "type": "boolean"
+          },
+          "derived": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "effective": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "needsChoice": {
+            "type": "boolean"
+          },
+          "override": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "applies",
+          "derived",
+          "override",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "TexasSexOffenseDetails": {
+        "properties": {
+          "biasMotivations": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "injuries": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "locationType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "offenderAge": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "offenderEthnicity": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "offenderRace": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "offenderSex": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "offenderSuspectedOfUsing": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "relationship": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "victimAge": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "victimEthnicity": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "victimRace": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "victimSex": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "weapons": {
+            "items": {
+              "$ref": "#/components/schemas/NibrsWeapon"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "TexasSexOffenseLine": {
+        "properties": {
+          "codes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "extended": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TexasSexOffenseDetails"
+              }
+            ]
+          },
+          "isExtended": {
+            "type": "boolean"
+          },
+          "offenderSequenceNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "victimSequenceNumber": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "victimSequenceNumber",
+          "offenderSequenceNumber",
+          "codes",
+          "extended"
         ],
         "type": "object"
       },
@@ -16330,6 +18184,51 @@
         },
         "required": [
           "details"
+        ],
+        "type": "object"
+      },
+      "UpdateReportPersonRequest": {
+        "properties": {
+          "descriptionAtTime": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "estimatedAgeHigh": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "estimatedAgeLow": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "roleId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "statementTaken": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        },
+        "required": [
+          "roleId",
+          "statementTaken",
+          "estimatedAgeLow",
+          "estimatedAgeHigh",
+          "descriptionAtTime"
         ],
         "type": "object"
       },
@@ -20376,6 +22275,54 @@
         ]
       }
     },
+    "/api/v1/filings/{filingId}/packet/pdf": {
+      "post": {
+        "description": "Optional body: `disclosureNumber`, the disclosure whose packet to print, as it was stored when sent; without it, on a draft, a preview built from the record now and stamped as not sent. Needs case.work as the case's primary investigator or a supervisor, and, for a preview, the reads the packet carries (case, names, locations, records). Each print is logged on the filing, as the JSON export is.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "filingId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/FilingPacketRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "$ref": "#/components/schemas/IFormFile"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Print the filing packet (PDF): what a disclosure sent the prosecutor, or a draft's preview",
+        "tags": [
+          "Prints and exports"
+        ]
+      }
+    },
     "/api/v1/incidents": {
       "get": {
         "parameters": [
@@ -21550,6 +23497,366 @@
         ]
       }
     },
+    "/api/v1/incidents/{id}/nibrs": {
+      "get": {
+        "description": "Needs incident.read. An arrestee's details are given only to a reader who may open its arrests and citations; anyone else sees its sequence number, DE 44 and a finding count. texas is null for an agency outside Texas. reportStatus is recomputed now; its currentFingerprint is given only to a holder of nibrs.report who may open every arrestee, and is what POST /nibrs/acceptance sends back as expectedFingerprint.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentNibrsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The incident's NIBRS report: its segments, administrative answers, arrestees, Texas segments, report status and the check's findings",
+        "tags": [
+          "NIBRS"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/nibrs/acceptance": {
+      "post": {
+        "description": "Needs nibrs.report and the right to open every arrest and citation the report draws on. expectedFingerprint is the reportStatus.currentFingerprint you were shown: a report changed since is a 409 concurrency, and nothing is recorded. acceptedOn is not after today; reference, the state's confirmation number, is optional (at most 50 characters). A report not reported now (a draft, voided, no Group A offense) is a 422. Takes no lock. The answer carries nothing: read GET /nibrs again.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordNibrsAcceptanceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Record that the state accepted the incident's report as shown",
+        "tags": [
+          "NIBRS"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/nibrs/cargo-theft": {
+      "put": {
+        "description": "Needs incident.write. Free on a draft nobody holds; afterwards it needs your lock (409 otherwise).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetCargoTheftRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Answer DE 2A Cargo Theft for the incident (null clears the answer)",
+        "tags": [
+          "NIBRS"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/nibrs/clearance": {
+      "put": {
+        "description": "Needs incident.clear, not the lock: allowed on a draft, open or closed incident, refused (409 record.locked) while another user holds its lock. code is A to E, date the agency's date of the clearance (not after today), conditionsConfirmed must be true and reason is required. An incident whose case is still open is cleared by closing the case (422 nibrs.clearance.case-open); one already cleared by arrest on or before the date cannot be (422).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetExceptionalClearanceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Clear the incident by exceptional means (DE 4 and DE 5), or replace its exceptional clearance, with the reason",
+        "tags": [
+          "NIBRS"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/nibrs/clearance/removal": {
+      "post": {
+        "description": "Needs incident.clear. The same lock and lifecycle rules as setting it.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Remove the incident's exceptional clearance (DE 4 back to N), with the reason",
+        "tags": [
+          "NIBRS"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/nibrs/deletion": {
+      "post": {
+        "description": "Needs nibrs.report. For a report the state accepted (422 when it never did, or deleted it already); a deleted or voided incident's report is the usual case. deletedOn is not after today. Takes no lock.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordNibrsDeletionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Record that the state deleted the incident's report",
+        "tags": [
+          "NIBRS"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/nibrs/texas/family-violence": {
+      "put": {
+        "description": "Needs incident.write. Texas agencies only: 404 nibrs.texas.unavailable elsewhere. The NIBRS segments' lock rules apply.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetTexasFamilyViolenceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Override the Texas family violence indicator (DPS T2); null returns to the value derived from the relationships",
+        "tags": [
+          "NIBRS"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/nibrs/texas/sexual-assault": {
+      "post": {
+        "description": "Needs incident.write. Texas agencies only: 404 nibrs.texas.unavailable elsewhere. 201 with the line's id. One line per victim and offender (422 nibrs.texas.duplicate-line). extended is required with codes 03, 06 or 08, and its blank fields take the matching NIBRS victim's and offender's values.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TexasSexOffenseLine"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedItemResponse"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Add a Texas sexual assault (DPS Segment 9) line",
+        "tags": [
+          "NIBRS"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/nibrs/texas/sexual-assault/{lineId}": {
+      "delete": {
+        "description": "Needs incident.write. Texas agencies only: 404 nibrs.texas.unavailable elsewhere. The NIBRS segments' lock rules apply. A line that is not on the incident is a 404.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "lineId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Remove a Texas sexual assault line",
+        "tags": [
+          "NIBRS"
+        ]
+      },
+      "put": {
+        "description": "Needs incident.write. Texas agencies only: 404 nibrs.texas.unavailable elsewhere. The NIBRS segments' lock rules apply. Every field is replaced, except that blank extended fields take the matching NIBRS victim's and offender's values, as on adding. A line that is not on the incident is a 404.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "lineId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TexasSexOffenseLine"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Replace a Texas sexual assault line",
+        "tags": [
+          "NIBRS"
+        ]
+      }
+    },
     "/api/v1/incidents/{id}/open": {
       "post": {
         "parameters": [
@@ -21579,6 +23886,204 @@
           }
         },
         "summary": "Open a draft incident",
+        "tags": [
+          "Incidents"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/persons": {
+      "get": {
+        "description": "people are linked to the report in a role (roles of the agency's NameInvolvementRole picklist); snapshot is the report's copy of the person, and nameRecordDiffers says the name record has changed since. arrestees are read from the incident's linked arrests and citations of your agency that you may read.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportPersonsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The people on the incident, by role then number, with the report's copy of each, and its linked arrests' and citations' people",
+        "tags": [
+          "Incidents"
+        ]
+      },
+      "post": {
+        "description": "Needs name.read: the report copies the name record's details. The same name in the same role again is a 200 with the existing entry's id and linkedToExisting. The person's age is reckoned on the report's own date, as on the page. A name or role in the body that is not there is a 422. Refused on a voided or archived incident.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkPersonRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkPersonResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkPersonResponse"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Put a person from the name index on the incident in a role; 201 with the entry's id",
+        "tags": [
+          "Incidents"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/persons/{involvementId}": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "involvementId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Take the person off the incident (kept as history); the number is not reused",
+        "tags": [
+          "Incidents"
+        ]
+      },
+      "put": {
+        "description": "Replaces every field, as the page's row does. A role change moves the person, with the rest, to a new entry in the new role with the next number (a new id); otherwise the id is kept.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "involvementId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateReportPersonRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvolvementIdResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Save the person's row: role, statement taken, estimated age and the description at the time; 200 with the entry's id",
+        "tags": [
+          "Incidents"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/persons/{involvementId}/refresh": {
+      "post": {
+        "description": "Needs name.read. Refused once the incident is closed or archived (it keeps what it said), and when the name record was deleted.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "involvementId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Replace the report's copy of the person with the name record as it is now",
         "tags": [
           "Incidents"
         ]
@@ -25325,6 +27830,52 @@
         ]
       }
     },
+    "/api/v1/nibrs/queue": {
+      "get": {
+        "description": "Needs nibrs.report. Lists, and counts, only reports whose record you may read (incident.read, arrest.read, citation.read). status is ChangedSinceAcceptance or DeletionNeeded, or both when left out (any other is a 400). pageSize defaults to 50; over 200 is a 400.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "Status",
+            "schema": {
+              "$ref": "#/components/schemas/NibrsReportStatus"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Page",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "PageSize",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfNibrsWorkQueueItemDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "One page of the NIBRS work queue: accepted reports now changed (resubmit) or needing deletion, newest change first",
+        "tags": [
+          "NIBRS"
+        ]
+      }
+    },
     "/api/v1/personnel": {
       "get": {
         "responses": {
@@ -27614,6 +30165,9 @@
     },
     {
       "name": "Prints and exports"
+    },
+    {
+      "name": "NIBRS"
     },
     {
       "name": "Locations"
