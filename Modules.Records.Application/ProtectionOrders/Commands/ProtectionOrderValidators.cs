@@ -32,7 +32,7 @@ public sealed class ProtectionOrderDetailsValidator : AbstractValidator<Protecti
         RuleFor(x => x.OtherTerms).MaximumLength(ProtectionOrder.OtherTermsMaxLength);
         RuleFor(x => x.RestrainedAddress!).SetValidator(new PostalAddressValidator()).When(x => x.RestrainedAddress is not null);
 
-        RuleFor(x => x.Parties).NotNull()
+        RuleFor(x => x.Parties).Cascade(CascadeMode.Stop).NotNull()
             .Must(p => p.Count(x => x.Role == ProtectionOrderPartyRole.Restrained) == 1)
             .WithMessage("An order restrains exactly one person. An order that restrains both sides is two orders.")
             .Must(p => p.Count(x => x.Role == ProtectionOrderPartyRole.Protected) is >= 1 and <= ProtectionOrder.MaxProtectedParties)
@@ -46,7 +46,7 @@ public sealed class ProtectionOrderDetailsValidator : AbstractValidator<Protecti
             party.RuleFor(p => p.NameAsOnOrder).MaximumLength(ProtectionOrder.NameAsOnOrderMaxLength);
         });
 
-        RuleFor(x => x.Conditions).NotNull()
+        RuleFor(x => x.Conditions).Cascade(CascadeMode.Stop).NotNull()
             .Must(c => c.Count <= ProtectionOrder.MaxConditions).WithMessage($"An order holds at most {ProtectionOrder.MaxConditions} conditions.")
             .Must(c => c.Select(x => x.ConditionId).Distinct().Count() == c.Count).WithMessage("A condition may be listed once.");
         RuleForEach(x => x.Conditions).ChildRules(condition =>
@@ -56,7 +56,7 @@ public sealed class ProtectionOrderDetailsValidator : AbstractValidator<Protecti
             condition.RuleFor(c => c.Details).MaximumLength(ProtectionOrder.ConditionDetailsMaxLength);
         });
 
-        RuleFor(x => x.Places).NotNull()
+        RuleFor(x => x.Places).Cascade(CascadeMode.Stop).NotNull()
             .Must(p => p.Count <= ProtectionOrder.MaxPlaces).WithMessage($"An order holds at most {ProtectionOrder.MaxPlaces} protected places.");
         RuleForEach(x => x.Places).ChildRules(place =>
         {
@@ -117,7 +117,7 @@ public sealed class UpdateProtectionOrderConfidentialDetailsCommandValidator : A
     public UpdateProtectionOrderConfidentialDetailsCommandValidator()
     {
         RuleFor(x => x.ProtectionOrderId).NotEmpty();
-        RuleFor(x => x.Contacts).NotNull()
+        RuleFor(x => x.Contacts).Cascade(CascadeMode.Stop).NotNull()
             .Must(c => c.Select(x => x.PartyId).Distinct().Count() == c.Count).WithMessage("Each protected person's details may be given once.");
         RuleForEach(x => x.Contacts).ChildRules(contact =>
         {
@@ -128,7 +128,7 @@ public sealed class UpdateProtectionOrderConfidentialDetailsCommandValidator : A
             contact.RuleFor(c => c.WorkplaceName).MaximumLength(ProtectionOrder.WorkplaceNameMaxLength);
             contact.RuleFor(c => c.ChildCareOrSchool).MaximumLength(ProtectionOrder.ChildCareOrSchoolMaxLength);
         });
-        RuleFor(x => x.Places).NotNull()
+        RuleFor(x => x.Places).Cascade(CascadeMode.Stop).NotNull()
             .Must(p => p.Select(x => x.PlaceId).Distinct().Count() == p.Count).WithMessage("Each place's description may be given once.");
         RuleForEach(x => x.Places).ChildRules(place =>
         {

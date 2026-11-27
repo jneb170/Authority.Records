@@ -20,6 +20,7 @@ internal sealed class ProtectionOrderPresenter
     private readonly LinkedRecords _links;
     private readonly ProtectionOrderAgency _agency;
     private readonly DateOnly _today;
+    private readonly Guid _viewerId;
 
     private ProtectionOrderPresenter(
         IReadOnlyDictionary<Guid, (string Value, string Label)> picklist,
@@ -27,7 +28,8 @@ internal sealed class ProtectionOrderPresenter
         IReadOnlyDictionary<Guid, Guid> activeNameOf,
         LinkedRecords links,
         ProtectionOrderAgency agency,
-        DateOnly today)
+        DateOnly today,
+        Guid viewerId)
     {
         _picklist = picklist;
         _names = names;
@@ -35,6 +37,7 @@ internal sealed class ProtectionOrderPresenter
         _links = links;
         _agency = agency;
         _today = today;
+        _viewerId = viewerId;
     }
 
     public DateOnly Today => _today;
@@ -88,7 +91,7 @@ internal sealed class ProtectionOrderPresenter
         }
 
         var links = await LinkedRecords.LoadAsync(db, orders, cancellationToken);
-        return new ProtectionOrderPresenter(picklist, names, activeNameOf, links, agency, agency.Today(nowUtc));
+        return new ProtectionOrderPresenter(picklist, names, activeNameOf, links, agency, agency.Today(nowUtc), db.Access.UserId);
     }
 
     public string? ValueOf(Guid picklistId) => _picklist.TryGetValue(picklistId, out var item) ? item.Value : null;
@@ -163,11 +166,19 @@ internal sealed class ProtectionOrderPresenter
                 ? new ProtectionOrderLinkedRecordDto(arrestId, arrestNumber) : null);
     }
 
+    /// <summary>
+    /// A place of service that names a protected person's address is withheld (D11), but never from the user who recorded
+    /// it: they wrote it, so showing it tells them nothing, and withholding it would tell them which address they typed
+    /// matched a protected one (one probe per address, or many in one place text).
+    /// </summary>
+    private bool PlaceWithheld(ProtectionOrder order, ProtectionOrderServiceEntry entry) =>
+        entry.RecordedByUserId != _viewerId && order.MentionsProtectedAddress(entry.Place);
+
     private ProtectionOrderHistoryDto HistoryOf(ProtectionOrder order) => new(
         order.ServiceEntries.OrderBy(e => e.ServedOn).ThenBy(e => e.RecordedAtUtc).Select(e => new ProtectionOrderServiceEntryDto(
             e.Id, e.ModificationId, e.Outcome, e.ServedOn, e.ServedAtTime, e.MethodId, e.MethodId is { } m ? Label(m) : null,
             e.ServedByUserId, e.ServedByText,
-            order.MentionsProtectedAddress(e.Place) ? null : e.Place, order.MentionsProtectedAddress(e.Place),
+            PlaceWithheld(order, e) ? null : e.Place, PlaceWithheld(order, e),
             e.Notes, e.RecordedByUserId, e.RecordedAtUtc, WithdrawalOf(e))).ToList(),
         order.Modifications.OrderBy(m => m.ModifiedOn).ThenBy(m => m.RecordedAtUtc).Select(m => new ProtectionOrderModificationDto(
             m.Id, m.ModifiedOn, m.ReceivedOn, m.ReceivedFrom, m.CourtText, m.Summary, m.RecordedByUserId, m.RecordedAtUtc,
