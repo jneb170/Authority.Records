@@ -82,31 +82,40 @@ describe('requireRead', () => {
 describe('a switched-off module', () => {
   const things: SwitchedOffModule = { key: 'things', name: 'Things', dependsOn: null, dependsOnName: null };
 
+  function showOff(module: SwitchedOffModule) {
+    const root = createRootRoute({ component: Outlet });
+    const area = createRoute({
+      getParentRoute: () => root,
+      path: '/things',
+      beforeLoad: () =>
+        requireRead({ ...user(), switchedOffModules: [module] } as CurrentUser, 'thing.read', module.key),
+      component: () => <h1>Things</h1>,
+    });
+    root.update({ notFoundComponent: ({ data }) => <NotFoundScreen data={data} /> });
+    const router = createRouter({
+      routeTree: root.addChildren([area]),
+      history: createMemoryHistory({ initialEntries: ['/things'] }),
+    });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    );
+  }
+
   it('is named on the page instead of "Page not found"', async () => {
-    function showOff() {
-      const root = createRootRoute({ component: Outlet });
-      const area = createRoute({
-        getParentRoute: () => root,
-        path: '/things',
-        beforeLoad: () =>
-          requireRead({ ...user(), switchedOffModules: [things] } as CurrentUser, 'thing.read', 'things'),
-        component: () => <h1>Things</h1>,
-      });
-      root.update({ notFoundComponent: ({ data }) => <NotFoundScreen data={data} /> });
-      const router = createRouter({
-        routeTree: root.addChildren([area]),
-        history: createMemoryHistory({ initialEntries: ['/things'] }),
-      });
-      render(
-        <QueryClientProvider client={new QueryClient()}>
-          <RouterProvider router={router} />
-        </QueryClientProvider>,
-      );
-    }
-    showOff();
+    showOff(things);
     expect(await screen.findByRole('heading', { name: 'Things is switched off' })).toBeInTheDocument();
     expect(screen.getByText('Things is switched off for this agency.')).toBeInTheDocument();
     expect(document.title).toBe('Things is switched off — Authority Records');
+  });
+
+  it('says on the page which module it needs, when that is the cause', async () => {
+    showOff({ key: 'things', name: 'Things', dependsOn: 'incidents', dependsOnName: 'Incidents' });
+    expect(await screen.findByRole('heading', { name: 'Things is switched off' })).toBeInTheDocument();
+    expect(
+      screen.getByText('Things is switched off for this agency, because it needs Incidents, which is switched off.'),
+    ).toBeInTheDocument();
   });
 
   it('names the module it needs when that is the cause', () => {

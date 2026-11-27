@@ -6,7 +6,7 @@ it('shows a module switched off for the agency as the server words it', () => {
   const problem = new ApiProblem(403, {
     status: 403,
     code: 'module-switched-off',
-    title: 'Forbidden',
+    title: 'Module switched off',
     detail: 'Cases is switched off for this agency, because it needs Incidents, which is switched off.',
   });
   render(<ProblemMessage error={problem} action="Could not open the case" />);

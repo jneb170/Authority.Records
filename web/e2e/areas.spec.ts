@@ -45,9 +45,11 @@ test('a module the agency switched off says so on its screens, and the menu leav
   const arrestsEntry = page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: /^Arrests/ });
   await expect(arrestsEntry).toHaveCount(1);
   const admin = await browser.newPage();
-  await signInAsAdmin(admin);
-  const wasOn = await setModule(admin, 'arrests', false);
+  // Undefined until the module is switched off, so the finally restores only what this test changed.
+  let wasOn: boolean | undefined;
   try {
+    await signInAsAdmin(admin);
+    wasOn = await setModule(admin, 'arrests', false);
     // The API refuses its requests with 403 module-switched-off; the screen asks for none.
     for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 800 });
@@ -65,8 +67,12 @@ test('a module the agency switched off says so on its screens, and the menu leav
     await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
     noErrors();
   } finally {
-    await setModule(admin, 'arrests', wasOn);
-    await admin.close();
-    await page.close();
+    // The module is put back and both pages close even if the restore itself fails.
+    try {
+      if (wasOn !== undefined) await setModule(admin, 'arrests', wasOn);
+    } finally {
+      await admin.close();
+      await page.close();
+    }
   }
 });
