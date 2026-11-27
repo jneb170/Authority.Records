@@ -1112,10 +1112,10 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
         base.AcquireLock(context, lockTimeout);
     }
 
-    public override void TakeOverLock(IModificationContext context, string reason, TimeSpan lockTimeout)
+    public override void EnsureCanTakeOverLock(IModificationContext context, TimeSpan lockTimeout)
     {
         EnsureNotRetired();
-        base.TakeOverLock(context, reason, lockTimeout);
+        base.EnsureCanTakeOverLock(context, lockTimeout);
     }
 
     private static bool SameText(string? a, string? b) =>

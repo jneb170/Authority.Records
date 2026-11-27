@@ -102,6 +102,52 @@ public sealed class LockTakeoverApiTests(ApiTestHost host) : IClassFixture<ApiTe
             (await supervisor.PostAsync($"/api/v1/incidents/{id}/lock/take-over", new { reason = "Officer is off shift" })).StatusCode);
     }
 
+    /// <summary>
+    /// Names and locations are shared by every agency of the jurisdiction, but a supervisor takes over only their own
+    /// agency's locks. The refusal's <c>canTakeOver</c> is the takeover's whole answer, so another agency's supervisor
+    /// is not offered a takeover the server then refuses (1.25 PR 6).
+    /// </summary>
+    [Theory]
+    [InlineData("names")]
+    [InlineData("locations")]
+    public async Task ASharedRecordLockedByAnotherAgency_OffersNoTakeover_AndRefusesOne(string area)
+    {
+        using var holder = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, ApiTestHost.AgencyA));
+        using var otherAgency = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, ApiTestHost.AgencyB));
+        using var sameAgency = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, ApiTestHost.AgencyA));
+        var id = area == "names" ? await CreatePersonAsync(holder) : await CreateLocationAsync(holder);
+        Assert.Equal(HttpStatusCode.NoContent, (await holder.PostAsync($"/api/v1/{area}/{id}/lock")).StatusCode);
+
+        var refused = await Problem.ReadAsync(await otherAgency.PostAsync($"/api/v1/{area}/{id}/lock"), HttpStatusCode.Conflict);
+        Assert.False(refused.GetProperty("canTakeOver").GetBoolean());
+        Assert.Equal(HttpStatusCode.Forbidden,
+            (await otherAgency.PostAsync($"/api/v1/{area}/{id}/lock/take-over", new { reason = "Records review" })).StatusCode);
+
+        // The holder's own agency's supervisor is offered it, and may.
+        var offered = await Problem.ReadAsync(await sameAgency.PostAsync($"/api/v1/{area}/{id}/lock"), HttpStatusCode.Conflict);
+        Assert.True(offered.GetProperty("canTakeOver").GetBoolean());
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await sameAgency.PostAsync($"/api/v1/{area}/{id}/lock/take-over", new { reason = "Records review" })).StatusCode);
+    }
+
+    /// <summary>A record nobody could lock (a closed arrest) offers no takeover of a lock left on it, and refuses one.</summary>
+    [Fact]
+    public async Task AClosedRecordsLock_IsNotOfferedForTakeover()
+    {
+        using var holder = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor));
+        var id = await CreateArrestAsync(holder);
+        Assert.Equal(HttpStatusCode.NoContent, (await holder.PostAsync($"/api/v1/arrests/{id}/lock")).StatusCode);
+        await JsonAsync(await holder.PostAsync($"/api/v1/arrests/{id}/open"));
+        await JsonAsync(await holder.PostAsync($"/api/v1/arrests/{id}/close"));
+
+        var refused = await Problem.ReadAsync(await supervisor.PostAsync($"/api/v1/arrests/{id}/archive"), HttpStatusCode.Conflict);
+        Assert.Equal("record.locked", Problem.Code(refused));
+        Assert.False(refused.GetProperty("canTakeOver").GetBoolean());
+        Assert.Equal("record.closed.lock", Problem.Code(await Problem.ReadAsync(
+            await supervisor.PostAsync($"/api/v1/arrests/{id}/lock/take-over", new { reason = "Records review" }), HttpStatusCode.UnprocessableEntity)));
+    }
+
     [Theory]
     [InlineData("names")]
     [InlineData("locations")]
