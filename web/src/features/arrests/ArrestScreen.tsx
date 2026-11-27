@@ -248,8 +248,9 @@ function ArrestEditor({
   // The version the edit began from (record versions, #278): it follows each read until the first change, typed or
   // staged (an arrestee, primary, link or charge), so a save over someone else's (made while this user's lock had
   // lapsed) is refused with a 409 `concurrency` rather than putting these values over theirs.
-  // While this screen's own reset stands (a 204 whose read failed), the version is the one that reset gave, not the
-  // read's, which its own save has replaced; from the first change it stays, whatever read comes after.
+  // While this screen's own reset stands, the version is the one that reset gave (unknown after a 204 whose read
+  // failed), not the read's, which its own save may have replaced; from the first change it stays, whatever read
+  // comes after.
   const editBase = useEditBaseVersion(
     resetStands ? (resetTo.version ?? undefined) : (arrest.version ?? undefined),
     formState.isDirty || hasLinkChanges(links),
