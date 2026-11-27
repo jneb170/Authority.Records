@@ -1276,6 +1276,40 @@ Each merge deployed. The sprint stays paused; the three sessions unsubscribed an
 Left parked on purpose: #354's re-land (it shares a branch with the unreviewed 4b, #375),
 #344 and #340 (reviews that would not fit), and the cutover (#362).
 
+## The Fable queue (start it by saying "start the Fable queue")
+
+The owner wants the work that most needs Fable 5.2 done on Fable days, and everything
+else done on Opus 5.5 and Sonnet 5.5 in between. When the owner says "start the Fable
+queue", the session that hears it (on Fable 5.2, `high`) works down this list in order,
+conducting as in the sprint: child sessions for the building, one merge to master at a
+time, each green on a head that holds current master. Check the state of each item on
+GitHub first: some may have been done on an Opus day.
+
+1. **Conduct the PostgreSQL cutover (#362).** The Persistence session (Opus 5.5, `xhigh`)
+   finishes the PR from its "Resume here" note; the Fable session announces and runs the
+   hold on model-changing merges, merges #362, watches the deploy (`deploy.yml` on
+   `master`; read the log for the database line, "App is up" and "Deploy check passed."),
+   and makes the rollback call if the account import or the visitor check fails. Do
+   first, with time to watch for about two hours; drop `Cache=Shared` first if the
+   cutover cannot be done that day.
+2. **Rule on the deleted-records collision**, so #354 (reverted in #360) and #375 can land:
+   how hiding deleted records from users who cannot restore them treats a NIBRS report
+   state (`NibrsReportStatusFlowTests`), the deleted-record catalog
+   (`DeletedRecordCatalogTests`) and the actions a deleted record offers
+   (`RecordActionsApiTests.ADeletedRecord_OffersOnlyItsRestore`). Then the Permissions
+   session (Opus 5.5, `xhigh`) re-lands 4a and 4b.
+3. **Independent review of the riskiest parked changes before they merge:** #340 (every
+   read model's write path), #375 (juvenile restriction and access grants), #363
+   (warrants, nine open access and audit findings) and #372 (issuing a records release).
+   One review each, on Fable, findings to the owning session.
+4. **Plan and first slice of sealing and expunction (roadmap 3.3).**
+5. **Plan and first slice of legacy import (roadmap 3.2).**
+6. **Resume the sprint as conductor**, once the cutover is in, if the owner wants it.
+
+Items 4 and 5 are what `CLAUDE.md` reserves for Fable 5.2 at `high`. Items 1 to 3 are
+there because a wrong call on them is the most expensive. On an Opus day the conductor
+stays on Opus 5.5 at `high` and leaves this list alone.
+
 ## Paused: how to pick the sprint up
 
 **Rules while paused:** `CLAUDE.md` and the `ship` skill, unchanged. No PR merges itself.
