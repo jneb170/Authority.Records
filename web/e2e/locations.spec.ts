@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { expect, test } from './test';
 import { signInAsVisitor, watchForErrors } from './helpers';
 
 async function openLocations(page: Page) {
@@ -61,6 +62,65 @@ test('editing under the lock: a client error in the summary, then a save that is
   await expect(page.getByRole('button', { name: /^Modify/ })).toBeVisible();
   await page.reload();
   await expect(page.getByRole('textbox', { name: 'Comments' })).toHaveValue(comment);
+  noErrors();
+});
+
+test('a newer read landing while editing keeps the edit, and the save over it is still refused', async ({ page }) => {
+  // The record's read stays fresh for 15 s: a controlled clock lets the focus refetch bring the newer read on screen.
+  await page.clock.install();
+  const noErrors = watchForErrors(page, [409]);
+  await signInAsVisitor(page);
+  await openLocations(page);
+  await openFreeLocation(page, 3);
+  const id = new URL(page.url()).pathname.split('/').pop() ?? '';
+
+  await page.getByRole('button', { name: /^Modify/ }).click();
+  await expect(page.getByText('You are editing')).toBeVisible();
+  const comments = page.getByRole('textbox', { name: 'Comments' });
+  await comments.fill('Changed on screen, not saved yet.');
+
+  // Another save moves the version and changes a field this user did not touch.
+  const read = (await (await page.request.get(`/api/v1/locations/${id}`)).json()) as Record<string, unknown>;
+  const token = (await (await page.request.get('/api/v1/auth/antiforgery')).json()) as {
+    headerName: string;
+    requestToken: string;
+  };
+  const place = `Saved elsewhere ${Date.now() % 100000}`;
+  const fields = [
+    'streetNumber',
+    'preDirectionId',
+    'streetAddress',
+    'streetTypeId',
+    'postDirectionId',
+    'aptSuite',
+    'city',
+    'stateId',
+    'zip',
+    'countryId',
+    'coordinates',
+    'address',
+    'comments',
+  ];
+  const elsewhere = await page.request.put(`/api/v1/locations/${id}`, {
+    headers: { [token.headerName]: token.requestToken },
+    data: {
+      ...Object.fromEntries(fields.map((f) => [f, read[f] ?? null])),
+      commonPlaceName: place,
+      expectedVersion: read.version,
+    },
+  });
+  expect(elsewhere.status(), await elsewhere.text()).toBeLessThan(300);
+
+  // The newer read lands on screen: the untouched field follows it, the edit stays.
+  await page.clock.fastForward('00:40');
+  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
+  await expect(page.getByRole('textbox', { name: 'Common place name' })).toHaveValue(place);
+  await expect(comments).toHaveValue('Changed on screen, not saved yet.');
+
+  // The edit began from the version before that save: saving it is refused, not saved over the other change.
+  await page.getByRole('button', { name: /^Save/ }).click();
+  await expect(page.getByText(/Someone else saved this location after you started editing/)).toBeVisible();
+  await expect(comments).toHaveValue('Changed on screen, not saved yet.');
   noErrors();
 });
 

@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
 import { Plus, Search, Undo2, X } from 'lucide-react';
 import { useAgencySettings } from '../../api/agency';
+import { claimFocus } from '../../layout/focusHeading';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
@@ -321,33 +322,14 @@ function DeletedNotice() {
   const [problem, setProblem] = useState<unknown>();
   const noticeRef = useRef<HTMLDivElement>(null);
   const problemRef = useRef<HTMLDivElement>(null);
-  // The replace that clears the state is a navigation too, so the shell's focus-on-navigate (routes/base.tsx) moves
-  // focus to the page heading on a timer once the router is idle. The notice takes focus after that turn: its effect
-  // runs in the same render (a child's effects run before the shell's), and a timer set from a timer fires after the
-  // shell's.
-  const [cleared, setCleared] = useState(false);
-  const [focusPending, setFocusPending] = useState(inState !== undefined);
-  const idle = useRouterState({ select: (s) => s.status === 'idle' });
+  // The replace that clears the state stays on this path, so the shell leaves focus alone (useFocusOnNavigate.ts);
+  // claimFocus also cancels any heading focus the navigation here asked for.
   useEffect(() => {
     if (inState !== undefined)
-      void Promise.resolve(navigate({ to: '/arrests', search: true, state: {}, replace: true })).then(() =>
-        setCleared(true),
+      void Promise.resolve(navigate({ to: '/arrests', search: true, state: {}, replace: true })).finally(() =>
+        claimFocus(noticeRef.current),
       );
   }, [inState, navigate]);
-  useEffect(() => {
-    if (!focusPending || !cleared || !idle) return;
-    let inner: number | undefined;
-    const outer = window.setTimeout(() => {
-      inner = window.setTimeout(() => {
-        noticeRef.current?.focus();
-        setFocusPending(false);
-      }, 0);
-    }, 0);
-    return () => {
-      window.clearTimeout(outer);
-      if (inner !== undefined) window.clearTimeout(inner);
-    };
-  }, [focusPending, cleared, idle]);
   if (!deleted) return null;
   const undo = async () => {
     setBusy(true);

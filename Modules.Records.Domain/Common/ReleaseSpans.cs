@@ -1,0 +1,238 @@
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace Modules.Records.Domain.Common;
+
+/// <summary>A part of a free text that a release copy withholds (D15): start and length in the text as it was reviewed.</summary>
+/// <param name="ReasonCode">One of <see cref="ReleaseReasons"/>.</param>
+/// <param name="Replacement">For a pseudonym victim's name, the pseudonym; otherwise null (the placeholder is printed).</param>
+/// <param name="Mandatory">Found by the system; the clerk cannot remove it.</param>
+public sealed record ReleaseSpan(int Start, int Length, string ReasonCode, string? Replacement, bool Mandatory)
+{
+    public int End => Start + Length;
+}
+
+/// <summary>Something the record knows about a protected person, looked for in free text (D15).</summary>
+/// <param name="Text">A name, alias, full name, street line or phone number as recorded.</param>
+/// <param name="IsPhone">Matched by its digits, whatever the separators.</param>
+/// <param name="Replacement">The pseudonym, for a pseudonym victim's names; null otherwise.</param>
+public sealed record ProtectedTerm(string Text, bool IsPhone, string? Replacement);
+
+/// <summary>
+/// Finds what a release copy must withhold from a free text whatever the clerk decides (D15): every whole-word,
+/// case-insensitive occurrence of a protected person's recorded names, aliases, full name, street line and phone; every
+/// recorded licence, ID, plate and social security number of anyone on the record; and the patterns of social security
+/// numbers, e-mail addresses (Texas: Gov't Code 552.137) and card numbers passing the Luhn check (552.136). It errs
+/// toward withholding: a suspect who shares a victim's first name is withheld too. It cannot find nicknames,
+/// misspellings, relatives or a description that identifies a child; the clerk's review confirmation says so.
+/// </summary>
+public static class ReleaseSpanFinder
+{
+    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(2);
+
+    private static readonly Regex SocialSecurityPattern = new(@"(?<!\d)\d{3}[- .]{0,2}\d{2}[- .]{0,2}\d{4}(?!\d)", RegexOptions.CultureInvariant, Timeout);
+    private static readonly Regex EmailPattern = new(@"[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,}", RegexOptions.CultureInvariant, Timeout);
+    // A run of digits with up to two spaces, hyphens or dots between them; card numbers are looked for inside it (CardSpans).
+    private static readonly Regex DigitRun = new(@"(?<!\d)\d(?:[ .\-]{0,2}\d)*(?!\d)", RegexOptions.CultureInvariant, Timeout);
+
+    /// <param name="identifiers">
+    /// Recorded licence, state ID, plate and social security numbers of anyone on the record, each with its kind
+    /// (<see cref="ReleaseSpanKind.LicenceOrPlate"/> or <see cref="ReleaseSpanKind.SocialSecurity"/>), so the copy cites
+    /// the right section for each.
+    /// </param>
+    public static IReadOnlyList<ReleaseSpan> Find(
+        string text, StateProfile state, IEnumerable<ProtectedTerm> protectedTerms, IEnumerable<(string Value, ReleaseSpanKind Kind)> identifiers)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        var found = new List<ReleaseSpan>();
+        if (text.Length == 0)
+            return found;
+
+        // Curly and modifier apostrophes read as straight ones, character for character, so a span found in the folded
+        // text has the same start and length in the text itself.
+        var search = FoldApostrophes(text);
+        var protectedCode = ReleaseReasons.ProtectedFor(state).Code;
+        foreach (var term in protectedTerms.DistinctBy(t => (t.Text.Trim().ToUpperInvariant(), t.IsPhone, t.Replacement)))
+        {
+            var patterns = term.IsPhone ? PhonePatterns(term.Text) : NamePatterns(FoldApostrophes(term.Text));
+            foreach (var pattern in patterns)
+                foreach (Match m in pattern.Matches(search))
+                    found.Add(new ReleaseSpan(m.Index, m.Length, protectedCode, term.Replacement, Mandatory: true));
+        }
+
+        foreach (var (identifier, kind) in identifiers.Where(i => !string.IsNullOrWhiteSpace(i.Value))
+                     .DistinctBy(i => (i.Value.Trim().ToUpperInvariant(), i.Kind)))
+        {
+            if (CharactersPattern(identifier) is not { } pattern)
+                continue;
+            var code = ReleaseReasons.IdentifierFor(state, kind is ReleaseSpanKind.SocialSecurity ? kind : ReleaseSpanKind.LicenceOrPlate).Code;
+            foreach (Match m in pattern.Matches(search))
+                found.Add(new ReleaseSpan(m.Index, m.Length, code, null, Mandatory: true));
+        }
+
+        var ssnCode = ReleaseReasons.IdentifierFor(state, ReleaseSpanKind.SocialSecurity).Code;
+        foreach (Match m in SocialSecurityPattern.Matches(text))
+            found.Add(new ReleaseSpan(m.Index, m.Length, ssnCode, null, Mandatory: true));
+
+        var emailCode = ReleaseReasons.IdentifierFor(state, ReleaseSpanKind.Email).Code;
+        foreach (Match m in EmailPattern.Matches(text))
+            found.Add(new ReleaseSpan(m.Index, m.Length, emailCode, null, Mandatory: true));
+
+        var cardCode = ReleaseReasons.IdentifierFor(state, ReleaseSpanKind.Card).Code;
+        foreach (Match m in DigitRun.Matches(text))
+            foreach (var (start, length) in CardSpans(m))
+                found.Add(new ReleaseSpan(start, length, cardCode, null, Mandatory: true));
+
+        return Merge(found);
+    }
+
+    /// <summary>
+    /// Spans in order with no overlaps: overlapping or touching spans become one, which keeps a mandatory span's reason
+    /// over a clerk's and a replacement only when every span merged into it carried the same one.
+    /// </summary>
+    public static IReadOnlyList<ReleaseSpan> Merge(IEnumerable<ReleaseSpan> spans)
+    {
+        var result = new List<ReleaseSpan>();
+        foreach (var span in spans.Where(s => s.Length > 0).OrderBy(s => s.Start).ThenByDescending(s => s.Length))
+        {
+            if (result.Count > 0 && span.Start <= result[^1].End)
+            {
+                var last = result[^1];
+                var end = Math.Max(last.End, span.End);
+                var mandatory = last.Mandatory || span.Mandatory;
+                var reason = last.Mandatory || !span.Mandatory ? last.ReasonCode : span.ReasonCode;
+                var replacement = last.Replacement is not null && last.Replacement == span.Replacement ? last.Replacement : null;
+                result[^1] = new ReleaseSpan(last.Start, end - last.Start, reason, replacement, mandatory);
+            }
+            else
+                result.Add(span);
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// The text as a release copy prints it: each span replaced by its pseudonym in brackets or by
+    /// <c>[Withheld: citation]</c>. Spans must be merged first.
+    /// </summary>
+    public static string Apply(string text, IReadOnlyList<ReleaseSpan> merged, Func<string, string> printedCitation)
+    {
+        var builder = new StringBuilder(text.Length);
+        var at = 0;
+        foreach (var span in merged)
+        {
+            if (span.Start < at || span.End > text.Length)
+                throw new ArgumentException("Spans must be merged and inside the text.", nameof(merged));
+            builder.Append(text, at, span.Start - at);
+            builder.Append(span.Replacement is { } pseudonym ? $"[{pseudonym}]" : $"[Withheld: {printedCitation(span.ReasonCode)}]");
+            at = span.End;
+        }
+        builder.Append(text, at, text.Length - at);
+        return builder.ToString();
+    }
+
+    private static string FoldApostrophes(string value) =>
+        value.Replace('\u2019', '\'').Replace('\u2018', '\'').Replace('\u02BC', '\'').Replace('`', '\'');
+
+    /// <summary>
+    /// A name or street line as whole words, any case, any run of spaces or commas between them, a word's closing full
+    /// stop optional ("Ln." also matches "Ln,"); and each part of a one-word hyphenated name on its own ("Garcia-Lopez"
+    /// also matches "Garcia"). Nothing for a term too short to look for.
+    /// </summary>
+    private static IEnumerable<Regex> NamePatterns(string term)
+    {
+        var words = term.Split([' ', '\t', '\r', '\n', ','], StringSplitOptions.RemoveEmptyEntries)
+            .Select(w => w.Trim('.')).Where(w => w.Length > 0).ToArray();
+        if (words.Length == 0 || (words.Length == 1 && words[0].Length < 2))
+            yield break;
+        yield return WholeWords(words);
+        if (words.Length == 1 && words[0].Contains('-'))
+            foreach (var part in words[0].Split('-', StringSplitOptions.RemoveEmptyEntries).Where(p => p.Length >= 2))
+                yield return WholeWords([part]);
+    }
+
+    private static Regex WholeWords(IEnumerable<string> words)
+    {
+        var body = string.Join(@"\.?[\s,]+", words.Select(Regex.Escape)) + @"\.?";
+        return new Regex($@"(?<![\p{{L}}\p{{N}}]){body}(?![\p{{L}}\p{{N}}])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, Timeout);
+    }
+
+    /// <summary>
+    /// A phone number by its digits, with any spaces, hyphens, dots, slashes or brackets between them: as recorded, without
+    /// a leading country code 1, and a ten-digit number also by its last seven digits (the local number written alone).
+    /// </summary>
+    private static IEnumerable<Regex> PhonePatterns(string value)
+    {
+        var digits = new string(value.Where(char.IsAsciiDigit).ToArray());
+        if (digits.Length < 7)
+            yield break;
+        var forms = new List<string> { digits };
+        if (digits.Length == 11 && digits[0] == '1')
+            forms.Add(digits[1..]);
+        if (forms[^1].Length == 10)
+            forms.Add(forms[^1][3..]);
+        foreach (var form in forms.Distinct())
+        {
+            var body = string.Join(@"[\s\-\.\(\)/]*", form.Select(d => d.ToString()));
+            yield return new Regex($@"(?<!\d){body}(?!\d)", RegexOptions.CultureInvariant, Timeout);
+        }
+    }
+
+    /// <summary>A licence, ID, plate or social security number by its letters and digits, any case, with spaces, hyphens, dots or slashes between them.</summary>
+    private static Regex? CharactersPattern(string value)
+    {
+        var chars = value.Where(char.IsAsciiLetterOrDigit).ToArray();
+        if (chars.Length < 4)
+            return null;
+        var body = string.Join(@"[\s\-\./]*", chars.Select(c => Regex.Escape(c.ToString())));
+        return new Regex($@"(?<![A-Za-z0-9]){body}(?![A-Za-z0-9])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, Timeout);
+    }
+
+    /// <summary>
+    /// The card numbers in a run of digits: from every start at the run's start or after a separator, the longest 13 to
+    /// 19 digits passing the Luhn check that end at the run's end or before a separator. Every start is tried, so a card
+    /// written next to its security code or expiry ("4111 1111 1111 1111 123"), or after another number that happens to
+    /// pass the check with part of it, is still found whole; overlapping finds are merged, withholding more, not less.
+    /// </summary>
+    private static IEnumerable<(int Start, int Length)> CardSpans(Match run)
+    {
+        var positions = new List<int>();
+        for (var i = 0; i < run.Length; i++)
+            if (char.IsAsciiDigit(run.Value[i]))
+                positions.Add(i);
+        var digits = positions.Select(i => run.Value[i] - '0').ToArray();
+        bool CanStart(int d) => d == 0 || positions[d] - positions[d - 1] > 1;
+        bool CanEnd(int d) => d == digits.Length - 1 || positions[d + 1] - positions[d] > 1;
+
+        for (var first = 0; first < digits.Length; first++)
+        {
+            if (!CanStart(first))
+                continue;
+            for (var count = Math.Min(19, digits.Length - first); count >= 13; count--)
+            {
+                var last = first + count - 1;
+                if (!CanEnd(last) || !PassesLuhn(digits.AsSpan(first, count)))
+                    continue;
+                yield return (run.Index + positions[first], positions[last] - positions[first] + 1);
+                break;
+            }
+        }
+    }
+
+    private static bool PassesLuhn(ReadOnlySpan<int> digits)
+    {
+        if (digits.Length is < 13 or > 19)
+            return false;
+        var sum = 0;
+        for (var i = 0; i < digits.Length; i++)
+        {
+            var d = digits[digits.Length - 1 - i];
+            if (i % 2 == 1)
+            {
+                d *= 2;
+                if (d > 9) d -= 9;
+            }
+            sum += d;
+        }
+        return sum % 10 == 0;
+    }
+}

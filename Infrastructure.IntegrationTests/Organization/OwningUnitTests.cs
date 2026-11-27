@@ -291,8 +291,10 @@ public sealed class OwningUnitTests : OrganizationHarness
         await Send(new SetAgencyModuleCommand(ModuleCatalog.Incidents, Enabled: false, ExpectedVersion: 0));
         ActAs(OfficerA, AgencyA, RoleNames.Officer);
         Assert.True(CurrentUserHas(Permissions.RecordsWrite));
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+        // Refused as the agency's choice, naming the module, as the request guard says it (roadmap 1.3).
+        var off = await Assert.ThrowsAsync<ModuleSwitchedOffException>(() =>
             Send(new SetRecordOwningUnitCommand(InvolvementOwnerTypes.Incident, incident.Id, traffic)));
+        Assert.Equal(ModuleCatalog.Incidents, off.Module.Key);
 
         Assert.NotEqual(traffic, (await OwningUnitOfAsync(InvolvementOwnerTypes.Incident, incident.Id)).Record);
         Assert.NotEqual(theirTraffic, (await OwningUnitOfAsync(InvolvementOwnerTypes.Incident, theirs.Id)).Record);

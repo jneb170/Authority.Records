@@ -1,0 +1,183 @@
+using FluentValidation.Results;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.Configurations.Transfer;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Entities;
+
+namespace Modules.Records.Application.Configurations.Setup;
+
+/// <summary>
+/// The values agency setup asks for (roadmap 1.26). <see cref="State"/> and <see cref="TimeZoneId"/> are required; a null
+/// optional value takes its default.
+/// </summary>
+public sealed record AgencySetupChoices(
+    string State,
+    string TimeZoneId,
+    string? TimeDisplayFormat = null,
+    string? IncidentFormat = null,
+    string? ArrestFormat = null,
+    string? CitationFormat = null)
+{
+    /// <summary>The settings setup asks for, in the order it asks.</summary>
+    public static readonly IReadOnlyList<string> Keys =
+    [
+        ConfigurationKeys.AgencyState, ConfigurationKeys.TimeZoneId, ConfigurationKeys.TimeDisplayFormat,
+        ConfigurationKeys.IncidentFormat, ConfigurationKeys.ArrestFormat, ConfigurationKeys.CitationFormat,
+    ];
+
+    /// <summary>Each value by its setting's key, null where none was chosen.</summary>
+    public IEnumerable<(string Key, string? Value)> Values()
+    {
+        yield return (ConfigurationKeys.AgencyState, State);
+        yield return (ConfigurationKeys.TimeZoneId, TimeZoneId);
+        yield return (ConfigurationKeys.TimeDisplayFormat, TimeDisplayFormat);
+        yield return (ConfigurationKeys.IncidentFormat, IncidentFormat);
+        yield return (ConfigurationKeys.ArrestFormat, ArrestFormat);
+        yield return (ConfigurationKeys.CitationFormat, CitationFormat);
+    }
+}
+
+/// <summary>What applying an agency's defaults wrote: nothing when everything was already there.</summary>
+/// <param name="SettingsWritten">The setting keys stored.</param>
+/// <param name="PicklistsSeeded">The picklists given their default items.</param>
+public sealed record AgencyDefaultsResult(Guid AgencyId, IReadOnlyList<string> SettingsWritten, IReadOnlyList<string> PicklistsSeeded);
+
+/// <summary>
+/// Writes an agency's defaults (roadmap 1.26), shared by <see cref="SetUpAgencyCommand"/>,
+/// <see cref="ApplyAgencyDefaultsCommand"/> and the demo's nightly reset. Writes only what is missing, a soft-deleted
+/// setting counting as present (an administrator who reset it meant it), so running it again never overwrites a later
+/// change:
+/// <list type="bullet">
+/// <item>the required settings (state and time zone), and a chosen value that differs from its default; every other
+/// setting is left unset, so it follows its default;</item>
+/// <item>the default items of each picklist that is not an official code table and has no items in the agency yet (the
+/// rule the picklists already follow when first read), so a list the agency has shaped is never added to;</item>
+/// <item>nothing for roles (an agency with no stored role has the default permissions) and no charges (a Texas agency
+/// loads the DPS list from the Charges page, under its own permission).</item>
+/// </list>
+/// These tables have no agency query filter, so every read names the agency; only the soft-delete filter is lifted.
+/// </summary>
+public static class AgencyDefaults
+{
+    /// <summary>The choices that change nothing: the state and time zone an agency uses while they are unset.</summary>
+    public static readonly AgencySetupChoices Unchanged = new(ConfigurationKeys.DefaultAgencyState, ConfigurationKeys.DefaultTimeZoneId);
+
+    /// <summary>The refusals of <paramref name="choices"/> under the catalog's rules for the chosen state, keyed by setting.</summary>
+    public static List<ValidationFailure> Check(AgencySetupChoices choices, Guid agencyId, IAgencyRolePermissions roles)
+    {
+        var failures = new List<ValidationFailure>();
+        var stateDefinition = SettingsCatalog.Get(ConfigurationKeys.AgencyState);
+        var badState = string.IsNullOrWhiteSpace(choices.State) ? "Choose the agency's state." : stateDefinition.Validate(choices.State);
+        if (badState is not null)
+        {
+            failures.Add(new ValidationFailure(nameof(AgencySetupChoices.State), badState));
+            return failures;
+        }
+
+        var context = new SettingContext(StateProfile.FromConfigValue(stateDefinition.Canonical(choices.State)), agencyId, roles);
+        foreach (var (key, value) in choices.Values().Skip(1))
+        {
+            var field = FieldOf(key);
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                if (key == ConfigurationKeys.TimeZoneId)
+                    failures.Add(new ValidationFailure(field, "Choose the agency's time zone."));
+                continue;
+            }
+            if (SettingsCatalog.Get(key).Validate(value, context) is { } error)
+                failures.Add(new ValidationFailure(field, error));
+        }
+        return failures;
+    }
+
+    /// <summary>The request field that carries <paramref name="key"/>.</summary>
+    public static string FieldOf(string key) => key == ConfigurationKeys.AgencyState ? nameof(AgencySetupChoices.State) : key;
+
+    /// <summary>
+    /// Writes the missing defaults of <paramref name="agencyId"/> and saves, raising <c>AgencySetUpDomainEvent</c> when
+    /// anything was written. The choices must have passed <see cref="Check"/>.
+    /// </summary>
+    public static async Task<AgencyDefaultsResult> ApplyAsync(
+        IApplicationDbContext db, Guid jurisdictionId, Guid agencyId, AgencySetupChoices choices, bool newAgency,
+        CancellationToken cancellationToken, string? agencyName = null, string? agencyCode = null)
+    {
+        var stored = await db.AgencyConfigurations
+            .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+            .Where(c => c.JurisdictionId == jurisdictionId && c.AgencyId == agencyId)
+            .ToListAsync(cancellationToken);
+        var present = stored.Select(c => c.Key).ToHashSet(StringComparer.Ordinal);
+
+        var chosenState = StateProfile.FromConfigValue(SettingsCatalog.Get(ConfigurationKeys.AgencyState).Canonical(choices.State));
+        var written = new List<string>();
+        AgencyConfiguration? stateRow = stored.FirstOrDefault(c => c.Key == ConfigurationKeys.AgencyState);
+        foreach (var (key, value) in choices.Values())
+        {
+            if (present.Contains(key) || string.IsNullOrWhiteSpace(value))
+                continue;
+            var definition = SettingsCatalog.Get(key);
+            var canonical = definition.Canonical(value.Trim());
+            // A required setting is always stored; an optional one only when it is not the default.
+            if (!definition.Required && definition.IsDefault(canonical, chosenState))
+                continue;
+
+            var row = new AgencyConfiguration(jurisdictionId, agencyId, key, canonical);
+            db.AgencyConfigurations.Add(row);
+            written.Add(key);
+            if (key == ConfigurationKeys.AgencyState)
+                stateRow = row;
+        }
+
+        var seeded = await SeedPicklistsAsync(db, jurisdictionId, agencyId, cancellationToken);
+        if (written.Count == 0 && seeded.Count == 0)
+            return new AgencyDefaultsResult(agencyId, [], []);
+
+        // The agency's own trail starts with what setup applied, on its first setting.
+        var timeZone = stored.FirstOrDefault(c => c.Key == ConfigurationKeys.TimeZoneId && !c.IsDeleted)?.Value
+            ?? SettingsCatalog.Get(ConfigurationKeys.TimeZoneId).Canonical(choices.TimeZoneId.Trim());
+        stateRow!.RecordSetUp(timeZone, written, seeded, newAgency, agencyName, agencyCode);
+        // A state already stored is unchanged in this save, and only changed rows' events are collected.
+        if (!written.Contains(ConfigurationKeys.AgencyState))
+            db.AgencyConfigurations.Update(stateRow);
+
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex)
+        {
+            // Another request wrote one of these rows first (the unique indexes on key and on picklist value).
+            throw new DomainException(ImportAgencyConfigurationCommand.ConfigurationChangedCode,
+                "The agency's configuration changed while its defaults were being applied. Apply them again: only what is still missing is written.", ex);
+        }
+        return new AgencyDefaultsResult(agencyId, written, seeded);
+    }
+
+    /// <summary>The picklists setup gives their default items: every one with defaults that is not an official code table.</summary>
+    public static IEnumerable<string> SeededPicklists() =>
+        PicklistTypes.All.Where(t => !OfficialPicklists.Contains(t) && PicklistDefaults.For(t).Count > 0);
+
+    private static async Task<List<string>> SeedPicklistsAsync(
+        IApplicationDbContext db, Guid jurisdictionId, Guid agencyId, CancellationToken cancellationToken)
+    {
+        var withItems = (await db.PicklistItems
+                .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                .Where(p => p.JurisdictionId == jurisdictionId && p.AgencyId == agencyId)
+                .Select(p => p.PicklistType)
+                .Distinct()
+                .ToListAsync(cancellationToken))
+            .ToHashSet(StringComparer.Ordinal);
+
+        var seeded = new List<string>();
+        foreach (var type in SeededPicklists().Where(t => !withItems.Contains(t)))
+        {
+            var sortOrder = 0;
+            foreach (var (value, label) in PicklistDefaults.For(type))
+                db.PicklistItems.Add(new PicklistItem(jurisdictionId, agencyId, type, value, label, sortOrder++, isSystemDefault: true));
+            seeded.Add(type);
+        }
+        return seeded;
+    }
+}

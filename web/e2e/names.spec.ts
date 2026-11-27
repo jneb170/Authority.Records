@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './test';
 import { displayNameOf, signInAsVisitor, watchForErrors } from './helpers';
 
 test('search by part of a name, refine, and open the profile; Back restores the search', async ({ page }) => {
@@ -216,6 +216,32 @@ test('a new name starts from the search, shows the possible matches while typing
   await page.reload();
   await expect(page.getByRole('heading', { level: 1, name: new RegExp(`^${unique}, Quinn`) })).toBeVisible();
   await expect(page.getByText('Created.')).toHaveCount(0);
+  noErrors();
+});
+
+test('deleting a name leaves for the list, where the notice says so and keeps focus', async ({ page }) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  // A name of the test's own, so no other test's name is deleted.
+  const unique = `Zyd${Date.now().toString(36)}`;
+  await page.goto('/app/names/new');
+  await page.getByRole('textbox', { name: /Last name/ }).fill(unique);
+  await page.getByRole('textbox', { name: 'First name' }).fill('Dana');
+  await page.getByRole('button', { name: /Create name/ }).click();
+  await expect(page.getByRole('heading', { level: 1, name: new RegExp(`^${unique}, Dana`) })).toBeVisible();
+
+  await page.getByRole('button', { name: /^Modify/ }).click();
+  await page.getByRole('button', { name: 'Delete name' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Names' })).toBeVisible();
+  const notice = page.getByText(/Name No\. \d+ deleted\./);
+  await expect(notice).toBeVisible();
+  // The notice keeps focus once the page has settled: the shell's focus-on-navigate does not take it back to the
+  // heading for the replace navigation that clears the notice from history.
+  const wrapper = notice.locator('xpath=ancestor::div[@tabindex="-1"][1]');
+  await expect(wrapper).toBeFocused();
+  await page.waitForTimeout(500);
+  await expect(wrapper).toBeFocused();
   noErrors();
 });
 

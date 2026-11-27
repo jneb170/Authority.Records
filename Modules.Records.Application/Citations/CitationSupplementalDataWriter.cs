@@ -7,9 +7,13 @@ using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.Citations;
 
+/// <summary>
+/// Writes what a citation save keeps beside the citation, in tables of their own. Each step answers whether it changed
+/// anything, so the save can give the citation a new content version only when its content changed (1.25 slice C).
+/// </summary>
 internal static class CitationSupplementalDataWriter
 {
-    public static async Task ApplyOfficerProfileAsync(
+    public static async Task<bool> ApplyOfficerProfileAsync(
         IApplicationDbContext dbContext,
         Citation citation,
         CitationOfficerProfileInput? input,
@@ -20,10 +24,11 @@ internal static class CitationSupplementalDataWriter
 
         if (input is null)
         {
-            if (existing is not null)
-                dbContext.CitationOfficerProfiles.Remove(existing);
+            if (existing is null)
+                return false;
 
-            return;
+            dbContext.CitationOfficerProfiles.Remove(existing);
+            return true;
         }
 
         if (existing is null)
@@ -38,9 +43,10 @@ internal static class CitationSupplementalDataWriter
                 input.Title,
                 input.BadgeOrIdentifier,
                 input.UnitNumber));
-            return;
+            return true;
         }
 
+        var before = (existing.SourceNameId, existing.SourceNameRecordNumber, existing.OfficerName, existing.Title, existing.BadgeOrIdentifier, existing.UnitNumber);
         existing.UpdateDetails(
             input.SourceNameId,
             input.SourceNameRecordNumber,
@@ -48,9 +54,10 @@ internal static class CitationSupplementalDataWriter
             input.Title,
             input.BadgeOrIdentifier,
             input.UnitNumber);
+        return before != (existing.SourceNameId, existing.SourceNameRecordNumber, existing.OfficerName, existing.Title, existing.BadgeOrIdentifier, existing.UnitNumber);
     }
 
-    public static async Task ApplyVehicleAsync(
+    public static async Task<bool> ApplyVehicleAsync(
         IApplicationDbContext dbContext,
         Citation citation,
         CitationVehicleInput? input,
@@ -61,10 +68,11 @@ internal static class CitationSupplementalDataWriter
 
         if (input is null)
         {
-            if (existing is not null)
-                dbContext.CitationVehicles.Remove(existing);
+            if (existing is null)
+                return false;
 
-            return;
+            dbContext.CitationVehicles.Remove(existing);
+            return true;
         }
 
         if (existing is null)
@@ -82,9 +90,10 @@ internal static class CitationSupplementalDataWriter
                 input.Color,
                 input.IsCommercial,
                 input.CarriesHazardousMaterial));
-            return;
+            return true;
         }
 
+        var before = Vehicle(existing);
         existing.UpdateDetails(
             input.PlateNumber,
             input.PlateStateId,
@@ -95,9 +104,13 @@ internal static class CitationSupplementalDataWriter
             input.Color,
             input.IsCommercial,
             input.CarriesHazardousMaterial);
+        return Vehicle(existing) != before;
     }
 
-    public static async Task ApplyTexasDetailsAsync(
+    private static CitationVehicleInput Vehicle(CitationVehicle v) => new(
+        v.PlateNumber, v.PlateStateId, v.PlateYear, v.ModelYear, v.Make, v.Style, v.Color, v.IsCommercial, v.CarriesHazardousMaterial);
+
+    public static async Task<bool> ApplyTexasDetailsAsync(
         IApplicationDbContext dbContext,
         Citation citation,
         CitationTexasDetailsInput? input,
@@ -107,17 +120,18 @@ internal static class CitationSupplementalDataWriter
         // nor removed: rows from when the agency was in Texas are kept as they were.
         var settings = await AgencyStateSettings.GetAsync(dbContext, citation.AgencyId, cancellationToken);
         if (!settings.State.HasTexasCitationForm)
-            return;
+            return false;
 
         var existing = await dbContext.CitationTexasDetails
             .FirstOrDefaultAsync(details => details.CitationId == citation.Id, cancellationToken);
 
         if (input is null)
         {
-            if (existing is not null)
-                dbContext.CitationTexasDetails.Remove(existing);
+            if (existing is null)
+                return false;
 
-            return;
+            dbContext.CitationTexasDetails.Remove(existing);
+            return true;
         }
 
         if (existing is null)
@@ -128,19 +142,21 @@ internal static class CitationSupplementalDataWriter
                 citation.Id,
                 input.DocketNumber,
                 input.PageNumber));
-            return;
+            return true;
         }
 
+        var before = (existing.DocketNumber, existing.PageNumber);
         existing.UpdateDetails(
             input.DocketNumber,
             input.PageNumber);
+        return before != (existing.DocketNumber, existing.PageNumber);
     }
 
     /// <param name="previousCourtAppearanceZone">
     /// The zone the stored appearance time was read in before this save (the citation's court appearance zone, else its
     /// own), so the audit entry names the old time in its own zone when this save moved the zone (#219).
     /// </param>
-    public static async Task ApplyOffenseDetailsAsync(
+    public static async Task<bool> ApplyOffenseDetailsAsync(
         IApplicationDbContext dbContext,
         Citation citation,
         CitationOffenseDetailsInput? input,
@@ -158,9 +174,10 @@ internal static class CitationSupplementalDataWriter
                     existing.CourtAppearanceDateTime, null, existing.DefendantDemandedEarlierHearing, false,
                     previousCourtAppearanceZone);
                 dbContext.CitationOffenseDetails.Remove(existing);
+                return true;
             }
 
-            return;
+            return false;
         }
 
         // The demand for an earlier hearing is kept only where the state's law lets it lift the minimum days
@@ -201,9 +218,10 @@ internal static class CitationSupplementalDataWriter
                 input.AcceptedBondNotes,
                 input.ReceiptNumber,
                 demandedEarlierHearing));
-            return;
+            return true;
         }
 
+        var before = Offense(existing);
         existing.UpdateDetails(
             input.ViolationSourceTypeId,
             input.ViolationSection,
@@ -222,21 +240,28 @@ internal static class CitationSupplementalDataWriter
             input.AcceptedBondNotes,
             input.ReceiptNumber,
             demandedEarlierHearing);
+        return Offense(existing) != before;
     }
+
+    private static CitationOffenseDetailsInput Offense(CitationOffenseDetails d) => new(
+        d.ViolationSourceTypeId, d.ViolationSection, d.ViolationGroupId, d.PrimaryViolationDescription, d.SpeedMph, d.ZoneMph,
+        d.SpeedBandId, d.NarrativeOtherViolations, d.OccurredAtText, d.CourtAppearanceDateTime, d.CourtAppearanceLocationId,
+        d.AffidavitSignedDate, d.ComplainantSignatureText, d.DefendantSignatureText, d.AcceptedBondNotes, d.ReceiptNumber,
+        d.DefendantDemandedEarlierHearing);
 
     /// <summary>
     /// Reconciles the Manual violation flags for a citation to exactly <paramref name="desiredKeys"/>.
     /// A null set leaves all flags untouched. Charge-derived flags (Source != Manual) are never
     /// added or removed here — they are owned by the (future) charge-derivation path.
     /// </summary>
-    public static async Task ApplyViolationFlagsAsync(
+    public static async Task<bool> ApplyViolationFlagsAsync(
         IApplicationDbContext dbContext,
         Citation citation,
         IReadOnlyCollection<ViolationFlagKey>? desiredKeys,
         CancellationToken cancellationToken)
     {
         if (desiredKeys is null)
-            return;
+            return false;
 
         var desired = desiredKeys.Distinct().ToHashSet();
 
@@ -254,8 +279,10 @@ internal static class CitationSupplementalDataWriter
 
         // Add manual flags the officer newly ticked (skip any already present from any source).
         var existingAnyKeys = existing.Select(flag => flag.Key).ToHashSet();
+        var changed = toRemove.Count > 0;
         foreach (var key in desired.Where(key => !existingManualKeys.Contains(key) && !existingAnyKeys.Contains(key)))
         {
+            changed = true;
             dbContext.CitationViolationFlags.Add(new CitationViolationFlag(
                 citation.JurisdictionId,
                 citation.AgencyId,
@@ -263,5 +290,7 @@ internal static class CitationSupplementalDataWriter
                 key,
                 ViolationFlagSource.Manual));
         }
+
+        return changed;
     }
 }

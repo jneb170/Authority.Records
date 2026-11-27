@@ -20,7 +20,7 @@ public sealed class SetAgencyRolePermissionsValidator : AbstractValidator<SetAge
         RuleForEach(c => c.Permissions)
             .Must(p => AgencyPermissions.Contains(p))
             .WithMessage((_, p) => Permissions.IsJurisdictionLevel(p ?? "")
-                ? $"\"{p}\" belongs to the Super role and cannot be given to an agency role."
+                ? $"\"{p}\" is a jurisdiction-level power (the Super role's, or a jurisdiction admin's) and cannot be given to an agency role."
                 : $"\"{p}\" is not a permission.");
 
         RuleFor(c => c)

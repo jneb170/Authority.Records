@@ -74,6 +74,16 @@ export const locationListQuery = (params: LocationListParams) =>
     placeholderData: keepPreviousData,
   });
 
+// Locations being deleted from this screen. Their reads wait while the delete runs: a re-read that the lock's release
+// starts in the same tick would otherwise reach the server after the delete and answer 404.
+const beingDeleted = new Set<string>();
+export const locationDeletion = {
+  begin: (id: string) => void beingDeleted.add(id),
+  end: (id: string) => void beingDeleted.delete(id),
+};
+/** `enabled` for the reads of one location, evaluated when a fetch is decided rather than at the last render. */
+export const unlessDeleted = (id: string) => () => !beingDeleted.has(id);
+
 export const locationQuery = (id: string) =>
   queryOptions({
     queryKey: locationKeys.detail(id),
