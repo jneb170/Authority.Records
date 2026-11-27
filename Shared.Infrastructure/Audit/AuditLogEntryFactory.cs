@@ -414,6 +414,17 @@ internal static class AuditLogEntryFactory
             return new AuditLogMetadata(severity, "Incident", "Nibrs" + nibrs.Segment + nibrs.Change, $"{what} {verb}.");
         }
 
+        // Vehicle plates (roadmap 1.9): ids only, never the plate (D21), so the message says what happened to "a plate".
+        switch (domainEvent)
+        {
+            case VehiclePlateRecordedDomainEvent:
+                return new AuditLogMetadata("Information", "Vehicle", "PlateRecorded", "Vehicle plate recorded.");
+            case VehiclePlateEndedDomainEvent:
+                return new AuditLogMetadata("Information", "Vehicle", "PlateEnded", "Vehicle plate ended.");
+            case VehiclePlateRemovedDomainEvent:
+                return new AuditLogMetadata("Warning", "Vehicle", "PlateRemoved", "Vehicle plate removed as entered in error.");
+        }
+
         // NIBRS arrestee fields (roadmap 1.2): the data elements that changed, never their values, as
         // for the incident's victims and offenders. The link flag says whether the record clears the incident.
         switch (domainEvent)

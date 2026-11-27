@@ -65,6 +65,14 @@ public static class Permissions
     /// <summary>Delete and restore property items. Supervisory: an item may be on another agency's report.</summary>
     public const string PropertyDelete = "property.delete";
 
+    // Master vehicle index (roadmap 1.9). What a vehicle did on a report (suspect vehicle, towed) is the
+    // report's and needs records.write; a stolen or recovered vehicle is property (1.9, D24).
+    public const string VehicleRead = "vehicle.read";
+    public const string VehicleWrite = "vehicle.write";
+    /// <summary>Delete and restore vehicles. Supervisory: a vehicle may be on another agency's report.</summary>
+    public const string VehicleDelete = "vehicle.delete";
+    /// <summary>Record or remove a vehicle status the agency marks as supervised (default: released), roadmap 1.9 D8.</summary>
+    public const string VehicleSupervise = "vehicle.supervise";
     // Protection orders (roadmap 1.18). An agency record whose parties link to the shared name index. Officers read
     // orders and record service; entering an order from the court's document is a records task. The protected
     // person's contact details and the protected places' descriptions are confidential and need their own permission.
@@ -159,6 +167,7 @@ public static class Permissions
         NameRead, NameWrite, NameDelete, NameMerge,
         LocationRead, LocationWrite, LocationDelete,
         PropertyRead, PropertyWrite, PropertyDelete,
+        VehicleRead, VehicleWrite, VehicleDelete, VehicleSupervise,
         ProtectionOrderRead, ProtectionOrderServe, ProtectionOrderWrite, ProtectionOrderConfidential, ProtectionOrderDelete,
         RecordsRead, RecordsWrite, RecordsDelete, RecordsPrint, RecordsExport,
         CaseRead, CaseWork, CaseSupervise,

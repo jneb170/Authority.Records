@@ -259,6 +259,12 @@ public static class ConfigurationKeys
     public const string PropertyStolenNotice = "PropertyStolenNotice";
 
     /// <summary>
+    /// What every vehicle record must carry (roadmap 1.9, D9): a comma-separated list of
+    /// <see cref="VehicleRequiredFields"/> codes, or "None" (default).
+    /// </summary>
+    public const string VehicleRequiredFields = "VehicleRequiredFields";
+
+    /// <summary>
     /// How many days before its stated expiry an order in effect is flagged "expiring soon" on lists and name records
     /// (roadmap 1.18, D15). Whole number 0 to 90; 0 switches the flag off. Read through
     /// <c>ProtectionOrderSettings.ExpiringSoonDays</c>.
