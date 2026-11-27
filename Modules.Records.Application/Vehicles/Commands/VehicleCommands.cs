@@ -33,10 +33,8 @@ public sealed record CreateVehicleCommand(
     public override string ToString() => nameof(CreateVehicleCommand);
 }
 
-public sealed record CreateVehicleResult(Guid Id, long RecordNumber) : IAuditSubject
-{
-    public AuditSubject GetAuditSubject() => new(AuditSubjects.Vehicle, Id, RecordNumber);
-}
+// The audit trail records a successful create through its change rows, so the result names no record of its own.
+public sealed record CreateVehicleResult(Guid Id, long RecordNumber);
 
 public sealed class CreateVehicleCommandValidator : AbstractValidator<CreateVehicleCommand>
 {
@@ -45,6 +43,7 @@ public sealed class CreateVehicleCommandValidator : AbstractValidator<CreateVehi
         RuleFor(x => x.Details).NotNull().SetValidator(new VehicleDetailsValidator());
         RuleFor(x => x.Plate!).SetValidator(new VehiclePlateInputValidator()).When(x => x.Plate is not null);
         RuleFor(x => x.VinOverrideReason).MaximumLength(VehicleVinOverrideAudit.ReasonMaxLength);
+        VehicleReasonRules.KeepVinOut(this, x => x.VinOverrideReason, x => x.Details);
         VehicleSourceRules.Apply(this, x => x.CreatedFromOwnerType, x => x.CreatedFromOwnerId);
     }
 }
@@ -121,6 +120,7 @@ public sealed class UpdateVehicleDetailsCommandValidator : AbstractValidator<Upd
         RuleFor(x => x.VehicleId).NotEmpty();
         RuleFor(x => x.Details).NotNull().SetValidator(new VehicleDetailsValidator());
         RuleFor(x => x.VinOverrideReason).MaximumLength(VehicleVinOverrideAudit.ReasonMaxLength);
+        VehicleReasonRules.KeepVinOut(this, x => x.VinOverrideReason, x => x.Details);
     }
 }
 
@@ -245,8 +245,14 @@ public sealed class VehiclePlateHandlers :
     {
         var vehicle = await VehicleRules.FindAsync(_db, _tenantProvider, request.VehicleId, cancellationToken);
         VehicleCommandSupport.EnsurePlateVisible(vehicle, request.PlateId, _tenantProvider.GetAgencyId());
+        var presentBefore = VehicleRequiredFields.Present(vehicle, hasPlate: vehicle.GetCurrentPlates().Count > 0);
+        var agencyId = _tenantProvider.GetAgencyId();
         vehicle.EndPlate(request.PlateId, request.ToDate, _modificationContext,
-            await VehicleRules.AgencyTodayAsync(_db, _tenantProvider.GetAgencyId(), cancellationToken));
+            await VehicleRules.AgencyTodayAsync(_db, agencyId, cancellationToken));
+
+        // Ending the last current plate clears the plate, which an agency may require (D9).
+        var settings = await VehicleSettings.GetAsync(_db, agencyId, cancellationToken);
+        VehicleRules.EnsureRequiredFields(settings.RequiredFields, vehicle, presentBefore);
         await _db.SaveChangesAsync(cancellationToken);
     }
 
@@ -254,8 +260,14 @@ public sealed class VehiclePlateHandlers :
     {
         var vehicle = await VehicleRules.FindAsync(_db, _tenantProvider, request.VehicleId, cancellationToken);
         VehicleCommandSupport.EnsurePlateVisible(vehicle, request.PlateId, _tenantProvider.GetAgencyId());
+        var presentBefore = VehicleRequiredFields.Present(vehicle, hasPlate: vehicle.GetCurrentPlates().Count > 0);
         var wasIdentified = vehicle.IsIdentified;
         vehicle.RemovePlate(request.PlateId, _modificationContext);
+
+        // D9: removing the only plate may leave nothing at all to describe the vehicle, or clear a required plate.
+        VehicleRequiredFields.EnsureDescribed(vehicle, hasPlate: vehicle.Plates.Any(p => !p.IsRemoved));
+        var settings = await VehicleSettings.GetAsync(_db, _tenantProvider.GetAgencyId(), cancellationToken);
+        VehicleRules.EnsureRequiredFields(settings.RequiredFields, vehicle, presentBefore);
         await VehicleRules.EnsureMayLoseIdentityAsync(_db, _tenantProvider, vehicle, wasIdentified, cancellationToken);
         await _db.SaveChangesAsync(cancellationToken);
     }

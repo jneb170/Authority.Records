@@ -115,3 +115,28 @@ internal static class VehicleSourceRules
             .WithMessage("A source report needs both its type and its id.");
     }
 }
+
+/// <summary>
+/// A reason is kept in clear in the audit trail, which every agency of the jurisdiction may search, so it must not
+/// repeat the VIN it explains (D21): the request's criteria hold the VIN only as a token.
+/// </summary>
+internal static class VehicleReasonRules
+{
+    public static void KeepVinOut<T>(
+        AbstractValidator<T> validator,
+        System.Linq.Expressions.Expression<Func<T, string?>> reason,
+        Func<T, VehicleDetailsInput?> details)
+    {
+        validator.RuleFor(reason)
+            .Must((request, text) => !RepeatsVin(text, details(request)))
+            .WithMessage("Leave the VIN out of the reason: the reason is kept in the audit trail as written.");
+    }
+
+    internal static bool RepeatsVin(string? text, VehicleDetailsInput? details)
+    {
+        var vin = details?.VinState == VehicleVinStates.Known ? VehicleNumbers.NormalizeVin(details.Vin) : null;
+        if (vin is null || vin.Length < VehicleNumbers.VinMinLength)
+            return false;
+        return PropertyNumbers.Normalize(text)?.Contains(vin, StringComparison.Ordinal) == true;
+    }
+}

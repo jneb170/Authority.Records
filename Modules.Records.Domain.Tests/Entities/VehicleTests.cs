@@ -173,6 +173,11 @@ public sealed class VehicleTests
         Assert.False(plate.IsCurrent);
         Assert.Empty(vehicle.GetCurrentPlates());
         Assert.True(vehicle.IsIdentified); // an ended plate still identifies the vehicle
+
+        // Its end date is history: a second end is refused, not written over the first.
+        var again = Assert.Throws<DomainException>(() => vehicle.EndPlate(plate.Id, new DateTime(2026, 6, 15), Context(), Today));
+        Assert.Equal("vehicle.plate.ended", again.Code);
+        Assert.Equal(new DateTime(2026, 6, 1), plate.ToDate);
     }
 
     [Fact]

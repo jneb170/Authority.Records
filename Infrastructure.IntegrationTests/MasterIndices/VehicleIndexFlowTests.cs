@@ -192,6 +192,47 @@ public sealed class VehicleIndexFlowTests : MasterIndexHarness
     {
         ActAs(UserA, AgencyA);
         await Assert.ThrowsAsync<DomainException>(() => Send(new CreateVehicleCommand(new VehicleDetailsInput())));
+
+        // Nor may removing its only plate leave a vehicle with nothing (D9's floor).
+        var plateOnly = await Send(new CreateVehicleCommand(new VehicleDetailsInput(), Plate(state: null)));
+        var plate = Assert.Single((await Send(new GetVehicleByIdQuery(plateOnly.Id)))!.Plates);
+        await Assert.ThrowsAsync<DomainException>(() => Send(new RemoveVehiclePlateCommand(plateOnly.Id, plate.Id)));
+        Assert.False(Assert.Single((await Send(new GetVehicleByIdQuery(plateOnly.Id)))!.Plates).IsRemoved);
+    }
+
+    [Fact]
+    public async Task ARequiredPlate_CannotBeEndedOrRemovedWhenItIsTheLastCurrentOne()
+    {
+        await AddStatesAsync();
+        await SetAsync(AgencyA, ConfigurationKeys.VehicleRequiredFields, "Plate");
+        ActAs(UserA, AgencyA);
+        var created = await Send(new CreateVehicleCommand(Accord(), Plate("OLD123")));
+        var old = Assert.Single((await Send(new GetVehicleByIdQuery(created.Id)))!.Plates);
+
+        await Assert.ThrowsAsync<DomainException>(
+            () => Send(new EndVehiclePlateCommand(created.Id, old.Id, DateTime.UtcNow.Date.AddDays(-1))));
+        await Assert.ThrowsAsync<DomainException>(() => Send(new RemoveVehiclePlateCommand(created.Id, old.Id)));
+
+        // With the new plate recorded first, the old one comes off.
+        await Send(new RecordVehiclePlateCommand(created.Id, Plate("NEW456")));
+        await Send(new EndVehiclePlateCommand(created.Id, old.Id, DateTime.UtcNow.Date.AddDays(-1)));
+
+        // Agency B requires no plate, so it may end A's last current plate (D9: B's setting, not A's).
+        var current = (await Send(new GetVehicleByIdQuery(created.Id)))!.Plates.Single(p => p.IsCurrent);
+        ActAs(UserB, AgencyB);
+        await Send(new EndVehiclePlateCommand(created.Id, current.Id, DateTime.UtcNow.Date.AddDays(-1)));
+    }
+
+    [Fact]
+    public async Task AVinOverrideReason_MayNotRepeatTheVin()
+    {
+        ActAs(UserA, AgencyA);
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => Send(new CreateVehicleCommand(
+            Accord(BadCheckDigitVin), VinOverrideReason: $"Read from the door jamb as {BadCheckDigitVin.ToLowerInvariant()[..8]}-{BadCheckDigitVin[8..]}")));
+        var created = await Send(new CreateVehicleCommand(Accord(BadCheckDigitVin), VinOverrideReason: "Read from the door jamb"));
+
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => Send(new UpdateVehicleDetailsCommand(
+            created.Id, Accord("1HGCM82633A00435"), VinOverrideReason: "Typed 1HGCM82633A00435 from the title")));
     }
 
     [Fact]
@@ -227,12 +268,23 @@ public sealed class VehicleIndexFlowTests : MasterIndexHarness
     }
 
     [Fact]
-    public async Task APlate_NeedsAStateFromTheAgencyList_OrSaysItIsUnknown()
+    public async Task APlate_NeedsAStateFromTheAgencyList_OrAPostalCodeWhenItHasNone_OrSaysItIsUnknown()
     {
+        // Agency A has loaded no states: a US postal code stands in for the list, as the NIEM table does for makes.
         ActAs(UserA, AgencyA);
-        await Assert.ThrowsAsync<DomainException>(() => Send(new CreateVehicleCommand(Accord(), Plate())));
+        await Send(new CreateVehicleCommand(Accord(), Plate()));
+        await Assert.ThrowsAsync<DomainException>(
+            () => Send(new CreateVehicleCommand(Accord("1M8GDM9AXKP042788"), Plate("XYZ789", state: "ZZ"))));
 
-        var unknown = await Send(new CreateVehicleCommand(Accord(), Plate(state: null)));
+        // Agency B has a list, so only its active states are accepted.
+        await AddPicklistCodeAsync(AgencyB, PicklistTypes.State, "OK", "Oklahoma");
+        ActAs(UserB, AgencyB);
+        await Assert.ThrowsAsync<DomainException>(
+            () => Send(new CreateVehicleCommand(Accord("1M8GDM9AXKP042788"), Plate("XYZ789"))));
+        await Send(new CreateVehicleCommand(Accord("1M8GDM9AXKP042788"), Plate("XYZ789", state: "OK")));
+
+        ActAs(UserA, AgencyA);
+        var unknown = await Send(new CreateVehicleCommand(Accord(null), Plate("UNK111", state: null)));
         Assert.Null(Assert.Single((await Send(new GetVehicleByIdQuery(unknown.Id)))!.Plates).StateCode);
 
         await Assert.ThrowsAsync<FluentValidation.ValidationException>(
@@ -280,6 +332,32 @@ public sealed class VehicleIndexFlowTests : MasterIndexHarness
         await Send(new ReleaseVehicleLockCommand(created.Id));
         await using var db = CreateDb();
         Assert.False((await db.VehicleReadModels.SingleAsync(r => r.Id == created.Id)).IsLocked);
+    }
+
+    [Fact]
+    public async Task TakeOverAndRenew_WithinTheHoldersAgencyOnly()
+    {
+        var colleague = Guid.NewGuid();
+        ActAs(UserA, AgencyA);
+        var created = await Send(new CreateVehicleCommand(Accord()));
+        await Send(new AcquireVehicleLockCommand(created.Id));
+        await Send(new RenewVehicleLockCommand(created.Id));
+
+        // Another agency may not take over a live lock: only the holder's agency can (shared record).
+        ActAs(UserB, AgencyB);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(
+            () => Send(new TakeOverVehicleLockCommand(created.Id, "Officer went off shift")));
+
+        // A colleague in the holder's agency may not renew it, but may take it over with a reason.
+        ActAs(colleague, AgencyA);
+        await Assert.ThrowsAsync<DomainException>(() => Send(new RenewVehicleLockCommand(created.Id)));
+        await Send(new TakeOverVehicleLockCommand(created.Id, "Officer went off shift"));
+
+        var seen = (await Send(new GetVehicleByIdQuery(created.Id)))!;
+        Assert.Equal(colleague, seen.LockedByUserId);
+        await using var db = CreateDb();
+        Assert.Equal(AgencyA, (await db.Vehicles.SingleAsync(v => v.Id == created.Id)).LockedByAgencyId);
+        Assert.Equal(colleague, (await db.VehicleReadModels.SingleAsync(r => r.Id == created.Id)).LockedByUserId);
     }
 
     [Fact]

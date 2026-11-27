@@ -61,7 +61,11 @@ internal static class VehicleRules
         await EnsureNcicCodeAsync(db, tenantProvider, PicklistTypes.VehicleColor, details.SecondaryColorCode, existing?.SecondaryColorCode, "colour", "vehicle.color", cancellationToken);
     }
 
-    /// <summary>The plate's state is an active value of the agency's State picklist, and its type an NCIC plate type.</summary>
+    /// <summary>
+    /// The plate's type is an NCIC plate type, and its state an active value of the agency's State picklist or, when
+    /// the agency has loaded no states, a US postal code (<see cref="UsStates"/>), as the NIEM table stands in for the
+    /// NCIC tables (D3). A plate from Canada or Mexico needs the agency's list.
+    /// </summary>
     public static async Task EnsurePlateCodesAsync(
         IApplicationDbContext db, ITenantProvider tenantProvider, VehiclePlateDetails plate, CancellationToken cancellationToken)
     {
@@ -71,9 +75,10 @@ internal static class VehicleRules
         if (state is null)
             return;
         var agencyId = tenantProvider.GetAgencyId();
-        var known = await db.PicklistItems.AsNoTracking().AnyAsync(
-            p => p.AgencyId == agencyId && p.PicklistType == PicklistTypes.State && p.IsActive && p.Value == state,
-            cancellationToken);
+        var states = db.PicklistItems.AsNoTracking().Where(p => p.AgencyId == agencyId && p.PicklistType == PicklistTypes.State);
+        var known = await states.AnyAsync(cancellationToken)
+            ? await states.AnyAsync(p => p.IsActive && p.Value == state, cancellationToken)
+            : UsStates.All.Any(s => s.Code == state);
         if (!known)
             throw new DomainException("vehicle.plate.state", "The plate's state is not an active state in this agency's list.");
     }

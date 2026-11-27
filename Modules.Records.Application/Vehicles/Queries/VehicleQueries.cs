@@ -55,7 +55,8 @@ public sealed class GetVehicleHandlers :
 
         var agencyId = _tenantProvider.GetAgencyId();
         // A shared vehicle's lock is judged by the holder's agency's timeout, as the lock commands judge it, so
-        // the page shows a lock exactly when Modify would be refused.
+        // the page shows a lock exactly when acquiring it (the Modify button) would be refused. A save sent
+        // without acquiring the lock is refused while anyone else's lock is on the row, expired or not.
         var lockTimeout = await LockTimeoutResolver.ResolveAsync(_db, vehicle.LockedByAgencyId ?? agencyId, cancellationToken);
         return await VehicleDtoMapper.ToDtoAsync(_db, _tenantProvider, vehicle, vehicle.GetActiveLockHolder(lockTimeout), cancellationToken);
     }

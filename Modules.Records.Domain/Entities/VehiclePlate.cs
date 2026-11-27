@@ -117,6 +117,10 @@ public sealed class VehiclePlate : Entity
     {
         if (IsRemoved)
             throw new DomainException("vehicle.plate.removed", "A removed plate cannot be changed.");
+        // The plate's history is kept, never rewritten (D4): a wrong end date is corrected by removing the plate
+        // and recording it again.
+        if (ToDate is not null)
+            throw new DomainException("vehicle.plate.ended", "This plate has already come off the vehicle.");
         var to = toDate.Date;
         if (to > today.Date)
             throw new DomainException("vehicle.plate.dates", "A plate's dates cannot be after today.");
