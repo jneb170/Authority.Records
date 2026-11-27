@@ -35,6 +35,14 @@ public sealed record GetWarrantsPageQuery(
     Guid? TypeId = null,
     WarrantStateFileOwner? StateFileOwner = null,
     bool PastStatedExpiryOnly = false,
+    // The validation worklist (D18): active warrants this agency enters whose validation falls due within this many days
+    // (0 = overdue or due today). Null: no validation filter.
+    int? ValidationDueWithinDays = null,
+    bool CheckPendingOnly = false,
+    bool StateClearPendingOnly = false,
+    // Anything a person must act on: found no longer valid, not confirmed, a late recall, located, a deceased subject,
+    // the state file clear pending (D5, D18, D19, D31, D33, D34).
+    bool NeedsAttentionOnly = false,
     Guid? SubjectNameId = null,
     DateOnly? ReceivedFrom = null,
     DateOnly? ReceivedTo = null,
@@ -90,6 +98,7 @@ public sealed class GetWarrantsPageQueryValidator : AbstractValidator<GetWarrant
         RuleFor(x => x.Search).MaximumLength(Warrant.WarrantNumberMaxLength);
         RuleForEach(x => x.Statuses).IsInEnum();
         RuleFor(x => x.StateFileOwner).IsInEnum().When(x => x.StateFileOwner is not null);
+        RuleFor(x => x.ValidationDueWithinDays).InclusiveBetween(0, 365).When(x => x.ValidationDueWithinDays is not null);
     }
 }
 
@@ -133,6 +142,15 @@ public sealed class GetWarrantHandlers :
 
 public sealed class GetWarrantsPageHandler : IRequestHandler<GetWarrantsPageQuery, PagedResult<WarrantListItemDto>>
 {
+    private static readonly WarrantStateFileEntryKind?[] StateClearKinds =
+        [WarrantStateFileEntryKind.Entered, WarrantStateFileEntryKind.Modified, WarrantStateFileEntryKind.Located];
+
+    /// <summary>D19 in SQL: closed here while the latest state file entry still says it is in the state file.</summary>
+    private static readonly System.Linq.Expressions.Expression<Func<Warrant, bool>> StateClearPending = w =>
+        w.WarrantStatus != WarrantStatus.Active && StateClearKinds.Contains(
+            w.StateFileEntries.Where(e => e.WithdrawnAtUtc == null).OrderByDescending(e => e.On).ThenByDescending(e => e.RecordedAtUtc)
+                .Select(e => (WarrantStateFileEntryKind?)e.Kind).FirstOrDefault());
+
     private readonly IApplicationDbContext _db;
     private readonly ITenantProvider _tenant;
 
@@ -159,6 +177,37 @@ public sealed class GetWarrantsPageHandler : IRequestHandler<GetWarrantsPageQuer
             query = query.Where(w => w.StateFileOwner == owner);
         if (request.PastStatedExpiryOnly)
             query = query.Where(w => w.WarrantStatus == WarrantStatus.Active && w.ExpiresOn != null && w.ExpiresOn < today);
+        if (request.ValidationDueWithinDays is { } window)
+        {
+            // The same rule as WarrantValidationDue.DueOn, inverted into base-date cutoffs computed here (D18).
+            var cutoff = today.AddDays(window);
+            var firstBase = WarrantValidationDue.LatestFirstBase(cutoff, agency.FirstValidationDays);
+            var validationBase = WarrantValidationDue.LatestValidationBase(cutoff, agency.ValidationMonths);
+            query = query.Where(w => w.WarrantStatus == WarrantStatus.Active && w.StateFileOwner == WarrantStateFileOwner.ThisAgency
+                && ((!w.ValidationBaseIsValidation && w.ValidationBaseOn <= firstBase)
+                    || (w.ValidationBaseIsValidation && w.ValidationBaseOn <= validationBase)));
+        }
+        if (request.CheckPendingOnly)
+            query = query.Where(w => w.WarrantStatus == WarrantStatus.Active && w.StateFileOwner == WarrantStateFileOwner.ThisAgency
+                && !w.SecondPartyChecks.Any(c => c.SupersededAtUtc == null));
+        if (request.StateClearPendingOnly)
+            query = query.Where(StateClearPending);
+        if (request.NeedsAttentionOnly)
+        {
+            var names = _db.Names;
+            query = query.Where(w =>
+                w.StatusEntries.Any(s => s.WithdrawnAtUtc == null && s.IsLateRecall)
+                || (w.WarrantStatus == WarrantStatus.Active && (
+                    w.Locates.Any(l => l.WithdrawnAtUtc == null)
+                    || w.Confirmations.Where(c => c.WithdrawnAtUtc == null).OrderByDescending(c => c.ConfirmedAtUtc).ThenByDescending(c => c.RecordedAtUtc)
+                        .Select(c => (WarrantConfirmationOutcome?)c.Outcome).FirstOrDefault() == WarrantConfirmationOutcome.NotConfirmed
+                    || w.Validations.Where(v => v.WithdrawnAtUtc == null).OrderByDescending(v => v.ValidatedOn).ThenByDescending(v => v.RecordedAtUtc)
+                        .Select(v => (WarrantValidationOutcome?)v.Outcome).FirstOrDefault() == WarrantValidationOutcome.NoLongerValid
+                    || names.Any(n => n.Id == w.SubjectNameId && n.DeceasedDate != null)))
+                || (w.WarrantStatus != WarrantStatus.Active && StateClearKinds.Contains(
+                    w.StateFileEntries.Where(e => e.WithdrawnAtUtc == null).OrderByDescending(e => e.On).ThenByDescending(e => e.RecordedAtUtc)
+                        .Select(e => (WarrantStateFileEntryKind?)e.Kind).FirstOrDefault())));
+        }
         if (request.SubjectNameId is { } nameId)
             query = query.Where(w => w.SubjectNameId == nameId);
         if (request.ReceivedFrom is { } receivedFrom)
@@ -192,6 +241,46 @@ public sealed class GetWarrantsPageHandler : IRequestHandler<GetWarrantsPageQuer
         var (rows, totalCount, page) = await ordered.ReadPageAsync(request.PageNumber, request.PageSize, cancellationToken);
         var presenter = await WarrantPresenter.LoadAsync(_db, agency, rows, DateTime.UtcNow, cancellationToken, withLinks: false);
         return new PagedResult<WarrantListItemDto>(rows.Select(presenter.ToListItem).ToList(), totalCount, page, request.PageSize);
+    }
+}
+
+/// <summary>
+/// The warrants an arrest served (for the arrest page). Needs <see cref="Permissions.ArrestRead"/> and the arrest visible
+/// to the caller, checked in the handler; a warrant the caller cannot see (sealed) is not listed.
+/// </summary>
+[RequiresPermission(Permissions.WarrantRead)]
+[Audited(AuditKind.Search, Subject = AuditSubjects.Arrest, SubjectKey = nameof(ArrestId))]
+public sealed record GetWarrantsServedByArrestQuery(Guid ArrestId) : IRequest<IReadOnlyList<WarrantListItemDto>>;
+
+public sealed class GetWarrantsServedByArrestHandler : IRequestHandler<GetWarrantsServedByArrestQuery, IReadOnlyList<WarrantListItemDto>>
+{
+    private readonly IApplicationDbContext _db;
+    private readonly ITenantProvider _tenant;
+    private readonly ICurrentUserContext _user;
+
+    public GetWarrantsServedByArrestHandler(IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext user)
+    {
+        _db = db;
+        _tenant = tenant;
+        _user = user;
+    }
+
+    public async Task<IReadOnlyList<WarrantListItemDto>> Handle(GetWarrantsServedByArrestQuery request, CancellationToken cancellationToken)
+    {
+        WarrantRules.EnsurePermission(_user, Permissions.ArrestRead);
+        if (!await _db.Arrests.WhereVisibleTo(_db.Access).AnyAsync(a => a.Id == request.ArrestId, cancellationToken))
+            throw new InvalidOperationException("Arrest not found.");
+
+        var arrestId = request.ArrestId;
+        var warrants = await _db.Warrants.AsNoTracking().WhereVisibleTo(_db.Access)
+            .Where(w => w.Services.Any(s => s.ArrestId == arrestId && s.WithdrawnAtUtc == null))
+            .OrderBy(w => w.RecordNumber)
+            .ToListAsync(cancellationToken);
+        if (warrants.Count == 0)
+            return [];
+        var agency = await WarrantAgency.ReadAsync(_db, _tenant.GetAgencyId(), cancellationToken);
+        var presenter = await WarrantPresenter.LoadAsync(_db, agency, warrants, DateTime.UtcNow, cancellationToken, withLinks: false);
+        return warrants.Select(presenter.ToListItem).ToList();
     }
 }
 

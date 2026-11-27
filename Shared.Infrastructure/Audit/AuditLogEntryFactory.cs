@@ -635,6 +635,21 @@ internal static class AuditLogEntryFactory
                 return new AuditLogMetadata("Warning", "Warrant", "Sealed", "Warrant sealed.");
             case WarrantUnsealedDomainEvent:
                 return new AuditLogMetadata("Warning", "Warrant", "Unsealed", "Warrant unsealed.");
+            case WarrantHistoryRecordedDomainEvent warrantHistory:
+                var entryWord = warrantHistory.Kind switch
+                {
+                    Modules.Records.Domain.Warrants.WarrantHistoryKind.Confirmation => "confirmation",
+                    Modules.Records.Domain.Warrants.WarrantHistoryKind.ServiceAttempt => "service attempt",
+                    Modules.Records.Domain.Warrants.WarrantHistoryKind.Locate => "locate",
+                    Modules.Records.Domain.Warrants.WarrantHistoryKind.Service => "service",
+                    Modules.Records.Domain.Warrants.WarrantHistoryKind.Status => "closing entry",
+                    Modules.Records.Domain.Warrants.WarrantHistoryKind.SecondPartyCheck => "second-party check",
+                    Modules.Records.Domain.Warrants.WarrantHistoryKind.Validation => "validation",
+                    _ => "state file entry",
+                };
+                var entryDone = warrantHistory.Action == Modules.Records.Domain.Warrants.WarrantHistoryAction.Withdrawn ? "withdrawn" : "recorded";
+                return new AuditLogMetadata("Information", "Warrant", $"{warrantHistory.Kind}{warrantHistory.Action}",
+                    $"Warrant {entryWord} {entryDone}.");
             case WarrantSubjectMovedDomainEvent:
                 return new AuditLogMetadata("Information", "Warrant", "SubjectMoved",
                     "Warrant subject moved to another name by a name merge, unmerge or relink.");

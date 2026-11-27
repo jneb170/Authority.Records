@@ -177,7 +177,7 @@ public sealed partial class Warrant : LockableAggregateRoot<Warrant>, IMultiTena
     /// </summary>
     public override bool IsSavedSeparately(string column) =>
         column is nameof(IncidentId) or nameof(CitationId) or nameof(CaseId) or nameof(IsSealed) or nameof(SealedReason)
-            or nameof(WarrantStatus) or nameof(SubjectIsJuvenile);
+            or nameof(WarrantStatus) or nameof(SubjectIsJuvenile) or nameof(ValidationBaseOn) or nameof(ValidationBaseIsValidation);
 
     private static readonly DefaultAuthorizationPolicy<Warrant> _authorizationPolicy = new();
     protected override IAuthorizationPolicy<Warrant> AuthorizationPolicy => _authorizationPolicy;
@@ -209,6 +209,7 @@ public sealed partial class Warrant : LockableAggregateRoot<Warrant>, IMultiTena
         ApplyFacts(details, agencyToday);
         ApplyCharges(details.Charges);
         ApplyCautions(details.CautionIds);
+        RecomputeValidationBase();
 
         AddDomainEvent(new WarrantCreatedDomainEvent(Id, AgencyId, createdByUserId));
     }
@@ -242,6 +243,9 @@ public sealed partial class Warrant : LockableAggregateRoot<Warrant>, IMultiTena
             FactsLastEditedByUserId = context.UserId;
             OnEntryFactsChanged(context.UserId);
         }
+
+        if (changed.Contains(nameof(ReceivedOn)))
+            RecomputeValidationBase();
 
         // The charges and cautions live in other tables, so the persistence layer does not see them change the row (#278).
         MarkContentChanged();

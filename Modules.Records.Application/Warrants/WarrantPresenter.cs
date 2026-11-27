@@ -20,6 +20,8 @@ internal sealed class WarrantPresenter
     private readonly IReadOnlyDictionary<Guid, NameFacts> _facts;
     private readonly WarrantLinks _links;
     private readonly DateOnly _today;
+    private readonly WarrantAgency _agency;
+    private readonly IReadOnlySet<Guid> _serviceNeedsReview;
 
     private WarrantPresenter(
         IReadOnlyDictionary<Guid, (string Value, string Label)> picklist,
@@ -27,8 +29,12 @@ internal sealed class WarrantPresenter
         IReadOnlyDictionary<Guid, NameSummary> names,
         IReadOnlyDictionary<Guid, NameFacts> facts,
         WarrantLinks links,
-        DateOnly today)
+        DateOnly today,
+        WarrantAgency agency,
+        IReadOnlySet<Guid> serviceNeedsReview)
     {
+        _agency = agency;
+        _serviceNeedsReview = serviceNeedsReview;
         _picklist = picklist;
         _charges = charges;
         _names = names;
@@ -42,6 +48,7 @@ internal sealed class WarrantPresenter
         CancellationToken cancellationToken, bool withLinks = true)
     {
         var picklistIds = warrants.Select(w => w.TypeId)
+            .Concat(warrants.SelectMany(w => w.ServiceAttempts.Select(a => a.ResultId)))
             .Concat(warrants.SelectMany(w => w.Cautions.Select(c => c.CautionId)))
             .Concat(warrants.Where(w => w.BondTypeId is not null).Select(w => w.BondTypeId!.Value))
             .Distinct()
@@ -91,7 +98,52 @@ internal sealed class WarrantPresenter
                         n.DateOfBirth, n.FbiNumber, n.SocialSecurityNumber, n.DriversLicenseNumber) : []));
 
         var links = withLinks ? await WarrantLinks.LoadAsync(db, warrants, cancellationToken) : WarrantLinks.Empty;
-        return new WarrantPresenter(picklist, charges, names, facts, links, agency.Today(nowUtc));
+        var needsReview = await ServiceNeedsReviewAsync(db, warrants, cancellationToken);
+        return new WarrantPresenter(picklist, charges, names, facts, links, agency.Today(nowUtc), agency, needsReview);
+    }
+
+    /// <summary>
+    /// D15: the warrants served by an arrest whose arrestee is no longer the subject (an unmerge moved one of them). Read to
+    /// decide (#284): the arrestee's identity is never shown, only that the service needs review.
+    /// </summary>
+    private static async Task<IReadOnlySet<Guid>> ServiceNeedsReviewAsync(
+        IApplicationDbContext db, IReadOnlyCollection<Warrant> warrants, CancellationToken cancellationToken)
+    {
+        var served = warrants
+            .Select(w => (Warrant: w, ArrestId: w.StandingService()?.ArrestId))
+            .Where(x => x.ArrestId is not null)
+            .ToList();
+        if (served.Count == 0)
+            return new HashSet<Guid>();
+        var arrestIds = served.Select(x => x.ArrestId!.Value).Distinct().ToList();
+        var arrestees = await db.Arrests.AsNoTracking().ReadToDecide(db.Access)
+            .Where(a => arrestIds.Contains(a.Id))
+            .Select(a => new { a.Id, a.NameId })
+            .ToDictionaryAsync(a => a.Id, a => a.NameId, cancellationToken);
+
+        // Both sides followed through merges to the person they now are.
+        var nameIds = served.Select(x => x.Warrant.SubjectNameId)
+            .Concat(arrestees.Values.Where(n => n is not null).Select(n => n!.Value)).Distinct().ToList();
+        var survivorOf = nameIds.ToDictionary(id => id, id => id);
+        for (var depth = 0; depth < 10; depth++)
+        {
+            var current = survivorOf.Values.Distinct().ToList();
+            var merged = await db.Names.AsNoTracking().ReadToDecide(db.Access)
+                .Where(n => current.Contains(n.Id) && n.MergedIntoNameId != null)
+                .Select(n => new { n.Id, Into = n.MergedIntoNameId!.Value })
+                .ToDictionaryAsync(n => n.Id, n => n.Into, cancellationToken);
+            if (merged.Count == 0)
+                break;
+            foreach (var key in survivorOf.Keys.ToList())
+                if (merged.TryGetValue(survivorOf[key], out var into))
+                    survivorOf[key] = into;
+        }
+
+        return served
+            .Where(x => !arrestees.TryGetValue(x.ArrestId!.Value, out var arrestee) || arrestee is null
+                        || survivorOf[arrestee.Value] != survivorOf[x.Warrant.SubjectNameId])
+            .Select(x => x.Warrant.Id)
+            .ToHashSet();
     }
 
     /// <summary>
@@ -120,6 +172,35 @@ internal sealed class WarrantPresenter
 
     public bool SubjectDeceased(Warrant warrant) => _facts.TryGetValue(warrant.SubjectNameId, out var f) && f.Deceased;
 
+    public DateOnly? ValidationDueOn(Warrant warrant) => warrant.ValidationDueOn(_agency.FirstValidationDays, _agency.ValidationMonths);
+
+    public bool ServiceNeedsReview(Warrant warrant) => _serviceNeedsReview.Contains(warrant.Id);
+
+    /// <summary>The codes of everything that needs a person's attention, the most urgent first (D5, D15, D18, D19, D31, D33, D34).</summary>
+    public IReadOnlyList<string> AttentionOf(Warrant warrant)
+    {
+        var flags = new List<string>();
+        if (warrant.FoundNoLongerValid()) flags.Add(WarrantAttention.FoundNoLongerValid);
+        if (warrant.NotConfirmed()) flags.Add(WarrantAttention.NotConfirmed);
+        if (warrant.StandingLateRecall() is not null) flags.Add(WarrantAttention.ServedAfterRecall);
+        if (ServiceNeedsReview(warrant)) flags.Add(WarrantAttention.ServiceNeedsReview);
+        if (warrant.IsActive() && SubjectDeceased(warrant)) flags.Add(WarrantAttention.SubjectDeceased);
+        if (warrant.StandingLocate() is not null) flags.Add(WarrantAttention.Located);
+        if (warrant.StateClearPending()) flags.Add(WarrantAttention.StateClearPending);
+        if (PastStatedExpiry(warrant)) flags.Add(WarrantAttention.PastStatedExpiry);
+        if (ValidationDueOn(warrant) is { } due && due < _today) flags.Add(WarrantAttention.ValidationOverdue);
+        if (warrant.CheckPending()) flags.Add(WarrantAttention.CheckPending);
+        if (warrant.IsSealed && warrant.WarrantStatus == WarrantStatus.Served) flags.Add(WarrantAttention.AskUnseal);
+        return flags;
+    }
+
+    /// <summary>D19: the reminder after a warrant entered in the state file leaves the active file here.</summary>
+    public static string? StateClearReminder(Warrant warrant) => warrant.StateClearPending()
+        ? warrant.WarrantStatus == WarrantStatus.Served
+            ? "Recorded as entered in TCIC/NCIC: clear it there now, and record the clear here."
+            : "Recorded as entered in TCIC/NCIC: cancel it there now, and record the cancel here."
+        : null;
+
     /// <summary>The status sentence: what the reader must know first, the most urgent first.</summary>
     public string SentenceFor(Warrant warrant)
     {
@@ -127,13 +208,21 @@ internal sealed class WarrantPresenter
         var parts = new List<string>();
         if (warrant.IsActive())
         {
+            if (warrant.FoundNoLongerValid())
+                parts.Add($"Validation on {Date(warrant.LatestValidation()!.ValidatedOn)} found this warrant no longer valid: do not act on it; confirm with the court.");
+            else if (warrant.NotConfirmed())
+                parts.Add($"Not confirmed by the court on {warrant.LatestConfirmation()!.ConfirmedAtUtc:yyyy-MM-dd}: do not act until resolved.");
             parts.Add("Active warrant.");
+            if (warrant.StandingLocate() is { } locate)
+                parts.Add($"Located: held by {locate.HoldingAgency} since {Date(locate.HeldSince)}; arrange pickup.");
             if (SubjectDeceased(warrant))
                 parts.Add("The subject is recorded as deceased: recall or cancel this warrant.");
             if (PastStatedExpiry(warrant))
                 parts.Add($"Past its stated expiry date of {Date(warrant.ExpiresOn!.Value)}: confirm with the court.");
             if (warrant.StateFileOwner == WarrantStateFileOwner.OtherAgency)
                 parts.Add($"Entered by {warrant.OwnerAgencyName}: confirm with that agency.");
+            if (warrant.CheckPending())
+                parts.Add("Entry not yet checked against the warrant.");
         }
         else
         {
@@ -147,6 +236,12 @@ internal sealed class WarrantPresenter
                 WarrantStatus.Superseded => "Superseded by a later warrant: no longer active.",
                 _ => "Cancelled: no longer active.",
             });
+            if (warrant.StandingLateRecall() is { } recall)
+                parts.Add($"Served after a recall effective {Date(recall.EffectiveOn)}: review the arrest and release.");
+            if (ServiceNeedsReview(warrant))
+                parts.Add("Service needs review: the arrest names another person.");
+            if (StateClearReminder(warrant) is { } reminder)
+                parts.Add(reminder);
         }
         parts.Add("Per this agency's records: confirm before acting.");
         return string.Join(' ', parts);
@@ -199,7 +294,36 @@ internal sealed class WarrantPresenter
         warrant.IsLocked,
         warrant.LockedByUserId,
         warrant.CreatedAt,
-        warrant.ContentVersion);
+        warrant.ContentVersion,
+        AttentionOf(warrant),
+        ValidationDueOn(warrant),
+        HistoryOf(warrant));
+
+    private WarrantHistoryDto HistoryOf(Warrant w) => new(
+        w.Confirmations.OrderBy(c => c.ConfirmedAtUtc).Select(c => new WarrantConfirmationDto(
+            c.Id, c.ConfirmedAtUtc, c.With, c.WithWhom, c.Outcome, c.Note, c.RecordedByUserId, c.RecordedAtUtc, WithdrawalOf(c))).ToList(),
+        w.ServiceAttempts.OrderBy(a => a.AttemptedAtUtc).Select(a => new WarrantAttemptDto(
+            a.Id, a.AttemptedAtUtc, a.ResultId, Label(a.ResultId), a.ByUserId, a.ByText, a.AddressTried, a.LocationId, a.Note,
+            a.RecordedByUserId, a.RecordedAtUtc, WithdrawalOf(a))).ToList(),
+        w.Locates.OrderBy(l => l.RecordedAtUtc).Select(l => new WarrantLocateDto(
+            l.Id, l.HoldingAgency, l.HeldSince, l.HoldingReference, l.Pickup, l.RecordedByUserId, l.RecordedAtUtc, WithdrawalOf(l))).ToList(),
+        w.Services.OrderBy(s => s.RecordedAtUtc).Select(s => new WarrantServiceDto(
+            s.Id, s.Method, s.ServedAtUtc,
+            s.ArrestId is { } arrestId && _links.Arrests.TryGetValue(arrestId, out var arrestNumber) ? new WarrantLinkedRecordDto(arrestId, arrestNumber) : null,
+            s.ByUserId, s.ByText, s.Place, s.ConfirmationId, s.Note, s.RecordedByUserId, s.RecordedAtUtc, WithdrawalOf(s))).ToList(),
+        w.StatusEntries.OrderBy(s => s.RecordedAtUtc).Select(s => new WarrantStatusEntryDto(
+            s.Id, s.Kind, s.EffectiveOn, s.LearnedOn, s.LearnedFrom, s.CancelReason,
+            s.SupersededByWarrantId is { } laterId && _links.Warrants.TryGetValue(laterId, out var laterNumber) ? new WarrantLinkedRecordDto(laterId, laterNumber) : null,
+            s.Note, s.IsLateRecall, s.RecordedByUserId, s.RecordedAtUtc, WithdrawalOf(s))).ToList(),
+        w.SecondPartyChecks.OrderBy(c => c.RecordedAtUtc).Select(c => new WarrantCheckDto(
+            c.Id, c.RecordedByUserId, c.RecordedAtUtc, c.Note, c.SupersededAtUtc)).ToList(),
+        w.Validations.OrderBy(v => v.ValidatedOn).ThenBy(v => v.RecordedAtUtc).Select(v => new WarrantValidationDto(
+            v.Id, v.ValidatedOn, v.ContactKind, v.Contact, v.Outcome, v.Note, v.RecordedByUserId, v.RecordedAtUtc, WithdrawalOf(v))).ToList(),
+        w.StateFileEntries.OrderBy(e => e.On).ThenBy(e => e.RecordedAtUtc).Select(e => new WarrantStateFileEntryDto(
+            e.Id, e.Kind, e.On, e.ByUserId, e.ByText, e.Number, e.Note, e.RecordedByUserId, e.RecordedAtUtc, WithdrawalOf(e))).ToList());
+
+    private static WarrantWithdrawalDto? WithdrawalOf(WarrantHistoryEntry entry) =>
+        entry.WithdrawnAtUtc is { } at ? new(entry.WithdrawnByUserId!.Value, at, entry.WithdrawReason ?? string.Empty) : null;
 
     public WarrantListItemDto ToListItem(Warrant warrant) => new(
         warrant.Id,
@@ -216,7 +340,9 @@ internal sealed class WarrantPresenter
         warrant.IssuedOn,
         warrant.ReceivedOn,
         PastStatedExpiry(warrant),
-        warrant.IsSealed);
+        warrant.IsSealed,
+        AttentionOf(warrant),
+        ValidationDueOn(warrant));
 
     public WarrantOnNameDto ToOnName(Warrant warrant) => new(
         warrant.Id,
@@ -307,9 +433,12 @@ internal sealed class WarrantPresenter
 internal sealed record WarrantLinks(
     IReadOnlyDictionary<Guid, long> Incidents,
     IReadOnlyDictionary<Guid, long> Citations,
-    IReadOnlyDictionary<Guid, long> Cases)
+    IReadOnlyDictionary<Guid, long> Cases,
+    IReadOnlyDictionary<Guid, long> Arrests,
+    IReadOnlyDictionary<Guid, long> Warrants)
 {
-    public static readonly WarrantLinks Empty = new(new Dictionary<Guid, long>(), new Dictionary<Guid, long>(), new Dictionary<Guid, long>());
+    public static readonly WarrantLinks Empty = new(new Dictionary<Guid, long>(), new Dictionary<Guid, long>(), new Dictionary<Guid, long>(),
+        new Dictionary<Guid, long>(), new Dictionary<Guid, long>());
 
     public static async Task<WarrantLinks> LoadAsync(IApplicationDbContext db, IReadOnlyCollection<Warrant> warrants, CancellationToken cancellationToken)
     {
@@ -337,6 +466,22 @@ internal sealed record WarrantLinks(
                 .Select(c => new { c.Id, c.IncidentRecordNumber })
                 .ToDictionaryAsync(c => c.Id, c => c.IncidentRecordNumber, cancellationToken);
 
-        return new WarrantLinks(incidents, citations, cases);
+        var arrestIds = warrants.SelectMany(w => w.Services.Where(s => s.ArrestId is not null).Select(s => s.ArrestId!.Value)).Distinct().ToList();
+        var arrests = arrestIds.Count == 0
+            ? new Dictionary<Guid, long>()
+            : await db.Arrests.AsNoTracking().WhereVisibleTo(db.Access)
+                .Where(a => arrestIds.Contains(a.Id))
+                .Select(a => new { a.Id, a.RecordNumber })
+                .ToDictionaryAsync(a => a.Id, a => a.RecordNumber, cancellationToken);
+
+        var laterIds = warrants.SelectMany(w => w.StatusEntries.Where(s => s.SupersededByWarrantId is not null).Select(s => s.SupersededByWarrantId!.Value)).Distinct().ToList();
+        var later = laterIds.Count == 0
+            ? new Dictionary<Guid, long>()
+            : await db.Warrants.AsNoTracking().WhereVisibleTo(db.Access)
+                .Where(w => laterIds.Contains(w.Id))
+                .Select(w => new { w.Id, w.RecordNumber })
+                .ToDictionaryAsync(w => w.Id, w => w.RecordNumber, cancellationToken);
+
+        return new WarrantLinks(incidents, citations, cases, arrests, later);
     }
 }

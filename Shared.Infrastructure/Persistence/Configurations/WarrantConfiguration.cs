@@ -54,6 +54,7 @@ public sealed class WarrantConfiguration : IEntityTypeConfiguration<Warrant>
         builder.HasIndex(x => new { x.AgencyId, x.WarrantStatus });
         builder.HasIndex(x => new { x.AgencyId, x.ReceivedOn });
         builder.HasIndex(x => x.SubjectNameId);
+        builder.HasIndex(x => new { x.AgencyId, x.ValidationBaseOn });
 
         builder.OwnsMany(x => x.Charges, c =>
         {
@@ -75,5 +76,91 @@ public sealed class WarrantConfiguration : IEntityTypeConfiguration<Warrant>
             c.Property(x => x.Id).ValueGeneratedNever();
         });
         builder.Navigation(x => x.Cautions).UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        // The history (PR 3): each kind in its own table; withdrawn entries kept. Enums as their names.
+        builder.OwnsMany(x => x.Confirmations, c =>
+        {
+            History(c, "WarrantConfirmations");
+            c.Property(x => x.With).HasConversion<string>().HasMaxLength(30).IsRequired();
+            c.Property(x => x.Outcome).HasConversion<string>().HasMaxLength(20).IsRequired();
+            c.Property(x => x.WithWhom).HasMaxLength(Warrant.WithWhomMaxLength);
+            c.Property(x => x.Note).HasMaxLength(Warrant.ShortNoteMaxLength);
+        });
+        builder.Navigation(x => x.Confirmations).UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        builder.OwnsMany(x => x.ServiceAttempts, c =>
+        {
+            History(c, "WarrantServiceAttempts");
+            c.Property(x => x.ByText).HasMaxLength(Warrant.ByTextMaxLength);
+            c.Property(x => x.AddressTried).HasMaxLength(Warrant.PlaceMaxLength);
+            c.Property(x => x.Note).HasMaxLength(Warrant.HistoryNoteMaxLength);
+        });
+        builder.Navigation(x => x.ServiceAttempts).UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        builder.OwnsMany(x => x.Locates, c =>
+        {
+            History(c, "WarrantLocates");
+            c.Property(x => x.HoldingAgency).HasMaxLength(Warrant.OwnerAgencyNameMaxLength).IsRequired();
+            c.Property(x => x.HoldingReference).HasMaxLength(Warrant.HoldingReferenceMaxLength);
+            c.Property(x => x.Pickup).HasMaxLength(Warrant.PickupMaxLength);
+        });
+        builder.Navigation(x => x.Locates).UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        builder.OwnsMany(x => x.Services, c =>
+        {
+            History(c, "WarrantServices");
+            c.Property(x => x.Method).HasConversion<string>().HasMaxLength(20).IsRequired();
+            c.Property(x => x.ByText).HasMaxLength(Warrant.ByTextMaxLength);
+            c.Property(x => x.Place).HasMaxLength(Warrant.PlaceMaxLength);
+            c.Property(x => x.Note).HasMaxLength(Warrant.HistoryNoteMaxLength);
+            c.HasIndex(x => x.ArrestId);
+        });
+        builder.Navigation(x => x.Services).UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        builder.OwnsMany(x => x.StatusEntries, c =>
+        {
+            History(c, "WarrantStatusEntries");
+            c.Property(x => x.Kind).HasConversion<string>().HasMaxLength(20).IsRequired();
+            c.Property(x => x.LearnedFrom).HasConversion<string>().HasMaxLength(20).IsRequired();
+            c.Property(x => x.CancelReason).HasConversion<string>().HasMaxLength(20);
+            c.Property(x => x.Note).HasMaxLength(Warrant.HistoryNoteMaxLength);
+        });
+        builder.Navigation(x => x.StatusEntries).UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        builder.OwnsMany(x => x.SecondPartyChecks, c =>
+        {
+            History(c, "WarrantSecondPartyChecks");
+            c.Property(x => x.Note).HasMaxLength(Warrant.ShortNoteMaxLength);
+        });
+        builder.Navigation(x => x.SecondPartyChecks).UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        builder.OwnsMany(x => x.Validations, c =>
+        {
+            History(c, "WarrantValidations");
+            c.Property(x => x.ContactKind).HasConversion<string>().HasMaxLength(20).IsRequired();
+            c.Property(x => x.Outcome).HasConversion<string>().HasMaxLength(20).IsRequired();
+            c.Property(x => x.Contact).HasMaxLength(Warrant.WithWhomMaxLength);
+            c.Property(x => x.Note).HasMaxLength(Warrant.HistoryNoteMaxLength);
+        });
+        builder.Navigation(x => x.Validations).UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        builder.OwnsMany(x => x.StateFileEntries, c =>
+        {
+            History(c, "WarrantStateFileEntries");
+            c.Property(x => x.Kind).HasConversion<string>().HasMaxLength(20).IsRequired();
+            c.Property(x => x.ByText).HasMaxLength(Warrant.ByTextMaxLength);
+            c.Property(x => x.Number).HasMaxLength(Warrant.StateFileNumberMaxLength);
+            c.Property(x => x.Note).HasMaxLength(Warrant.ShortNoteMaxLength);
+        });
+        builder.Navigation(x => x.StateFileEntries).UsePropertyAccessMode(PropertyAccessMode.Field);
+    }
+
+    private static void History<T>(OwnedNavigationBuilder<Warrant, T> entry, string table) where T : WarrantHistoryEntry
+    {
+        entry.ToTable(table);
+        entry.WithOwner().HasForeignKey(x => x.WarrantId);
+        entry.HasKey(x => x.Id);
+        entry.Property(x => x.Id).ValueGeneratedNever();
+        entry.Property(x => x.WithdrawReason).HasMaxLength(Warrant.ReasonMaxLength);
     }
 }

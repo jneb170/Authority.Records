@@ -68,6 +68,23 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
         Assert.All(orders, o => Assert.False(o.HasConfidentialDetails()));
     }
 
+    [Fact]
+    public async Task Nine_warrants_are_seeded_one_of_each_case_a_reader_meets()
+    {
+        using var scope = _host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var warrants = await db.Warrants.IgnoreQueryFilters().AsNoTracking().ToListAsync();
+
+        Assert.Equal(9, warrants.Count);
+        Assert.Single(warrants, w => w.IsSealed);
+        Assert.Single(warrants, w => w.StandingLocate() is not null);
+        Assert.Single(warrants, w => w.WarrantStatus == Modules.Records.Domain.Warrants.WarrantStatus.Recalled);
+        Assert.Single(warrants, w => w.StateClearPending());
+        Assert.Single(warrants, w => w.StateFileOwner == Modules.Records.Domain.Warrants.WarrantStateFileOwner.OtherAgency);
+        Assert.Equal(2, warrants.Count(w => w.WarrantStatus == Modules.Records.Domain.Warrants.WarrantStatus.Served));
+        Assert.DoesNotContain(_host.Logs.Warnings, w => w.Contains("warrant", StringComparison.OrdinalIgnoreCase));
+    }
+
     /// <summary>The real host with the demo seeder on, capturing warnings.</summary>
     public sealed class SeededHost : ApiTestHost
     {

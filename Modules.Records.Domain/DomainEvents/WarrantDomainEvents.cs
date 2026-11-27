@@ -1,3 +1,5 @@
+using Modules.Records.Domain.Warrants;
+
 namespace Modules.Records.Domain.DomainEvents;
 
 // Warrant events (roadmap 1.16) carry ids, enum values and changed field names only. Names, numbers as written, notes
@@ -32,3 +34,10 @@ public sealed record WarrantSubjectMovedDomainEvent(Guid WarrantId, Guid? MergeI
 public sealed record WarrantSoftDeletedDomainEvent(Guid WarrantId, Guid DeletedByUserId) : DomainEvent;
 
 public sealed record WarrantRestoredDomainEvent(Guid WarrantId, Guid RestoredByUserId) : DomainEvent;
+
+/// <summary>
+/// An entry of the warrant's history was recorded or withdrawn (PR 3): its kind and id only, never its text, so the audit
+/// trail reads "Warrant service recorded."
+/// </summary>
+public sealed record WarrantHistoryRecordedDomainEvent(
+    Guid WarrantId, WarrantHistoryKind Kind, Guid EntryId, WarrantHistoryAction Action, Guid ChangedByUserId) : DomainEvent;

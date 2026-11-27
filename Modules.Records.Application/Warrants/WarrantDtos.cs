@@ -52,10 +52,70 @@ public sealed record WarrantDto(
     bool IsLocked,
     Guid? LockedByUserId,
     DateTime? CreatedAtUtc,
-    Guid Version) : IAuditSubject
+    Guid Version,
+    // What needs a person's attention, the most urgent first (WarrantAttention codes), and the next validation's due date.
+    IReadOnlyList<string> Attention,
+    DateOnly? ValidationDueOn,
+    WarrantHistoryDto History) : IAuditSubject
 {
     public AuditSubject GetAuditSubject() => AuditSubject.ById(AuditSubjects.Warrant, Id);
 }
+
+/// <summary>The codes of <see cref="WarrantDto.Attention"/> and the list's attention filter.</summary>
+public static class WarrantAttention
+{
+    public const string FoundNoLongerValid = "found-no-longer-valid";
+    public const string NotConfirmed = "not-confirmed";
+    public const string ServedAfterRecall = "served-after-recall";
+    public const string ServiceNeedsReview = "service-needs-review";
+    public const string SubjectDeceased = "subject-deceased";
+    public const string Located = "located";
+    public const string StateClearPending = "state-clear-pending";
+    public const string PastStatedExpiry = "past-stated-expiry";
+    public const string ValidationOverdue = "validation-overdue";
+    public const string CheckPending = "check-pending";
+    public const string AskUnseal = "ask-unseal";
+}
+
+/// <summary>A warrant's history, each kind in date order; withdrawn entries kept with their withdrawal.</summary>
+public sealed record WarrantHistoryDto(
+    IReadOnlyList<WarrantConfirmationDto> Confirmations,
+    IReadOnlyList<WarrantAttemptDto> Attempts,
+    IReadOnlyList<WarrantLocateDto> Locates,
+    IReadOnlyList<WarrantServiceDto> Services,
+    IReadOnlyList<WarrantStatusEntryDto> StatusEntries,
+    IReadOnlyList<WarrantCheckDto> Checks,
+    IReadOnlyList<WarrantValidationDto> Validations,
+    IReadOnlyList<WarrantStateFileEntryDto> StateFileEntries);
+
+public sealed record WarrantWithdrawalDto(Guid ByUserId, DateTime AtUtc, string Reason);
+
+public sealed record WarrantConfirmationDto(Guid Id, DateTime ConfirmedAtUtc, WarrantConfirmedWith With, string? WithWhom,
+    WarrantConfirmationOutcome Outcome, string? Note, Guid RecordedByUserId, DateTime RecordedAtUtc, WarrantWithdrawalDto? Withdrawal);
+
+public sealed record WarrantAttemptDto(Guid Id, DateTime AttemptedAtUtc, Guid ResultId, string? ResultLabel, Guid? ByUserId, string? ByText,
+    string? AddressTried, Guid? LocationId, string? Note, Guid RecordedByUserId, DateTime RecordedAtUtc, WarrantWithdrawalDto? Withdrawal);
+
+public sealed record WarrantLocateDto(Guid Id, string HoldingAgency, DateOnly HeldSince, string? HoldingReference, string? Pickup,
+    Guid RecordedByUserId, DateTime RecordedAtUtc, WarrantWithdrawalDto? Withdrawal);
+
+/// <summary>A service; the arrest is null for a caller who cannot read arrests (D14).</summary>
+public sealed record WarrantServiceDto(Guid Id, WarrantServiceMethod Method, DateTime ServedAtUtc, WarrantLinkedRecordDto? Arrest,
+    Guid? ByUserId, string? ByText, string? Place, Guid? ConfirmationId, string? Note, Guid RecordedByUserId, DateTime RecordedAtUtc,
+    WarrantWithdrawalDto? Withdrawal);
+
+/// <summary>A closing entry; the superseding warrant is null when the caller cannot see it.</summary>
+public sealed record WarrantStatusEntryDto(Guid Id, WarrantStatusKind Kind, DateOnly EffectiveOn, DateOnly LearnedOn, WarrantSource LearnedFrom,
+    WarrantCancelReason? CancelReason, WarrantLinkedRecordDto? SupersededBy, string? Note, bool IsLateRecall, Guid RecordedByUserId,
+    DateTime RecordedAtUtc, WarrantWithdrawalDto? Withdrawal);
+
+public sealed record WarrantCheckDto(Guid Id, Guid CheckedByUserId, DateTime CheckedAtUtc, string? Note, DateTime? SupersededAtUtc);
+
+public sealed record WarrantValidationDto(Guid Id, DateOnly ValidatedOn, WarrantValidationContact ContactKind, string? Contact,
+    WarrantValidationOutcome Outcome, string? Note, Guid RecordedByUserId, DateTime RecordedAtUtc, WarrantWithdrawalDto? Withdrawal);
+
+public sealed record WarrantStateFileEntryDto(Guid Id, WarrantStateFileEntryKind Kind, DateOnly On, Guid? ByUserId, string? ByText,
+    string? Number, string? Note, Guid RecordedByUserId, DateTime RecordedAtUtc, WarrantWithdrawalDto? Withdrawal);
 
 /// <summary>The wanted person: the name record (withheld without <c>name.read</c>) and what the warrant itself says.</summary>
 public sealed record WarrantSubjectDto(
@@ -107,7 +167,9 @@ public sealed record WarrantListItemDto(
     DateOnly IssuedOn,
     DateOnly ReceivedOn,
     bool PastStatedExpiry,
-    bool IsSealed) : IAuditSubject
+    bool IsSealed,
+    IReadOnlyList<string> Attention,
+    DateOnly? ValidationDueOn) : IAuditSubject
 {
     public AuditSubject GetAuditSubject() => AuditSubject.ById(AuditSubjects.Warrant, Id);
 }
