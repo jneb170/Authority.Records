@@ -111,6 +111,56 @@ public sealed class AdminServiceAuditProxyTests : IDisposable
     }
 
     [Fact]
+    public async Task An_out_of_agency_agency_rename_is_recorded_as_denied()
+    {
+        // An agency admin sees every agency of the jurisdiction on /admin/agencies, and may rename only their own (#118).
+        var agency = Agency.Create(Guid.NewGuid(), "Other PD", "OPD");
+        using (var scope = _host.Provider.CreateScope())
+        {
+            var auth = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
+            auth.Agencies.Add(agency);
+            await auth.SaveChangesAsync();
+        }
+
+        var (renamed, error) = await Agencies(Outsider()).UpdateAsync(agency.Id, "Renamed PD", "RPD");
+
+        Assert.False(renamed);
+        Assert.Equal(UserManagementService.OutsideYourAgencies, error);
+        var row = Assert.Single(_rows.Entries);
+        Assert.Equal("AgencyManagementService.Update", row.RequestName);
+        Assert.Equal(AuditOutcomes.Denied, row.Outcome);
+        Assert.Equal([AuditSubject.ById(AuditSubjects.Agency, agency.Id)], row.Subjects);
+    }
+
+    [Fact]
+    public async Task A_supers_unlimited_answer_is_a_successful_read_not_a_missing_record()
+    {
+        // GetManageableAgencyIds returns null for a Super: no limit, which is an answer.
+        Assert.Null(await Users(Super()).GetManageableAgencyIdsAsync());
+
+        Assert.Equal(AuditOutcomes.Succeeded, Assert.Single(_rows.Entries).Outcome);
+    }
+
+    [Fact]
+    public void Only_the_session_context_takes_the_unaudited_implementations()
+    {
+        // The implementations are registered for the proxies to wrap. Anything else taking one, by constructor or
+        // [Inject] (a page's @inject), would manage accounts with no Admin row (D15).
+        Type[] implementations = [typeof(UserManagementService), typeof(AgencyManagementService), typeof(JurisdictionManagementService)];
+        var takers = typeof(UserManagementService).Assembly.GetTypes()
+            .Where(t => t != typeof(ActiveAgencyContext) && !implementations.Contains(t))
+            .Where(t =>
+                t.GetConstructors(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)
+                    .Any(c => c.GetParameters().Any(p => implementations.Contains(p.ParameterType)))
+                || t.GetProperties(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)
+                    .Any(p => implementations.Contains(p.PropertyType)))
+            .Select(t => t.FullName)
+            .ToList();
+
+        Assert.True(takers.Count == 0, $"Take the interface, which is audited: {string.Join(", ", takers)}");
+    }
+
+    [Fact]
     public async Task A_read_that_answers_no_is_a_successful_read()
     {
         var user = await _host.CreateUserAsync("officer@example.test");
@@ -175,6 +225,18 @@ public sealed class AdminServiceAuditProxyTests : IDisposable
         var recorder = new AdminCallAuditRecorder(
             _rows, new Origin(), new Tenant(), new NoAuditIdentifierTokenizer(), NullLogger<AdminCallAuditRecorder>.Instance);
         return AdminServiceAuditProxy<IUserManagementService>.Create(service, recorder);
+    }
+
+    private IAgencyManagementService Agencies(ClaimsPrincipal caller)
+    {
+        var scope = _host.Provider.CreateScope();
+        var service = new AgencyManagementService(
+            scope.ServiceProvider.GetRequiredService<AuthDbContext>(),
+            scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>(),
+            new FixedAuthState(caller));
+        var recorder = new AdminCallAuditRecorder(
+            _rows, new Origin(), new Tenant(), new NoAuditIdentifierTokenizer(), NullLogger<AdminCallAuditRecorder>.Instance);
+        return AdminServiceAuditProxy<IAgencyManagementService>.Create(service, recorder);
     }
 
     private static ClaimsPrincipal Super() => new(new ClaimsIdentity(

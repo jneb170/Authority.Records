@@ -119,6 +119,8 @@ public sealed class RecordOutputLog(
         var output = RecordOutput.RefusedExport(r.JurisdictionId, r.AgencyId, r.Year, r.Number, outputType, format,
             filterDescription, matchedCount, r.UserId, r.AtUtc);
         db.RecordOutputs.Add(output);
+        // Its change row records the refusal itself: the request's access row must not say a change was saved.
+        AuditScope.Current?.MarkOwnRefusalRecorded();
         return output;
     }
 }

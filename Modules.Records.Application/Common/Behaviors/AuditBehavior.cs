@@ -235,8 +235,9 @@ public sealed class AuditBehavior<TRequest, TResponse>(
         // Bounded on their own, so a refusal's error codes are never cut away with long criteria.
         var kept = rule.KeepsCriteria ? SafeCriteria(rule, request) : null;
         // A request that failed or was cancelled after its change was saved: its change rows are committed, so its row
-        // says so, rather than reading as if nothing happened. The outcome stays what the caller got.
-        var changesCommitted = exception is not null && scope.ChangeRowsWritten;
+        // says so, rather than reading as if nothing happened. The outcome stays what the caller got. A request whose
+        // only change row records its own refusal (an over-cap export) saved no change.
+        var changesCommitted = exception is not null && scope.ChangeRowsWritten && !scope.OwnRefusalRecorded;
         string payload;
         if (exception is null)
         {

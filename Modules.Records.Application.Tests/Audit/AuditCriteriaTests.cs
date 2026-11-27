@@ -151,11 +151,15 @@ public sealed class AuditCriteriaTests
     }
 
     [Fact]
-    public void Text_marked_to_keep_is_written_as_given()
+    public void Text_marked_to_keep_reads_as_given_but_is_still_scrubbed()
     {
-        var json = AuditCriteria.Serialize(new Filters(null, "123456789", null), new NoAuditIdentifierTokenizer());
+        // A caller sets a "code" or a sort key too (GET /api/v1/property?propertyDescriptionCode=123456789), and the
+        // criteria are kept before validation runs: the attribute cannot promise what the value holds.
+        var code = JsonDocument.Parse(AuditCriteria.Serialize(new Filters(null, "Expires", null), new NoAuditIdentifierTokenizer()));
+        var typed = JsonDocument.Parse(AuditCriteria.Serialize(new Filters(null, "123-45-6789", null), new NoAuditIdentifierTokenizer()));
 
-        Assert.Equal("123456789", JsonDocument.Parse(json).RootElement.GetProperty("SortField").GetString());
+        Assert.Equal("Expires", code.RootElement.GetProperty("SortField").GetString());
+        Assert.Equal("[SSN]", typed.RootElement.GetProperty("SortField").GetString());
     }
 
     [Fact]

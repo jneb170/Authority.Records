@@ -38,8 +38,10 @@ public static partial class AuditCriteria
     private static readonly AuditRedactAttribute UnmarkedIdentifier = new(AuditMask.Omit);
 
     /// <summary>
-    /// The mask for a text property that carries neither <see cref="AuditRedactAttribute"/> nor
-    /// <see cref="AuditKeepAttribute"/>: scrubbed as typed text, so the criteria fail closed.
+    /// The mask for a text property without <see cref="AuditRedactAttribute"/>, kept or not: scrubbed as typed text, so
+    /// the criteria fail closed. <see cref="AuditKeepAttribute"/> says the value is a code or a sort key, but the caller
+    /// sets it (over <c>/api/v1</c> too), and criteria are kept before validation runs, so it is scrubbed all the same.
+    /// A real code never holds a nine- or ten-digit run, so nothing legitimate changes.
     /// </summary>
     private static readonly AuditRedactAttribute UnmarkedText = new(AuditMask.FreeText);
 
@@ -216,9 +218,7 @@ public static partial class AuditCriteria
 
             var redact = property.GetCustomAttribute<AuditRedactAttribute>(inherit: true)
                 ?? (MaskedByName(property) ? UnmarkedIdentifier : null)
-                ?? (HoldsText(property.PropertyType) && property.GetCustomAttribute<AuditKeepAttribute>(inherit: true) is null
-                    ? UnmarkedText
-                    : null);
+                ?? (HoldsText(property.PropertyType) ? UnmarkedText : null);
             result[property.Name] = redact is null
                 ? Walk(propertyValue, redactor, depth + 1, foreign)
                 : redactor(redact, propertyValue);

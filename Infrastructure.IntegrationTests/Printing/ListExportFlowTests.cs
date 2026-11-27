@@ -114,6 +114,13 @@ public sealed class ListExportFlowTests : MasterIndexHarness
         Assert.Equal(RecordOutputs.Refused, output.Outcome);
         Assert.Equal(101, output.RowCount);
         Assert.Single(await read.AuditLogReadModels.IgnoreQueryFilters().Where(a => a.ActionType == "ExportRefused").ToListAsync());
+
+        // 1.4: the refusal's own change row is not a change that went through, so the access row does not say one was saved.
+        var access = await read.AuditLogReadModels.IgnoreQueryFilters().SingleAsync(a => a.Category == AuditCategories.Of(AuditKind.Export));
+        Assert.Equal(AuditOutcomes.Rejected, access.Outcome);
+        Assert.DoesNotContain(Modules.Records.Application.Common.Audit.AuditMessages.ChangesCommitted, access.Message);
+        Assert.DoesNotContain("ChangesCommitted", access.Payload);
+        Assert.Equal(RecordOutputs.Refused, output.Outcome);
     }
 
     [Fact]

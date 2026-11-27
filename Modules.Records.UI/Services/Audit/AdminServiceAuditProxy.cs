@@ -179,7 +179,7 @@ public class AdminServiceAuditProxy<TService> : DispatchProxy where TService : c
 
         var (outcome, codes) = exception is not null
             ? (RequestExceptionClassifier.Classify(exception), (IReadOnlyList<string>?)null)
-            : hasResult ? Outcome(result, isRead) : (AuditOutcomes.Succeeded, null);
+            : hasResult ? Outcome(result, isRead, isRead && ReturnsOneRecord(method)) : (AuditOutcomes.Succeeded, null);
 
         return new AdminCallAudit(name, isRead, arguments, subjects, outcome, started, elapsed, codes, resultCount, exception);
     }
@@ -206,7 +206,18 @@ public class AdminServiceAuditProxy<TService> : DispatchProxy where TService : c
     private static AuditSubject? UserSubject(string? userId) =>
         Guid.TryParse(userId, out var id) ? AuditSubject.ById(AuditSubjects.User, id) : null;
 
-    private static (string Outcome, IReadOnlyList<string>? Codes) Outcome(object? result, bool isRead)
+    /// <summary>
+    /// A read of one user, agency or jurisdiction, for which <c>null</c> means it was not found. Elsewhere <c>null</c>
+    /// is an answer (<c>GetManageableAgencyIds</c>: no limit, for a Super).
+    /// </summary>
+    private static bool ReturnsOneRecord(MethodInfo method)
+    {
+        var returns = method.ReturnType.IsGenericType ? method.ReturnType.GetGenericArguments()[0] : typeof(void);
+        return returns == typeof(UserDto) || returns == typeof(ApplicationUser) || returns == typeof(Agency) || returns == typeof(Jurisdiction);
+    }
+
+    /// <param name="readsOneRecord">A read of one record (<see cref="ReturnsOneRecord"/>), whose null is NotFound.</param>
+    private static (string Outcome, IReadOnlyList<string>? Codes) Outcome(object? result, bool isRead, bool readsOneRecord)
     {
         switch (result)
         {
@@ -219,7 +230,7 @@ public class AdminServiceAuditProxy<TService> : DispatchProxy where TService : c
             // A read's flag is its answer (IsDemoAccount: no), not a refusal; a change's false is one.
             case bool success when !isRead:
                 return (success ? AuditOutcomes.Succeeded : AuditOutcomes.Rejected, null);
-            case null when isRead:
+            case null when readsOneRecord:
                 return (AuditOutcomes.NotFound, null);
             default:
                 return (AuditOutcomes.Succeeded, null);

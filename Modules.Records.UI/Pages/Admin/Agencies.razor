@@ -139,9 +139,10 @@ else
 
         if (_editId.HasValue)
         {
-            if (!await AgencyService.UpdateAsync(_editId.Value, _formName.Trim(), _formCode.Trim()))
+            var (updated, error) = await AgencyService.UpdateAsync(_editId.Value, _formName.Trim(), _formCode.Trim());
+            if (!updated)
             {
-                _error = UserManagementService.OutsideYourAgencies;
+                _error = error ?? UserManagementService.OutsideYourAgencies;
                 return;
             }
         }
