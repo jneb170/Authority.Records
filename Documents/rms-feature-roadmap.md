@@ -487,7 +487,7 @@ restart.
 
 ### 1.4 Complete audit
 
-Effort M · Value 5 · Status: being built (`Documents/specs/1.4-complete-audit.md`); changes, a citation's court appearance and earlier-hearing demand, and every MediatR request (views, searches with their redacted criteria and results, lists, prints, exports, administration, audit reads, refusals and failures) and sign-ins (each outcome, with a session id on every row of the session) audited; account changes, tamper evidence, retention and alerting not yet · Depends on: none
+Effort M · Value 5 · Status: being built (`Documents/specs/1.4-complete-audit.md`); changes, a citation's court appearance and earlier-hearing demand, and every MediatR request (views, searches with their redacted criteria and results, lists, prints, exports, administration, audit reads, refusals and failures), sign-ins (each outcome, with a session id on every row of the session), administration calls outside MediatR, and every change to an account, password, second factor, role, agency membership, agency or jurisdiction audited; tamper evidence, retention and alerting not yet · Depends on: none
 
 **Why.** CJIS requires audit of access, not just change. Mark43 now markets in-app CJIS
 audit logs.

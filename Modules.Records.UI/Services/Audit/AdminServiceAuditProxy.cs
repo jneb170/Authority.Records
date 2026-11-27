@@ -91,19 +91,58 @@ public class AdminServiceAuditProxy<TService> : DispatchProxy where TService : c
         var actor = _recorder.ReadActor();
         var started = _clock.GetUtcNow().UtcDateTime;
         var watch = Stopwatch.StartNew();
+
+        // A user's own password change is an Account row, which the user manager and the accounts interceptor write
+        // once it reaches Identity (PR 4b part 2). Only a refusal before that is this proxy's to write, as that row.
+        var ownPasswordChange = IsOwnPasswordChange(method, args, actor.UserId);
+        using var accountWatch = ownPasswordChange ? AccountChangeWatch.Begin() : null;
+
+        // The services save through scopes of their own, which know neither the circuit nor the request: the account
+        // rows the call causes take this caller's actor and origin, and this row's correlation id.
+        var correlationId = Guid.NewGuid();
         T result;
-        try
+        using (_recorder.BeginCaller(actor, correlationId))
         {
-            result = await (Task<T>)Call(method, args)!;
-        }
-        catch (Exception exception)
-        {
-            await _recorder.RecordAsync(Describe(method, args, started, watch.Elapsed, result: null, exception) with { Actor = actor });
-            throw;
+            try
+            {
+                result = await (Task<T>)Call(method, args)!;
+            }
+            catch (Exception exception)
+            {
+                if (accountWatch is not { Recorded: true })
+                    await _recorder.RecordAsync(AsAccountRow(Describe(method, args, started, watch.Elapsed, result: null, exception)
+                        with { Actor = actor, CorrelationId = correlationId }, ownPasswordChange));
+                throw;
+            }
         }
 
-        await _recorder.RecordAsync(Describe(method, args, started, watch.Elapsed, result, exception: null) with { Actor = actor });
+        if (accountWatch is not { Recorded: true })
+            await _recorder.RecordAsync(AsAccountRow(Describe(method, args, started, watch.Elapsed, result, exception: null)
+                with { Actor = actor, CorrelationId = correlationId }, ownPasswordChange));
         return result;
+    }
+
+    /// <summary><c>IUserManagementService.ChangePasswordAsync</c> for the caller's own account.</summary>
+    private static bool IsOwnPasswordChange(MethodInfo method, object?[] args, Guid? caller) =>
+        typeof(TService) == typeof(IUserManagementService)
+        && method.Name == nameof(IUserManagementService.ChangePasswordAsync)
+        && caller is { } callerId
+        && args is [string userId, ..]
+        && Guid.TryParse(userId, out var target) && target == callerId;
+
+    private static AdminCallAudit AsAccountRow(AdminCallAudit call, bool ownPasswordChange)
+    {
+        if (!ownPasswordChange)
+            return call;
+
+        var message = call.Outcome switch
+        {
+            AuditOutcomes.NotFound => "Password change refused: no such account.",
+            AuditOutcomes.Failed => "Password change failed.",
+            _ when call.ErrorCodes is { Count: > 0 } codes => $"Password change refused ({string.Join(", ", codes)}).",
+            _ => "Password change refused.",
+        };
+        return call with { AccountAction = AccountActions.PasswordChangeFailed, Message = message };
     }
 
     private async Task RecordAsync(MethodInfo method, object?[] args)
@@ -111,17 +150,23 @@ public class AdminServiceAuditProxy<TService> : DispatchProxy where TService : c
         var actor = _recorder.ReadActor();
         var started = _clock.GetUtcNow().UtcDateTime;
         var watch = Stopwatch.StartNew();
-        try
+        var correlationId = Guid.NewGuid();
+        using (_recorder.BeginCaller(actor, correlationId))
         {
-            await (Task)Call(method, args)!;
-        }
-        catch (Exception exception)
-        {
-            await _recorder.RecordAsync(Describe(method, args, started, watch.Elapsed, result: null, exception) with { Actor = actor });
-            throw;
+            try
+            {
+                await (Task)Call(method, args)!;
+            }
+            catch (Exception exception)
+            {
+                await _recorder.RecordAsync(Describe(method, args, started, watch.Elapsed, result: null, exception)
+                    with { Actor = actor, CorrelationId = correlationId });
+                throw;
+            }
         }
 
-        await _recorder.RecordAsync(Describe(method, args, started, watch.Elapsed, result: null, exception: null, hasResult: false) with { Actor = actor });
+        await _recorder.RecordAsync(Describe(method, args, started, watch.Elapsed, result: null, exception: null, hasResult: false)
+            with { Actor = actor, CorrelationId = correlationId });
     }
 
     private object? Call(MethodInfo method, object?[] args)

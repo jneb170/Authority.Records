@@ -24,7 +24,11 @@ async function ok(response: { status(): number; text(): Promise<string> }, expec
  * (occurred on, a location, a narrative), then submitted and approved at once, which the demo allows a supervisor
  * author. Opening it opens its case, which waits to be screened (the agency's intake). Answers the case's id.
  */
-async function newCase(page: Page, label: string): Promise<{ caseId: string; recordNumber: number }> {
+async function newCase(
+  page: Page,
+  label: string,
+  options: { arrest?: boolean } = {},
+): Promise<{ caseId: string; recordNumber: number }> {
   const h = await headers(page);
   const created = (await ok(
     await page.request.post('/api/v1/incidents', {
@@ -63,6 +67,34 @@ async function newCase(page: Page, label: string): Promise<{ caseId: string; rec
       data: { approveNow: true },
     }),
   );
+  if (options.arrest) {
+    // An adult of the test's own, arrested on its incident: the defendant a filing can name. Not a seeded person, who
+    // could be a juvenile or restricted and change what the filing offers.
+    const person = (await ok(
+      await page.request.post('/api/v1/names', {
+        headers: h,
+        data: {
+          nameType: 'Person',
+          lastOrBusinessName: `Filer${Date.now()}`,
+          firstName: 'Casey',
+          dateOfBirth: '1990-04-12',
+          notDuplicateReason: 'A person made by the case steps e2e test.',
+        },
+      }),
+    )) as { name: { id: string } | null };
+    expect(person.name?.id, 'the new person').toBeTruthy();
+    await ok(
+      await page.request.post('/api/v1/arrests', {
+        headers: h,
+        data: {
+          nameId: person.name?.id,
+          arrestedAt: '2026-11-20T14:30:00',
+          incidentRecordNumbers: [created.recordNumber],
+          primaryIncidentId: created.id,
+        },
+      }),
+    );
+  }
   // The case opens in the same save as the report; its read model follows at once (in-process dispatch).
   let caseId = '';
   await expect
@@ -245,5 +277,61 @@ test('the work log: activity logged and struck, a task assigned and done, the fa
     .filter({ hasText: 'Bank statements show the card used twice.' });
   await expect(written).toHaveCount(1);
   await expect(written).toContainText('Supplement');
+  noErrors();
+});
+
+test('a filing: started from the arrest, filed with the certification, and accepted', async ({ page }) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  const { caseId } = await newCase(page, 'filing', { arrest: true });
+  await page.goto(`/app/cases/${caseId}`);
+  await toolbar(page).getByRole('button', { name: 'Screen in' }).click();
+  await choose(page, /Investigator/, /\(you/);
+  await form(page, 'Screen in').getByRole('button', { name: 'Screen in' }).click();
+  await expect(page.locator(':focus')).toContainText('Screened in and assigned.');
+
+  const filing = page.getByRole('region', { name: 'Prosecutor filing' });
+  await filing.getByRole('button', { name: 'Start a filing' }).click();
+  const start = page.getByRole('form', { name: 'Start a filing' });
+  // The likely defendant's arrest is chosen already (the classic form's start), shown in the arrest field.
+  await expect(start.getByRole('button', { name: /Arrest \(optional\)/ })).toContainText(/ – .*Filer/);
+  await expect(start.getByRole('button', { name: /Defendant/ })).toContainText('Filer');
+  await choose(page, /Arrest \(optional\)/, 'None');
+  await expect(start.getByRole('button', { name: /Arrest \(optional\)/ })).toContainText('None');
+  await choose(page, /Arrest \(optional\)/, / – .*Filer/);
+  await expect(start.getByRole('button', { name: /Arrest \(optional\)/ })).toContainText(/ – .*Filer/);
+  await choose(page, /Custody now/, 'Released on bond');
+  if (!(await start.getByRole('button', { name: /Prosecutor's office/ }).textContent())?.includes('County Attorney'))
+    await choose(page, /Prosecutor's office/, 'County Attorney');
+  const charges = start.getByRole('combobox', { name: 'Add a charge' });
+  await charges.fill('assault');
+  await page
+    .getByRole('option', { name: /assault/i })
+    .first()
+    .click();
+  await expect(start.getByRole('button', { name: /^Remove / })).toHaveCount(1);
+  await start.getByRole('button', { name: 'Start filing' }).click();
+  await expect(page.locator(':focus')).toContainText('Filing started as a draft.');
+
+  await filing.getByRole('button', { name: 'File with prosecutor, filing 1' }).click();
+  const file = page.getByRole('form', { name: 'File filing 1 with the prosecutor' });
+  await choose(page, /Sent by/, 'Email');
+  // Filing without the certification is refused on the form.
+  await file.getByRole('button', { name: 'File with prosecutor' }).click();
+  await expect(page.getByRole('alert').first()).toContainText('Certify the disclosure first.');
+  await file.getByRole('checkbox', { name: /required to be disclosed/ }).focus();
+  await page.keyboard.press('Space');
+  await file.getByRole('button', { name: 'File with prosecutor' }).click();
+  await expect(page.locator(':focus')).toContainText('disclosure 1');
+  await expect(page.getByRole('region', { name: 'Case summary' })).toContainText('Pending: prosecution');
+
+  await filing.getByRole('button', { name: 'Record decision, filing 1' }).click();
+  await choose(page, /Decision/, 'Accepted');
+  await page
+    .getByRole('form', { name: 'Record the decision on filing 1' })
+    .getByRole('button', { name: 'Record decision' })
+    .click();
+  await expect(page.locator(':focus')).toContainText('Decision recorded: Accepted.');
+  await expect(filing).toContainText('Accepted');
   noErrors();
 });

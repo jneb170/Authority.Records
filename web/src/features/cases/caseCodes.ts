@@ -150,3 +150,55 @@ export function closeChoices(incidentHasLinkedArrest: boolean | null | undefined
       (d.code !== 'ClearedByArrest' || incidentHasLinkedArrest === true),
   );
 }
+
+/** CaseFilings.CustodyStatuses (Modules.Records.Domain/Common/CaseFilings.cs). */
+export const custodyStatuses: readonly CodeLabel[] = [
+  { code: 'InCustody', label: 'In custody' },
+  { code: 'OnBond', label: 'Released on bond' },
+  { code: 'AtLargeWarrant', label: 'At large, warrant issued' },
+  { code: 'AtLargeNoWarrant', label: 'At large, no warrant' },
+];
+
+/** CaseFilings.Methods: how a filing was sent. */
+export const filingMethods: readonly CodeLabel[] = [
+  { code: 'Portal', label: "Prosecutor's intake portal" },
+  { code: 'Email', label: 'Email' },
+  { code: 'HandDelivery', label: 'Hand delivery' },
+  { code: 'Other', label: 'Other' },
+];
+
+/** CaseFilings.Decisions, as the classic decision form words them. */
+export const filingDecisions: readonly CodeLabel[] = [
+  { code: 'Accepted', label: 'Accepted' },
+  { code: 'Returned', label: 'Returned for more work' },
+  { code: 'Declined', label: 'Declined' },
+];
+
+/** CaseFilings.DeclineReasons: why a prosecutor declined. */
+export const filingDeclineReasons: readonly CodeLabel[] = [
+  { code: 'InsufficientEvidence', label: 'Insufficient evidence' },
+  { code: 'VictimDeclines', label: 'Victim does not want to prosecute' },
+  { code: 'WitnessUnavailable', label: 'Witness unavailable or uncooperative' },
+  { code: 'SearchOrSeizure', label: 'Problem with a search or seizure' },
+  { code: 'StatementIssue', label: 'Problem with a statement or identification' },
+  { code: 'InterestOfJustice', label: 'In the interest of justice' },
+  { code: 'OtherJurisdiction', label: 'Belongs to another jurisdiction or court' },
+  { code: 'Other', label: 'Other' },
+];
+
+/** CaseFilings.ChecklistAnswers: an item of the packet checklist. */
+export const checklistAnswers: readonly CodeLabel[] = [
+  { code: 'Included', label: 'Included' },
+  { code: 'Pending', label: 'Pending, to follow' },
+  { code: 'NotApplicable', label: 'Not applicable' },
+  { code: 'Missing', label: 'Not answered' },
+];
+
+/** CaseFiling's limits (Modules.Records.Domain/Entities/CaseFiling.cs). */
+export const filingLimits = {
+  caseNumber: 50,
+  note: 1000,
+  charges: 25,
+  counts: 99,
+  checklistNote: 300,
+} as const;
