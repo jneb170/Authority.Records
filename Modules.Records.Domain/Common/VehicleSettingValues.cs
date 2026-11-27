@@ -81,7 +81,8 @@ public static class VehicleRequiredFields
     public static void EnsureDescribed(Vehicle vehicle, bool hasPlate)
     {
         if (vehicle.VinState == VehicleVinStates.Known || hasPlate || vehicle.OwnerAppliedNumber is not null
-            || vehicle.MakeCode is not null || vehicle.Model is not null || vehicle.VehicleTypeCode is not null
+            || vehicle.MakeCode is not null || vehicle.Model is not null || vehicle.ModelCode is not null
+            || vehicle.VehicleTypeCode is not null
             || vehicle.PrimaryColorCode is not null || vehicle.Features is not null || vehicle.StyleCode is not null
             || vehicle.ModelYear is not null)
             return;

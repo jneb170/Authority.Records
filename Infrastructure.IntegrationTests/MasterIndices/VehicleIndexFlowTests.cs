@@ -192,6 +192,7 @@ public sealed class VehicleIndexFlowTests : MasterIndexHarness
     {
         ActAs(UserA, AgencyA);
         await Assert.ThrowsAsync<DomainException>(() => Send(new CreateVehicleCommand(new VehicleDetailsInput())));
+        await Send(new CreateVehicleCommand(new VehicleDetailsInput { ModelCode = "CAM" })); // an NCIC model code describes it
 
         // Nor may removing its only plate leave a vehicle with nothing (D9's floor).
         var plateOnly = await Send(new CreateVehicleCommand(new VehicleDetailsInput(), Plate(state: null)));
@@ -233,6 +234,89 @@ public sealed class VehicleIndexFlowTests : MasterIndexHarness
 
         await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => Send(new UpdateVehicleDetailsCommand(
             created.Id, Accord("1HGCM82633A00435"), VinOverrideReason: "Typed 1HGCM82633A00435 from the title")));
+
+        // Nor the VIN it replaces, which only the handler knows.
+        var oldVin = await Assert.ThrowsAsync<DomainException>(() => Send(new UpdateVehicleDetailsCommand(
+            created.Id, Accord("1HGCM82633A00435"), VinOverrideReason: $"Was {BadCheckDigitVin} on the dash plate")));
+        Assert.Equal("vehicle.reason.vin", oldVin.Code);
+    }
+
+    [Fact]
+    public async Task APlateChange_DoesNotMoveTheVersion_EvenWhenItIdentifiesTheVehicle()
+    {
+        await AddStatesAsync();
+        ActAs(UserA, AgencyA);
+        var created = await Send(new CreateVehicleCommand(new VehicleDetailsInput
+        {
+            PrimaryColorCode = "RED", VehicleTypeCode = VehicleTypes.Truck
+        }));
+        var read = (await Send(new GetVehicleByIdQuery(created.Id)))!;
+        Assert.False(read.IsIdentified);
+
+        // The screen read the vehicle, then recorded a plate by its own request: the vehicle is now identified,
+        // and the save of the details the screen began with is still accepted.
+        var plateId = await Send(new RecordVehiclePlateCommand(created.Id, Plate("TRK100")));
+        var afterPlate = (await Send(new GetVehicleByIdQuery(created.Id)))!;
+        Assert.True(afterPlate.IsIdentified);
+        Assert.Equal(read.Version, afterPlate.Version);
+        await Send(new UpdateVehicleDetailsCommand(created.Id, new VehicleDetailsInput
+        {
+            PrimaryColorCode = "RED", VehicleTypeCode = VehicleTypes.Truck, Model = "Box truck"
+        }, ExpectedVersion: read.Version));
+
+        // Removing the plate again leaves the version of that save alone too.
+        var saved = (await Send(new GetVehicleByIdQuery(created.Id)))!;
+        Assert.NotEqual(read.Version, saved.Version);
+        await Send(new RemoveVehiclePlateCommand(created.Id, plateId));
+        Assert.Equal(saved.Version, (await Send(new GetVehicleByIdQuery(created.Id)))!.Version);
+    }
+
+    [Fact]
+    public async Task TheList_FiltersAndSorts()
+    {
+        ActAs(UserA, AgencyA);
+        var accord = await Send(new CreateVehicleCommand(Accord()));
+        var truck = await Send(new CreateVehicleCommand(new VehicleDetailsInput
+        {
+            VinState = VehicleVinStates.Known, Vin = "1M8GDM9AXKP042788", ModelYear = 2019, MakeCode = "FORD",
+            Model = "F-150 Lariat", StyleCode = "PK", PrimaryColorCode = "BLU", SecondaryColorCode = "SIL",
+            VehicleTypeCode = VehicleTypes.Truck
+        }));
+
+        async Task<IReadOnlyList<Guid>> Ids(GetVehiclesPageQuery query) =>
+            (await Send(query)).Items.Select(i => i.Id).ToList();
+
+        Assert.Equal([truck.Id], await Ids(new GetVehiclesPageQuery(MakeCode: "ford")));
+        Assert.Equal([truck.Id], await Ids(new GetVehiclesPageQuery(StyleCode: "PK")));
+        Assert.Equal([truck.Id, accord.Id], await Ids(new GetVehiclesPageQuery(ColorCode: "SIL"))); // either colour
+        Assert.Equal([truck.Id], await Ids(new GetVehiclesPageQuery(VehicleTypeCode: VehicleTypes.Truck)));
+        Assert.Equal([accord.Id], await Ids(new GetVehiclesPageQuery(ModelYearFrom: 2000, ModelYearTo: 2010)));
+        Assert.Equal([truck.Id], await Ids(new GetVehiclesPageQuery(Model: "lariat")));
+
+        Assert.Equal([accord.Id, truck.Id], await Ids(new GetVehiclesPageQuery(SortBy: VehicleListSorts.RecordNumber, SortDescending: false)));
+        Assert.Equal([accord.Id, truck.Id], await Ids(new GetVehiclesPageQuery(SortBy: VehicleListSorts.Make, SortDescending: true)));
+        Assert.Equal([accord.Id, truck.Id], await Ids(new GetVehiclesPageQuery(SortBy: VehicleListSorts.ModelYear, SortDescending: false)));
+        Assert.Equal([truck.Id, accord.Id], await Ids(new GetVehiclesPageQuery(SortBy: VehicleListSorts.Updated, SortDescending: true)));
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => Send(new GetVehiclesPageQuery(SortBy: "Vin")));
+    }
+
+    [Fact]
+    public async Task AnExpiredLock_ShowsAsFree_ByTheHoldersAgencysTimeout()
+    {
+        ActAs(UserA, AgencyA);
+        var created = await Send(new CreateVehicleCommand(Accord()));
+        await Send(new AcquireVehicleLockCommand(created.Id));
+        await using (var db = CreateDb())
+        {
+            await db.Vehicles.Where(v => v.Id == created.Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(v => v.LockedAtUtc, DateTime.UtcNow.AddHours(-5)));
+        }
+
+        // The read model still says locked until the sweep runs; what B reads says free, as acquiring would find.
+        ActAs(UserB, AgencyB);
+        Assert.False(Assert.Single((await Send(new GetVehiclesPageQuery())).Items).IsLocked);
+        Assert.False((await Send(new GetVehicleByIdQuery(created.Id)))!.IsLocked);
+        await Send(new AcquireVehicleLockCommand(created.Id));
     }
 
     [Fact]

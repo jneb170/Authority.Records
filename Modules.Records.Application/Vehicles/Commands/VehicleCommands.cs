@@ -140,6 +140,7 @@ public sealed class UpdateVehicleDetailsHandler : IRequestHandler<UpdateVehicleD
     public async Task<UpdateVehicleDetailsResult> Handle(UpdateVehicleDetailsCommand request, CancellationToken cancellationToken)
     {
         var vehicle = await VehicleRules.FindAsync(_db, _tenantProvider, request.VehicleId, cancellationToken);
+        VehicleReasonRules.EnsureOldVinLeftOut(request.VinOverrideReason, vehicle);
         var details = request.Details.ToDetails();
         await VehicleRules.EnsureCodesAsync(_db, _tenantProvider, details, vehicle, cancellationToken);
 

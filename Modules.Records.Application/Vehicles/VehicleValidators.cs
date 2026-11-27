@@ -129,14 +129,28 @@ internal static class VehicleReasonRules
     {
         validator.RuleFor(reason)
             .Must((request, text) => !RepeatsVin(text, details(request)))
-            .WithMessage("Leave the VIN out of the reason: the reason is kept in the audit trail as written.");
+            .WithMessage(Message);
     }
 
-    internal static bool RepeatsVin(string? text, VehicleDetailsInput? details)
+    public const string Message = "Leave the VIN out of the reason: the reason is kept in the audit trail as written.";
+
+    internal static bool RepeatsVin(string? text, VehicleDetailsInput? details) =>
+        RepeatsVin(text, details?.VinState == VehicleVinStates.Known ? VehicleNumbers.NormalizeVin(details.Vin) : null);
+
+    /// <summary>Whether <paramref name="text"/>, normalised, contains <paramref name="normalizedVin"/>.</summary>
+    internal static bool RepeatsVin(string? text, string? normalizedVin)
     {
-        var vin = details?.VinState == VehicleVinStates.Known ? VehicleNumbers.NormalizeVin(details.Vin) : null;
-        if (vin is null || vin.Length < VehicleNumbers.VinMinLength)
+        if (normalizedVin is null || normalizedVin.Length < VehicleNumbers.VinMinLength)
             return false;
-        return PropertyNumbers.Normalize(text)?.Contains(vin, StringComparison.Ordinal) == true;
+        return PropertyNumbers.Normalize(text)?.Contains(normalizedVin, StringComparison.Ordinal) == true;
+    }
+
+    /// <summary>
+    /// On a save, the reason may not name the VIN the vehicle had before either: the validator sees only the new one.
+    /// </summary>
+    internal static void EnsureOldVinLeftOut(string? reason, Vehicle vehicle)
+    {
+        if (vehicle.VinState == VehicleVinStates.Known && RepeatsVin(reason, vehicle.Vin))
+            throw new Modules.Records.Domain.Common.Exceptions.DomainException("vehicle.reason.vin", Message);
     }
 }

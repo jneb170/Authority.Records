@@ -121,6 +121,11 @@ public sealed class Vehicle : LockableAggregateRoot<Vehicle>, IMultiTenant
     /// <summary>The warnings the VIN raised and the user overrode (<see cref="VinWarningCodes"/>), comma separated.</summary>
     public string? VinWarnings { get; private set; }
 
+    /// <summary>
+    /// Whether a VIN, owner-applied number or plate not removed identifies the vehicle (D1). Kept up by the details
+    /// and the plates alike, so it is not content of its own: a plate saved by its own request must not move the
+    /// content version a details save is checked against (<see cref="IsSavedSeparately"/>).
+    /// </summary>
     public bool IsIdentified { get; private set; }
 
     public int? ModelYear { get; private set; }
@@ -278,6 +283,12 @@ public sealed class Vehicle : LockableAggregateRoot<Vehicle>, IMultiTenant
         base.TakeOverLock(context, reason, lockTimeout);
         LockedByAgencyId = lockingAgencyId;
     }
+
+    /// <summary>
+    /// <see cref="IsIdentified"/> follows the plates, which are saved by their own requests, so a change to it alone
+    /// is not a change of content: the VIN and owner-applied number that also decide it are content columns of their own.
+    /// </summary>
+    public override bool IsSavedSeparately(string column) => column == nameof(IsIdentified);
 
     public override void ReleaseLock(IModificationContext context)
     {
