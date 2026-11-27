@@ -525,7 +525,7 @@ public sealed class IncidentApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         Assert.Equal(OkSchema(Get(paths, "/api/v1/incidents")), OkSchema(search));
         Assert.Contains("IncidentsPage", OkSchema(search));
         // Named after IncidentSearchParameters' properties, as the list's are; query string binding ignores case.
-        Assert.Equal(["page", "pagesize", "q"],
+        Assert.Equal(["excludevoidedandarchived", "page", "pagesize", "q"],
             search.GetProperty("parameters").EnumerateArray().Select(p => p.GetProperty("name").GetString()!.ToLowerInvariant()).Order());
     }
 

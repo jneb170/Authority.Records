@@ -35,7 +35,14 @@ vi.mock('./api', async (original) => ({
   }),
 }));
 
-const { NewNameDialog, namePartsFromTyped } = await import('./NewNameDialog');
+const { NewNameDialog, namePartsFromTyped, settleMs } = await import('./NewNameDialog');
+
+/** Presses a button of a list or panel that has just appeared, once it takes presses. */
+async function pressOnceReady(name: string) {
+  const button = await screen.findByRole('button', { name });
+  await waitFor(() => expect(button).toBeEnabled(), { timeout: settleMs * 3 });
+  await userEvent.click(button);
+}
 
 const onChosen = vi.fn();
 const onCancel = vi.fn();
@@ -88,7 +95,7 @@ describe('a new name from the new-arrest form', () => {
     expect(await screen.findByText('These people are already in the name index')).toBeInTheDocument();
     expect(matched[0]).toMatchObject({ nameType: 'Person', lastOrBusinessName: 'Doe', firstName: 'Jane' });
     expect(createdBodies).toHaveLength(0);
-    await userEvent.click(screen.getByRole('button', { name: 'Choose Doe, Jane' }));
+    await pressOnceReady('Choose Doe, Jane');
     expect(onChosen).toHaveBeenCalledWith({ id: 'n-doe', label: 'Doe, Jane' });
   });
 
@@ -111,12 +118,31 @@ describe('a new name from the new-arrest form', () => {
     } as never);
     mount();
     await userEvent.click(screen.getByRole('button', { name: 'Find or create the name' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'None of these: create the name' }));
+    await pressOnceReady('None of these: create the name');
     await waitFor(() => expect(createdBodies).toHaveLength(1));
     expect(createdBodies[0]).toMatchObject({ reviewedMatchNameIds: ['n-doe'] });
     // The Names screens' review panel: nothing was created; the user decides.
     expect(await screen.findByRole('heading', { name: /may already be|duplicate|already/i })).toBeInTheDocument();
     expect(onChosen).not.toHaveBeenCalled();
+  });
+
+  it("holds the review panel's buttons for a moment too, so a double click on the create opens nobody", async () => {
+    matchAnswer = [];
+    createAnswer = new ApiProblem(409, {
+      status: 409,
+      code: 'name.possible-duplicate',
+      title: 'Possible duplicate',
+      detail: 'This may be a person already in the index.',
+      matches: [{ candidate: doe, action: 1 }],
+    } as never);
+    mount();
+    await userEvent.dblClick(screen.getByRole('button', { name: 'Find or create the name' }));
+    const open = await screen.findByRole('button', { name: 'Open this record' });
+    expect(open).toBeDisabled();
+    await userEvent.click(open);
+    expect(onChosen).not.toHaveBeenCalled();
+    await pressOnceReady('Open this record');
+    expect(onChosen).toHaveBeenCalledWith({ id: 'n-doe', label: 'Doe, Jane' });
   });
 
   it('asks for the last name before searching', async () => {
@@ -161,7 +187,7 @@ describe('a new name from the new-arrest form', () => {
     createPending = new Promise((r) => {
       answer = r;
     });
-    await userEvent.click(screen.getByRole('button', { name: 'None of these: create the name' }));
+    await pressOnceReady('None of these: create the name');
     await waitFor(() => expect(createdBodies).toHaveLength(1));
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Choose Doe, Jane' })).toBeDisabled();
@@ -196,14 +222,32 @@ describe('a new name from the new-arrest form', () => {
     matchAnswer = [doe];
     mount();
     const find = screen.getByRole('button', { name: 'Find or create the name' });
-    find.focus();
-    await userEvent.keyboard('{Enter}');
-    expect(await screen.findByText('These people are already in the name index')).toBeInTheDocument();
-    await waitFor(() =>
-      expect(screen.getByText('These people are already in the name index').closest('[tabindex="-1"]')).toHaveFocus(),
-    );
-    // The repeat lands on the list, not on "None of these".
-    await userEvent.keyboard('{Enter}');
+    // No frame ever runs: the focus must move in the render that puts the list on screen, not a frame later.
+    const frame = vi.spyOn(window, 'requestAnimationFrame').mockImplementation(() => 0);
+    try {
+      find.focus();
+      await userEvent.keyboard('{Enter}');
+      expect(await screen.findByRole('group', { name: 'These people are already in the name index' })).toHaveFocus();
+      // The repeat lands on the list, not on "None of these".
+      await userEvent.keyboard('{Enter}');
+      expect(createdBodies).toHaveLength(0);
+    } finally {
+      frame.mockRestore();
+    }
+  });
+
+  it('holds the new buttons for a moment, so the second click of a double click chooses nobody', async () => {
+    matchAnswer = [doe];
+    mount();
+    const find = screen.getByRole('button', { name: 'Find or create the name' });
+    await userEvent.dblClick(find);
+    expect(await screen.findByRole('button', { name: 'Choose Doe, Jane' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'None of these: create the name' })).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Choose Doe, Jane' }));
+    expect(onChosen).not.toHaveBeenCalled();
     expect(createdBodies).toHaveLength(0);
+    // Then they take presses as usual.
+    await pressOnceReady('Choose Doe, Jane');
+    expect(onChosen).toHaveBeenCalledWith({ id: 'n-doe', label: 'Doe, Jane' });
   });
 });
