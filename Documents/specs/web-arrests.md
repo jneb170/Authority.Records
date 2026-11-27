@@ -62,24 +62,23 @@ with the rule book's changes. After every merge of `master`, re-check `web/opena
 - [x] **PR 5b. Narratives** (#335), on the shared narratives card (`components/NarrativesSection.tsx`, #318):
   add, edit under the narrative's own lock, delete, while the arrest is being edited in Draft or Open
   (`arrestNarratives.ts`). The record's refresh and edit version move onto the shared `formRefresh` hooks.
-- [ ] **PR 5. Lifecycle and narratives** (split into 5a and 5b above).
-  - Open, finalize, close, archive, delete, with restore offered after a delete.
-  - Narratives: list, add, edit under the narrative's own lock, delete.
+- [x] **PR 5. Lifecycle and narratives**, split into 5a (#327) and 5b (#335) above.
   - Lock take-over is the shared `LockBanner`'s (#265, on `master` since PR 3): the record passes `holder.userId`, has no
     classic take-over link, and leaves lock refusals on save to the banner.
-- [ ] **Waiting on the API track** (the conductor, 2026-11-26), not worked around on the client:
-  - #278, record versions: send `ExpectedVersion` from every save as soon as it is on `master` (required before the
-    sprint ends).
-  - API PR 6: archive after the closer's lock lapses (it will need `arrest.write` and no other user's live lock, as
-    Close does), column-width checks on every arrest string, `canTakeOver` in the lock refusal.
-  - API PR 7: `arrestTypeId` and `chargeIds` on create (PR 4 then needs no second step), `arrestedAtTimeUnknown` and
-    `refreshAtTimeOfName` on the save, the entry zone id, UTC instant and lock expiry on `ArrestDto`, a
-    deleted-arrests list.
-  - API PR 9: the allowed lifecycle actions with refusal reasons (then `arrestActions` goes).
-  - Mugshot routes with the names slice (E).
+- [x] **Waiting on the API track** (the conductor, 2026-11-26), not worked around on the client. On `master` and used:
+  - #278, record versions: every save sends `ExpectedVersion` (since PR 3b).
+  - API PR 6: archive under the transition rules, column-width checks on every arrest string, `canTakeOver` in the
+    lock refusal.
+  - API PR 7: `arrestTypeId` and `chargeIds` on create (PR 4 is one step), `arrestedAtTimeUnknown` and
+    `refreshAtTimeOfName` on the save, the entry zone id, UTC instant and lock expiry on `ArrestDto`.
+- [ ] **Still to come from the API track**, left to whoever takes the arrests screens next:
+  - A deleted-arrests list (the list has no deleted view; Undo after a delete is the only way back here).
+  - API PR 9: the allowed lifecycle actions with refusal reasons (then `arrestActions` in `lifecycle.ts` goes).
+  - Mugshot routes with the names slice (E); re-copying the arrestee's details (`refreshAtTimeOfName`) needs a
+    control on the record, and both are still on the classic page.
 - [ ] **Item finished.**
-  - Update `ARCHITECTURE.md` and the conventions skill if a pattern changed.
-  - Report to the conductor, with the API gaps below.
+  - [x] `ARCHITECTURE.md` updated (the arrests line under "Screens so far"); the conventions skill needed no change.
+  - [ ] Report to the conductor, with the API gaps below, once this PR merges.
 
 PRs 3 to 5 follow whichever shared pieces merge first; the order above is the preferred one.
 

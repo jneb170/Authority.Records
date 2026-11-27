@@ -4,7 +4,7 @@
 // The create then carries the reviewed matches; the server's own duplicate check (409 name.possible-duplicate or
 // name.duplicate-blocked) is shown with the Names screens' review panel. The full name record is completed on the
 // Names screens later. The server decides; nothing here creates a name it refuses.
-import { useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
 import { ApiProblem, ProblemCodes } from '../../api/problems';
@@ -28,6 +28,9 @@ import { nameLabel } from './ArresteePicker';
 import styles from './arrests.module.css';
 
 type Field = 'lastOrBusinessName' | 'firstName' | 'middleName' | 'dateOfBirth' | 'sexId' | 'raceId';
+
+/** How long a list or panel that has just appeared keeps its buttons from taking a press. */
+export const settleMs = 400;
 
 const labels: Record<Field, string> = {
   lastOrBusinessName: 'Last name',
@@ -93,6 +96,9 @@ export function NewNameDialog({ typed, onCancel, onChosen }: NewNameDialogProps)
     setValues((s) => ({ ...s, [f]: v }));
     setMatches(undefined);
     setDuplicate(undefined);
+    // Nothing new is on screen to wait for.
+    window.clearTimeout(settleTimer.current);
+    setSettling(false);
     setErrors((e) => ({ ...e, [f]: undefined }));
   };
   const [errors, setErrors] = useState<Partial<Record<Field, string>>>({});
@@ -103,11 +109,22 @@ export function NewNameDialog({ typed, onCancel, onChosen }: NewNameDialogProps)
   // The server's duplicate check, when it stopped the create.
   const [duplicate, setDuplicate] = useState<ReturnType<typeof duplicateProblem>>();
   // Focus goes to the list as soon as it is on screen (before the browser paints): the pressed button now creates
-  // past these people, so a second press (a repeat, a double click) must not land on it unseen.
-  const shownMatches = matches !== undefined && matches.length > 0;
+  // past these people, so a repeated key press must not land on it unseen.
+  const shownMatches = matches !== undefined && matches.length > 0 && !duplicate;
   useLayoutEffect(() => {
     if (shownMatches) matchesRef.current?.focus();
   }, [shownMatches]);
+  const matchesTitleId = useId();
+  // The list or the review panel appears where the pointer is, so its buttons wait a moment before they take a
+  // press: the second click of a double click on the button pressed must not choose a person nobody looked at.
+  const [settling, setSettling] = useState(false);
+  const settleTimer = useRef<number>(undefined);
+  const settle = () => {
+    setSettling(true);
+    window.clearTimeout(settleTimer.current);
+    settleTimer.current = window.setTimeout(() => setSettling(false), settleMs);
+  };
+  useEffect(() => () => window.clearTimeout(settleTimer.current), []);
   const [unreadable, setUnreadable] = useState<number>();
   const sexes = useQuery(picklistQuery(ArrestPicklists.sex));
   const races = useQuery(picklistQuery(ArrestPicklists.race));
@@ -150,6 +167,7 @@ export function NewNameDialog({ typed, onCancel, onChosen }: NewNameDialogProps)
       const dup = duplicateProblem(e);
       if (dup) {
         setDuplicate(dup);
+        settle();
       } else if (e instanceof ApiProblem && e.code === ProblemCodes.validation) {
         const placed: Partial<Record<Field, string>> = {};
         let rest = false;
@@ -185,6 +203,7 @@ export function NewNameDialog({ typed, onCancel, onChosen }: NewNameDialogProps)
         const candidates = (found as MatchCandidate[] | undefined) ?? [];
         if (candidates.length > 0) {
           setMatches(candidates);
+          settle();
           return;
         }
         setMatches([]);
@@ -246,15 +265,21 @@ export function NewNameDialog({ typed, onCancel, onChosen }: NewNameDialogProps)
               The name index is searched first. The rest of the name record is completed on the Names screens.
             </p>
             {matches && matches.length > 0 && !duplicate && (
-              <div ref={matchesRef} tabIndex={-1} role="group" aria-label="These people are already in the name index">
-                <StatusMessage kind="warning" title="These people are already in the name index">
+              <div ref={matchesRef} tabIndex={-1} role="group" aria-labelledby={matchesTitleId}>
+                <StatusMessage
+                  kind="warning"
+                  title={<span id={matchesTitleId}>These people are already in the name index</span>}
+                >
                   <MatchList>
                     {matches.map((m) => (
                       <MatchCard
                         key={m.nameId}
                         candidate={m}
                         actions={
-                          <Button isDisabled={busy} onPress={() => finish({ id: m.nameId, label: nameLabel(m) })}>
+                          <Button
+                            isDisabled={busy || settling}
+                            onPress={() => finish({ id: m.nameId, label: nameLabel(m) })}
+                          >
                             Choose {nameLabel(m)}
                           </Button>
                         }
@@ -268,7 +293,7 @@ export function NewNameDialog({ typed, onCancel, onChosen }: NewNameDialogProps)
               <DuplicateReviewPanel
                 problem={duplicate}
                 mode="create"
-                isSending={busy}
+                isSending={busy || settling}
                 onOpen={(nameId) => {
                   if (busyNow.current) return;
                   const m = duplicate.matches.find((x) => x.candidate.nameId === nameId)?.candidate;
@@ -292,9 +317,10 @@ export function NewNameDialog({ typed, onCancel, onChosen }: NewNameDialogProps)
               <Button isDisabled={busy} onPress={cancel}>
                 {unreadable !== undefined ? 'Close' : 'Cancel'}
               </Button>
-              {/* Not disabled while busy: the focus stays on it (the submit ignores a second press meanwhile). */}
+              {/* Not disabled while busy: the focus stays on it (the submit ignores a second press meanwhile). It
+                  waits with the list's buttons once the matches are shown, as the focus has moved to the list. */}
               {!duplicate && (
-                <Button type="submit" variant="primary" isDisabled={unreadable !== undefined}>
+                <Button type="submit" variant="primary" isDisabled={unreadable !== undefined || settling}>
                   {matches && matches.length > 0 ? 'None of these: create the name' : 'Find or create the name'}
                 </Button>
               )}
