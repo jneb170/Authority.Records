@@ -1445,6 +1445,46 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                 });
 
             migrationBuilder.CreateTable(
+                name: "ReleaseCopies",
+                columns: table => new
+                {
+                    Id = table.Column<Guid>(type: "uuid", nullable: false),
+                    JurisdictionId = table.Column<Guid>(type: "uuid", nullable: false),
+                    AgencyId = table.Column<Guid>(type: "uuid", nullable: false),
+                    RequestId = table.Column<Guid>(type: "uuid", nullable: false),
+                    Sequence = table.Column<int>(type: "integer", nullable: false),
+                    Kind = table.Column<string>(type: "character varying(30)", maxLength: 30, nullable: false),
+                    RecordType = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: false),
+                    RecordId = table.Column<Guid>(type: "uuid", nullable: false),
+                    RecordNumber = table.Column<long>(type: "bigint", nullable: false),
+                    Status = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: false),
+                    CreatedAtUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
+                    CreatedByUserId = table.Column<Guid>(type: "uuid", nullable: false),
+                    IssuedAtUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
+                    IssuedByUserId = table.Column<Guid>(type: "uuid", nullable: true),
+                    OutputId = table.Column<Guid>(type: "uuid", nullable: true),
+                    ContentSha256 = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: true),
+                    IncludedCount = table.Column<int>(type: "integer", nullable: true),
+                    WithheldCount = table.Column<int>(type: "integer", nullable: true),
+                    WithholdsUnderRuling = table.Column<bool>(type: "boolean", nullable: false),
+                    DiscardedAtUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
+                    DiscardedByUserId = table.Column<Guid>(type: "uuid", nullable: true),
+                    DiscardReason = table.Column<string>(type: "character varying(500)", maxLength: 500, nullable: true),
+                    ContentVersion = table.Column<Guid>(type: "uuid", nullable: false),
+                    Version = table.Column<long>(type: "bigint", nullable: false),
+                    CreatedAt = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
+                    CreatedBy = table.Column<Guid>(type: "uuid", nullable: false),
+                    ModifiedAt = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
+                    ModifiedBy = table.Column<Guid>(type: "uuid", nullable: true),
+                    IsDeleted = table.Column<bool>(type: "boolean", nullable: false),
+                    RowVersion = table.Column<byte[]>(type: "bytea", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_ReleaseCopies", x => x.Id);
+                });
+
+            migrationBuilder.CreateTable(
                 name: "ReleaseRequests",
                 columns: table => new
                 {
@@ -3206,6 +3246,76 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                 });
 
             migrationBuilder.CreateTable(
+                name: "ReleaseCopyConfirmations",
+                columns: table => new
+                {
+                    Id = table.Column<Guid>(type: "uuid", nullable: false),
+                    CopyId = table.Column<Guid>(type: "uuid", nullable: false),
+                    Kind = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: false),
+                    Key = table.Column<string>(type: "character varying(100)", maxLength: 100, nullable: false),
+                    ByUserId = table.Column<Guid>(type: "uuid", nullable: false),
+                    AtUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_ReleaseCopyConfirmations", x => x.Id);
+                    table.ForeignKey(
+                        name: "FK_ReleaseCopyConfirmations_ReleaseCopies_CopyId",
+                        column: x => x.CopyId,
+                        principalTable: "ReleaseCopies",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Cascade);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "ReleaseCopyDecisions",
+                columns: table => new
+                {
+                    Id = table.Column<Guid>(type: "uuid", nullable: false),
+                    CopyId = table.Column<Guid>(type: "uuid", nullable: false),
+                    ElementKey = table.Column<string>(type: "character varying(100)", maxLength: 100, nullable: false),
+                    Decision = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: false),
+                    ReasonCode = table.Column<string>(type: "character varying(40)", maxLength: 40, nullable: true),
+                    ReasonLabel = table.Column<string>(type: "character varying(300)", maxLength: 300, nullable: true),
+                    PrintedCitation = table.Column<string>(type: "character varying(100)", maxLength: 100, nullable: true),
+                    Note = table.Column<string>(type: "character varying(500)", maxLength: 500, nullable: true),
+                    Reviewed = table.Column<bool>(type: "boolean", nullable: false),
+                    SpansText = table.Column<string>(type: "text", nullable: true),
+                    Fingerprint = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: true),
+                    DecidedByUserId = table.Column<Guid>(type: "uuid", nullable: false),
+                    DecidedAtUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_ReleaseCopyDecisions", x => x.Id);
+                    table.ForeignKey(
+                        name: "FK_ReleaseCopyDecisions_ReleaseCopies_CopyId",
+                        column: x => x.CopyId,
+                        principalTable: "ReleaseCopies",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Cascade);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "ReleaseCopyPreparers",
+                columns: table => new
+                {
+                    Id = table.Column<Guid>(type: "uuid", nullable: false),
+                    CopyId = table.Column<Guid>(type: "uuid", nullable: false),
+                    UserId = table.Column<Guid>(type: "uuid", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_ReleaseCopyPreparers", x => x.Id);
+                    table.ForeignKey(
+                        name: "FK_ReleaseCopyPreparers_ReleaseCopies_CopyId",
+                        column: x => x.CopyId,
+                        principalTable: "ReleaseCopies",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Cascade);
+                });
+
+            migrationBuilder.CreateTable(
                 name: "ReleaseRequestEntries",
                 columns: table => new
                 {
@@ -4841,6 +4951,34 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                 columns: new[] { "JurisdictionId", "AgencyId", "AtUtc" });
 
             migrationBuilder.CreateIndex(
+                name: "IX_ReleaseCopies_AgencyId_RecordType_RecordId",
+                table: "ReleaseCopies",
+                columns: new[] { "AgencyId", "RecordType", "RecordId" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_ReleaseCopies_RequestId_Sequence",
+                table: "ReleaseCopies",
+                columns: new[] { "RequestId", "Sequence" },
+                unique: true);
+
+            migrationBuilder.CreateIndex(
+                name: "IX_ReleaseCopyConfirmations_CopyId",
+                table: "ReleaseCopyConfirmations",
+                column: "CopyId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_ReleaseCopyDecisions_CopyId_ElementKey",
+                table: "ReleaseCopyDecisions",
+                columns: new[] { "CopyId", "ElementKey" },
+                unique: true);
+
+            migrationBuilder.CreateIndex(
+                name: "IX_ReleaseCopyPreparers_CopyId_UserId",
+                table: "ReleaseCopyPreparers",
+                columns: new[] { "CopyId", "UserId" },
+                unique: true);
+
+            migrationBuilder.CreateIndex(
                 name: "IX_ReleaseRequestEntries_RequestId",
                 table: "ReleaseRequestEntries",
                 column: "RequestId");
@@ -5232,6 +5370,15 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                 name: "RecordOutputs");
 
             migrationBuilder.DropTable(
+                name: "ReleaseCopyConfirmations");
+
+            migrationBuilder.DropTable(
+                name: "ReleaseCopyDecisions");
+
+            migrationBuilder.DropTable(
+                name: "ReleaseCopyPreparers");
+
+            migrationBuilder.DropTable(
                 name: "ReleaseRequestEntries");
 
             migrationBuilder.DropTable(
@@ -5275,6 +5422,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
             migrationBuilder.DropTable(
                 name: "ProtectionOrders");
+
+            migrationBuilder.DropTable(
+                name: "ReleaseCopies");
 
             migrationBuilder.DropTable(
                 name: "ReleaseRequests");

@@ -101,3 +101,71 @@ public sealed class VictimPseudonymConfiguration : IEntityTypeConfiguration<Vict
                .ValueGeneratedNever();
     }
 }
+
+/// <summary>
+/// Release copies (roadmap 1.19): one row per copy of one incident under one request, with its decisions, the clerk's
+/// confirmations and the users who prepared it (D19). The issued file is stored apart (PR 3b).
+/// </summary>
+public sealed class ReleaseCopyConfiguration : IEntityTypeConfiguration<ReleaseCopy>
+{
+    public void Configure(EntityTypeBuilder<ReleaseCopy> builder)
+    {
+        builder.ToTable("ReleaseCopies");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).ValueGeneratedNever();
+
+        builder.Property(x => x.Kind).HasMaxLength(30).IsRequired();
+        builder.Property(x => x.RecordType).HasMaxLength(20).IsRequired();
+        builder.Property(x => x.Status).HasMaxLength(20).IsRequired();
+        builder.Property(x => x.ContentSha256).HasMaxLength(64);
+        builder.Property(x => x.DiscardReason).HasMaxLength(ReleaseCopies.NoteMaxLength);
+        builder.Ignore(x => x.IsDraft);
+        builder.Ignore(x => x.IsIssued);
+
+        builder.HasIndex(x => new { x.RequestId, x.Sequence }).IsUnique();
+        builder.HasIndex(x => new { x.AgencyId, x.RecordType, x.RecordId });
+
+        builder.OwnsMany(x => x.Decisions, d =>
+        {
+            d.ToTable("ReleaseCopyDecisions");
+            d.WithOwner().HasForeignKey(x => x.CopyId);
+            d.HasKey(x => x.Id);
+            d.Property(x => x.Id).ValueGeneratedNever();
+            d.Property(x => x.ElementKey).HasMaxLength(ReleaseCopies.ElementKeyMaxLength).IsRequired();
+            d.Property(x => x.Decision).HasMaxLength(20).IsRequired();
+            d.Property(x => x.ReasonCode).HasMaxLength(40);
+            d.Property(x => x.ReasonLabel).HasMaxLength(300);
+            d.Property(x => x.PrintedCitation).HasMaxLength(100);
+            d.Property(x => x.Note).HasMaxLength(ReleaseCopies.NoteMaxLength);
+            d.Property(x => x.Fingerprint).HasMaxLength(64);
+            d.Ignore(x => x.IsIncluded);
+            d.HasIndex(x => new { x.CopyId, x.ElementKey }).IsUnique();
+        });
+        builder.Navigation(x => x.Decisions).UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        builder.OwnsMany(x => x.Confirmations, c =>
+        {
+            c.ToTable("ReleaseCopyConfirmations");
+            c.WithOwner().HasForeignKey(x => x.CopyId);
+            c.HasKey(x => x.Id);
+            c.Property(x => x.Id).ValueGeneratedNever();
+            c.Property(x => x.Kind).HasMaxLength(20).IsRequired();
+            c.Property(x => x.Key).HasMaxLength(ReleaseCopies.ElementKeyMaxLength).IsRequired();
+        });
+        builder.Navigation(x => x.Confirmations).UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        builder.OwnsMany(x => x.Preparers, u =>
+        {
+            u.ToTable("ReleaseCopyPreparers");
+            u.WithOwner().HasForeignKey(x => x.CopyId);
+            u.HasKey(x => x.Id);
+            u.Property(x => x.Id).ValueGeneratedNever();
+            u.HasIndex(x => new { x.CopyId, x.UserId }).IsUnique();
+        });
+        builder.Navigation(x => x.Preparers).UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        builder.Property(x => x.RowVersion)
+               .IsConcurrencyToken()
+               .ValueGeneratedNever();
+    }
+}

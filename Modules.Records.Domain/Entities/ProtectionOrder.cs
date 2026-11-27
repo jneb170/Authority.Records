@@ -188,6 +188,41 @@ public sealed partial class ProtectionOrder : LockableAggregateRoot<ProtectionOr
         !string.IsNullOrWhiteSpace(text)
         && _protectedContacts.Any(c => c.GetAddress() is { Street: not null } address && PostalAddress.Mentions(text, address));
 
+    /// <summary>
+    /// What the order's own view withholds because it is a protected person's address (D11): the restrained person's
+    /// address when it is one, and the service entries whose place names one. Taken before a correction and compared
+    /// after it (<see cref="ShowsWithheldSince"/>).
+    /// </summary>
+    public WithheldAddresses SnapshotWithheldAddresses() => new(
+        RestrainedAddressIsProtected() ? GetRestrainedAddress() : null,
+        _serviceEntries.Where(e => MentionsProtectedAddress(e.Place)).Select(e => e.Id).ToHashSet());
+
+    /// <summary>
+    /// True when something the order's view withheld in <paramref name="before"/> would now be shown to every reader:
+    /// the same restrained address no longer matching a protected person's, or a place of service no longer naming
+    /// one. Removing the protected person whose address it is does that, since their contact details go with them.
+    /// A restrained address replaced by another is not this: the withheld one is no longer on the order.
+    /// </summary>
+    public bool ShowsWithheldSince(WithheldAddresses before)
+    {
+        ArgumentNullException.ThrowIfNull(before);
+        // The same place, or a street that still names it ("9 Hidden Way Apt 2", a city left out).
+        if (before.RestrainedAddress is { } address && !RestrainedAddressIsProtected()
+            && GetRestrainedAddress() is { } now
+            && (PostalAddress.SamePlace(address, now) || PostalAddress.Mentions(now.Street, address)))
+            return true;
+        return _serviceEntries.Any(e => before.ServicePlaces.Contains(e.Id) && !MentionsProtectedAddress(e.Place));
+    }
+
+    /// <summary>
+    /// The protected parties and the places that have confidential details recorded (D11). Removing one deletes them,
+    /// so a correction that removes one is for someone who may see them (UpdateProtectionOrderHandler).
+    /// </summary>
+    public IReadOnlySet<Guid> WithConfidentialDetails() =>
+        _protectedContacts.Where(c => !c.IsEmpty()).Select(c => c.PartyId)
+            .Concat(_places.Where(p => p.Description is not null).Select(p => p.Id))
+            .ToHashSet();
+
     /// <summary>True when any confidential detail is recorded, so a reader without the permission can be told it exists.</summary>
     public bool HasConfidentialDetails() =>
         _protectedContacts.Any(c => !c.IsEmpty()) || _places.Any(p => !string.IsNullOrWhiteSpace(p.Description));
@@ -653,6 +688,11 @@ public sealed partial class ProtectionOrder : LockableAggregateRoot<ProtectionOr
     }
 
     public static DomainException Invalid(string message) => new("protection-order.invalid", message);
+
+    /// <summary>The refusal of a history entry or link id that is not on the order (the API answers it as a 404).</summary>
+    public const string EntryNotFoundCode = "protection-order.entry.not-found";
+
+    private static DomainException EntryNotFound(string message) => new(EntryNotFoundCode, message);
 }
 
 /// <summary>A person named on an order, on one side of it (D10). Links to the shared name index.</summary>
@@ -870,3 +910,6 @@ public sealed class ProtectionOrderPlace
 
     internal string Fingerprint() => string.Join('|', Id, Kind, MinimumDistance, DistanceUnit, DescriptionOmittedByCourt);
 }
+
+/// <summary>What an order's view withheld as a protected person's address at one moment (<see cref="ProtectionOrder.SnapshotWithheldAddresses"/>).</summary>
+public sealed record WithheldAddresses(PostalAddress? RestrainedAddress, IReadOnlySet<Guid> ServicePlaces);
