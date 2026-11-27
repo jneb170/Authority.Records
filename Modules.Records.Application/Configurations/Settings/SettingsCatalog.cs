@@ -42,6 +42,16 @@ public static class SettingsCatalog
 
     private static string Trim(string value) => value.Trim();
 
+    /// <summary>
+    /// The Texas default for <see cref="ConfigurationKeys.ReleaseRedactionNotice"/>: Gov't Code 552.130(c), 552.136(c) and
+    /// 552.147(b) let a body redact without a decision, 552.130(d) and 552.136(d) let the requester ask for one, and
+    /// 552.130(e) and 552.136(e) require the Attorney General's form (read 2026-11-27).
+    /// </summary>
+    public const string TexasRedactionNotice =
+        "Information withheld under Gov't Code 552.130, 552.136 or 552.147 was redacted without an Attorney General decision, " +
+        "as 552.130(c), 552.136(c) and 552.147(b) allow. You may ask the Attorney General for a decision about information " +
+        "redacted under 552.130 or 552.136 (552.130(d), 552.136(d)); the Attorney General's form is enclosed.";
+
     /// <summary>A whole number in its plain form ("060" and "+60" as "60"), so the settings view compares it with the default.</summary>
     private static string WholeNumber(string value) => int.TryParse(value.Trim(), out var number) ? number.ToString() : value.Trim();
 
@@ -761,6 +771,167 @@ public static class SettingsCatalog
             DefaultFor = _ => ConfigurationKeys.DefaultExportMaxRows.ToString(),
             Check = WholeNumberCheck(ConfigurationKeys.MinExportMaxRows, ConfigurationKeys.MaxExportMaxRows,
                 $"ExportMaxRows must be a whole number of rows between {ConfigurationKeys.MinExportMaxRows:N0} and {ConfigurationKeys.MaxExportMaxRows:N0}."),
+        },
+
+        // ---- Records release (roadmap 1.19, Documents/specs/1.19-records-release.md) ----
+        new()
+        {
+            Key = ConfigurationKeys.ReleaseResponseDays,
+            Area = SettingAreas.RecordsRelease,
+            Title = "Days to answer a records request",
+            Description = "The agency's own target for answering a public information request, counted after the day it is received. " +
+                          "Where the state's law sets a date (Texas: the 10th business day, by which a body that wishes to withhold asks " +
+                          "the Attorney General for a decision), the request is due on the earlier of the two. 0: no target of the " +
+                          "agency's own; outside a state with a law on file the clerk then enters each request's due date.",
+            Kind = SettingKind.WholeNumber,
+            Minimum = 0,
+            Maximum = 60,
+            DefaultFor = s => (s.PublicRecordsDecisionBusinessDays ?? 0).ToString(),
+            ToCanonical = WholeNumber,
+            Check = WholeNumberCheck(0, 60, "ReleaseResponseDays must be a whole number of days between 0 (no target) and 60."),
+            CheckForAgency = (v, ctx) =>
+                ctx.State.PublicRecordsDecisionBusinessDays is { } legal && int.TryParse(v, out var days) && days > legal
+                    ? $"ReleaseResponseDays can be at most {legal} for an agency in {ctx.State.Name}: the law's date is the {legal}th business day ({ctx.State.PublicRecordsDecisionCitation})."
+                    : null,
+            LegalBasisFor = s => s.PublicRecordsDecisionBusinessDays is { } legal
+                ? $"{s.PublicRecordsLawName}: a body that wishes to withhold must ask for a decision by the {legal}th business day after receipt ({s.PublicRecordsDecisionCitation}), so the target cannot be later."
+                : null,
+        },
+        new()
+        {
+            Key = ConfigurationKeys.ReleaseResponseDayKind,
+            Area = SettingAreas.RecordsRelease,
+            Title = "How the days to answer are counted",
+            Description = "BusinessDays: weekends, holidays and the agency's nonbusiness days are skipped. CalendarDays: every day counts, " +
+                          "which is never later than the same number of business days.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((ReleaseRequests.BusinessDays, "Business days"), (ReleaseRequests.CalendarDays, "Calendar days")),
+            DefaultFor = _ => ReleaseRequests.BusinessDays,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.ReleaseResponseDayKind, ReleaseRequests.DayKinds),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.ReleaseDueSoonBusinessDays,
+            Area = SettingAreas.RecordsRelease,
+            Title = "Warn before a request is due",
+            Description = "How many business days before its due date a request is marked \"due soon\" in the request log. 0 switches the mark off; overdue requests are always marked.",
+            Kind = SettingKind.WholeNumber,
+            Minimum = 0,
+            Maximum = 10,
+            DefaultFor = _ => ConfigurationKeys.DefaultReleaseDueSoonBusinessDays.ToString(),
+            ToCanonical = WholeNumber,
+            Check = WholeNumberCheck(0, 10, "ReleaseDueSoonBusinessDays must be a whole number of business days between 0 (off) and 10."),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.ReleaseObservedOptionalHolidays,
+            Area = SettingAreas.RecordsRelease,
+            Title = "Optional holidays observed",
+            Description = "Optional holidays the officer for public information observes. Each one observed is not a business day for " +
+                          "records request deadlines.",
+            Kind = SettingKind.ChoiceList,
+            AllowedValues = OptionalHolidays.All.Select(c => new SettingChoice(c, OptionalHolidays.Label(c))).ToList(),
+            DefaultFor = s => s.HasOptionalPublicRecordsHolidays ? Release.ReleaseSettingValues.None : null,
+            ToCanonical = Release.ReleaseSettingValues.CanonicalOptionalHolidays,
+            Check = v => Release.ReleaseSettingValues.TryParseOptionalHolidays(v) is null
+                ? $"ReleaseObservedOptionalHolidays must be \"{Release.ReleaseSettingValues.None}\" or a comma-separated list of: {string.Join(", ", OptionalHolidays.All)}."
+                : null,
+            AppliesIn = s => s.HasOptionalPublicRecordsHolidays,
+            LegalBasisFor = s => s.OptionalHolidayCitation is { } law
+                ? $"An optional holiday is not a business day only if the officer for public information observes it ({law})."
+                : null,
+        },
+        new()
+        {
+            Key = ConfigurationKeys.ReleaseObservedHolidayDays,
+            Area = SettingAreas.RecordsRelease,
+            Title = "Weekend holidays observed on a weekday",
+            Description = "The days on which the agency observes a holiday that falls on a Saturday or Sunday, as yyyy-MM-dd dates " +
+                          "separated by commas. Each must be the Friday before or the Monday after such a holiday; that day is then not " +
+                          "a business day. Unset: a weekend holiday moves no deadline.",
+            Kind = SettingKind.Structured,
+            UnsetMeans = "None",
+            DefaultFor = _ => null,
+            ToCanonical = Release.ReleaseSettingValues.CanonicalDates,
+            Check = v => Release.ReleaseSettingValues.TryParseDates(v) is null
+                ? "ReleaseObservedHolidayDays must be dates written yyyy-MM-dd, separated by commas, from 2000 to 2100."
+                : v.Length > 500 ? "ReleaseObservedHolidayDays holds at most 500 characters; remove past years." : null,
+            CheckForAgency = (v, ctx) =>
+                Release.ReleaseSettingValues.TryParseDates(v) is { } dates
+                && dates.Where(d => PublicRecordsCalendar.WeekendHolidayObservedOn(ctx.State, d) is null).ToList() is { Count: > 0 } wrong
+                    ? $"ReleaseObservedHolidayDays: {string.Join(", ", wrong.Select(d => d.ToString(Release.ReleaseSettingValues.DateFormat, System.Globalization.CultureInfo.InvariantCulture)))} " +
+                      $"is not the Friday before or the Monday after a holiday that falls on a weekend in {ctx.State.Name}."
+                    : null,
+            AppliesIn = s => s.StatutoryPublicRecordsHolidays.Count > 0,
+            LegalBasisFor = s => s.WeekendHolidayObservanceCitation is { } law
+                ? $"The Friday before or Monday after a weekend holiday is not a business day only if the body observes the holiday that day ({law})."
+                : null,
+        },
+        new()
+        {
+            Key = ConfigurationKeys.ReleaseNonBusinessDays,
+            Area = SettingAreas.RecordsRelease,
+            Title = "Nonbusiness days",
+            Description = "Days the agency's administrative offices are closed or at minimum staffing, designated as nonbusiness days, " +
+                          "as yyyy-MM-dd dates separated by commas. Where the state's law lists the holidays, they are counted already " +
+                          "and need not be entered; elsewhere enter the agency's holidays here. A deadline already worked out does not move.",
+            Kind = SettingKind.Structured,
+            UnsetMeans = "None",
+            DefaultFor = _ => null,
+            ToCanonical = Release.ReleaseSettingValues.CanonicalDates,
+            Check = v => Release.ReleaseSettingValues.TryParseDates(v) is null
+                ? "ReleaseNonBusinessDays must be dates written yyyy-MM-dd, separated by commas, from 2000 to 2100."
+                : v.Length > 500 ? "ReleaseNonBusinessDays holds at most 500 characters; remove past years." : null,
+            CheckForAgency = (v, ctx) =>
+                ctx.State.MaxDesignatedNonBusinessDaysPerYear is { } max
+                && Release.ReleaseSettingValues.TryParseDates(v) is { } dates
+                && Release.ReleaseSettingValues.YearsOver(dates, max) is { Count: > 0 } years
+                    ? $"An agency in {ctx.State.Name} may designate at most {max} nonbusiness days a calendar year ({ctx.State.DesignatedNonBusinessDaysCitation}); {string.Join(", ", years)} has more."
+                    : null,
+            LegalBasisFor = s => s.MaxDesignatedNonBusinessDaysPerYear is { } max
+                ? $"At most {max} designated nonbusiness days a calendar year ({s.DesignatedNonBusinessDaysCitation}); the statutory holidays are counted already."
+                : null,
+        },
+        new()
+        {
+            Key = ConfigurationKeys.ReleaseIssueSeparation,
+            Area = SettingAreas.RecordsRelease,
+            Title = "Who may issue a release copy",
+            Description = "AnotherUser: nobody who decided what a release copy includes or withholds may issue it, so a second person " +
+                          "reads every copy before it leaves. PreparerMayIssue: for a records unit of one.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((ReleaseRequests.AnotherUser, "Someone who did not prepare it"),
+                                    (ReleaseRequests.PreparerMayIssue, "The person who prepared it may issue it")),
+            DefaultFor = _ => ReleaseRequests.AnotherUser,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.ReleaseIssueSeparation, ReleaseRequests.Separations),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.ReleaseCopyMarking,
+            Area = SettingAreas.RecordsRelease,
+            Title = "Release copy marking",
+            Description = $"The agency's line on every page of a release copy, printed after \"{Release.ReleaseSettings.PublicCopyLine}\" and " +
+                          "the request number, which cannot be removed. At most 200 characters; blank prints only those.",
+            Kind = SettingKind.Text,
+            MaxLength = 200,
+            DefaultFor = s => s.PublicRecordsLawName is { } law ? $"Released under the {law}." : "",
+            ToCanonical = Trim,
+            Check = v => v.Trim().Length <= 200 ? null : "ReleaseCopyMarking is at most 200 characters.",
+        },
+        new()
+        {
+            Key = ConfigurationKeys.ReleaseRedactionNotice,
+            Area = SettingAreas.RecordsRelease,
+            Title = "Notice after the withheld items",
+            Description = "Printed on a release copy after the list of what it withholds: for example how the requester can ask for a " +
+                          "ruling on a redaction, and what is enclosed. At most 500 characters.",
+            Kind = SettingKind.Text,
+            MaxLength = 500,
+            DefaultFor = s => s.HasPublicInformationAct ? TexasRedactionNotice : "",
+            ToCanonical = Trim,
+            Check = v => v.Trim().Length <= 500 ? null : "ReleaseRedactionNotice is at most 500 characters.",
         },
 
         // ---- Maps ----

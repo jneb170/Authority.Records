@@ -112,7 +112,9 @@ public sealed class CitationService : ICitationService
         IReadOnlyCollection<Guid>? chargeIdsToAdd = null,
         IReadOnlyCollection<Guid>? chargeIdsToRemove = null,
         string? entryTimeZoneId = null,
-        AmbiguousTimeChoice? issueDateChoice = null) =>
+        AmbiguousTimeChoice? issueDateChoice = null,
+        // 1.25 slice C: the version the page loaded the record with; a save over a newer one is refused.
+        Guid? expectedVersion = null) =>
         _sender.Send(new SaveCitationPageCommand(
             id,
             defendantNameId,
@@ -132,7 +134,8 @@ public sealed class CitationService : ICitationService
             chargeIdsToAdd,
             chargeIdsToRemove,
             entryTimeZoneId,
-            issueDateChoice));
+            issueDateChoice,
+            expectedVersion));
 
     public Task AcquireLockAsync(Guid id) =>
         _sender.Send(new AcquireCitationLockCommand(id));

@@ -7,7 +7,8 @@ namespace Modules.Records.Application.Citations.Commands.IssueCitation;
 
 /// <summary>
 /// Issues a citation. The aggregate refuses unless every element the law and the agency's
-/// <c>CitationIssueRequiredFields</c> setting require is present (issue #124).
+/// <c>CitationIssueRequiredFields</c> setting require is present (issue #124), and (the aggregate's rule) the caller
+/// holds the citation's lock, as on the page, where Issue is offered only in Modify.
 /// </summary>
 public sealed class IssueCitationHandler : IRequestHandler<IssueCitationCommand>
 {
