@@ -13,9 +13,6 @@ export interface OffenseRow {
   nibrsLabel: string | null | undefined;
   isActive: boolean;
   state: 'linked' | 'adding' | 'removing';
-  /** Only for a charge from the catalogue search (the linked list carries no dates). */
-  effectiveFrom?: string | null | undefined;
-  effectiveTo?: string | null | undefined;
 }
 
 export interface StagedCharges {
@@ -46,8 +43,6 @@ export function offenseRows(linked: readonly RecordCharge[], staged: StagedCharg
       nibrsLabel: c.nibrsLabel,
       isActive: c.isActive,
       state: 'adding',
-      effectiveFrom: c.effectiveFrom,
-      effectiveTo: c.effectiveTo,
     });
   return rows;
 }
