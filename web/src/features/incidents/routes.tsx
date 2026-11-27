@@ -1,6 +1,9 @@
 // The incident screens' routes. Filters, sort and page are search parameters, so a list view can be bookmarked,
-// shared and restored with Back.
+// shared and restored with Back. A user who cannot read incidents (the module switched off, or incident.read not in
+// their role) gets "Page not found" on every one of them (requireRead, layout/areas.ts).
 import { createRoute } from '@tanstack/react-router';
+import { Permissions } from '../../auth/permissions';
+import { requireRead } from '../../layout/areas';
 import { signedInRoute } from '../../routes/base';
 import { z } from 'zod';
 import { IncidentByNumberScreen } from './IncidentByNumberScreen';
@@ -9,9 +12,13 @@ import { IncidentListScreen } from './IncidentListScreen';
 import { IncidentScreen } from './IncidentScreen';
 import { listSearch, withDefaults } from './listSearch';
 
+const readable = ({ context }: { context: { user: Parameters<typeof requireRead>[0] } }) =>
+  requireRead(context.user, Permissions.incidentRead);
+
 const list = createRoute({
   getParentRoute: () => signedInRoute,
   path: '/incidents',
+  beforeLoad: readable,
   validateSearch: listSearch,
   component: function IncidentListRoute() {
     return <IncidentListScreen params={withDefaults(list.useSearch())} />;
@@ -21,6 +28,7 @@ const list = createRoute({
 const create = createRoute({
   getParentRoute: () => signedInRoute,
   path: '/incidents/new',
+  beforeLoad: readable,
   component: IncidentCreateScreen,
 });
 
@@ -36,6 +44,7 @@ const detailSearch = z.object({
 const detail = createRoute({
   getParentRoute: () => signedInRoute,
   path: '/incidents/$incidentId',
+  beforeLoad: readable,
   validateSearch: detailSearch,
   component: function IncidentRoute() {
     const { incidentId } = detail.useParams();
@@ -47,6 +56,7 @@ const detail = createRoute({
 const byNumber = createRoute({
   getParentRoute: () => signedInRoute,
   path: '/incidents/by-number/$recordNumber',
+  beforeLoad: readable,
   component: function IncidentByNumberRoute() {
     const { recordNumber } = byNumber.useParams();
     return <IncidentByNumberScreen recordNumber={recordNumber} />;

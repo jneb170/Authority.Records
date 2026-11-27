@@ -2,9 +2,9 @@
 // GET /readiness), and what is missing, each item a link that moves the focus to the field that supplies it: no
 // disabled button with a hint, no dead end (Documents/specs/web-incidents.md, "Lifecycle").
 import { forwardRef } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, ListTodo } from 'lucide-react';
-import { incidentReadinessQuery } from './api';
+import { incidentReadinessQuery, unlessDeleted } from './api';
 import styles from './incidents.module.css';
 
 /** Where each requirement (IncidentReportRequirements) is supplied: element ids, the first that exists wins. */
@@ -28,7 +28,13 @@ export const ReadinessPanel = forwardRef<
   HTMLDivElement,
   { incidentId: string; next: string; targets: ReadinessTargets }
 >(function ReadinessPanel({ incidentId, next, targets }, ref) {
-  const { data, error } = useQuery(incidentReadinessQuery(incidentId));
+  // A deleted report has no readiness (404): never asked for, not even in the moment before this panel unmounts.
+  const queryClient = useQueryClient();
+  const { data, error } = useQuery({
+    ...incidentReadinessQuery(incidentId),
+    enabled: unlessDeleted(queryClient, incidentId),
+    retry: false,
+  });
   if (error || !data) return null;
   if (data.isComplete)
     return (
