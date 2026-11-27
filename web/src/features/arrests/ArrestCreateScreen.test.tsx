@@ -130,8 +130,10 @@ describe('a new arrest', () => {
     expect((await axe(container)).violations).toEqual([]);
   });
 
-  it('creates from an incident, which is the primary, and goes back to it', async () => {
+  it('creates from an incident, which is the primary, then opens the arrest, which leads back to it', async () => {
     mount(created.primaryIncidentId);
+    // Create waits for the incident, so the arrest is never created without it unawares.
+    expect(screen.getByRole('button', { name: /^Create the arrest/ })).toBeDisabled();
     expect(await screen.findByText('Primary')).toBeInTheDocument();
     await chooseArrestee();
     // Something entered: leaving now would ask first.
@@ -146,14 +148,15 @@ describe('a new arrest', () => {
     });
     // Nothing beyond what the create takes was entered: no second step.
     expect(saved).toHaveLength(0);
+    // The record says it was created (the incident screen would say nothing) and links back to the incident.
     await waitFor(() =>
-      expect(navigate).toHaveBeenCalledWith({
-        to: '/incidents/$incidentId',
-        params: { incidentId: created.primaryIncidentId },
-      }),
+      expect(navigate).toHaveBeenCalledWith({ to: '/arrests/$arrestId', params: { arrestId: created.id } }),
     );
-    // The incident screen does not read a hand-over, so none is left to show on a later visit to the arrest.
-    expect(peekHandover(client, created.id)).toBeUndefined();
+    expect(peekHandover(client, created.id)).toMatchObject({
+      recordNumber: 30009,
+      dropped: [],
+      from: { id: created.primaryIncidentId, label: '26-000111' },
+    });
     // The arrest exists: the navigation that follows is not held up by the unsaved-changes guard.
     expect(blocker?.shouldBlockFn()).toBe(false);
   });
@@ -187,6 +190,8 @@ describe('a new arrest', () => {
     await userEvent.click(create);
     expect(await screen.findByText('We could not tell whether the arrest was created')).toBeInTheDocument();
     expect(create).toBeDisabled();
+    // Leaving no longer claims that nothing was created.
+    expect(blocker?.shouldBlockFn()).toBe(false);
     await userEvent.click(create);
     expect(posted).toHaveLength(1);
   });

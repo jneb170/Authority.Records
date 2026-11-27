@@ -257,6 +257,16 @@ function ArrestEditor({
     restaged.current = true;
     if (unsaved.arrestTypeId) form.setValue('arrestTypeId', unsaved.arrestTypeId, { shouldDirty: true });
     if (unsaved.charges.length > 0) setLinks((l) => ({ ...l, addCharges: [...l.addCharges, ...unsaved.charges] }));
+    // A 400 names its fields: they go on the form now, not only on the next Save.
+    const { handled, unplaced: rest } = applyServerErrors(
+      unsaved.problem,
+      form,
+      (name) => arrestServerFields[serverFieldKey(name)],
+    );
+    if (handled) {
+      setUnplaced(rest);
+      setFailedSubmits((n) => n + 1);
+    }
   }, [handover, editing, form]);
 
   // Mirrors [RequiresPermission(arrest.write)] on the lock and save commands, and the server's refusal to lock or save
@@ -587,6 +597,14 @@ function ArrestEditor({
       {createdNotice && handover && (
         <StatusMessage kind="success" dismissible onDismiss={() => setCreatedNotice(false)}>
           Arrest #{handover.recordNumber} created.
+          {handover.from && (
+            <>
+              {' '}
+              <Link to="/incidents/$incidentId" params={{ incidentId: handover.from.id }}>
+                Back to incident {handover.from.label}
+              </Link>
+            </>
+          )}
           {handover.dropped.length > 0 &&
             ` Not linked, because they were not found in your agency: ${handover.dropped
               .map((i) => i.incidentNum || `Incident ${i.recordNumber}`)

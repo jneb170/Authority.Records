@@ -8,6 +8,8 @@ export interface CreatedHandover {
   recordNumber: number;
   /** Incidents asked for that the create did not link (not found in the agency). */
   dropped: IncidentRef[];
+  /** The incident the arrest was started from, to lead back to. */
+  from?: { id: string; label: string } | undefined;
   /** When the type and charges could not be saved after the create: what to stage again, and why. */
   unsaved?: { arrestTypeId: string; charges: StagedCharge[]; problem: unknown } | undefined;
 }

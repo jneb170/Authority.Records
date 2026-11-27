@@ -385,7 +385,9 @@ what the create could not take.
 3. **Arrest number.** Optional, "Generated when left blank", as the server does.
 4. **Arrest type.** Required when the agency's setting says so.
 5. **Primary incident** and **other incidents**, by search.
-   - From an incident (`?incident=<incident id>`), the incident is the primary, and Cancel and Save go back to it.
+   - From an incident (`?incident=<incident id>`), the incident is the primary. Create waits until it is read.
+     Cancel goes back to it; a created arrest opens with "Back to incident …" in its notice, since the incident screen
+     would not say the arrest was created.
      The incident screens' "Add arrest" opens this screen (their PR 5; the conductor is told).
 6. **Location**, by the shared location picker.
 7. **Charges**, by the charge picker filtered to the arrest date. They are staged in a list with Remove.
@@ -408,7 +410,7 @@ incident, location and zone.
     are not offered at all (`arrest.read` is needed for them).
 - **The links are checked on the read-back.** An incident that the create dropped (not found in the agency) is named
   in a warning on the record.
-- Afterwards it goes to the record ("Arrest #n created."), or back to the incident.
+- Afterwards it goes to the record ("Arrest #n created.", with a link back to the incident it was started from).
 - "Save and new" keeps the incident (when there was one) and clears the rest.
 
 Escape with data entered asks before discarding. Escape that a picker or dialog handles (`leftToControl`) does not ask.

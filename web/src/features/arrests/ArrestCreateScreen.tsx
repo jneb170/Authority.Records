@@ -116,6 +116,8 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
     ...fromIncidentQuery(incidentId ?? ''),
     enabled: Boolean(incidentId) && can.incidents,
   });
+  // Create waits for the incident, so an arrest started from one is never created without it unawares.
+  const incidentPending = Boolean(incidentId) && can.incidents && fromIncident.isPending;
   const [arrestee, setArrestee] = useState<{ id: string; label: string }>();
   const [primary, setPrimary] = useState<IncidentRef>();
   const [others, setOthers] = useState<IncidentRef[]>([]);
@@ -183,11 +185,14 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
     }
     await queryClient.invalidateQueries({ queryKey: arrestKeys.all });
     // The record shows the hand-over only when it is opened next; otherwise it would linger and show later.
-    const openRecord = outcome.kind === 'partly-saved' || dropped.length > 0 || !(saveAndNew.current || incidentId);
+    // From an incident too: the record says the arrest was created (the incident screen would say nothing) and links
+    // back to the incident.
+    const openRecord = outcome.kind === 'partly-saved' || dropped.length > 0 || !saveAndNew.current;
     if (openRecord)
       handOver(queryClient, arrest.id, {
         recordNumber: arrest.recordNumber,
         dropped,
+        from: incidentId && primary ? { id: incidentId, label: incidentLabel(primary) } : undefined,
         unsaved:
           outcome.kind === 'partly-saved'
             ? { arrestTypeId: form.getValues('arrestTypeId'), charges: picks.charges, problem: outcome.problem }
@@ -215,8 +220,6 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
       setCreatedNote(`Arrest #${arrest.recordNumber} created.`);
       say(`Arrest #${arrest.recordNumber} created. Enter the next one.`);
       requestAnimationFrame(() => document.getElementById(fieldId(formId, 'nameId'))?.focus());
-    } else if (incidentId) {
-      back();
     } else {
       void navigate({ to: '/arrests/$arrestId', params: { arrestId: arrest.id } });
     }
@@ -264,18 +267,32 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
 
   // Escape with data entered asks first; Escape a picker or a dialog handles is left to it (layout/shortcuts.ts).
   const [confirmCancel, setConfirmCancel] = useState(false);
-  const cancel = () => (entered && !leaving ? setConfirmCancel(true) : back());
+  // Not while the create is pending (it may land after), and once it is uncertain, leaving does not claim that nothing
+  // was created.
+  const cancel = () => {
+    if (busy) return;
+    if (entered && !leaving && !uncertain) setConfirmCancel(true);
+    else back();
+  };
   const bindings = useShortcuts({
     save: busy || leaving ? undefined : () => void submit(),
     release: cancel,
   });
   const blocker = useBlocker({
-    shouldBlockFn: () => entered && !leavingNow.current && noId === undefined,
-    enableBeforeUnload: () => entered && !leavingNow.current && noId === undefined,
+    shouldBlockFn: () => entered && !leavingNow.current && noId === undefined && !uncertain,
+    enableBeforeUnload: () => entered && !leavingNow.current && noId === undefined && !uncertain,
     withResolver: true,
   });
 
   const typed = useWatch({ control, name: 'arrestedAt' });
+  // A retyped time drops the answer given for the time before it, as on the record (an old answer never applies to
+  // another time).
+  const answeredFor = useRef(typed);
+  useEffect(() => {
+    if (answeredFor.current === typed) return;
+    answeredFor.current = typed;
+    setValue('arrestedAtChoice', undefined);
+  }, [typed, setValue]);
   const repeated = !timeUnknown.value && typed ? resolveLocal(typed, zone)?.kind === 'ambiguous' : false;
   const askChoice = repeated && (settings.ambiguousLocalTime ?? 'Ask') === 'Ask';
   const arrestedOn = /^\d{4}-\d{2}-\d{2}/.test(typed) ? typed.slice(0, 10) : undefined;
@@ -454,7 +471,12 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
             <h2 id={`${formId}-sec-incidents`} className={styles.cardTitle}>
               Incidents
             </h2>
-            {fromIncident.error && <ProblemMessage error={fromIncident.error} action="Could not read the incident" />}
+            {fromIncident.error && (
+              <ProblemMessage
+                error={fromIncident.error}
+                action="Could not read the incident, so the arrest is not linked to it. Link it below, or create the arrest without it"
+              />
+            )}
             {!primary && others.length === 0 ? (
               <p className={styles.muted}>Not linked to an incident yet.</p>
             ) : (
@@ -486,12 +508,16 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
                         <Button
                           variant="quiet"
                           onPress={() => {
+                            const [next, ...rest] = others;
                             if (isPrimary) {
-                              const [next, ...rest] = others;
                               setPrimary(next);
                               setOthers(rest);
                             } else setOthers((o) => o.filter((x) => x.id !== i.id));
-                            say(`${incidentLabel(i)} will not be linked.`);
+                            say(
+                              isPrimary && next
+                                ? `${incidentLabel(i)} will not be linked. ${incidentLabel(next)} will be the primary incident.`
+                                : `${incidentLabel(i)} will not be linked.`,
+                            );
                             focusIncidents();
                           }}
                         >
@@ -560,18 +586,18 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
         )}
 
         <div className={styles.linkRow}>
-          <Button type="submit" isDisabled={busy || leaving || uncertain}>
+          <Button type="submit" isDisabled={busy || leaving || uncertain || incidentPending}>
             {busy ? 'Creating…' : 'Create the arrest'}
             {bindings?.save && <span className="sr-only"> ({showBinding(bindings.save)})</span>}
           </Button>
           <Button
             variant="secondary"
-            isDisabled={busy || leaving || uncertain}
+            isDisabled={busy || leaving || uncertain || incidentPending}
             onPress={() => void submit(undefined, true)}
           >
             Create and start another
           </Button>
-          <Button variant="quiet" onPress={cancel}>
+          <Button variant="quiet" onPress={cancel} isDisabled={busy}>
             Cancel
           </Button>
         </div>
