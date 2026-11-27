@@ -12,7 +12,10 @@ namespace Modules.Records.Application.Roles;
 /// assigner belongs to that agency and their own roles grant there every permission the role grants there (D37, by
 /// role, before module switches and unit limits, as <see cref="IAgencyRolePermissions.GrantedBy"/>). So an assigner who is
 /// not in one of the user's agencies cannot give them a role, until roles are assigned per agency (1.3 PR 7);</item>
-/// <item>taking a role away is always allowed.</item>
+/// <item>taking a role away is always allowed;</item>
+/// <item>resetting a user's password or authenticator app, or changing their email, lets the caller act as them, so it is
+/// refused unless the caller could give them every role they hold (<see cref="RefusesAccountTakeover"/>);</item>
+/// <item>only the agency roles can be given, spelled exactly (<see cref="UnknownRoles"/>).</item>
 /// </list>
 /// The platform administrator (Super), outside every agency, sets agencies up and is not limited by the second rule.
 /// Enforced by the user administration service (<c>UserManagementService</c> in the UI host), which no MediatR request
@@ -25,15 +28,61 @@ public static class UserRoleAssignmentRule
 
     public const string RoleNotHeldCode = "RoleNotHeld";
 
+    public const string UnknownRoleCode = "UnknownRole";
+
+    public const string AccountTakeoverCode = "AccountTakeover";
+    public const string AccountTakeover =
+        "This user's roles grant permissions you don't hold in their agencies, so you can't reset their password or "
+        + "authenticator app or change their email. Ask an administrator who holds them.";
+
+    /// <summary>The roles in <paramref name="roles"/> that are not agency roles (<see cref="RoleNames.Agency"/>, exact).</summary>
+    public static IReadOnlyList<string> UnknownRoles(IEnumerable<string> roles) =>
+        roles.Where(r => !RoleNames.Agency.Contains(r, StringComparer.Ordinal)).Distinct(StringComparer.Ordinal).ToList();
+
     /// <summary>
     /// The refusal of the grants <paramref name="grants"/> (each a role and an agency where it would newly take effect),
     /// or null when the assigner may make every one of them.
     /// </summary>
     /// <param name="roles">Each agency's roles.</param>
-    /// <param name="assignerIsInRole">The assigner's roles.</param>
+    /// <param name="assignerIsInRole">The assigner's roles, as stored.</param>
     /// <param name="assignerAgencies">The agencies the assigner belongs to.</param>
     /// <param name="grants">Each role the user would newly hold in each agency.</param>
     public static string? Refusal(
+        IAgencyRolePermissions roles,
+        Func<string, bool> assignerIsInRole,
+        IReadOnlySet<Guid> assignerAgencies,
+        IEnumerable<(string Role, Guid AgencyId)> grants)
+    {
+        var (notIn, unheld) = Check(roles, assignerIsInRole, assignerAgencies, grants);
+        if (notIn.Count > 0)
+            return $"This user also belongs to an agency you are not in, so you can't give them {Roles(notIn)} there. "
+                   + "Ask an administrator who belongs to all of their agencies.";
+        if (unheld.Count > 0)
+            return "You can only give a user a role whose permissions you hold yourself in each of their agencies. "
+                   + string.Join(" ", unheld.Select(r => $"The {r.Key} role grants permissions you don't hold: {string.Join(", ", r.Value)}."));
+        return null;
+    }
+
+    /// <summary>
+    /// Whether resetting the sign-in of a user who holds <paramref name="targetRoles"/> in <paramref name="targetAgencies"/>
+    /// (their password, their authenticator app, or the email a reset goes to) is refused: it would let the caller act as
+    /// them, so it is a grant of everything their roles grant (D37). Refused unless the caller belongs to each of the
+    /// user's agencies and their roles grant there every permission the user's roles grant there.
+    /// </summary>
+    public static bool RefusesAccountTakeover(
+        IAgencyRolePermissions roles,
+        Func<string, bool> callerIsInRole,
+        IReadOnlySet<Guid> callerAgencies,
+        IEnumerable<string> targetRoles,
+        IEnumerable<Guid> targetAgencies)
+    {
+        var agencies = targetAgencies.Where(a => a != Guid.Empty).Distinct().ToList();
+        var (notIn, unheld) = Check(roles, callerIsInRole, callerAgencies,
+            targetRoles.SelectMany(role => agencies.Select(agency => (role, agency))));
+        return notIn.Count > 0 || unheld.Count > 0;
+    }
+
+    private static (SortedSet<string> NotIn, SortedDictionary<string, SortedSet<string>> Unheld) Check(
         IAgencyRolePermissions roles,
         Func<string, bool> assignerIsInRole,
         IReadOnlySet<Guid> assignerAgencies,
@@ -62,13 +111,7 @@ public static class UserRoleAssignmentRule
             }
         }
 
-        if (notIn.Count > 0)
-            return $"This user also belongs to an agency you are not in, so you can't give them {Roles(notIn)} there. "
-                   + "Ask an administrator of each of their agencies.";
-        if (unheld.Count > 0)
-            return "You can only give a user a role whose permissions you hold yourself in each of their agencies. "
-                   + string.Join(" ", unheld.Select(r => $"The {r.Key} role grants permissions you don't hold: {string.Join(", ", r.Value)}."));
-        return null;
+        return (notIn, unheld);
     }
 
     private static string Roles(IReadOnlyCollection<string> names) =>

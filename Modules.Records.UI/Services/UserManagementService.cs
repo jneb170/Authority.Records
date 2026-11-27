@@ -130,12 +130,12 @@ public sealed class UserManagementService(
         if (list.Count == 0)
             return null;
 
-        var caller = (await authStateProvider.GetAuthenticationStateAsync()).User;
+        var callerRoles = await GetCallerStoredRolesAsync();
         // Resolved per call, not injected: the role permissions reach the database through contexts whose tenant
         // provider depends on this service (see GetCallerAgencyIdsAsync).
         using var scope = serviceScopeFactory.CreateScope();
         var rolePermissions = scope.ServiceProvider.GetRequiredService<IAgencyRolePermissions>();
-        var refusal = UserRoleAssignmentRule.Refusal(rolePermissions, caller.IsInRole, callerAgencies, list);
+        var refusal = UserRoleAssignmentRule.Refusal(rolePermissions, callerRoles.Contains, callerAgencies, list);
         return refusal is null
             ? null
             : IdentityResult.Failed(new IdentityError { Code = UserRoleAssignmentRule.RoleNotHeldCode, Description = refusal });
@@ -170,6 +170,54 @@ public sealed class UserManagementService(
         return ToDto(u, roles, agencyIds);
     }
 
+    /// <summary>
+    /// The caller's roles as stored, not as their sign-in or open circuit remembers them, so an administrator whose
+    /// roles were just taken away cannot keep giving them from an open tab (D37).
+    /// </summary>
+    private async Task<IReadOnlySet<string>> GetCallerStoredRolesAsync()
+    {
+        var callerId = await GetCallerIdAsync();
+        var caller = callerId is null ? null : await userManager.FindByIdAsync(callerId);
+        return caller is null
+            ? new HashSet<string>(StringComparer.Ordinal)
+            : (await userManager.GetRolesAsync(caller)).ToHashSet(StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    /// The refusal of resetting the sign-in of <paramref name="user"/> (password, authenticator app, or the email a
+    /// reset goes to), or null: it lets the caller act as them, so the caller must hold, in each of the user's agencies,
+    /// every permission the user's roles grant there (D37, <see cref="UserRoleAssignmentRule.RefusesAccountTakeover"/>).
+    /// Super, outside every agency, is not limited; nor is a user resetting their own.
+    /// </summary>
+    private async Task<IdentityResult?> AccountTakeoverRefusalAsync(ApplicationUser user)
+    {
+        var callerAgencies = await GetCallerAgencyIdsAsync();
+        if (callerAgencies is null || user.Id == await GetCallerIdAsync())
+            return null;
+
+        var targetRoles = await userManager.GetRolesAsync(user);
+        var targetAgencies = await AgencyMembership.GetAgencyIdsAsync(authDb, user.Id);
+        var callerRoles = await GetCallerStoredRolesAsync();
+        using var scope = serviceScopeFactory.CreateScope();
+        var rolePermissions = scope.ServiceProvider.GetRequiredService<IAgencyRolePermissions>();
+        return UserRoleAssignmentRule.RefusesAccountTakeover(rolePermissions, callerRoles.Contains, callerAgencies, targetRoles, targetAgencies)
+            ? IdentityResult.Failed(new IdentityError
+            {
+                Code = UserRoleAssignmentRule.AccountTakeoverCode,
+                Description = UserRoleAssignmentRule.AccountTakeover,
+            })
+            : null;
+    }
+
+    private static IdentityResult? UnknownRoleRefusal(IEnumerable<string> roles) =>
+        UserRoleAssignmentRule.UnknownRoles(roles) is { Count: > 0 } unknown
+            ? IdentityResult.Failed(new IdentityError
+            {
+                Code = UserRoleAssignmentRule.UnknownRoleCode,
+                Description = $"These are not roles a user can be given: {string.Join(", ", unknown)}.",
+            })
+            : null;
+
     public async Task<(IdentityResult Result, string? UserId)> CreateAsync(
         string firstName, string lastName, string email, string password,
         Guid jurisdictionId, Guid primaryAgencyId,
@@ -183,6 +231,8 @@ public sealed class UserManagementService(
         // Nobody gives a role they do not hold (D37), in each agency the new user belongs to.
         var roleList = roles.ToList();
         var agencyList = agencyIds.ToList();
+        if (UnknownRoleRefusal(roleList) is { } unknownRole)
+            return (unknownRole, null);
         if (callerAgencies is not null
             && await RoleGrantRefusalAsync(callerAgencies, roleList, agencyList.Append(primaryAgencyId)) is { } refusal)
             return (refusal, null);
@@ -235,6 +285,13 @@ public sealed class UserManagementService(
                 Code = UserRoleAssignmentRule.OwnRolesCode,
                 Description = UserRoleAssignmentRule.OwnRoles,
             });
+        if (UnknownRoleRefusal(toAdd) is { } unknownRole)
+            return unknownRole;
+
+        // Changing the email a password reset goes to lets the caller take the account over (D37).
+        if (!string.Equals(user.Email, email, StringComparison.OrdinalIgnoreCase)
+            && await AccountTakeoverRefusalAsync(user) is { } takeover)
+            return takeover;
 
         var requestedAgencies = agencyIds.ToList();
         var callerAgencies = await GetCallerAgencyIdsAsync();
@@ -281,26 +338,36 @@ public sealed class UserManagementService(
         user.NormalizedUserName = email.ToUpperInvariant();
         var deactivating = user.IsActive && !isActive;
         user.IsActive = isActive;
+        var primaryChanged = user.AgencyId != primaryAgencyId;
         user.AgencyId = primaryAgencyId;
 
-        // Deactivation rotates the security stamp (saving the other changes in the same
-        // write) so the user's existing auth cookies fail validation on their next check.
-        var result = deactivating
+        var existing = await authDb.UserAgencies.Where(ua => ua.UserId == userId).ToListAsync();
+        var agenciesChanged = primaryChanged
+            || !existing.Select(ua => ua.AgencyId).ToHashSet().SetEquals(requestedAgencies);
+        var accessChanged = toAdd.Count > 0 || toRemove.Count > 0 || agenciesChanged;
+
+        // Deactivation, and any change of roles or agencies, rotates the security stamp (saving the other changes in the
+        // same write), so the user's existing sign-ins fail validation on their next check and carry no old roles (D37).
+        var result = deactivating || accessChanged
             ? await userManager.UpdateSecurityStampAsync(user)
             : await userManager.UpdateAsync(user);
         if (!result.Succeeded) return result;
 
-        // Sync roles
+        // Removals first, then the agencies, then the roles added, so a failure part-way never leaves a role in an agency
+        // the check did not cover.
         if (toRemove.Count > 0) await userManager.RemoveFromRolesAsync(user, toRemove);
-        if (toAdd.Count > 0) await userManager.AddToRolesAsync(user, toAdd);
 
-        // Sync agency assignments
-        var existing = await authDb.UserAgencies.Where(ua => ua.UserId == userId).ToListAsync();
         authDb.UserAgencies.RemoveRange(existing);
         var desiredAgencies = requestedAgencies;
         if (desiredAgencies.Count > 0)
             authDb.UserAgencies.AddRange(desiredAgencies.Select(aId => ApplicationUserAgency.Create(userId, aId)));
         await authDb.SaveChangesAsync();
+
+        if (toAdd.Count > 0)
+        {
+            var added = await userManager.AddToRolesAsync(user, toAdd);
+            if (!added.Succeeded) return added;
+        }
 
         return result;
     }
@@ -313,6 +380,8 @@ public sealed class UserManagementService(
 
         if (!await CanManageUserAsync(userId))
             return Refused();
+        if (await AccountTakeoverRefusalAsync(user) is { } takeover)
+            return takeover;
 
         var token = await userManager.GeneratePasswordResetTokenAsync(user);
         return await userManager.ResetPasswordAsync(user, token, newPassword);
@@ -358,6 +427,8 @@ public sealed class UserManagementService(
 
         if (!await CanManageUserAsync(userId))
             return Refused();
+        if (await AccountTakeoverRefusalAsync(user) is { } takeover)
+            return takeover;
 
         // Both calls rotate the security stamp, so the user's open sessions end within a minute.
         // A new key voids the old app entry; recovery codes are replaced when the user re-enrolls
