@@ -9,6 +9,7 @@ import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Permissions } from '../../auth/permissions';
 import { Button } from '../../components/Button';
 import { DataTable, type DataColumn } from '../../components/DataTable';
+import { ExportCsvButton } from '../../components/DownloadButtons';
 import { LockBadge } from '../../components/LockBadge';
 import { PageHeader } from '../../components/PageHeader';
 import { Pager } from '../../components/Pager';
@@ -19,6 +20,7 @@ import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
 import {
   deletedIncidentListQuery,
+  exportIncidentList,
   incidentListQuery,
   IncidentSort,
   type Incident,
@@ -134,13 +136,24 @@ export function IncidentListScreen({ params }: { params: IncidentListParams }) {
           page ? `${page.totalCount.toLocaleString()} ${deleted ? 'deleted ' : ''}incident reports` : 'Incident reports'
         }
         actions={
-          canCreate && (
-            <Link className={styles.primaryLink} to="/incidents/new">
-              <Plus aria-hidden="true" />
-              New incident
-              {bindings && <kbd aria-hidden="true">{showBinding(bindings.new)}</kbd>}
-            </Link>
-          )
+          <>
+            {/* The list as filtered and sorted now; the deleted list has no export route. */}
+            {!deleted && (
+              <ExportCsvButton
+                user={user}
+                readPermission={Permissions.incidentRead}
+                exportList={exportIncidentList(params)}
+                fallbackName="incidents.csv"
+              />
+            )}
+            {canCreate && (
+              <Link className={styles.primaryLink} to="/incidents/new">
+                <Plus aria-hidden="true" />
+                New incident
+                {bindings && <kbd aria-hidden="true">{showBinding(bindings.new)}</kbd>}
+              </Link>
+            )}
+          </>
         }
       />
       {settingsError !== undefined && settingsError !== null && (

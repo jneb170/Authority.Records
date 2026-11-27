@@ -68,6 +68,10 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
 - **Query options per area** with a key factory (`incidentKeys`, `incidentListQuery`, `incidentQuery` in
   `web/src/features/incidents/api.ts`). A mutation invalidates the keys it changed (`IncidentScreen.tsx`, after a
   save). Lists use `placeholderData: keepPreviousData` so paging does not flash.
+- **A deleted record's sub-reads stay off.** A read the deleted record no longer has (readiness, review, related
+  lists: 404 once deleted) takes `enabled: unlessDeleted(queryClient, <area>Keys.detail(id))` from
+  `web/src/api/deletedRecords.ts`, checked from the cache when a fetch is decided; on delete, `setQueryData` the record
+  as deleted first (`LifecycleBar.tsx`). Not a per-area copy: features do not import each other.
 - **No polling while the user is idle.** Queries refetch on window focus and after the user's own actions
   only, never on reconnect (`web/src/main.tsx`, the QueryClient defaults). A timer that keeps calling the API keeps the session alive and
   defeats the idle sign-out (spec, "No background keep-alive").
@@ -122,7 +126,14 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
   while a save is still being answered (the save's own `setQueryData`, then the invalidation) offers Save again with the
   old base version, and the second save is refused as stale against the user's own; skip the refresh until the save is
   answered and gate Save, its shortcut and Enter on it. Pass `keepErrors` so a read does not clear the errors the user
-  is fixing (`sending` in `web/src/features/names/NameScreen.tsx`).
+  is fixing. The hook does both: `useRefreshFromRead(form, latest, { paused: sending })` holds the newest read while the
+  screen's own save is out and applies it once the save is done (`sending` and `sendingRef` in
+  `web/src/features/incidents/IncidentScreen.tsx`); a lifted pause with no newer read changes nothing, so a refused
+  save stays submitted and its errors clear as the user fixes them.
+- **No reset that unregisters the fields.** A `reset` without `keepDirtyValues` or `keepFieldsRef` empties
+  react-hook-form's field registry until the next render, and a keystroke in between is dropped: the old text comes
+  back and the form is clean (Release let a fresh edit go without asking when the lock's read landed as the user began
+  typing). The hook's reset for a read equal to the screen keeps the fields (`formRefresh.race.test.tsx`).
 - **A save sends the version its edit began with** (`expectedVersion`, #278; the "Record versions" rule in
   `Documents/sprint-2026-11.md`): never a version from a later read, which would never be stale (`useEditBaseVersion`).
   A 409 `concurrency` keeps the edits on screen: the names screen shows it as a lost lock (editing ends, the edits stay
