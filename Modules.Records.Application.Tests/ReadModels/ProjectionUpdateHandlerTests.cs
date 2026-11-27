@@ -417,6 +417,7 @@ internal sealed class ProjectionUpdateTestDbContext(DbContextOptions<ProjectionU
     public DbSet<ReleaseRequest> ReleaseRequests => throw new NotImplementedException();
     public DbSet<VictimPseudonym> VictimPseudonyms => throw new NotImplementedException();
     public DbSet<ReleaseCopy> ReleaseCopies => throw new NotImplementedException();
+    public DbSet<ReleaseCopyFile> ReleaseCopyFiles => throw new NotImplementedException();
     public DbSet<CaseReadModel> CaseReadModels => throw new NotImplementedException();
     public DbSet<LocationReadModel> LocationReadModels => throw new NotImplementedException();
     public DbSet<PropertyItemReadModel> PropertyItemReadModels => throw new NotImplementedException();

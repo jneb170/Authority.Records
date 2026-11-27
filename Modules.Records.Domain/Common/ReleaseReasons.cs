@@ -68,7 +68,8 @@ public static class ReleaseReasons
         new(TexasNoConviction, "Investigation did not result in conviction or deferred adjudication (552.108(a)(2))", "Gov't Code 552.108(a)(2)", NeedsRuling: true, NeedsNote: false),
         new(TexasInternalRecordInterference, "Internal record whose release would interfere with law enforcement (552.108(b)(1))", "Gov't Code 552.108(b)(1)", NeedsRuling: true, NeedsNote: false),
         new(TexasInternalRecordNoConviction, "Internal record of an investigation that did not result in conviction or deferred adjudication (552.108(b)(2))", "Gov't Code 552.108(b)(2)", NeedsRuling: true, NeedsNote: false),
-        new(TexasPeaceOfficer, "Peace officer's personal information (552.1175)", "Gov't Code 552.1175", NeedsRuling: true, NeedsNote: false),
+        // 552.1175(f): redacted "without the necessity of requesting a decision"; (h) requires the Attorney General's form.
+        new(TexasPeaceOfficer, "Peace officer's personal information (552.1175)", "Gov't Code 552.1175", NeedsRuling: false, NeedsNote: false),
         new(TexasConfidentialByLaw, "Confidential by law (552.101; name the law in the note)", "Gov't Code 552.101", NeedsRuling: true, NeedsNote: true),
         new(Privacy, "Common-law privacy (552.101)", "Gov't Code 552.101", NeedsRuling: true, NeedsNote: false),
         new(Other, "Other exception (name it in the note)", "Gov't Code ch. 552", NeedsRuling: true, NeedsNote: true),

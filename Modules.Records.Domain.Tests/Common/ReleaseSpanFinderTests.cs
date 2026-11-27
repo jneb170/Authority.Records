@@ -149,8 +149,10 @@ public sealed class ReleaseSpanFinderTests
     [Fact]
     public void Only_the_texas_codes_the_statute_lets_an_agency_use_without_a_ruling_skip_one()
     {
-        // 552.130(c), 552.136(c), 552.138(c), 552.147(b): "without the necessity of requesting a decision". 552.137 has none.
-        string[] noRuling = [ReleaseReasons.TexasMotorVehicle, ReleaseReasons.TexasCard, ReleaseReasons.TexasShelter, ReleaseReasons.TexasSocialSecurity];
+        // 552.130(c), 552.136(c), 552.138(c), 552.147(b), 552.1175(f): "without the necessity of requesting a decision".
+        // 552.137 has none.
+        string[] noRuling = [ReleaseReasons.TexasMotorVehicle, ReleaseReasons.TexasCard, ReleaseReasons.TexasShelter, ReleaseReasons.TexasSocialSecurity,
+            ReleaseReasons.TexasPeaceOfficer];
         foreach (var reason in ReleaseReasons.For(Texas).Where(r => !r.IsSystem))
             Assert.Equal(!noRuling.Contains(reason.Code), reason.NeedsRuling);
         Assert.True(ReleaseReasons.Find(Texas, ReleaseReasons.TexasEmail)!.NeedsRuling);
