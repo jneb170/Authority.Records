@@ -172,13 +172,15 @@ public sealed class DemoRateLimitBehaviorTests : IDisposable
         var plate = new RecordVehiclePlateCommand(Guid.NewGuid(),
             new VehiclePlateInput("ABC1234", null, true, null, false, null, null, null, null, null));
         var nextCalled = false;
-        await RunBehavior<RecordVehiclePlateCommand, Guid>(plate, Guid.NewGuid(), isDemo: true, options, () => nextCalled = true);
+        await RunBehavior<RecordVehiclePlateCommand, RecordVehiclePlateResult>(plate, new RecordVehiclePlateResult(Guid.NewGuid(), []),
+            isDemo: true, options, () => nextCalled = true);
         Assert.True(nextCalled);
 
         await SeedVehiclesAsync(_demoUserId, count: 1); // the bucket is full now
         nextCalled = false;
         await Assert.ThrowsAsync<DemoLimitExceededException>(() =>
-            RunBehavior<RecordVehiclePlateCommand, Guid>(plate, Guid.NewGuid(), isDemo: true, options, () => nextCalled = true));
+            RunBehavior<RecordVehiclePlateCommand, RecordVehiclePlateResult>(plate, new RecordVehiclePlateResult(Guid.NewGuid(), []),
+                isDemo: true, options, () => nextCalled = true));
         Assert.False(nextCalled);
     }
 

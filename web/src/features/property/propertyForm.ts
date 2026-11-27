@@ -299,6 +299,10 @@ export function toDetailsInput(
     barrelLength: firearm ? barrel : null,
     finish: firearm ? field('finish', latest?.finish ?? null) : null,
     importer: firearm ? field('importer', latest?.importer ?? null) : null,
+    // The vehicle record the item names (1.9 D24): these screens do not change it, so a save sends back the one the
+    // newest read shows. Sending null would take a link this user can see off the item; a link the user cannot see
+    // (vehicleWithheld) reads as null, and the server keeps it whatever is sent.
+    vehicleId: latest?.vehicleId ?? null,
   } satisfies Required<PropertyDetailsInput>;
 }
 

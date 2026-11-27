@@ -12,7 +12,7 @@ import { CaseByIncidentScreen, CaseScreen } from './CaseScreen';
 import { caseListSearch, withDefaults } from './listSearch';
 
 const readable = ({ context }: { context: { user: Parameters<typeof requireRead>[0] } }) =>
-  requireRead(context.user, Permissions.caseRead);
+  requireRead(context.user, Permissions.caseRead, 'cases');
 
 const list = createRoute({
   getParentRoute: () => signedInRoute,
@@ -30,7 +30,7 @@ const byIncident = createRoute({
   getParentRoute: () => signedInRoute,
   beforeLoad: (args) => {
     readable(args);
-    requireRead(args.context.user, Permissions.incidentRead);
+    requireRead(args.context.user, Permissions.incidentRead, 'incidents');
   },
   path: '/cases/by-incident/$recordNumber',
   component: function CaseByIncidentRoute() {

@@ -417,12 +417,15 @@ internal sealed class ProjectionUpdateTestDbContext(DbContextOptions<ProjectionU
     public DbSet<ReleaseRequest> ReleaseRequests => throw new NotImplementedException();
     public DbSet<VictimPseudonym> VictimPseudonyms => throw new NotImplementedException();
     public DbSet<ReleaseCopy> ReleaseCopies => throw new NotImplementedException();
+    public DbSet<ReleaseCopyFile> ReleaseCopyFiles => throw new NotImplementedException();
     public DbSet<CaseReadModel> CaseReadModels => throw new NotImplementedException();
     public DbSet<LocationReadModel> LocationReadModels => throw new NotImplementedException();
     public DbSet<PropertyItemReadModel> PropertyItemReadModels => throw new NotImplementedException();
     public DbSet<PropertyItem> PropertyItems => throw new NotImplementedException();
     public DbSet<Vehicle> Vehicles => throw new NotImplementedException();
     public DbSet<VehiclePlate> VehiclePlates => throw new NotImplementedException();
+    public DbSet<VehiclePersonLink> VehiclePersonLinks => throw new NotImplementedException();
+    public DbSet<VehicleStatusEntry> VehicleStatusEntries => throw new NotImplementedException();
     public DbSet<VehicleReadModel> VehicleReadModels => throw new NotImplementedException();
     public DbSet<ProtectionOrder> ProtectionOrders => throw new NotImplementedException();
     public DbSet<PropertyInvolvement> PropertyInvolvements => throw new NotImplementedException();

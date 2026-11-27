@@ -169,3 +169,17 @@ public sealed class ReleaseCopyConfiguration : IEntityTypeConfiguration<ReleaseC
                .ValueGeneratedNever();
     }
 }
+
+/// <summary>The issued file of a release copy (roadmap 1.19, D21): written once, never changed.</summary>
+public sealed class ReleaseCopyFileConfiguration : IEntityTypeConfiguration<ReleaseCopyFile>
+{
+    public void Configure(EntityTypeBuilder<ReleaseCopyFile> builder)
+    {
+        builder.ToTable("ReleaseCopyFiles");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).ValueGeneratedNever();
+        builder.Property(x => x.Content).IsRequired();
+        builder.Property(x => x.Sha256).HasMaxLength(64).IsRequired();
+        builder.HasIndex(x => x.CopyId).IsUnique();
+    }
+}
