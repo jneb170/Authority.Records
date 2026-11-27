@@ -26,6 +26,7 @@ namespace Infrastructure.IntegrationTests.Audit;
 /// Many sessions reading at once against a file database while others save reports, with the production writer (a
 /// context of its own per row), must all be audited and none refused for want of the audit log (D9).
 /// </summary>
+[Collection(AuditWriterTiming.Name)]
 public sealed class AccessAuditLoadTests(ITestOutputHelper output) : IDisposable
 {
     private const int Sessions = 20;

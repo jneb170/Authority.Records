@@ -46,8 +46,8 @@ public sealed record GetDeletedIncidentsPageQuery(
 /// <param name="CreatedFrom">Incidents created on or after this date (the time of day is ignored).</param>
 /// <param name="CreatedTo">Incidents created on or before this date (the whole day is included).</param>
 public sealed record IncidentListFilter(
-    string? IncidentNumContains = null,
-    string? StatusContains = null,
+    [property: AuditRedact(AuditMask.FreeText)] string? IncidentNumContains = null,
+    [property: AuditRedact(AuditMask.FreeText)] string? StatusContains = null,
     DateTime? CreatedFrom = null,
     DateTime? CreatedTo = null)
 {

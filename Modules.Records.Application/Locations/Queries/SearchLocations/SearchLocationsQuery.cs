@@ -12,8 +12,8 @@ namespace Modules.Records.Application.Locations.Queries.SearchLocations;
 [RequiresPermission(Permissions.LocationRead)]
 [Audited(AuditKind.Search)]
 public sealed record SearchLocationsQuery(
-    string? AddressContains   = null,
-    string? City              = null,
+    [property: AuditRedact(AuditMask.FreeText)] string? AddressContains   = null,
+    [property: AuditRedact(AuditMask.FreeText)] string? City              = null,
     Guid?   StateId           = null,
     string? Zip               = null,
-    string? CommonPlaceName   = null) : IRequest<IReadOnlyList<LocationDto>>;
+    [property: AuditRedact(AuditMask.FreeText)] string? CommonPlaceName   = null) : IRequest<IReadOnlyList<LocationDto>>;
