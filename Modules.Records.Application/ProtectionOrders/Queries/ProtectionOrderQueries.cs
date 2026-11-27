@@ -137,7 +137,11 @@ public sealed class GetProtectionOrderHandlers :
                 "The restrained person's address on the order is a protected person's address, so it is withheld from the order's " +
                 "other readers. Check the order (exclusive possession of the residence)."));
 
-        return new ProtectionOrderConfidentialDetailsDto(order.Id, contacts, places, advisories, order.GetRestrainedAddress());
+        var servicePlaces = order.ServiceEntries
+            .Where(e => order.MentionsProtectedAddress(e.Place))
+            .Select(e => new ProtectedServicePlaceDto(e.Id, e.Place!))
+            .ToList();
+        return new ProtectionOrderConfidentialDetailsDto(order.Id, contacts, places, advisories, order.GetRestrainedAddress(), servicePlaces);
     }
 
     private async Task<ProtectionOrderDto?> ReadAsync(

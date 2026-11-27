@@ -5,6 +5,7 @@ using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Primitives;
 using Modules.Records.Domain.DomainEvents;
+using Modules.Records.Domain.ProtectionOrders;
 using Modules.Records.Domain.Entities;
 
 namespace Shared.Infrastructure.Audit;
@@ -582,6 +583,25 @@ internal static class AuditLogEntryFactory
             case ProtectionOrderPartyNameMovedDomainEvent:
                 return new AuditLogMetadata("Information", "ProtectionOrder", "PartyNameMoved",
                     "Protection order party moved to another name by a name merge, unmerge or relink.");
+            case ProtectionOrderHistoryRecordedDomainEvent history:
+                var what = history.Kind switch
+                {
+                    ProtectionOrderHistoryKind.Service => "service entry",
+                    ProtectionOrderHistoryKind.Modification => "court modification",
+                    ProtectionOrderHistoryKind.ExpiryChange => "expiry change",
+                    ProtectionOrderHistoryKind.CustodyNotice => "custody notice",
+                    ProtectionOrderHistoryKind.Termination => "termination",
+                    ProtectionOrderHistoryKind.RelatedOrder => "related order link",
+                    _ => "incident and arrest links",
+                };
+                var done = history.Action switch
+                {
+                    ProtectionOrderHistoryAction.Withdrawn => "withdrawn",
+                    ProtectionOrderHistoryAction.Removed => "removed",
+                    _ => "recorded",
+                };
+                return new AuditLogMetadata("Information", "ProtectionOrder", $"{history.Kind}{history.Action}",
+                    $"Protection order {what} {done}.");
         }
 
         var eventName = type.Name.EndsWith("DomainEvent", StringComparison.Ordinal)

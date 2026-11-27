@@ -211,9 +211,6 @@ export const incidentLockRoutes = (id: string) => ({
   releaseUrl: `/api/v1/incidents/${encodeURIComponent(id)}/lock`,
 });
 
-export type Narrative = components['schemas']['NarrativeDto'];
-export type UpdateNarrativeRequest = components['schemas']['UpdateNarrativeRequest'];
-
 export const narrativeKeys = {
   list: (incidentId: string) => ['incidents', 'detail', incidentId, 'narratives'] as const,
 };
@@ -234,17 +231,3 @@ export const addNarrative = (incidentId: string, title: string, content: string)
       body: { title, content, asSupplement: false },
     }),
   );
-
-/** Saves a narrative's title and text; requires the narrative's own lock. */
-export const saveNarrative = (id: string, body: UpdateNarrativeRequest) =>
-  unwrap(() => api.PUT('/api/v1/narratives/{id}', { params: { path: { id } }, body }));
-
-export const deleteNarrative = (id: string) =>
-  unwrap(() => api.DELETE('/api/v1/narratives/{id}', { params: { path: { id } } }));
-
-export const narrativeLockRoutes = (id: string) => ({
-  acquire: () => unwrap(() => api.POST('/api/v1/narratives/{id}/lock', { params: { path: { id } } })),
-  renew: () => unwrap(() => api.POST('/api/v1/narratives/{id}/lock/renew', { params: { path: { id } } })),
-  release: () => unwrap(() => api.DELETE('/api/v1/narratives/{id}/lock', { params: { path: { id } } })),
-  releaseUrl: `/api/v1/narratives/${encodeURIComponent(id)}/lock`,
-});

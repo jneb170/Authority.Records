@@ -55,6 +55,11 @@ public sealed record AntiforgeryTokenResponse(string HeaderName, string RequestT
 public sealed record SignInOptionsResponse(bool DemoSignIn);
 
 /// <summary>Who is signed in, in which agency, and what they may do there.</summary>
+/// <param name="SwitchedOffModules">
+/// The agency's modules it does not use (roadmap 1.3), so a screen can say "Arrests is switched off for this agency"
+/// rather than that the user's role lacks it. A module limited to units the user is not in is not listed: it is not
+/// switched off, and the user simply cannot read it.
+/// </param>
 public sealed record CurrentUserResponse(
     Guid UserId,
     string? Email,
@@ -63,7 +68,11 @@ public sealed record CurrentUserResponse(
     Guid? JurisdictionId,
     IReadOnlyList<string> Roles,
     IReadOnlyList<string> Permissions,
-    bool IsDemoUser);
+    bool IsDemoUser,
+    IReadOnlyList<SwitchedOffModuleResponse> SwitchedOffModules);
+
+/// <summary>A module the agency does not use: its key and name, and the module it needs that is off, when that is why.</summary>
+public sealed record SwitchedOffModuleResponse(string Key, string Name, string? DependsOn, string? DependsOnName);
 
 /// <summary>
 /// The incident's editable report fields. Every field is optional: a blank incident number is generated from the
@@ -461,11 +470,14 @@ public sealed record CreateOrgUnitRequest(
 public sealed record UpdateOrgUnitRequest(
     string? Name, string? Code, Modules.Records.Domain.Entities.Organization.OrgUnitKind? Kind, string? TypeLabel, Guid? ParentId, long ExpectedVersion);
 
-/// <summary>Body of <c>POST /api/v1/shifts</c>: agency-local times (<c>HH:mm:ss</c>).</summary>
-public sealed record ShiftRequest(string? Name, TimeOnly? StartsAt, TimeOnly? EndsAt);
+/// <summary>
+/// Body of <c>POST /api/v1/shifts</c>: agency-local times of day, <c>HH:mm</c> or <c>HH:mm:ss</c> (a time that is not one,
+/// such as <c>25:00</c>, is a 400 on its field).
+/// </summary>
+public sealed record ShiftRequest(string? Name, string? StartsAt, string? EndsAt);
 
 /// <summary>Body of <c>PUT /api/v1/shifts/{id}</c>.</summary>
-public sealed record UpdateShiftRequest(string? Name, TimeOnly? StartsAt, TimeOnly? EndsAt, long ExpectedVersion);
+public sealed record UpdateShiftRequest(string? Name, string? StartsAt, string? EndsAt, long ExpectedVersion);
 
 /// <summary>Body of <c>POST /api/v1/personnel/{userId}/assignments</c>: agency-local dates; <c>endsOn</c> is the last day.</summary>
 public sealed record AssignUserRequest(

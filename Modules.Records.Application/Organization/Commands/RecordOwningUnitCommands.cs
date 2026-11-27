@@ -40,7 +40,8 @@ public sealed class SetRecordOwningUnitHandler(
     IApplicationDbContext db,
     ITenantProvider tenant,
     ICurrentUserContext currentUser,
-    IModificationContext modification) : IRequestHandler<SetRecordOwningUnitCommand>
+    IModificationContext modification,
+    IAgencyModules modules) : IRequestHandler<SetRecordOwningUnitCommand>
 {
     public async Task Handle(SetRecordOwningUnitCommand request, CancellationToken cancellationToken)
     {
@@ -52,7 +53,7 @@ public sealed class SetRecordOwningUnitHandler(
             _ => Permissions.CitationWrite,
         };
         if (!currentUser.HasPermission(write))
-            throw new UnauthorizedAccessException($"You need {write} to move this record to another unit.");
+            throw PermissionRefusal.For(modules, agencyId, write, $"You need {write} to move this record to another unit.");
 
         var unit = await OrgUnitRules.FindAsync(db, agencyId, request.UnitId, cancellationToken);
         if (!unit.IsActive)
