@@ -149,10 +149,24 @@ namespace Modules.Records.Domain.Entities
             ILifecyclePolicy<Arrest> lifecyclePolicy,
             bool force = false)
             => ChangeStatus(RecordStatus.Closed, context, lifecyclePolicy, force);
+        /// <summary>
+        /// Archives the arrest, once it is final (1.25 PR 6). An archived arrest cannot be finalized, and an incident
+        /// closes only once its arrests are final, so archiving one that is not would leave its incidents unable to close.
+        /// </summary>
         public void Archive(
             IModificationContext context,
             ILifecyclePolicy<Arrest> lifecyclePolicy)
-            => ChangeStatus(RecordStatus.Archived, context, lifecyclePolicy);
+        {
+            if (!IsFinalized)
+                throw new DomainException(
+                    ArchiveNotFinalCode,
+                    "Finalize the arrest before archiving it. Its incidents can close only once it is final, and an archived arrest can't be finalized.");
+
+            ChangeStatus(RecordStatus.Archived, context, lifecyclePolicy);
+        }
+
+        /// <summary>The refusal of <see cref="Archive"/> for an arrest that is not final.</summary>
+        public const string ArchiveNotFinalCode = "arrest.archive.not-final";
 
         public void Finalize() => IsFinalized = true;
 

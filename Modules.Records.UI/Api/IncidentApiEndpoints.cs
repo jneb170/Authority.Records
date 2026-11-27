@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using MediatR;
+using Modules.Records.Application.Common.Locks;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Charges.Queries.GetChargesByIncident;
 using Modules.Records.Application.Common.Paging;
@@ -283,7 +284,7 @@ public static class IncidentApiEndpoints
             : TypedResults.NoContent();
     }
 
-    private static LockedRecord Locked(Guid id, ISender sender) => new("incident", id, async ct =>
+    private static LockedRecord Locked(Guid id, ISender sender) => new(LockableRecord.Incident, id, async ct =>
         await sender.Send(new GetIncidentByIdQuery(id), ct) is { } incident
             ? new LockState(incident.IsLocked, incident.LockedByUserId)
             : null);
