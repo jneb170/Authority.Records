@@ -42,15 +42,20 @@ with the rule book's changes. After every merge of `master`, re-check `web/opena
     someone else's (made while this user's lock had lapsed) is refused. A 409 `concurrency` ends the edit as a lost
     lock does: the lock is released, the values stay on screen read only, Save and Modify go, focus moves to the
     message, and "Show the newest version" resets the form.
-- [ ] **PR 4. New arrest** (in review).
+- [x] **PR 4. New arrest** (#311).
   - `/app/arrests/new`, and `?incident=<id>` from an incident.
   - One screen: arrestee, time, number, type, primary and other incidents, location and charges, saved in one press.
   - "Create and start another"; New (button and hotkey) opens it.
 - [ ] **PR 4b. A new name from the new-arrest form.** "New name…" (name.write): last, first, middle, date of birth,
   sex and race; the index searched first (`POST /names/matches`) with a match to choose instead; the create carries
   the matches passed over, and the server's duplicate check is the Names screens' review panel.
-- [ ] **PR 5a. Lifecycle.** Open, Finalize, Close, Archive (once final), Delete for a draft, with Undo on the list.
-  Outside edit mode, and only while nobody else holds the lock.
+- [ ] **PR 5a. Lifecycle** (in review). Open, Finalize, Close, Archive (once final), Delete for a draft, with Undo on
+  the list. Outside edit mode, and only while nobody else holds the lock.
+  - After a delete no read of the arrest runs again: each one's `enabled` asks the cache when a fetch is decided
+    (`unlessDeleted`, `api.ts`), and Undo clears the mark.
+  - A save refused for a link to a voided or archived incident (`record.voided`, `record.archived`) is shown on the
+    Incidents section in the server's words, everything staged kept.
+  - A newer read never wipes an edit the last render had not shown (`keepDirtyValues`, `keepDirty`).
 - [ ] **PR 5b. Narratives**, on the incident screens' narratives section once it moves to `components/` (asked of the
   conductor, 2026-11-27).
 - [ ] **PR 5. Lifecycle and narratives** (split into 5a and 5b above).
