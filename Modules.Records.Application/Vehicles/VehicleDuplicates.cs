@@ -69,7 +69,7 @@ internal static class VehicleDuplicateCheck
     /// the same. A candidate that has appeared since the user looked (another user's entry) is shown before anything
     /// is saved. Returns the strong candidates saved past, for the audit entry.
     /// </summary>
-    public static async Task<IReadOnlyList<VehicleMatchCandidateDto>> CheckAsync(
+    public static async Task<VehicleDuplicateCheckResult> CheckAsync(
         IApplicationDbContext db,
         ITenantProvider tenantProvider,
         VehicleSettings settings,
@@ -86,16 +86,18 @@ internal static class VehicleDuplicateCheck
         }
 
         // Every gated candidate is shown, reviewed and audited (up to as many as a save may name as reviewed), not
-        // only the first page of cross-references, so none is saved past unseen.
-        var gated = await VehicleMatchFinder.ToDtosAsync(db, tenantProvider,
-            sameVin.Concat(scored.Where(s => !s.HasSameVin && s.Result.Strength >= MatchStrength.Strong)), cancellationToken,
+        // only the first page of cross-references, so none is saved past unseen. Past that many, the strongest are
+        // shown, and the audit entry says how many there were in all.
+        var allGated = sameVin.Concat(scored.Where(s => !s.HasSameVin && s.Result.Strength >= MatchStrength.Strong)).ToList();
+        var gated = await VehicleMatchFinder.ToDtosAsync(db, tenantProvider, allGated, cancellationToken,
             max: Commands.VehicleCommandSupport.MaxReviewedMatches);
         if (gated.Count == 0)
-            return [];
+            return VehicleDuplicateCheckResult.None;
+        var result = new VehicleDuplicateCheckResult(gated, allGated.Count);
 
         var vinRule = sameVin.Count > 0;
         if (settings.DuplicateMatch == VehicleDuplicateMatchModes.Advise && !vinRule)
-            return gated; // saved at once, and audited as saved past these matches
+            return result; // saved at once, and audited as saved past these matches
 
         var reasonRequired = vinRule || settings.DuplicateMatch == VehicleDuplicateMatchModes.RequireReason;
         var reviewed = reviewedIds ?? [];
@@ -105,14 +107,24 @@ internal static class VehicleDuplicateCheck
         if (reasonRequired && string.IsNullOrWhiteSpace(reason))
             throw new PossibleDuplicateVehicleException(gated, reasonRequired, reasonMissing: true, vinIndexed: vinRule, blocked: false);
 
-        return gated;
+        return result;
     }
 }
 
 /// <summary>
-/// Records that a vehicle was created, or given a VIN, although the user was shown strong candidates: which ones, on
-/// what evidence (codes only, never a number) and the reason given. A shared record's history, so no agency on the
-/// row, as for names and property: a vehicle with nothing to match on is never compared.
+/// The strong candidates a save went past (as many as a save may name as reviewed, strongest first), and how many
+/// there were in all.
+/// </summary>
+internal sealed record VehicleDuplicateCheckResult(IReadOnlyList<VehicleMatchCandidateDto> SavedPast, int MatchCount)
+{
+    public static VehicleDuplicateCheckResult None { get; } = new([], 0);
+}
+
+/// <summary>
+/// Records that a vehicle was created, given a VIN, or given a make or year that a VIN rule applies to, although it
+/// matched strong candidates: which ones, on what evidence (codes only, never a number), how many there were and the
+/// reason given. Under Advise the save went ahead without showing them first. A shared record's history, so no agency
+/// on the row, as for names and property: a vehicle with nothing to match on is never compared.
 /// </summary>
 public static class VehicleDuplicateOverrideAudit
 {
@@ -120,16 +132,17 @@ public static class VehicleDuplicateOverrideAudit
     public const string EventType = "VehicleSavedDespiteMatches";
     public const string ActionType = "SavedDespiteMatches";
     public const string Message =
-        "Vehicle saved although it matched existing vehicles, which the user was shown.";
+        "Vehicle saved although it matched existing vehicles in the index.";
 
     internal static void Add(
         IApplicationDbContext db,
         ITenantProvider tenantProvider,
         Vehicle vehicle,
         string action,
-        IReadOnlyList<VehicleMatchCandidateDto> matches,
+        VehicleDuplicateCheckResult check,
         string? reason)
     {
+        var matches = check.SavedPast;
         if (matches.Count == 0)
             return;
 
@@ -157,6 +170,7 @@ public static class VehicleDuplicateOverrideAudit
                     m.RecordNumber,
                     Evidence = m.Evidence.Select(e => e.Code).ToList()
                 }).ToList(),
+                MatchCount = check.MatchCount,
                 Reason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim()
             }),
             agencyId: null));
@@ -167,5 +181,8 @@ public static class VehicleDuplicateOverrideAudit
     {
         public const string Created = "Created";
         public const string VinChanged = "VinChanged";
+
+        /// <summary>A save changed the make or model year of a vehicle whose VIN another vehicle has (D10).</summary>
+        public const string MakeOrYearChanged = "MakeOrYearChanged";
     }
 }

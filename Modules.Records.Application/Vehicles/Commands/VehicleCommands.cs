@@ -108,6 +108,10 @@ public sealed class CreateVehicleHandler : IRequestHandler<CreateVehicleCommand,
         // context until the duplicate check passes (D10).
         var scored = await new VehicleMatchFinder(_db)
             .FindAsync(jurisdictionId, VehicleMatchFinder.ProfileOf(vehicle), excludeVehicleId: null, cancellationToken);
+        // Both reasons are kept in clear in jurisdiction-wide audit rows (D21).
+        var numbers = VehicleReasonRules.NumbersOf(vehicle).Concat(VehicleReasonRules.NumbersOf(scored)).ToList();
+        VehicleReasonRules.EnsureNumbersLeftOut(request.VinOverrideReason, numbers);
+        VehicleReasonRules.EnsureNumbersLeftOut(request.NotDuplicateReason, numbers);
         var overridden = await VehicleDuplicateCheck.CheckAsync(
             _db, _tenantProvider, settings, scored, request.ReviewedMatchVehicleIds, request.NotDuplicateReason, cancellationToken);
 
@@ -127,7 +131,8 @@ public sealed class CreateVehicleHandler : IRequestHandler<CreateVehicleCommand,
 /// the lock while someone else may hold it, as names and locations do. A new VIN that raises warnings needs a
 /// reason (D2); the agency's required fields apply only to what the save would clear (D9). A save that sets or
 /// changes the VIN is matched as a create is (D10), with <see cref="ReviewedMatchVehicleIds"/> and
-/// <see cref="NotDuplicateReason"/>.
+/// <see cref="NotDuplicateReason"/>; one that changes the make or model year of a vehicle whose VIN another vehicle
+/// has meets the VIN rule again. No reason may repeat a VIN, plate or owner-applied number (D21).
 /// </summary>
 [RequiresPermission(Permissions.VehicleWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Vehicle, SubjectKey = nameof(VehicleId))]
@@ -197,6 +202,7 @@ public sealed class UpdateVehicleDetailsHandler : IRequestHandler<UpdateVehicleD
         var presentBefore = VehicleRequiredFields.Present(vehicle, hasPlate: vehicle.GetCurrentPlates().Count > 0);
         var wasIdentified = vehicle.IsIdentified;
         var vinBefore = vehicle.VinState == VehicleVinStates.Known ? vehicle.Vin : null;
+        var numbersBefore = VehicleReasonRules.NumbersOf(vehicle).ToList();
         var newWarnings = vehicle.NewVinWarnings(details);
 
         var changed = vehicle.UpdateDetails(details, _modificationContext, request.VinOverrideReason);
@@ -217,16 +223,29 @@ public sealed class UpdateVehicleDetailsHandler : IRequestHandler<UpdateVehicleD
 
         var scored = await new VehicleMatchFinder(_db)
             .FindAsync(vehicle.JurisdictionId, VehicleMatchFinder.ProfileOf(vehicle), vehicle.Id, cancellationToken);
-        // D10 applies when the save sets or changes the VIN, not to every correction of a vehicle already indexed.
+        var numbers = numbersBefore.Concat(VehicleReasonRules.NumbersOf(vehicle)).Concat(VehicleReasonRules.NumbersOf(scored)).ToList();
+        VehicleReasonRules.EnsureNumbersLeftOut(request.VinOverrideReason, numbers);
+        VehicleReasonRules.EnsureNumbersLeftOut(request.NotDuplicateReason, numbers);
+
+        // D10 applies when the save sets or changes the VIN, not to every correction of a vehicle already indexed. A
+        // make or year change can lift the contradiction that let this vehicle keep another vehicle's VIN, so the VIN
+        // rule (and only it) is applied again then: otherwise a second save would walk around Block.
         var vinAfter = vehicle.VinState == VehicleVinStates.Known ? vehicle.Vin : null;
         var vinChanged = vinAfter is not null && !string.Equals(vinAfter, vinBefore, StringComparison.Ordinal);
+        var makeOrYearChanged = vinAfter is not null && !vinChanged
+            && (changed.Contains(nameof(Vehicle.MakeCode)) || changed.Contains(nameof(Vehicle.ModelYear)));
         var overridden = vinChanged
             ? await VehicleDuplicateCheck.CheckAsync(
                 _db, _tenantProvider, settings, scored, request.ReviewedMatchVehicleIds, request.NotDuplicateReason, cancellationToken)
-            : [];
+            : makeOrYearChanged
+            ? await VehicleDuplicateCheck.CheckAsync(
+                _db, _tenantProvider, settings, scored.Where(s => s.HasSameVin).ToList(), request.ReviewedMatchVehicleIds,
+                request.NotDuplicateReason, cancellationToken)
+            : VehicleDuplicateCheckResult.None;
 
         VehicleVinOverrideAudit.AddIfOverridden(_db, _tenantProvider, vehicle, newWarnings, request.VinOverrideReason);
-        VehicleDuplicateOverrideAudit.Add(_db, _tenantProvider, vehicle, VehicleDuplicateOverrideAudit.Actions.VinChanged,
+        VehicleDuplicateOverrideAudit.Add(_db, _tenantProvider, vehicle,
+            vinChanged ? VehicleDuplicateOverrideAudit.Actions.VinChanged : VehicleDuplicateOverrideAudit.Actions.MakeOrYearChanged,
             overridden, request.NotDuplicateReason);
         await _db.SaveChangesAsync(cancellationToken);
         return new UpdateVehicleDetailsResult(changed,

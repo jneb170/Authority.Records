@@ -72,15 +72,21 @@ public sealed record VehicleMatchResult(int Score, MatchStrength Strength, IRead
 {
     public static VehicleMatchResult None { get; } = new(0, MatchStrength.Conflict, []);
 
-    public bool IsCandidate => Score > 0 && Evidence.Any(e => e.Points > 0);
+    /// <summary>
+    /// Worth showing: some evidence for the match and a score above nothing, or a plate or owner-applied number shared with
+    /// a vehicle whose conforming VIN differs, which is a cross-reference (see <see cref="VehicleMatcher"/>).
+    /// </summary>
+    public bool IsCandidate =>
+        Evidence.Any(e => e.Points > 0) && (Score > 0 || Evidence.Contains(VehicleMatchEvidence.DifferentVin));
 }
 
 /// <summary>
 /// Scores how likely an existing vehicle is to be the vehicle being entered. Pure and deterministic,
 /// like <see cref="PropertyMatcher"/>. It never merges or links. Fixed rules (no agency wants them
 /// otherwise): unidentified vehicles are never compared, plates and owner-applied numbers shorter than
-/// <see cref="VehicleNumbers.MinimumPlateMatchLength"/> never match, and year, make, model and colour
-/// never match on their own; they only count against a match.
+/// <see cref="VehicleNumbers.MinimumPlateMatchLength"/> never match, year, make, model and colour
+/// never match on their own (they only count against a match), and a vehicle whose conforming VIN differs
+/// is only ever a cross-reference.
 /// </summary>
 public static class VehicleMatcher
 {
@@ -111,6 +117,12 @@ public static class VehicleMatcher
         var ordered = evidence.OrderByDescending(e => e.Strength).ToList();
         var score = Math.Clamp(ordered.Sum(e => e.Points), 0, 100);
         var strength = ordered.Where(e => e.Points > 0).Max(e => e.Strength);
+
+        // Two different conforming VINs are two vehicles. A plate or owner-applied number they share (a plate moved to
+        // a new car, or a keying error) is still shown, so the user can end the plate on the other vehicle (D4), but as
+        // a cross-reference: at most supporting, it never stops a save as a possible duplicate (D10).
+        if (evidence.Contains(VehicleMatchEvidence.DifferentVin))
+            strength = MatchStrength.Supporting;
         return new VehicleMatchResult(score, strength, ordered);
     }
 
