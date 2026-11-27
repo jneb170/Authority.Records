@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Audit;
 using System.Diagnostics;
@@ -25,6 +26,8 @@ namespace Modules.Records.UI.Api;
 /// validator's property names, as the UI receives them), a body that is not valid JSON, or a missing antiforgery
 /// token (<c>antiforgery</c>).</description></item>
 /// <item><term>401</term><description>Not signed in (<c>unauthenticated</c>). Never a redirect to the sign-in page.</description></item>
+/// <item><term>403</term><description><see cref="ModuleSwitchedOffException"/> from <c>AuthorizationBehavior</c> when the
+/// request's module is switched off for the agency (<c>module-switched-off</c>, naming the module and what it depends on).</description></item>
 /// <item><term>403</term><description><see cref="UnauthorizedAccessException"/> from <c>AuthorizationBehavior</c>
 /// (<c>forbidden</c>) (including a lock takeover the agency's <c>LockTakeoverRoles</c> setting does not allow the caller's roles),
 /// or a session that has not passed a required second factor (<c>mfa-required</c>).</description></item>
@@ -59,6 +62,13 @@ public static class ApiProblems
     public const string ValidationCode = "validation";
     public const string UnauthenticatedCode = "unauthenticated";
     public const string ForbiddenCode = "forbidden";
+
+    /// <summary>
+    /// 403 for a request whose module the agency switched off (roadmap 1.3), with <c>module</c> and <c>moduleName</c>,
+    /// and <c>dependsOn</c> and <c>dependsOnName</c> when the module is off because one it needs is. Not a 404: the
+    /// route and the records exist, and the refusal is the agency's configuration, which any of its users may know.
+    /// </summary>
+    public const string ModuleSwitchedOffCode = "module-switched-off";
     public const string MfaRequiredCode = "mfa-required";
     public const string NotFoundCode = "not-found";
     public const string ConcurrencyCode = "concurrency";
@@ -139,6 +149,15 @@ public static class ApiProblems
 
         // Thrown instead of answered when RouteHandlerOptions.ThrowOnBadRequest is on (Development).
         BadHttpRequestException bad => ForStatus(bad.StatusCode),
+
+        ModuleSwitchedOffException off => Problem(StatusCodes.Status403Forbidden, ModuleSwitchedOffCode, "Module switched off",
+            off.Message, new Dictionary<string, object?>
+            {
+                ["module"] = off.Module.Key,
+                ["moduleName"] = off.Module.Name,
+                ["dependsOn"] = off.Cause.Key == off.Module.Key ? null : off.Cause.Key,
+                ["dependsOnName"] = off.Cause.Key == off.Module.Key ? null : off.Cause.Name,
+            }),
 
         // AuthorizationBehavior's message is for the user; one the framework throws (file access) may name a path.
         UnauthorizedAccessException denied => Problem(StatusCodes.Status403Forbidden, ForbiddenCode, "Forbidden",

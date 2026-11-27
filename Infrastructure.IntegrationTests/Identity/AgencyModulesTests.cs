@@ -83,7 +83,10 @@ public sealed class AgencyModulesTests : IDisposable
         foreach (var role in new[] { RoleNames.Officer, RoleNames.Supervisor, RoleNames.Admin })
         {
             ActAs(role, AgencyA);
-            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new GetArrestByIdQuery(Guid.NewGuid())));
+            // Refused as the agency's choice, naming the module, not as the user's role (roadmap 1.3).
+            var off = await Assert.ThrowsAsync<ModuleSwitchedOffException>(() => Send(new GetArrestByIdQuery(Guid.NewGuid())));
+            Assert.Equal(ModuleCatalog.Arrests, off.Module.Key);
+            Assert.Equal(ModuleCatalog.Arrests, off.Cause.Key);
             Assert.False(CurrentUserHas(Permissions.ArrestWrite));
             Assert.True(CurrentUserHas(Permissions.IncidentRead));
         }
@@ -111,8 +114,12 @@ public sealed class AgencyModulesTests : IDisposable
 
         ActAs(RoleNames.Supervisor, AgencyA);
         Assert.False(CurrentUserHas(Permissions.CaseRead));
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new GetIncidentByIdQuery(Guid.NewGuid())));
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new GetCasesQuery(default(CaseQueue))));
+        var incidents = await Assert.ThrowsAsync<ModuleSwitchedOffException>(() => Send(new GetIncidentByIdQuery(Guid.NewGuid())));
+        Assert.Equal(ModuleCatalog.Incidents, incidents.Cause.Key);
+        var casesOff = await Assert.ThrowsAsync<ModuleSwitchedOffException>(() => Send(new GetCasesQuery(default(CaseQueue))));
+        Assert.Equal(ModuleCatalog.Cases, casesOff.Module.Key);
+        Assert.Equal(ModuleCatalog.Incidents, casesOff.Cause.Key);
+        Assert.Equal("Cases is switched off for this agency, because it needs Incidents, which is switched off.", casesOff.Message);
     }
 
     [Theory]

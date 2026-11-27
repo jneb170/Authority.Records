@@ -70,10 +70,11 @@ public static class RolePermissions
         };
 
     /// <summary>
-    /// The restricted-access permissions (roadmap 1.3, D27): they open records or details the rest of the agency may not
-    /// see, so the agency administrator does not hold them by default, and who may give a role that holds them follows
-    /// D27's separation of user administration from restricted access (<c>UserRoleAssignmentRule</c>). A track that adds
-    /// such a permission adds it here.
+    /// The restricted-access permissions (roadmap 1.3, D27): those that open records or details the rest of the agency may
+    /// not see, and those for duties kept apart from administration (records release, for example). The agency
+    /// administrator does not hold them by default, and who may give a role that holds them follows D27's separation of
+    /// user administration from restricted access (<c>UserRoleAssignmentRule</c>). A track that adds such a permission
+    /// adds it here.
     /// </summary>
     public static readonly IReadOnlySet<string> RestrictedAccess = Set(Permissions.ProtectionOrderConfidential);
 
