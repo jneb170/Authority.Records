@@ -3,7 +3,7 @@
 // The URL never carries an identifier: the list has no SSN, licence or FBI number filter (Documents/specs/web-names.md).
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { useNavigate, useRouterState } from '@tanstack/react-router';
+import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
 import { ExternalLink, Plus, Search, SlidersHorizontal, X } from 'lucide-react';
 import { useAgencySettings } from '../../api/agency';
 import { Permissions } from '../../auth/permissions';
@@ -17,7 +17,7 @@ import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
 import { SelectField, TextField } from '../../components/fields';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
-import { rememberNameSearch, type NameListSearch } from './listSearch';
+import { rememberNameSearch, seedLastName, type NameListSearch } from './listSearch';
 import { displayNamesQuery, nameListQuery, NamePicklists, NameSort, type Name, type NameListParams } from './api';
 import {
   ageOn,
@@ -31,9 +31,6 @@ import {
 import { usePicklistOptions } from './picklists';
 import './notice';
 import styles from './names.module.css';
-
-/** The classic create page, until the React create form lands (spec, PR 4). */
-const classicCreate = '/names/create';
 
 export function NameListScreen({ params, search }: { params: NameListParams; search: NameListSearch }) {
   const navigate = useNavigate({ from: '/names' });
@@ -81,9 +78,13 @@ export function NameListScreen({ params, search }: { params: NameListParams; sea
   // Shown once: the history entry's state is cleared, so Back or a reload does not say it again.
   const deletedInState = useRouterState({ select: (s) => s.location.state.nameDeleted });
   const [deleted, setDeleted] = useState(deletedInState);
+  // It takes focus once shown (after the heading has), so a screen reader reads it rather than passing it by.
+  const deletedRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (deletedInState !== undefined)
-      void navigate({ search: (prev: NameListSearch) => prev, state: {}, replace: true });
+      void navigate({ search: (prev: NameListSearch) => prev, state: {}, replace: true }).then(() =>
+        deletedRef.current?.focus(),
+      );
   }, [deletedInState, navigate]);
   const searched = hasFilters(params);
 
@@ -97,8 +98,16 @@ export function NameListScreen({ params, search }: { params: NameListParams; sea
   const update = (change: Partial<NameListParams>) =>
     void navigate({ search: (prev: NameListSearch) => ({ ...prev, ...change }) });
 
+  // A new name starts from what was searched for, so it is not typed twice (never an identifier: there is none here).
+  const seed = {
+    last: params.q && !looksLikeIdentifier(params.q) ? seedLastName(params.q, params.type) : undefined,
+    type: params.type,
+    sex: params.sex,
+    race: params.race,
+    dob: params.dobFrom && params.dobFrom === params.dobTo ? params.dobFrom : undefined,
+  };
   const bindings = useShortcuts({
-    new: canCreate ? () => window.location.assign(classicCreate) : undefined,
+    new: canCreate ? () => void navigate({ to: '/names/new', search: seed }) : undefined,
   });
 
   const columns: DataColumn<Name>[] = [
@@ -174,19 +183,21 @@ export function NameListScreen({ params, search }: { params: NameListParams; sea
         meta="Find a person or business before you enter one."
         actions={
           canCreate && (
-            <a className={styles.primaryLink} href={classicCreate}>
+            <Link className={styles.primaryLink} to="/names/new" search={seed}>
               <Plus aria-hidden="true" />
               New name
               {bindings && <kbd aria-hidden="true">{showBinding(bindings.new)}</kbd>}
-            </a>
+            </Link>
           )
         }
       />
-      {deleted !== undefined && (
-        <StatusMessage kind="success" dismissible onDismiss={() => setDeleted(undefined)}>
-          Name No. {deleted} deleted.
-        </StatusMessage>
-      )}
+      <div ref={deletedRef} tabIndex={-1}>
+        {deleted !== undefined && (
+          <StatusMessage kind="success" dismissible onDismiss={() => setDeleted(undefined)}>
+            Name No. {deleted} deleted.
+          </StatusMessage>
+        )}
+      </div>
       {settingsError !== undefined && settingsError !== null && (
         <ProblemMessage error={settingsError} action="Could not load your agency's settings" />
       )}
