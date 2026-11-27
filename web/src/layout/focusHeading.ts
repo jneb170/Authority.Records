@@ -20,3 +20,26 @@ export function takePendingHeadingFocus(heading: HTMLElement | null) {
   if (pendingSince !== undefined && heading && Date.now() - pendingSince < pendingForMs) heading.focus();
   pendingSince = undefined;
 }
+
+// A screen that moves focus itself once a navigation lands (a notice it shows, cleared from the history entry's
+// state) claims it, so the heading does not take it back a moment later. The claim lasts until the next navigation
+// starts (`startNavigation`, useFocusOnNavigate.ts).
+let claimed = false;
+
+/** Focuses `element` in place of the page's heading for the navigation in progress. */
+export function claimFocus(element: HTMLElement | null) {
+  if (!element) return;
+  claimed = true;
+  pendingSince = undefined;
+  element.focus();
+}
+
+/** A navigation started: the heading may take focus again unless a screen claims it. */
+export function startNavigation() {
+  claimed = false;
+}
+
+/** The heading focus a navigation asks for (useFocusOnNavigate.ts), unless a screen has claimed focus since. */
+export function focusHeadingAfterNavigation() {
+  if (!claimed) requestHeadingFocus();
+}
