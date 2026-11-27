@@ -11,7 +11,7 @@ import { ProblemMessage } from '../../components/ProblemMessage';
 import { TextField } from '../../components/fields';
 import dialogStyles from '../../components/ConfirmDialog.module.css';
 import { incidentKeys, incidentReadinessQuery, runLifecycle, type Incident } from './api';
-import { focusAfterDialog } from './focusAfterDialog';
+import { focusAfterDialog } from '../../components/focusAfterDialog';
 import { reasonMax, type LifecycleAction } from './lifecycle';
 import styles from './incidents.module.css';
 

@@ -107,5 +107,84 @@ public sealed class ProtectionOrderConfiguration : IEntityTypeConfiguration<Prot
             p.Property(x => x.Description).HasMaxLength(ProtectionOrder.PlaceDescriptionMaxLength);
         });
         builder.Navigation(x => x.Places).UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        // The history (PR 3): each entry in its own table, withdrawn entries kept.
+        builder.HasIndex(x => x.IncidentId);
+        builder.HasIndex(x => x.ArrestId);
+
+        builder.OwnsMany(x => x.ServiceEntries, e =>
+        {
+            e.ToTable("ProtectionOrderServiceEntries");
+            History(e);
+            e.Property(x => x.Outcome).HasConversion<string>().HasMaxLength(20).IsRequired();
+            e.Property(x => x.ServedByText).HasMaxLength(ProtectionOrderServiceEntry.ServedByTextMaxLength);
+            e.Property(x => x.Place).HasMaxLength(ProtectionOrderServiceEntry.PlaceMaxLength);
+            e.Property(x => x.Notes).HasMaxLength(ProtectionOrderServiceEntry.NotesMaxLength);
+        });
+        builder.Navigation(x => x.ServiceEntries).UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        builder.OwnsMany(x => x.Modifications, m =>
+        {
+            m.ToTable("ProtectionOrderModifications");
+            History(m);
+            m.Property(x => x.ReceivedFrom).HasConversion<string>().HasMaxLength(20).IsRequired();
+            m.Property(x => x.CourtText).HasMaxLength(ProtectionOrderModification.CourtTextMaxLength);
+            m.Property(x => x.Summary).HasMaxLength(ProtectionOrderModification.SummaryMaxLength);
+        });
+        builder.Navigation(x => x.Modifications).UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        builder.OwnsMany(x => x.ExpiryChanges, c =>
+        {
+            c.ToTable("ProtectionOrderExpiryChanges");
+            History(c);
+            c.Property(x => x.PreviousKind).HasConversion<string>().HasMaxLength(20).IsRequired();
+            c.Property(x => x.NewKind).HasConversion<string>().HasMaxLength(20).IsRequired();
+            c.Property(x => x.Reason).HasConversion<string>().HasMaxLength(30).IsRequired();
+            c.Property(x => x.ReceivedFrom).HasConversion<string>().HasMaxLength(20).IsRequired();
+            c.Property(x => x.Note).HasMaxLength(ProtectionOrderExpiryChange.NoteMaxLength);
+        });
+        builder.Navigation(x => x.ExpiryChanges).UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        builder.OwnsMany(x => x.CustodyNotices, n =>
+        {
+            n.ToTable("ProtectionOrderCustodyNotices");
+            History(n);
+            n.Property(x => x.Kind).HasConversion<string>().HasMaxLength(20).IsRequired();
+            n.Property(x => x.ReceivedFrom).HasConversion<string>().HasMaxLength(20).IsRequired();
+            n.Property(x => x.Note).HasMaxLength(ProtectionOrderCustodyNotice.NoteMaxLength);
+        });
+        builder.Navigation(x => x.CustodyNotices).UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        builder.OwnsMany(x => x.Terminations, t =>
+        {
+            t.ToTable("ProtectionOrderTerminations");
+            History(t);
+            t.Property(x => x.Kind).HasConversion<string>().HasMaxLength(20).IsRequired();
+            t.Property(x => x.ReceivedFrom).HasConversion<string>().HasMaxLength(20).IsRequired();
+            t.Property(x => x.CourtText).HasMaxLength(ProtectionOrderTermination.CourtTextMaxLength);
+            t.Property(x => x.Note).HasMaxLength(ProtectionOrderTermination.NoteMaxLength);
+        });
+        builder.Navigation(x => x.Terminations).UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        builder.OwnsMany(x => x.RelatedOrders, r =>
+        {
+            r.ToTable("ProtectionOrderRelatedOrders");
+            r.WithOwner().HasForeignKey(x => x.ProtectionOrderId);
+            r.HasKey(x => x.Id);
+            r.Property(x => x.Id).ValueGeneratedNever();
+            r.Property(x => x.Kind).HasConversion<string>().HasMaxLength(30).IsRequired();
+            r.Property(x => x.Note).HasMaxLength(ProtectionOrderRelatedOrder.NoteMaxLength);
+            r.HasIndex(x => x.OtherOrderId);
+        });
+        builder.Navigation(x => x.RelatedOrders).UsePropertyAccessMode(PropertyAccessMode.Field);
+    }
+
+    private static void History<T>(OwnedNavigationBuilder<ProtectionOrder, T> entry) where T : ProtectionOrderHistoryEntry
+    {
+        entry.WithOwner().HasForeignKey(x => x.ProtectionOrderId);
+        entry.HasKey(x => x.Id);
+        entry.Property(x => x.Id).ValueGeneratedNever();
+        entry.Property(x => x.WithdrawReason).HasMaxLength(ProtectionOrderHistoryEntry.ReasonMaxLength);
+        entry.Ignore(x => x.IsWithdrawn);
     }
 }

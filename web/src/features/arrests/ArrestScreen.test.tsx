@@ -2,12 +2,12 @@
 // are replaced, so this checks what the screen shows from what the API returns.
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import { ApiProblem } from '../../api/problems';
-import type { Arrest } from './api';
+import { markArrestDeleted, type Arrest } from './api';
 
 const settings = {
   agencyId: 'a',
@@ -410,6 +410,29 @@ describe('the arrest record', () => {
     expect(saved[0]).toMatchObject({ expectedVersion: 'version-1' });
   });
 
+  it('keeps a keystroke a newer read lands with, still unsaved, and saves it against the version the edit began from', async () => {
+    saved.length = 0;
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    const number = screen.getByRole('textbox', { name: 'Arrest number' });
+    // The keystroke and another user's newer version arrive in the same render: the form's last render was clean.
+    // (React batches the two, so the reset already saw the edit here; this holds the reset to it if that changes.)
+    act(() => {
+      fireEvent.input(number, { target: { value: 'AR-77' } });
+      record = { ...base, arrestTypeId: 'type-set-by-another-user', version: 'version-2' };
+      client.setQueryData(['arrests', 'detail', id], record);
+    });
+    expect(number).toHaveValue('AR-77');
+    // Still unsaved: Release asks first.
+    await userEvent.click(screen.getByRole('button', { name: /^Release/ }));
+    const ask = await screen.findByRole('alertdialog');
+    await userEvent.click(within(ask).getByRole('button', { name: /Keep editing|Cancel/ }));
+    await userEvent.click(firstSave());
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({ arrestNum: 'AR-77', expectedVersion: 'version-1' });
+  });
+
   it('after a save, the next save sends the version that save made', async () => {
     saved.length = 0;
     saveAnswer = { ...base, arrestNum: 'AR-9', version: 'version-2' };
@@ -450,6 +473,8 @@ describe('the arrest record', () => {
     expect(number).toHaveValue('AR-9');
     expect(number).toHaveAttribute('readonly');
     expect(saved).toHaveLength(1);
+    // No lifecycle action runs over the values waiting on screen.
+    expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Show the newest version' }));
     // The typed values go only with the user's word, and focus lands on the form, not the page body.
     await userEvent.click(await screen.findByRole('button', { name: 'Discard and show the newest' }));
@@ -457,6 +482,21 @@ describe('the arrest record', () => {
     expect(screen.queryByText('This arrest changed since you began editing')).toBeNull();
     expect(screen.getByRole('button', { name: /^Modify/ })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Details' })).toHaveFocus());
+    expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument();
+  });
+
+  it('answers as not found for an arrest deleted in this tab, with its record still cached, and reads nothing', async () => {
+    mount((c) => {
+      c.setQueryData(['arrests', 'detail', id], base);
+      markArrestDeleted(c, id);
+    });
+    expect(await screen.findByRole('heading', { level: 1, name: /not found/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Modify/ })).toBeNull();
+    // Restored elsewhere since: Try again clears the mark and reads the arrest.
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('button', { name: /^Modify/ })).toBeInTheDocument();
+    // Focus goes to the arrest's heading, not the page body.
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveFocus());
   });
 
   it('keeps the version the edit began from while only links or charges are staged', async () => {
@@ -573,6 +613,43 @@ describe('the arrest record', () => {
     // The server names no incident: the screen says which staged link waits for review.
     expect(await screen.findByText(/Waiting for review: 26-000222/)).toBeInTheDocument();
     expect(screen.getByText('To be linked on save')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['record.voided', 'This incident has been voided.'],
+    ['record.archived', 'This incident has been archived.'],
+  ])("shows a %s refusal on the incidents in the server's words, keeping what was staged", async (code, detail) => {
+    saveAnswer = new ApiProblem(422, { status: 422, code, title: 'Incident not linkable', detail });
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    await userEvent.type(screen.getByRole('combobox', { name: 'Link an incident' }), '222');
+    await screen.findByRole('option', { name: /26-000222/ });
+    await userEvent.keyboard('{ArrowDown}{Enter}');
+    await userEvent.click(firstSave());
+    const incidents = screen.getByRole('region', { name: /Incidents/ });
+    expect(await within(incidents).findByText(new RegExp(detail))).toBeInTheDocument();
+    expect(within(incidents).getByText(/The incident links were not saved/)).toBeInTheDocument();
+    expect(within(incidents).queryByText(/not saved\. (Waiting for review|One of the incidents)/)).toBeNull();
+    expect(screen.getByText('To be linked on save')).toBeInTheDocument();
+  });
+
+  it("shows record.archived as the save's own error when no incident link was staged (the arrest itself)", async () => {
+    saveAnswer = new ApiProblem(409, {
+      status: 409,
+      code: 'record.archived',
+      title: 'Archived',
+      detail: 'This arrest has been archived.',
+    });
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    const number = screen.getByRole('textbox', { name: 'Arrest number' });
+    await userEvent.clear(number);
+    await userEvent.type(number, 'AR-9');
+    await userEvent.click(firstSave());
+    expect(await screen.findByText(/This arrest has been archived\./)).toBeInTheDocument();
+    expect(screen.queryByText(/The incident links were not saved/)).toBeNull();
   });
 
   it('does not offer a Voided incident to link', async () => {
