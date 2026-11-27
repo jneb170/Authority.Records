@@ -3055,6 +3055,12 @@
       },
       "CitationExportRequest": {
         "properties": {
+          "citationNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "descending": {
             "type": [
               "null",

@@ -53,8 +53,11 @@ public sealed class CitationParityApiTests(ApiTestHost host) : IClassFixture<Api
         var agency = Guid.NewGuid();
         await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Supervisor,
             RolePermissions.For(RoleNames.Supervisor).Where(p => p != Permissions.NameRead).ToArray());
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Records,
+            RolePermissions.For(RoleNames.Records).Where(p => p != Permissions.LocationRead).Append(Permissions.CitationWrite).Distinct().ToArray());
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
         using var namesBlind = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
+        using var locationsBlind = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records, agency));
         var lastName = $"Parity{Guid.NewGuid():N}"[..14];
         var defendant = await CreatePersonAsync(officer, lastName);
         var location = await CreateLocationAsync(officer);
@@ -79,14 +82,23 @@ public sealed class CitationParityApiTests(ApiTestHost host) : IClassFixture<Api
         var ended = await host.AddCitationChargeAsync(agency, "TRC", "545.352", "Ended before the citation");
         await host.SetChargeEffectivePeriodAsync(ended, new DateOnly(2020, 1, 1), new DateOnly(2026, 11, 1));
         var otherAgencysCourt = await host.AddPicklistItemAsync(ApiTestHost.AgencyB, PicklistTypes.Court, $"OC{Guid.NewGuid():N}"[..8], "Other court");
+        var otherAgencysCharge = await host.AddCitationChargeAsync(ApiTestHost.AgencyB, "TRC", "545.353", "Another agency's charge");
+        string? Detail(JsonElement problem) => problem.GetProperty("detail").GetString();
         // A name the role cannot read is refused as an unknown one is, so nothing is said about the record.
         Assert.Equal("Linked name not found.", (await Problem.ReadAsync(await namesBlind.PostAsync("/api/v1/citations", Body()), HttpStatusCode.UnprocessableEntity))
             .GetProperty("detail").GetString());
         Assert.Equal("Linked name not found.", (await Problem.ReadAsync(await officer.PostAsync("/api/v1/citations", Body(("defendantNameId", Guid.NewGuid()))),
             HttpStatusCode.UnprocessableEntity)).GetProperty("detail").GetString());
-        await Problem.ReadAsync(await officer.PostAsync("/api/v1/citations", Body(("locationId", Guid.NewGuid()))), HttpStatusCode.UnprocessableEntity);
+        // A place the role cannot read is refused as an unknown one is; another agency's court or charge is not offered.
+        Assert.Equal("Linked location not found.", Detail(await Problem.ReadAsync(
+            await officer.PostAsync("/api/v1/citations", Body(("locationId", Guid.NewGuid()))), HttpStatusCode.UnprocessableEntity)));
+        Assert.Equal("Linked location not found.", Detail(await Problem.ReadAsync(
+            await locationsBlind.PostAsync("/api/v1/citations", Body(("defendantNameId", null))), HttpStatusCode.UnprocessableEntity)));
         await Problem.ReadAsync(await officer.PostAsync("/api/v1/citations", Body(("courtId", otherAgencysCourt))), HttpStatusCode.UnprocessableEntity);
-        await Problem.ReadAsync(await officer.PostAsync("/api/v1/citations", Body(("chargeIds", new[] { notForCitations }))), HttpStatusCode.UnprocessableEntity);
+        Assert.Equal("One or more charges were not found.", Detail(await Problem.ReadAsync(
+            await officer.PostAsync("/api/v1/citations", Body(("chargeIds", new[] { otherAgencysCharge }))), HttpStatusCode.UnprocessableEntity)));
+        Assert.Equal("This charge is not eligible for citation use.", Detail(await Problem.ReadAsync(
+            await officer.PostAsync("/api/v1/citations", Body(("chargeIds", new[] { notForCitations }))), HttpStatusCode.UnprocessableEntity)));
         Assert.Equal("charge.not-in-effect", Problem.Code(await Problem.ReadAsync(
             await officer.PostAsync("/api/v1/citations", Body(("chargeIds", new[] { ended }))), HttpStatusCode.UnprocessableEntity)));
         await Problem.ReadAsync(await officer.PostAsync("/api/v1/citations", Body(("courtId", Guid.Empty))), HttpStatusCode.BadRequest);
@@ -161,6 +173,16 @@ public sealed class CitationParityApiTests(ApiTestHost host) : IClassFixture<Api
         var id = (await JsonAsync(await officer.PostAsync("/api/v1/citations",
             new { description = "Speeding", issueDate = "2026-11-20T00:00:00", issueTimeUnknown = true }), HttpStatusCode.Created)).GetProperty("id").GetGuid();
 
+        // Only the date is checked when the time is unknown, as on create (the review): a later time today, and a time
+        // in the repeated hour with no choice, are dropped, not refused.
+        var chicago = TimeZoneInfo.FindSystemTimeZoneById(ConfigurationKeys.DefaultTimeZoneId);
+        var today = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, chicago).Date;
+        var laterToday = await JsonAsync(await officer.PutAsync($"/api/v1/citations/{id}",
+            new { description = "Speeding", issueDate = today.AddHours(23).AddMinutes(59).ToString("yyyy-MM-dd'T'HH:mm:ss"), issueTimeUnknown = true }));
+        Assert.StartsWith(today.ToString("yyyy-MM-dd") + "T00:00:00", laterToday.GetProperty("issueDate").GetString());
+        await JsonAsync(await officer.PutAsync($"/api/v1/citations/{id}",
+            new { description = "Speeding", issueDate = "2026-11-01T01:30:00", issueTimeUnknown = true }));
+
         var corrected = await JsonAsync(await officer.PutAsync($"/api/v1/citations/{id}",
             new { description = "Speeding", issueDate = "2026-11-19T00:00:00", issueTimeUnknown = true }));
         Assert.True(corrected.GetProperty("issuedAtTimeUnknown").GetBoolean());
@@ -181,18 +203,28 @@ public sealed class CitationParityApiTests(ApiTestHost host) : IClassFixture<Api
     [Fact]
     public async Task TheList_FindsACitationByItsNumber_TheExactNumberFirst()
     {
-        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, Guid.NewGuid()));
+        var agency = Guid.NewGuid();
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
         var stem = $"Q{Random.Shared.Next(10000, 99999)}";
         var exact = await CreateNumberedAsync(stem);
         // Eleven newer citations whose numbers only start with it, and one that does not contain it at all.
         for (var i = 0; i < 11; i++)
             await CreateNumberedAsync($"{stem}-{i:00}");
-        await CreateNumberedAsync($"Z{Guid.NewGuid():N}"[..10]);
+        var unrelated = $"Z{Guid.NewGuid():N}"[..10];
+        await CreateNumberedAsync(unrelated);
 
         var page = await JsonAsync(await officer.PostAsync("/api/v1/citations/search", new { citationNumber = stem.ToLowerInvariant(), pageSize = 10 }));
         Assert.Equal(12, page.GetProperty("totalCount").GetInt32());
         Assert.Equal(exact, page.GetProperty("items")[0].GetProperty("id").GetGuid());
         Assert.All(page.GetProperty("items").EnumerateArray(), c => Assert.StartsWith(stem, c.GetProperty("citationNum").GetString()));
+
+        // The list's export is the list that was shown: the number search reaches it.
+        using var records = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records, agency));
+        var export = await records.PostAsync("/api/v1/citations/export", new { citationNumber = stem });
+        Assert.Equal(HttpStatusCode.OK, export.StatusCode);
+        var csv = await export.Content.ReadAsStringAsync();
+        Assert.Contains(stem + "-00", csv);
+        Assert.DoesNotContain(unrelated, csv);
 
         // Typed text stays out of the URL: the search is a POST with the antiforgery token.
         Assert.Equal("antiforgery", Problem.Code(await Problem.ReadAsync(

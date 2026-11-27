@@ -44,8 +44,13 @@ public sealed class SaveCitationPageCommandValidator : AbstractValidator<SaveCit
             .CustomAsync(async (at, context, cancellationToken) =>
             {
                 var cmd = context.InstanceToValidate;
-                if (await EntryTimeValidation.IsEnteredAsync(dbFactory, db => db.Citations.Where(c => c.Id == cmd.CitationId).Select(c => new StoredRecordTime(c.IssueDate, c.IssuedAtUtc, c.IssuedAtOffsetMinutes)), at, cmd.IssueDateChoice, cancellationToken))
-                    EntryTimeValidation.AddFailures(context, agencyClock, at, cmd.EntryTimeZoneId, cmd.IssueDateChoice, "Issue time cannot be in the future.");
+                // With "time unknown" only the date is stored (midnight), so only the date is checked, as on create and
+                // as the arrest's save does (the review of 1.25 PR 11a).
+                var dateOnly = cmd.IssueTimeUnknown == true;
+                var entered = dateOnly ? at.Date : at;
+                var choice = dateOnly ? null : cmd.IssueDateChoice;
+                if (await EntryTimeValidation.IsEnteredAsync(dbFactory, db => db.Citations.Where(c => c.Id == cmd.CitationId).Select(c => new StoredRecordTime(c.IssueDate, c.IssuedAtUtc, c.IssuedAtOffsetMinutes)), entered, choice, cancellationToken))
+                    EntryTimeValidation.AddFailures(context, agencyClock, entered, cmd.EntryTimeZoneId, choice, "Issue time cannot be in the future.");
             });
 
         RuleFor(x => x.IncidentIdsToAdd)
