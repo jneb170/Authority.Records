@@ -252,9 +252,10 @@ public sealed class UserRoleAssignmentTests : IDisposable
         Assert.Equal([RoleNames.Officer], await RolesOfAsync(second));
         _audit.Fail = false;
 
-        // A grant of roles whose permissions the administrator holds writes no such row.
+        // A grant of roles whose permissions the administrator holds writes no such row. (Not Supervisor: it issues
+        // release copies, release.issue, which is restricted, roadmap 1.19.)
         _audit.Entries.Clear();
-        Assert.True((await UpdateAsync(admin, second, [RoleNames.Officer, RoleNames.Supervisor])).Succeeded);
+        Assert.True((await UpdateAsync(admin, second, [RoleNames.Officer, RoleNames.Investigator])).Succeeded);
         Assert.Empty(_audit.Entries);
 
         // Still never to themselves (D27), whatever the role opens.
