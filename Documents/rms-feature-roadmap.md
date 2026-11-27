@@ -209,7 +209,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1.6 | Production readiness for real criminal justice information, and the CJIS evidence package | 1 | L | 5 | Demo hosting |
 | 1.7 | Report prints and general data export | 1 | M | 4 | Done: output log, permissions, settings, CSV exports, record prints, HTTP API, screens (spec `Documents/specs/1.7-prints-and-export.md`) |
 | 1.8 | Attachments on any record | 1 | M | 4 | Mugshots only |
-| 1.9 | Vehicle index | 1 | L | 5 | Planned, master indices phase 4 |
+| 1.9 | Vehicle index | 1 | L | 5 | Specified, master indices phase 4 (`Documents/specs/1.9-vehicle-index.md`) |
 | 1.10 | Property index, with the NIBRS property segment | 1 | L | 5 | In progress: item index, property on reports and owner links built; API and screens next (`Documents/specs/1.10-property-index.md`) |
 | 1.11 | Property and evidence custody | 1 | L | 5 | Not built |
 | 1.12 | Location index upgrade: intersections, coordinates, beats, premises | 1 | M | 4 | Planned, master indices phase 3 |
@@ -218,7 +218,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1.15 | Texas NIBRS submission file and submission tracking | 1 | L | 5 | Not built |
 | 1.16 | Warrants (local file) | 1 | L | 4 | Not built |
 | 1.17 | Field interviews and field contacts | 1 | M | 3 | Not built |
-| 1.18 | Protection orders | 1 | M | 3 | Specified (`Documents/specs/1.18-protection-orders.md`); building |
+| 1.18 | Protection orders | 1 | M | 3 | Specified (`Documents/specs/1.18-protection-orders.md`); order and parties built, no screen yet |
 | 1.19 | Records release and redaction (Public Information Act) | 1 | L | 5 | Not built |
 | 1.20 | Sealing, nondisclosure and expunction | 1 | L | 5 | Soft delete only |
 | 1.21 | Standard reports and statistics | 1 | M | 4 | Dashboard counts only |
@@ -264,7 +264,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 4.10 | Explicit cross-agency sharing | 4 | L | 3 | Shared names and locations only |
 | 4.11 | Agency-defined custom fields | 4 | L | 4 | Not built |
 | 5.1 | Recently viewed records | 5 | S | 2 | Not built (the dashboard's recent activity lists records changed, not viewed) |
-| 5.2 | Agency logo and header on prints | 5 | S | 2 | Header text is an agency setting (`PrintHeaderText`, 1.7) and a stored logo prints on reports; no screen or route uploads a logo yet |
+| 5.2 | Agency logo and header on prints | 5 | S | 2 | Built with 1.7: header text is an agency setting (`PrintHeaderText`), and the Agency Settings page uploads (PNG or JPEG) and removes the logo that prints on reports (#277) |
 | 5.3 | Per-user hotkey overrides | 5 | S | 1 | Jurisdiction hotkeys only |
 | 5.4 | Dark theme | 5 | S | 1 | In the React app (system, light or dark); not on the classic pages |
 | 5.5 | Pinned or favourite records | 5 | S | 1 | Not built |
@@ -663,7 +663,7 @@ list of stores that 1.20's removal path must clear.
 
 ### 1.9 Vehicle index
 
-Effort L · Value 5 · Status: planned · See `Documents/master-indices-plan.md`, phase 4 · Depends on: builds on #180
+Effort L · Value 5 · Status: specified (`Documents/specs/1.9-vehicle-index.md`); the vehicle record, owners and status, vehicles on reports, the API, the screens and the citation snapshot next · See `Documents/master-indices-plan.md`, phase 4 · Depends on: builds on #180
 
 Includes VIN validation, plate history, owner links, status history (stolen, recovered,
 towed), and turning `CitationVehicle` into a snapshot of an index record.
@@ -759,7 +759,7 @@ searchable from the name index. Keep the data separable for intelligence retenti
 
 ### 1.18 Protection orders
 
-Effort M · Value 3 · Status: specified in `Documents/specs/1.18-protection-orders.md`, building in the 2026-11 sprint · Depends on: none
+Effort M · Value 3 · Status: specified in `Documents/specs/1.18-protection-orders.md`; the order, its parties, status, confidential details and name merges built in the application layer (PR 2); history, HTTP API and React screens to come in the 2026-11 sprint · Depends on: none
 
 Protective orders and Texas magistrate's orders for emergency protection: protected and
 restrained persons, conditions, issuing court, dates, service, and expiry. Shown on both
@@ -869,7 +869,7 @@ as the Blazor UI.
 
 ### 1.26 Agency configuration and setup
 
-Effort L · Value 5 · Status: in progress (`Documents/specs/1.26-agency-configuration.md`). The settings catalog is built: every setting is declared once with its type, default, range and legal floor, unknown keys are refused, and a setting can be reset to its default. The Agency Settings page lists every setting by area with Default, Changed and reset, and `/api/v1/configuration/settings` serves the same. The settings export to a file and import from one, previewed row by row and applied all or nothing (`/api/v1/configuration/export` and `/import`); picklists and roles in the file, and new-agency setup, are next. Editable picklists. · Depends on: nothing to build; later stage with 1.3R (the setup gains the roles and units steps)
+Effort L · Value 5 · Status: in progress (`Documents/specs/1.26-agency-configuration.md`). The settings catalog is built: every setting is declared once with its type, default, range and legal floor, unknown keys are refused, and a setting can be reset to its default. The Agency Settings page lists every setting by area with Default, Changed and reset, and `/api/v1/configuration/settings` serves the same. The settings export to a file and import from one, previewed row by row and applied all or nothing (`/api/v1/configuration/export` and `/import`), picklists and customised roles included (official code tables never imported; no role gains a permission its importer lacks); new-agency setup is next. Editable picklists. · Depends on: nothing to build; later stage with 1.3R (the setup gains the roles and units steps)
 
 **Why.** Configurability is only useful if an agency can find the settings, see the
 recommended value, and get started without configuring everything first. This item turns

@@ -33,8 +33,12 @@ public static class NameLinkRecordTypes
     /// <summary>A name's employer row naming a business in the index. Moved by a merge only.</summary>
     public const string Employer = "Employer";
 
+    /// <summary>A party (restrained or protected) on a protection order (roadmap 1.18).</summary>
+    public const string ProtectionOrderParty = "ProtectionOrderParty";
+
     /// <summary>The records a reviewer can relink one at a time.</summary>
-    public static readonly IReadOnlyList<string> Relinkable = [Arrest, Citation, CaseFiling, Involvement, IncidentVictim, IncidentOffender, PropertyOwner];
+    public static readonly IReadOnlyList<string> Relinkable =
+        [Arrest, Citation, CaseFiling, Involvement, IncidentVictim, IncidentOffender, PropertyOwner, ProtectionOrderParty];
 
     public static bool IsRelinkable(string? recordType) => recordType is not null && Relinkable.Contains(recordType);
 

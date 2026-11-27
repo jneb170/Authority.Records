@@ -1,3 +1,4 @@
+using Modules.Records.Domain.Entities;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -29,7 +30,8 @@ public sealed class GetNameMergesHandler : IRequestHandler<GetNameMergesQuery, I
             .Select(m => new
             {
                 m.Id, m.SurvivorNameId, m.RetiredNameId, m.MergedAtUtc, m.MergedByUserId, m.Reason, m.EvidenceCodes,
-                EntryCount = m.Entries.Count, m.UnmergedAtUtc, m.UnmergedByUserId, m.UnmergeReason
+                // Protection order parties are left out (roadmap 1.18, D28).
+                EntryCount = m.Entries.Count(e => e.Kind != NameMergeEntryKinds.ProtectionOrderParty), m.UnmergedAtUtc, m.UnmergedByUserId, m.UnmergeReason
             })
             .ToListAsync(cancellationToken);
         if (merges.Count == 0)

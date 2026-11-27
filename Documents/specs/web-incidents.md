@@ -20,7 +20,11 @@ with the rule book's changes, and re-checks `web/openapi/v1.json` after every me
       review banners; the deleted list; the possible-duplicate warning; `/app/incidents/by-number/{n}`; the shared
       pickers in `components/`.
 - [x] **PR 4. Narratives** (#294, merged 2026-11-26). List, add, edit under the narrative's own lock, delete; record
-      versions (#278) on incident and narrative saves. Follow-up (in review): take-over of a narrative's lock.
+      versions (#278) on incident and narrative saves; take-over of a narrative's lock (#302, merged).
+- [ ] **Shell: landing and withheld areas** (in review, asked by the conductor after #284). `/app` lands on the first
+      screen the user can read, "Page not found" links there, and a route of a type the user cannot read answers as not
+      found (`web/src/layout/areas.ts`, `requireRead`). The "{Module} is switched off" wording follows the
+      Permissions track's `/auth/me` field.
 - [ ] **PR 5. People, arrests and citations on the report.** Report persons (find or create a name, role, the
       details at the time, refresh, remove); the linked arrests and citations with "Add arrest" and "Add citation".
       Needs 1.25 slices B, C and F; until each lands its section shows the count and links to the classic page.

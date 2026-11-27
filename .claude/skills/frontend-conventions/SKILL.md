@@ -186,6 +186,16 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
 - **Permissions** come from `/auth/me` (`useCurrentUser()`, `hasPermission(user, Permissions.x)`;
   `web/src/auth/permissions.ts` mirrors `Permissions.cs`). They only hide what the server would refuse; every screen
   still handles a 403 (`ProblemMessage`), because roles can change mid-session.
+- **A record type the user cannot read is withheld, never shown empty** (rule of 2026-11-26). Its module may be
+  switched off or its read permission missing; `/auth/me` already leaves out a switched-off module's permissions.
+  - **Routes:** every route of an area has `beforeLoad: ({ context }) => requireRead(context.user, Permissions.xRead)`
+    (`web/src/layout/areas.ts`). The user then gets "Page not found" inside the layout (`NotFoundScreen`), never the
+    screen with a refusal. `web/src/features/incidents/routes.tsx` shows it. Once the API says which modules are
+    switched off, `requireRead` names the module and the page says "{Module} is switched off for this agency".
+  - **Counts, columns, sections and links** of another type show only for its read permission, and not when the API
+    withholds the value (null): no header, no empty cell, no zero (the incident list's Arrests column).
+  - **Landing:** `/app` lands on the first screen of the menu the user can read (`landingEntry`). "Page not found"
+    links there. Never hard-code a landing screen.
 - **Session handling is the shell's**, not the screen's: an ended session (401 `unauthenticated`), a missing second
   factor (403 `mfa-required`) and sign-outs in other tabs are handled in `web/src/auth/sessionEvents.ts` and
   `web/src/main.tsx`. A screen never redirects to sign-in itself.
