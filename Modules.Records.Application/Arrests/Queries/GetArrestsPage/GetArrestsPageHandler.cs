@@ -52,17 +52,28 @@ public sealed class GetArrestsPageHandler : IRequestHandler<GetArrestsPageQuery,
         }
 
         // The suspect's name lives on the name read model; join it so the suspect filter and
-        // sort run in the database too. An arrest with no linked name keeps its row.
-        var rows =
-            from a in arrests
-            join n in _dbContext.NameReadModels.AsNoTracking() on a.NameId equals (Guid?)n.Id into linked
-            from n in linked.DefaultIfEmpty()
-            select new ArrestRow
-            {
-                Arrest = a,
-                SuspectLast = n == null ? null : n.LastOrBusinessName,
-                SuspectFirst = n == null ? null : n.FirstName
-            };
+        // sort run in the database too. An arrest with no linked name keeps its row. A reader who cannot read names
+        // filters and sorts on the arrest's own record of the person, the name the list shows them (roadmap 1.3):
+        // the index's current name, searched letter by letter, would tell what the answer withholds.
+        var rows = _dbContext.Access.CanReadNames
+            ? from a in arrests
+              join n in _dbContext.NameReadModels.AsNoTracking() on a.NameId equals (Guid?)n.Id into linked
+              from n in linked.DefaultIfEmpty()
+              select new ArrestRow
+              {
+                  Arrest = a,
+                  SuspectLast = n == null ? null : n.LastOrBusinessName,
+                  SuspectFirst = n == null ? null : n.FirstName
+              }
+            : from a in arrests
+              join s in _dbContext.ArrestNameSnapshots.AsNoTracking() on a.Id equals s.ArrestId into snapshots
+              from s in snapshots.DefaultIfEmpty()
+              select new ArrestRow
+              {
+                  Arrest = a,
+                  SuspectLast = s == null ? null : s.LastOrBusinessName,
+                  SuspectFirst = s == null ? null : s.FirstName
+              };
 
         if (!string.IsNullOrWhiteSpace(request.SuspectContains))
         {

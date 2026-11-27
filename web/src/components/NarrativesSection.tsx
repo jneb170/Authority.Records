@@ -97,16 +97,16 @@ export interface NarrativeOwner {
   /** What the owner is called in the section's words: "report", "arrest". */
   noun: string;
   /**
-   * Whether the user may edit this narrative, while they may write at all. Left out, any narrative. The case page
-   * allows only one's own, and on a closed report only one's own supplements (IncidentNarrativeRules).
+   * The owner's own gate on reading its narratives, asked when a fetch is decided (as `unlessDeleted` is): false once
+   * the owner is deleted, so its list is not read again. The section's own gate (records.read) applies as well.
    */
-  canEditItem?: (narrative: Narrative) => boolean;
-  /** The add form's title and button: "Write supplement" on the case page. Left out, "Add a narrative". */
-  addLabel?: string;
-  /** What the add form's title starts as: "Follow-up supplement" on the case page. Left out, empty. */
-  defaultTitle?: string;
-  /** What an empty list adds for a user who may write but not now. Left out, "Press Modify to add one." */
-  emptyHint?: string;
+  enabled?: () => boolean;
+  /**
+   * The owner's Modify is on offer and would open its narratives (its state lets this user change it, the button is
+   * shown, and it is not being edited now). The empty list then says to press it, and only where `mayWrite` holds too,
+   * since Modify would otherwise open no Add. Defaults to true, so the hint follows `mayWrite` alone.
+   */
+  offersModify?: boolean;
 }
 
 export interface NarrativesSectionProps {
@@ -129,7 +129,13 @@ export function NarrativesSection({ owner, user, settings, addTitleId, headingId
   const { isEditing, mayWrite, mayDelete, onActivity, noun } = owner;
   // GetNarrativesByOwnerQuery needs records.read; without it the card says so rather than show a refusal.
   const mayRead = hasPermission(user, Permissions.recordsRead);
-  const { data, error } = useQuery({ ...owner.list, enabled: mayRead });
+  // Evaluated when a fetch is decided, so the owner's gate sees the cache as it is then.
+  const ownerEnabled = owner.enabled;
+  const { data, error } = useQuery({
+    ...owner.list,
+    enabled: ownerEnabled ? () => mayRead && ownerEnabled() : mayRead,
+  });
+  const offersModify = mayWrite && (owner.offersModify ?? true);
   // The narrative being edited, as it was when Edit was pressed: the editor stays on screen with the user's text even if
   // a refresh of the list no longer has it (another user deleted it).
   const [editing, setEditing] = useState<Narrative>();
@@ -160,8 +166,7 @@ export function NarrativesSection({ owner, user, settings, addTitleId, headingId
       {error && <ProblemMessage error={error} action="Could not refresh the narratives; showing the last list read" />}
       {shown.length === 0 ? (
         <p className={styles.muted}>
-          No narratives on this {noun} yet.
-          {!isEditing && mayWrite ? ` ${owner.emptyHint ?? 'Press Modify to add one.'}` : ''}
+          No narratives on this {noun} yet.{!isEditing && offersModify ? ' Press Modify to add one.' : ''}
         </p>
       ) : (
         <ol className={styles.narrativeList} aria-label="Narratives">
@@ -187,7 +192,7 @@ export function NarrativesSection({ owner, user, settings, addTitleId, headingId
                   narrative={n}
                   written={when(n.createdAtUtc)}
                   updated={n.updatedAtUtc !== n.createdAtUtc ? when(n.updatedAtUtc) : undefined}
-                  canEdit={isEditing && mayWrite && editingId === undefined && (owner.canEditItem?.(n) ?? true)}
+                  canEdit={isEditing && mayWrite && editingId === undefined}
                   canDelete={isEditing && mayDelete && editingId === undefined}
                   owner={owner}
                   heldByOther={n.isLocked && n.lockedByUserId !== user.userId}
@@ -334,16 +339,14 @@ function AddNarrative({
   hotkeys: Hotkeys;
 }) {
   const queryClient = useQueryClient();
-  const defaultTitle = owner.defaultTitle ?? '';
-  const [values, setValues] = useState<NarrativeValues>({ title: defaultTitle, content: '' });
+  const [values, setValues] = useState<NarrativeValues>({ title: '', content: '' });
   const [errors, setErrors] = useState<Partial<Record<keyof NarrativeValues, string>>>({});
   const [problem, setProblem] = useState<unknown>();
   const [busy, setBusy] = useState(false);
   const [added, setAdded] = useState<string>();
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
-  // The default title alone is nothing typed.
-  const dirty = Boolean(values.content || (values.title && values.title !== defaultTitle));
+  const dirty = Boolean(values.title || values.content);
   useEffect(() => onHasText(dirty), [dirty, onHasText]);
 
   const set = (field: keyof NarrativeValues) => (value: string) => {
@@ -365,7 +368,7 @@ function AddNarrative({
     try {
       await owner.add(values.title.trim(), values.content);
       setAdded(values.title.trim());
-      setValues({ title: defaultTitle, content: '' });
+      setValues({ title: '', content: '' });
       await refreshAfterChange(queryClient, owner);
     } catch (e) {
       // The text stays in the box: nothing typed is lost to a refusal.
@@ -383,10 +386,10 @@ function AddNarrative({
       ref={formRef}
       onSubmit={(e) => void submit(e)}
       noValidate
-      aria-label={owner.addLabel ?? 'Add a narrative'}
+      aria-label="Add a narrative"
       className={styles.narrativeForm}
     >
-      <h3 className={styles.subTitle}>{owner.addLabel ?? 'Add a narrative'}</h3>
+      <h3 className={styles.subTitle}>Add a narrative</h3>
       <LeaveGuard dirty={dirty} />
       {added && (
         <StatusMessage kind="success" dismissible onDismiss={() => setAdded(undefined)}>
@@ -412,7 +415,7 @@ function AddNarrative({
       <div className={styles.formActions}>
         <Button type="submit" variant="primary" isDisabled={busy}>
           <Plus aria-hidden="true" />
-          {busy ? 'Adding…' : (owner.addLabel ?? 'Add narrative')}
+          {busy ? 'Adding…' : 'Add narrative'}
         </Button>
         {!isEditing && (
           <Button variant="quiet" onPress={() => setConfirmDiscard(true)} isDisabled={busy}>
@@ -428,7 +431,7 @@ function AddNarrative({
         onCancel={() => setConfirmDiscard(false)}
         onConfirm={() => {
           setConfirmDiscard(false);
-          setValues({ title: defaultTitle, content: '' });
+          setValues({ title: '', content: '' });
         }}
       >
         The narrative you typed is not saved and is lost.

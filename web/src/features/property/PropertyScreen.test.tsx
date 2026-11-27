@@ -1,0 +1,162 @@
+// The item page's editor, with the record lock replaced by one the test drives, as in the names editor's tests: while a
+// save waits for its re-read no second Save and no Release go out, whatever react-hook-form's isSubmitting says. The
+// router, the session and the API are replaced.
+import type { ReactNode } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { vi } from 'vitest';
+import type { LockMode } from '../../locks/useRecordLock';
+import type { PropertyItem } from './api';
+
+const settings = {
+  agencyId: 'a',
+  agencyName: 'Demo',
+  agencyState: 'TX',
+  timeZoneId: 'America/Chicago',
+  timeDisplayFormat: '24h',
+  lockTimeoutSeconds: 600,
+  narrativeLockTimeoutSeconds: 600,
+  hotkeys: { new: 'Alt+N', modify: 'Alt+M', save: 'Alt+S', release: 'Alt+R' },
+};
+const user = {
+  userId: 'me',
+  permissions: ['property.read', 'property.write', 'property.delete', 'records.read', 'picklist.read'],
+};
+
+const base = {
+  id: '11111111-2222-3333-4444-555555555555',
+  recordNumber: 42,
+  propertyDescriptionCode: '07',
+  propertyDescriptionLabel: 'Computer hardware/software',
+  isIdentifiable: true,
+  articleTypeCode: null,
+  articleTypeLabel: null,
+  make: 'Dell',
+  model: 'Latitude',
+  serialNumberState: 'None',
+  serialNumber: null,
+  serialNumberNormalized: null,
+  ownerAppliedNumber: null,
+  color: null,
+  size: null,
+  description: 'Black laptop',
+  gunTypeCode: null,
+  gunTypeLabel: null,
+  gunMakeCode: null,
+  gunMakeLabel: null,
+  caliber: null,
+  barrelLength: null,
+  finish: null,
+  importer: null,
+  isLocked: false,
+  lockedByUserId: null,
+  enteredByYourAgency: true,
+  createdBy: null,
+  createdAtUtc: null,
+  reportedStolenBy: [],
+  version: 'v1',
+} as unknown as PropertyItem;
+let record: PropertyItem = base;
+
+const saveProperty = vi.fn();
+const readsOfRecord = vi.fn(() => Promise.resolve(record));
+const releases = vi.fn();
+const navigate = vi.fn(() => Promise.resolve());
+
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({ children }: { children: ReactNode }) => <a href="/app/property">{children}</a>,
+  useBlocker: () => ({ status: 'idle' }),
+  useNavigate: () => navigate,
+  useRouterState: () => undefined,
+}));
+vi.mock('../../api/agency', () => ({ useAgencySettings: () => ({ data: settings, error: null }) }));
+vi.mock('../../auth/session', () => ({
+  useCurrentUser: () => user,
+  hasPermission: (u: typeof user, p: string) => u.permissions.includes(p),
+}));
+vi.mock('../../locks/useRecordLock', async () => {
+  const { useState } = await import('react');
+  return {
+    useRecordLock: () => {
+      const [mode, setMode] = useState<LockMode>('view');
+      return {
+        mode,
+        takenOver: undefined,
+        takeOver: () => Promise.resolve('acquired'),
+        waitForNewestRead: () => Promise.resolve(),
+        secondsLeft: 600,
+        expiring: false,
+        problem: undefined,
+        startEditing: () => {
+          setMode('editing');
+          return Promise.resolve(true);
+        },
+        stopEditing: () => {
+          releases();
+          setMode('view');
+          return Promise.resolve();
+        },
+        noteActivity: () => {},
+        keepEditing: () => Promise.resolve(),
+        markReleased: () => setMode('view'),
+      };
+    },
+  };
+});
+vi.mock('./api', async (original) => ({
+  ...(await original<typeof import('./api')>()),
+  propertyQuery: (id: string) => ({ queryKey: ['property', 'detail', id], queryFn: () => readsOfRecord() as unknown }),
+  crossReferencesQuery: (id: string) => ({
+    queryKey: ['property', 'cross-references', id],
+    queryFn: () => Promise.resolve([]),
+  }),
+  propertyReportsQuery: (id: string) => ({ queryKey: ['property', 'reports', id], queryFn: () => Promise.resolve([]) }),
+  picklistQuery: (type: string) => ({ queryKey: ['picklists', type], queryFn: () => Promise.resolve([]) }),
+  saveProperty: (...args: unknown[]) => saveProperty(...args) as unknown,
+}));
+
+const { PropertyScreen } = await import('./PropertyScreen');
+
+function show() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <PropertyScreen id={base.id} />
+    </QueryClientProvider>,
+  );
+  return client;
+}
+
+describe('PropertyScreen', () => {
+  beforeEach(() => {
+    record = base;
+    saveProperty.mockReset();
+    releases.mockReset();
+    readsOfRecord.mockImplementation(() => Promise.resolve(record));
+  });
+
+  it('offers no second Save, and no Release, while the save is under way, even when a newer read lands', async () => {
+    const u = userEvent.setup();
+    const client = show();
+    await u.click(await screen.findByRole('button', { name: /^Modify/ }));
+    const description = await screen.findByRole('textbox', { name: /^Description/ });
+    await u.clear(description);
+    await u.type(description, 'Black laptop, scratched lid');
+
+    // The save gets no answer yet; meanwhile a newer read of the item lands (a refetch on focus, say), which
+    // refreshes the form and with it react-hook-form's isSubmitting.
+    saveProperty.mockImplementation(() => new Promise(() => {}));
+    await u.click(screen.getByRole('button', { name: /^Save/ }));
+    await waitFor(() => expect(saveProperty).toHaveBeenCalledTimes(1));
+    act(() => client.setQueryData(['property', 'detail', base.id], { ...base, color: 'BLK', version: 'v2' }));
+
+    await waitFor(() => expect(screen.getByRole('button', { name: /Saving/ })).toBeDisabled());
+    expect(screen.getByRole('button', { name: /^Release/ })).toBeDisabled();
+    await u.keyboard('{Alt>}s{/Alt}');
+    await u.type(description, '{Enter}');
+    await u.keyboard('{Alt>}r{/Alt}');
+    expect(saveProperty).toHaveBeenCalledTimes(1);
+    expect(releases).not.toHaveBeenCalled();
+  });
+});

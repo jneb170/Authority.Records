@@ -194,6 +194,9 @@ public sealed record CreateNameRequest(
 /// <param name="PrimaryLocationId">The name's home address in the Master Location Index.</param>
 /// <param name="SocialSecurityNumber">A new number, or the masked value a read returned (<c>***-**-1234</c>) to keep
 /// the stored one. Left out, the stored number is cleared.</param>
+/// <param name="SocialSecurityNumberProposalId">With the masked SSN of a proposed update on this name (as
+/// <c>GET /names/{id}/proposed-updates</c> answers it), take that proposal's number (1.25 PR 12a), which never leaves
+/// the server in full. Otherwise ignored.</param>
 public sealed record UpdateNameRequest(
     string? NameType,
     string? LastOrBusinessName,
@@ -230,7 +233,8 @@ public sealed record UpdateNameRequest(
     string? ModusOperandi = null,
     IReadOnlyList<Guid>? ReviewedMatchNameIds = null,
     string? NotDuplicateReason = null,
-    Guid? ExpectedVersion = null)
+    Guid? ExpectedVersion = null,
+    Guid? SocialSecurityNumberProposalId = null)
 {
     public UpdateNameDetailsCommand ToCommand(Guid id) => new(
         id, NameType ?? string.Empty, LastOrBusinessName ?? string.Empty, FirstName, MiddleName,
@@ -835,12 +839,13 @@ public sealed record ImportConfigurationRequest(
 /// A save of a property item (roadmap 1.10), sent while holding its lock when someone else may hold it. Like every
 /// save it replaces every field of <see cref="Details"/>: a field left out is cleared (<c>serialNumberState</c> left
 /// out is <c>Unknown</c>), and <c>isIdentifiable</c> is required, as on a create. Errors are keyed
-/// <c>Details.SerialNumber</c>, as the body nests them.
+/// <c>Details.SerialNumber</c>, as the body nests them. <see cref="ExpectedVersion"/> is the item's <c>version</c> as
+/// read when the edit began: a save over a newer version is a 409 <c>concurrency</c>; left out, it is not checked.
 /// </summary>
-public sealed record UpdatePropertyItemRequest(PropertyItemDetailsInput? Details)
+public sealed record UpdatePropertyItemRequest(PropertyItemDetailsInput? Details, Guid? ExpectedVersion = null)
 {
     // Details left out: the command's validator answers it, keyed Details.
-    public UpdatePropertyItemDetailsCommand ToCommand(Guid propertyItemId) => new(propertyItemId, Details!);
+    public UpdatePropertyItemDetailsCommand ToCommand(Guid propertyItemId) => new(propertyItemId, Details!, ExpectedVersion);
 
     // The serial and owner-applied numbers stay out of logs.
     public override string ToString() => nameof(UpdatePropertyItemRequest);

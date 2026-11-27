@@ -65,6 +65,9 @@ with the rule book's changes. After every merge of `master`, re-check `web/opena
 - [x] **PR 5. Lifecycle and narratives**, split into 5a (#327) and 5b (#335) above.
   - Lock take-over is the shared `LockBanner`'s (#265, on `master` since PR 3): the record passes `holder.userId`, has no
     classic take-over link, and leaves lock refusals on save to the banner.
+- [x] **PR 6. "Not in effect" asks the server** (after #353). The charge warnings on the record and the new-arrest
+  form come from `GET /charges/in-effect` (`useChargesInEffect.ts`), not from a charge's raw dates, which wrongly
+  flagged the first state list's rows; linked charges are checked too, and a failed check says so.
 - [x] **Waiting on the API track** (the conductor, 2026-11-26), not worked around on the client. On `master` and used:
   - #278, record versions: every save sends `ExpectedVersion` (since PR 3b).
   - API PR 6: archive under the transition rules, column-width checks on every arrest string, `canTakeOver` in the

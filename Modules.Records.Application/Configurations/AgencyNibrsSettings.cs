@@ -13,6 +13,13 @@ public sealed record AgencyNibrsSettings(StateProfile State, string? Ori, bool R
 {
     public NibrsArrestTypeMap ArrestTypeMap { get; init; } = NibrsArrestTypeMap.DefaultMap;
 
+    /// <summary>
+    /// The agency these settings are of. NIBRS reads that build an agency's report (<c>NibrsArresteeLoader</c>) are pinned
+    /// to it, so background work with no signed-in user, whose query filters are jurisdiction-wide (the outbox
+    /// processor), never mixes in another agency's records.
+    /// </summary>
+    public Guid AgencyId { get; init; }
+
     /// <summary>The agency's date now.</summary>
     public DateOnly Today(DateTime utcNow) =>
         DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utcNow, DateTimeKind.Utc), TimeZone));
@@ -38,6 +45,7 @@ public sealed record AgencyNibrsSettings(StateProfile State, string? Ori, bool R
             AgencyTimeZone.FromConfigValue(Value(ConfigurationKeys.TimeZoneId)))
         {
             ArrestTypeMap = NibrsArrestTypeMap.FromConfigValue(Value(ConfigurationKeys.NibrsArrestTypeMap)),
+            AgencyId = agencyId,
         };
     }
 }

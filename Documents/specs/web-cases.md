@@ -15,38 +15,40 @@ accountable person; nothing silently dropped). `web/src/features/arrests/` and
 
 ## Progress
 
-Keep this list current. A restarted session picks up from the first unchecked line. Each PR goes through
-`/ship` with the rule book's changes: lint, type check, unit tests and the affected e2e locally, the full
-front-end suite before pushing, an independent review by a fresh agent, draft PR, merged by this track
-once the three required checks are green and review has ended.
+Keep this list current. A restarted session picks up from the first unchecked line. Since the sprint
+pause (2026-11-27) `CLAUDE.md` and the `ship` skill apply again: each PR is checked locally (lint, type
+check, unit tests, the affected e2e, the full front-end suite), opened as a draft, marked ready once the
+three required checks are green on a head that contains current `master`, and merged by the conductor,
+one at a time. The PRs come from one branch (`claude/sprint-web-cases`), each after the previous merged.
 
-- [x] **PR 1. This specification** (#356), by itself. Attacked by a fresh agent before it merges (see
+- [ ] **PR a. This specification** (#356), by itself. Attacked by a fresh agent (see
   [Review of this specification](#review-of-this-specification)).
-- [ ] **PR 2. The queues and the case page (read)**, the queues and the case page below in one PR (CI is the
-  sprint's bottleneck, and the queue rows then link to the React case page from the start). Built with the shared
-  `Tabs` (`web/src/components/Tabs.tsx`) and `requireRead`'s module key ("Cases is switched off for this agency").
-  - The queues. Waited for #352 on `master`. `/app/cases`: the tabs with their counts,
-  each queue's columns and badges, the search, paging, "My tasks", the supervisor's caseload, CSV export
-  of the queue. Navigation entry to `to`, router line, a "Cases is switched off for this agency" page,
-  Vitest, Playwright, axe crawl entries.
-  - The case page. `/app/cases/$caseId` and `/app/cases/by-incident/$recordNumber`:
-  summary, approval banner, solvability, tasks, activity log, report and supplements (read), the
-  incident's arrests, filings with what each prosecutor has not received, history, the case report PDF.
-  No case on an incident: the "no case" page, with **Open case** for a supervisor (the only write here,
-  one button).
-- [ ] **PR 4. The case's steps.** Assign and reassign, return to the queue, change status, suspend and
-  close in one step or by asking, approve, return and withdraw a request, reopen, screen in and out.
-- [ ] **PR 5. The work log.** Log and strike activity; assign, change, complete and cancel tasks; record
-  the solvability factors; write and edit supplements on the shared narratives card, which first gains a
-  per-narrative edit rule, no delete, its own add label and default title (a shared change, agreed with
-  the Incidents web session and the arrests owner before it lands).
-- [ ] **PR 6. Filings.** Start and edit a draft (defendant, arrest, custody, office, charges with the
+- [ ] **PR b. The queues and the case page (read).** Reviewed by a fresh agent before the pause; its
+  10 findings are fixed.
+  - The queues: `/app/cases`, the tabs with their counts (the shared `Tabs`, `web/src/components/Tabs.tsx`),
+    each queue's columns and badges, the search, paging, "My tasks", the supervisor's caseload, CSV export
+    of the queue. Navigation entry to `to`, router line, Vitest, Playwright, axe crawl entries.
+  - The case page: `/app/cases/$caseId` and `/app/cases/by-incident/$recordNumber`: summary, approval
+    banner, solvability, tasks, activity log, report and supplements (read), the incident's arrests,
+    filings with what each prosecutor has not received, history, the case report PDF. No case on an
+    incident: the "no case" page, with **Open case** for a supervisor (the only write here).
+  - A switched-off Cases module reads as "Page not found" until #370 (Incidents web) gives `requireRead`
+    the module's key; passing `'cases'` is then a one-line follow-up.
+- [ ] **PR c. The case's steps and the work log.** Assign and reassign, return to the queue, change
+  status, suspend and close in one step or by asking, approve, return and withdraw a request (naming the
+  request, #352), reopen, screen in and out; log and strike activity; assign, change, complete and cancel
+  tasks; record the solvability factors; write and edit supplements on the shared narratives card, which
+  gains a per-narrative edit rule, its own add label and default title (`offersModify: false` from #361
+  for the empty-list hint). One independent review.
+- [ ] **PR d. Filings.** Start and edit a draft (defendant, arrest, custody, office, charges with the
   shared `ChargePicker`, checklist), discard, file with the certification, disclose what was not sent,
-  record the prosecutor's decision, the prosecutor's number, refile a returned filing, the packet.
-- [ ] **PR 7. The case on the React incident screen** (with the Incidents web session, which owns
-  `IncidentScreen.tsx`): a card with the case's status, investigator and next due work, linking to the
-  case page, **Open case** where the classic `CasePanel` offers it, and its screening line (waiting to
-  screen, or "Record what your report shows" for the reporting officer while no factors are recorded).
+  record the prosecutor's decision, the prosecutor's number, refile a returned filing, the packet. One
+  independent review.
+- [ ] **PR e. The case on the React incident screen**: `features/cases/IncidentCaseCard({ incident })`,
+  gated on `case.read` inside it; the Incidents web session adds the one line in `IncidentScreen`'s
+  "Record" aside. A card with the case's status, investigator and next due work, linking to the case
+  page, **Open case** where the classic `CasePanel` offers it, and its screening line. Not started; after
+  the sprint pause it waits for the owner's word.
 - [ ] **Item finished.** `ARCHITECTURE.md`'s screen list, the conventions skill if a shared piece
   changed, the final report to the conductor.
 

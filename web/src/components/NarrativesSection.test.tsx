@@ -1,7 +1,7 @@
 // The narratives card mounted with the API replaced: the paths where typed text could be lost or the report's keys
 // could act on the report from inside a narrative (Documents/specs/web-incidents.md, "Narratives").
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { ApiProblem } from '../api/problems';
@@ -33,7 +33,6 @@ vi.mock('../api/narratives', async (original) => ({
 }));
 
 const { NarrativesSection } = await import('./NarrativesSection');
-type NarrativeOwner = import('./NarrativesSection').NarrativeOwner;
 
 /** Opens the editor of the one narrative and waits until it holds the lock; its fields, scoped to it. */
 async function openEditor() {
@@ -71,7 +70,7 @@ const settings = (lockSeconds = 600) =>
     hotkeys: { new: 'Alt+N', modify: 'F2', save: 'Ctrl+S', release: 'Escape' },
   }) as unknown as AgencySettings;
 
-function show(lockSeconds?: number, ownerOptions: Partial<NarrativeOwner> = {}) {
+function show(lockSeconds?: number) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
@@ -87,7 +86,6 @@ function show(lockSeconds?: number, ownerOptions: Partial<NarrativeOwner> = {}) 
           isEditing: true,
           onActivity: () => undefined,
           noun: 'report',
-          ...ownerOptions,
         }}
         user={user}
         settings={settings(lockSeconds)}
@@ -209,7 +207,8 @@ describe('NarrativesSection lock take-over', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Take over and edit' }));
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(mock.takeOver).toHaveBeenCalledWith('Shift change');
+    // With the holder the dialog named, so the server refuses if someone else holds the lock by then.
+    expect(mock.takeOver).toHaveBeenCalledWith('Shift change', 'u2');
     const editor = screen.getByRole('form', { name: /Edit the narrative/ });
     const text = within(editor).getByRole('textbox', { name: /^Narrative/ });
     await waitFor(() => expect(text).not.toHaveAttribute('readonly'));
@@ -293,22 +292,65 @@ describe('NarrativesSection and the keyboard', () => {
   });
 });
 
-describe('an owner that limits who edits and names its additions (the case page)', () => {
-  it('offers Edit only on the narratives the owner allows, and no Delete when it allows none', async () => {
-    mock.list.mockResolvedValue([narrative(), narrative({ id: 'n2', title: 'My supplement', isSupplement: true })]);
-    show(undefined, { canEditItem: (n) => n.id === 'n2', mayDelete: false });
-    const list = await screen.findByRole('list', { name: 'Narratives' });
-    await within(list).findAllByText('My supplement');
-    const [report, supplement] = within(list).getAllByRole('listitem') as [HTMLElement, HTMLElement];
-    expect(within(report).queryByRole('button', { name: /Edit/ })).toBeNull();
-    expect(within(supplement).getByRole('button', { name: /Edit/ })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Delete/ })).toBeNull();
+describe('NarrativesSection and its owner', () => {
+  function showFor(owner: Partial<Parameters<typeof NarrativesSection>[0]['owner']>) {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <NarrativesSection
+          owner={{
+            list: { queryKey: ['owners', 'o2', 'narratives'], queryFn: () => mock.list() as Promise<Narrative[]> },
+            add: mock.add,
+            mayWrite: true,
+            mayDelete: true,
+            isEditing: false,
+            onActivity: () => undefined,
+            noun: 'arrest',
+            ...owner,
+          }}
+          user={user}
+          settings={settings()}
+          addTitleId="new-narrative-title"
+          headingId="sec-narratives"
+        />
+      </QueryClientProvider>,
+    );
+  }
+
+  const hint = /Press Modify to add one\./;
+
+  it('says to press Modify only where the owner offers it and may add', async () => {
+    mock.list.mockResolvedValue([]);
+    showFor({ offersModify: true });
+    expect(await screen.findByText(hint)).toBeInTheDocument();
   });
 
-  it('names its add form and starts the title, which alone is not unsaved text', async () => {
-    show(undefined, { addLabel: 'Write supplement', defaultTitle: 'Follow-up supplement' });
-    const form = await screen.findByRole('form', { name: 'Write supplement' });
-    expect(within(form).getByRole('textbox', { name: /^Title/ })).toHaveValue('Follow-up supplement');
-    expect(within(form).getByRole('button', { name: 'Write supplement' })).toBeInTheDocument();
+  it('says nothing of Modify where the owner does not offer it', async () => {
+    mock.list.mockResolvedValue([]);
+    showFor({ offersModify: false });
+    expect(await screen.findByText('No narratives on this arrest yet.')).toBeInTheDocument();
+  });
+
+  it('says nothing of Modify where Modify would open no Add, whatever the owner offers', async () => {
+    mock.list.mockResolvedValue([]);
+    showFor({ offersModify: true, mayWrite: false });
+    expect(await screen.findByText('No narratives on this arrest yet.')).toBeInTheDocument();
+  });
+
+  it('follows mayWrite alone when the owner does not say', async () => {
+    mock.list.mockResolvedValue([]);
+    showFor({});
+    expect(await screen.findByText(hint)).toBeInTheDocument();
+  });
+
+  it('reads the list only where the owner allows it', async () => {
+    mock.list.mockResolvedValue([]);
+    showFor({ enabled: () => false });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(mock.list).not.toHaveBeenCalled();
+    // The control: the same owner allowing the read is read at once, so the gate above was the reason.
+    cleanup();
+    showFor({ enabled: () => true });
+    await waitFor(() => expect(mock.list).toHaveBeenCalled());
   });
 });
