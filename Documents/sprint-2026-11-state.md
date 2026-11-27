@@ -1312,12 +1312,13 @@ Merged, in order:
 | #388 | The case filing packet PDF over HTTP (1.7) |
 
 Stopped at 22:00 by the owner and parked as drafts with "Resume here" notes:
-- NIBRS over HTTP, 6b: arrest and citation `/nibrs` and the segment writes (NIBRS session).
-- Home in React (Arrests web session).
-- Incidents in React PR 5b: the people section, now that #387 serves them.
-- Report approval PR 6: supplements (just started; may hold nothing yet).
+- **#390** NIBRS over HTTP, 6b: arrest and citation `/nibrs` and the segment writes. Review round 1 fixed, round 2 not run.
+- **#391** Home in React. Reviewed; local unit, e2e and axe checks green; CI not read.
+- **#389** Incidents in React PR 5b: the people section, served by #387. Left: CI on its head and one full local e2e run.
+- Report approval PR 6 (supplements) had only just started; nothing was kept.
 
-Their PR numbers are in the open pull request list on GitHub, each a draft with its note.
+Each draft has a "Resume here" note at the top of its body. Resume each on the model its
+track used (Opus 5.5: `xhigh` for NIBRS, `high` for the React screens).
 
 ## The Fable queue (start it by saying "start the Fable queue")
 
