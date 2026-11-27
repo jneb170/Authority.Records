@@ -39,6 +39,7 @@ public sealed class PostCommitCancellationTests : IDisposable
     private readonly ServiceProvider _provider;
     private readonly CancelAfterCommit _cancelAfterCommit = new();
     private readonly MisbehaveOnce _misbehaveOnce = new();
+    private readonly SwitchableMaintenanceOptions _maintenance = new();
     private static readonly TimeSpan DispatchTimeout = TimeSpan.FromSeconds(2);
     private readonly Guid _jurisdictionId = Guid.NewGuid();
     private readonly Guid _agencyId = Guid.NewGuid();
@@ -68,8 +69,8 @@ public sealed class PostCommitCancellationTests : IDisposable
         // The outbox processor's next pass, as the host runs it.
         services.AddSingleton(new DomainEventTypeRegistry(typeof(IDomainEvent).Assembly));
         services.AddSingleton<IApplicationActivityTracker, ApplicationActivityTracker>();
-        // A short dispatch timeout, so the hanging handler's test does not wait the production 30 s.
-        services.AddSingleton(Options.Create(new ApplicationMaintenanceOptions { ImmediateDispatchTimeout = DispatchTimeout }));
+        // The production defaults; a test that needs another value switches it before its save.
+        services.AddSingleton<IOptions<ApplicationMaintenanceOptions>>(_maintenance);
         services.AddScoped<DeadLetterQueueWriter>();
         _provider = services.BuildServiceProvider();
 
@@ -181,6 +182,8 @@ public sealed class PostCommitCancellationTests : IDisposable
     {
         var hanging = NewIncident("Its handler hangs once");
         _misbehaveOnce.Hang(hanging.Id);
+        // A short timeout, so the test does not wait the production 30 s; only this test's save uses it.
+        _maintenance.Value = new ApplicationMaintenanceOptions { ImmediateDispatchTimeout = DispatchTimeout };
         var watch = System.Diagnostics.Stopwatch.StartNew();
 
         using (var scope = _provider.CreateScope())
@@ -202,6 +205,24 @@ public sealed class PostCommitCancellationTests : IDisposable
         await RunOutboxPassAsync();
 
         Assert.True(await ReadModelExistsAsync(hanging.Id), "the outbox's next pass delivers it");
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-5)]
+    public async Task A_timeout_that_is_not_positive_falls_back_to_the_default_and_the_save_still_projects(int seconds)
+    {
+        var incident = NewIncident("Misconfigured timeout");
+        _maintenance.Value = new ApplicationMaintenanceOptions { ImmediateDispatchTimeout = TimeSpan.FromSeconds(seconds) };
+
+        using (var scope = _provider.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.Incidents.Add(incident);
+            await db.SaveChangesAsync();
+        }
+
+        Assert.True(await ReadModelExistsAsync(incident.Id), "the dispatch ran with the default timeout");
     }
 
     private Task RunOutboxPassAsync() => new OutboxProcessor(
@@ -307,6 +328,12 @@ public sealed class PostCommitCancellationTests : IDisposable
                 throw;
             }
         }
+    }
+
+    /// <summary>The maintenance options every context of the test reads when it is created; a test may replace them.</summary>
+    private sealed class SwitchableMaintenanceOptions : IOptions<ApplicationMaintenanceOptions>
+    {
+        public ApplicationMaintenanceOptions Value { get; set; } = new();
     }
 
     private sealed class FixedTenant(Guid jurisdiction, Guid agency, Guid user) : ITenantProvider

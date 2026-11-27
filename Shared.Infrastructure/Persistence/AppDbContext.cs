@@ -158,7 +158,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
         _userLookupService = userLookupService;
         _recordAccess = recordAccess;
         _organization = organization;
-        _immediateDispatchTimeout = (maintenanceOptions?.Value ?? new ApplicationMaintenanceOptions()).ImmediateDispatchTimeout;
+        _immediateDispatchTimeout = ImmediateDispatchTimeoutOrDefault(maintenanceOptions?.Value);
     }
 
     private readonly IRecordAccessContext? _recordAccess;
@@ -238,7 +238,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
         _userLookupService = userLookupService;
         _recordAccess = recordAccess;
         _organization = organization;
-        _immediateDispatchTimeout = (maintenanceOptions?.Value ?? new ApplicationMaintenanceOptions()).ImmediateDispatchTimeout;
+        _immediateDispatchTimeout = ImmediateDispatchTimeoutOrDefault(maintenanceOptions?.Value);
     }
 
     public override int SaveChanges()
@@ -369,12 +369,24 @@ public class AppDbContext : DbContext, IApplicationDbContext
     private readonly TimeSpan _immediateDispatchTimeout;
 
     /// <summary>
+    /// The configured timeout, or the default when it is not positive: zero would give up on every dispatch at once,
+    /// and a negative value would make <see cref="CancellationTokenSource"/> throw after the commit.
+    /// </summary>
+    private static TimeSpan ImmediateDispatchTimeoutOrDefault(ApplicationMaintenanceOptions? options)
+    {
+        var configured = options?.ImmediateDispatchTimeout;
+        return configured > TimeSpan.Zero ? configured.Value : new ApplicationMaintenanceOptions().ImmediateDispatchTimeout;
+    }
+
+    /// <summary>
     /// Brings the read models up to date with a save whose transaction has committed. Cancelling the caller's token
     /// cannot stop it: that token (an HTTP request's <c>RequestAborted</c> when a browser aborts its fetch, a navigation,
     /// a closed tab, a proxy timeout) was for the write, and the write has happened, so a search, list or count must show
-    /// it when the save returns. Each event has a timeout of its own (<see cref="ApplicationMaintenanceOptions.ImmediateDispatchTimeout"/>),
-    /// observed between database commands: on SQLite a command waiting on a locked database ends at the provider's
-    /// command timeout. When an event fails (a handler error, or the timeout), it and the events after it are left to
+    /// it when the save returns. Each event has a token of its own that is cancelled after
+    /// <see cref="ApplicationMaintenanceOptions.ImmediateDispatchTimeout"/>. The dispatch still awaits its handlers: a
+    /// handler ends early only where it observes the token (between database commands; on SQLite a command waiting on a
+    /// locked database ends at the provider's command timeout), and a handler's own save starts a dispatch with a
+    /// timeout of its own. When an event fails (a handler error, or the cancelled token), it and the events after it are left to
     /// the outbox processor rather than dispatched here out of order: a later event's handler may read what the failed
     /// one should have written (a link projection copies the incident's number from the incident's read model). The
     /// processor delivers them in <c>OccurredOnUtc</c> order. Nothing is lost: every outbox row was written in the same
@@ -384,9 +396,9 @@ public class AppDbContext : DbContext, IApplicationDbContext
     {
         for (var i = 0; i < domainEvents.Count; i++)
         {
-            using var timeout = new CancellationTokenSource(_immediateDispatchTimeout);
             try
             {
+                using var timeout = new CancellationTokenSource(_immediateDispatchTimeout);
                 await _domainEventDispatcher.DispatchAsync(domainEvents[i], timeout.Token);
             }
             catch (Exception ex)
