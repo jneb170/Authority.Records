@@ -68,17 +68,20 @@ with the rule book's changes. After every merge of `master`, re-check `web/opena
 - [x] **Waiting on the API track** (the conductor, 2026-11-26), not worked around on the client. On `master` and used:
   - #278, record versions: every save sends `ExpectedVersion` (since PR 3b).
   - API PR 6: archive under the transition rules, column-width checks on every arrest string, `canTakeOver` in the
-    lock refusal.
-  - API PR 7: `arrestTypeId` and `chargeIds` on create (PR 4 is one step), `arrestedAtTimeUnknown` and
-    `refreshAtTimeOfName` on the save, the entry zone id, UTC instant and lock expiry on `ArrestDto`.
-- [ ] **Still to come from the API track**, left to whoever takes the arrests screens next:
+    lock refusal (the shared `LockBanner`).
+- [ ] **On `master` but not used yet**, left to whoever takes the arrests screens next:
+  - `arrestTypeId` and `chargeIds` on create: the create still adds the type and charges with a second save
+    (`needsFollowUpSave` in `createArrest.ts`, the `partly-saved` outcome), which these can replace.
+  - `refreshAtTimeOfName` on the save (always `false`; re-copying the arrestee needs a control on the record), and
+    `arrestedAtTimeUnknown` on the save (sent as `null`; the create sends it).
+  - `arrestedAtUtc`, `arrestedAtTimeZoneId` and `lockExpiresAtUtc` on `ArrestDto` (nothing reads them).
+- [ ] **Still to come from the API track:**
   - A deleted-arrests list (the list has no deleted view; Undo after a delete is the only way back here).
   - API PR 9: the allowed lifecycle actions with refusal reasons (then `arrestActions` in `lifecycle.ts` goes).
-  - Mugshot routes with the names slice (E); re-copying the arrestee's details (`refreshAtTimeOfName`) needs a
-    control on the record, and both are still on the classic page.
+  - Mugshot routes with the names slice (E); mugshots are still on the classic page.
 - [ ] **Item finished.**
   - [x] `ARCHITECTURE.md` updated (the arrests line under "Screens so far"); the conventions skill needed no change.
-  - [ ] Report to the conductor, with the API gaps below, once this PR merges.
+  - [ ] Report to the conductor, with the API gaps above, once this PR merges.
 
 PRs 3 to 5 follow whichever shared pieces merge first; the order above is the preferred one.
 

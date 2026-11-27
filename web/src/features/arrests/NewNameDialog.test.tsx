@@ -126,6 +126,25 @@ describe('a new name from the new-arrest form', () => {
     expect(onChosen).not.toHaveBeenCalled();
   });
 
+  it("holds the review panel's buttons for a moment too, so a double click on the create opens nobody", async () => {
+    matchAnswer = [];
+    createAnswer = new ApiProblem(409, {
+      status: 409,
+      code: 'name.possible-duplicate',
+      title: 'Possible duplicate',
+      detail: 'This may be a person already in the index.',
+      matches: [{ candidate: doe, action: 1 }],
+    } as never);
+    mount();
+    await userEvent.dblClick(screen.getByRole('button', { name: 'Find or create the name' }));
+    const open = await screen.findByRole('button', { name: 'Open this record' });
+    expect(open).toBeDisabled();
+    await userEvent.click(open);
+    expect(onChosen).not.toHaveBeenCalled();
+    await pressOnceReady('Open this record');
+    expect(onChosen).toHaveBeenCalledWith({ id: 'n-doe', label: 'Doe, Jane' });
+  });
+
   it('asks for the last name before searching', async () => {
     mount('');
     await userEvent.click(screen.getByRole('button', { name: 'Find or create the name' }));
@@ -203,7 +222,7 @@ describe('a new name from the new-arrest form', () => {
     matchAnswer = [doe];
     mount();
     const find = screen.getByRole('button', { name: 'Find or create the name' });
-    // No frame ever runs: the focus must move as the list is put on screen, not a frame later.
+    // No frame ever runs: the focus must move in the render that puts the list on screen, not a frame later.
     const frame = vi.spyOn(window, 'requestAnimationFrame').mockImplementation(() => 0);
     try {
       find.focus();

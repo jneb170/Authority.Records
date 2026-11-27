@@ -108,8 +108,8 @@ export function NewNameDialog({ typed, onCancel, onChosen }: NewNameDialogProps)
   const [matches, setMatches] = useState<MatchCandidate[]>();
   // The server's duplicate check, when it stopped the create.
   const [duplicate, setDuplicate] = useState<ReturnType<typeof duplicateProblem>>();
-  // Focus goes to the list as soon as it is on screen (before the browser paints): the pressed button now creates
-  // past these people, so a repeated key press must not land on it unseen.
+  // Focus goes to the list in the commit that shows it (a layout effect, not a frame later): the pressed button now
+  // creates past these people, so a repeated key press must not land on it unseen.
   const shownMatches = matches !== undefined && matches.length > 0 && !duplicate;
   useLayoutEffect(() => {
     if (shownMatches) matchesRef.current?.focus();
