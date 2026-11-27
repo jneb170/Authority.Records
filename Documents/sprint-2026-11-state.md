@@ -1134,3 +1134,45 @@ what other decisions are needed: none block the sprint (theme pick, required che
 - QA: PR 2 is #346 (three disposal races, one-item-per-line docs, report shows the test's
   page first). Arrests PR 4b is #347. Amendments 3b is #345.
 - Board version 34.
+
+## 2026-11-27 04:26 hourly check
+
+- 03:45 #343 merged (Config: print-logo API routes, `91d7c837`); next PR 6, the React setup wizard at /app/agencies/setup.
+- 03:47 **Partial merge freeze** (all 17 other sessions told): until #296 merges, no PR merges that touches `web/openapi/v1.json`, `ApiContracts.cs`, `ApiProblems.cs`, the http-api-conventions skill, ARCHITECTURE.md or CLAUDE.md. #296 went dirty a fourth time after #343 and #332. Citations session merges master, pushes, sends me the head; **owed: broadcast the release when #296 merges; #346 (one-item-per-line docs) merges next.**
+- 03:50 #296 pushed at `151545a0` (master `91d7c837` merged; one conflict, ARCHITECTURE.md). Merges on first green. QA holds #346, protection orders #336 (green), Permissions #331 (`d25baf1a`, in CI) under the freeze.
+- 03:54 **CI is saturated:** 46 runs in progress, 28 queued; the checkpoint deploy's Publish Image job queued since 03:36:40. Cancelled the queued PostgreSQL smoke runs on web-arrests, web-incidents, web-locations and this docs branch, and this branch's other runs. Asked QA (in #346) and Persistence (in #338) to give master pushes one concurrency group with `cancel-in-progress: false` for the crawl and the smoke (one running, newest pending, intermediate commits skipped). **Do not push this branch more than once an hour.** Reminder 04:02 for the deploy.
+- 03:59 Deploy: Publish Image done 03:59:27; Deploy to Lightsail (job 140303330323) queued. Reminder 04:10.
+- 04:04 **Locations in React: FINAL REPORT** (#274, #326 `2933b348`). Left out: relationships view, open by record number (no API lookup), possible-duplicate POST (1.12), map with a real key. Follow-ups: (1) `SoftDeleteLocationHandler` should clear the lock server-side (Opus xhigh; **owed to API-1**); (2) location by record number lookup in /api/v1 (**owed to API-1**); (3) relationships view in React; (4) manual map QA with a real key; (5) fold LocationScreen's own `saving` into the hook.
+- 04:06 **New item: Citations in React** assigned to the Locations (web) session (`session_01NCKqUgeJS1mmTmXjH1a7U9`, branch `claude/sprint-web-locations`, Opus 5.5 high): spec `Documents/specs/web-citations.md` first. Board: add a track row.
+- QA put the master concurrency change for `a11y.yml` in #346 (`8b6aff78`). Persistence's smoke already has it.
+- 04:14 **#296 merged** (citations API, `efa1bee9`). **Freeze lifted 04:16** (all tracks told; trial-merge check stays). Citations in React spec is draft #351 (Locations session). Citations session next: cases PR, also carrying the incident link rule on citation paths. Open thread from #296 for Permissions: the charge statute follows `citation.read`. API-1: #342 (PR 15) green and merging; PR 10, 12a, 12b queued.
+- 04:14 **Checkpoint deploy succeeded** (run 45933615067; started 03:20, done 04:14:29 after CI queue waits): master `11a8a93a`; db ready 16.16; snapshot; `/health` Healthy at that revision; "Deploy check passed."; memory: available 1100 MB (app 262 MiB, db 47 MiB of 512, caddy 18). Sent to Persistence 04:18: **gate 1 part one = go**. Demo reset started 04:17 (owed: result to Persistence). Second deploy after it (for #332). Reminder 04:25.
+- 04:16 **Configuration 1.26: FINAL REPORT** (#350 React setup wizard merged, `7a006d27`). Left for later: first-administrator step (after 1.5), roles and units steps (1.3R), unit tree export, open Blazor session keeps its claims until sign-in (1.5), no jurisdiction-admin demo account so the crawl cannot reach the wizard. Follow-ups: a demo or e2e jurisdiction-admin account (Opus xhigh); first-administrator step (Opus xhigh). Session stopped.
+- 04:17 **New session: 1.16 warrants**, `session_01NCKqUgMpVX89SP313Af3nM`, branch `claude/sprint-warrants-116`, Opus 5.5 high. Spec first (`Documents/specs/1.16-warrants.md`).
+- 04:16 #334 merged (NIBRS Texas addendum, `8cfbe7c0`, migration kept under the rule). NIBRS next: PR 5 report status and resubmission (migration).
+- Citations in React (#351): API gaps placed: link rules in the cases PR; `StateProfile` booleans in a "citations to page parity" PR after it.
+- 04:19 Protection orders found `SelectField` (web/src/components/fields.tsx) popover has no overflow: one click on a long list can select the option under the pointer. Fix (`overflow-y: auto` on `.popover`) to go in its first web PR (5a), with a component test; Incidents (web) takes it if 5a is over an hour away.
+- 04:20 #347 merged (Arrests web PR 4b, last slice, `a9ca55ee`); docs PR then final report. #325 merged (1.19 PR 2, `18c3e954`; migration kept under the rule; data steps none). Cases API is draft #352 (36 routes; citation link rules). #345 (amendments screens) green but for the crawl. #330 took a round for a conflict in `CitationDto.cs`. #346 has master merged (`78f705b3`). #340: its own red (`locations.spec.ts:202`) fixed in `6d98380c`.
+- 04:22 **SQLite shared-cache table-lock deadlock** (Approval track: 1 in 50; requests hang exactly 30 s then 500; `SQLite Error 6: 'database table is locked'`; `Cache=Shared` in the Dockerfile, run-local-demo.sh, dev defaults). **Persistence chose (b):** leave until the cutover; expected cutover deploy 08:30 to 09:30 UTC; **if PR 6 has not merged by 10:00 UTC it drops `Cache=Shared` for file databases then.** Known issue until then; QA told the signature.
+- 04:18 **Demo reset passed** (run 45938935299): reset to the seeded set at 04:18:13, health and deploy check passed; no memory block in a reset log. Sent to Persistence 04:26 (gate 1 part two).
+- 04:18 #331 merged (module-switched-off answer, `79764d05`) (**owed:** tell Incidents web the code and the `/auth/me` field if Permissions has not). 04:23 #349 merged (Incidents web, `8ac99886`).
+- 04:24 **Second deploy triggered** (deploy.yml, master at `8ac99886` or later) for #332 and everything since `11a8a93a`. Reminder 04:50.
+- **Sessions:** every track reported within the hour; none failed. New: 1.16 warrants
+  (`session_01NCKqUgMpVX89SP313Af3nM`). Finished this hour: Locations (web) (now Citations in
+  React), Configuration 1.26.
+- **`master`:** Build & Test green through `2933b348` (04:04); six later merges queued or
+  running. CI: 18 in progress, 14 queued at 04:26 (down from 46 and 28 at 03:54).
+- **Open PRs (13):** #330 audit (ready), #342 API PR 15 (ready), #336 PO API, #338 sweep,
+  #339 property React, #340 read models, #344 vehicle 2b, #345 amendments screens, #346 QA,
+  #348 names hook switch, #351 citations React spec, #352 cases API, #323 this.
+- **Gate 1 for the PostgreSQL cutover is met** (deploy memory, db container, Demo reset).
+  Gate 2: when PR 6 is green and reviewed, Persistence asks for a hold on PRs that change
+  the EF model or carry a migration, then a solo deploy of PR 6's merge commit. Expected
+  08:30 to 09:30 UTC.
+- **Owed:** second deploy result and memory sample to Persistence (reminder 04:50); broadcast
+  when #330 merges (tighter audit coverage test; `UpdateAsync` tuple) and when #338 merges
+  (architecture test for scoped context holders); when #346 merges (lists one item per
+  line); Locations' follow-ups 1 and 2 to API-1; next items for Names (Cases in React or
+  Admin screens) and Arrests (Home or Cases) after their final reports; board known-issues
+  line for the SQLite table lock.
+- Board version 35 (04:18).
