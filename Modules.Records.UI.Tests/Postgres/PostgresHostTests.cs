@@ -159,6 +159,45 @@ public sealed class PostgresHostTests(PostgresHost host) : IClassFixture<Postgre
         }).Select(call => Task.Run(call)));
     }
 
+    // The home page's recent activity and its review queues look names up at once, in one prerender or one circuit.
+    [PostgresFact]
+    public async Task TheUserLookups_ThatRequestsMakeAtOnce_DoNotShareAnAccountsContext()
+    {
+        using var scope = host.Services.CreateScope();
+        var lookups = scope.ServiceProvider.GetRequiredService<Modules.Records.Application.Abstractions.IUserLookupService>();
+        var row = (await PostgresTestServer.QueryAsync(host.AuthDatabase,
+            "SELECT \"Id\" || '|' || \"AgencyId\"::text || '|' || \"JurisdictionId\"::text FROM auth.\"AspNetUsers\" " +
+            "WHERE \"Email\" = '" + Modules.Records.UI.Demo.DemoUserDefaults.Email + "'")).Single()!.Split('|');
+        var (userId, agencyId, jurisdictionId) = (Guid.Parse(row[0]), Guid.Parse(row[1]), Guid.Parse(row[2]));
+
+        var calls = Enumerable.Range(0, 10).SelectMany(_ => new Func<Task<bool>>[]
+        {
+            async () => await lookups.GetDisplayNameAsync(userId) is { Length: > 0 },
+            async () => await lookups.GetAgencyIdAsync(userId) == agencyId,
+            async () => (await lookups.GetDisplayNamesAsync([userId])).ContainsKey(userId),
+            async () => (await lookups.GetNamesInJurisdictionAsync([userId], jurisdictionId)).ContainsKey(userId),
+        }).Select(call => Task.Run(call));
+
+        Assert.All(await Task.WhenAll(calls), Assert.True);
+    }
+
+    // Index's activity and its review queues section render in one request: on one accounts context the second
+    // lookup threw, and the page answered with the error page.
+    [PostgresFact]
+    public async Task TheHomePage_WithItsActivityAndReviewQueues_Renders()
+    {
+        using var api = await SignedInAsDemoAsync();
+
+        for (var i = 0; i < 10; i++)
+        {
+            using var response = await api.GetAsync("/");
+            var html = await response.Content.ReadAsStringAsync();
+            Assert.True(response.StatusCode == HttpStatusCode.OK, $"GET / answered {(int)response.StatusCode} on load {i + 1}");
+            Assert.Contains("Reports needing you", html); // the review queues section, with what it found
+            Assert.DoesNotContain("second operation", html, StringComparison.OrdinalIgnoreCase); // the section shows its error
+        }
+    }
+
     private async Task<ApiClient> SignedInAsDemoAsync()
     {
         var client = host.NewClient();

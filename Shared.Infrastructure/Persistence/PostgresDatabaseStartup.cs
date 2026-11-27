@@ -116,7 +116,11 @@ public static class PostgresDatabaseStartup
         static string Quote(string identifier) => "\"" + identifier.Replace("\"", "\"\"") + "\"";
     }
 
-    /// <summary>Whether the database does not exist yet or has no tables, so that this start builds it.</summary>
+    /// <summary>
+    /// Whether the database does not exist yet or has no tables. Only the refusal to migrate a database
+    /// <c>EnsureCreated</c> built reads it, so a reset connection misread as a missing database just lets
+    /// <c>Migrate</c> fail in its transaction; the accounts import never decides by it (<see cref="HoldsNoRowsAsync"/>).
+    /// </summary>
     private static async Task<bool> IsNewAsync(DbContext db, CancellationToken cancellationToken)
     {
         var creator = db.GetService<IRelationalDatabaseCreator>();
