@@ -12,7 +12,7 @@ import {
   useNavigate,
   useRouterState,
 } from '@tanstack/react-router';
-import { claimFocus } from './focusHeading';
+import { claimFocus, startNavigation } from './focusHeading';
 import { useFocusOnNavigate } from './useFocusOnNavigate';
 
 declare module '@tanstack/react-router' {
@@ -47,6 +47,24 @@ function ListScreen() {
   );
 }
 
+/** A list whose Clear button shows only while it filters, as the names list's does. */
+function FilteredScreen() {
+  const navigate = useNavigate();
+  const q = useRouterState({ select: (s) => (s.location.search as { q?: string }).q });
+  return (
+    <>
+      <h1 tabIndex={-1} data-page-heading>
+        Filtered
+      </h1>
+      {q !== undefined && (
+        <button type="button" onClick={() => void navigate({ to: '/filtered', search: {} })}>
+          Clear
+        </button>
+      )}
+    </>
+  );
+}
+
 function setUp() {
   const root = createRootRoute({ component: Shell });
   const list = createRoute({ getParentRoute: () => root, path: '/list', component: ListScreen });
@@ -59,8 +77,9 @@ function setUp() {
       </h1>
     ),
   });
+  const filtered = createRoute({ getParentRoute: () => root, path: '/filtered', component: FilteredScreen });
   const router = createRouter({
-    routeTree: root.addChildren([list, other]),
+    routeTree: root.addChildren([list, other, filtered]),
     history: createMemoryHistory({ initialEntries: ['/other'] }),
   });
   render(<RouterProvider router={router} />);
@@ -71,6 +90,9 @@ function setUp() {
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 50)));
 
 describe('useFocusOnNavigate', () => {
+  // The claim is module state: each test starts with none.
+  beforeEach(() => startNavigation());
+
   it("focuses a new page's heading", async () => {
     const router = setUp();
     await screen.findByRole('heading', { name: 'Other' });
@@ -96,5 +118,26 @@ describe('useFocusOnNavigate', () => {
     await act(() => router.navigate({ to: '/list', replace: true }));
     await settle();
     expect(screen.getByText('Notice')).toHaveFocus();
+  });
+
+  it('ends a claim at the next navigation: the next page focuses its heading', async () => {
+    const router = setUp();
+    await screen.findByRole('heading', { name: 'Other' });
+    await act(() => router.navigate({ to: '/list', state: { testNotice: 'Deleted' } }));
+    await waitFor(() => expect(screen.getByText('Notice')).toHaveFocus());
+    await act(() => router.navigate({ to: '/other' }));
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Other' })).toHaveFocus());
+  });
+
+  it('gives the heading focus when a same-path navigation removes the control that had it', async () => {
+    const router = setUp();
+    await screen.findByRole('heading', { name: 'Other' });
+    await act(() => router.navigate({ to: '/filtered', search: { q: 'carter' } }));
+    const clear = await screen.findByRole('button', { name: 'Clear' });
+    clear.focus();
+    await act(async () => clear.click());
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Clear' })).toBeNull());
+    await settle();
+    expect(screen.getByRole('heading', { name: 'Filtered' })).toHaveFocus();
   });
 });

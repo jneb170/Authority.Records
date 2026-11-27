@@ -93,7 +93,8 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
   `web/src/layout/useFocusOnNavigate.ts`); every screen has exactly one `PageHeader` (`web/src/components/PageHeader.tsx`), which
   takes the focus when it mounts after its data loads. On the first load nothing is focused, so the skip link is the
   first Tab stop. Only a new path moves focus: a navigation on the same path (a search in the URL, a replace that
-  clears history state) leaves it where it is.
+  clears history state) leaves it where it is, unless the control that had it went away or was disabled (a Clear
+  button shown only while filtering, the pager at its end), and then the heading takes it.
 - `document.title` is "{Page} — Authority Records" (`IncidentScreen.tsx`).
 
 ## Forms
