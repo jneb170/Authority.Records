@@ -199,6 +199,7 @@ public static class RecordsApi
         api.MapOrganizationApi();
         api.MapAgencyApi();
         api.MapConfigurationApi();
+        api.MapAgencySetupApi();
         api.MapOutputApi();
 
         var document = endpoints.MapOpenApi(ApiRoutes.OpenApiDocumentPattern);

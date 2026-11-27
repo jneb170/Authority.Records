@@ -77,9 +77,41 @@ public static class RolePermissions
     public static bool IsGranted(string permission, Func<string, bool> isInRole)
         => ByRole.Any(r => r.Value.Contains(permission) && isInRole(r.Key));
 
-    /// <summary>The roles that hold <paramref name="permission"/> by default, in <see cref="RoleNames.All"/> order.</summary>
+    /// <summary>
+    /// The roles that hold <paramref name="permission"/> by default, in <see cref="RoleNames.All"/> order: for a jurisdiction
+    /// admin's power, the role that holds it without a home agency (<see cref="IsGrantedInJurisdiction"/>).
+    /// </summary>
     public static IReadOnlyList<string> RolesWith(string permission)
-        => RoleNames.All.Where(r => For(r).Contains(permission)).ToArray();
+        => RoleNames.All.Where(r => For(r).Contains(permission)
+            || (JurisdictionByRole.TryGetValue(r, out var held) && held.Contains(permission))).ToArray();
+
+    /// <summary>
+    /// The jurisdiction admin's powers (roadmap 1.26): held by the Admin role of a user with no agency of their own. Only
+    /// a Super user can make such a user (<c>Pages/Super/JurisdictionAdmins.razor</c>; the Users page refuses an agency
+    /// admin a user without one of their agencies), so an agency's own Admin never holds them, and no agency can give them.
+    /// </summary>
+    private static readonly IReadOnlyDictionary<string, IReadOnlySet<string>> JurisdictionByRole =
+        new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal)
+        {
+            [RoleNames.Admin] = Set(Permissions.AgencySetUp),
+        };
+
+    /// <summary>
+    /// Whether a jurisdiction-level permission (<see cref="Permissions.IsJurisdictionLevel"/>) is held. It follows the
+    /// user's own roles and home agency (their <c>agency</c> claim, <see cref="Guid.Empty"/> when they have none), never the
+    /// agency they are working in or that agency's version of a role: the Super role's powers by the Super role, a
+    /// jurisdiction admin's by an Admin with no home agency who is not a Super user (Super users get no tenant access).
+    /// </summary>
+    public static bool IsGrantedInJurisdiction(string permission, Guid homeAgencyId, Func<string, bool> isInRole)
+    {
+        if (!Permissions.IsJurisdictionLevel(permission))
+            return false;
+        if (For(RoleNames.Super).Contains(permission))
+            return isInRole(RoleNames.Super);
+        return homeAgencyId == Guid.Empty
+            && !isInRole(RoleNames.Super)
+            && JurisdictionByRole.Any(r => r.Value.Contains(permission) && isInRole(r.Key));
+    }
 
     private static readonly IReadOnlySet<string> EmptySet = new HashSet<string>();
 

@@ -142,6 +142,7 @@ builder.Services.AddTransient<IGoogleMapsInterop, GoogleMapsInterop>();
 builder.Services.AddScoped<IAdminService, AdminService>();
 builder.Services.AddScoped<IJurisdictionManagementService, JurisdictionManagementService>();
 builder.Services.AddScoped<IAgencyManagementService, AgencyManagementService>();
+builder.Services.AddScoped<IAgencySetupService, AgencySetupService>();
 builder.Services.AddScoped<IUserManagementService, UserManagementService>();
 builder.Services.AddScoped<IRelationshipService, RelationshipService>();
 

@@ -407,13 +407,15 @@ public class AppDbContext : DbContext, IApplicationDbContext
 
     /// <summary>
     /// Which agency's audit trail a row belongs to (issue #118): the owner of an agency-owned
-    /// aggregate; none for the shared master index (names, locations, identifiable property items), whose history every
+    /// aggregate or of its settings, picklists and roles (<see cref="IAgencyAudited"/>); none for the shared master index (names, locations, identifiable property items), whose history every
     /// agency in the jurisdiction can see; otherwise the acting user's agency, so that e.g.
     /// narratives and links written while working an incident stay with that agency.
     /// </summary>
     private static Guid? ResolveAuditAgencyId(AggregateRoot? aggregate, Guid? actorAgencyId) => aggregate switch
     {
         IAgencyOwned owned => owned.AgencyId,
+        // An agency's settings, picklists and roles: its own trail, even when a jurisdiction admin changed them (1.26).
+        IAgencyAudited { AgencyId: var agencyId } when agencyId != Guid.Empty => agencyId,
         // An item that cannot be told apart is its agency's only (roadmap 1.10, D6), and so is its history.
         PropertyItem { IsIdentifiable: false } item => item.AgencyId,
         Name or Location or PropertyItem => null,

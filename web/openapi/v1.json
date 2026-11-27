@@ -61,6 +61,32 @@
         ],
         "type": "object"
       },
+      "AgencyDefaultsResult": {
+        "properties": {
+          "agencyId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "picklistsSeeded": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "settingsWritten": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "agencyId",
+          "settingsWritten",
+          "picklistsSeeded"
+        ],
+        "type": "object"
+      },
       "AgencyModuleDto": {
         "properties": {
           "dependsOn": {
@@ -118,6 +144,30 @@
           "isSwitchedOn",
           "isEnabled",
           "version"
+        ],
+        "type": "object"
+      },
+      "AgencySetUpResult": {
+        "properties": {
+          "agencyId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "defaults": {
+            "$ref": "#/components/schemas/AgencyDefaultsResult"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "agencyId",
+          "name",
+          "code",
+          "defaults"
         ],
         "type": "object"
       },
@@ -277,6 +327,86 @@
           "state",
           "areas",
           "unrecognisedKeys"
+        ],
+        "type": "object"
+      },
+      "AgencySetupDefaults": {
+        "properties": {
+          "applies": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/AgencySetupField"
+            },
+            "type": "array"
+          },
+          "stillToAdd": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "fields",
+          "applies",
+          "stillToAdd"
+        ],
+        "type": "object"
+      },
+      "AgencySetupField": {
+        "properties": {
+          "allowedValues": {
+            "items": {
+              "$ref": "#/components/schemas/SettingChoice"
+            },
+            "type": "array"
+          },
+          "defaultValue": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "description": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/SettingKind"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "suggestions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "key",
+          "title",
+          "description",
+          "kind",
+          "required",
+          "defaultValue",
+          "allowedValues",
+          "suggestions"
         ],
         "type": "object"
       },
@@ -4734,6 +4864,53 @@
         ],
         "type": "object"
       },
+      "SetUpAgencyCommand": {
+        "properties": {
+          "arrestFormat": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "citationFormat": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "code": {
+            "type": "string"
+          },
+          "incidentFormat": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "timeDisplayFormat": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "timeZoneId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "code",
+          "state",
+          "timeZoneId"
+        ],
+        "type": "object"
+      },
       "SettingChoice": {
         "properties": {
           "code": {
@@ -5713,6 +5890,90 @@
   },
   "openapi": "3.1.1",
   "paths": {
+    "/api/v1/agencies": {
+      "post": {
+        "description": "Checks every value against the settings catalog's rules for the chosen state (a refusal is a 400 under the setting's key, or state; a code another agency of the jurisdiction uses is a 400 under code), stores the state, the time zone and any chosen value that is not the default, gives every picklist that is not an official code table its default items, and creates the agency, active, with the caller as a member. Roles keep their defaults and no charges are loaded. Audited, under the new agency.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetUpAgencyCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgencySetUpResult"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Set up a new agency in the caller's jurisdiction from the defaults",
+        "tags": [
+          "Agencies"
+        ]
+      }
+    },
+    "/api/v1/agencies/setup-defaults": {
+      "get": {
+        "description": "fields lists the values POST /agencies takes besides name and code: the state (the jurisdiction's by default), the time zone, the clock and the three number formats, each with its default and allowed values from the settings catalog. applies says what setup writes; stillToAdd what has no sensible default (the first administrator, courts, official code tables, Texas DPS charges).",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgencySetupDefaults"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "What setting up an agency asks for, with each value's default, and what setup applies and leaves to the agency",
+        "tags": [
+          "Agencies"
+        ]
+      }
+    },
+    "/api/v1/agencies/{id}/apply-defaults": {
+      "post": {
+        "description": "For an agency created before setup existed. Writes only what is missing, and only what the agency already runs on: a missing state or time zone at its default (what an unset one means), and the default items of each picklist with none. No body. A setting reset to its default counts as present and a picklist with any item is left as it is, so it never changes how the agency behaves and running it again changes nothing. The response lists what was written, empty when nothing was. A 404 for an agency of another jurisdiction.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgencyDefaultsResult"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Apply the defaults an existing agency of the jurisdiction is missing",
+        "tags": [
+          "Agencies"
+        ]
+      }
+    },
     "/api/v1/agency/settings": {
       "get": {
         "description": "Each value is the agency's own when set, otherwise its default. Read-only; an administrator changes settings on the Agency Settings page or through /configuration/settings.",
@@ -10584,6 +10845,9 @@
     },
     {
       "name": "Configuration"
+    },
+    {
+      "name": "Agencies"
     }
   ]
 }

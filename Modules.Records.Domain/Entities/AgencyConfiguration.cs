@@ -4,7 +4,7 @@ using Modules.Records.Domain.DomainEvents;
 
 namespace Modules.Records.Domain.Entities;
 
-public sealed class AgencyConfiguration : AggregateRoot, IMultiTenant
+public sealed class AgencyConfiguration : AggregateRoot, IMultiTenant, IAgencyAudited
 {
     public Guid JurisdictionId { get; private set; }
     public Guid AgencyId { get; private set; }
@@ -50,6 +50,16 @@ public sealed class AgencyConfiguration : AggregateRoot, IMultiTenant
     }
 
     public override void SoftDelete(Guid userId) => Reset(userId, imported: false);
+
+    /// <summary>
+    /// Records on this setting, the agency's state, that setup applied the agency's defaults (roadmap 1.26):
+    /// <see cref="AgencySetUpDomainEvent"/>, listing what was written.
+    /// </summary>
+    public void RecordSetUp(
+        string timeZoneId, IReadOnlyList<string> settingsWritten, IReadOnlyList<string> picklistsSeeded, bool newAgency,
+        string? agencyName = null, string? agencyCode = null)
+        => AddDomainEvent(new AgencySetUpDomainEvent(
+            Id, JurisdictionId, AgencyId, Value, timeZoneId, settingsWritten, picklistsSeeded, newAgency, agencyName, agencyCode));
 
     /// <summary>
     /// Applies a value from an imported configuration file (roadmap 1.26): set, restored after a reset, or reset to the

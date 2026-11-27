@@ -234,6 +234,7 @@ public static class DependencyInjection
         // -------------------------------------------------------
         services.AddScoped<IUserLookupService, UserLookupService>();
         services.AddScoped<IAgencyNameLookup, AgencyNameLookup>();
+        services.AddScoped<IAgencyDirectory, AgencyDirectory>();
         services.AddScoped<ICaseAssigneeDirectory, CaseAssigneeDirectory>();
         services.AddScoped<IUserDirectory, UserDirectory>();
         services.AddScoped<IDemoAccountDirectory, DemoAccountDirectory>();

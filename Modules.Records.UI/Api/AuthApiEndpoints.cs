@@ -169,7 +169,7 @@ public static class AuthApiEndpoints
         var rolePermissions = signInManager.Context.RequestServices.GetRequiredService<IAgencyRolePermissions>();
         var agencyId = GuidClaim(principal, "agency") ?? Guid.Empty;
         var userId = Guid.TryParse(user.Id, out var id) ? id : Guid.Empty;
-        var permissions = Permissions.All.Where(p => rolePermissions.IsGranted(agencyId, userId, p, principal.IsInRole)).ToArray();
+        var permissions = Permissions.All.Where(p => rolePermissions.IsGrantedToUser(agencyId, agencyId, userId, p, principal.IsInRole)).ToArray();
         return Describe(principal, permissions, DemoUserMatching.IsDemoPrincipal(principal, DemoEmail(configuration)));
     }
 
