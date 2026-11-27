@@ -19,6 +19,7 @@ public sealed class TakeOverCitationLockHandler(
 {
     public async Task Handle(TakeOverCitationLockCommand request, CancellationToken cancellationToken)
     {
+        LockTakeover.EnsureMayTakeOver(currentUser);
         var record = await LockTakeover.FindAsync(dbContext.Citations, request.CitationId, tenantProvider, cancellationToken)
             ?? throw new InvalidOperationException("Citation not found.");
 
