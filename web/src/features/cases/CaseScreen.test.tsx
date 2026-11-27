@@ -1,0 +1,266 @@
+// The case page, read only, with the router and the API replaced: the summary and sections from the case, the
+// approval banner's separation-of-duties sentence, the arrests card withheld for a reader who cannot read arrests,
+// packet links only where the server would build the packet, and an unknown case as "Page not found".
+import type { ReactNode } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen, within } from '@testing-library/react';
+import { vi } from 'vitest';
+import { axe } from 'vitest-axe';
+import { ApiProblem } from '../../api/problems';
+import type { CaseDetail, CaseFilings } from './api';
+import { caseDetail, filings } from './fixtures';
+
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({ children }: { children: ReactNode }) => <a href="/app/x">{children}</a>,
+  useNavigate: () => vi.fn(),
+  useBlocker: () => ({ status: 'idle' }),
+}));
+vi.mock('../../api/agency', () => ({
+  useAgencySettings: () => ({
+    data: {
+      timeZoneId: 'America/Chicago',
+      timeDisplayFormat: '24h',
+      narrativeLockTimeoutSeconds: 600,
+      hotkeys: { new: 'Alt+N', modify: 'F2', save: 'Alt+S', release: 'Escape' },
+    },
+    error: null,
+  }),
+}));
+let permissions: string[] = [];
+vi.mock('../../auth/session', () => ({
+  useCurrentUser: () => ({ userId: 'me', permissions }),
+  hasPermission: (u: { permissions: string[] }, p: string) => u.permissions.includes(p),
+}));
+vi.mock('../../layout/NotFoundScreen', () => ({ NotFoundScreen: () => <h1>Page not found</h1> }));
+
+let detail: CaseDetail | Error = caseDetail();
+let theFilings: CaseFilings = filings();
+vi.mock('./api', async (original) => ({
+  ...(await original<typeof import('./api')>()),
+  caseQuery: (id: string) => ({
+    queryKey: ['cases', 'detail', id],
+    queryFn: () => (detail instanceof Error ? Promise.reject(detail) : Promise.resolve(detail)),
+  }),
+  caseFilingsQuery: (id: string) => ({
+    queryKey: ['cases', 'detail', id, 'filings'],
+    queryFn: () => Promise.resolve(theFilings),
+  }),
+  incidentByNumberQuery: (n: number) => ({
+    queryKey: ['incidents', 'by-number', n],
+    queryFn: () =>
+      Promise.resolve({ id: 'i1', recordNumber: n, status: 'Open', details: { incidentNum: '26-004101' } }),
+  }),
+}));
+vi.mock('../../api/client', async (original) => ({
+  ...(await original<typeof import('../../api/client')>()),
+  unwrap: () => Promise.resolve([]),
+}));
+
+const { CaseScreen } = await import('./CaseScreen');
+
+function mount() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <CaseScreen id="c1" />
+    </QueryClientProvider>,
+  );
+}
+
+const reader = ['case.read', 'incident.read', 'records.read'];
+
+beforeEach(() => {
+  permissions = reader;
+  detail = caseDetail();
+  theFilings = filings();
+});
+
+describe('the case page', () => {
+  it('shows the case in the classic order, with its solvability factors by label', async () => {
+    detail = caseDetail(
+      {
+        solvability: {
+          current: {
+            id: 's1',
+            factors: ['SuspectNamed'],
+            score: 1,
+            assessedOnUtc: '2026-11-21T10:00:00',
+            assessedByUserId: 'u1',
+            assessedByName: 'Dana Whitfield',
+          },
+          earlier: [],
+          suggested: null,
+          suggestionReasons: null,
+          weights: {},
+          isWeighted: false,
+          maxScore: 10,
+          threshold: 0,
+          reportedByUserId: null,
+        },
+      },
+      { status: 'Active', primaryInvestigatorUserId: 'u1', primaryInvestigatorName: 'Dana Whitfield' },
+    );
+    const { container } = mount();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Case 26-004101' })).toBeInTheDocument();
+    await screen.findByRole('heading', { name: 'Arrests on the incident' });
+    const headings = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
+    expect(headings).toEqual([
+      'Solvability',
+      'Tasks',
+      'Activity log',
+      'Report and supplements',
+      'Arrests on the incident',
+      'Prosecutor filing',
+      'History',
+    ]);
+    const factors = screen.getByRole('list', { name: 'Solvability factors' });
+    expect(within(factors).getByText('Suspect named').closest('li')?.textContent).toMatch(/^Yes/);
+    expect(within(factors).getByText('A witness to the offense').closest('li')?.textContent).toMatch(/^No/);
+    expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('tells a supervisor who works the case that another supervisor approves it', async () => {
+    permissions = [...reader, 'case.supervise'];
+    detail = caseDetail(
+      {
+        approval: {
+          pending: {
+            id: 'r1',
+            kind: 'Close',
+            disposition: 'Unfounded',
+            dispositionLabel: 'Unfounded',
+            reason: 'No crime occurred.',
+            requestedByUserId: 'me',
+            requestedByName: 'Me Myself',
+            requestedAtUtc: '2026-11-26T10:00:00',
+            outcome: 'Pending',
+            decidedByUserId: null,
+            decidedByName: null,
+            decidedAtUtc: null,
+            decisionNote: null,
+          },
+          returned: null,
+          selfApprovalAllowed: false,
+        },
+      },
+      { status: 'Active', primaryInvestigatorUserId: 'me' },
+    );
+    mount();
+    expect(await screen.findByText('Me Myself asked to close this case: Unfounded')).toBeInTheDocument();
+    expect(screen.getByText('You work this case, so another supervisor approves it.')).toBeInTheDocument();
+  });
+
+  it('says nothing of separation of duties where the agency lets investigators approve their own', async () => {
+    permissions = [...reader, 'case.supervise'];
+    const base = caseDetail({}, { primaryInvestigatorUserId: 'me' });
+    detail = {
+      ...base,
+      approval: {
+        pending: {
+          id: 'r1',
+          kind: 'Suspend',
+          disposition: 'LeadsExhausted',
+          dispositionLabel: 'Leads exhausted',
+          reason: 'Nothing left.',
+          requestedByUserId: 'me',
+          requestedByName: 'Me Myself',
+          requestedAtUtc: '2026-11-26T10:00:00',
+          outcome: 'Pending',
+          decidedByUserId: null,
+          decidedByName: null,
+          decidedAtUtc: null,
+          decisionNote: null,
+        },
+        returned: null,
+        selfApprovalAllowed: true,
+      },
+    };
+    mount();
+    await screen.findByText('Me Myself asked to suspend this case: Leads exhausted');
+    expect(screen.queryByText(/another supervisor approves it/)).not.toBeInTheDocument();
+  });
+
+  it('leaves the arrests card out for a reader who cannot read arrests, and says nothing of them', async () => {
+    theFilings = filings({ arrests: null });
+    mount();
+    await screen.findByRole('heading', { name: 'Prosecutor filing' });
+    await screen.findByText('Not filed with a prosecutor.');
+    expect(screen.queryByRole('heading', { name: 'Arrests on the incident' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/arrests? (is|are) linked/)).not.toBeInTheDocument();
+  });
+
+  it('names the arrests linked with no filing when the reader can read them', async () => {
+    theFilings = filings({
+      arrests: [
+        {
+          arrestId: 'a1',
+          recordNumber: 9,
+          arrestNum: 'A-9',
+          arrestedAtUtc: '2026-11-20T18:00:00',
+          nameId: 'n1',
+          name: 'Reyes, Ana',
+          charges: [],
+        },
+      ],
+    });
+    mount();
+    expect(await screen.findByText(/An arrest is linked to the incident with no filing/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Arrest A-9' })).toBeInTheDocument();
+  });
+
+  it('links a packet only where the server would build it', async () => {
+    const draft = {
+      id: 'f1',
+      number: 1,
+      status: 'Draft',
+      statusLabel: 'Draft',
+      defendantNameId: 'n1',
+      defendantName: 'Reyes, Ana',
+      arrestId: null,
+      arrestNum: null,
+      arrestedAtUtc: null,
+      prosecutorOfficeId: 'o1',
+      prosecutorOffice: 'County Attorney',
+      custodyStatus: 'OnBond',
+      custodyLabel: 'Released on bond',
+      daysInCustody: null,
+      isInCustodyOverdue: null,
+      refilesNumber: null,
+      refiledByNumber: null,
+      draftedAtUtc: '2026-11-22T10:00:00',
+      draftedByName: 'Dana Whitfield',
+      filedAtUtc: null,
+      filedByName: null,
+      methodLabel: null,
+      prosecutorCaseNumber: null,
+      decidedAtUtc: null,
+      decidedByName: null,
+      declineReason: null,
+      declineReasonLabel: null,
+      decisionNote: null,
+      charges: [],
+      acceptedCharges: [],
+      checklist: [],
+      disclosures: [],
+      undisclosed: [],
+    } as unknown as CaseFilings['filings'][number];
+    theFilings = filings({ filings: [draft] });
+    permissions = [...reader, 'case.work'];
+    const { unmount } = mount();
+    await screen.findByText('Filing 1');
+    expect(screen.queryByRole('link', { name: /Preview packet/ })).not.toBeInTheDocument();
+    unmount();
+    permissions = [...reader, 'case.work', 'name.read', 'location.read'];
+    mount();
+    expect(await screen.findByRole('link', { name: /Preview packet/ })).toHaveAttribute(
+      'href',
+      '/cases/filings/f1/packet',
+    );
+  });
+
+  it('is "Page not found" for a case the user cannot see', async () => {
+    detail = new ApiProblem(404, { code: 'not-found', title: 'Not found' });
+    mount();
+    expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument();
+  });
+});
