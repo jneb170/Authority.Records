@@ -4,8 +4,10 @@
 import type { ReactNode } from 'react';
 import { useWatch, type Control } from 'react-hook-form';
 import { FormTextField } from '../../components/form';
-import { StatusMessage } from '../../components/StatusMessage';
-import { LocationPicklists } from './api';
+import { useQuery } from '@tanstack/react-query';
+import { LocationPicklists, picklistQuery } from './api';
+import { LocationMapSection } from './map/LocationMap';
+import { placeFields } from './map/placeFields';
 import { PicklistField } from './PicklistField';
 import { parseCoordinates, type LocationFormValues } from './locationForm';
 import { citySection } from './sections/city';
@@ -21,9 +23,31 @@ export interface LocationFieldsProps {
   loaded: LocationFormValues;
   /** Shown right after the city section: the new form's possible matches, seen before Save on any width. */
   afterCity?: ReactNode;
+  /** What the map shows, for its label: the street line, or "the new location". */
+  mapTitle: string;
+  /** Values picked on the map, for the form to take (each one marked as edited). */
+  onPlace?: (fields: Partial<LocationFormValues>) => void;
+  /** Changes when the form starts over ("Save and new"), so the map closes and forgets the last pick and search. */
+  mapResetKey?: number;
 }
 
-export function LocationFields({ formId, control, isReadOnly, loaded, afterCity }: LocationFieldsProps) {
+export function LocationFields({
+  formId,
+  control,
+  isReadOnly,
+  loaded,
+  afterCity,
+  mapTitle,
+  onPlace,
+  mapResetKey,
+}: LocationFieldsProps) {
+  // The agency's picklists, for matching a place picked on the map to its items.
+  const lists = {
+    directions: useQuery(picklistQuery(LocationPicklists.direction)).data ?? [],
+    streetTypes: useQuery(picklistQuery(LocationPicklists.streetType)).data ?? [],
+    states: useQuery(picklistQuery(LocationPicklists.state)).data ?? [],
+    countries: useQuery(picklistQuery(LocationPicklists.country)).data ?? [],
+  };
   const common = { formId, control, isReadOnly };
   const street = streetSection.labels;
   const city = citySection.labels;
@@ -139,18 +163,14 @@ export function LocationFields({ formId, control, isReadOnly, loaded, afterCity 
         <FormTextField {...common} name="comments" label={place.comments} maxLength={500} multiline rows={3} />
       </section>
 
-      <section className={styles.card} aria-labelledby={`${formId}-sec-map`}>
-        <h2 id={`${formId}-sec-map`} className={styles.cardTitle}>
-          Map
-        </h2>
-        {/* GAP (Documents/specs/web-locations.md, "The map" and "API gaps"): the map needs the jurisdiction's Maps
-            key and the agency's start point, served to location.read holders on a route of their own (not on
-            /agency/settings, which every role reads). The API does not serve them yet. */}
-        <StatusMessage kind="info">
-          The map is not in the new interface yet. To see this place on a map or pick it from one, open the classic
-          view.
-        </StatusMessage>
-      </section>
+      <LocationMapSection
+        key={mapResetKey}
+        formId={formId}
+        isReadOnly={isReadOnly}
+        coordinates={coordinates}
+        title={mapTitle}
+        onPlace={onPlace && ((place) => onPlace(placeFields(place, lists)))}
+      />
     </>
   );
 }
