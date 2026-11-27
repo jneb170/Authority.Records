@@ -31,6 +31,13 @@ public static class CaseFilingSupport
         return (caseRecord, filing);
     }
 
+    /// <summary>
+    /// Refusal for a packet (a preview, a filing or a disclosure) built by a user who cannot read all it carries: the
+    /// case and its incident, the people on the report and their places (roadmap 1.3, 1.25 slice D's access review).
+    /// </summary>
+    public const string HiddenRecords =
+        "A filing packet carries the incident, its people and its places, and you cannot read all of them. Ask someone who can to work on it.";
+
     /// <summary>Refusal for a filing naming an arrest the user cannot read (roadmap 1.3).</summary>
     public const string HiddenArrest =
         "This filing names an arrest, and you cannot read arrests. Ask someone who can to work on it.";
@@ -121,6 +128,13 @@ public static class CaseFilingSupport
         {
             onRecord.AddRange(refiles.FiledCharges.Select(c => c.ChargeId));
         }
+
+        // Naming a defendant needs the name index's read permission, as the form's list of defendants does (roadmap 1.3,
+        // 1.25 slice D: a client sends an id). A filing, or the filing it refiles, keeps the defendant it already names.
+        if (!db.Access.CanReadNames
+            && (filingDefendantNameId ?? refiles?.DefendantNameId) is var kept
+            && (kept is null || await ActiveNameIdAsync(db, kept.Value, caseRecord, cancellationToken) != defendantNameId))
+            throw new InvalidOperationException("Choose the defendant from the people on the report or an arrest linked to it.");
 
         if (!await IsCaseDefendantAsync(db, caseRecord, defendantNameId, cancellationToken))
             throw new InvalidOperationException("Choose the defendant from the people on the report or an arrest linked to it.");

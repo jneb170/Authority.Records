@@ -53,11 +53,13 @@ Modules.Records.Application.Cases.Commands.UnassignCase.UnassignCaseCommand	Admi
 Modules.Records.Application.Cases.Commands.UpdateCaseFiling.UpdateCaseFilingCommand	Admin,Investigator,Officer,Supervisor	cases
 Modules.Records.Application.Cases.Commands.WithdrawCaseClosureRequest.WithdrawCaseClosureRequestCommand	Admin,Investigator,Officer,Supervisor	cases
 Modules.Records.Application.Cases.Queries.GetCaseAssignees.GetCaseAssigneesQuery	Admin,Investigator,Officer,Supervisor	cases
+Modules.Records.Application.Cases.Queries.GetCaseById.GetCaseByIdQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	cases
 Modules.Records.Application.Cases.Queries.GetCaseByIncident.GetCaseByIncidentQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	cases
 Modules.Records.Application.Cases.Queries.GetCaseFilings.GetCaseFilingsQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	cases
 Modules.Records.Application.Cases.Queries.GetCaseload.GetCaseloadQuery	Admin,Supervisor	cases
 Modules.Records.Application.Cases.Queries.GetCases.GetCaseQueueCountsQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	cases
 Modules.Records.Application.Cases.Queries.GetCases.GetCasesQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	cases
+Modules.Records.Application.Cases.Queries.GetCasesPage.GetCasesPageQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	cases
 Modules.Records.Application.Cases.Queries.GetMyCaseTasks.GetMyCaseTasksQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	cases
 Modules.Records.Application.Charges.Commands.ActivateCharge.ActivateChargeCommand	Admin	administration
 Modules.Records.Application.Charges.Commands.CorrectChargeCodes.CorrectChargeCodesCommand	Admin	administration

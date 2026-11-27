@@ -109,7 +109,7 @@ public sealed partial class CaseManagementFlowTests
         var filingId = await StartFilingAsync(s);
         _actor.Withheld = [Permissions.ArrestRead];
         var row = Assert.Single(await Send(new GetCasesQuery(CaseQueue.Filing)));
-        Assert.Equal((1, (DateTime?)null, (DateTime?)null, (int?)null, false),
+        Assert.Equal((1, (DateTime?)null, (DateTime?)null, (int?)null, (bool?)null),
             (row.FilingDraftCount, row.UnfiledArrestAtUtc, row.FilingInCustodySinceUtc, row.DaysInCustodyUnfiled, row.IsInCustodyFilingOverdue));
         var hidden = Assert.Single((await FilingsAsync(s.CaseId)).Filings);
         Assert.Equal(((int?)null, (Guid?)null, true), (hidden.DaysInCustody, hidden.ArrestId, hidden.NamesHiddenArrest));

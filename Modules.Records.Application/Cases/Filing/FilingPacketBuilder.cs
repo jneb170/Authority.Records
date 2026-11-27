@@ -88,6 +88,13 @@ public static class FilingPacketBuilder
         if (arrest is not null && !db.Access.CanReadArrests)
             throw new InvalidOperationException(CaseFilingSupport.HiddenArrest);
 
+        // Likewise for the rest of what it carries: the case and its incident (reading cases needs incident.read), and the
+        // people on the report and their places. The commands need only case.work, so a role an agency edits to lack one
+        // of these is refused rather than shown what its roles do not let it read.
+        var access = db.Access;
+        if (!access.CanReadCases || !access.CanReadNames || !access.CanReadLocations)
+            throw new InvalidOperationException(CaseFilingSupport.HiddenRecords);
+
         var nameIds = involvements.Select(i => i.NameId).Append(filing.DefendantNameId).Distinct().ToList();
         var names = await db.Names.AsNoTracking()
             .IgnoreQueryFilters([QueryFilterNames.SoftDelete])

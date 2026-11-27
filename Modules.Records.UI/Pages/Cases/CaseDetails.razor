@@ -460,7 +460,7 @@ else
                 }
                 @if (_editingSolvability && sol is not null)
                 {
-                    @if (current is null && sol.SuggestionReasons.Count > 0)
+                    @if (current is null && sol.SuggestionReasons is { Count: > 0 })
                     {
                         <div class="small text-muted mb-2">
                             <i class="bi bi-lightbulb me-1" aria-hidden="true"></i>Pre-filled from the report. @string.Join(" ", sol.SuggestionReasons)

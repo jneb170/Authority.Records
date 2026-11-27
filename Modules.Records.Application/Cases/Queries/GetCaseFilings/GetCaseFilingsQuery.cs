@@ -130,12 +130,14 @@ public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupS
 
             return new CaseFilingDto(
                 f.Id, f.Number, f.Status, CaseFilings.StatusLabel(f.Status),
-                f.DefendantNameId, NameOf(f.DefendantNameId),
+                // The filing keeps naming its defendant by id, so a draft's update keeps it; the name itself is withheld
+                // from a reader who cannot read names (the rule book, after #248).
+                f.DefendantNameId, access.CanReadNames ? NameOf(f.DefendantNameId) : null,
                 hiddenArrest ? null : f.ArrestId, arrest?.ArrestNum, arrest is null ? null : RecordTimes.Instant(arrest.ArrestedAtUtc, arrest.ArrestedAt, clock.TimeZone),
                 f.ProsecutorOfficeId, Label(f.ProsecutorOfficeId) ?? "Prosecutor",
                 f.CustodyStatus, CaseFilings.CustodyLabel(f.CustodyStatus),
                 daysInCustody,
-                daysInCustody is { } days && inCustodyDays > 0 && days > inCustodyDays,
+                hiddenArrest ? null : daysInCustody is { } days && inCustodyDays > 0 && days > inCustodyDays,
                 f.RefilesFilingId is { } refId ? filings.FirstOrDefault(x => x.Id == refId)?.Number : null,
                 filings.FirstOrDefault(x => x.RefilesFilingId == f.Id && x.Status != CaseFilings.Discarded)?.Number,
                 f.DraftedAtUtc, UserName(f.DraftedByUserId),
@@ -164,8 +166,10 @@ public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupS
             inCustodyDays,
             disclosable.Count,
             filingDtos,
-            defendants.OrderByDescending(d => d.IsLikelyDefendant).ThenBy(d => d.Name).ToList(),
-            arrestOptions,
+            // Lists of the name index and of arrests are withheld (null), not empty, from a reader who cannot read
+            // them (the rule book, after #248).
+            access.CanReadNames ? defendants.OrderByDescending(d => d.IsLikelyDefendant).ThenBy(d => d.Name).ToList() : null,
+            access.CanReadArrests ? arrestOptions : null,
             Options(PicklistTypes.ProsecutorOffice),
             Options(PicklistTypes.FilingChecklistItem));
 

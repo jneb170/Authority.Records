@@ -1,3 +1,4 @@
+using Modules.Records.Application.Incidents;
 using Modules.Records.Application.Common;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -39,6 +40,25 @@ public sealed class CreateCitationHandler : IRequestHandler<CreateCitationComman
         if (agencyId == Guid.Empty)
             throw new InvalidOperationException("Select an active agency before creating a citation.");
 
+        // The incidents to link, found before a citation number is taken: a link to a voided or archived incident is
+        // refused (the conductor's ruling, 1.25 PR 8's IncidentLinkRules), and a refused create uses no number.
+        var incidentRecordNumbers = request.IncidentRecordNumbers
+            .Distinct()
+            .ToList();
+        List<Guid> incidentIds = [];
+        if (incidentRecordNumbers.Count > 0)
+        {
+            incidentIds = (await _dbContext.Incidents
+                .AsNoTracking()
+                .WhereVisibleTo(_dbContext.Access)
+                .Where(i => i.JurisdictionId == jurisdictionId && incidentRecordNumbers.Contains(i.RecordNumber))
+                .Select(i => i.Id)
+                .ToListAsync(cancellationToken))
+                .Distinct()
+                .ToList();
+            await IncidentLinkRules.EnsureLinksMayChangeAsync(_dbContext, incidentIds, cancellationToken);
+        }
+
         var citationNum = string.IsNullOrWhiteSpace(request.CitationNum)
             ? await TryGenerateCitationNumAsync(cancellationToken)
             : request.CitationNum;
@@ -60,24 +80,8 @@ public sealed class CreateCitationHandler : IRequestHandler<CreateCitationComman
 
         _dbContext.Citations.Add(citation);
 
-        var incidentRecordNumbers = request.IncidentRecordNumbers
-            .Distinct()
-            .ToList();
-
-        if (incidentRecordNumbers.Count > 0)
-        {
-            var incidentIds = await _dbContext.Incidents
-                .AsNoTracking()
-                .WhereVisibleTo(_dbContext.Access)
-                .Where(i => i.JurisdictionId == jurisdictionId && incidentRecordNumbers.Contains(i.RecordNumber))
-                .Select(i => i.Id)
-                .ToListAsync(cancellationToken);
-
-            foreach (var incidentId in incidentIds.Distinct())
-            {
-                _dbContext.IncidentCitationLinks.Add(new IncidentCitationLink(jurisdictionId, incidentId, citation.Id, userId));
-            }
-        }
+        foreach (var incidentId in incidentIds)
+            _dbContext.IncidentCitationLinks.Add(new IncidentCitationLink(jurisdictionId, incidentId, citation.Id, userId));
 
         await _dbContext.SaveChangesAsync(cancellationToken);
 

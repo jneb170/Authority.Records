@@ -322,6 +322,16 @@ between (1.25 PR 5).
   incident page shows it read-only and its read model keeps it; a deleted arrest, citation, name,
   location, property item or narrative is a 404 on every route but restore until restored. A deleted list is offered only through a paged
   query (`GET /incidents/deleted`).
+- **A record with no lock, and items under it** (cases, 1.25 slice D: `CaseApiEndpoints`).
+  A case has no edit lock, so its changes are `POST /cases/{caseId}/{step}` answering the
+  case read back (200, or 204 for a role that may change cases but not read them). A route
+  that creates an item under it (an activity entry, a task, a filing) answers 201 with
+  `{ id }` (`CreatedItemResponse`). A command keyed by the item has the item's own route
+  (`/case-tasks/{taskId}`, `/case-activities/{activityId}/strike`, `/filings/{filingId}`),
+  answering 204 or what the command returns, so neither the body nor a parent id chooses
+  the record. Where the page picks between two commands for one action (suspend in one
+  step, or ask a supervisor), each is its own route and the command refuses the one that
+  does not apply.
 - **Read by record number** is `GET /{type}/by-number/{recordNumber:long}`, because the
   pages' addresses use record numbers and a client router will too.
 - **What the page fixes, the endpoint fixes.** A request parameter the page always sends
