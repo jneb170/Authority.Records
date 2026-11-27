@@ -3,7 +3,7 @@
 // never goes in a URL or a query key's URL: the queue's search is a POST body (Documents/specs/web-cases.md).
 import { keepPreviousData, queryOptions } from '@tanstack/react-query';
 import { api, unwrap } from '../../api/client';
-import type { components } from '../../api/schema.gen';
+import type { components, paths } from '../../api/schema.gen';
 
 export type CaseListItem = components['schemas']['CaseListItemDto'];
 export type CasesPage = components['schemas']['PagedResultOfCaseListItemDto'];
@@ -141,3 +141,68 @@ export const printCaseReport = (caseId: string) => () =>
 /** Opens the case on an incident (case.supervise): 201 with the case, or `{ id }` only for a role that cannot read it. */
 export const openCase = (incidentId: string) =>
   unwrap(() => api.POST('/api/v1/incidents/{id}/case', { params: { path: { id: incidentId } } }));
+
+export type CaseAssignee = components['schemas']['CaseAssigneeDto'];
+export type OrgUnit = components['schemas']['OrgUnitDto'];
+
+/** The users who can hold cases and tasks in the agency. */
+export const assigneesQuery = queryOptions({
+  queryKey: ['cases', 'assignees'],
+  queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/cases/assignees', { signal })),
+});
+
+/** The agency's active units (config.read), parents before children. */
+export const unitsQuery = queryOptions({
+  queryKey: ['units', 'active'],
+  queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/units', { signal, params: { query: {} } })),
+});
+
+/** The JSON body a POST route takes. */
+type Body<P extends keyof paths> = paths[P] extends {
+  post: { requestBody?: { content: { 'application/json': infer B } } };
+}
+  ? B
+  : never;
+
+/** The case read back (200), or undefined for a role that may take the step but not read cases (204). */
+const readBack = (answer: CaseDetail | undefined | null) => answer ?? undefined;
+
+/** The steps on a case (CaseApiEndpoints): each answers the case read back. */
+export const caseStepRoutes = {
+  assign: async (caseId: string, body: Body<'/api/v1/cases/{caseId}/assign'>) =>
+    readBack(await unwrap(() => api.POST('/api/v1/cases/{caseId}/assign', { params: { path: { caseId } }, body }))),
+  unassign: async (caseId: string, body: Body<'/api/v1/cases/{caseId}/unassign'>) =>
+    readBack(await unwrap(() => api.POST('/api/v1/cases/{caseId}/unassign', { params: { path: { caseId } }, body }))),
+  status: async (caseId: string, body: Body<'/api/v1/cases/{caseId}/status'>) =>
+    readBack(await unwrap(() => api.POST('/api/v1/cases/{caseId}/status', { params: { path: { caseId } }, body }))),
+  suspend: async (caseId: string, body: Body<'/api/v1/cases/{caseId}/suspend'>) =>
+    readBack(await unwrap(() => api.POST('/api/v1/cases/{caseId}/suspend', { params: { path: { caseId } }, body }))),
+  requestSuspension: async (caseId: string, body: Body<'/api/v1/cases/{caseId}/request-suspension'>) =>
+    readBack(
+      await unwrap(() => api.POST('/api/v1/cases/{caseId}/request-suspension', { params: { path: { caseId } }, body })),
+    ),
+  close: async (caseId: string, body: Body<'/api/v1/cases/{caseId}/close'>) =>
+    readBack(await unwrap(() => api.POST('/api/v1/cases/{caseId}/close', { params: { path: { caseId } }, body }))),
+  requestClosure: async (caseId: string, body: Body<'/api/v1/cases/{caseId}/request-closure'>) =>
+    readBack(
+      await unwrap(() => api.POST('/api/v1/cases/{caseId}/request-closure', { params: { path: { caseId } }, body })),
+    ),
+  approve: async (caseId: string, body: Body<'/api/v1/cases/{caseId}/approve-closure'>) =>
+    readBack(
+      await unwrap(() => api.POST('/api/v1/cases/{caseId}/approve-closure', { params: { path: { caseId } }, body })),
+    ),
+  returnRequest: async (caseId: string, body: Body<'/api/v1/cases/{caseId}/return-closure'>) =>
+    readBack(
+      await unwrap(() => api.POST('/api/v1/cases/{caseId}/return-closure', { params: { path: { caseId } }, body })),
+    ),
+  reopen: async (caseId: string, body: Body<'/api/v1/cases/{caseId}/reopen'>) =>
+    readBack(await unwrap(() => api.POST('/api/v1/cases/{caseId}/reopen', { params: { path: { caseId } }, body }))),
+  screenIn: async (caseId: string, body: Body<'/api/v1/cases/{caseId}/screen-in'>) =>
+    readBack(await unwrap(() => api.POST('/api/v1/cases/{caseId}/screen-in', { params: { path: { caseId } }, body }))),
+  screenOut: async (caseId: string, body: Body<'/api/v1/cases/{caseId}/screen-out'>) =>
+    readBack(await unwrap(() => api.POST('/api/v1/cases/{caseId}/screen-out', { params: { path: { caseId } }, body }))),
+  withdraw: async (caseId: string) =>
+    readBack(
+      await unwrap(() => api.POST('/api/v1/cases/{caseId}/withdraw-closure-request', { params: { path: { caseId } } })),
+    ),
+};
