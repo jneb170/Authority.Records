@@ -63,6 +63,7 @@ import { ArrestActions } from './ArrestActions';
 import { ArrestCharges } from './ArrestCharges';
 import { ArrestLocation } from './ArrestLocation';
 import { NarrativesSection } from '../../components/NarrativesSection';
+import { useEditBaseVersion, useRefreshFromRead } from '../../components/formRefresh';
 import { arrestNarrativeOwner } from './arrestNarratives';
 import { SnapshotSection } from './SnapshotSection';
 import { formatWallClock, formatWallDate, wallClockParts } from './wallClock';
@@ -208,10 +209,6 @@ function ArrestEditor({
   // While the user edits, a newer read changes `defaults` but not this, so the checks below compare what the user
   // typed with what they started from, as the save does.
   const [baseline, setBaseline] = useState(defaults);
-  // The version of the read the form was last reset to: the edit began from it, so a save over a newer one (someone
-  // saved while this user's lock had lapsed) is refused with a 409 `concurrency` rather than putting these values
-  // over theirs (record versions, #278). Not the newest read's version, which would let that save through.
-  const [baseVersion, setBaseVersion] = useState<string | null>(arrest.version ?? null);
   const schema = useMemo(
     () =>
       arrestFormSchema({
@@ -233,40 +230,31 @@ function ArrestEditor({
     shouldFocusError: false,
     defaultValues: defaults,
   });
-  const { control, handleSubmit, reset: resetForm, getFieldState, formState, watch } = form;
+  const { control, handleSubmit, reset: resetForm, formState, watch } = form;
   const { field: location } = useController({ name: 'locationId', control });
+  // A fresh read (after a save, on focus, after Modify) replaces every value the user has not edited and keeps the
+  // edits (formRefresh.ts). Only a new read resets; a change in what is staged does not, so a 204's cleared snapshot
+  // is not replaced by the read before the save.
+  useRefreshFromRead(form, defaults);
+  // The version the edit began from (record versions, #278): it follows each read until the first change, typed or
+  // staged (an arrestee, primary, link or charge), so a save over someone else's (made while this user's lock had
+  // lapsed) is refused with a 409 `concurrency` rather than putting these values over theirs.
+  const editBase = useEditBaseVersion(arrest.version ?? undefined, formState.isDirty || hasLinkChanges(links));
+  // The checks below compare what the user typed with what they started from, as the save does: the baseline and the
+  // arrestee follow each read only while nothing is typed.
+  useEffect(() => {
+    if (formState.isDirty) return;
+    setBaseline(defaults);
+    setStartedNameId(arrest.nameId);
+  }, [defaults, formState.isDirty, arrest.nameId]);
   const reset = useCallback(
     (values: ArrestFormValues, version: string | null) => {
       resetForm(values);
       setBaseline(values);
-      setBaseVersion(version);
+      editBase.current = version ?? undefined;
     },
-    [resetForm],
+    [resetForm, editBase],
   );
-
-  // A fresh read (after a save, on focus) replaces the values unless the user has unsaved edits. The version moves
-  // with it only when nothing is staged either: a staged arrestee, primary, link or charge dates from the version the
-  // edit began with, and a save of it over someone else's must be refused (judged on what is staged, not reconciled
-  // with the newest read, which would count a change they made too as nothing to save).
-  // Only a new read (or the form turning clean) resets; a change in what is staged does not, so a 204's cleared
-  // snapshot is not replaced by the read before the save.
-  const linksNow = useRef(links);
-  useEffect(() => {
-    linksNow.current = links;
-  }, [links]);
-  // `isDirty` is the last render's: a keystroke it has not shown yet is kept (keepDirtyValues) and still counts as
-  // unsaved (keepDirty, for the leave guard), never wiped. A value kept that way was typed over the read the edit
-  // began from, so the baseline and the version stay with that read.
-  useEffect(() => {
-    if (formState.isDirty) return;
-    resetForm(defaults, { keepDirtyValues: true, keepDirty: true });
-    // The form's own record of what was typed (current, unlike the render's formState).
-    const typed = (Object.keys(defaults) as (keyof ArrestFormValues)[]).some((k) => getFieldState(k).isDirty);
-    if (typed) return;
-    setBaseline(defaults);
-    if (!hasLinkChanges(linksNow.current)) setBaseVersion(arrest.version ?? null);
-    setStartedNameId(arrest.nameId);
-  }, [defaults, formState.isDirty, resetForm, getFieldState, arrest.nameId, arrest.version]);
 
   // Renew the lock on input, as the Blazor page does on activity. A typed time drops the choice made for the time
   // before it, so a repeated hour is answered for the time it belongs to and an old choice never overrides the
@@ -378,7 +366,7 @@ function ArrestEditor({
       (f) => Boolean(formState.dirtyFields[f]),
       { zone, modes },
       reconciled,
-      baseVersion,
+      editBase.current ?? null,
     );
     if (built.kind === 'arrestee-changed') {
       setBlocked('arrestee-changed');
