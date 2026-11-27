@@ -194,6 +194,14 @@ public static class ConfigurationKeys
     public const string DefaultNibrsReportsCargoTheft = NibrsSettings.Yes;
 
     /// <summary>
+    /// How the agency's arrest types report as NIBRS data element 43, Type of Arrest: pairs of an
+    /// arrest type picklist value and O, S, T or X, separated by semicolons (see
+    /// <see cref="Common.NibrsArrestTypeMap"/>). X means another agency reports the arrest, so this
+    /// agency does not. Default <see cref="Common.NibrsArrestTypeMap.Default"/>.
+    /// </summary>
+    public const string NibrsArrestTypeMap = "NibrsArrestTypeMap";
+
+    /// <summary>
     /// Age from which a person is prosecuted as an adult: anyone younger on the offense date is a
     /// juvenile, and documents carrying their information say so. A whole number from
     /// <see cref="MinAdultCriminalAge"/> to <see cref="MaxAdultCriminalAge"/>, never under the state's legal age

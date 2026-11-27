@@ -206,6 +206,11 @@
 
         if (changed && previouslySelectedAgencyId != agencyId)
         {
+            // Agencies can have different time zones and be in different states. Reloaded here, awaited, so the
+            // page refreshes with the new agency's clock, and not from AgencyContext.Changed (see below).
+            AgencyClock.Reset();
+            AgencyState.Reset();
+            await AgencyClock.EnsureLoadedAsync();
             Nav.Refresh();
         }
     }
@@ -222,14 +227,14 @@
         StateHasChanged();
     }
 
+    // Changed is also raised by the first load and by every agency selection lock a create or modify page takes or
+    // releases, including while a page is prerendered and while a circuit is torn down. So it only re-renders: a
+    // clock reload started here ran unawaited after the request or circuit that owned its database context had
+    // disposed it (PostgreSQL logged the failed reads). The active agency changes only in OnActiveAgencyChanged.
     private void HandleAgencyContextChanged()
-        => _ = InvokeAsync(async () =>
+        => _ = InvokeAsync(() =>
         {
             _agencyName = AgencyContext.ActiveAgencyName;
-            // Agencies can have different time zones and be in different states.
-            AgencyClock.Reset();
-            AgencyState.Reset();
-            await AgencyClock.EnsureLoadedAsync();
             StateHasChanged();
         });
 
