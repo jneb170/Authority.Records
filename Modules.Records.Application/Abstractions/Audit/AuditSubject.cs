@@ -39,13 +39,32 @@ public static class AuditSubjects
     /// <summary>A merge of two names, by its id, which an unmerge reverses.</summary>
     public const string NameMerge = "NameMerge";
 
+    /// <summary>A possible duplicate pair on the name index's review queue, by its id (1.25 PR 12c).</summary>
+    public const string NameDuplicate = "NameDuplicate";
+
     /// <summary>A protection order (roadmap 1.18), by its id or record number.</summary>
     public const string ProtectionOrder = "ProtectionOrder";
+
+    /// <summary>An agency, by its id: what an administration call on agencies is about.</summary>
+    public const string Agency = "Agency";
+
+    /// <summary>A jurisdiction, by its id: what an administration call on jurisdictions is about.</summary>
+    public const string Jurisdiction = "Jurisdiction";
+
+    /// <summary>A public information request (roadmap 1.19), by its id.</summary>
+    public const string ReleaseRequest = "ReleaseRequest";
+
+    /// <summary>A release copy of a record under a request (roadmap 1.19), by its id.</summary>
+    public const string ReleaseCopy = "ReleaseCopy";
+
+    /// <summary>A victim pseudonym (roadmap 1.19, CCP ch. 58), by its id.</summary>
+    public const string VictimPseudonym = "VictimPseudonym";
 
     public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal)
     {
         Incident, Arrest, Citation, Name, Location, Narrative, Case, Mugshot, Involvement, Charge, User, Role,
-        CaseFiling, NameMerge, PropertyItem, Vehicle, ProtectionOrder,
+        CaseFiling, NameMerge, NameDuplicate, PropertyItem, Vehicle, ProtectionOrder, Agency, Jurisdiction, ReleaseRequest, ReleaseCopy,
+        VictimPseudonym,
     };
 
     /// <summary>

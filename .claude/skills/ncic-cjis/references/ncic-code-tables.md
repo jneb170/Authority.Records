@@ -68,6 +68,38 @@ are `YYYYMMDD`; unknown is an explicit code, never blank, where the field is man
 | CMC | Caution and medical conditions | Coded |
 | MIS | Miscellaneous | Free text remarks |
 
+### Wanted person codes (EXL, CMC, OFF)
+
+Read on 2026-11-27 in NIEM 6.0's public `xsd/codes/ncic.xsd` (niemopen/niem-model, `main`).
+The agency's current NCIC Code Manual is the authority. Roadmap 1.16 stores them
+(`Documents/specs/1.16-warrants.md`).
+
+EXL (`EXLCodeSimpleType`, "Warrants Extradition Limitation (EXL) Field Codes"). The code depends
+on whether the warrant is for a felony or a misdemeanor:
+
+| Felony | Misdemeanor | Meaning |
+|---|---|---|
+| 01 | A | Full extradition |
+| 02 | B | Limited extradition, see MIS |
+| 03 | C | Extradition surrounding states only |
+| 04 | D | No extradition, in-state pick-up only (felony: see MIS for limits) |
+| 05 | E | Extradition arrangements pending (see MIS) |
+| 06 | F | Pending extradition determination |
+
+CMC (`CMCCodeSimpleType`, "Caution and Medical Conditions (CMC) Field Codes"): 00 armed and
+dangerous; 01 other; 05 violent tendencies; 10 martial arts expert; 15 explosive expertise;
+20 known to abuse drugs; 25 escape risk; 30 sexually violent predator, contact ORI for
+detailed information; 35 sex offender; 40 international flight risk; 50 heart condition;
+55 alcoholic; 60 allergies; 65 epilepsy; 70 suicidal; 80 medication required; 85
+hemophiliac; 90 diabetic. There is no 45, 75 or 95.
+
+OFF (`OFFCodeSimpleType`, "Offense Code"): a long table of four-digit codes, not the NIBRS
+codes. Examples: 1299 robbery; 5001 bail, secured bond; 5002 bail, personal recognizance;
+5005 contempt of court, see MIS; 5011 parole violation, see MIS; 5012 probation violation, see
+MIS; 5013 conditional release violation; 5014 mandatory release violation; 5015 failure to
+appear, see MIS; 8100 juvenile escape from custody; 8101 juvenile abscond while on parole;
+8102 juvenile abscond while on probation. Not yet in `NcicCodeTables`.
+
 ## Sex, race, ethnicity
 
 | SEX | Meaning |

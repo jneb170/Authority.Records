@@ -1,7 +1,7 @@
 // Narratives on the incident editor (Documents/specs/web-incidents.md, PR 4): added at once, edited under the
 // narrative's own lock, deleted after a confirmation.
 import { expect, test } from './test';
-import { signInAsVisitor, watchForErrors } from './helpers';
+import { pressModify, signInAsVisitor, watchForErrors } from './helpers';
 
 test('a narrative is added, edited under its own lock, and deleted', async ({ page }) => {
   const noErrors = watchForErrors(page);
@@ -128,7 +128,7 @@ test('a narrative another user is editing can be taken over with a reason, then 
   const takerErrors = watchForErrors(taker, [409]);
   await signInAsVisitor(taker);
   await taker.goto(url);
-  await taker.getByRole('button', { name: /^Modify/ }).click();
+  await pressModify(taker);
   await expect(taker.getByText('You are editing')).toBeVisible();
   await taker.getByRole('article', { name: 'Held narrative' }).getByRole('button', { name: /Edit/ }).click();
   // The holder saves once more after the taker's page loaded: the take-over must start from that newest version.

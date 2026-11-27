@@ -5,10 +5,13 @@ import { QueryClient } from '@tanstack/react-query';
 import { createRoute, createRouter, redirect } from '@tanstack/react-router';
 import { landingEntry } from './layout/areas';
 import { NoScreensScreen } from './layout/NoScreensScreen';
+import { agencyRoutes } from './features/agencies/routes';
 import { arrestRoutes } from './features/arrests/routes';
+import { citationRoutes } from './features/citations/routes';
 import { incidentRoutes } from './features/incidents/routes';
 import { locationRoutes } from './features/locations/routes';
 import { nameRoutes } from './features/names/routes';
+import { propertyRoutes } from './features/property/routes';
 import { rootRoute, signInRoute, signedInRoute } from './routes/base';
 
 const homeRoute = createRoute({
@@ -30,6 +33,9 @@ const routeTree = rootRoute.addChildren([
     ...locationRoutes,
     ...nameRoutes,
     ...arrestRoutes,
+    ...citationRoutes,
+    ...propertyRoutes,
+    ...agencyRoutes,
     // Each area's routes go here, one line each.
   ]),
 ]);

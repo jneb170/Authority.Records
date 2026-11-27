@@ -74,7 +74,8 @@
     <div class="card mb-3">
         <div class="card-header">Set up an agency</div>
         <div class="card-body">
-            <p class="text-muted small mb-2">The new agency starts on the recommended defaults. Change any of them later on its settings page.</p>
+            <p class="text-muted small mb-2">The new agency starts on the recommended defaults. Change any of them later on its settings page.
+                For a step-by-step setup with previews of the time and numbers, use the <a href="/app/agencies/setup">guided setup</a>.</p>
             @if (_setupErrors.Count > 0)
             {
                 <div class="alert alert-danger" role="alert">
@@ -282,10 +283,14 @@ else
         _error = null;
         if (string.IsNullOrWhiteSpace(_formName)) { _error = "Name is required."; return; }
 
-        if (_editId.HasValue && !await AgencyService.UpdateAsync(_editId.Value, _formName.Trim(), _formCode.Trim()))
+        if (_editId.HasValue)
         {
-            _error = UserManagementService.OutsideYourAgencies;
-            return;
+            var (updated, error) = await AgencyService.UpdateAsync(_editId.Value, _formName.Trim(), _formCode.Trim());
+            if (!updated)
+            {
+                _error = error ?? UserManagementService.OutsideYourAgencies;
+                return;
+            }
         }
 
         _showForm = false;

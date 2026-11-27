@@ -249,12 +249,15 @@ describe('LockBanner take-over', () => {
 
   it('links to the classic page only for a record type the API cannot take a lock over on', () => {
     const view = renderBanner({
-      routes: routes({ releaseUrl: '/api/v1/citations/1/lock', takeOver: undefined }),
+      routes: routes({ releaseUrl: '/api/v1/cases/1/lock', takeOver: undefined }),
       holder: { isYou: false },
       canEdit: true,
-      classicHref: '/citations/10000',
+      classicHref: '/incidents/10000/case',
     });
-    expect(screen.getByRole('link', { name: /classic view to take over/ })).toHaveAttribute('href', '/citations/10000');
+    expect(screen.getByRole('link', { name: /classic view to take over/ })).toHaveAttribute(
+      'href',
+      '/incidents/10000/case',
+    );
     view.unmount();
 
     renderBanner({ routes: routes(), holder: { isYou: false }, canEdit: true, classicHref: '/incidents/10000' });
@@ -443,5 +446,16 @@ describe('LockBanner take-over', () => {
     view.rerenderWith({ holder: { isYou: false, userId: 'u3' } });
     await waitFor(() => expect(screen.getByRole('alert').parentElement).toHaveFocus());
     expect(screen.getByRole('alert')).toHaveTextContent('S. Patel is editing this incident');
+  });
+});
+
+describe('LockBanner Modify', () => {
+  it('leaves Modify to the screen where it asks first, and takes no lock itself (1.1 PR 3)', async () => {
+    const r = routes();
+    const onModify = vi.fn();
+    renderBanner({ routes: r, holder: undefined, canEdit: true, onModify });
+    await userEvent.click(screen.getByRole('button', { name: 'Modify' }));
+    expect(onModify).toHaveBeenCalledTimes(1);
+    expect(r.acquire).not.toHaveBeenCalled();
   });
 });

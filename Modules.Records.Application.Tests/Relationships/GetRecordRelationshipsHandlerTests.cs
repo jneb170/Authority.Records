@@ -554,7 +554,11 @@ public sealed class GetRecordRelationshipsHandlerTests
         public DbSet<CaseFilingPacket> CaseFilingPackets => throw new NotImplementedException();
         public DbSet<CaseFilingExport> CaseFilingExports => throw new NotImplementedException();
         public DbSet<RecordOutput> RecordOutputs => throw new NotImplementedException();
+        public DbSet<NibrsReportState> NibrsReportStates => throw new NotImplementedException();
         public DbSet<AgencyPrintLogo> AgencyPrintLogos => throw new NotImplementedException();
+        public DbSet<ReleaseRequest> ReleaseRequests => throw new NotImplementedException();
+        public DbSet<VictimPseudonym> VictimPseudonyms => throw new NotImplementedException();
+        public DbSet<ReleaseCopy> ReleaseCopies => throw new NotImplementedException();
         public DbSet<CaseReadModel> CaseReadModels => throw new NotImplementedException();
         public DbSet<IncidentReadModel> IncidentReadModels { get; set; } = null!;
         public DbSet<ArrestReadModel> ArrestReadModels { get; set; } = null!;

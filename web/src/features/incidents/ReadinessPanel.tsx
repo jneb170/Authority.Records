@@ -4,7 +4,8 @@
 import { forwardRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, ListTodo } from 'lucide-react';
-import { incidentReadinessQuery, unlessDeleted } from './api';
+import { unlessDeleted } from '../../api/deletedRecords';
+import { incidentKeys, incidentReadinessQuery } from './api';
 import styles from './incidents.module.css';
 
 /** Where each requirement (IncidentReportRequirements) is supplied: element ids, the first that exists wins. */
@@ -32,7 +33,7 @@ export const ReadinessPanel = forwardRef<
   const queryClient = useQueryClient();
   const { data, error } = useQuery({
     ...incidentReadinessQuery(incidentId),
-    enabled: unlessDeleted(queryClient, incidentId),
+    enabled: unlessDeleted(queryClient, incidentKeys.detail(incidentId)),
     retry: false,
   });
   if (error || !data) return null;

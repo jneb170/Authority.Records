@@ -1,11 +1,16 @@
 // The take-over route for a record, from its lock route (`releaseUrl`, which every area's lock routes already give):
-// every lockable record in the API takes a lock over at POST /api/v1/{area}/{id}/lock/take-over with a reason
+// every lockable record in the API takes a lock over at POST /api/v1/{area}/{id}/lock/take-over with a reason and the
+// holder the user confirmed taking it from
 // (http-api-conventions, "Record locks over HTTP"). So a screen gets take-over without code of its own. A record
-// type whose API has no take-over route yet (citations) gets none here, and LockBanner keeps linking to the
-// classic page for it; an area may also pass its own `takeOver` in its lock routes.
+// type whose API has no take-over route gets none here, and LockBanner keeps linking to the classic page for it;
+// an area may also pass its own `takeOver` in its lock routes.
 import { api, unwrap } from '../api/client';
 
-export type TakeOverRoute = (reason: string) => Promise<unknown>;
+/**
+ * Takes the lock over with the user's reason. `expectedHolderUserId` is the holder the user confirmed taking it from:
+ * the API refuses the take-over when someone else holds the lock by then (TakeOverRequest.ExpectedHolderUserId).
+ */
+export type TakeOverRoute = (reason: string, expectedHolderUserId?: string) => Promise<unknown>;
 
 /** The record path (`/api/v1/incidents/{id}`) of a lock route (`/api/v1/incidents/{id}/lock`), if it is one. */
 export function recordPathOf(releaseUrl: string): string | undefined {
@@ -24,19 +29,28 @@ export function takeOverRouteFor(releaseUrl: string): TakeOverRoute | undefined 
   } catch {
     return undefined;
   }
-  const init = (reason: string) => ({ params: { path: { id } }, body: { reason } });
+  const init = (reason: string, expectedHolderUserId?: string) => ({
+    params: { path: { id } },
+    body: { reason, expectedHolderUserId },
+  });
   // One typed call per route, so a route that leaves the OpenAPI snapshot breaks the type check here.
   switch (area) {
     case 'incidents':
-      return (reason) => unwrap(() => api.POST('/api/v1/incidents/{id}/lock/take-over', init(reason)));
+      return (reason, holder) => unwrap(() => api.POST('/api/v1/incidents/{id}/lock/take-over', init(reason, holder)));
     case 'arrests':
-      return (reason) => unwrap(() => api.POST('/api/v1/arrests/{id}/lock/take-over', init(reason)));
+      return (reason, holder) => unwrap(() => api.POST('/api/v1/arrests/{id}/lock/take-over', init(reason, holder)));
     case 'names':
-      return (reason) => unwrap(() => api.POST('/api/v1/names/{id}/lock/take-over', init(reason)));
+      return (reason, holder) => unwrap(() => api.POST('/api/v1/names/{id}/lock/take-over', init(reason, holder)));
     case 'locations':
-      return (reason) => unwrap(() => api.POST('/api/v1/locations/{id}/lock/take-over', init(reason)));
+      return (reason, holder) => unwrap(() => api.POST('/api/v1/locations/{id}/lock/take-over', init(reason, holder)));
+    case 'citations':
+      // The citations' take-over takes only the reason (ReasonRequest): it does not check the holder yet.
+      return (reason) =>
+        unwrap(() => api.POST('/api/v1/citations/{id}/lock/take-over', { params: { path: { id } }, body: { reason } }));
     case 'narratives':
-      return (reason) => unwrap(() => api.POST('/api/v1/narratives/{id}/lock/take-over', init(reason)));
+      return (reason, holder) => unwrap(() => api.POST('/api/v1/narratives/{id}/lock/take-over', init(reason, holder)));
+    case 'property':
+      return (reason, holder) => unwrap(() => api.POST('/api/v1/property/{id}/lock/take-over', init(reason, holder)));
     default:
       return undefined;
   }

@@ -1,3 +1,4 @@
+using Modules.Records.Application.Common.Actions;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -9,7 +10,7 @@ using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.Incidents.Commands.OpenIncident;
 
-public sealed class OpenIncidentHandler : IRequestHandler<OpenIncidentCommand>
+public sealed class OpenIncidentHandler : IRequestHandler<OpenIncidentCommand>, ITransitionCheck<OpenIncidentCommand>
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
@@ -31,7 +32,13 @@ public sealed class OpenIncidentHandler : IRequestHandler<OpenIncidentCommand>
         _caseAssignees = caseAssignees;
     }
 
-    public async Task Handle(OpenIncidentCommand request, CancellationToken cancellationToken)
+    public Task Handle(OpenIncidentCommand request, CancellationToken cancellationToken) => RunAsync(request, save: true, cancellationToken);
+
+    /// <summary>Every check the command makes, and the transition on the loaded record, without saving (1.25 PR 10).</summary>
+    Task ITransitionCheck<OpenIncidentCommand>.CheckAsync(OpenIncidentCommand request, CancellationToken cancellationToken) =>
+        RunAsync(request, save: false, cancellationToken);
+
+    private async Task RunAsync(OpenIncidentCommand request, bool save, CancellationToken cancellationToken)
     {
         var incident = await _dbContext.Incidents
             .FirstOrDefaultAsync(i =>
@@ -63,6 +70,8 @@ public sealed class OpenIncidentHandler : IRequestHandler<OpenIncidentCommand>
 
         var lockTimeout = await LockTimeoutResolver.ResolveAsync(_dbContext, incident.AgencyId, cancellationToken);
         incident.Open(_modificationContext, _lifecyclePolicy, lockTimeout);
+        if (!save)
+            return;
 
         // Case intake: opening the report starts the follow-up record in the same save, so an
         // opened incident is never left without its case because a later step failed.

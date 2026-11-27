@@ -105,6 +105,13 @@ vi.mock('./api', async (original) => ({
               details: { incidentNum: '26-000999', description: 'Voided report' },
             },
             {
+              id: 'aaaa0000-0000-4000-8000-0000000000fe',
+              recordNumber: 10098,
+              status: 'Archived',
+              reviewStatus: 'None',
+              details: { incidentNum: '26-000998', description: 'Archived report' },
+            },
+            {
               id: incB,
               recordNumber: 10022,
               status: 'Open',
@@ -183,8 +190,21 @@ const place = (id: string, street: string, recordNumber: number) => ({
   city: 'Plano',
   zip: '75074',
 });
+/** The in-effect requests (GET /charges/in-effect), as { on, ids }. */
+const inEffectAsked: { on: string; ids: readonly string[] }[] = [];
+/** When set, the in-effect request fails. */
+let inEffectFails = false;
 vi.mock('../../api/lookups', async (original) => ({
   ...(await original<typeof import('../../api/lookups')>()),
+  // The server's rule, not the raw dates: no charge was in effect on Nov 21, 2026; every one was on any other date.
+  chargesInEffectQuery: (on: string, ids: readonly string[]) => ({
+    queryKey: ['charges', 'in-effect', on, [...ids]],
+    queryFn: () => {
+      inEffectAsked.push({ on, ids: [...ids] });
+      if (inEffectFails) return Promise.reject(new Error('in-effect failed'));
+      return Promise.resolve(ids.map((id) => ({ chargeId: id, inEffect: on !== '2026-11-21' })));
+    },
+  }),
   chargeSearchQuery: (q: string, effectiveOn: string | undefined) => ({
     queryKey: ['charges', 'search', q, effectiveOn ?? null],
     queryFn: () =>
@@ -196,7 +216,7 @@ vi.mock('../../api/lookups', async (original) => ({
           statuteCitation: 'PC 31.03',
           isActive: true,
           isCitationEligible: false,
-          // Repealed before the arrest date: offered by the search mock to show the warning.
+          // Its raw dates say repealed before the arrest date; only the server's answer decides the warning.
           effectiveFrom: '2020-01-01',
           effectiveTo: '2026-01-01',
         },
@@ -266,6 +286,7 @@ function mount(setup?: (c: QueryClient) => void) {
 
 describe('the arrest record', () => {
   beforeEach(() => {
+    inEffectAsked.length = 0;
     saveAnswer = undefined;
     heldRead = undefined;
     holdReadsAfterSave = false;
@@ -718,29 +739,36 @@ describe('the arrest record', () => {
   });
 
   it.each([
-    ['incident.link.voided', 'This incident has been voided.'],
-    ['incident.link.archived', 'This incident has been archived.'],
-  ])("shows a %s refusal on the incidents in the server's words, keeping what was staged", async (code, detail) => {
-    saveAnswer = new ApiProblem(422, {
-      status: 422,
-      code,
-      title: 'Incident not linkable',
-      detail,
-      incidentId: crypto.randomUUID(),
-    });
-    mount();
-    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
-    await screen.findByText(/You are editing/);
-    await userEvent.type(screen.getByRole('combobox', { name: 'Link an incident' }), '222');
-    await screen.findByRole('option', { name: /26-000222/ });
-    await userEvent.keyboard('{ArrowDown}{Enter}');
-    await userEvent.click(firstSave());
-    const incidents = screen.getByRole('region', { name: /Incidents/ });
-    expect(await within(incidents).findByText(new RegExp(detail))).toBeInTheDocument();
-    expect(within(incidents).getByText(/The incident links were not saved/)).toBeInTheDocument();
-    expect(within(incidents).queryByText(/not saved\. (Waiting for review|One of the incidents)/)).toBeNull();
-    expect(screen.getByText('To be linked on save')).toBeInTheDocument();
-  });
+    ['incident.link.voided', 'This incident has been voided.', 'Voided'],
+    ['incident.link.archived', 'This incident has been archived.', 'Archived'],
+  ])(
+    "shows a %s refusal on the incidents in the server's words, on the incident it names",
+    async (code, detail, why) => {
+      saveAnswer = new ApiProblem(422, {
+        status: 422,
+        code,
+        title: 'Incident not linkable',
+        detail,
+        incidentId: incB,
+        incidentRecordNumber: 10022,
+      });
+      mount();
+      await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+      await screen.findByText(/You are editing/);
+      await userEvent.type(screen.getByRole('combobox', { name: 'Link an incident' }), '222');
+      await screen.findByRole('option', { name: /26-000222/ });
+      await userEvent.keyboard('{ArrowDown}{Enter}');
+      await userEvent.click(firstSave());
+      const incidents = screen.getByRole('region', { name: /Incidents/ });
+      expect(await within(incidents).findByText(new RegExp(detail))).toBeInTheDocument();
+      expect(
+        within(incidents).getByText(new RegExp(`The incident links were not saved: 26-000222 is ${why.toLowerCase()}`)),
+      ).toBeInTheDocument();
+      expect(within(incidents).getByText(`${why}: the link was refused`)).toBeInTheDocument();
+      expect(within(incidents).queryByText(/not saved\. (Waiting for review|One of the incidents)/)).toBeNull();
+      expect(screen.getByText('To be linked on save')).toBeInTheDocument();
+    },
+  );
 
   it("shows record.voided as the save's own error even with an incident link staged: it is about the arrest", async () => {
     saveAnswer = new ApiProblem(422, {
@@ -798,6 +826,8 @@ describe('the arrest record', () => {
     await userEvent.type(screen.getByRole('combobox', { name: 'Link an incident' }), '26');
     expect(await screen.findByRole('option', { name: /26-000222/ })).toBeInTheDocument();
     expect(screen.queryByRole('option', { name: /26-000999/ })).toBeNull();
+    // Nor an archived one: the server refuses both (incident.link.voided, incident.link.archived).
+    expect(screen.queryByRole('option', { name: /26-000998/ })).toBeNull();
   });
 
   it('keeps keyboard focus on the row a staging button changed, and announces it', async () => {
@@ -1043,14 +1073,41 @@ describe('the arrest record', () => {
     await screen.findByRole('option', { name: /Theft/ });
     await userEvent.keyboard('{ArrowDown}{Enter}');
     expect(await screen.findByText('To be added on save')).toBeInTheDocument();
-    // Offered by the search for the arrest date, so not questioned for it (the server chose it for that date).
+    // The server says it was in effect on the arrest date, whatever its raw dates say: no warning.
+    await waitFor(() => expect(inEffectAsked).toContainEqual({ on: '2026-11-20', ids: ['c1', 'c2'] }));
     expect(screen.queryByText(/Not in effect/)).toBeNull();
-    // The date changes: its dates say it was repealed before then, so it is marked, not refused.
+    // The date changes and the server says it was not in effect then: it is marked, not refused.
     fireEvent.change(screen.getByLabelText(/^Arrested at/), { target: { value: '2026-11-21T10:00' } });
     expect(await screen.findByText(/Not in effect on Nov 21, 2026/)).toBeInTheDocument();
+    expect(screen.getAllByText(/Not in effect/)).toHaveLength(1);
     await userEvent.click(firstSave());
     await waitFor(() => expect(saved).toHaveLength(1));
     expect(saved[0]).toMatchObject({ chargeIdsToAdd: ['c2'], chargeIdsToRemove: ['c1'] });
+  });
+
+  it('warns about no charge when the in-effect check fails, and says the charges went unchecked', async () => {
+    // On this date the server would call Robbery not in effect: only the failure keeps the warning off.
+    record = { ...base, arrestedAt: '2026-11-21T14:30:00' };
+    inEffectFails = true;
+    try {
+      mount();
+      expect(await screen.findByText('Could not check the charges against the arrest date.')).toBeInTheDocument();
+      expect(inEffectAsked).toContainEqual({ on: '2026-11-21', ids: ['c1'] });
+      expect(screen.queryByText(/Not in effect/)).toBeNull();
+    } finally {
+      inEffectFails = false;
+    }
+  });
+
+  it('marks a linked charge the server says was not in effect, and not once it is being removed', async () => {
+    record = { ...base, arrestedAt: '2026-11-21T14:30:00' };
+    mount();
+    expect(await screen.findByText(/Not in effect on Nov 21, 2026/)).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    await userEvent.click(await screen.findByRole('button', { name: 'Remove Robbery' }));
+    expect(screen.getByText('To be removed on save')).toBeInTheDocument();
+    expect(screen.queryByText(/Not in effect/)).toBeNull();
   });
 
   it('without charge.read there is no Charges section and the save sends no charge changes', async () => {

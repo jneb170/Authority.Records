@@ -1,7 +1,7 @@
 // The new-arrest screen with its API replaced: what is sent, and that nothing is ever created twice.
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
@@ -56,7 +56,13 @@ vi.mock('./api', async (original) => ({
   fromIncidentQuery: (id: string) => ({
     queryKey: ['incidents', 'detail', id],
     queryFn: () =>
-      Promise.resolve({ id, recordNumber: 10011, details: { incidentNum: '26-000111' }, reviewStatus: 'None' }),
+      Promise.resolve({
+        id,
+        recordNumber: 10011,
+        status: fromIncidentStatus,
+        details: { incidentNum: '26-000111' },
+        reviewStatus: fromIncidentReview,
+      }),
   }),
   nameSearchQuery: (term: string) => ({
     queryKey: ['names', 'search', term],
@@ -89,10 +95,45 @@ vi.mock('./api', async (original) => ({
   },
 }));
 
+/** The in-effect requests (GET /charges/in-effect), as { on, ids }. */
+const inEffectAsked: { on: string; ids: readonly string[] }[] = [];
+vi.mock('../../api/lookups', async (original) => ({
+  ...(await original<typeof import('../../api/lookups')>()),
+  chargeSearchQuery: (q: string, effectiveOn: string | undefined) => ({
+    queryKey: ['charges', 'search', q, effectiveOn ?? null],
+    queryFn: () =>
+      Promise.resolve([
+        {
+          id: 'c2',
+          offenseName: 'Theft',
+          levelLabel: 'Misdemeanor A',
+          statuteCitation: 'PC 31.03',
+          isActive: true,
+          isCitationEligible: false,
+          // A first-list row: its raw dates start after the arrest, but the server counts it as in effect.
+          effectiveFrom: '2027-09-01',
+          effectiveTo: null,
+        },
+      ]),
+  }),
+  // The server's rule: Theft (c2) was not in effect on Nov 21, 2026 only.
+  chargesInEffectQuery: (on: string, ids: readonly string[]) => ({
+    queryKey: ['charges', 'in-effect', on, [...ids]],
+    queryFn: () => {
+      inEffectAsked.push({ on, ids: [...ids] });
+      return Promise.resolve(ids.map((id) => ({ chargeId: id, inEffect: !(id === 'c2' && on === '2026-11-21') })));
+    },
+  }),
+}));
+
 const { ArrestCreateScreen } = await import('./ArrestCreateScreen');
 const { peekHandover } = await import('./handover');
 
 let client: QueryClient;
+/** The status of the incident a new arrest starts from. */
+let fromIncidentStatus = 'Open';
+let fromIncidentReview = 'None';
+
 function mount(incidentId?: string) {
   client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   return render(
@@ -111,6 +152,9 @@ async function chooseArrestee() {
 
 describe('a new arrest', () => {
   beforeEach(() => {
+    inEffectAsked.length = 0;
+    fromIncidentStatus = 'Open';
+    fromIncidentReview = 'None';
     posted.length = 0;
     saved.length = 0;
     navigate.mockClear();
@@ -161,6 +205,24 @@ describe('a new arrest', () => {
     expect(blocker?.shouldBlockFn()).toBe(false);
   });
 
+  it('does not make an archived incident the primary, and says why, before anything is filled in', async () => {
+    fromIncidentStatus = 'Archived';
+    mount(created.primaryIncidentId);
+    expect(await screen.findByText('Not linked to the incident you came from')).toBeInTheDocument();
+    expect(screen.getByText(/26-000111 is archived, so an arrest cannot be linked to it\./)).toBeInTheDocument();
+    expect(screen.queryByText('Primary')).toBeNull();
+    expect(screen.getByText('Not linked to an incident yet.')).toBeInTheDocument();
+  });
+
+  it('does not make an incident waiting for review the primary either, and says why', async () => {
+    fromIncidentReview = 'Pending';
+    mount(created.primaryIncidentId);
+    expect(
+      await screen.findByText(/26-000111 is waiting for review, so an arrest cannot be linked to it until the review/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Primary')).toBeNull();
+  });
+
   it('saves the arrest type in a second step; when that fails, opens the arrest with it staged', async () => {
     saveAnswer = new ApiProblem(400, { status: 400, code: 'validation', title: 'Invalid', detail: 'Refused.' });
     mount();
@@ -180,6 +242,21 @@ describe('a new arrest', () => {
     expect(peekHandover(client, created.id)?.unsaved).toMatchObject({ arrestTypeId: 't1' });
     // The arrest exists: it is never created again.
     expect(posted).toHaveLength(1);
+  });
+
+  it('asks the server whether each charge was in effect on the arrest date, and warns only when it says no', async () => {
+    mount();
+    const at = screen.getByLabelText(/^Arrested at/);
+    fireEvent.change(at, { target: { value: '2026-11-20T10:00' } });
+    await userEvent.type(screen.getByRole('combobox', { name: 'Add a charge' }), 'theft');
+    await screen.findByRole('option', { name: /Theft/ });
+    await userEvent.keyboard('{ArrowDown}{Enter}');
+    expect(await screen.findByText('Theft')).toBeInTheDocument();
+    // Its raw dates would say not yet in effect; the server says it was, so there is no warning.
+    await waitFor(() => expect(inEffectAsked).toContainEqual({ on: '2026-11-20', ids: ['c2'] }));
+    expect(screen.queryByText(/Not in effect/)).toBeNull();
+    fireEvent.change(at, { target: { value: '2026-11-21T10:00' } });
+    expect(await screen.findByText(/Not in effect on Nov 21, 2026/)).toBeInTheDocument();
   });
 
   it('never sends the create again when it gets no answer, and says how to check', async () => {

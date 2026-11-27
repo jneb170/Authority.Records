@@ -53,7 +53,7 @@ public sealed class LogCaseActivityHandler(
 
         var typeCode = request.TypeCode.Trim();
         await CaseCommandSupport.EnsureActivityTypeAsync(db, caseRecord.AgencyId, typeCode, "Choose one of the agency's activity types.", cancellationToken);
-        await CaseCommandSupport.EnsureNarrativeOnIncidentAsync(db, caseRecord, request.NarrativeId, cancellationToken);
+        await CaseCommandSupport.EnsureNarrativeOnIncidentAsync(db, currentUser, caseRecord, request.NarrativeId, cancellationToken);
 
         var performedOn = CaseCommandSupport.AsUtc(request.PerformedOnUtc);
 

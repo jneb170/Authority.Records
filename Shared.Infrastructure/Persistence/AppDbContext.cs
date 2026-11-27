@@ -121,7 +121,11 @@ public class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<CaseFilingPacket> CaseFilingPackets => Set<CaseFilingPacket>();
     public DbSet<CaseFilingExport> CaseFilingExports => Set<CaseFilingExport>();
     public DbSet<RecordOutput> RecordOutputs => Set<RecordOutput>();
+    public DbSet<NibrsReportState> NibrsReportStates => Set<NibrsReportState>();
     public DbSet<AgencyPrintLogo> AgencyPrintLogos => Set<AgencyPrintLogo>();
+    public DbSet<ReleaseRequest> ReleaseRequests => Set<ReleaseRequest>();
+    public DbSet<VictimPseudonym> VictimPseudonyms => Set<VictimPseudonym>();
+    public DbSet<ReleaseCopy> ReleaseCopies => Set<ReleaseCopy>();
     public DbSet<NameInvolvement> NameInvolvements => Set<NameInvolvement>();
     public DbSet<LocationInvolvement> LocationInvolvements => Set<LocationInvolvement>();
     public DbSet<PropertyInvolvement> PropertyInvolvements => Set<PropertyInvolvement>();
@@ -695,6 +699,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
             ["[DpsListVersion] IS NULL"] = "\"DpsListVersion\" IS NULL",
             ["[DpsListVersion] IS NOT NULL"] = "\"DpsListVersion\" IS NOT NULL",
             ["[IsDeleted] = 0"] = "\"IsDeleted\" = false",
+            ["[WithdrawnAtUtc] IS NULL"] = "\"WithdrawnAtUtc\" IS NULL",
         };
 
     // The annotation UseIdentityColumn(seed, increment) leaves on a property. Read by name because the

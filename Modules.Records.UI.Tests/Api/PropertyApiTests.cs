@@ -66,6 +66,43 @@ public sealed class PropertyApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
     }
 
     [Fact]
+    public async Task TheVersion_MovesWithASave_NotWithTheLock_AndAStaleSaveIs409Concurrency()
+    {
+        using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        var make = Unique("Sony");
+        var serial = Serial();
+        var id = await CreateItemAsync(client, make, serial, model: "A7");
+        var path = $"/api/v1/property/{id}";
+
+        var original = (await JsonAsync(await client.GetAsync(path))).GetProperty("version").GetGuid();
+        Assert.NotEqual(Guid.Empty, original);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync($"{path}/lock")).StatusCode);
+        Assert.Equal(original, (await JsonAsync(await client.GetAsync(path))).GetProperty("version").GetGuid());
+
+        // The version the edit began with: saved, and the item gets a new version.
+        await JsonAsync(await client.PutAsync(path, Save(make, serial, "A7 III", original)));
+        var current = (await JsonAsync(await client.GetAsync(path))).GetProperty("version").GetGuid();
+        Assert.NotEqual(original, current);
+
+        // That version again is stale: refused, and nothing changes.
+        var stale = await Problem.ReadAsync(await client.PutAsync(path, Save(make, serial, "Stale edit", original)), HttpStatusCode.Conflict);
+        Assert.Equal("concurrency", Problem.Code(stale));
+        var read = await JsonAsync(await client.GetAsync(path));
+        Assert.Equal("A7 III", read.GetProperty("model").GetString());
+        Assert.Equal(current, read.GetProperty("version").GetGuid());
+
+        // The current version saves.
+        await JsonAsync(await client.PutAsync(path, Save(make, serial, "A7 IV", current)));
+        Assert.Equal("A7 IV", (await JsonAsync(await client.GetAsync(path))).GetProperty("model").GetString());
+
+        static object Save(string make, string serial, string model, Guid expectedVersion) => new
+        {
+            details = new { propertyDescriptionCode = "07", isIdentifiable = true, make, model, serialNumberState = "Known", serialNumber = serial },
+            expectedVersion,
+        };
+    }
+
+    [Fact]
     public async Task Supervisor_DeletesAndRestores_AndTheDeletedItemIsGoneUntilRestored()
     {
         using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor));

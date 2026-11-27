@@ -7,9 +7,9 @@ describe('take-over routes', () => {
   it('finds the record and its take-over route from the lock route', () => {
     expect(recordPathOf('/api/v1/incidents/a1/lock')).toBe('/api/v1/incidents/a1');
     expect(recordPathOf('/api/v1/incidents/a1')).toBeUndefined();
-    for (const area of ['incidents', 'arrests', 'names', 'locations', 'narratives'])
+    for (const area of ['incidents', 'arrests', 'citations', 'names', 'locations', 'narratives', 'property'])
       expect(takeOverRouteFor(`/api/v1/${area}/a1/lock`), area).toBeTypeOf('function');
-    expect(takeOverRouteFor('/api/v1/citations/a1/lock')).toBeUndefined();
+    expect(takeOverRouteFor('/api/v1/cases/a1/lock')).toBeUndefined();
     expect(takeOverRouteFor('/somewhere/else')).toBeUndefined();
   });
 
@@ -34,5 +34,11 @@ describe('take-over routes', () => {
     expect(new URL(sent[0]?.url ?? '').pathname).toBe('/api/v1/names/a%201/lock/take-over');
     expect(sent[0]?.headers.get('X-CSRF')).toBe('t');
     expect(await sent[0]?.json()).toEqual({ reason: 'Records review' });
+
+    // With the holder the user confirmed, the API refuses the take-over if someone else holds the lock by then.
+    await takeOverRouteFor('/api/v1/property/p1/lock')?.('Off shift', 'u2');
+    expect(sent).toHaveLength(2);
+    expect(new URL(sent[1]?.url ?? '').pathname).toBe('/api/v1/property/p1/lock/take-over');
+    expect(await sent[1]?.json()).toEqual({ reason: 'Off shift', expectedHolderUserId: 'u2' });
   });
 });

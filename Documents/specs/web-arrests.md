@@ -46,9 +46,12 @@ with the rule book's changes. After every merge of `master`, re-check `web/opena
   - `/app/arrests/new`, and `?incident=<id>` from an incident.
   - One screen: arrestee, time, number, type, primary and other incidents, location and charges, saved in one press.
   - "Create and start another"; New (button and hotkey) opens it.
-- [ ] **PR 4b. A new name from the new-arrest form.** "New name…" (name.write): last, first, middle, date of birth,
-  sex and race; the index searched first (`POST /names/matches`) with a match to choose instead; the create carries
-  the matches passed over, and the server's duplicate check is the Names screens' review panel.
+- [x] **PR 4b. A new name from the new-arrest form** (#347). "New name…" (name.write): last, first, middle,
+  date of birth, sex and race; the index searched first (`POST /names/matches`) with a match to choose instead; the
+  create carries the matches passed over, and the server's duplicate check is the shared review panel
+  (`components/DuplicateReview.tsx`, `api/names.ts`, #315). Also: a link refused for a voided or archived incident
+  (`incident.link.voided`, `incident.link.archived`, #317) is named and marked on its row from the refusal's
+  `incidentId`, and the pickers leave out archived incidents as well as voided ones.
 - [x] **PR 5a. Lifecycle** (#327). Open, Finalize, Close, Archive (once final), Delete for a draft, with Undo on
   the list. Outside edit mode, and only while nobody else holds the lock.
   - After a delete no read of the arrest runs again: each one's `enabled` asks the cache when a fetch is decided
@@ -56,27 +59,32 @@ with the rule book's changes. After every merge of `master`, re-check `web/opena
   - A save refused for a link to a voided or archived incident (`record.voided`, `record.archived`) is shown on the
     Incidents section in the server's words, everything staged kept.
   - A newer read never wipes an edit the last render had not shown (`keepDirtyValues`, `keepDirty`).
-- [ ] **PR 5b. Narratives** (in review), on the shared narratives card (`components/NarrativesSection.tsx`, #318):
+- [x] **PR 5b. Narratives** (#335), on the shared narratives card (`components/NarrativesSection.tsx`, #318):
   add, edit under the narrative's own lock, delete, while the arrest is being edited in Draft or Open
   (`arrestNarratives.ts`). The record's refresh and edit version move onto the shared `formRefresh` hooks.
-- [ ] **PR 5. Lifecycle and narratives** (split into 5a and 5b above).
-  - Open, finalize, close, archive, delete, with restore offered after a delete.
-  - Narratives: list, add, edit under the narrative's own lock, delete.
+- [x] **PR 5. Lifecycle and narratives**, split into 5a (#327) and 5b (#335) above.
   - Lock take-over is the shared `LockBanner`'s (#265, on `master` since PR 3): the record passes `holder.userId`, has no
     classic take-over link, and leaves lock refusals on save to the banner.
-- [ ] **Waiting on the API track** (the conductor, 2026-11-26), not worked around on the client:
-  - #278, record versions: send `ExpectedVersion` from every save as soon as it is on `master` (required before the
-    sprint ends).
-  - API PR 6: archive after the closer's lock lapses (it will need `arrest.write` and no other user's live lock, as
-    Close does), column-width checks on every arrest string, `canTakeOver` in the lock refusal.
-  - API PR 7: `arrestTypeId` and `chargeIds` on create (PR 4 then needs no second step), `arrestedAtTimeUnknown` and
-    `refreshAtTimeOfName` on the save, the entry zone id, UTC instant and lock expiry on `ArrestDto`, a
-    deleted-arrests list.
-  - API PR 9: the allowed lifecycle actions with refusal reasons (then `arrestActions` goes).
-  - Mugshot routes with the names slice (E).
+- [x] **PR 6. "Not in effect" asks the server** (after #353). The charge warnings on the record and the new-arrest
+  form come from `GET /charges/in-effect` (`useChargesInEffect.ts`), not from a charge's raw dates, which wrongly
+  flagged the first state list's rows; linked charges are checked too, and a failed check says so.
+- [x] **Waiting on the API track** (the conductor, 2026-11-26), not worked around on the client. On `master` and used:
+  - #278, record versions: every save sends `ExpectedVersion` (since PR 3b).
+  - API PR 6: archive under the transition rules, column-width checks on every arrest string, `canTakeOver` in the
+    lock refusal (the shared `LockBanner`).
+- [ ] **On `master` but not used yet**, left to whoever takes the arrests screens next:
+  - `arrestTypeId` and `chargeIds` on create: the create still adds the type and charges with a second save
+    (`needsFollowUpSave` in `createArrest.ts`, the `partly-saved` outcome), which these can replace.
+  - `refreshAtTimeOfName` on the save (always `false`; re-copying the arrestee needs a control on the record), and
+    `arrestedAtTimeUnknown` on the save (sent as `null`; the create sends it).
+  - `arrestedAtUtc`, `arrestedAtTimeZoneId` and `lockExpiresAtUtc` on `ArrestDto` (nothing reads them).
+- [ ] **Still to come from the API track:**
+  - A deleted-arrests list (the list has no deleted view; Undo after a delete is the only way back here).
+  - API PR 9: the allowed lifecycle actions with refusal reasons (then `arrestActions` in `lifecycle.ts` goes).
+  - Mugshot routes with the names slice (E); mugshots are still on the classic page.
 - [ ] **Item finished.**
-  - Update `ARCHITECTURE.md` and the conventions skill if a pattern changed.
-  - Report to the conductor, with the API gaps below.
+  - [x] `ARCHITECTURE.md` updated (the arrests line under "Screens so far"); the conventions skill needed no change.
+  - [ ] Report to the conductor, with the API gaps above, once this PR merges.
 
 PRs 3 to 5 follow whichever shared pieces merge first; the order above is the preferred one.
 
@@ -475,6 +483,8 @@ The section lists the narratives in display order, with title, the start of the 
   (`arrestNarratives.ts`); it is not rendered at all without `records.read`.
 - Add, edit and delete do not wait for the arrest's Save, as on the classic page, and the section says so. Typing in
   a narrative renews the arrest's lock too (the card's `onActivity`), so a long narrative does not let it lapse.
+- Text typed into "Add a narrative" goes with the screen when a Draft is deleted from view mode (unless the card's
+  leave guard stops the navigation); the server would refuse it on a deleted arrest anyway.
 - After the arrest is deleted in this tab, its narratives are not read again: the owner's read answers from the cache
   (`arrestNarratives.ts`), since the shared card sets the query's `enabled` itself.
 
@@ -566,12 +576,11 @@ classic page.
     must take bare digits (the ID, local and CFS numbers), so the start of an SSN typed without separators is sent as
     `Q` at a typing pause; only a full SSN and the start of one typed with separators are held back (PR 3 review,
     round 3).
-14. **Only a draft arrest can be deleted, on the server.** `SoftDeleteArrestHandler` and `Arrest.SoftDelete` check no
-    status, so `DELETE /api/v1/arrests/{id}` deletes an Open, Closed or Archived arrest. The screen offers Delete for
-    a Draft only (PR 5a review); the rule belongs in the handler (told to the conductor, 2026-11-27).
-15. **`record.voided` and `record.archived` on a link.** The save does not yet refuse a link added to or removed from
-    a voided or archived incident; the screen shows those codes on the Incidents section when links were staged, and
-    as the save's own error otherwise (the arrest itself voided or archived).
+14. ~~**Only a draft arrest can be deleted, on the server.**~~ On `master` with #317: a delete past Draft answers 422
+    `arrest.delete.not-draft` (`Arrest.Delete`), shown by the Status card as the server words it.
+15. ~~**A link-specific refusal code.**~~ On `master` with #317: `incident.link.voided` and `incident.link.archived`
+    (422, with `incidentId` and `incidentRecordNumber`) on the create, the save and the link commands. The Incidents
+    section names and marks the incident; `record.voided` and `record.archived` are only ever the arrest itself.
 
 Not gaps, but other tracks' work: the NIBRS arrestee segment (NIBRS track), arrest report printing (Data track, 1.7),
 booking (not in the sprint). The record screen leaves a place for each: a "NIBRS" section and a "Print" action appear

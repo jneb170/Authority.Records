@@ -35,7 +35,7 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
 | `web/src/auth/` | Session (`session.ts`), cross-tab session events (`sessionEvents.ts`), the return-path check (`returnPath.ts`), permission names (`permissions.ts`) |
 | `web/src/components/` | Shared components: `Button`, `fields.tsx`, `form.tsx`, `DataTable`, `Pager`, `PageHeader`, `StatusMessage`, `ProblemMessage`, `ConfirmDialog`, `StatusBadge`, `LockBadge`, `SearchComboBox` (search-as-you-type picker over server results), `LocationPicker`, `ChargePicker`, `DuplicateReview.tsx` (possible duplicate names: `MatchList` and `MatchCard`, and the 409 review `DuplicateReviewPanel` with `duplicateProblem`), `useDebounced` |
 | `web/src/locks/` | `useRecordLock.ts`, `LockBanner.tsx`, `TakeOverDialog.tsx`, `takeOverRoutes.ts`, `lockEvents.ts` |
-| `web/src/layout/` | `AppFrame` (skip link, landmarks, drawer), `AppShell` (signed-in layout), `navigation.tsx`, `shortcuts.ts`, `focusHeading.ts` |
+| `web/src/layout/` | `AppFrame` (skip link, landmarks, drawer), `AppShell` (signed-in layout), `navigation.tsx`, `shortcuts.ts`, `focusHeading.ts` and `useFocusOnNavigate.ts` |
 | `web/src/routes/base.tsx`, `web/src/router.tsx` | Root, sign-in and signed-in routes; the route tree |
 | `web/src/theme/` | `tokens.css` (every visual value), `global.css`, `fonts.ts`, `preferences.ts` (theme and density) |
 | `web/src/time/zonedTime.ts` | Instants in an IANA zone, the agency's clock-change rules |
@@ -68,6 +68,12 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
 - **Query options per area** with a key factory (`incidentKeys`, `incidentListQuery`, `incidentQuery` in
   `web/src/features/incidents/api.ts`). A mutation invalidates the keys it changed (`IncidentScreen.tsx`, after a
   save). Lists use `placeholderData: keepPreviousData` so paging does not flash.
+- **A deleted record's sub-reads stay off.** A read the deleted record no longer has (readiness, review, related
+  lists: 404 once deleted) takes `enabled: unlessDeleted(queryClient, <area>Keys.detail(id))` from
+  `web/src/api/deletedRecords.ts`, checked from the cache when a fetch is decided; on delete, `setQueryData` the record
+  as deleted first (`LifecycleBar.tsx`). Not a per-area copy: features do not import each other. The shared
+  `NarrativesSection` takes it as its owner's `enabled`, and `offersModify` (true only where the record's Modify is
+  shown and would open its narratives) for the empty list's "Press Modify to add one".
 - **No polling while the user is idle.** Queries refetch on window focus and after the user's own actions
   only, never on reconnect (`web/src/main.tsx`, the QueryClient defaults). A timer that keeps calling the API keeps the session alive and
   defeats the idle sign-out (spec, "No background keep-alive").
@@ -90,9 +96,11 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
 - **Rows link to the record** with `DataTable`'s `rowHref` (full `/app/...` path); links to a Blazor page are plain
   `<a href>` (a full page load with the same cookie), as in `IncidentScreen.tsx`'s "Open in the classic view".
 - **Focus after navigation** moves to the page's `h1` (`web/src/layout/focusHeading.ts`, used by
-  `web/src/routes/base.tsx`); every screen has exactly one `PageHeader` (`web/src/components/PageHeader.tsx`), which
+  `web/src/layout/useFocusOnNavigate.ts`); every screen has exactly one `PageHeader` (`web/src/components/PageHeader.tsx`), which
   takes the focus when it mounts after its data loads. On the first load nothing is focused, so the skip link is the
-  first Tab stop.
+  first Tab stop. Only a new path moves focus: a navigation on the same path (a search in the URL, a replace that
+  clears history state) leaves it where it is, unless the control that had it went away or was disabled (a Clear
+  button shown only while filtering, the pager at its end), and then the heading takes it.
 - `document.title` is "{Page} — Authority Records" (`IncidentScreen.tsx`).
 
 ## Forms
@@ -120,7 +128,14 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
   while a save is still being answered (the save's own `setQueryData`, then the invalidation) offers Save again with the
   old base version, and the second save is refused as stale against the user's own; skip the refresh until the save is
   answered and gate Save, its shortcut and Enter on it. Pass `keepErrors` so a read does not clear the errors the user
-  is fixing (`sending` in `web/src/features/names/NameScreen.tsx`).
+  is fixing. The hook does both: `useRefreshFromRead(form, latest, { paused: sending })` holds the newest read while the
+  screen's own save is out and applies it once the save is done (`sending` and `sendingRef` in
+  `web/src/features/incidents/IncidentScreen.tsx`); a lifted pause with no newer read changes nothing, so a refused
+  save stays submitted and its errors clear as the user fixes them.
+- **No reset that unregisters the fields.** A `reset` without `keepDirtyValues` or `keepFieldsRef` empties
+  react-hook-form's field registry until the next render, and a keystroke in between is dropped: the old text comes
+  back and the form is clean (Release let a fresh edit go without asking when the lock's read landed as the user began
+  typing). The hook's reset for a read equal to the screen keeps the fields (`formRefresh.race.test.tsx`).
 - **A save sends the version its edit began with** (`expectedVersion`, #278; the "Record versions" rule in
   `Documents/sprint-2026-11.md`): never a version from a later read, which would never be stale (`useEditBaseVersion`).
   A 409 `concurrency` keeps the edits on screen: the names screen shows it as a lost lock (editing ends, the edits stay
@@ -153,7 +168,7 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
   a save's `catch` leaves them to it (`e instanceof ApiProblem && e.isLockConflict`, `IncidentScreen.tsx`) rather
   than show the same refusal twice.
 - **Lock take-over** (issue #127) is the banner's, for every record type the API can take a lock over on
-  (incidents, arrests, names, locations, narratives: `web/src/locks/takeOverRoutes.ts`, found from the area's `releaseUrl`).
+  (incidents, arrests, names, locations, narratives, property items: `web/src/locks/takeOverRoutes.ts`, found from the area's `releaseUrl`).
   A screen gets it by passing what it already passes; nothing else:
   - The banner offers **Modify** also while someone else holds the lock. The server's refusal names the holder and
     says whether this user's roles may take over (`canTakeOver`, the agency's `LockTakeoverRoles`); only then, and
@@ -162,8 +177,8 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
     banner neither names them nor offers to take their lock.
   - The take-over route moves whoever's lock it finds, so the hook asks for the lock first: free, the user simply
     gets it; held by someone other than the user the dialog named, nothing is taken and the new holder is offered.
-    (The lock can still change hands in the moment between that check and the take-over; only an expected-holder
-    parameter on the API would close it.) Editing then starts once the record on screen shows this user holding the
+    The take-over then names that holder (`expectedHolderUserId`), so a lock that changed hands in the moment between
+    the check and the take-over is refused (409 `record.lock.takeover.conflict`), not taken. Editing then starts once the record on screen shows this user holding the
     lock, whatever `onLockChanged` returns; if that read does not come, the lock is let go and the dialog says so.
   - The dialog (`TakeOverDialog.tsx`) names whose lock it is, asks for a required reason (250 characters, the
     domain's limit; it goes in the audit trail), focuses the reason, sends on Enter and cancels on Escape. A refused
@@ -185,7 +200,7 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
     from a clean view, so a take-over never starts with stale values and nothing typed is dropped without the user
     choosing.
   - `classicHref` (the classic page, for take-over) is shown only for a record type the API cannot take over yet
-    (citations); a screen may keep passing it.
+    (every record type in the API can today, citations included); a screen may keep passing it.
 - The record decides who may edit: `canEdit` is the permission (`hasPermission`) and the lifecycle state, and the
   server still refuses what it must.
 
@@ -201,8 +216,10 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
   switched off or its read permission missing; `/auth/me` already leaves out a switched-off module's permissions.
   - **Routes:** every route of an area has `beforeLoad: ({ context }) => requireRead(context.user, Permissions.xRead)`
     (`web/src/layout/areas.ts`). The user then gets "Page not found" inside the layout (`NotFoundScreen`), never the
-    screen with a refusal. `web/src/features/incidents/routes.tsx` shows it. Once the API says which modules are
-    switched off, `requireRead` names the module and the page says "{Module} is switched off for this agency".
+    screen with a refusal. `web/src/features/incidents/routes.tsx` shows it. The API says which modules are switched
+    off (`/auth/me`'s `switchedOffModules`, and the 403 `module-switched-off`, which names the module and what it needs),
+    so `requireRead` can name the module and the page say "{Module} is switched off for this agency"; that screen work is
+    the web track's.
   - **Counts, columns, sections and links** of another type show only for its read permission, and not when the API
     withholds the value (null): no header, no empty cell, no zero (the incident list's Arrests column).
   - **Landing:** `/app` lands on the first screen of the menu the user can read (`landingEntry`). "Page not found"
@@ -229,6 +246,9 @@ user typed (`incidentForm.ts`), and `toOffsetIso` for the API. The field's descr
 
 - Skip link first and a focusable `main` (`web/src/layout/AppFrame.tsx`); `nav aria-label="Primary"`.
 - One `h1` per page through `PageHeader`; focus moves to it after in-app navigation.
+- A screen that focuses something itself once a navigation lands (a notice read from history state) calls
+  `claimFocus(element)` (`focusHeading.ts`), never `element.focus()` or a timer, so the heading does not take it back a
+  moment later (`NameListScreen.tsx`).
 - Every control has a bound label; required is spelled out; errors are tied to their control and listed in the
   summary (`fields.tsx`, `form.tsx`).
 - Messages: errors `role="alert"` assertive, the rest `role="status"` polite, dismissible, never auto-hidden

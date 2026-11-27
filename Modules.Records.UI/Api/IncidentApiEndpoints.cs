@@ -19,6 +19,7 @@ using Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
 using Modules.Records.Application.Incidents.Commands.TakeOverIncidentLock;
 using Modules.Records.Application.Incidents.Commands.VoidIncident;
 using Modules.Records.Application.Incidents.Queries.FindPossibleDuplicateIncidents;
+using Modules.Records.Application.Incidents.Queries.GetIncidentActions;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.Incidents.Queries.GetIncidentByRecordNumber;
 using Modules.Records.Application.Incidents.Queries.GetIncidentReadiness;
@@ -59,7 +60,12 @@ public static class IncidentApiEndpoints
         incidents.MapGet("/search", SearchAsync)
             .WithSummary("One page of the incidents whose record number, incident number, description, CFS or local number contain q, newest first")
             .WithDescription($"An empty q lists the agency's newest incidents; q is at most {SearchIncidentsQueryValidator.MaxTermLength} characters. pageSize defaults to {ListPaging.DefaultPageSize}; "
-                + $"over {ListPaging.MaxPageSize} is a 400. Archived reports are included, so hiddenArchivedCount is always 0.");
+                + $"over {ListPaging.MaxPageSize} is a 400. Archived and voided reports are included unless excludeVoidedAndArchived is true, "
+                + "as a picker that links an arrest or a citation sends; hiddenArchivedCount is always 0.");
+        incidents.MapPost("/search", (IncidentSearchParameters? search, ISender sender, CancellationToken ct) => SearchAsync(search ?? new(), sender, ct))
+            .WithSummary("The incident search, with the term in the body: what to send for anything a person typed")
+            .WithDescription("The same search, limits and answer as GET /incidents/search. A POST so that what a person types (which may be the start of an SSN) "
+                + "never travels in a URL, which proxy logs and browser history keep. Nothing is changed.");
         incidents.MapGet("/deleted", ListDeletedAsync)
             .WithSummary("One page of the agency's deleted incidents, filtered and sorted as the list, for finding one to restore");
         incidents.MapPost("/possible-duplicates", FindPossibleDuplicatesAsync)
@@ -80,6 +86,11 @@ public static class IncidentApiEndpoints
         incidents.MapPost("/{id:guid}/restore", RestoreAsync).Produces<IncidentDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Restore a deleted incident");
 
+        incidents.MapGet("/{id:guid}/actions", GetActionsAsync).Produces<IncidentActionsDto>()
+            .WithSummary("What you may do with the incident now: each lifecycle and review action, allowed or with the refusal its command would give")
+            .WithDescription("Each action is { allowed, code, reason }, asked of the action's own command without saving. The code is the one "
+                + "the command would refuse with (record.locked, incident.review.required, forbidden...), action.no-change where it would change "
+                + "nothing, or record.deleted for a deleted incident's actions other than restore. Read it with the incident and after each change.");
         incidents.MapGet("/{id:guid}/readiness", GetReadinessAsync)
             .WithSummary("What the incident still needs before it can be opened or closed, under the agency's required-fields setting");
         incidents.MapPost("/{id:guid}/open", OpenAsync).Produces<IncidentDto>().Produces(StatusCodes.Status204NoContent)
@@ -164,7 +175,8 @@ public static class IncidentApiEndpoints
         sender.Send(new SearchIncidentsQuery(
             parameters.Q,
             parameters.Page ?? 1,
-            parameters.PageSize ?? ListPaging.DefaultPageSize), ct);
+            parameters.PageSize ?? ListPaging.DefaultPageSize,
+            parameters.ExcludeVoidedAndArchived ?? false), ct);
 
     private static async Task<IResult> GetAsync(Guid id, ISender sender, CancellationToken ct) =>
         await sender.Send(new GetIncidentByIdQuery(id), ct) is { } incident
@@ -187,6 +199,11 @@ public static class IncidentApiEndpoints
     private static Task<IReadOnlyList<PossibleDuplicateIncidentDto>> FindPossibleDuplicatesAsync(
         PossibleDuplicateIncidentsRequest request, ISender sender, CancellationToken ct) =>
         sender.Send(request.ToQuery(), ct);
+
+    private static async Task<IResult> GetActionsAsync(Guid id, ISender sender, CancellationToken ct) =>
+        await sender.Send(new GetIncidentActionsQuery(id), ct) is { } actions
+            ? TypedResults.Ok(actions)
+            : ApiProblems.NotFound("incident");
 
     private static Task<IncidentReadinessDto> GetReadinessAsync(Guid id, ISender sender, CancellationToken ct) =>
         sender.Send(new GetIncidentReadinessQuery(id), ct);
@@ -353,14 +370,19 @@ public sealed record IncidentListParameters(
     int? Page = null,
     int? PageSize = null);
 
-/// <summary>The incident search's term and page as query string values. Every one is optional.</summary>
+/// <summary>
+/// The incident search's term and page: query string values for <c>GET /incidents/search</c>, or the JSON body of
+/// <c>POST /incidents/search</c>, which a client uses for anything a person typed. Every one is optional.
+/// </summary>
 /// <param name="Q">Contained in the record number, incident number, description, CFS or local number. Empty lists the newest incidents.</param>
 /// <param name="Page">1-based. A page past the last returns the last page.</param>
 /// <param name="PageSize">Rows per page, 1 to <see cref="ListPaging.MaxPageSize"/>.</param>
+/// <param name="ExcludeVoidedAndArchived">Leave out voided and archived incidents, which no arrest or citation is linked to: for a picker that links one.</param>
 public sealed record IncidentSearchParameters(
     string? Q = null,
     int? Page = null,
-    int? PageSize = null);
+    int? PageSize = null,
+    bool? ExcludeVoidedAndArchived = null);
 
 /// <summary>Paging for the review queues (roadmap 1.1). pageSize defaults to 25.</summary>
 public sealed record ReviewQueueParameters(int? Page = null, int? PageSize = null);

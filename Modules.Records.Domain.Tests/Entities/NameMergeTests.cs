@@ -246,6 +246,8 @@ public sealed class NameMergeTests
         Assert.Equal("name.merged", Assert.Throws<DomainException>(() => retired.AcquireLock(Context, TimeSpan.FromMinutes(5))).Code);
         Assert.Equal("name.merged", Assert.Throws<DomainException>(() => retired.SoftDelete(UserId)).Code);
         Assert.Equal("name.merged", Assert.Throws<DomainException>(() => retired.SetLocations(null, null, Context)).Code);
+        // Its photos too (1.25 PR 12b): the upload, primary and remove commands ask this before they change any.
+        Assert.Equal("name.merged", Assert.Throws<DomainException>(() => retired.EnsureCanChangePhotos(Context)).Code);
     }
 
     // ── Unmerge ─────────────────────────────────────────────────────────────

@@ -7,6 +7,7 @@ import type { ReactNode } from 'react';
 import {
   BookOpen,
   Briefcase,
+  Building,
   Building2,
   Database,
   FlaskConical,
@@ -17,6 +18,7 @@ import {
   ListChecks,
   MapPin,
   MapPinned,
+  Package,
   ScrollText,
   Settings,
   ShieldCheck,
@@ -57,7 +59,7 @@ export const navigation: NavSection[] = [
       { label: 'Incidents', icon: icon(FileText), anyOf: [Permissions.incidentRead], to: '/incidents' },
       { label: 'Cases', icon: icon(Briefcase), anyOf: [Permissions.caseRead], href: '/cases' },
       { label: 'Arrests', icon: icon(Gavel), anyOf: [Permissions.arrestRead], to: '/arrests' },
-      { label: 'Citations', icon: icon(Ticket), anyOf: [Permissions.citationRead], href: '/citations' },
+      { label: 'Citations', icon: icon(Ticket), anyOf: [Permissions.citationRead], to: '/citations' },
       { label: 'Names', icon: icon(Users), anyOf: [Permissions.nameRead], to: '/names' },
       {
         label: 'Possible duplicate names',
@@ -66,6 +68,8 @@ export const navigation: NavSection[] = [
         href: '/names/duplicates',
       },
       { label: 'Locations', icon: icon(MapPin), anyOf: [Permissions.locationRead], to: '/locations' },
+      // A new module: React screens only, no Blazor page (roadmap 1.10).
+      { label: 'Property', icon: icon(Package), anyOf: [Permissions.propertyRead], to: '/property' },
     ],
   },
   {
@@ -103,6 +107,7 @@ export const navigation: NavSection[] = [
         href: '/admin/read-model-rebuild',
       },
       { label: 'Agencies', icon: icon(Building2), anyOf: [Permissions.adminAgencies], href: '/admin/agencies' },
+      { label: 'Set up an agency', icon: icon(Building), anyOf: [Permissions.agencySetUp], to: '/agencies/setup' },
       { label: 'Users', icon: icon(UserCog), anyOf: [Permissions.adminUsers], href: '/admin/users' },
       { label: 'Roles', icon: icon(ShieldCheck), anyOf: [Permissions.adminRoles], href: '/admin/roles' },
       { label: 'Hotkey settings', icon: icon(KeyRound), anyOf: [Permissions.adminConfig], href: '/admin/hotkeys' },

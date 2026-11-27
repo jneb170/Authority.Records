@@ -2,13 +2,16 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-## Sprint in progress until 2026-11-29 03:30 UTC
+## Sprint paused since 2026-11-27 06:30 UTC
 
-A 60-hour multi-session sprint is running. **Read `Documents/sprint-2026-11.md` before any
-work, and again after a context compaction.** Until it ends, that file overrides this one
-and the `ship` skill where they differ: `master` need not be demo-ready, a push to `master`
-does not deploy, sprint PRs merge themselves once clean, and new modules get React screens
-only. Remove this section when the sprint ends.
+The multi-session sprint of 2026-11-26 (`Documents/sprint-2026-11.md`) stopped early, when
+the owner's usage ran out. Until the owner restarts it, this file and the `ship` skill apply
+unchanged: `master` must be demo-ready, a push to `master` deploys, and no PR merges itself.
+Two things from the sprint stand: new modules get React screens only, and the rules the
+tracks agreed in the rule book's later sections still describe the code. To pick the work
+up, read "Paused" at the end of `Documents/sprint-2026-11-state.md`: it lists every open
+draft PR, and each of those carries a "Resume here" note at the top of its body. Remove
+this section when the sprint is closed for good.
 
 ## Build and test commands
 
@@ -79,11 +82,28 @@ UI service or /api endpoint → MediatR command/query → domain aggregate(s) vi
 
 ## Key conventions
 
-- **Two entry points, one pipeline.** Blazor pages call UI services in `Modules.Records.UI/Services/*.cs`, which send MediatR requests directly. The authenticated HTTP API (roadmap 1.25, so far: sign-in, incidents, narratives, arrests, names, locations, property, picklists, charges, agency settings (1.26) and the settings and user names the React screens read, the agency's modules, and the record prints and list exports) lives in the same host under `/api/v1` (`Modules.Records.UI/Api/`) and sends the same MediatR requests, so permissions, validation, the demo quota, locks and lifecycle rules apply unchanged. Endpoints stay thin: no database access, no rules of their own. For `/api` requests the tenant and user come from the signed-in principal only (`HttpTenantProvider`, `HttpCurrentUserContext`), errors are problem details (`ApiProblems`), and unsafe methods need the antiforgery token. Its OpenAPI document is `/api/v1/openapi.json` (signed-in users only outside Development). Read `.claude/skills/http-api-conventions/SKILL.md` before adding or changing an endpoint. Other endpoints are only health (`HealthEndpoints`) and mugshot images (`MugshotEndpoints`).
+- **Two entry points, one pipeline.** Blazor pages call UI services in `Modules.Records.UI/Services/*.cs`, which send MediatR requests directly. The authenticated HTTP API (roadmap 1.25) lives in the same host under `/api/v1` (`Modules.Records.UI/Api/`) and sends the same MediatR requests, so permissions, validation, the demo quota, locks and lifecycle rules apply unchanged. Its areas so far, one per line so two PRs adding different areas merge cleanly:
+  - sign-in
+  - incidents
+  - narratives
+  - arrests
+  - citations
+  - cases
+  - names
+  - locations
+  - property
+  - protection orders
+  - picklists
+  - charges
+  - agency settings (1.26) and the settings and user names the React screens read
+  - the agency's modules
+  - the record prints and list exports
+
+  Endpoints stay thin: no database access, no rules of their own. For `/api` requests the tenant and user come from the signed-in principal only (`HttpTenantProvider`, `HttpCurrentUserContext`), errors are problem details (`ApiProblems`), and unsafe methods need the antiforgery token. Its OpenAPI document is `/api/v1/openapi.json` (signed-in users only outside Development). Read `.claude/skills/http-api-conventions/SKILL.md` before adding or changing an endpoint. Other endpoints are only health (`HealthEndpoints`) and mugshot images (`MugshotEndpoints`).
 - **`AppDbContext` is transient** — each MediatR handler gets its own EF Core context to avoid Blazor Server circuit concurrency issues. Do not change this to scoped.
 - **`AuthDbContext` is scoped.** For pages and the Blazor circuit the UI host replaces `HttpTenantProvider` with `BlazorTenantProvider`, because SignalR-driven Blazor interactions cannot rely on `HttpContext`. Requests under `/api` keep the claims-only `HttpTenantProvider` (chosen per request scope in `RecordsApi`).
 - **Application requests are `record` types** implementing `IRequest<T>`. Handlers and validators are `sealed` and co-located with their request inside the aggregate feature folders.
-- **Audit is in the pipeline.** Every request carries `[Audited(AuditKind.…)]` beside `[RequiresPermission]`; `AuditBehavior`, outermost in the pipeline, records it (refusals included), and `RequestAuditCoverageTests` fails without it. Views and prints name their record (`Subject`/`SubjectKey` or `IAuditSubjectSource`), searches and exports return items implementing `IAuditSubject`, and a property holding an identifier or a secret carries `[AuditRedact]`. See "Access audit" in `ARCHITECTURE.md`.
+- **Audit is in the pipeline.** Every request carries `[Audited(AuditKind.…)]` beside `[RequiresPermission]`; `AuditBehavior`, outermost in the pipeline, records it (refusals included), and `RequestAuditCoverageTests` fails without it. Views and prints name their record (`Subject`/`SubjectKey` or `IAuditSubjectSource`), searches, lists and exports return items implementing `IAuditSubject`, a property holding an identifier or a secret carries `[AuditRedact]`, and each text property of a search or list carries `[AuditRedact(AuditMask.FreeText)]` (typed text) or `[AuditKeep]` (a code or sort field). See "Access audit" in `ARCHITECTURE.md`.
 - **Validation** is centralized through `Modules.Records.Application/Common/Behaviors/ValidationBehavior.cs`. Add FluentValidation validators rather than duplicating validation in handlers or UI services.
 - **Aggregate creation** goes through domain factories (`IncidentFactory`, `ArrestFactory`, etc.). Constructors are intentionally restricted; private parameterless constructors are reserved for EF materialization.
 - **`AppDbContext.SaveChangesAsync`** persists domain events into the outbox and dispatches them in-process so projections update immediately. Read-model handlers must be idempotent because rebuild/replay paths exist.

@@ -5,6 +5,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Configurations;
+using Modules.Records.Application.Nibrs.Reports;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common.Nibrs;
 
@@ -127,6 +128,43 @@ internal static class NibrsArrestReports
             canOpen ? apprehension.Primary.Kind == kind && apprehension.Primary.Id == recordId : null,
             NibrsArresteeViews.Records(apprehension, reader),
             NibrsArresteeViews.Incidents(set, classified, kind, recordId, reader, sequences),
-            findings);
+            findings,
+            canOpen ? await GroupBStatusAsync(db, jurisdictionId, classified, settings, reader, cancellationToken) : null);
+    }
+
+    /// <summary>
+    /// The apprehension's Group B report status (roadmap 1.2, section 5), recomputed live: the report kept under its
+    /// primary record when it is a Group B report now, or a Group B report the state accepted under any of its
+    /// records, which is to be deleted once the apprehension is reported otherwise. Null when there is neither, as for
+    /// an arrestee reported on its incidents. Shown only to a reader who may open every record of the apprehension,
+    /// since the report is kept under its primary record.
+    /// </summary>
+    private static async Task<NibrsReportStatusDto?> GroupBStatusAsync(
+        IApplicationDbContext db, Guid jurisdictionId, NibrsClassifiedApprehension classified, AgencyNibrsSettings settings,
+        ICurrentUserContext reader, CancellationToken cancellationToken)
+    {
+        var primary = classified.Apprehension.Primary;
+        var ids = classified.Apprehension.Records.Select(r => r.Id).ToList();
+        var rows = await db.NibrsReportStates.AsNoTracking()
+            .Where(s => s.JurisdictionId == jurisdictionId && s.AgencyId == settings.AgencyId && s.ReportType == NibrsReportType.GroupBArrest
+                        && s.SourceKind != NibrsReportSourceKind.Incident && ids.Contains(s.SourceId))
+            .ToListAsync(cancellationToken);
+        var primaryKind = NibrsReportSources.FromArrestKind(primary.Kind);
+        var row = rows.FirstOrDefault(s => s.SourceKind == primaryKind && s.SourceId == primary.Id)
+                  ?? rows.Where(s => s.Status != NibrsReportStatus.Deleted).OrderByDescending(s => s.AcceptedAtUtc).FirstOrDefault();
+        if (row is null && classified.Report.Kind != NibrsArrestReportKind.GroupB)
+            return null;
+
+        var sourceKind = row?.SourceKind ?? primaryKind;
+        var sourceId = row?.SourceId ?? primary.Id;
+        var current = NibrsReportSources.AssessGroupB(classified, NibrsReportSources.ToArrestKind(sourceKind), sourceId, settings);
+        // The reader may open every record of the apprehension (the caller checks), so the report's data is theirs to
+        // see; the fingerprint is for whoever records acceptance, and a reason saying a linked incident reports the
+        // arrest is for a reader who may read incidents.
+        return NibrsReportStatusDto.From(sourceKind, sourceId, NibrsReportType.GroupBArrest, current, row,
+            new NibrsReportDisclosure(
+                Fingerprint: reader.HasPermission(Permissions.NibrsReport),
+                ReasonDetail: reader.HasPermission(Permissions.IncidentRead),
+                Arrestees: true));
     }
 }

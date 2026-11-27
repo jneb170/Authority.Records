@@ -19,7 +19,8 @@ import { TextField } from '../../../components/fields';
 import dialogStyles from '../../../components/ConfirmDialog.module.css';
 import { isTransient } from '../../../locks/useRecordLock';
 import { formatInstant, utcInstant } from '../../../time/zonedTime';
-import { incidentKeys, incidentReviewQuery, unlessDeleted, type Incident, type IncidentReview } from '../api';
+import { unlessDeleted } from '../../../api/deletedRecords';
+import { incidentKeys, incidentReviewQuery, type Incident, type IncidentReview } from '../api';
 import { focusAfterDialog } from '../../../components/focusAfterDialog';
 import styles from '../incidents.module.css';
 
@@ -127,7 +128,7 @@ export function ReviewSlot({ incident, hold, zone, clock }: ReviewSlotProps) {
   // other would not.
   const { data: review, error: readError } = useQuery({
     ...incidentReviewQuery(incident.id),
-    enabled: unlessDeleted(queryClient, incident.id),
+    enabled: unlessDeleted(queryClient, incidentKeys.detail(incident.id)),
     retry: false,
   });
   const [asking, setAsking] = useState<ReviewStep>();
@@ -206,6 +207,9 @@ export function ReviewSlot({ incident, hold, zone, clock }: ReviewSlotProps) {
       {review.reviewStatus === 'Approved' && review.approvedAtUtc && (
         <p className={styles.reviewNote}>
           Approved{review.approvedByName ? ` by ${review.approvedByName}` : ''} on {when(review.approvedAtUtc)}.
+          {review.changedAfterApproval && <strong> Changed after approval in an amendment.</strong>}
+          {/* Only for whoever may change it now: not a reader, and not a closed report. */}
+          {review.actions.canAmend && ' Changing it asks why, and the change is recorded with the reason.'}
         </p>
       )}
       {review.reviewStatus === 'Returned' && lastReturn && (
@@ -262,6 +266,22 @@ export function ReviewSlot({ incident, hold, zone, clock }: ReviewSlotProps) {
             </Button>
           ))}
         </div>
+      )}
+      {review.amendments.length > 0 && (
+        <details className={styles.reviewHistory}>
+          <summary>Amendments after approval ({review.amendments.length})</summary>
+          <ul className={styles.reviewAmendments}>
+            {review.amendments.map((a) => (
+              <li key={a.amendmentId}>
+                {when(a.startedAtUtc)}
+                {a.userName ? `, ${a.userName}` : ''}: <span className={styles.reviewComments}>{a.reason}</span>{' '}
+                <span className={styles.muted}>
+                  ({a.isOpen ? 'being changed now' : a.firstChangedAtUtc ? 'changed' : 'nothing changed'})
+                </span>
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
       {review.history.length > 0 && (
         <details className={styles.reviewHistory}>

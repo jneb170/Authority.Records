@@ -17,7 +17,11 @@ namespace Modules.Records.Application.PropertyItems.Commands.UpdatePropertyItemD
 /// </summary>
 [RequiresPermission(Permissions.PropertyWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.PropertyItem, SubjectKey = nameof(PropertyItemId))]
-public sealed record UpdatePropertyItemDetailsCommand(Guid PropertyItemId, PropertyItemDetailsInput Details)
+public sealed record UpdatePropertyItemDetailsCommand(
+    Guid PropertyItemId,
+    PropertyItemDetailsInput Details,
+    // 1.25 PR 5: the version of the item the screen read; a save over a newer one is refused. Null: not checked.
+    Guid? ExpectedVersion = null)
     : IRequest<UpdatePropertyItemDetailsResult>
 {
     public override string ToString() =>
@@ -78,6 +82,8 @@ public sealed class UpdatePropertyItemDetailsHandler
         await PropertyItemRules.EnsureCorrectionFitsReportsAsync(_dbContext, item, details, _tenantProvider.GetAgencyId(), cancellationToken);
 
         var changed = item.UpdateDetails(details, _modificationContext);
+        // 1.25 PR 5: a save made against an older version is refused, once the lock has been checked.
+        item.EnsureVersion(request.ExpectedVersion, "property item");
         await PropertyItemRules.EnsureVehicleKeepsItemConsistentAsync(
             _dbContext, _tenantProvider, _currentUser, item.VehicleId, item.IsIdentifiable, item.AgencyId,
             linkOrSharingChanges: changed.Contains(nameof(PropertyItem.VehicleId)) || changed.Contains(nameof(PropertyItem.IsIdentifiable)),

@@ -55,6 +55,11 @@ public sealed record AntiforgeryTokenResponse(string HeaderName, string RequestT
 public sealed record SignInOptionsResponse(bool DemoSignIn);
 
 /// <summary>Who is signed in, in which agency, and what they may do there.</summary>
+/// <param name="SwitchedOffModules">
+/// The agency's modules it does not use (roadmap 1.3), so a screen can say "Arrests is switched off for this agency"
+/// rather than that the user's role lacks it. A module limited to units the user is not in is not listed: it is not
+/// switched off, and the user simply cannot read it.
+/// </param>
 public sealed record CurrentUserResponse(
     Guid UserId,
     string? Email,
@@ -63,7 +68,11 @@ public sealed record CurrentUserResponse(
     Guid? JurisdictionId,
     IReadOnlyList<string> Roles,
     IReadOnlyList<string> Permissions,
-    bool IsDemoUser);
+    bool IsDemoUser,
+    IReadOnlyList<SwitchedOffModuleResponse> SwitchedOffModules);
+
+/// <summary>A module the agency does not use: its key and name, and the module it needs that is off, when that is why.</summary>
+public sealed record SwitchedOffModuleResponse(string Key, string Name, string? DependsOn, string? DependsOnName);
 
 /// <summary>
 /// The incident's editable report fields. Every field is optional: a blank incident number is generated from the
@@ -185,6 +194,9 @@ public sealed record CreateNameRequest(
 /// <param name="PrimaryLocationId">The name's home address in the Master Location Index.</param>
 /// <param name="SocialSecurityNumber">A new number, or the masked value a read returned (<c>***-**-1234</c>) to keep
 /// the stored one. Left out, the stored number is cleared.</param>
+/// <param name="SocialSecurityNumberProposalId">With the masked SSN of a proposed update on this name (as
+/// <c>GET /names/{id}/proposed-updates</c> answers it), take that proposal's number (1.25 PR 12a), which never leaves
+/// the server in full. Otherwise ignored.</param>
 public sealed record UpdateNameRequest(
     string? NameType,
     string? LastOrBusinessName,
@@ -221,7 +233,8 @@ public sealed record UpdateNameRequest(
     string? ModusOperandi = null,
     IReadOnlyList<Guid>? ReviewedMatchNameIds = null,
     string? NotDuplicateReason = null,
-    Guid? ExpectedVersion = null)
+    Guid? ExpectedVersion = null,
+    Guid? SocialSecurityNumberProposalId = null)
 {
     public UpdateNameDetailsCommand ToCommand(Guid id) => new(
         id, NameType ?? string.Empty, LastOrBusinessName ?? string.Empty, FirstName, MiddleName,
@@ -467,11 +480,14 @@ public sealed record CreateOrgUnitRequest(
 public sealed record UpdateOrgUnitRequest(
     string? Name, string? Code, Modules.Records.Domain.Entities.Organization.OrgUnitKind? Kind, string? TypeLabel, Guid? ParentId, long ExpectedVersion);
 
-/// <summary>Body of <c>POST /api/v1/shifts</c>: agency-local times (<c>HH:mm:ss</c>).</summary>
-public sealed record ShiftRequest(string? Name, TimeOnly? StartsAt, TimeOnly? EndsAt);
+/// <summary>
+/// Body of <c>POST /api/v1/shifts</c>: agency-local times of day, <c>HH:mm</c> or <c>HH:mm:ss</c> (a time that is not one,
+/// such as <c>25:00</c>, is a 400 on its field).
+/// </summary>
+public sealed record ShiftRequest(string? Name, string? StartsAt, string? EndsAt);
 
 /// <summary>Body of <c>PUT /api/v1/shifts/{id}</c>.</summary>
-public sealed record UpdateShiftRequest(string? Name, TimeOnly? StartsAt, TimeOnly? EndsAt, long ExpectedVersion);
+public sealed record UpdateShiftRequest(string? Name, string? StartsAt, string? EndsAt, long ExpectedVersion);
 
 /// <summary>Body of <c>POST /api/v1/personnel/{userId}/assignments</c>: agency-local dates; <c>endsOn</c> is the last day.</summary>
 public sealed record AssignUserRequest(
@@ -642,6 +658,160 @@ public sealed record NameSnapshotRequest(
 /// <summary>A narrative to add to an arrest or a citation (they have no supplements).</summary>
 public sealed record CreateRecordNarrativeRequest(string? Title, string? Content);
 
+/// <summary>
+/// <see cref="WallClockDateTimeJsonConverter"/> for a field that may be left out or null: a court appearance not yet
+/// set. A value is the time on the clock with no offset or <c>Z</c>, as there.
+/// </summary>
+public sealed class NullableWallClockDateTimeJsonConverter : JsonConverter<DateTime?>
+{
+    private static readonly WallClockDateTimeJsonConverter Inner = new();
+
+    public override DateTime? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        reader.TokenType == JsonTokenType.Null ? null : Inner.Read(ref reader, typeof(DateTime), options);
+
+    public override void Write(Utf8JsonWriter writer, DateTime? value, JsonSerializerOptions options)
+    {
+        if (value is { } time)
+            Inner.Write(writer, time, options);
+        else
+            writer.WriteNullValue();
+    }
+}
+
+/// <summary>
+/// A new citation, as the Citation create page sends it. <c>issueDate</c> is the time on the clock in
+/// <c>entryTimeZoneId</c> (an IANA id such as <c>America/Chicago</c>; left out, the agency's zone).
+/// </summary>
+/// <param name="IncidentRecordNumbers">The incidents the citation is linked to, by record number (every incident read
+/// carries it). One the caller cannot read is left unlinked.</param>
+/// <param name="CitationNum">The citation number; left out or blank, the agency's citation number format gives one.</param>
+/// <param name="IssueDateChoice">For a time that happened twice as the clocks went back: 0 the second (standard time), 1 the first (daylight time). Left out, such a time is a 400.</param>
+/// <param name="IssueTimeUnknown">Only the date is known; the time of day is not.</param>
+public sealed record CreateCitationRequest(
+    [property: JsonConverter(typeof(WallClockDateTimeJsonConverter))] DateTime IssueDate,
+    string? Description = null,
+    IReadOnlyList<long>? IncidentRecordNumbers = null,
+    string? CitationNum = null,
+    string? EntryTimeZoneId = null,
+    Modules.Records.Domain.Common.AmbiguousTimeChoice? IssueDateChoice = null,
+    bool IssueTimeUnknown = false)
+{
+    public Modules.Records.Application.Citations.Commands.CreateCitation.CreateCitationCommand ToCommand() => new(
+        Description ?? string.Empty, IssueDate, IncidentRecordNumbers ?? [], CitationNum ?? string.Empty,
+        EntryTimeZoneId, IssueDateChoice, IssueTimeUnknown);
+}
+
+/// <summary>
+/// A save of the citation page, sent while holding the citation's lock (a draft no one holds may be saved without it).
+/// Like the page's Save it replaces every field it carries: a field or block left out is cleared, except
+/// <c>violationFlags</c>, which left out keeps the flags as they are (an empty list clears them), and
+/// <c>atTimeOfName</c> (see its parameter; a snapshot is never removed). Incidents and charges
+/// are linked and unlinked by the lists to add and remove. <c>issueDate</c> and the court appearance are the time on
+/// the clock in <c>entryTimeZoneId</c>; sent back as a read returned them, the citation keeps its times and zones.
+/// </summary>
+/// <param name="DefendantNameId">The defendant's name record. Changed, and with no <c>atTimeOfName</c>, the snapshot is copied from it.</param>
+/// <param name="AtTimeOfName">The defendant as they were at the citation. Left out, it is copied from the linked name
+/// when the name changes or the citation has none yet, and otherwise kept.</param>
+/// <param name="TexasDetails">The Texas citation form's docket and page number. Ignored, and kept as stored, for an agency
+/// outside Texas.</param>
+/// <param name="Vehicle">The vehicle as the citation records it. Left out, it is removed.</param>
+/// <param name="ViolationFlags">The officer-ticked violation boxes, by name, replacing the ticked set. Left out, unchanged.</param>
+/// <param name="IssueDateChoice">For a time that happened twice as the clocks went back: 0 the second (standard time), 1 the first (daylight time).</param>
+/// <param name="ExpectedVersion">The <c>version</c> the citation was read with. A save over a newer version is a 409
+/// <c>concurrency</c>; left out, the save is not checked.</param>
+public sealed record UpdateCitationRequest(
+    [property: JsonConverter(typeof(WallClockDateTimeJsonConverter))] DateTime IssueDate,
+    string? Description = null,
+    Guid? DefendantNameId = null,
+    Guid? CourtId = null,
+    string? CitationNum = null,
+    Guid? LocationId = null,
+    NameSnapshotRequest? AtTimeOfName = null,
+    CitationOfficerProfileInput? OfficerProfile = null,
+    CitationTexasDetailsInput? TexasDetails = null,
+    CitationVehicleRequest? Vehicle = null,
+    CitationOffenseDetailsRequest? OffenseDetails = null,
+    IReadOnlyList<Modules.Records.Domain.Common.Violations.ViolationFlagKey>? ViolationFlags = null,
+    IReadOnlyList<Guid>? IncidentIdsToAdd = null,
+    IReadOnlyList<Guid>? IncidentIdsToRemove = null,
+    IReadOnlyList<Guid>? ChargeIdsToAdd = null,
+    IReadOnlyList<Guid>? ChargeIdsToRemove = null,
+    string? EntryTimeZoneId = null,
+    Modules.Records.Domain.Common.AmbiguousTimeChoice? IssueDateChoice = null,
+    Guid? ExpectedVersion = null)
+{
+    /// <param name="socialSecurityNumber">The snapshot's number to store: the one sent, or the stored one its mask stood for.</param>
+    public Modules.Records.Application.Citations.Commands.SaveCitationPage.SaveCitationPageCommand ToCommand(Guid citationId, string? socialSecurityNumber) => new(
+        citationId, DefendantNameId, Description ?? string.Empty, IssueDate, CourtId, CitationNum ?? string.Empty, LocationId,
+        AtTimeOfName?.ToInput(socialSecurityNumber), OfficerProfile, TexasDetails, Vehicle?.ToInput(), OffenseDetails?.ToInput(),
+        ViolationFlags, IncidentIdsToAdd, IncidentIdsToRemove, ChargeIdsToAdd, ChargeIdsToRemove,
+        EntryTimeZoneId, IssueDateChoice, ExpectedVersion);
+}
+
+/// <summary>
+/// The vehicle as a citation records it, the same fields a read returns in <c>vehicle</c>. Roadmap 1.9 links it to the
+/// vehicle index; a field it adds will be optional, so a body without it stays valid.
+/// </summary>
+/// <param name="PlateStateId">An active item of the agency's State picklist.</param>
+public sealed record CitationVehicleRequest(
+    string? PlateNumber = null,
+    Guid? PlateStateId = null,
+    int? PlateYear = null,
+    int? ModelYear = null,
+    string? Make = null,
+    string? Style = null,
+    string? Color = null,
+    bool IsCommercial = false,
+    bool CarriesHazardousMaterial = false)
+{
+    public CitationVehicleInput ToInput() => new(
+        PlateNumber, PlateStateId, PlateYear, ModelYear, Make, Style, Color, IsCommercial, CarriesHazardousMaterial);
+}
+
+/// <summary>
+/// The offense on a citation: the violation, the court appearance and the signatures. The picklist fields are active
+/// items of the agency's ViolationSourceType, ViolationGroup and SpeedBand picklists; the appearance's place is a
+/// location in the jurisdiction.
+/// </summary>
+/// <param name="CourtAppearanceDateTime">The time on the clock in the save's <c>entryTimeZoneId</c> (else the agency's
+/// zone), with no offset. Sent back as a read returned it, the appearance keeps its own zone.</param>
+/// <param name="AffidavitSignedDate">A calendar date (<c>2026-11-20</c>).</param>
+/// <param name="DefendantDemandedEarlierHearing">Kept only where the agency's state lets the demand lift the minimum days to
+/// the appearance (Texas); elsewhere it is stored as false.</param>
+public sealed record CitationOffenseDetailsRequest(
+    Guid? ViolationSourceTypeId = null,
+    string? ViolationSection = null,
+    Guid? ViolationGroupId = null,
+    string? PrimaryViolationDescription = null,
+    int? SpeedMph = null,
+    int? ZoneMph = null,
+    Guid? SpeedBandId = null,
+    string? NarrativeOtherViolations = null,
+    string? OccurredAtText = null,
+    [property: JsonConverter(typeof(NullableWallClockDateTimeJsonConverter))] DateTime? CourtAppearanceDateTime = null,
+    Guid? CourtAppearanceLocationId = null,
+    [property: JsonConverter(typeof(CalendarDateJsonConverter))] DateTime? AffidavitSignedDate = null,
+    string? ComplainantSignatureText = null,
+    string? DefendantSignatureText = null,
+    string? AcceptedBondNotes = null,
+    string? ReceiptNumber = null,
+    bool DefendantDemandedEarlierHearing = false)
+{
+    public CitationOffenseDetailsInput ToInput() => new(
+        ViolationSourceTypeId, ViolationSection, ViolationGroupId, PrimaryViolationDescription, SpeedMph, ZoneMph, SpeedBandId,
+        NarrativeOtherViolations, OccurredAtText, CourtAppearanceDateTime, CourtAppearanceLocationId, AffidavitSignedDate,
+        ComplainantSignatureText, DefendantSignatureText, AcceptedBondNotes, ReceiptNumber, DefendantDemandedEarlierHearing);
+}
+
+/// <summary>
+/// What the issue rule says of a citation now: <c>problems</c> keep it from being issued (for an issued citation, what
+/// the law requires that it lacks today, which prints it as not valid); <c>warnings</c> do not (an issued citation's
+/// appearance sooner than the state's floor). Each has a stable <c>code</c> and a message for the user.
+/// </summary>
+public sealed record CitationIssueCheckResponse(
+    IReadOnlyList<Modules.Records.Domain.Common.CitationIssueProblem> Problems,
+    IReadOnlyList<Modules.Records.Domain.Common.CitationIssueProblem> Warnings);
+
 /// <summary>A configuration file to compare with the caller's agency.</summary>
 /// <param name="Document">The file, as <c>GET /configuration/export</c> returns it.</param>
 /// <param name="ChangeStateAndTimeZone">Take the file's state and time zone; without it the agency keeps its own.</param>
@@ -669,12 +839,13 @@ public sealed record ImportConfigurationRequest(
 /// A save of a property item (roadmap 1.10), sent while holding its lock when someone else may hold it. Like every
 /// save it replaces every field of <see cref="Details"/>: a field left out is cleared (<c>serialNumberState</c> left
 /// out is <c>Unknown</c>), and <c>isIdentifiable</c> is required, as on a create. Errors are keyed
-/// <c>Details.SerialNumber</c>, as the body nests them.
+/// <c>Details.SerialNumber</c>, as the body nests them. <see cref="ExpectedVersion"/> is the item's <c>version</c> as
+/// read when the edit began: a save over a newer version is a 409 <c>concurrency</c>; left out, it is not checked.
 /// </summary>
-public sealed record UpdatePropertyItemRequest(PropertyItemDetailsInput? Details)
+public sealed record UpdatePropertyItemRequest(PropertyItemDetailsInput? Details, Guid? ExpectedVersion = null)
 {
     // Details left out: the command's validator answers it, keyed Details.
-    public UpdatePropertyItemDetailsCommand ToCommand(Guid propertyItemId) => new(propertyItemId, Details!);
+    public UpdatePropertyItemDetailsCommand ToCommand(Guid propertyItemId) => new(propertyItemId, Details!, ExpectedVersion);
 
     // The serial and owner-applied numbers stay out of logs.
     public override string ToString() => nameof(UpdatePropertyItemRequest);
@@ -751,3 +922,145 @@ public sealed record InvolvementIdResponse(Guid InvolvementId);
 /// applied. Save them with <c>PUT .../property/{involvementId}</c>.
 /// </summary>
 public sealed record LinkPropertyResponse(Guid InvolvementId, bool LinkedToExisting);
+
+// ---- Cases (1.25 slice D) ----
+
+/// <summary>The filters of <c>GET /api/v1/cases</c>, which carry no typed text.</summary>
+/// <param name="Queue">The Cases page's queue (default Open), by its number, as the cases export takes it.</param>
+/// <param name="InvestigatorUserId">Only the cases whose primary investigator this user is.</param>
+public sealed record CaseListParameters(
+    Modules.Records.Application.Cases.Queries.GetCases.CaseQueue? Queue = null,
+    Guid? InvestigatorUserId = null,
+    int? Page = null,
+    int? PageSize = null);
+
+/// <summary>The body of <c>POST /api/v1/cases/search</c>: the list's filters with the typed search, kept out of the URL.</summary>
+/// <param name="Queue">The Cases page's queue (default Open), by its number, as the cases export takes it.</param>
+/// <param name="Search">Contains, on the incident number and the incident's summary.</param>
+public sealed record CaseSearchRequest(
+    Modules.Records.Application.Cases.Queries.GetCases.CaseQueue? Queue = null,
+    Guid? InvestigatorUserId = null,
+    string? Search = null,
+    int? Page = null,
+    int? PageSize = null);
+
+/// <summary>A case status by its name only: its numbers are not a contract.</summary>
+public sealed class CaseStatusJsonConverter() : JsonStringEnumConverter<Modules.Records.Domain.Common.CaseStatus>(namingPolicy: null, allowIntegerValues: false);
+
+/// <summary>An item a request created under a case (an activity entry, a task, a filing): its id.</summary>
+public sealed record CreatedItemResponse(Guid Id);
+
+/// <summary>The disclosure a filing or a later disclosure sent the prosecutor, numbered from 1 on the filing.</summary>
+public sealed record FilingDisclosureResponse(int DisclosureNumber);
+
+/// <summary>
+/// A supervisor's decision on the suspension or closure request waiting on a case (approve or return it).
+/// </summary>
+/// <param name="RequestId">The request decided, as read (<c>approval.pending.id</c> on the case). Required: when another
+/// request is waiting now (the one read was withdrawn and asked again), the decision is a 409 <c>concurrency</c>, so a
+/// supervisor never approves a request they did not see.</param>
+/// <param name="Note">A note for the investigator: optional on an approval, required on a return.</param>
+public sealed record ClosureDecisionRequest(Guid RequestId, string? Note = null);
+
+/// <summary>Assign the case to an investigator, optionally in a unit (<c>AssignCaseCommand</c>).</summary>
+public sealed record AssignCaseRequest(Guid? InvestigatorUserId, Guid? UnitId = null, string? Reason = null);
+
+/// <summary>Move a worked case between its working statuses (<c>ChangeCaseStatusCommand</c>).</summary>
+/// <param name="Status">Active, PendingLab, PendingWarrant or PendingProsecution, by name. Suspend, close and reopen have their own routes.</param>
+public sealed record ChangeCaseStatusRequest(
+    [property: JsonConverter(typeof(CaseStatusJsonConverter))] Modules.Records.Domain.Common.CaseStatus? Status,
+    string? Reason = null);
+
+/// <summary>Suspend the case, or ask a supervisor to (<c>SuspendCaseCommand</c>, <c>RequestCaseSuspensionCommand</c>).</summary>
+/// <param name="SuspensionReason">A suspension reason code (the case page's list).</param>
+public sealed record SuspendCaseRequest(string? SuspensionReason, string? Reason);
+
+/// <summary>Close the case, or ask a supervisor to (<c>CloseCaseCommand</c>, <c>RequestCaseClosureCommand</c>).</summary>
+/// <param name="Disposition">A disposition code (the case page's list).</param>
+/// <param name="ExceptionalClearance">Required with the ClearedExceptionally disposition and refused with any other: the NIBRS
+/// exceptional clearance code, its date (<c>2026-11-20</c>) and the confirmation that its conditions are met.</param>
+public sealed record CloseCaseRequest(
+    string? Disposition,
+    string? Reason,
+    Modules.Records.Application.Cases.CaseClearanceInput? ExceptionalClearance = null);
+
+/// <summary>Screen the case in for follow-up (<c>ScreenInCaseCommand</c>), to a unit and optionally an investigator.</summary>
+public sealed record ScreenInCaseRequest(Guid? UnitId, Guid? InvestigatorUserId = null, string? Reason = null);
+
+/// <summary>Screen the case out: not assigned for follow-up (<c>ScreenOutCaseCommand</c>).</summary>
+/// <param name="DeclineReason">A screening decline reason code.</param>
+/// <param name="VictimNotifiedBy">How the victim was told, when they were.</param>
+public sealed record ScreenOutCaseRequest(string? DeclineReason, string? Explanation, string? VictimNotifiedBy = null);
+
+/// <summary>Record the solvability factors present (<c>AssessCaseSolvabilityCommand</c>); the others are absent.</summary>
+public sealed record AssessCaseSolvabilityRequest(IReadOnlyList<string>? PresentFactors);
+
+/// <summary>Log an entry in the case's activity log (<c>LogCaseActivityCommand</c>).</summary>
+/// <param name="TypeCode">An activity type code (the agency's list).</param>
+/// <param name="PerformedAt">When the work was done: an instant with its offset (<c>2026-11-20T14:30:00-06:00</c>).</param>
+/// <param name="NarrativeId">A narrative on the case's incident that records the work.</param>
+public sealed record LogCaseActivityRequest(string? TypeCode, DateTimeOffset? PerformedAt, string? Summary, Guid? NarrativeId = null);
+
+/// <summary>Assign a task on the case (<c>AssignCaseTaskCommand</c>).</summary>
+/// <param name="TypeCode">A task type code (the agency's list).</param>
+/// <param name="DueOn">The agency date it is due (<c>2026-11-30</c>).</param>
+public sealed record AssignCaseTaskRequest(string? TypeCode, string? Instructions, Guid? AssigneeUserId, DateOnly? DueOn);
+
+/// <summary>Give a task to another assignee or a new due date (<c>ChangeCaseTaskCommand</c>).</summary>
+public sealed record ChangeCaseTaskRequest(Guid? AssigneeUserId, DateOnly? DueOn);
+
+/// <summary>Complete a task, logging the work as an activity entry (<c>CompleteCaseTaskCommand</c>).</summary>
+/// <param name="PerformedAt">When the work was done: an instant with its offset.</param>
+public sealed record CompleteCaseTaskRequest(DateTimeOffset? PerformedAt, string? Summary, Guid? NarrativeId = null);
+
+/// <summary>Start a filing with the prosecutor (<c>StartCaseFilingCommand</c>), as a draft.</summary>
+/// <param name="DefendantNameId">A person on the incident, or the subject of an arrest linked to it.</param>
+/// <param name="ArrestId">An arrest linked to the incident, of that defendant.</param>
+/// <param name="ProsecutorOfficeId">One of the agency's prosecutor offices.</param>
+/// <param name="CustodyStatus">The defendant's custody status code.</param>
+/// <param name="RefilesFilingId">The returned filing this one refiles.</param>
+public sealed record StartCaseFilingRequest(
+    Guid? DefendantNameId,
+    Guid? ArrestId,
+    Guid? ProsecutorOfficeId,
+    string? CustodyStatus,
+    IReadOnlyList<Modules.Records.Application.Cases.Filing.FilingChargeInput>? Charges,
+    Guid? RefilesFilingId = null);
+
+/// <summary>Replace a draft filing's defendant, arrest, office, custody, charges and checklist (<c>UpdateCaseFilingCommand</c>).</summary>
+/// <param name="Checklist">The checklist answers; left out, the stored answers are kept.</param>
+public sealed record UpdateCaseFilingRequest(
+    Guid? DefendantNameId,
+    Guid? ArrestId,
+    Guid? ProsecutorOfficeId,
+    string? CustodyStatus,
+    IReadOnlyList<Modules.Records.Application.Cases.Filing.FilingChargeInput>? Charges,
+    IReadOnlyList<Modules.Records.Application.Cases.Filing.FilingChecklistInput>? Checklist = null);
+
+/// <summary>Send the filing to the prosecutor (<c>FileCaseCommand</c>).</summary>
+/// <param name="Method">How it was sent (the filing method code).</param>
+/// <param name="Certified">The filer certifies the disclosure is complete, as the page's checkbox asks.</param>
+public sealed record FileCaseRequest(string? Method, bool Certified = false, string? ProsecutorCaseNumber = null);
+
+/// <summary>Send the prosecutor what they have not received yet (<c>DiscloseToProsecutorCommand</c>).</summary>
+public sealed record DiscloseToProsecutorRequest(bool Certified = false);
+
+/// <summary>Record the prosecutor's decision on a filing (<c>RecordFilingDecisionCommand</c>).</summary>
+/// <param name="Decision">The decision code.</param>
+/// <param name="AcceptedCharges">The charges the prosecutor accepted, when not all.</param>
+/// <param name="TaskTypeCode">A follow-up task the decision asks for, with <paramref name="TaskDueOn"/>.</param>
+public sealed record RecordFilingDecisionRequest(
+    string? Decision,
+    string? DeclineReason = null,
+    string? Note = null,
+    string? ProsecutorCaseNumber = null,
+    IReadOnlyList<Modules.Records.Application.Cases.Filing.FilingChargeInput>? AcceptedCharges = null,
+    string? TaskTypeCode = null,
+    DateOnly? TaskDueOn = null);
+
+/// <summary>The prosecutor's own number for the filing (<c>SetFilingCaseNumberCommand</c>); null clears it.</summary>
+public sealed record FilingCaseNumberRequest(string? ProsecutorCaseNumber);
+
+/// <summary>Which packet to export (<c>ExportFilingPacketCommand</c>).</summary>
+/// <param name="DisclosureNumber">A disclosure already sent, exported as it was; left out on a draft, a preview of what filing would send.</param>
+public sealed record FilingPacketRequest(int? DisclosureNumber = null);

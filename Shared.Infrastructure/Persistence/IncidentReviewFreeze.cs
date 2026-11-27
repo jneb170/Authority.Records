@@ -40,7 +40,7 @@ internal static class IncidentReviewFreeze
         typeof(IncidentOffense), typeof(IncidentVictim), typeof(IncidentOffender),
         typeof(IncidentChargeLink), typeof(IncidentArrestLink), typeof(IncidentCitationLink), typeof(Arrest),
         typeof(InvolvementLink), typeof(NarrativeLink), typeof(Narrative),
-        typeof(PropertyInvolvementDrug), typeof(PropertyReportItemNumber),
+        typeof(PropertyInvolvementDrug), typeof(PropertyReportItemNumber), typeof(IncidentTexasSexOffense),
     ];
 
     private static readonly HashSet<Type> ReviewTransitionEvents =
@@ -124,6 +124,11 @@ internal static class IncidentReviewFreeze
                 case IncidentChargeLink charge:
                     content.Add(charge.IncidentId);
                     amended.Add(charge.IncidentId);
+                    break;
+
+                // Texas sexual assault segment lines (roadmap 1.2, DPS segment 9).
+                case IncidentTexasSexOffense texasSexOffense:
+                    content.Add(texasSexOffense.IncidentId);
                     break;
 
                 case IncidentArrestLink arrestLink:

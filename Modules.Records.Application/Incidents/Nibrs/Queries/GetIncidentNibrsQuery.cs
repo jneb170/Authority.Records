@@ -6,6 +6,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Names.Merging;
 using Modules.Records.Application.Nibrs.Arrestees;
+using Modules.Records.Application.Nibrs.Reports;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Nibrs;
@@ -16,7 +17,9 @@ namespace Modules.Records.Application.Incidents.Nibrs.Queries;
 /// <summary>
 /// The incident's NIBRS report: its administrative, offense, victim, offender and arrestee
 /// segments, the problems the NIBRS check finds, and what the linked charges suggest. Arrestee
-/// details are shown only to a reader who may open the arrests and citations behind them.
+/// details are shown only to a reader who may open the arrests and citations behind them. Its
+/// report status (roadmap 1.2, section 5) is recomputed live with the current fingerprint, so a
+/// missed event cannot show a wrong state here.
 /// </summary>
 [RequiresPermission(Permissions.IncidentRead)]
 [Audited(AuditKind.View, Subject = AuditSubjects.Incident, SubjectKey = nameof(IncidentId))]
@@ -30,7 +33,9 @@ public sealed record IncidentNibrsDto(
     IReadOnlyList<NibrsFinding> Findings,
     IReadOnlyList<IncidentChargeNibrs> Charges,
     IncidentNibrsAdministrativeDto Administrative,
-    IReadOnlyList<IncidentArresteeDto> Arrestees)
+    IReadOnlyList<IncidentArresteeDto> Arrestees,
+    IncidentNibrsTexasDto? Texas = null,
+    NibrsReportStatusDto? ReportStatus = null)
 {
     public int ErrorCount => Findings.Count(f => f.Severity == NibrsFindingSeverity.Error);
     public int WarningCount => Findings.Count(f => f.Severity == NibrsFindingSeverity.Warning);
@@ -71,6 +76,20 @@ public sealed record IncidentNibrsAdministrativeDto(
     public string? ExceptionalClearanceLabel =>
         ExceptionalClearance is null ? null : NibrsCodes.ClearedExceptionally.Describe(ExceptionalClearance);
 }
+
+/// <summary>
+/// The Texas DPS addendum on the incident (roadmap 1.2), for an agency whose state has it; null
+/// otherwise, even when Texas data is stored from before a change of state.
+/// </summary>
+/// <param name="FamilyViolence">Segment 8's indicator: derived, overridden, and why.</param>
+/// <param name="SexualAssault">Segment 9's lines.</param>
+/// <param name="OffersSexualAssault">The screen shows the Segment 9 editor: the incident has 11A to 11D, 370 or 64A, or already has a line.</param>
+public sealed record IncidentNibrsTexasDto(
+    TexasFamilyViolenceIndicator FamilyViolence,
+    IReadOnlyList<IncidentTexasSexOffenseDto> SexualAssault,
+    bool OffersSexualAssault);
+
+public sealed record IncidentTexasSexOffenseDto(Guid Id, string Label, TexasSexOffenseLine Line);
 
 public sealed record IncidentOffenseDto(Guid Id, string OffenseCode, string OffenseName, string CrimeAgainst, IncidentOffenseDetails Details);
 
@@ -181,8 +200,31 @@ public sealed class GetIncidentNibrsHandler(IApplicationDbContext db, ITenantPro
             incident.ExceptionalClearanceDate,
             ClearedByArrest: offenses.Count > 0 && context.ArresteeList.Count > 0);
 
+        IncidentNibrsTexasDto? texas = null;
+        if (context.State.HasTexasNibrsAddendum)
+        {
+            var lines = incident.TexasSexOffenses.Select(l => new IncidentTexasSexOffenseDto(l.Id, l.Label, l.Line)).ToList();
+            var offers = lines.Count > 0 || incident.Offenses.Any(o => o.OffenseCode is "11A" or "11B" or "11C" or "11D" or "370" or "64A");
+            texas = new IncidentNibrsTexasDto(TexasFamilyViolence.Evaluate(incident), lines, offers);
+        }
+
+        // The report status, recomputed live against the full context (the report is the agency's). Its fingerprint
+        // hashes every segment, the arrestees' DE 47 to 52 included, so a reader could test guesses of data they may not
+        // see against it: it, and a change summary naming the Arrestee segment, go only to a reader who holds
+        // nibrs.report and may open every arrestee. Everyone else gets the status.
+        var state = await db.NibrsReportStates.AsNoTracking()
+            .FirstOrDefaultAsync(s => s.JurisdictionId == incident.JurisdictionId && s.AgencyId == incident.AgencyId
+                                      && s.SourceKind == NibrsReportSourceKind.Incident
+                                      && s.SourceId == incident.Id && s.ReportType == NibrsReportType.GroupAIncident, cancellationToken);
+        var full = reader.HasPermission(Permissions.NibrsReport)
+                   && context.ArresteeList.All(a => NibrsArresteeViews.CanOpen(a.Apprehension, reader));
+        var reportStatus = NibrsReportStatusDto.From(NibrsReportSourceKind.Incident, incident.Id, NibrsReportType.GroupAIncident,
+            NibrsReportSources.Assess(incident, context), state,
+            // An incident's not-reported reasons are its own (voided, a draft, no Group A offense).
+            new NibrsReportDisclosure(Fingerprint: full, ReasonDetail: true, Arrestees: full));
+
         return new IncidentNibrsDto(incident.Id, offenses, victims, offenders, findings, charges, administrative,
-            NibrsArresteeViews.ForIncident(context.ArresteeList, reader));
+            NibrsArresteeViews.ForIncident(context.ArresteeList, reader), texas, reportStatus);
     }
 
     private static string Period(IncidentChargeNibrs charge) => (charge.EffectiveFrom, charge.EffectiveTo) switch

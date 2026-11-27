@@ -102,6 +102,28 @@ public static class Permissions
     public const string RecordsPrint = "records.print";
     /// <summary>Export a records list to a file (1.7), recorded in the output log. The list's read permission is needed as well.</summary>
     public const string RecordsExport = "records.export";
+    /// <summary>
+    /// Record or withdraw a victim's pseudonym on an incident (roadmap 1.19; Texas: Code of Criminal Procedure ch. 58).
+    /// A core permission: the pseudonym protects the victim whether or not the agency uses the release module.
+    /// </summary>
+    public const string RecordsPseudonym = "records.pseudonym";
+
+    // Records release (roadmap 1.19): public information requests and release copies.
+    /// <summary>The request log, its requests, release copies and the files issued.</summary>
+    public const string ReleaseRead = "release.read";
+    /// <summary>Log a request and work it: details, steps, status, assignment, closing.</summary>
+    public const string ReleaseWrite = "release.write";
+    /// <summary>Create release copies and decide what each includes and withholds.</summary>
+    public const string ReleasePrepare = "release.prepare";
+    /// <summary>Issue a release copy: the copy leaves the agency and cannot be recalled.</summary>
+    public const string ReleaseIssue = "release.issue";
+
+    // NIBRS reporting (roadmap 1.2)
+    /// <summary>
+    /// Record that the state accepted or deleted a NIBRS report, and see the NIBRS work queue of reports to resubmit or
+    /// delete (1.15 will add sending files). Every record it touches also needs that record's read permission.
+    /// </summary>
+    public const string NibrsReport = "nibrs.report";
 
     // Cases (follow-up investigations)
     public const string CaseRead = "case.read";
@@ -169,7 +191,9 @@ public static class Permissions
         PropertyRead, PropertyWrite, PropertyDelete,
         VehicleRead, VehicleWrite, VehicleDelete, VehicleSupervise,
         ProtectionOrderRead, ProtectionOrderServe, ProtectionOrderWrite, ProtectionOrderConfidential, ProtectionOrderDelete,
-        RecordsRead, RecordsWrite, RecordsDelete, RecordsPrint, RecordsExport,
+        RecordsRead, RecordsWrite, RecordsDelete, RecordsPrint, RecordsExport, RecordsPseudonym,
+        ReleaseRead, ReleaseWrite, ReleasePrepare, ReleaseIssue,
+        NibrsReport,
         CaseRead, CaseWork, CaseSupervise,
         ChargeRead, ChargeSeed, PicklistRead, ConfigRead,
         AdminCharges, AdminPicklists, AdminCodeTables, AdminConfig, AdminNameIndex, AdminMaintenance, AdminUsers, AdminAgencies, AdminRoles, AdminOrg,
