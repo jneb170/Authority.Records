@@ -2,7 +2,7 @@
 // the index that may be the same item (cross-references, D8), and the reports of the user's agency it is on. Delete
 // is offered while editing, to users who hold property.delete; the list then offers to restore it. Who entered the
 // item is shown to the entering agency only, and nobody is shown who last changed it (D16).
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type BaseSyntheticEvent } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -177,7 +177,13 @@ function PropertyEditor({
     ? { isYou: item.lockedByUserId === user.userId, name: holderName, userId: item.lockedByUserId }
     : undefined;
 
-  const submit = handleSubmit(
+  // The screen's own "a save is under way", set before the first await and cleared once the save and its re-read are
+  // done. react-hook-form's isSubmitting can turn false mid-save when a refreshed read resets the form, and a second
+  // Save (or a Release) must not go out while the first still waits for its answer.
+  const [saving, setSaving] = useState(false);
+  const savingNow = useRef(false);
+
+  const submitForm = handleSubmit(
     async (values) => {
       setSaveError(undefined);
       setUnplaced([]);
@@ -210,7 +216,21 @@ function PropertyEditor({
     () => setFailedSubmits((n) => n + 1),
   );
 
+  const submit = async (e?: BaseSyntheticEvent) => {
+    e?.preventDefault();
+    if (savingNow.current) return;
+    savingNow.current = true;
+    setSaving(true);
+    try {
+      await submitForm(e);
+    } finally {
+      savingNow.current = false;
+      setSaving(false);
+    }
+  };
+
   const release = async () => {
+    if (savingNow.current) return;
     if (formState.isDirty) setConfirmRelease(true);
     else await lock.stopEditing().catch(() => undefined);
   };
@@ -241,8 +261,8 @@ function PropertyEditor({
     new: canEdit && !editing ? () => void navigate({ to: '/property/new' }) : undefined,
     // Also on an item someone else holds: the refusal names them and says whether this user may take over.
     modify: canEdit && !editing && !lock.takenOver ? () => void lock.startEditing() : undefined,
-    save: editing && !formState.isSubmitting ? () => void submit() : undefined,
-    release: editing ? () => void release() : undefined,
+    save: editing && !saving ? () => void submit() : undefined,
+    release: editing && !saving ? () => void release() : undefined,
   });
 
   // Unsaved edits stay on screen and leaving asks first, whatever happened to the lock. Not once the item is deleted.
@@ -358,7 +378,7 @@ function PropertyEditor({
         lock={lock}
         holder={holder}
         canEdit={canEdit}
-        isSaving={formState.isSubmitting}
+        isSaving={saving || formState.isSubmitting}
         onRelease={() => void release()}
         shortcuts={{
           modify: showBinding(bindings?.modify),
