@@ -33,6 +33,7 @@ public sealed class TakeOverNeedsRecordsReadTests : MasterIndexHarness
         var item = await Send(new CreatePropertyItemCommand(new PropertyItemDetailsInput
         {
             PropertyDescriptionCode = "07",
+            IsIdentifiable = true,
             Make = "Apple",
             Model = "MacBook Pro",
             Description = "Takeover test",
