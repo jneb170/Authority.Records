@@ -191,6 +191,56 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
             db.AuditLogReadModels.Where(a => a.UserId == userId).OrderBy(a => a.OccurredOnUtc));
     }
 
+    /// <summary>Test check only: how many audit rows, of any user or agency, carry <paramref name="text"/> in their message or payload.</summary>
+    public async Task<long> AuditRowsContainingAsync(string text)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT COUNT(*) FROM AuditTrailEntries WHERE instr(Message, $text) > 0 OR instr(Payload, $text) > 0";
+        command.Parameters.AddWithValue("$text", text);
+        return (long)(await command.ExecuteScalarAsync())!;
+    }
+
+    /// <summary>
+    /// Test arrangement only: sends a MediatR request as <paramref name="account"/> would through <c>/api</c>, for a step
+    /// no route sends yet (a NIBRS offense or an arrest's NIBRS fields, whose routes come with roadmap 1.2 PR 6b): in a
+    /// request scope of its own whose HTTP context is an API request carrying the account's principal (from the app's
+    /// claims factory), so the tenant, the user and the whole pipeline (permissions, validation, audit) are those of an
+    /// API request. The context is set before anything resolves the tenant provider, which is chosen per scope by path.
+    /// </summary>
+    public Task<T> SendAsAsync<T>(TestAccount account, MediatR.IRequest<T> request) => InApiScopeAsync(account, sender => sender.Send(request));
+
+    /// <inheritdoc cref="SendAsAsync{T}(TestAccount, MediatR.IRequest{T})"/>
+    public Task SendAsAsync(TestAccount account, MediatR.IRequest request) => InApiScopeAsync(account, async sender =>
+    {
+        await sender.Send(request);
+        return true;
+    });
+
+    private async Task<T> InApiScopeAsync<T>(TestAccount account, Func<MediatR.ISender, Task<T>> send)
+    {
+        using var scope = Services.CreateScope();
+        var services = scope.ServiceProvider;
+        var accessor = services.GetRequiredService<Microsoft.AspNetCore.Http.IHttpContextAccessor>();
+        var http = new Microsoft.AspNetCore.Http.DefaultHttpContext { RequestServices = services };
+        http.Request.Scheme = "https";
+        http.Request.Host = new Microsoft.AspNetCore.Http.HostString("localhost");
+        http.Request.Path = Modules.Records.UI.Api.ApiRoutes.V1 + "/test-arrangement";
+        accessor.HttpContext = http;
+        try
+        {
+            var users = services.GetRequiredService<UserManager<ApplicationUser>>();
+            var user = await users.FindByEmailAsync(account.Email) ?? throw new InvalidOperationException($"No account {account.Email}.");
+            http.User = await services.GetRequiredService<IUserClaimsPrincipalFactory<ApplicationUser>>().CreateAsync(user);
+            return await send(services.GetRequiredService<MediatR.ISender>());
+        }
+        finally
+        {
+            accessor.HttpContext = null;
+        }
+    }
+
     /// <summary>Test check only: every sign-in row (roadmap 1.4), any agency or none, oldest first.</summary>
     public async Task<List<Modules.Records.Application.ReadModels.AuditLogReadModel>> AuthenticationRowsAsync()
     {

@@ -1,0 +1,542 @@
+using System.Net;
+using System.Text.Json;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Incidents.Nibrs.Commands;
+using Modules.Records.Application.Nibrs.Arrestees;
+using Modules.Records.Application.Nibrs.Reports;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Nibrs;
+using Modules.Records.Domain.Entities;
+using Modules.Records.UI.Api;
+using static Modules.Records.UI.Tests.Api.ApiRecords;
+
+namespace Modules.Records.UI.Tests.Api;
+
+/// <summary>
+/// NIBRS over HTTP (roadmap 1.2, PR 6a): the incident's NIBRS view, its administrative and Texas segment writes under
+/// the incident's lock rules, recording the state's acceptance and deletion, and the work queue. The routes send the
+/// requests the incident page's NIBRS section sends, so the permissions, locks, the Texas gate and what each reader
+/// is shown are the server's. The offense and arrestee writes have no route yet (PR 6b), so tests arrange them
+/// through the same MediatR requests, sent as an API request would send them (<see cref="ApiTestHost.SendAsAsync{T}"/>).
+/// </summary>
+public sealed class NibrsApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
+{
+    private static readonly IncidentOffenseDetails Robbery = new()
+    {
+        AttemptedCompleted = "C",
+        OffenderSuspectedOfUsing = ["N"],
+        BiasMotivations = ["88"],
+        LocationType = "13",
+        Weapons = [new NibrsWeapon("12")],
+    };
+
+    /// <summary>A date the agency's calendar has reached, whatever its zone.</summary>
+    private static string Yesterday => DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1).ToString("yyyy-MM-dd");
+
+    private static object Clearance(string code = "D") =>
+        new { code, date = Yesterday, conditionsConfirmed = true, reason = "The victim declined to cooperate." };
+
+    private static object Line(int victim = 1, int offender = 1, params string[] codes) =>
+        new { victimSequenceNumber = victim, offenderSequenceNumber = offender, codes = codes.Length == 0 ? ["01"] : codes };
+
+    /// <summary>An open incident that reports a robbery (120), so it is a Group A report the state can accept.</summary>
+    private async Task<Guid> ReportedIncidentAsync(ApiClient client, TestAccount account, string description = "Robbery at a store")
+    {
+        var id = await CreateCompleteIncidentAsync(client, description);
+        await host.SendAsAsync(account, new SaveIncidentOffenseCommand(id, null, "120", Robbery));
+        await host.SetIncidentStatusAsync(id, RecordStatus.Open);
+        return id;
+    }
+
+    private static async Task<JsonElement> NibrsAsync(ApiClient client, Guid id) =>
+        await JsonAsync(await client.GetAsync($"/api/v1/incidents/{id}/nibrs"));
+
+    private static async Task<JsonElement> ReportStatusAsync(ApiClient client, Guid id) =>
+        (await NibrsAsync(client, id)).GetProperty("reportStatus");
+
+    private static async Task<string> FingerprintAsync(ApiClient client, Guid id) =>
+        (await ReportStatusAsync(client, id)).GetProperty("currentFingerprint").GetString()!;
+
+    private static Task<HttpResponseMessage> AcceptAsync(ApiClient client, Guid id, string fingerprint, string? reference = null) =>
+        client.PostAsync($"/api/v1/incidents/{id}/nibrs/acceptance", new { expectedFingerprint = fingerprint, acceptedOn = Yesterday, reference });
+
+    private static IEnumerable<JsonElement> Items(JsonElement page) => page.GetProperty("items").EnumerateArray();
+
+    /// <summary>Every route of this slice with a body that passes its validator, for the checks every route shares.</summary>
+    private static IEnumerable<(HttpMethod Method, string Url, object? Body)> Routes(Guid incidentId)
+    {
+        var nibrs = $"/api/v1/incidents/{incidentId}/nibrs";
+        var line = $"{nibrs}/texas/sexual-assault/{Guid.NewGuid()}";
+        yield return (HttpMethod.Get, nibrs, null);
+        yield return (HttpMethod.Put, $"{nibrs}/cargo-theft", new { cargoTheft = true });
+        yield return (HttpMethod.Put, $"{nibrs}/clearance", Clearance());
+        yield return (HttpMethod.Post, $"{nibrs}/clearance/removal", new { reason = "Entered in error." });
+        yield return (HttpMethod.Put, $"{nibrs}/texas/family-violence", new { @override = true });
+        yield return (HttpMethod.Post, $"{nibrs}/texas/sexual-assault", Line());
+        yield return (HttpMethod.Put, line, Line());
+        yield return (HttpMethod.Delete, line, null);
+        yield return (HttpMethod.Post, $"{nibrs}/acceptance", new { expectedFingerprint = "v1:00", acceptedOn = Yesterday });
+        yield return (HttpMethod.Post, $"{nibrs}/deletion", new { deletedOn = Yesterday });
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task TheView_AnswersTheQuery_AndGivesTheFingerprintOnlyToAHolderOfNibrsReport()
+    {
+        var recordsAccount = await host.CreateUserAsync(RoleNames.Records);
+        using var records = await host.SignedInAsync(recordsAccount);
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        var id = await ReportedIncidentAsync(records, recordsAccount);
+
+        var view = await NibrsAsync(records, id);
+        Assert.Equal(id, view.GetProperty("incidentId").GetGuid());
+        Assert.Equal("120", Assert.Single(view.GetProperty("offenses").EnumerateArray()).GetProperty("offenseCode").GetString());
+        Assert.Equal("TX", view.GetProperty("administrative").GetProperty("stateCode").GetString());
+        Assert.Equal(JsonValueKind.Object, view.GetProperty("texas").ValueKind);
+        // The NIBRS enumerations are strings over HTTP.
+        Assert.All(view.GetProperty("findings").EnumerateArray(),
+            f => Assert.Contains(f.GetProperty("severity").GetString(), new[] { "Error", "Warning" }));
+        var status = view.GetProperty("reportStatus");
+        Assert.Equal(("Incident", "GroupAIncident", true), (status.GetProperty("sourceKind").GetString(),
+            status.GetProperty("reportType").GetString(), status.GetProperty("isReported").GetBoolean()));
+        Assert.Equal(JsonValueKind.Null, status.GetProperty("status").ValueKind);
+        Assert.StartsWith("v", status.GetProperty("currentFingerprint").GetString());
+
+        // A reader without nibrs.report sees the status, never the fingerprint: it hashes data they may not see.
+        var withoutReport = await ReportStatusAsync(officer, id);
+        Assert.True(withoutReport.GetProperty("isReported").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, withoutReport.GetProperty("currentFingerprint").ValueKind);
+    }
+
+    [Fact]
+    public async Task AnAcceptance_IsRecordedAgainstTheReportShown_AndAStaleFingerprintIs409()
+    {
+        var recordsAccount = await host.CreateUserAsync(RoleNames.Records);
+        using var records = await host.SignedInAsync(recordsAccount);
+        var id = await ReportedIncidentAsync(records, recordsAccount);
+        var shown = await FingerprintAsync(records, id);
+
+        // The report changes after it was shown (the clearance takes no lock and is allowed on an open incident).
+        Assert.Equal(HttpStatusCode.NoContent, (await records.PutAsync($"/api/v1/incidents/{id}/nibrs/clearance", Clearance())).StatusCode);
+        var administrative = (await NibrsAsync(records, id)).GetProperty("administrative");
+        Assert.Equal(("D", Yesterday), (administrative.GetProperty("exceptionalClearance").GetString(),
+            administrative.GetProperty("exceptionalClearanceDate").GetString()));
+
+        var stale = await Problem.ReadAsync(await AcceptAsync(records, id, shown), HttpStatusCode.Conflict);
+        Assert.Equal("concurrency", Problem.Code(stale));
+        Assert.Equal(JsonValueKind.Null, (await ReportStatusAsync(records, id)).GetProperty("status").ValueKind);
+
+        var current = await FingerprintAsync(records, id);
+        Assert.NotEqual(shown, current);
+        var accepted = await AcceptAsync(records, id, current, "DPS-0042");
+        Assert.Equal(HttpStatusCode.NoContent, accepted.StatusCode);
+        Assert.Equal(0, accepted.Content.Headers.ContentLength ?? 0);
+
+        var status = await ReportStatusAsync(records, id);
+        Assert.Equal(("Accepted", Yesterday, "DPS-0042"), (status.GetProperty("status").GetString(),
+            status.GetProperty("acceptedOn").GetString(), status.GetProperty("acceptedReference").GetString()));
+
+        // Removing the clearance changes the report the state accepted: it is to be resubmitted.
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await records.PostAsync($"/api/v1/incidents/{id}/nibrs/clearance/removal", new { reason = "Cleared in error." })).StatusCode);
+        Assert.Equal("ChangedSinceAcceptance", (await ReportStatusAsync(records, id)).GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task AnAcceptanceThatIsRefused_OrNotReported_HasItsOwnAnswer()
+    {
+        var recordsAccount = await host.CreateUserAsync(RoleNames.Records);
+        using var records = await host.SignedInAsync(recordsAccount);
+        var id = await ReportedIncidentAsync(records, recordsAccount);
+        var fingerprint = await FingerprintAsync(records, id);
+
+        var invalid = await Problem.ReadAsync(await records.PostAsync($"/api/v1/incidents/{id}/nibrs/acceptance",
+            new { acceptedOn = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(3).ToString("yyyy-MM-dd"), reference = new string('9', 51) }),
+            HttpStatusCode.BadRequest);
+        Assert.Equal("validation", Problem.Code(invalid));
+        var errors = invalid.GetProperty("errors");
+        Assert.True(errors.TryGetProperty("ExpectedFingerprint", out _), errors.GetRawText());
+        Assert.True(errors.TryGetProperty("AcceptedOn", out _), errors.GetRawText());
+        Assert.True(errors.TryGetProperty("Reference", out _), errors.GetRawText());
+
+        // A draft is not reported, so the state cannot have accepted it.
+        var draft = await CreateIncidentAsync(records);
+        var notReported = await Problem.ReadAsync(await AcceptAsync(records, draft, fingerprint), HttpStatusCode.UnprocessableEntity);
+        Assert.Equal("nibrs.report.not-reported", Problem.Code(notReported));
+
+        // A deletion of a report the state never accepted is refused; the incident the route names is there.
+        var never = await Problem.ReadAsync(await records.PostAsync($"/api/v1/incidents/{id}/nibrs/deletion", new { deletedOn = Yesterday }),
+            HttpStatusCode.UnprocessableEntity);
+        Assert.Equal("refused", Problem.Code(never));
+    }
+
+    [Fact]
+    public async Task TheConfirmationNumber_LeavesNoClearCopyInTheAuditTrail()
+    {
+        // #369: the state's confirmation number is typed by a clerk with no format check, so the audit trail scrubs
+        // it as typed text. One that holds an SSN or a phone number keeps neither in any audit row.
+        const string ssn = "512-66-7393";
+        const string phone = "214-555-0187";
+        var reference = $"SSN {ssn} tel {phone}";
+        var recordsAccount = await host.CreateUserAsync(RoleNames.Records);
+        using var records = await host.SignedInAsync(recordsAccount);
+        var id = await ReportedIncidentAsync(records, recordsAccount);
+        var fingerprint = await FingerprintAsync(records, id);
+
+        // A refused attempt (the reference too long) is recorded as well, with no criteria.
+        var tooLong = await Problem.ReadAsync(await AcceptAsync(records, id, fingerprint, reference + new string('x', 40)), HttpStatusCode.BadRequest);
+        Assert.Equal("validation", Problem.Code(tooLong));
+        Assert.DoesNotContain(ssn, tooLong.GetRawText());
+
+        Assert.Equal(HttpStatusCode.NoContent, (await AcceptAsync(records, id, fingerprint, reference)).StatusCode);
+
+        var rows = await host.AuditRowsForAsync(recordsAccount.UserId);
+        Assert.Contains(rows, r => r.RequestName == nameof(RecordNibrsAcceptanceCommand) && r.Outcome == AuditOutcomes.Rejected);
+        var accepted = Assert.Single(rows, r => r.RecordType == "NibrsReport" && r.ActionType == "Accepted");
+        Assert.Equal(AuditSources.Api, accepted.Source);
+        Assert.Contains("[SSN]", accepted.Message);
+        Assert.Contains("[PHONE]", accepted.Message);
+        Assert.All(rows, r =>
+        {
+            Assert.DoesNotContain(ssn, r.Message + r.Payload);
+            Assert.DoesNotContain(phone, r.Message + r.Payload);
+        });
+        Assert.Equal(0, await host.AuditRowsContainingAsync(ssn));
+        Assert.Equal(0, await host.AuditRowsContainingAsync(phone));
+
+        // The record keeps what was typed, and shows it to those who may read the incident, as the page does.
+        Assert.Equal(reference, (await ReportStatusAsync(records, id)).GetProperty("acceptedReference").GetString());
+        // Neither the request nor the command prints it, should a log line quote one.
+        Assert.DoesNotContain(ssn, new RecordNibrsAcceptanceRequest(fingerprint, DateOnly.FromDateTime(DateTime.UtcNow), reference).ToString());
+        Assert.DoesNotContain(ssn, new RecordNibrsAcceptanceCommand(
+            NibrsReportSourceKind.Incident, id, fingerprint, DateOnly.FromDateTime(DateTime.UtcNow), reference).ToString());
+    }
+
+    [Fact]
+    public async Task TheSegmentAnswers_FollowTheIncidentsLockRules_AndTheClearanceTakesNoLock()
+    {
+        var holderAccount = await host.CreateUserAsync(RoleNames.Officer);
+        using var holder = await host.SignedInAsync(holderAccount);
+        using var other = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        using var records = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records));
+        var id = await CreateIncidentAsync(holder);
+        var nibrs = $"/api/v1/incidents/{id}/nibrs";
+
+        // A draft nobody holds is answered without the lock, as on the page.
+        Assert.Equal(HttpStatusCode.NoContent, (await holder.PutAsync($"{nibrs}/cargo-theft", new { cargoTheft = true })).StatusCode);
+        Assert.True((await NibrsAsync(holder, id)).GetProperty("administrative").GetProperty("cargoTheft").GetBoolean());
+
+        // Past Draft, only under the caller's own lock.
+        await host.SetIncidentStatusAsync(id, RecordStatus.Open);
+        var noLock = await Problem.ReadAsync(await holder.PutAsync($"{nibrs}/cargo-theft", new { cargoTheft = false }), HttpStatusCode.Conflict);
+        Assert.Equal("record.lock.required", Problem.Code(noLock));
+        Assert.False(noLock.TryGetProperty("lockedBy", out _));
+        Assert.Equal("record.lock.required", Problem.Code(await Problem.ReadAsync(
+            await holder.PostAsync($"{nibrs}/texas/sexual-assault", Line()), HttpStatusCode.Conflict)));
+
+        Assert.Equal(HttpStatusCode.NoContent, (await holder.PostAsync($"/api/v1/incidents/{id}/lock")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await holder.PutAsync($"{nibrs}/cargo-theft", new { cargoTheft = false })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await holder.PutAsync($"{nibrs}/texas/family-violence", new { @override = false })).StatusCode);
+        var view = await NibrsAsync(holder, id);
+        Assert.False(view.GetProperty("administrative").GetProperty("cargoTheft").GetBoolean());
+        Assert.False(view.GetProperty("texas").GetProperty("familyViolence").GetProperty("override").GetBoolean());
+
+        // Someone else is refused while the holder edits, with the holder named; the clearance too, although it needs no
+        // lock of its own, so it never interleaves with an edit in progress.
+        foreach (var refused in new[]
+                 {
+                     await other.PutAsync($"{nibrs}/cargo-theft", new { cargoTheft = (bool?)null }),
+                     await other.PutAsync($"{nibrs}/texas/family-violence", new { @override = true }),
+                     await records.PutAsync($"{nibrs}/clearance", Clearance()),
+                 })
+        {
+            var problem = await Problem.ReadAsync(refused, HttpStatusCode.Conflict);
+            Assert.Contains(Problem.Code(problem), new[] { "record.locked", "record.lock.ownership" });
+            Assert.Equal(holderAccount.UserId, problem.GetProperty("lockedBy").GetProperty("userId").GetGuid());
+            Assert.Equal(holderAccount.DisplayName, problem.GetProperty("lockedBy").GetProperty("displayName").GetString());
+        }
+
+        // Once it is released, the clearance goes through on the open incident without taking the lock.
+        Assert.Equal(HttpStatusCode.NoContent, (await holder.DeleteAsync($"/api/v1/incidents/{id}/lock")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await records.PutAsync($"{nibrs}/clearance", Clearance("B"))).StatusCode);
+        Assert.Equal("B", (await NibrsAsync(records, id)).GetProperty("administrative").GetProperty("exceptionalClearance").GetString());
+        Assert.False((await JsonAsync(await records.GetAsync($"/api/v1/incidents/{id}/lock"))).GetProperty("isLocked").GetBoolean());
+
+        // Replacing a clearance needs a reason; removing one needs one too (the validators' 400).
+        var noReason = await Problem.ReadAsync(await records.PostAsync($"{nibrs}/clearance/removal", new { }), HttpStatusCode.BadRequest);
+        Assert.True(noReason.GetProperty("errors").TryGetProperty("Reason", out _), noReason.GetRawText());
+        var badClearance = await Problem.ReadAsync(await records.PutAsync($"{nibrs}/clearance", new { code = "Z" }), HttpStatusCode.BadRequest);
+        var fields = badClearance.GetProperty("errors");
+        Assert.True(fields.TryGetProperty("Code", out _) && fields.TryGetProperty("Date", out _)
+                    && fields.TryGetProperty("ConditionsConfirmed", out _) && fields.TryGetProperty("Reason", out _), fields.GetRawText());
+    }
+
+    [Fact]
+    public async Task TheTexasSegments_AreWrittenInATexasAgency()
+    {
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        var id = await CreateIncidentAsync(officer);
+        var lines = $"/api/v1/incidents/{id}/nibrs/texas/sexual-assault";
+
+        Assert.Equal(HttpStatusCode.NoContent, (await officer.PutAsync($"/api/v1/incidents/{id}/nibrs/texas/family-violence", new { @override = true })).StatusCode);
+        Assert.True((await NibrsAsync(officer, id)).GetProperty("texas").GetProperty("familyViolence").GetProperty("override").GetBoolean());
+
+        var added = await officer.PostAsync(lines, Line(1, 1, "01"));
+        var lineId = (await JsonAsync(added, HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        Assert.Equal($"{lines}/{lineId}", added.Headers.Location?.OriginalString);
+        var line = Assert.Single((await NibrsAsync(officer, id)).GetProperty("texas").GetProperty("sexualAssault").EnumerateArray());
+        Assert.Equal(lineId, line.GetProperty("id").GetGuid());
+
+        Assert.Equal(HttpStatusCode.NoContent, (await officer.PutAsync($"{lines}/{lineId}", Line(1, 1, "01", "02"))).StatusCode);
+        line = Assert.Single((await NibrsAsync(officer, id)).GetProperty("texas").GetProperty("sexualAssault").EnumerateArray());
+        Assert.Equal(new[] { "01", "02" }, line.GetProperty("line").GetProperty("codes").EnumerateArray().Select(c => c.GetString()));
+
+        Assert.Equal("nibrs.texas.duplicate-line",
+            Problem.Code(await Problem.ReadAsync(await officer.PostAsync(lines, Line(1, 1, "04")), HttpStatusCode.UnprocessableEntity)));
+        var invalid = await Problem.ReadAsync(await officer.PostAsync(lines, new { victimSequenceNumber = 0, offenderSequenceNumber = 1 }), HttpStatusCode.BadRequest);
+        Assert.True(invalid.GetProperty("errors").TryGetProperty("Line.Codes", out _), invalid.GetRawText());
+        Assert.True(invalid.GetProperty("errors").TryGetProperty("Line.VictimSequenceNumber", out _), invalid.GetRawText());
+
+        // A line the route names that is not on this incident is not found, as a child under its parent is.
+        Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(await officer.PutAsync($"{lines}/{Guid.NewGuid()}", Line()), HttpStatusCode.NotFound)));
+        Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(await officer.DeleteAsync($"{lines}/{Guid.NewGuid()}"), HttpStatusCode.NotFound)));
+        var otherIncident = await CreateIncidentAsync(officer);
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await officer.DeleteAsync($"/api/v1/incidents/{otherIncident}/nibrs/texas/sexual-assault/{lineId}")).StatusCode);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await officer.DeleteAsync($"{lines}/{lineId}")).StatusCode);
+        Assert.Empty((await NibrsAsync(officer, id)).GetProperty("texas").GetProperty("sexualAssault").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task TheTexasRoutes_AreNotFound_ForAnAgencyOutsideTexas()
+    {
+        var oklahoma = Guid.NewGuid();
+        await host.SetAgencySettingAsync(oklahoma, ConfigurationKeys.AgencyState, "OK");
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, oklahoma));
+        var id = await CreateIncidentAsync(officer);
+        var texas = $"/api/v1/incidents/{id}/nibrs/texas";
+
+        foreach (var response in new[]
+                 {
+                     await officer.PutAsync($"{texas}/family-violence", new { @override = true }),
+                     await officer.PostAsync($"{texas}/sexual-assault", Line()),
+                     await officer.PutAsync($"{texas}/sexual-assault/{Guid.NewGuid()}", Line()),
+                     await officer.DeleteAsync($"{texas}/sexual-assault/{Guid.NewGuid()}"),
+                 })
+        {
+            var problem = await Problem.ReadAsync(response, HttpStatusCode.NotFound);
+            Assert.Equal(TexasNibrsAvailability.UnavailableCode, Problem.Code(problem));
+        }
+
+        // The view has no Texas part, and the incident's own answers are still written.
+        var view = await NibrsAsync(officer, id);
+        Assert.Equal(JsonValueKind.Null, view.GetProperty("texas").ValueKind);
+        Assert.Equal("OK", view.GetProperty("administrative").GetProperty("stateCode").GetString());
+        Assert.Equal(HttpStatusCode.NoContent, (await officer.PutAsync($"/api/v1/incidents/{id}/nibrs/cargo-theft", new { cargoTheft = true })).StatusCode);
+    }
+
+    [Fact]
+    public async Task EveryRoute_Is401WithoutASession_AndEveryUnsafeOneNeedsTheAntiforgeryToken()
+    {
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor));
+        var id = await CreateIncidentAsync(officer);
+        using var anonymous = host.NewClient();
+
+        foreach (var (method, url, body) in Routes(id).Append((HttpMethod.Get, "/api/v1/nibrs/queue", null)))
+        {
+            var response = await anonymous.SendAsync(method, url, body, withToken: false);
+            Assert.True(response.StatusCode == HttpStatusCode.Unauthorized, $"{method} {url}: {(int)response.StatusCode}");
+            Assert.Equal("unauthenticated", Problem.Code(await Problem.ReadAsync(response, HttpStatusCode.Unauthorized)));
+        }
+
+        foreach (var (method, url, body) in Routes(id).Where(r => r.Method != HttpMethod.Get))
+        {
+            var response = await officer.SendAsync(method, url, body, withToken: false);
+            Assert.True(response.StatusCode == HttpStatusCode.BadRequest, $"{method} {url}: {(int)response.StatusCode}");
+            Assert.Equal("antiforgery", Problem.Code(await Problem.ReadAsync(response, HttpStatusCode.BadRequest)));
+        }
+
+        // Nothing was written without the token.
+        var view = await NibrsAsync(officer, id);
+        Assert.Equal(JsonValueKind.Null, view.GetProperty("administrative").GetProperty("cargoTheft").ValueKind);
+        Assert.Empty(view.GetProperty("texas").GetProperty("sexualAssault").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task AnotherAgencysIncident_IsNotFoundOnEveryRoute()
+    {
+        var theirsAccount = await host.CreateUserAsync(RoleNames.Supervisor, ApiTestHost.AgencyB);
+        using var theirs = await host.SignedInAsync(theirsAccount);
+        var description = $"Agency B robbery {Guid.NewGuid():N}";
+        var id = await ReportedIncidentAsync(theirs, theirsAccount, description);
+        Assert.Equal(HttpStatusCode.NoContent, (await AcceptAsync(theirs, id, await FingerprintAsync(theirs, id))).StatusCode);
+        using var mine = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor));
+
+        foreach (var (method, url, body) in Routes(id))
+        {
+            var response = await mine.SendAsync(method, url, body);
+            var text = await response.Content.ReadAsStringAsync();
+            Assert.True(response.StatusCode == HttpStatusCode.NotFound, $"{method} {url}: {(int)response.StatusCode} {text}");
+            Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(response, HttpStatusCode.NotFound)));
+            Assert.DoesNotContain(description, text);
+        }
+
+        // Their report is not in this agency's queue, and nothing of theirs changed.
+        Assert.DoesNotContain(Items(await JsonAsync(await mine.GetAsync("/api/v1/nibrs/queue"))), i => i.GetProperty("sourceId").GetGuid() == id);
+        var status = await ReportStatusAsync(theirs, id);
+        Assert.Equal("Accepted", status.GetProperty("status").GetString());
+        Assert.Equal(JsonValueKind.Null, (await NibrsAsync(theirs, id)).GetProperty("administrative").GetProperty("cargoTheft").ValueKind);
+    }
+
+    [Fact]
+    public async Task ARoleWithoutTheRequestsPermission_IsRefused()
+    {
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor));
+        var id = await CreateIncidentAsync(supervisor);
+        using var dispatcher = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Dispatcher));
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        var routes = Routes(id).ToList();
+
+        // incident.write: the segment answers. A dispatcher reads incidents but does not write them.
+        foreach (var (method, url, body) in routes.Where(r => r.Url.Contains("/cargo-theft") || r.Url.Contains("/texas/")))
+            Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(await dispatcher.SendAsync(method, url, body), HttpStatusCode.Forbidden)));
+
+        // incident.clear and nibrs.report: an officer writes incidents but holds neither.
+        foreach (var (method, url, body) in routes.Where(r => r.Url.Contains("/clearance") || r.Url.EndsWith("/acceptance") || r.Url.EndsWith("/deletion")))
+            Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(await officer.SendAsync(method, url, body), HttpStatusCode.Forbidden)));
+        Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(await officer.GetAsync("/api/v1/nibrs/queue"), HttpStatusCode.Forbidden)));
+
+        // incident.read: every default role holds it, so an agency's edited role is needed to take it away.
+        var agency = Guid.NewGuid();
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Dispatcher,
+            RolePermissions.For(RoleNames.Dispatcher).Where(p => p != Permissions.IncidentRead).ToArray());
+        using var withoutRead = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Dispatcher, agency));
+        Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(await withoutRead.GetAsync($"/api/v1/incidents/{id}/nibrs"), HttpStatusCode.Forbidden)));
+
+        // Nothing was written.
+        var view = await NibrsAsync(supervisor, id);
+        Assert.Equal(JsonValueKind.Null, view.GetProperty("administrative").GetProperty("cargoTheft").ValueKind);
+        Assert.Equal(JsonValueKind.Null, view.GetProperty("administrative").GetProperty("exceptionalClearance").ValueKind);
+    }
+
+    [Fact]
+    public async Task TheQueue_FiltersByStatus_Pages_AndLeavesOutReportsTheReaderMayNotRead()
+    {
+        // An agency whose Records role holds nibrs.report but not arrest.read.
+        var agency = Guid.NewGuid();
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Records,
+            RolePermissions.For(RoleNames.Records).Where(p => p != Permissions.ArrestRead).ToArray());
+        var supervisorAccount = await host.CreateUserAsync(RoleNames.Supervisor, agency);
+        using var supervisor = await host.SignedInAsync(supervisorAccount);
+        using var recordsWithoutArrests = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records, agency));
+
+        // Changed since acceptance: an incident whose clearance changed after the state accepted it.
+        var changed = await ReportedIncidentAsync(supervisor, supervisorAccount, "Robbery, cleared later");
+        Assert.Equal(HttpStatusCode.NoContent, (await AcceptAsync(supervisor, changed, await FingerprintAsync(supervisor, changed))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.PutAsync($"/api/v1/incidents/{changed}/nibrs/clearance", Clearance())).StatusCode);
+
+        // Deletion needed: an incident voided after the state accepted it.
+        var voided = await ReportedIncidentAsync(supervisor, supervisorAccount, "Robbery, entered in error");
+        Assert.Equal(HttpStatusCode.NoContent, (await AcceptAsync(supervisor, voided, await FingerprintAsync(supervisor, voided))).StatusCode);
+        await JsonAsync(await supervisor.PostAsync($"/api/v1/incidents/{voided}/void", new { reason = "Entered in error" }));
+
+        // A Group B arrest report (disorderly conduct, 90C) accepted, then changed.
+        var arrest = await GroupBArrestAsync(supervisor, supervisorAccount);
+        var shown = (await host.SendAsAsync(supervisorAccount, new GetArrestNibrsQuery(arrest))).ReportStatus!;
+        await host.SendAsAsync(supervisorAccount, new RecordNibrsAcceptanceCommand(
+            NibrsReportSourceKind.Arrest, arrest, shown.CurrentFingerprint!, DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1), null));
+        await host.SendAsAsync(supervisorAccount, new UpdateArrestNibrsCommand(arrest, DisorderlyConduct("37")));
+
+        var all = await JsonAsync(await supervisor.GetAsync("/api/v1/nibrs/queue"));
+        Assert.Equal(3, all.GetProperty("totalCount").GetInt32());
+        Assert.Equal(
+            new (string?, string?)[] { ("Arrest", "ChangedSinceAcceptance"), ("Incident", "ChangedSinceAcceptance"), ("Incident", "DeletionNeeded") },
+            Items(all).Select(i => (i.GetProperty("sourceKind").GetString(), i.GetProperty("status").GetString())).Order());
+        Assert.Equal("GroupBArrest", Items(all).Single(i => i.GetProperty("sourceId").GetGuid() == arrest).GetProperty("reportType").GetString());
+
+        var deletion = await JsonAsync(await supervisor.GetAsync("/api/v1/nibrs/queue?status=DeletionNeeded"));
+        Assert.Equal(voided, Assert.Single(Items(deletion)).GetProperty("sourceId").GetGuid());
+        var resubmit = await JsonAsync(await supervisor.GetAsync("/api/v1/nibrs/queue?status=ChangedSinceAcceptance"));
+        Assert.Equal(2, resubmit.GetProperty("totalCount").GetInt32());
+
+        // Paged: one a page, the second page holds the other one.
+        var first = await JsonAsync(await supervisor.GetAsync("/api/v1/nibrs/queue?status=ChangedSinceAcceptance&page=1&pageSize=1"));
+        var second = await JsonAsync(await supervisor.GetAsync("/api/v1/nibrs/queue?status=ChangedSinceAcceptance&page=2&pageSize=1"));
+        Assert.Equal((2, 2, 1), (second.GetProperty("totalCount").GetInt32(), second.GetProperty("pageNumber").GetInt32(), second.GetProperty("pageSize").GetInt32()));
+        Assert.NotEqual(Assert.Single(Items(first)).GetProperty("sourceId").GetGuid(), Assert.Single(Items(second)).GetProperty("sourceId").GetGuid());
+
+        // Only the two work statuses, and no more than the largest page.
+        var accepted = await Problem.ReadAsync(await supervisor.GetAsync("/api/v1/nibrs/queue?status=Accepted"), HttpStatusCode.BadRequest);
+        Assert.True(accepted.GetProperty("errors").TryGetProperty("Status", out _), accepted.GetRawText());
+        Assert.Equal("validation", Problem.Code(await Problem.ReadAsync(
+            await supervisor.GetAsync($"/api/v1/nibrs/queue?pageSize={Modules.Records.Application.Common.Paging.ListPaging.MaxPageSize + 1}"),
+            HttpStatusCode.BadRequest)));
+
+        // Without arrest.read the Group B report is neither listed nor counted.
+        var withoutArrests = await JsonAsync(await recordsWithoutArrests.GetAsync("/api/v1/nibrs/queue"));
+        Assert.Equal(2, withoutArrests.GetProperty("totalCount").GetInt32());
+        Assert.All(Items(withoutArrests), i => Assert.Equal("Incident", i.GetProperty("sourceKind").GetString()));
+
+        // Recording the voided incident's deletion takes it out of the queue; recording it twice is refused.
+        var deleted = await supervisor.PostAsync($"/api/v1/incidents/{voided}/nibrs/deletion", new { deletedOn = Yesterday });
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+        Assert.Equal(0, (await JsonAsync(await supervisor.GetAsync("/api/v1/nibrs/queue?status=DeletionNeeded"))).GetProperty("totalCount").GetInt32());
+        Assert.Equal("Deleted", (await ReportStatusAsync(supervisor, voided)).GetProperty("status").GetString());
+        await Problem.ReadAsync(await supervisor.PostAsync($"/api/v1/incidents/{voided}/nibrs/deletion", new { deletedOn = Yesterday }),
+            HttpStatusCode.UnprocessableEntity);
+    }
+
+    [Fact]
+    public async Task TheRoutes_AreInTheOpenApiDocument_WithTheEnumerationsAsStrings()
+    {
+        using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        var document = await JsonAsync(await client.GetAsync("/api/v1/openapi.json"));
+        var paths = document.GetProperty("paths");
+
+        foreach (var (path, methods) in new[]
+                 {
+                     ("/api/v1/incidents/{id}/nibrs", new[] { "get" }),
+                     ("/api/v1/incidents/{id}/nibrs/cargo-theft", ["put"]),
+                     ("/api/v1/incidents/{id}/nibrs/clearance", ["put"]),
+                     ("/api/v1/incidents/{id}/nibrs/clearance/removal", ["post"]),
+                     ("/api/v1/incidents/{id}/nibrs/texas/family-violence", ["put"]),
+                     ("/api/v1/incidents/{id}/nibrs/texas/sexual-assault", ["post"]),
+                     ("/api/v1/incidents/{id}/nibrs/texas/sexual-assault/{lineId}", ["put", "delete"]),
+                     ("/api/v1/incidents/{id}/nibrs/acceptance", ["post"]),
+                     ("/api/v1/incidents/{id}/nibrs/deletion", ["post"]),
+                     ("/api/v1/nibrs/queue", ["get"]),
+                 })
+        {
+            Assert.True(paths.TryGetProperty(path, out var item), path);
+            foreach (var method in methods)
+                Assert.True(item.TryGetProperty(method, out _), $"{method} {path}");
+        }
+
+        var schemas = document.GetProperty("components").GetProperty("schemas");
+        Assert.Equal(new[] { "Accepted", "ChangedSinceAcceptance", "DeletionNeeded", "Deleted" },
+            schemas.GetProperty(nameof(NibrsReportStatus)).GetProperty("enum").EnumerateArray().Select(v => v.GetString()));
+        // No example carries a confirmation number.
+        Assert.DoesNotContain("\"example\"", schemas.GetProperty(nameof(RecordNibrsAcceptanceRequest)).GetRawText());
+    }
+
+    /// <summary>
+    /// An opened arrest for disorderly conduct (90C, Group B) with its NIBRS arrestee fields, its lock held by
+    /// <paramref name="account"/>: a Group B Arrest Report with the arrest as its primary record.
+    /// </summary>
+    private async Task<Guid> GroupBArrestAsync(ApiClient client, TestAccount account)
+    {
+        var arrest = await CreateArrestAsync(client);
+        await JsonAsync(await client.PostAsync($"/api/v1/arrests/{arrest}/open"));
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync($"/api/v1/arrests/{arrest}/lock")).StatusCode);
+        await host.SendAsAsync(account, new UpdateArrestNibrsCommand(arrest, DisorderlyConduct("36")));
+        return arrest;
+    }
+
+    private static NibrsArresteeDetails DisorderlyConduct(string age) => new()
+    {
+        TypeOfArrest = "O", ArrestOffenseCode = "90C", ArmedWith = [new NibrsWeapon("01")], Age = age, Sex = "M", Race = "W",
+    };
+}
