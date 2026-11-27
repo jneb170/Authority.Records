@@ -12,6 +12,7 @@ using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.History;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Matching;
 
 namespace Modules.Records.Application.Vehicles.Commands;
 
@@ -203,6 +204,7 @@ public sealed class UpdateVehicleDetailsHandler : IRequestHandler<UpdateVehicleD
         var wasIdentified = vehicle.IsIdentified;
         var vinBefore = vehicle.VinState == VehicleVinStates.Known ? vehicle.Vin : null;
         var numbersBefore = VehicleReasonRules.NumbersOf(vehicle).ToList();
+        var (makeBefore, yearBefore) = (vehicle.MakeCode, vehicle.ModelYear);
         var newWarnings = vehicle.NewVinWarnings(details);
 
         var changed = vehicle.UpdateDetails(details, _modificationContext, request.VinOverrideReason);
@@ -229,18 +231,22 @@ public sealed class UpdateVehicleDetailsHandler : IRequestHandler<UpdateVehicleD
 
         // D10 applies when the save sets or changes the VIN, not to every correction of a vehicle already indexed. A
         // make or year change can lift the contradiction that let this vehicle keep another vehicle's VIN, so the VIN
-        // rule (and only it) is applied again then: otherwise a second save would walk around Block.
+        // rule (and only it) is applied again to each vehicle with this VIN that the save makes agree: otherwise a second
+        // save would walk around Block. A correction that leaves the two told apart is not asked about again.
         var vinAfter = vehicle.VinState == VehicleVinStates.Known ? vehicle.Vin : null;
         var vinChanged = vinAfter is not null && !string.Equals(vinAfter, vinBefore, StringComparison.Ordinal);
-        var makeOrYearChanged = vinAfter is not null && !vinChanged
-            && (changed.Contains(nameof(Vehicle.MakeCode)) || changed.Contains(nameof(Vehicle.ModelYear)));
+        var nowAgreeing = vinAfter is not null && !vinChanged
+                          && (changed.Contains(nameof(Vehicle.MakeCode)) || changed.Contains(nameof(Vehicle.ModelYear)))
+            ? scored.Where(s => s.HasSameVin && !s.IsContradicted
+                                && VehicleMatcher.Contradicts(makeBefore, yearBefore, s.Candidate.MakeCode, s.Candidate.ModelYear))
+                .ToList()
+            : [];
         var overridden = vinChanged
             ? await VehicleDuplicateCheck.CheckAsync(
                 _db, _tenantProvider, settings, scored, request.ReviewedMatchVehicleIds, request.NotDuplicateReason, cancellationToken)
-            : makeOrYearChanged
+            : nowAgreeing.Count > 0
             ? await VehicleDuplicateCheck.CheckAsync(
-                _db, _tenantProvider, settings, scored.Where(s => s.HasSameVin).ToList(), request.ReviewedMatchVehicleIds,
-                request.NotDuplicateReason, cancellationToken)
+                _db, _tenantProvider, settings, nowAgreeing, request.ReviewedMatchVehicleIds, request.NotDuplicateReason, cancellationToken)
             : VehicleDuplicateCheckResult.None;
 
         VehicleVinOverrideAudit.AddIfOverridden(_db, _tenantProvider, vehicle, newWarnings, request.VinOverrideReason);
@@ -339,15 +345,16 @@ public sealed class VehiclePlateHandlers :
             await VehicleRules.AgencyTodayAsync(_db, agencyId, cancellationToken));
         await _db.SaveChangesAsync(cancellationToken);
 
-        // The plate's cross-references: other vehicles with this plate, and the make or year that set them apart.
-        // The VIN is left out of the probe so that only the plate narrows the search.
-        var probe = new Modules.Records.Domain.Matching.VehicleMatchProfile
+        // The plate's cross-references: other vehicles with this plate, scored against the whole vehicle (its VIN, make and
+        // year say whether they are the same one), as its cross-references are. Only vehicles the plate matched are listed.
+        var probe = VehicleMatchFinder.ProfileOf(vehicle) with
         {
-            MakeCode = vehicle.MakeCode,
-            ModelYear = vehicle.ModelYear,
+            OwnerAppliedNumber = null,
             Plates = [new(recorded.Number, recorded.StateCode, recorded.IsCurrent, recorded.PlateTypeCode)]
         };
-        var scored = await new VehicleMatchFinder(_db).FindAsync(vehicle.JurisdictionId, probe, vehicle.Id, cancellationToken);
+        var scored = (await new VehicleMatchFinder(_db).FindAsync(vehicle.JurisdictionId, probe, vehicle.Id, cancellationToken))
+            .Where(s => s.HasPlateEvidence)
+            .ToList();
         return new RecordVehiclePlateResult(recorded.Id,
             await VehicleMatchFinder.ToDtosAsync(_db, _tenantProvider, scored, cancellationToken));
     }
@@ -441,6 +448,22 @@ public sealed class VehicleDeleteHandlers : IRequestHandler<SoftDeleteVehicleCom
             .Include(v => v.Plates)
             .FirstOrDefaultAsync(v => v.Id == request.VehicleId && v.JurisdictionId == jurisdictionId, cancellationToken)
             ?? throw new InvalidOperationException("Vehicle not found.");
+
+        // A vehicle given this VIN while this one was deleted: under Block, restoring would leave two vehicles with one
+        // conforming VIN and nothing to tell them apart (D10), so the restore is refused and the other vehicle offered.
+        if (vehicle.IsDeleted && vehicle.VinState == VehicleVinStates.Known
+            && (await VehicleSettings.GetAsync(_db, _tenantProvider.GetAgencyId(), cancellationToken)).DuplicateVinMatch
+               == VehicleDuplicateVinMatchModes.Block)
+        {
+            var twins = (await new VehicleMatchFinder(_db)
+                    .FindAsync(jurisdictionId, VehicleMatchFinder.ProfileOf(vehicle), vehicle.Id, cancellationToken))
+                .Where(s => s.HasSameVin && !s.IsContradicted)
+                .ToList();
+            if (twins.Count > 0)
+                throw new PossibleDuplicateVehicleException(
+                    await VehicleMatchFinder.ToDtosAsync(_db, _tenantProvider, twins, cancellationToken),
+                    reasonRequired: false, reasonMissing: false, vinIndexed: true, blocked: true);
+        }
 
         vehicle.Restore(_tenantProvider.GetUserId());
         await _db.SaveChangesAsync(cancellationToken);

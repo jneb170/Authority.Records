@@ -12,6 +12,18 @@ namespace Modules.Records.Application.Vehicles;
 /// <summary>A scored candidate, before it becomes a DTO.</summary>
 internal sealed record ScoredVehicleCandidate(VehicleReadModel Candidate, VehicleMatchResult Result)
 {
+    /// <summary>The candidate's plates not removed, current and past, as the finder read them.</summary>
+    public IReadOnlyList<string> PlateNumbers { get; init; } = [];
+
+    /// <summary>Whether the evidence includes a plate.</summary>
+    public bool HasPlateEvidence => Result.Evidence.Any(e => PlateEvidence.Contains(e));
+
+    private static readonly MatchEvidence[] PlateEvidence =
+    [
+        VehicleMatchEvidence.SamePlateCurrent, VehicleMatchEvidence.SamePlatePast,
+        VehicleMatchEvidence.SamePlateNoState, VehicleMatchEvidence.SameDealerPlate
+    ];
+
     /// <summary>Same conforming VIN (D10's VIN rule).</summary>
     public bool HasSameVin => Result.Evidence.Contains(VehicleMatchEvidence.SameVin);
 
@@ -102,9 +114,14 @@ internal sealed class VehicleMatchFinder
                 MakeCode = r.MakeCode,
                 ModelYear = r.ModelYear,
                 Plates = plates[r.Id].ToList()
-            })))
+            }))
+            {
+                PlateNumbers = plates[r.Id].Select(p => p.Number).ToList()
+            })
             .Where(s => s.Result.IsCandidate)
-            .OrderByDescending(s => s.Result.Score)
+            // Strength first: a cross-reference with another VIN can score as high as a strong match but is only supporting.
+            .OrderByDescending(s => s.Result.Strength)
+            .ThenByDescending(s => s.Result.Score)
             .ThenByDescending(s => s.Candidate.RecordNumber)
             .ToList();
     }

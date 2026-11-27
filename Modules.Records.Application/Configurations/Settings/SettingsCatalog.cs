@@ -504,7 +504,8 @@ public static class SettingsCatalog
             Description = "What creating a vehicle, or saving a new VIN on one, does when the VIN passes the check digit and another vehicle " +
                           "in the jurisdiction already has it. Block refuses and offers the existing vehicle, unless its make or model year " +
                           "contradicts the match (a cloned VIN, a keying error), which needs a reason; RequireReason always allows it with " +
-                          "a reason. The reason is audited.",
+                          "a reason. The reason is audited. The same rule applies when a save of the make or model year makes such a " +
+                          "vehicle agree with the other, and Block also refuses to restore a deleted vehicle whose VIN another has since.",
             Kind = SettingKind.Choice,
             AllowedValues = Choices((VehicleDuplicateVinMatchModes.Block, "Refuse and offer the existing vehicle"),
                                     (VehicleDuplicateVinMatchModes.RequireReason, "Allow it with a reason")),

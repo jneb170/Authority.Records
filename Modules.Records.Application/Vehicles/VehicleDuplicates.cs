@@ -50,7 +50,7 @@ public sealed class PossibleDuplicateVehicleException : Exception, IAuditSubject
     {
         var numbers = string.Join(", ", matches.Select(m => $"No. {m.RecordNumber}"));
         if (blocked)
-            return $"This VIN is already on vehicle {numbers}. Use that vehicle instead of adding another.";
+            return $"This VIN is already on vehicle {numbers}, and nothing sets the two apart. Use that vehicle rather than keep two records of one vehicle.";
         return reasonMissing
             ? $"Give a reason for saving this vehicle although it matches vehicle {numbers}."
             : $"This vehicle may already be in the vehicle index as vehicle {numbers}. Check each one, then use it or confirm this is a different vehicle.";

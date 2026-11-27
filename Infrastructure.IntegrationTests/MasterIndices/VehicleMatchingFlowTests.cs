@@ -203,6 +203,7 @@ public sealed class VehicleMatchingFlowTests : MasterIndexHarness
         var reference = Assert.Single(recorded.CrossReferences);
         Assert.Equal(first.Id, reference.VehicleId);
         Assert.True(reference.HasConflicts); // a different make and year: the plate moved, or one entry is wrong
+        Assert.Equal(MatchStrength.Supporting, reference.Strength); // scored against the whole vehicle, its VIN included
 
         // Two different conforming VINs are two vehicles, so as cross-references they are listed with the conflict, at
         // supporting strength, never as possible duplicates.
@@ -246,20 +247,60 @@ public sealed class VehicleMatchingFlowTests : MasterIndexHarness
             () => Send(new UpdateVehicleDetailsCommand(clone.Id, Accord(make: "HOND"))));
         Assert.True(refused.Blocked);
         Assert.Equal(first.Id, Assert.Single(refused.Matches).VehicleId);
+        Assert.DoesNotContain("adding", refused.Message);
 
-        // A year change that leaves the make contradicting it needs the review and a reason again.
-        var again = await Assert.ThrowsAsync<PossibleDuplicateVehicleException>(
-            () => Send(new UpdateVehicleDetailsCommand(clone.Id, Accord(make: "TOYT", year: 2004))));
-        Assert.False(again.Blocked);
-        Assert.True(again.ReasonRequired);
-        await Send(new UpdateVehicleDetailsCommand(clone.Id, Accord(make: "TOYT", year: 2004),
-            ReviewedMatchVehicleIds: [first.Id], NotDuplicateReason: "Still the cloned car"));
+        // A correction that leaves the two told apart, of either vehicle, is not asked about again.
+        await Send(new UpdateVehicleDetailsCommand(clone.Id, Accord(make: "TOYT", year: 2004)));
+        await Send(new UpdateVehicleDetailsCommand(first.Id, Accord(year: 2004)));
+
+        // A year that lifts the contradiction is refused as a make is.
+        var older = await Send(new CreateVehicleCommand(Accord(year: 2010),
+            ReviewedMatchVehicleIds: [first.Id, clone.Id], NotDuplicateReason: "Rebuilt title, another car"));
+        var byYear = await Assert.ThrowsAsync<PossibleDuplicateVehicleException>(
+            () => Send(new UpdateVehicleDetailsCommand(older.Id, Accord(year: 2005))));
+        Assert.True(byYear.Blocked);
+        Assert.Equal(first.Id, Assert.Single(byYear.Matches).VehicleId);
 
         // A change to anything else is not matched.
         await Send(new UpdateVehicleDetailsCommand(clone.Id, Accord(make: "TOYT", year: 2004) with { Model = "Camry" }));
-        Assert.Equal(
-            [VehicleDuplicateOverrideAudit.Actions.Created, VehicleDuplicateOverrideAudit.Actions.MakeOrYearChanged],
-            (await OverrideAuditActionsAsync()).Order());
+        Assert.Equal([VehicleDuplicateOverrideAudit.Actions.Created, VehicleDuplicateOverrideAudit.Actions.Created],
+            await OverrideAuditActionsAsync());
+    }
+
+    [Fact]
+    public async Task RestoringAVehicle_WhoseVinAnotherHasSince_IsRefusedUnderBlock()
+    {
+        ActAs(UserA, AgencyA);
+        var first = await Send(new CreateVehicleCommand(Accord()));
+        await Send(new SoftDeleteVehicleCommand(first.Id));
+        var second = await Send(new CreateVehicleCommand(Accord()));
+
+        var refused = await Assert.ThrowsAsync<PossibleDuplicateVehicleException>(() => Send(new RestoreVehicleCommand(first.Id)));
+        Assert.True(refused.Blocked);
+        Assert.Equal(second.Id, Assert.Single(refused.Matches).VehicleId);
+
+        // Once the other is gone, the restore goes through.
+        await Send(new SoftDeleteVehicleCommand(second.Id));
+        await Send(new RestoreVehicleCommand(first.Id));
+        Assert.NotNull(await Send(new GetVehicleByIdQuery(first.Id)));
+    }
+
+    [Fact]
+    public async Task AReason_IsReadAsWords_SoAShortNumberInsideAWordOrADate_IsNotRefused()
+    {
+        ActAs(UserA, AgencyA);
+        var rental = await Send(new CreateVehicleCommand(Accord(null) with { OwnerAppliedNumber = "RENT" }, Plate("AB01234")));
+        var fleet = await Send(new CreateVehicleCommand(Accord(null, make: "FORD") with { OwnerAppliedNumber = "5202" }, Plate("AB01234"),
+            ReviewedMatchVehicleIds: [rental.Id]));
+
+        ActAs(UserB, AgencyB);
+        var chevy = await Send(new CreateVehicleCommand(Accord(null, make: "CHEV"), Plate("AB01234"),
+            ReviewedMatchVehicleIds: [rental.Id, fleet.Id], NotDuplicateReason: "A different car; its title is dated 4/5/2021"));
+
+        // The plate's other reading is still refused.
+        var refused = await Assert.ThrowsAsync<DomainException>(() => Send(new CreateVehicleCommand(Accord(null, make: "DODG"), Plate("AB01234"),
+            ReviewedMatchVehicleIds: [rental.Id, fleet.Id, chevy.Id], NotDuplicateReason: "Plate ABO 1234 moved from the rental")));
+        Assert.Equal("vehicle.reason.number", refused.Code);
     }
 
     [Fact]
