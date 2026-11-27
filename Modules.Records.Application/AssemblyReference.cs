@@ -83,6 +83,10 @@ namespace Modules.Records.Application
             services.TryAddScoped<Domain.Abstractions.ILocalTimeEntryPolicyProvider, LocalTimeEntryPolicyProvider>();
             services.TryAddScoped<IAgencyWallClock, AgencyWallClock>();
 
+            // Release copies (roadmap 1.19): an incident's releasable elements and the protections read to decide.
+            // Transient, like the AppDbContext it reads through, so two requests on one circuit never share a context.
+            services.TryAddTransient<Release.Copies.IncidentReleaseBuilder>();
+
             return services;
         }
     }

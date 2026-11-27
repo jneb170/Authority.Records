@@ -68,7 +68,14 @@ PostgreSQL, keeping every id, in one transaction, then moves the identity sequen
 when neither database holds a row (the cutover, or a start after one whose import failed). To rehearse it
 locally: run the SQLite demo once, copy `$DEMO_WORK_DIR/data/db/auth.db` aside, then start with
 `LegacyAuthImport__SqlitePath=<the copy> scripts/run-local-demo.sh --fresh --postgres` and look for `Copied … row(s)`
-in `app.log` **[run]**. PR 8 removes it.
+in `app.log` **[run]**. PR 8 removes it. The accounts readers (`UserLookupService` and the directories) take an
+accounts context per call (`AccountsContextLease`), since the home page's sections looked names up at once.
+
+**Before PR 6: the shared-context sweep.** The administration services take a lease per call too, and the two charge
+validators that read the database a context per validation. `Modules.Records.UI.Tests/Architecture/ScopedContextHolderTests`
+reads the host's registrations and fails when a service keeps a context its scope's concurrent requests would share,
+without needing PostgreSQL. The `PostgreSQL smoke` workflow runs on every push to master, and on a pull request only
+when it changes something outside `web/`, `Documents/`, `.claude/` and Markdown files.
 
 **PR 5 (built before PR 3).** The demo's compose file has a `db` container
 (`postgres:16-bookworm`, volume `pg-data`, on an internal network only the app shares), and
