@@ -26,9 +26,9 @@ namespace Modules.Records.UI.Services.Audit;
 /// address as its token (<see cref="AuditCriteria.SerializeArguments"/>);</item>
 /// <item>the records the call was about (a <c>userId</c>, an agency's or jurisdiction's <c>id</c>) or returned;</item>
 /// <item>the outcome: a failed <see cref="IdentityResult"/> is <c>Denied</c> for an out-of-agency or demo-account
-/// refusal, <c>NotFound</c> for a missing user and <c>Rejected</c> otherwise, with its error codes; <c>false</c> or a
-/// failed <c>(Success, Error)</c> is <c>Rejected</c> unless the error says why; a <c>null</c> read is
-/// <c>NotFound</c>; an exception is classified as a MediatR request's is.</item>
+/// refusal, <c>NotFound</c> for a missing user and <c>Rejected</c> otherwise, with its error codes; a change's
+/// <c>false</c>, or a failed <c>(Success, Error)</c>, is <c>Rejected</c> unless the error says why (a read's flag is its
+/// answer); a <c>null</c> read is <c>NotFound</c>; an exception is classified as a MediatR request's is.</item>
 /// </list>
 /// <para>
 /// A method whose name starts with <c>Get</c> or <c>Is</c> is a read and fails closed when its row cannot be written
@@ -216,7 +216,8 @@ public class AdminServiceAuditProxy<TService> : DispatchProxy where TService : c
                 return Identity(identity);
             case ITuple { Length: 2 } pair when pair[0] is bool success:
                 return success ? (AuditOutcomes.Succeeded, null) : (Refusal(pair[1] as string), null);
-            case bool success:
+            // A read's flag is its answer (IsDemoAccount: no), not a refusal; a change's false is one.
+            case bool success when !isRead:
                 return (success ? AuditOutcomes.Succeeded : AuditOutcomes.Rejected, null);
             case null when isRead:
                 return (AuditOutcomes.NotFound, null);

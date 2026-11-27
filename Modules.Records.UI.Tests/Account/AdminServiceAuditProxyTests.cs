@@ -111,6 +111,16 @@ public sealed class AdminServiceAuditProxyTests : IDisposable
     }
 
     [Fact]
+    public async Task A_read_that_answers_no_is_a_successful_read()
+    {
+        var user = await _host.CreateUserAsync("officer@example.test");
+
+        Assert.False(await Users(Super()).IsDemoAccountAsync(user.Id));
+
+        Assert.Equal(AuditOutcomes.Succeeded, Assert.Single(_rows.Entries).Outcome);
+    }
+
+    [Fact]
     public async Task A_read_whose_row_cannot_be_written_is_refused()
     {
         await _host.CreateUserAsync("officer@example.test");
