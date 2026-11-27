@@ -91,7 +91,8 @@ internal sealed class AccountChangeReader(
         string? TargetId,
         string Payload,
         string Outcome = AuditOutcomes.Succeeded,
-        string Severity = "Information");
+        string Severity = "Information",
+        IReadOnlyList<Guid>? AlsoTell = null);
 
     private readonly Guid _correlationId = correlationId ?? Guid.NewGuid();
 
@@ -102,9 +103,9 @@ internal sealed class AccountChangeReader(
     public async Task<IReadOnlyList<AuditAccessEntry>> ReadAsync(CancellationToken cancellationToken)
     {
         context.ChangeTracker.DetectChanges();
-        var entries = context.ChangeTracker.Entries()
+        var entries = WithoutReplacedRows(context.ChangeTracker.Entries()
             .Where(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted)
-            .ToList();
+            .ToList());
         if (entries.Count == 0)
             return [];
 
@@ -149,7 +150,9 @@ internal sealed class AccountChangeReader(
             ["Step"] = step,
             ["Errors"] = new JsonArray(codes.Select(c => (JsonNode?)JsonValue.Create(c)).ToArray()),
         }.ToJsonString();
-        var outcome = codes.Contains(nameof(IdentityErrorDescriber.ConcurrencyFailure)) ? AuditOutcomes.Conflict : AuditOutcomes.Rejected;
+        var outcome = codes.Contains(nameof(IdentityErrorDescriber.ConcurrencyFailure)) ? AuditOutcomes.Conflict
+            : codes.Any(c => c is "DemoAccount" or "OutsideAgency") ? AuditOutcomes.Denied
+            : AuditOutcomes.Rejected;
         var change = new Change(AccountActions.PasswordChangeFailed, $"{verb} ({string.Join(", ", codes)}).",
             [UserSubject(user.Id)], TargetKind.User, user.Id, payload, outcome, "Warning");
         return await AttributeAsync([change], cancellationToken);
@@ -165,6 +168,9 @@ internal sealed class AccountChangeReader(
         Outcome = AuditOutcomes.Succeeded,
         Severity = "Warning",
         OccurredOnUtc = TruncatedNow(),
+        // With no detail there is no account to attribute it to, so it goes to the actor's agency (D19).
+        JurisdictionId = actor.AgencyId is null ? null : actor.JurisdictionId,
+        AgencyId = actor.AgencyId,
         UserId = actor.UserId,
         Source = origin.Source,
         ClientAddress = origin.ClientAddress,
@@ -190,8 +196,13 @@ internal sealed class AccountChangeReader(
                 return [new Change(AccountActions.AccountCreated, "Account created.", subject, TargetKind.User, user.Id,
                     FieldsPayload(entry, p => p.CurrentValue, passwordSet: user.PasswordHash is not null))];
             case EntityState.Deleted:
+            {
+                // The database removes its roles, claims and tokens with it, so the row names the roles it held.
+                var payload = JsonNode.Parse(FieldsPayload(entry, p => p.OriginalValue, passwordSet: null))!.AsObject();
+                payload["Roles"] = new JsonArray((await RolesOfAsync(user.Id, cancellationToken)).Select(r => (JsonNode?)JsonValue.Create(r)).ToArray());
                 return [new Change(AccountActions.AccountDeleted, "Account deleted.", subject, TargetKind.User, user.Id,
-                    FieldsPayload(entry, p => p.OriginalValue, passwordSet: null), Severity: "Warning")];
+                    payload.ToJsonString(), Severity: "Warning")];
+            }
         }
 
         var changed = await ChangedAsync(entry, cancellationToken);
@@ -208,6 +219,7 @@ internal sealed class AccountChangeReader(
                 AuditingUserManager.PasswordSteps.Changed => "Password changed, with the current password.",
                 AuditingUserManager.PasswordSteps.Reset => "Password reset.",
                 AuditingUserManager.PasswordSteps.Added => "Password set.",
+                AuditingUserManager.PasswordSteps.Rehashed => "Password re-hashed in a newer format; the password did not change.",
                 _ => password.From is null ? "Password set." : password.To is null ? "Password removed." : "Password changed.",
             };
             result.Add(new Change(AccountActions.PasswordChanged, message, subject, TargetKind.User, user.Id,
@@ -229,7 +241,16 @@ internal sealed class AccountChangeReader(
             rest.Clear();
 
         if (rest.Count > 0)
-            result.Add(new Change(AccountActions.AccountChanged, AccountMessage(rest), subject, TargetKind.User, user.Id, DiffPayload(rest)));
+        {
+            // The stamp beside another column is that column's (a deactivation rotates it): the message names the change.
+            var named = rest.Count > 1 ? rest.Where(c => c.Name != nameof(ApplicationUser.SecurityStamp)).ToList() : rest;
+            // A move between agencies is told to both, whatever else the account is (D19).
+            IReadOnlyList<Guid>? alsoTell = rest.Find(c => c.Name == nameof(ApplicationUser.AgencyId)) is { } moved
+                ? new[] { moved.From, moved.To }.OfType<Guid>().ToList()
+                : null;
+            result.Add(new Change(AccountActions.AccountChanged, AccountMessage(named), subject, TargetKind.User, user.Id, DiffPayload(rest),
+                AlsoTell: alsoTell));
+        }
 
         return result;
     }
@@ -315,7 +336,8 @@ internal sealed class AccountChangeReader(
                 return new Change(AccountActions.AgencyMembershipChanged,
                     entry.State == EntityState.Deleted ? $"Removed from agency {code}." : $"Added to agency {code}.",
                     [UserSubject(membership.UserId), AuditSubject.ById(AuditSubjects.Agency, membership.AgencyId)],
-                    TargetKind.User, membership.UserId, Serialize([("AgencyId", membership.AgencyId)]));
+                    TargetKind.User, membership.UserId, Serialize([("AgencyId", membership.AgencyId)]),
+                    AlsoTell: [membership.AgencyId]);
             }
 
             case Agency agency:
@@ -426,6 +448,35 @@ internal sealed class AccountChangeReader(
     private static AuditSubject UserSubject(string userId) =>
         Guid.TryParse(userId, out var id) ? AuditSubject.ById(AuditSubjects.User, id) : new AuditSubject(AuditSubjects.User, null, null);
 
+    /// <summary>
+    /// Leaves out a row removed and added back unchanged in the same save, which is how a service that replaces a
+    /// user's agency memberships or roles wholesale saves the ones it keeps: nothing about them changed.
+    /// </summary>
+    private static List<EntityEntry> WithoutReplacedRows(List<EntityEntry> entries)
+    {
+        static object? Key(EntityEntry e) => e.Entity switch
+        {
+            ApplicationUserAgency m => (nameof(ApplicationUserAgency), m.UserId, m.AgencyId.ToString()),
+            IdentityUserRole<string> r => (nameof(IdentityUserRole<string>), r.UserId, r.RoleId),
+            IdentityUserClaim<string> c => (nameof(IdentityUserClaim<string>), c.UserId, $"{c.ClaimType}\u0001{c.ClaimValue}"),
+            _ => null,
+        };
+
+        var removed = entries.Where(e => e.State == EntityState.Deleted).Select(Key).OfType<object>().ToHashSet();
+        var added = entries.Where(e => e.State == EntityState.Added).Select(Key).OfType<object>().ToHashSet();
+        var unchanged = removed.Intersect(added).ToHashSet();
+        return unchanged.Count == 0
+            ? entries
+            : entries.Where(e => e.State is not (EntityState.Added or EntityState.Deleted) || Key(e) is not { } key || !unchanged.Contains(key)).ToList();
+    }
+
+    private async Task<IReadOnlyList<string>> RolesOfAsync(string userId, CancellationToken cancellationToken) =>
+        await context.Set<IdentityUserRole<string>>().AsNoTracking()
+            .Where(ur => ur.UserId == userId)
+            .Join(context.Set<IdentityRole>().AsNoTracking(), ur => ur.RoleId, r => r.Id, (_, r) => r.Name ?? r.Id)
+            .OrderBy(n => n)
+            .ToListAsync(cancellationToken);
+
     // ------------------------------------------------------------------
     // Lookups
     // ------------------------------------------------------------------
@@ -493,6 +544,7 @@ internal sealed class AccountChangeReader(
 
         var agencyIds = userAgencies.Values.SelectMany(a => a)
             .Concat(jurisdictionAgencies.Values.SelectMany(a => a))
+            .Concat(changes.SelectMany(c => c.AlsoTell ?? []))
             .Concat(changes.Where(c => c.Target == TargetKind.Agency).Select(c => Guid.Parse(c.TargetId!)));
         var agencies = await AgenciesAsync(agencyIds, cancellationToken);
 
@@ -506,6 +558,7 @@ internal sealed class AccountChangeReader(
                 TargetKind.Jurisdiction => jurisdictionAgencies.GetValueOrDefault(Guid.Parse(change.TargetId!)) ?? [],
                 _ => [],
             };
+            owners = owners.Concat(change.AlsoTell ?? []);
             var attributed = new List<(Guid? Jurisdiction, Guid? Agency)>();
             foreach (var agencyId in owners.Distinct())
             {

@@ -99,14 +99,35 @@ public sealed class TypedTextAuditTests
     }
 
     [Fact]
+    public void A_prints_recipient_and_an_exports_filter_are_masked_in_their_messages()
+    {
+        // Typed by the user who printed or exported (roadmap 1.7), so masked like a reason (from PR 4b part 2's review).
+        var print = new RecordOutputRecordedDomainEvent(Guid.NewGuid(), 2026, 7, RecordOutputs.Print, RecordOutputs.Completed,
+            "IncidentReport", "Pdf", "Incident", Guid.NewGuid(), 10023, null, "Jane Roe " + Phone, null, null, null, Guid.NewGuid());
+        var export = print with
+        {
+            Kind = RecordOutputs.Export, OutputType = "NameList", Format = "Csv", Recipient = null,
+            FilterDescription = "name contains \"" + Ssn + "\"", RowCount = 3,
+        };
+
+        foreach (var output in new IDomainEvent[] { print, export })
+        {
+            var entry = AuditLogEntryFactory.CreateFromDomainEvent(output, Guid.NewGuid(), Guid.NewGuid());
+            Assert.DoesNotContain(Ssn, entry.Message + entry.Payload);
+            Assert.DoesNotContain(Phone, entry.Message + entry.Payload);
+        }
+    }
+
+    [Fact]
     public void No_typed_text_is_written_into_a_message_unmasked()
     {
         // Any reason the factory puts in a message goes through Scrubbed(...). A new message that interpolates one
         // directly fails here, whichever event it is for.
         var source = File.ReadAllText(Path.Combine(SolutionRoot(), "Shared.Infrastructure", "Audit", "AuditLogEntryFactory.cs"));
-        const string names = "Reason|Comments?|Notes?|Remarks|Explanation|Justification";
+        const string names = "Reason|Comments?|Notes?|Remarks|Explanation|Justification|Recipient|FilterDescription";
 
         var direct = Regex.Matches(source, @"\{[A-Za-z_][\w.]*\.(" + names + @")\}")
+            .Concat(Regex.Matches(source, @"\+\s*[A-Za-z_][\w.]*\.(" + names + @")\b"))
             .Concat(Regex.Matches(source, @"(?<!Scrubbed\()ReadProperty\(domainEvent, ""(" + names + @")""\)"))
             .Select(m => m.Value)
             .ToList();

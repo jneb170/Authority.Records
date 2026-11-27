@@ -179,6 +179,89 @@ public sealed class AccountAuditTests : IDisposable
     }
 
     [Fact]
+    public async Task A_membership_removed_and_added_back_in_one_save_is_no_change()
+    {
+        // UserManagementService.UpdateAsync replaces a user's memberships wholesale; the ones it keeps did not change.
+        var user = await CreateUserAsync("officer@example.com");
+        await WithDbAsync(db => db.UserAgencies.Add(ApplicationUserAgency.Create(user.Id, _agencyB)));
+        _audit.Clear();
+
+        await WithDbAsync(async db =>
+        {
+            db.UserAgencies.RemoveRange(await db.UserAgencies.Where(m => m.UserId == user.Id).ToListAsync());
+            db.UserAgencies.Add(ApplicationUserAgency.Create(user.Id, _agencyB));
+        });
+
+        Assert.Empty(AccountRows);
+    }
+
+    [Fact]
+    public async Task A_deactivation_that_rotates_the_stamp_reads_as_a_deactivation()
+    {
+        // As UserManagementService deactivates: the flag and a new security stamp in one save.
+        var user = await CreateUserAsync("officer@example.com");
+        _audit.Clear();
+
+        await WithUsersAsync(async users =>
+        {
+            var loaded = (await users.FindByIdAsync(user.Id))!;
+            loaded.IsActive = false;
+            Assert.True((await users.UpdateSecurityStampAsync(loaded)).Succeeded);
+        });
+
+        var row = Assert.Single(AccountRows);
+        Assert.Equal("Account deactivated.", row.Message);
+        Assert.Contains("SecurityStamp", JsonDocument.Parse(row.Payload).RootElement.GetProperty("Changed").EnumerateArray().Select(e => e.GetString()));
+    }
+
+    [Fact]
+    public async Task A_password_rehashed_when_checked_says_the_password_did_not_change()
+    {
+        var user = await CreateUserAsync("officer@example.com");
+        var old = new PasswordHasher<ApplicationUser>(Microsoft.Extensions.Options.Options.Create(
+            new PasswordHasherOptions { CompatibilityMode = PasswordHasherCompatibilityMode.IdentityV2 }));
+        await WithDbAsync(async db => (await db.Users.SingleAsync(u => u.Id == user.Id)).PasswordHash = old.HashPassword(user, Password));
+        _audit.Clear();
+
+        await WithUsersAsync(async users => Assert.True(await users.CheckPasswordAsync((await users.FindByIdAsync(user.Id))!, Password)));
+
+        var row = Assert.Single(AccountRows);
+        Assert.Equal(AccountActions.PasswordChanged, row.ActionType);
+        Assert.Equal("Password re-hashed in a newer format; the password did not change.", row.Message);
+    }
+
+    [Fact]
+    public async Task A_super_leaving_an_agency_is_told_to_that_agency()
+    {
+        var user = await CreateUserAsync("officer@example.com");
+        await WithRolesAsync(roles => roles.CreateAsync(new IdentityRole(RoleNames.Super)));
+        await WithUsersAsync(async users => await users.AddToRoleAsync((await users.FindByIdAsync(user.Id))!, RoleNames.Super));
+        await WithDbAsync(db => db.UserAgencies.Add(ApplicationUserAgency.Create(user.Id, _agencyB)));
+        _audit.Clear();
+
+        await WithDbAsync(async db => db.UserAgencies.Remove(await db.UserAgencies.SingleAsync(m => m.UserId == user.Id)));
+
+        var row = Assert.Single(AccountRows);
+        Assert.Equal("Removed from agency TCSO.", row.Message);
+        Assert.Equal(_agencyB, row.AgencyId);
+    }
+
+    [Fact]
+    public async Task A_deleted_account_names_the_roles_it_held()
+    {
+        // The database deletes its roles with it, so they are named on the account's row.
+        var user = await CreateUserAsync("officer@example.com");
+        await WithRolesAsync(roles => roles.CreateAsync(new IdentityRole("Supervisor")));
+        await WithUsersAsync(async users => await users.AddToRoleAsync((await users.FindByIdAsync(user.Id))!, "Supervisor"));
+        _audit.Clear();
+
+        await WithUsersAsync(async users => Assert.True((await users.DeleteAsync((await users.FindByIdAsync(user.Id))!)).Succeeded));
+
+        var row = Assert.Single(AccountRows, r => r.ActionType == AccountActions.AccountDeleted);
+        Assert.Equal(["Supervisor"], JsonDocument.Parse(row.Payload).RootElement.GetProperty("Roles").EnumerateArray().Select(e => e.GetString()));
+    }
+
+    [Fact]
     public async Task A_users_own_password_change_is_one_row_without_the_password()
     {
         var user = await CreateUserAsync("officer@example.com");

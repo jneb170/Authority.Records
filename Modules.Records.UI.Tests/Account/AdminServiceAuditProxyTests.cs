@@ -28,7 +28,7 @@ public sealed class AdminServiceAuditProxyTests : IDisposable
     private static readonly Guid AdminAgency = Guid.NewGuid();
     private static readonly Guid AdminUser = Guid.NewGuid();
 
-    private readonly IdentityTestHost _host = new();
+    private readonly IdentityTestHost _host = new(auditAccountChanges: true);
     private readonly Rows _rows = new();
 
     public static TheoryData<Type> Services => [typeof(IUserManagementService), typeof(IAgencyManagementService), typeof(IJurisdictionManagementService)];
@@ -261,10 +261,14 @@ public sealed class AdminServiceAuditProxyTests : IDisposable
         var user = await _host.CreateUserAsync("officer@example.test");
         var self = Guid.Parse(user.Id);
 
+        var before = _host.AuditRows.Count;
+
         var result = await Users(Outsider(), actor: self).ChangePasswordAsync(user.Id, current, "N3w-Passw0rd!");
 
         Assert.Equal(succeeds, result.Succeeded);
         Assert.Empty(_rows.Entries);
+        var row = Assert.Single(_host.AuditRows.Skip(before), r => r.Category == AuditCategories.Account);
+        Assert.Equal(succeeds ? AccountActions.PasswordChanged : AccountActions.PasswordChangeFailed, row.ActionType);
     }
 
     [Fact]

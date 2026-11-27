@@ -115,8 +115,21 @@ public sealed class AccountAuditInterceptor(IServiceProvider services) : SaveCha
         // reads the scope's modification context, which takes its user when it is first built. Built here, in a scope
         // that has not yet said who is acting (the demo seeder creates its accounts, then acts as one), it would keep
         // no user for the rest of that scope.
-        await using var scope = services.GetRequiredService<IServiceScopeFactory>().CreateAsyncScope();
-        var writer = scope.ServiceProvider.GetService<IAuditWriter>();
+        AsyncServiceScope scope;
+        IAuditWriter? writer;
+        try
+        {
+            scope = services.GetRequiredService<IServiceScopeFactory>().CreateAsyncScope();
+            writer = scope.ServiceProvider.GetService<IAuditWriter>();
+        }
+        catch (Exception exception)
+        {
+            // The change is committed: this save must not fail now.
+            Logger.LogCritical(exception, "The audit writer could not be built, so {Count} account change rows were not written.", rows.Count);
+            return;
+        }
+
+        await using var _ = scope;
         if (writer is null)
         {
             Logger.LogCritical("No audit writer is registered, so {Count} account change rows were not written.", rows.Count);

@@ -130,7 +130,7 @@ internal static partial class AuditLogEntryFactory
     /// SSN- or phone-shaped run is replaced as in search text (<see cref="AuditCriteria.ScrubFreeText"/>). A property
     /// of an event is typed text when it holds text and its name ends in one of these.
     /// </summary>
-    [System.Text.RegularExpressions.GeneratedRegex(@"(Reason|Comments?|Notes?|Remarks|Explanation|Justification)$",
+    [System.Text.RegularExpressions.GeneratedRegex(@"(Reason|Comments?|Notes?|Remarks|Explanation|Justification|Recipient|FilterDescription)$",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
     private static partial System.Text.RegularExpressions.Regex TypedTextName();
 
@@ -823,13 +823,13 @@ internal static partial class AuditLogEntryFactory
         {
             var subject = e.SubjectRecordNumber is { } n ? $" (record {n})" : "";
             var sections = string.IsNullOrEmpty(e.Sections) ? "" : "; " + e.Sections.Replace(",", ", ", StringComparison.Ordinal);
-            var recipient = string.IsNullOrEmpty(e.Recipient) ? "" : $" for {e.Recipient}";
+            var recipient = string.IsNullOrEmpty(e.Recipient) ? "" : $" for {Scrubbed(e.Recipient)}";
             return new AuditLogMetadata("Information", e.SubjectRecordType ?? "Record", "Printed",
                 Truncate($"{label}{subject} {(prepared ? "prepared for printing" : "printed")} ({format}{sections}){recipient}. Output {number}.",
                     AuditMessageMaxLength));
         }
 
-        var filter = string.IsNullOrEmpty(e.FilterDescription) ? "" : "; " + e.FilterDescription;
+        var filter = string.IsNullOrEmpty(e.FilterDescription) ? "" : "; " + Scrubbed(e.FilterDescription);
         if (e.Outcome == RecordOutputs.Refused)
         {
             return new AuditLogMetadata("Warning", "Export", "ExportRefused",

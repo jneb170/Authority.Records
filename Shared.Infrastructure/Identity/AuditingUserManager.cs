@@ -43,6 +43,9 @@ public sealed class AuditingUserManager(
 
         /// <summary>Set on an account that had none.</summary>
         public const string Added = "Added";
+
+        /// <summary>The same password, re-hashed in a newer format when it was checked.</summary>
+        public const string Rehashed = "Rehashed";
     }
 
     private static readonly AsyncLocal<string?> Step = new();
@@ -59,6 +62,16 @@ public sealed class AuditingUserManager(
     public override Task<IdentityResult> AddPasswordAsync(ApplicationUser user, string password) =>
         RecordedAsync(PasswordSteps.Added, user, () => base.AddPasswordAsync(user, password));
 
+    /// <summary>
+    /// A check that finds the password hashed in an older format saves it re-hashed: the same password, so the row says
+    /// so rather than "Password changed" (the demo seeder checks its administrator's password on every start).
+    /// </summary>
+    public override async Task<bool> CheckPasswordAsync(ApplicationUser user, string password)
+    {
+        Step.Value ??= PasswordSteps.Rehashed;
+        return await base.CheckPasswordAsync(user, password);
+    }
+
     private async Task<IdentityResult> RecordedAsync(string step, ApplicationUser user, Func<Task<IdentityResult>> change)
     {
         AccountChangeWatch.MarkRecorded();
@@ -70,8 +83,9 @@ public sealed class AuditingUserManager(
         {
             result = await change();
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        catch (Exception exception)
         {
+            // A cancelled or failed attempt is recorded too: the watching proxy was told this layer records it.
             await RecordRefusalAsync(step, user, IdentityResult.Failed(new IdentityError { Code = exception.GetType().Name }));
             throw;
         }
@@ -96,7 +110,19 @@ public sealed class AuditingUserManager(
             await using var scope = services.GetRequiredService<IServiceScopeFactory>().CreateAsyncScope();
             var writer = scope.ServiceProvider.GetRequiredService<IAuditWriter>();
             foreach (var row in rows)
-                await writer.WriteAsync(row, timeout.Token);
+            {
+                // Each agency's row on its own, so one that fails does not take the others with it.
+                try
+                {
+                    using var rowTimeout = new CancellationTokenSource(AuditWriteLimits.WriteTimeout);
+                    await writer.WriteAsync(row, rowTimeout.Token);
+                }
+                catch (Exception exception)
+                {
+                    log?.LogCritical(exception,
+                        "Audit logging failed for a refused password change. CJIS AU-5 requires audit staff to be alerted.");
+                }
+            }
         }
         catch (Exception exception)
         {
