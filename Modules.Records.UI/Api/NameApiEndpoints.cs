@@ -12,6 +12,7 @@ using Modules.Records.Application.Names.Commands.SoftDeleteName;
 using Modules.Records.Application.Names.Commands.TakeOverNameLock;
 using Modules.Records.Application.Names.Queries.GetNameById;
 using Modules.Records.Application.Names.Queries.GetNameByRecordNumber;
+using Modules.Records.Application.Names.Queries.GetNameProposedUpdates;
 using Modules.Records.Application.Names.Queries.GetNamesPage;
 using Modules.Records.Application.Names.Queries.SearchNames;
 using Modules.Records.UI.Helpers;
@@ -146,6 +147,13 @@ public static class NameApiEndpoints
 
             if (!string.IsNullOrWhiteSpace(stored?.SocialSecurityNumber) && SsnMask.Mask(stored.SocialSecurityNumber) == sent)
                 command = command with { SocialSecurityNumber = stored.SocialSecurityNumber };
+            // Applying a proposed update (1.25 PR 12a): the masked SSN it was answered with, and its id, take its
+            // number. Only a proposal waiting on this name, read under the caller's own name.read.
+            else if (request.SocialSecurityNumberProposalId is { } proposalId && stored is not null
+                     && (await sender.Send(new GetNameProposedUpdatesQuery(id), ct)).FirstOrDefault(p => p.Id == proposalId) is { } proposal
+                     && !string.IsNullOrWhiteSpace(proposal.Values.SocialSecurityNumber)
+                     && SsnMask.Mask(proposal.Values.SocialSecurityNumber) == sent)
+                command = command with { SocialSecurityNumber = proposal.Values.SocialSecurityNumber };
         }
 
         return await ChangeAsync(command, id, sender, users, user, ct);
@@ -183,7 +191,7 @@ public static class NameApiEndpoints
     private static Task<IResult> TakeOverLockAsync(Guid id, TakeOverRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
         ApiRecordWrites.SendAsync(new TakeOverNameLockCommand(id, request.Reason ?? string.Empty, request.ExpectedHolderUserId), Locked(id, sender), sender, users, user, ct);
 
-    private static LockedRecord Locked(Guid id, ISender sender) => new(LockableRecord.Name, id, async ct =>
+    internal static LockedRecord Locked(Guid id, ISender sender) => new(LockableRecord.Name, id, async ct =>
         await sender.Send(new GetNameByIdQuery(id), ct) is { } name
             ? new LockState(name.IsLocked, name.LockedByUserId)
             : null, "jurisdiction");

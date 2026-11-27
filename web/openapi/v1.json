@@ -3291,6 +3291,437 @@
       "MatchStrength": {
         "type": "integer"
       },
+      "NameAdditionalDateOfBirthDto": {
+        "properties": {
+          "dateOfBirth": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/NameDetailProvenanceDto"
+          }
+        },
+        "required": [
+          "id",
+          "dateOfBirth",
+          "provenance"
+        ],
+        "type": "object"
+      },
+      "NameAddressDto": {
+        "properties": {
+          "addressText": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "addressTypeId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "addressTypeLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fromDate": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "locationId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "locationRecordNumber": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/NameDetailProvenanceDto"
+          },
+          "toDate": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "locationId",
+          "locationRecordNumber",
+          "addressText",
+          "addressTypeId",
+          "addressTypeLabel",
+          "fromDate",
+          "toDate",
+          "provenance"
+        ],
+        "type": "object"
+      },
+      "NameAddressRequest": {
+        "properties": {
+          "addressTypeId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fromDate": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "locationId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "toDate": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "locationId"
+        ],
+        "type": "object"
+      },
+      "NameAliasDto": {
+        "properties": {
+          "aliasTypeId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "aliasTypeLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "firstName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "lastOrBusinessName": {
+            "type": "string"
+          },
+          "middleName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/NameDetailProvenanceDto"
+          }
+        },
+        "required": [
+          "id",
+          "aliasTypeId",
+          "aliasTypeLabel",
+          "lastOrBusinessName",
+          "firstName",
+          "middleName",
+          "provenance"
+        ],
+        "type": "object"
+      },
+      "NameAliasRequest": {
+        "properties": {
+          "aliasTypeId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "firstName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lastOrBusinessName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "middleName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "aliasTypeId",
+          "lastOrBusinessName"
+        ],
+        "type": "object"
+      },
+      "NameDateOfBirthRequest": {
+        "properties": {
+          "dateOfBirth": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "dateOfBirth"
+        ],
+        "type": "object"
+      },
+      "NameDescriptorEntryDto": {
+        "properties": {
+          "effectiveDate": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "eyeColorId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "eyeColorLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "hairColorId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "hairColorLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "heightInches": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "isCurrent": {
+            "type": "boolean"
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/NameDetailProvenanceDto"
+          },
+          "skinToneId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "skinToneLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "weightLbs": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "effectiveDate",
+          "isCurrent",
+          "heightInches",
+          "weightLbs",
+          "hairColorId",
+          "hairColorLabel",
+          "eyeColorId",
+          "eyeColorLabel",
+          "skinToneId",
+          "skinToneLabel",
+          "provenance"
+        ],
+        "type": "object"
+      },
+      "NameDescriptorsRequest": {
+        "properties": {
+          "effectiveDate": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "eyeColorId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "hairColorId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "heightInches": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "skinToneId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "weightLbs": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "effectiveDate"
+        ],
+        "type": "object"
+      },
+      "NameDescriptorsResponse": {
+        "properties": {
+          "entryId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "profile": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/NameProfileDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "entryId",
+          "profile"
+        ],
+        "type": "object"
+      },
+      "NameDetailProvenanceDto": {
+        "properties": {
+          "recordedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "recordedByUserId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "sourceNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sourceOwnerId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sourceOwnerType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sourceRecordNumber": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "recordedAtUtc",
+          "recordedByUserId",
+          "sourceOwnerType",
+          "sourceOwnerId",
+          "sourceRecordNumber",
+          "sourceNumber"
+        ],
+        "type": "object"
+      },
       "NameDto": {
         "properties": {
           "agencyId": {
@@ -3591,6 +4022,230 @@
         ],
         "type": "object"
       },
+      "NameEmailDto": {
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/NameDetailProvenanceDto"
+          }
+        },
+        "required": [
+          "id",
+          "address",
+          "provenance"
+        ],
+        "type": "object"
+      },
+      "NameEmailRequest": {
+        "properties": {
+          "address": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "address"
+        ],
+        "type": "object"
+      },
+      "NameEmployerDto": {
+        "properties": {
+          "employerName": {
+            "type": "string"
+          },
+          "employerNameId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "employerRecordNumber": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "fromDate": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "occupation": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/NameDetailProvenanceDto"
+          },
+          "toDate": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "employerName",
+          "employerNameId",
+          "employerRecordNumber",
+          "occupation",
+          "fromDate",
+          "toDate",
+          "provenance"
+        ],
+        "type": "object"
+      },
+      "NameEmployerRequest": {
+        "properties": {
+          "employerName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "employerNameId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fromDate": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "occupation": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "toDate": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "employerName"
+        ],
+        "type": "object"
+      },
+      "NameIdentifierDto": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "identifierTypeCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "identifierTypeId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "identifierTypeLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "issuingAuthority": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/NameDetailProvenanceDto"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "identifierTypeId",
+          "identifierTypeCode",
+          "identifierTypeLabel",
+          "value",
+          "issuingAuthority",
+          "provenance"
+        ],
+        "type": "object"
+      },
+      "NameIdentifierRequest": {
+        "properties": {
+          "identifierTypeId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "issuingAuthority": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "notDuplicateReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reviewedMatchNameIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "value": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "identifierTypeId",
+          "value"
+        ],
+        "type": "object"
+      },
       "NameListParameters": {
         "properties": {
           "dateOfBirthFrom": {
@@ -3768,6 +4423,401 @@
           "strength",
           "hasConflicts",
           "evidence"
+        ],
+        "type": "object"
+      },
+      "NameProfileDto": {
+        "properties": {
+          "additionalDatesOfBirth": {
+            "items": {
+              "$ref": "#/components/schemas/NameAdditionalDateOfBirthDto"
+            },
+            "type": "array"
+          },
+          "addresses": {
+            "items": {
+              "$ref": "#/components/schemas/NameAddressDto"
+            },
+            "type": "array"
+          },
+          "aliases": {
+            "items": {
+              "$ref": "#/components/schemas/NameAliasDto"
+            },
+            "type": "array"
+          },
+          "descriptorHistory": {
+            "items": {
+              "$ref": "#/components/schemas/NameDescriptorEntryDto"
+            },
+            "type": "array"
+          },
+          "emails": {
+            "items": {
+              "$ref": "#/components/schemas/NameEmailDto"
+            },
+            "type": "array"
+          },
+          "employers": {
+            "items": {
+              "$ref": "#/components/schemas/NameEmployerDto"
+            },
+            "type": "array"
+          },
+          "identifiers": {
+            "items": {
+              "$ref": "#/components/schemas/NameIdentifierDto"
+            },
+            "type": "array"
+          },
+          "nameId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "scarsMarksTattoos": {
+            "items": {
+              "$ref": "#/components/schemas/NameScarMarkTattooDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "nameId",
+          "aliases",
+          "additionalDatesOfBirth",
+          "identifiers",
+          "scarsMarksTattoos",
+          "addresses",
+          "emails",
+          "employers",
+          "descriptorHistory"
+        ],
+        "type": "object"
+      },
+      "NameProfileItemResponse": {
+        "properties": {
+          "itemId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "profile": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/NameProfileDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "itemId",
+          "profile"
+        ],
+        "type": "object"
+      },
+      "NameProposedUpdateDto": {
+        "properties": {
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "proposedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "proposedByAgencyId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "proposedByUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "source": {
+            "type": "string"
+          },
+          "values": {
+            "$ref": "#/components/schemas/NameProposedValues"
+          }
+        },
+        "required": [
+          "id",
+          "source",
+          "proposedAtUtc",
+          "proposedByUserId",
+          "proposedByAgencyId",
+          "fields",
+          "values"
+        ],
+        "type": "object"
+      },
+      "NameProposedValues": {
+        "properties": {
+          "dateOfBirth": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "deceasedDate": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "driversLicenseNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "driversLicenseStateId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ethnicityId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "eyeColorId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fingerprintClassification": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "firstName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "hairColorId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "heightInches": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "isCitizen": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "localNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "middleName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "modusOperandi": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "otherPhone": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "otherPhoneExtension": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "placeOfBirth": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "primaryPhone": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "primaryPhoneExtension": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "raceId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sexId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "skinToneId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "socialSecurityNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "suffixId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "weightLbs": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "workPhone": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "workPhoneExtension": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "NameScarMarkTattooDto": {
+        "properties": {
+          "bodyLocationId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "bodyLocationLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/NameDetailProvenanceDto"
+          },
+          "typeId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "typeLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "typeId",
+          "typeLabel",
+          "bodyLocationId",
+          "bodyLocationLabel",
+          "description",
+          "provenance"
+        ],
+        "type": "object"
+      },
+      "NameScarMarkTattooRequest": {
+        "properties": {
+          "bodyLocationId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "typeId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "typeId",
+          "bodyLocationId",
+          "description"
         ],
         "type": "object"
       },
@@ -5817,6 +6867,20 @@
         },
         "type": "object"
       },
+      "ResolveProposedUpdateRequest": {
+        "properties": {
+          "applied": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        },
+        "required": [
+          "applied"
+        ],
+        "type": "object"
+      },
       "ReturnReviewRequest": {
         "properties": {
           "comments": {
@@ -6905,6 +7969,13 @@
             ]
           },
           "socialSecurityNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "socialSecurityNumberProposalId": {
+            "format": "uuid",
             "type": [
               "null",
               "string"
@@ -10950,6 +12021,40 @@
         ]
       }
     },
+    "/api/v1/name-proposed-updates/{proposalId}/resolve": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "proposalId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolveProposedUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Mark a proposed update applied (its details saved through PUT /names/{id}, under the name's lock) or dismiss it",
+        "tags": [
+          "Names"
+        ]
+      }
+    },
     "/api/v1/names": {
       "get": {
         "description": "Every filter is optional; nameContains matches the last or business, first and middle names. pageSize defaults to 50; over 200 is a 400. Names merged into another record are left out.",
@@ -11373,6 +12478,798 @@
         ]
       }
     },
+    "/api/v1/names/{id}/addresses": {
+      "post": {
+        "description": "Answers the detail's id and the profile. A detail the name already has is not added again: its id comes back. The address is a location in the Master Location Index; choosing a new one needs location.read.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NameAddressRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NameProfileItemResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Add an address to the name",
+        "tags": [
+          "Names"
+        ]
+      }
+    },
+    "/api/v1/names/{id}/addresses/{itemId}": {
+      "delete": {
+        "description": "The detail is kept in the name's history as removed. Removing one already removed changes nothing.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "itemId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Remove an address from the name",
+        "tags": [
+          "Names"
+        ]
+      },
+      "put": {
+        "description": "Replaces every field of the detail. An item id that is not on the name, or was removed, is a 404. The address is a location in the Master Location Index; choosing a new one needs location.read.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "itemId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NameAddressRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NameProfileItemResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Correct an address on the name",
+        "tags": [
+          "Names"
+        ]
+      }
+    },
+    "/api/v1/names/{id}/aliases": {
+      "post": {
+        "description": "Answers the detail's id and the profile. A detail the name already has is not added again: its id comes back.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NameAliasRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NameProfileItemResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Add an alias to the name",
+        "tags": [
+          "Names"
+        ]
+      }
+    },
+    "/api/v1/names/{id}/aliases/{itemId}": {
+      "delete": {
+        "description": "The detail is kept in the name's history as removed. Removing one already removed changes nothing.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "itemId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Remove an alias from the name",
+        "tags": [
+          "Names"
+        ]
+      },
+      "put": {
+        "description": "Replaces every field of the detail. An item id that is not on the name, or was removed, is a 404.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "itemId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NameAliasRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NameProfileItemResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Correct an alias on the name",
+        "tags": [
+          "Names"
+        ]
+      }
+    },
+    "/api/v1/names/{id}/dates-of-birth": {
+      "post": {
+        "description": "Answers the detail's id and the profile. A detail the name already has is not added again: its id comes back.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NameDateOfBirthRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NameProfileItemResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Add another date of birth to the name",
+        "tags": [
+          "Names"
+        ]
+      }
+    },
+    "/api/v1/names/{id}/dates-of-birth/{itemId}": {
+      "delete": {
+        "description": "The detail is kept in the name's history as removed. Removing one already removed changes nothing.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "itemId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Remove another date of birth from the name",
+        "tags": [
+          "Names"
+        ]
+      },
+      "put": {
+        "description": "Replaces every field of the detail. An item id that is not on the name, or was removed, is a 404.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "itemId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NameDateOfBirthRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NameProfileItemResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Correct another date of birth on the name",
+        "tags": [
+          "Names"
+        ]
+      }
+    },
+    "/api/v1/names/{id}/descriptors": {
+      "put": {
+        "description": "The newest entry is the name's current description; an older date is kept as history. entryId is null when nothing changed.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NameDescriptorsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NameDescriptorsResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Record the name's description (height, weight, hair, eyes, skin tone) as of a date",
+        "tags": [
+          "Names"
+        ]
+      }
+    },
+    "/api/v1/names/{id}/emails": {
+      "post": {
+        "description": "Answers the detail's id and the profile. A detail the name already has is not added again: its id comes back.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NameEmailRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NameProfileItemResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Add an e-mail address to the name",
+        "tags": [
+          "Names"
+        ]
+      }
+    },
+    "/api/v1/names/{id}/emails/{itemId}": {
+      "delete": {
+        "description": "The detail is kept in the name's history as removed. Removing one already removed changes nothing.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "itemId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Remove an e-mail address from the name",
+        "tags": [
+          "Names"
+        ]
+      },
+      "put": {
+        "description": "Replaces every field of the detail. An item id that is not on the name, or was removed, is a 404.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "itemId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NameEmailRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NameProfileItemResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Correct an e-mail address on the name",
+        "tags": [
+          "Names"
+        ]
+      }
+    },
+    "/api/v1/names/{id}/employers": {
+      "post": {
+        "description": "Answers the detail's id and the profile. A detail the name already has is not added again: its id comes back. employerNameId links a business in the Master Name Index; choosing a new one needs name.read.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NameEmployerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NameProfileItemResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Add an employer to the name",
+        "tags": [
+          "Names"
+        ]
+      }
+    },
+    "/api/v1/names/{id}/employers/{itemId}": {
+      "delete": {
+        "description": "The detail is kept in the name's history as removed. Removing one already removed changes nothing.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "itemId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Remove an employer from the name",
+        "tags": [
+          "Names"
+        ]
+      },
+      "put": {
+        "description": "Replaces every field of the detail. An item id that is not on the name, or was removed, is a 404. employerNameId links a business in the Master Name Index; choosing a new one needs name.read.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "itemId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NameEmployerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NameProfileItemResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Correct an employer on the name",
+        "tags": [
+          "Names"
+        ]
+      }
+    },
+    "/api/v1/names/{id}/identifiers": {
+      "post": {
+        "description": "Answers the detail's id and the profile. A detail the name already has is not added again: its id comes back. A Social Security Number is refused: it goes in the name's own SSN field. A state identification number is checked for duplicates as a create is (409 name.possible-duplicate, then send reviewedMatchNameIds and, when asked, notDuplicateReason).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NameIdentifierRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NameProfileItemResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Add an identifier other than the name's own to the name",
+        "tags": [
+          "Names"
+        ]
+      }
+    },
+    "/api/v1/names/{id}/identifiers/{itemId}": {
+      "delete": {
+        "description": "The detail is kept in the name's history as removed. Removing one already removed changes nothing.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "itemId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Remove an identifier other than the name's own from the name",
+        "tags": [
+          "Names"
+        ]
+      },
+      "put": {
+        "description": "Replaces every field of the detail. An item id that is not on the name, or was removed, is a 404. A Social Security Number is refused: it goes in the name's own SSN field. A state identification number is checked for duplicates as a create is (409 name.possible-duplicate, then send reviewedMatchNameIds and, when asked, notDuplicateReason).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "itemId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NameIdentifierRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NameProfileItemResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Correct an identifier other than the name's own on the name",
+        "tags": [
+          "Names"
+        ]
+      }
+    },
     "/api/v1/names/{id}/lock": {
       "delete": {
         "parameters": [
@@ -11508,6 +13405,73 @@
         ]
       }
     },
+    "/api/v1/names/{id}/profile": {
+      "get": {
+        "description": "An address's text and record number are left out for a reader who may not read locations, and a source report another agency's or another type's reader may not see shows its type only.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NameProfileDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The name's aliases, other dates of birth, identifiers, scars, marks and tattoos, addresses, e-mail addresses, employers and dated description",
+        "tags": [
+          "Names"
+        ]
+      }
+    },
+    "/api/v1/names/{id}/proposed-updates": {
+      "get": {
+        "description": "A proposed SSN is masked (***-**-1234). To apply it, send that masked value as the save's socialSecurityNumber with the proposal's id as socialSecurityNumberProposalId.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/NameProposedUpdateDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Details other records proposed for the name, waiting to be applied or dismissed, oldest first",
+        "tags": [
+          "Names"
+        ]
+      }
+    },
     "/api/v1/names/{id}/restore": {
       "post": {
         "parameters": [
@@ -11537,6 +13501,131 @@
           }
         },
         "summary": "Restore a deleted name",
+        "tags": [
+          "Names"
+        ]
+      }
+    },
+    "/api/v1/names/{id}/scars-marks-tattoos": {
+      "post": {
+        "description": "Answers the detail's id and the profile. A detail the name already has is not added again: its id comes back.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NameScarMarkTattooRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NameProfileItemResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Add a scar, mark or tattoo to the name",
+        "tags": [
+          "Names"
+        ]
+      }
+    },
+    "/api/v1/names/{id}/scars-marks-tattoos/{itemId}": {
+      "delete": {
+        "description": "The detail is kept in the name's history as removed. Removing one already removed changes nothing.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "itemId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Remove a scar, mark or tattoo from the name",
+        "tags": [
+          "Names"
+        ]
+      },
+      "put": {
+        "description": "Replaces every field of the detail. An item id that is not on the name, or was removed, is a 404.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "itemId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NameScarMarkTattooRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NameProfileItemResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Correct a scar, mark or tattoo on the name",
         "tags": [
           "Names"
         ]
@@ -13027,6 +15116,9 @@
       "name": "Arrests"
     },
     {
+      "name": "Names"
+    },
+    {
       "name": "Modules"
     },
     {
@@ -13034,9 +15126,6 @@
     },
     {
       "name": "Prints and exports"
-    },
-    {
-      "name": "Names"
     },
     {
       "name": "Locations"

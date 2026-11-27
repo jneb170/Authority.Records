@@ -123,28 +123,35 @@ internal static class NameProfileRules
             throw new InvalidOperationException(SocialSecurityNumberMessage);
     }
 
+    /// <param name="unchanged">The location the detail already holds: kept without <c>location.read</c>. A newly chosen
+    /// one needs it (roadmap 1.3: a link needs its record's read permission, 1.25 PR 12a), and is refused as not found.</param>
     public static async Task EnsureLocationExistsAsync(
         IApplicationDbContext db,
         ITenantProvider tenantProvider,
         Guid locationId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Guid? unchanged = null)
     {
         var jurisdictionId = tenantProvider.GetJurisdictionId();
-        if (!await db.Locations.AnyAsync(l => l.Id == locationId && l.JurisdictionId == jurisdictionId, cancellationToken))
+        if ((locationId != unchanged && !db.Access.CanReadLocations)
+            || !await db.Locations.AnyAsync(l => l.Id == locationId && l.JurisdictionId == jurisdictionId, cancellationToken))
             throw new InvalidOperationException("Location record not found.");
     }
 
+    /// <param name="unchanged">The business the employer already links: kept without <c>name.read</c>. A newly chosen
+    /// one needs it (roadmap 1.3, 1.25 PR 12a), and is refused as the business not being in the index.</param>
     public static async Task EnsureBusinessNameAsync(
         IApplicationDbContext db,
         ITenantProvider tenantProvider,
         Guid? employerNameId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Guid? unchanged = null)
     {
         if (employerNameId is not { } id)
             return;
 
         var jurisdictionId = tenantProvider.GetJurisdictionId();
-        if (!await db.Names.AnyAsync(
+        if ((id != unchanged && !db.Access.CanReadNames) || !await db.Names.AnyAsync(
                 n => n.Id == id && n.JurisdictionId == jurisdictionId && n.NameType == NameTypes.Business && n.MergedIntoNameId == null,
                 cancellationToken))
             throw new InvalidOperationException("The employer must be a business in the name index.");

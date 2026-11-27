@@ -25,7 +25,9 @@ public sealed class SaveNameEmployerHandler : IRequestHandler<SaveNameEmployerCo
     public async Task<Guid> Handle(SaveNameEmployerCommand request, CancellationToken cancellationToken)
     {
         var name = await NameProfileRules.LoadAsync(_dbContext, _tenantProvider, request.NameId, NameProfileItemKinds.Employer, cancellationToken);
-        await NameProfileRules.EnsureBusinessNameAsync(_dbContext, _tenantProvider, request.EmployerNameId, cancellationToken);
+        var existing = name.Employers.FirstOrDefault(i => i.Id == request.ItemId);
+        await NameProfileRules.EnsureBusinessNameAsync(_dbContext, _tenantProvider, request.EmployerNameId, cancellationToken,
+            unchanged: existing?.EmployerNameId);
         var source = await NameProfileRules.ResolveSourceAsync(_dbContext, request.SourceOwnerType, request.SourceOwnerId, cancellationToken);
 
         Guid id;

@@ -316,6 +316,17 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
     }
 
     /// <summary>The SSN an arrest's arrestee snapshot stores, read from the table: what the API never answers in full.</summary>
+    /// <summary>Test check only: the SSN a name stores, which no answer carries in full.</summary>
+    public async Task<string?> StoredNameSsnAsync(Guid nameId)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT SocialSecurityNumber FROM Names WHERE upper(Id) = upper($id)";
+        command.Parameters.AddWithValue("$id", nameId.ToString());
+        return await command.ExecuteScalarAsync() as string;
+    }
+
     public async Task<string?> StoredArrestSnapshotSsnAsync(Guid arrestId)
     {
         await using var connection = new SqliteConnection(AppConnection);
