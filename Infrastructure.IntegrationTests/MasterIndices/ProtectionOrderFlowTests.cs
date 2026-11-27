@@ -685,7 +685,7 @@ public sealed class ProtectionOrderFlowTests : MasterIndexHarness
         await Send(new LinkRelatedProtectionOrderCommand(first.Id, new(second.Id, ProtectionOrderRelationKind.OtherSideOf)));
         var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new LinkRelatedProtectionOrderCommand(first.Id,
             new(elsewhere.Id, ProtectionOrderRelationKind.Related))));
-        Assert.Equal("Protection order not found.", refused.Message);
+        Assert.Equal("The other protection order was not found.", refused.Message);
         await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new TerminateProtectionOrderCommand(first.Id,
             new(ProtectionOrderTerminationKind.Superseded, AgencyToday(), AgencyToday(), ProtectionOrderSource.CourtOrClerk, SupersedingOrderId: elsewhere.Id))));
 
@@ -754,10 +754,18 @@ public sealed class ProtectionOrderFlowTests : MasterIndexHarness
         await Send(new RecordProtectionOrderServiceCommand(created.Id, new(null, ProtectionOrderServiceOutcome.Served, AgencyToday(),
             ServedByUserId: UserA, Place: "Front porch, " + HiddenStreet.ToUpperInvariant())));
 
+        // The officer who recorded it sees what they wrote: withholding it from them would tell them it matched.
+        var own = Assert.Single((await Send(new GetProtectionOrderByIdQuery(created.Id)))!.History.Service);
+        Assert.Equal("Front porch, " + HiddenStreet.ToUpperInvariant(), own.Place);
+        Assert.False(own.PlaceWithheld);
+
+        // Any other reader without the confidential details has it withheld.
+        ActAs(UserB, AgencyA);
         var seen = Assert.Single((await Send(new GetProtectionOrderByIdQuery(created.Id)))!.History.Service);
         Assert.Null(seen.Place);
         Assert.True(seen.PlaceWithheld);
 
+        ActAs(UserA, AgencyA);
         ActWith(RecordsClerk);
         var confidential = (await Send(new GetProtectionOrderConfidentialDetailsQuery(created.Id)))!;
         Assert.Contains(HiddenStreet.ToUpperInvariant(), Assert.Single(confidential.ServicePlaces).Place);

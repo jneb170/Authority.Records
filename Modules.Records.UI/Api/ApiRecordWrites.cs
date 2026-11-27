@@ -254,5 +254,10 @@ internal sealed record LockState(bool IsLocked, Guid? LockedByUserId);
 internal sealed record LockedRecord(LockableRecord Record, Guid Id, Func<CancellationToken, Task<LockState?>> ReadLock, string Scope = "agency")
 {
     /// <summary>The record type as the problem details name it ("incident", "name").</summary>
-    public string What => Record == LockableRecord.PropertyItem ? "property item" : Record.ToString().ToLowerInvariant();
+    public string What => Record switch
+    {
+        LockableRecord.PropertyItem => "property item",
+        LockableRecord.ProtectionOrder => "protection order",
+        _ => Record.ToString().ToLowerInvariant(),
+    };
 }

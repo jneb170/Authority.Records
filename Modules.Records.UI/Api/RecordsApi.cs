@@ -56,6 +56,9 @@ public static class RecordsApi
             });
         });
 
+        // Enumerations that first reach the API as strings (the API skill, "Enums"), in bodies, reads and the document.
+        services.ConfigureHttpJsonOptions(options => ProtectionOrderApiEndpoints.AddJsonConverters(options.SerializerOptions));
+
         services.AddOpenApi(ApiRoutes.DocumentName, options =>
         {
             options.ShouldInclude = description =>
@@ -194,6 +197,7 @@ public static class RecordsApi
         api.MapNameApi();
         api.MapLocationApi();
         api.MapPropertyApi();
+        api.MapProtectionOrderApi();
         api.MapLookupApi();
         api.MapUserApi();
         api.MapModuleApi();

@@ -221,6 +221,7 @@ public sealed class AuditBehaviorTests
         Assert.Equal(AuditOutcomes.NotFound, RequestExceptionClassifier.Classify(NotFoundFromOurCode()));
         Assert.True(RequestExceptionClassifier.IsNotFound("Incident record not found."));
         Assert.Equal("property item", RequestExceptionClassifier.NotFoundRecordType("Property item not found."));
+        Assert.Equal("protection order", RequestExceptionClassifier.NotFoundRecordType("Protection order not found."));
         Assert.False(RequestExceptionClassifier.IsNotFound("One or more charges were not found."));
     }
 

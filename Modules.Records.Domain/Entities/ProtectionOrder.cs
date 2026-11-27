@@ -653,6 +653,11 @@ public sealed partial class ProtectionOrder : LockableAggregateRoot<ProtectionOr
     }
 
     public static DomainException Invalid(string message) => new("protection-order.invalid", message);
+
+    /// <summary>The refusal of a history entry or link id that is not on the order (the API answers it as a 404).</summary>
+    public const string EntryNotFoundCode = "protection-order.entry.not-found";
+
+    private static DomainException EntryNotFound(string message) => new(EntryNotFoundCode, message);
 }
 
 /// <summary>A person named on an order, on one side of it (D10). Links to the shared name index.</summary>
