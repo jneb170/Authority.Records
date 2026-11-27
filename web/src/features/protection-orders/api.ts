@@ -107,6 +107,12 @@ export const protectionOrderOptionsQuery = () =>
 export const createProtectionOrder = (body: CreateOrderBody) =>
   unwrap(() => api.POST('/api/v1/protection-orders', { body }));
 
+/** The new order's id, when the answer carries it (a role that may not read orders gets the record number only). */
+export const createdOrderId = (result: unknown): string | undefined =>
+  typeof result === 'object' && result !== null && 'id' in result && typeof result.id === 'string'
+    ? result.id
+    : undefined;
+
 /** Corrects an order under the lock: the order read back (its advisories and new version), or nothing (may not read it). */
 export const saveProtectionOrder = (id: string, details: OrderDetails, expectedVersion: string | undefined) =>
   unwrap(() =>

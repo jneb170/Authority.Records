@@ -204,3 +204,26 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.primaryLink {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-height);
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font-size: var(--font-size-300);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.primaryLink:hover {
+  background: var(--color-accent-hover);
+}
+
+.primaryLink svg {
+  width: 1.125em;
+  height: 1.125em;
+}
