@@ -13,7 +13,14 @@ public sealed class CreateChargeCommandValidatorTests
     private readonly IValidator<CreateChargeCommand> _validator;
 
     public CreateChargeCommandValidatorTests() =>
-        _validator = new CreateChargeCommandValidator(_db, new TestTenantProvider(Guid.NewGuid(), AgencyId, Guid.NewGuid()));
+        _validator = new CreateChargeCommandValidator(new SameContext(_db), new TestTenantProvider(Guid.NewGuid(), AgencyId, Guid.NewGuid()));
+
+    /// <summary>Hands out the test's own context, which the test disposes.</summary>
+    private sealed class SameContext(Modules.Records.Application.Abstractions.IApplicationDbContext db)
+        : Modules.Records.Application.Abstractions.IApplicationDbContextFactory
+    {
+        public Modules.Records.Application.Abstractions.ApplicationDbContextLease Create() => new(db, ownsContext: false);
+    }
 
     [Theory]
     [InlineData(OffenseLevel.ClassCMisdemeanor, false)]

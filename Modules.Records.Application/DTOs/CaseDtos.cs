@@ -1,3 +1,5 @@
+using Modules.Records.Application.Abstractions.Audit;
+
 namespace Modules.Records.Application.DTOs;
 
 /// <summary>A row in a case queue.</summary>
@@ -67,8 +69,10 @@ public sealed record CaseListItemDto(
     DateTime? FilingInCustodySinceUtc = null,
     int? DaysInCustodyUnfiled = null,
     bool IsInCustodyFilingOverdue = false,
-    string? LatestFilingStatus = null)
+    string? LatestFilingStatus = null) : IAuditSubject
 {
+    public AuditSubject GetAuditSubject() => AuditSubject.ById(AuditSubjects.Case, Id);
+
     /// <summary>A draft to send, a returned filing to refile or an arrest with no filing: the case is in the "To file" queue.</summary>
     public bool ToFile => FilingDraftCount > 0 || FilingNeedsRefiling || UnfiledArrestAtUtc is not null;
 
@@ -204,7 +208,10 @@ public sealed record CaseTaskListItemDto(
     string IncidentNum,
     string IncidentSummary,
     string CaseStatus,
-    string? PrimaryInvestigatorName);
+    string? PrimaryInvestigatorName) : IAuditSubject
+{
+    public AuditSubject GetAuditSubject() => AuditSubject.ById(AuditSubjects.Case, Task.CaseId);
+}
 
 /// <summary>One activity-log entry, newest performed first. Struck entries are included and flagged.</summary>
 public sealed record CaseActivityDto(
@@ -243,7 +250,11 @@ public sealed record CaseloadRowDto(
     int Total,
     int OldestDays,
     int Stalled,
-    int Overdue);
+    int Overdue) : IAuditSubject
+{
+    /// <summary>A caseload row is about the investigator whose cases it counts.</summary>
+    public AuditSubject GetAuditSubject() => AuditSubject.ById(AuditSubjects.User, InvestigatorUserId);
+}
 
 /// <summary>Case counts for queue tabs and the dashboard.</summary>
 /// <param name="Stalled">Assigned, open cases with no activity or supplement in <paramref name="StalledAfterDays"/> days.</param>

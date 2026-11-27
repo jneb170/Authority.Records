@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using System.Collections.Concurrent;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
@@ -71,6 +72,13 @@ public sealed class ScopedAuditWriter(IServiceScopeFactory scopes, AuditDisplayN
         var db = scope.ServiceProvider.GetRequiredService<IApplicationDbContext>();
         var displayName = await names.GetAsync(entry.UserId, scope.ServiceProvider.GetService<IUserLookupService>(), cancellationToken);
         db.AuditLogReadModels.Add(AuditLogReadModel.CreateAccess(entry, displayName));
+        if (entry.ConfirmsOutputs.Count > 0)
+        {
+            // In the row's own save: an output counts as handed over only with the access row that records it.
+            var ids = entry.ConfirmsOutputs.Distinct().ToList();
+            foreach (var output in await db.RecordOutputs.IgnoreQueryFilters().Where(o => ids.Contains(o.Id)).ToListAsync(cancellationToken))
+                output.ConfirmHandedOver();
+        }
         await db.SaveChangesAsync(cancellationToken);
     }
 }
