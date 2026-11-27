@@ -35,7 +35,7 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
 | `web/src/auth/` | Session (`session.ts`), cross-tab session events (`sessionEvents.ts`), the return-path check (`returnPath.ts`), permission names (`permissions.ts`) |
 | `web/src/components/` | Shared components: `Button`, `fields.tsx`, `form.tsx`, `DataTable`, `Pager`, `PageHeader`, `StatusMessage`, `ProblemMessage`, `ConfirmDialog`, `StatusBadge`, `LockBadge`, `SearchComboBox` (search-as-you-type picker over server results), `LocationPicker`, `ChargePicker`, `DuplicateReview.tsx` (possible duplicate names: `MatchList` and `MatchCard`, and the 409 review `DuplicateReviewPanel` with `duplicateProblem`), `useDebounced` |
 | `web/src/locks/` | `useRecordLock.ts`, `LockBanner.tsx`, `TakeOverDialog.tsx`, `takeOverRoutes.ts`, `lockEvents.ts` |
-| `web/src/layout/` | `AppFrame` (skip link, landmarks, drawer), `AppShell` (signed-in layout), `navigation.tsx`, `shortcuts.ts`, `focusHeading.ts` |
+| `web/src/layout/` | `AppFrame` (skip link, landmarks, drawer), `AppShell` (signed-in layout), `navigation.tsx`, `shortcuts.ts`, `focusHeading.ts` and `useFocusOnNavigate.ts` |
 | `web/src/routes/base.tsx`, `web/src/router.tsx` | Root, sign-in and signed-in routes; the route tree |
 | `web/src/theme/` | `tokens.css` (every visual value), `global.css`, `fonts.ts`, `preferences.ts` (theme and density) |
 | `web/src/time/zonedTime.ts` | Instants in an IANA zone, the agency's clock-change rules |
@@ -90,9 +90,11 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
 - **Rows link to the record** with `DataTable`'s `rowHref` (full `/app/...` path); links to a Blazor page are plain
   `<a href>` (a full page load with the same cookie), as in `IncidentScreen.tsx`'s "Open in the classic view".
 - **Focus after navigation** moves to the page's `h1` (`web/src/layout/focusHeading.ts`, used by
-  `web/src/routes/base.tsx`); every screen has exactly one `PageHeader` (`web/src/components/PageHeader.tsx`), which
+  `web/src/layout/useFocusOnNavigate.ts`); every screen has exactly one `PageHeader` (`web/src/components/PageHeader.tsx`), which
   takes the focus when it mounts after its data loads. On the first load nothing is focused, so the skip link is the
-  first Tab stop.
+  first Tab stop. Only a new path moves focus: a navigation on the same path (a search in the URL, a replace that
+  clears history state) leaves it where it is, unless the control that had it went away or was disabled (a Clear
+  button shown only while filtering, the pager at its end), and then the heading takes it.
 - `document.title` is "{Page} — Authority Records" (`IncidentScreen.tsx`).
 
 ## Forms
@@ -229,6 +231,9 @@ user typed (`incidentForm.ts`), and `toOffsetIso` for the API. The field's descr
 
 - Skip link first and a focusable `main` (`web/src/layout/AppFrame.tsx`); `nav aria-label="Primary"`.
 - One `h1` per page through `PageHeader`; focus moves to it after in-app navigation.
+- A screen that focuses something itself once a navigation lands (a notice read from history state) calls
+  `claimFocus(element)` (`focusHeading.ts`), never `element.focus()` or a timer, so the heading does not take it back a
+  moment later (`NameListScreen.tsx`).
 - Every control has a bound label; required is spelled out; errors are tied to their control and listed in the
   summary (`fields.tsx`, `form.tsx`).
 - Messages: errors `role="alert"` assertive, the rest `role="status"` polite, dismissible, never auto-hidden
