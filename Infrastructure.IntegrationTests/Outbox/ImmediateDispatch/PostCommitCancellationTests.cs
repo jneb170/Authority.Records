@@ -210,7 +210,8 @@ public sealed class PostCommitCancellationTests : IDisposable
     [Theory]
     [InlineData(0)]
     [InlineData(-5)]
-    public async Task A_timeout_that_is_not_positive_falls_back_to_the_default_and_the_save_still_projects(int seconds)
+    [InlineData(int.MaxValue)] // about 68 years, meant as "no timeout": longer than any token source takes
+    public async Task A_timeout_out_of_range_is_corrected_and_the_save_still_projects(int seconds)
     {
         var incident = NewIncident("Misconfigured timeout");
         _maintenance.Value = new ApplicationMaintenanceOptions { ImmediateDispatchTimeout = TimeSpan.FromSeconds(seconds) };
@@ -222,7 +223,7 @@ public sealed class PostCommitCancellationTests : IDisposable
             await db.SaveChangesAsync();
         }
 
-        Assert.True(await ReadModelExistsAsync(incident.Id), "the dispatch ran with the default timeout");
+        Assert.True(await ReadModelExistsAsync(incident.Id), "the dispatch ran with a usable timeout");
     }
 
     private Task RunOutboxPassAsync() => new OutboxProcessor(

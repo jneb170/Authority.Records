@@ -368,14 +368,20 @@ public class AppDbContext : DbContext, IApplicationDbContext
     /// <summary>How long one committed event's in-process handlers may run (<see cref="ApplicationMaintenanceOptions.ImmediateDispatchTimeout"/>).</summary>
     private readonly TimeSpan _immediateDispatchTimeout;
 
+    /// <summary>The longest timeout a <see cref="CancellationTokenSource"/> takes (about 24.8 days).</summary>
+    private static readonly TimeSpan LongestDispatchTimeout = TimeSpan.FromMilliseconds(int.MaxValue);
+
     /// <summary>
-    /// The configured timeout, or the default when it is not positive: zero would give up on every dispatch at once,
-    /// and a negative value would make <see cref="CancellationTokenSource"/> throw after the commit.
+    /// The configured timeout: the default when it is not positive (zero would give up on every dispatch at once), and
+    /// at most <see cref="LongestDispatchTimeout"/> (a longer one, meant as "no timeout", would make every
+    /// <see cref="CancellationTokenSource"/> throw and leave every event to the outbox).
     /// </summary>
     private static TimeSpan ImmediateDispatchTimeoutOrDefault(ApplicationMaintenanceOptions? options)
     {
         var configured = options?.ImmediateDispatchTimeout;
-        return configured > TimeSpan.Zero ? configured.Value : new ApplicationMaintenanceOptions().ImmediateDispatchTimeout;
+        if (configured is not { } timeout || timeout <= TimeSpan.Zero)
+            return new ApplicationMaintenanceOptions().ImmediateDispatchTimeout;
+        return timeout > LongestDispatchTimeout ? LongestDispatchTimeout : timeout;
     }
 
     /// <summary>
