@@ -174,9 +174,23 @@ internal static class VehicleReasonRules
         var text = PropertyNumbers.Normalize(reason);
         if (text is null)
             return;
+        string? foldedText = null;
         foreach (var number in numbers)
         {
-            if (number is { Length: >= MinimumNumberLength } && text.Contains(number, StringComparison.Ordinal))
+            if (number is not { Length: >= MinimumNumberLength })
+                continue;
+            if (text.Contains(number, StringComparison.Ordinal))
+                throw new Modules.Records.Domain.Common.Exceptions.DomainException("vehicle.reason.number", NumbersMessage);
+            if (number.Length < Modules.Records.Domain.Matching.VehicleMatcher.UncheckedVinMinLength)
+                continue;
+
+            // A VIN (no plate is this long): also its other reading, which a reason explaining a VIN warning naturally
+            // gives (the letter O for the digit 0), and its serial part, the last characters that police quote and the
+            // VIN search takes. Folded keys this long do not turn up in ordinary words.
+            foldedText ??= VehicleNumbers.LookAlikeKey(text)!;
+            var serial = number[^Queries.VehicleVinSearch.MinimumSuffixLength..];
+            if (foldedText.Contains(VehicleNumbers.LookAlikeKey(number)!, StringComparison.Ordinal)
+                || foldedText.Contains(VehicleNumbers.LookAlikeKey(serial)!, StringComparison.Ordinal))
                 throw new Modules.Records.Domain.Common.Exceptions.DomainException("vehicle.reason.number", NumbersMessage);
         }
     }

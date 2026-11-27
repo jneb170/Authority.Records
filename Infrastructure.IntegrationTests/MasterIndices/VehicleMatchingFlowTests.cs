@@ -292,7 +292,13 @@ public sealed class VehicleMatchingFlowTests : MasterIndexHarness
         var existing = await Send(new CreateVehicleCommand(Accord(), Plate()));
 
         ActAs(UserB, AgencyB);
-        foreach (var reason in new[] { "Plate ABC-1234 moved from the Honda", $"The Honda is {Vin.ToLowerInvariant()}" })
+        foreach (var reason in new[]
+                 {
+                     "Plate ABC-1234 moved from the Honda",
+                     $"The Honda is {Vin.ToLowerInvariant()}",
+                     $"The Honda reads {Vin.Replace('0', 'O')} on its title", // the other reading of a VIN
+                     "Last eight of the Honda: 3A004352",                     // its serial part
+                 })
         {
             var refused = await Assert.ThrowsAsync<DomainException>(() => Send(new CreateVehicleCommand(
                 Accord(null, make: "FORD"), Plate(), ReviewedMatchVehicleIds: [existing.Id], NotDuplicateReason: reason)));
