@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Implementations;
@@ -85,23 +86,30 @@ public sealed class RecordOutputLog(
         throw new InvalidOperationException("Could not number the output after several attempts. Please try again.");
     }
 
-    /// <summary>Adds a print to the log; the caller saves.</summary>
+    /// <summary>Adds a print to the log; the caller saves. Inside a request it is <c>Prepared</c> until its audit row confirms it.</summary>
     public RecordOutput AddPrint(
         Reservation r, string outputType, string format, string subjectRecordType, Guid subjectId,
         long? subjectRecordNumber, IReadOnlyCollection<string> sections, string? recipient)
     {
+        var scope = AuditScope.Current;
         var output = RecordOutput.Print(r.JurisdictionId, r.AgencyId, r.Year, r.Number, outputType, format,
-            subjectRecordType, subjectId, subjectRecordNumber, sections, recipient, r.UserId, r.AtUtc);
+            subjectRecordType, subjectId, subjectRecordNumber, sections, recipient, r.UserId, r.AtUtc, prepared: scope is not null);
         db.RecordOutputs.Add(output);
+        scope?.ConfirmOutput(output.Id);
         return output;
     }
 
-    /// <summary>Adds an export that was handed out; the caller saves.</summary>
+    /// <summary>
+    /// Adds an export that is being handed out; the caller saves. Inside a request it is <c>Prepared</c> until its audit
+    /// row confirms it.
+    /// </summary>
     public RecordOutput AddExport(Reservation r, string outputType, string format, string filterDescription, int rowCount, int withheldCount)
     {
+        var scope = AuditScope.Current;
         var output = RecordOutput.Export(r.JurisdictionId, r.AgencyId, r.Year, r.Number, outputType, format,
-            filterDescription, rowCount, withheldCount, r.UserId, r.AtUtc);
+            filterDescription, rowCount, withheldCount, r.UserId, r.AtUtc, prepared: scope is not null);
         db.RecordOutputs.Add(output);
+        scope?.ConfirmOutput(output.Id);
         return output;
     }
 

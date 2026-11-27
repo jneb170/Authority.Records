@@ -57,6 +57,12 @@ public sealed record AuditAccessEntry
 
     /// <summary>The redacted criteria, or the failure's type and codes, as JSON. Never an identifier or a secret.</summary>
     public string Payload { get; init; } = "{}";
+
+    /// <summary>
+    /// The outputs (1.7's output log) this row confirms as handed over: the writer sets each from <c>Prepared</c> to
+    /// <c>Completed</c> in the same transaction as the row. Only a row whose outcome is <c>Succeeded</c> carries any.
+    /// </summary>
+    public IReadOnlyList<Guid> ConfirmsOutputs { get; init; } = [];
 }
 
 /// <summary>

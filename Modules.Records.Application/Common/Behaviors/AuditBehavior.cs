@@ -90,21 +90,26 @@ public sealed class AuditBehavior<TRequest, TResponse>(
             ? AuditOutcomes.NotFound
             : AuditOutcomes.Succeeded;
 
-        if (!ShouldWriteSuccess(rule, scope, succeeded) && !ShowsRecords(rule, response))
+        // An output this request prepared (1.7's output log) is handed over only with its row, so that row is always
+        // written, never coalesced, and its failure refuses the request whatever its kind.
+        var confirmsOutputs = scope.OutputsToConfirm.Count > 0;
+        if (!ShouldWriteSuccess(rule, scope, succeeded) && !ShowsRecords(rule, response) && !confirmsOutputs)
             return response;
 
         var entry = Build(request, rule, scope, actor, occurredOnUtc, stopwatch.Elapsed, succeeded, response, exception: null);
 
         // A Blazor page load runs its views and lists in prerender and again in the circuit: the second is coalesced
         // (D18). A search, an export, an administrative read and an audit read are acts of the user's, each recorded.
-        var coalesceKey = rule.Kind is AuditKind.View or AuditKind.List ? CoalesceKey(entry, ComparableCriteria(rule, request)) : null;
+        var coalesceKey = rule.Kind is AuditKind.View or AuditKind.List && !confirmsOutputs
+            ? CoalesceKey(entry, ComparableCriteria(rule, request))
+            : null;
         if (coalesceKey is not null && coalescer.IsRecent(coalesceKey))
             return response;
 
         bool written;
         try
         {
-            written = await TryWriteAsync(entry, refuseOnFailure: rule.IsRead);
+            written = await TryWriteAsync(entry, refuseOnFailure: rule.IsRead || confirmsOutputs);
         }
         catch (AuditUnavailableException)
         {
@@ -273,6 +278,8 @@ public sealed class AuditBehavior<TRequest, TResponse>(
                     : AuditMessages.For(rule.Kind, rule.RequestName, subjects, resultCount, outcome))
                 + (changesCommitted ? " " + AuditMessages.ChangesCommitted : ""),
             Payload = payload,
+            // Only a request that succeeded handed its outputs over; any other row leaves them Prepared.
+            ConfirmsOutputs = exception is null && outcome == AuditOutcomes.Succeeded ? scope.OutputsToConfirm : [],
         };
     }
 

@@ -482,6 +482,8 @@ Criteria are safe by construction (`AuditCriteria`): a nested value of a type de
 
 The user, agency and jurisdiction management services work on `AuthDbContext` without MediatR, so the UI host registers each behind a recording proxy (`AdminServiceAuditProxy<T>`, `AddAuditedAdminService`): every call, reads and refusals included, is an `Admin` row written by `AdminCallAuditRecorder`, with its arguments masked by `AuditCriteria.SerializeArguments` and its outcome read from the `IdentityResult` or flag it returns. A read whose row cannot be written is refused, as a MediatR read is.
 
+A print or export (1.7's output log) is handed over only with its audit row. Inside a request, `RecordOutputLog` writes the `RecordOutput` as `Prepared` and registers it with `AuditScope.ConfirmOutput`. The audit writer sets it to `Completed` in the same transaction as the access row, and only when that row says the request succeeded. A request that prepared an output is refused when its row cannot be written, whatever its kind, so an output still `Prepared` was not handed over. Records release (1.19) counts a copy as issued only while its output is `Completed`.
+
 The Logs page shows changes by default and access rows on request (`AuditLogSearchRequest.Category`). Until `audit.manage` exists (1.4 PR 5) it shows no `AuditRead` rows to anyone, and it links an access row's record only within the actor's jurisdiction and agency. Design and the slices still to come (account changes, integrity, retention, alerting, the search API) are in `Documents/specs/1.4-complete-audit.md`.
 
 #### Output log (prints and exports, roadmap 1.7)

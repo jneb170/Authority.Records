@@ -202,6 +202,82 @@ public sealed class AuditBehaviorTests
         Assert.Equal(2, entry.ResponseBytes);
     }
 
+    // --- Outputs confirmed with their row (1.7's output log) -----------------------------------------------------
+
+    [Fact]
+    public async Task A_print_confirms_the_output_it_prepared_in_its_row()
+    {
+        var output = Guid.NewGuid();
+
+        await Behavior<PrintThing, byte[]>().Handle(new PrintThing(7), _ =>
+        {
+            AuditScope.Current!.ConfirmOutput(output);
+            AuditScope.Current!.MarkChangeRowsWritten();
+            return Task.FromResult(new byte[] { 1 });
+        }, default);
+
+        Assert.Equal([output], Assert.Single(_writer.Entries).ConfirmsOutputs);
+    }
+
+    [Fact]
+    public async Task A_print_that_failed_after_preparing_its_output_confirms_nothing()
+    {
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Behavior<PrintThing, byte[]>().Handle(new PrintThing(7), _ =>
+            {
+                AuditScope.Current!.ConfirmOutput(Guid.NewGuid());
+                throw new InvalidOperationException("The logo could not be read.");
+            }, default));
+
+        var entry = Assert.Single(_writer.Entries);
+        Assert.NotEqual(AuditOutcomes.Succeeded, entry.Outcome);
+        Assert.Empty(entry.ConfirmsOutputs);
+    }
+
+    [Fact]
+    public async Task A_change_that_prepared_an_output_writes_its_row_beside_its_change_rows()
+    {
+        // A change whose change rows record it writes no access row (D5), unless it prepared an output to confirm.
+        var output = Guid.NewGuid();
+
+        await Behavior<ChangeThing, Unit>().Handle(new ChangeThing(Guid.NewGuid()), _ =>
+        {
+            AuditScope.Current!.ConfirmOutput(output);
+            AuditScope.Current!.MarkChangeRowsWritten();
+            return Task.FromResult(Unit.Value);
+        }, default);
+
+        Assert.Equal([output], Assert.Single(_writer.Entries).ConfirmsOutputs);
+    }
+
+    [Fact]
+    public async Task A_change_that_prepared_an_output_is_refused_when_its_row_cannot_be_written()
+    {
+        // Not a read, but its output may not be handed over without the row that confirms it.
+        _writer.FailWith = new InvalidOperationException("database is locked");
+
+        await Assert.ThrowsAsync<AuditUnavailableException>(() =>
+            Behavior<ChangeThing, Unit>().Handle(new ChangeThing(Guid.NewGuid()), _ =>
+            {
+                AuditScope.Current!.ConfirmOutput(Guid.NewGuid());
+                return Task.FromResult(Unit.Value);
+            }, default));
+    }
+
+    [Fact]
+    public async Task A_view_that_prepared_an_output_is_never_coalesced()
+    {
+        await Run(new ViewThing(10023), "the record");
+        await Behavior<ViewThing, string?>().Handle(new ViewThing(10023), _ =>
+        {
+            AuditScope.Current!.ConfirmOutput(Guid.NewGuid());
+            return Task.FromResult<string?>("the record");
+        }, default);
+
+        Assert.Equal(2, _writer.Entries.Count);
+        Assert.Single(_writer.Entries[1].ConfirmsOutputs);
+    }
+
     [Fact]
     public async Task A_nested_request_is_covered_by_the_outer_one()
     {

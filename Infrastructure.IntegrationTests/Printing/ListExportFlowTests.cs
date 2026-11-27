@@ -71,7 +71,9 @@ public sealed class ListExportFlowTests : MasterIndexHarness
         Assert.Contains("name contains \"export\"", output.FilterDescription);
         var audit = await db.AuditLogReadModels.IgnoreQueryFilters().SingleAsync(a => a.ActionType == "Exported");
         Assert.Equal(AgencyA, audit.AgencyId);
-        Assert.Contains("Name list exported (CSV, 2 rows, 1 juvenile row withheld", audit.Message);
+        // Prepared when its save wrote this row; the export's access row then confirmed it as handed over (1.4).
+        Assert.Contains("Name list export prepared (CSV, 2 rows, 1 juvenile row withheld", audit.Message);
+        Assert.Equal(RecordOutputs.Completed, output.Outcome);
         Assert.Contains(adult.ToString(), string.Join(",", export.Records.Select(r => r.Id)));
     }
 
