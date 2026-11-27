@@ -130,6 +130,18 @@ public sealed class TypedTextAuditTests
         }
     }
 
+    [Fact]
+    public void A_releases_request_number_reads_as_issued_in_its_message()
+    {
+        // The recipient of a release (roadmap 1.19, #372) is the request it answers, numbered by the system. It goes
+        // through the same mask as a print's recipient, which leaves a request number as it is.
+        var release = new RecordOutputRecordedDomainEvent(Guid.NewGuid(), 2026, 7, RecordOutputs.Release, RecordOutputs.Completed,
+            RecordOutputs.IncidentRelease, RecordOutputs.Pdf, "Incident", Guid.NewGuid(), 10023, null, "Request R-2026-000012", null, 5, 3,
+            Guid.NewGuid());
+
+        Assert.EndsWith(" Request R-2026-000012.", Message(release));
+    }
+
     [Theory]
     [InlineData("DPS-0001", ", confirmation DPS-0001.")]
     [InlineData("123456789", ", confirmation [SSN].")]

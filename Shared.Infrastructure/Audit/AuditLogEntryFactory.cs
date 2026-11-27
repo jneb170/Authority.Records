@@ -878,7 +878,7 @@ internal static partial class AuditLogEntryFactory
         {
             // Roadmap 1.19, D20: the record, the counts and the request; never the requester's details or a withheld value.
             var subject = e.SubjectRecordNumber is { } n ? $" (record {n})" : "";
-            var request = string.IsNullOrEmpty(e.Recipient) ? "" : $" {e.Recipient}.";
+            var request = string.IsNullOrEmpty(e.Recipient) ? "" : $" {Scrubbed(e.Recipient)}.";
             return new AuditLogMetadata("Information", e.SubjectRecordType ?? "Record", "Released",
                 Truncate($"{label}{subject} {(prepared ? "prepared for release" : "released")} ({format}; {e.RowCount} included, " +
                          $"{e.WithheldCount} withheld). Output {number}.{request}", AuditMessageMaxLength));
