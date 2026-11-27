@@ -1,0 +1,242 @@
+using FluentValidation;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Configurations.Setup;
+using Modules.Records.Application.Configurations.Transfer;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
+using Infrastructure.IntegrationTests.Common;
+using Infrastructure.IntegrationTests.TestInfrastructure;
+
+namespace Infrastructure.IntegrationTests.Configurations;
+
+/// <summary>
+/// Agency setup from the defaults (roadmap 1.26) against the real <c>AppDbContext</c> on SQLite, run as a jurisdiction
+/// admin (no agency of their own): what setup writes, that applying the defaults again changes nothing, and that the
+/// audit rows belong to the new agency's trail.
+/// </summary>
+public sealed class AgencySetupFlowTests : IDisposable
+{
+    private static readonly Guid JurisdictionId = Guid.NewGuid();
+    private static readonly Guid UserId = Guid.NewGuid();
+
+    private readonly SqliteConnection _connection;
+    private readonly DbContextOptions<SqliteTestAppDbContext> _options;
+    private readonly Tenant _tenant = new();
+    private readonly Directory _directory = new();
+
+    public AgencySetupFlowTests()
+    {
+        _connection = new SqliteConnection("DataSource=:memory:");
+        _connection.Open();
+        _options = new DbContextOptionsBuilder<SqliteTestAppDbContext>().UseSqlite(_connection).Options;
+        using var context = CreateContext();
+        context.Database.EnsureCreated();
+    }
+
+    [Fact]
+    public async Task Setup_stores_the_state_the_zone_and_the_changed_choices_only_and_creates_the_agency()
+    {
+        var result = await SetUpAsync(new SetUpAgencyCommand(" Main Police ", "mpd", "tx", "Central Standard Time",
+            TimeDisplayFormats.Hour12, IncidentFormat: ConfigurationKeys.DefaultIncidentFormat));
+
+        Assert.Equal("MPD", result.Code);
+        var created = Assert.Single(_directory.Created);
+        Assert.Equal((result.AgencyId, JurisdictionId, "Main Police", "MPD", UserId.ToString()), created);
+
+        await using var read = CreateContext();
+        var settings = await read.AgencyConfigurations.IgnoreQueryFilters()
+            .Where(c => c.AgencyId == result.AgencyId)
+            .ToDictionaryAsync(c => c.Key, c => c.Value);
+        Assert.Equal(new Dictionary<string, string>
+        {
+            [ConfigurationKeys.AgencyState] = "TX",
+            [ConfigurationKeys.TimeZoneId] = "America/Chicago",
+            [ConfigurationKeys.TimeDisplayFormat] = TimeDisplayFormats.Hour12,
+        }, settings);
+        Assert.Equal(settings.Keys.Order(), result.Defaults.SettingsWritten.Order());
+
+        var types = await read.PicklistItems.Where(p => p.AgencyId == result.AgencyId).Select(p => p.PicklistType).Distinct().ToListAsync();
+        Assert.Contains(PicklistTypes.ArrestType, types);
+        Assert.DoesNotContain(types, OfficialPicklists.Contains);
+        Assert.Equal(types.Order(), result.Defaults.PicklistsSeeded.Order());
+        Assert.Empty(await read.AgencyRoles.IgnoreQueryFilters().Where(r => r.AgencyId == result.AgencyId).ToListAsync());
+    }
+
+    [Fact]
+    public async Task Every_audit_row_of_setup_is_filed_under_the_new_agency()
+    {
+        var result = await SetUpAsync(new SetUpAgencyCommand("North", "N", "TX", "America/Chicago"));
+
+        await using var read = CreateContext();
+        var rows = await read.AuditLogReadModels.ToListAsync();
+        Assert.NotEmpty(rows);
+        Assert.All(rows, r => Assert.Equal(result.AgencyId, r.AgencyId));
+        var setUp = Assert.Single(rows, r => r.Message.StartsWith("Agency North (N) set up from the defaults; the person who set it up was made a member", StringComparison.Ordinal));
+        Assert.Contains("state TX, time zone America/Chicago", setUp.Message);
+        Assert.Contains(rows, r => r.Message.Contains("Configuration TimeZoneId set to \"America/Chicago\""));
+    }
+
+    [Fact]
+    public async Task Applying_the_defaults_again_or_after_a_change_writes_nothing()
+    {
+        var result = await SetUpAsync(new SetUpAgencyCommand("East", "E", "TX", "America/Chicago", TimeDisplayFormats.Hour12));
+        _directory.Agencies[result.AgencyId] = new AgencyListing(result.AgencyId, JurisdictionId, "East", "E", true);
+
+        // The agency changes its zone and resets its clock to the default, then the defaults are applied again.
+        await using (var db = CreateContext())
+        {
+            var rows = await db.AgencyConfigurations.Where(c => c.AgencyId == result.AgencyId).ToListAsync();
+            rows.Single(c => c.Key == ConfigurationKeys.TimeZoneId).Update("America/Denver");
+            rows.Single(c => c.Key == ConfigurationKeys.TimeDisplayFormat).SoftDelete(UserId);
+            var item = await db.PicklistItems.FirstAsync(p => p.AgencyId == result.AgencyId && p.PicklistType == PicklistTypes.ArrestType);
+            item.Deactivate();
+            await db.SaveChangesAsync();
+        }
+        var before = await CountsAsync(result.AgencyId);
+
+        var again = await ApplyAsync(new ApplyAgencyDefaultsCommand(result.AgencyId));
+
+        Assert.NotNull(again);
+        Assert.Empty(again.SettingsWritten);
+        Assert.Empty(again.PicklistsSeeded);
+        Assert.Equal(before, await CountsAsync(result.AgencyId));
+        await using var read = CreateContext();
+        var stored = await read.AgencyConfigurations.IgnoreQueryFilters().Where(c => c.AgencyId == result.AgencyId).ToListAsync();
+        Assert.Equal("America/Denver", stored.Single(c => c.Key == ConfigurationKeys.TimeZoneId).Value);
+        Assert.Equal("TX", stored.Single(c => c.Key == ConfigurationKeys.AgencyState).Value);
+        Assert.True(stored.Single(c => c.Key == ConfigurationKeys.TimeDisplayFormat).IsDeleted);
+    }
+
+    [Fact]
+    public async Task Applying_the_defaults_fills_in_an_agency_created_before_setup()
+    {
+        var agencyId = Guid.NewGuid();
+        _directory.Agencies[agencyId] = new AgencyListing(agencyId, JurisdictionId, "Old", "OLD", true);
+
+        var applied = await ApplyAsync(new ApplyAgencyDefaultsCommand(agencyId));
+
+        // Only what the agency already runs on: the default state and zone, which an unset one means.
+        Assert.NotNull(applied);
+        Assert.Equal([ConfigurationKeys.AgencyState, ConfigurationKeys.TimeZoneId], applied.SettingsWritten);
+        Assert.NotEmpty(applied.PicklistsSeeded);
+        await using var read = CreateContext();
+        var stored = await read.AgencyConfigurations.Where(c => c.AgencyId == agencyId).ToDictionaryAsync(c => c.Key, c => c.Value);
+        Assert.Equal(ConfigurationKeys.DefaultAgencyState, stored[ConfigurationKeys.AgencyState]);
+        Assert.Equal(ConfigurationKeys.DefaultTimeZoneId, stored[ConfigurationKeys.TimeZoneId]);
+        Assert.Contains(await read.AuditLogReadModels.Where(r => r.AgencyId == agencyId).Select(r => r.Message).ToListAsync(),
+            m => m.StartsWith("Missing defaults applied to Old (OLD): state TX", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task An_agency_with_its_state_stored_keeps_it_and_its_trail_still_records_what_was_applied()
+    {
+        var agencyId = Guid.NewGuid();
+        _directory.Agencies[agencyId] = new AgencyListing(agencyId, JurisdictionId, "Stored", "ST", true);
+        await using (var db = CreateContext())
+        {
+            db.AgencyConfigurations.Add(new Modules.Records.Domain.Entities.AgencyConfiguration(JurisdictionId, agencyId, ConfigurationKeys.AgencyState, "OK"));
+            await db.SaveChangesAsync();
+        }
+
+        var applied = await ApplyAsync(new ApplyAgencyDefaultsCommand(agencyId));
+
+        Assert.NotNull(applied);
+        Assert.Equal([ConfigurationKeys.TimeZoneId], applied.SettingsWritten);
+        await using var read = CreateContext();
+        Assert.Equal("OK", (await read.AgencyConfigurations.SingleAsync(c => c.AgencyId == agencyId && c.Key == ConfigurationKeys.AgencyState)).Value);
+        Assert.Contains(await read.AuditLogReadModels.Where(r => r.AgencyId == agencyId).Select(r => r.Message).ToListAsync(),
+            m => m.StartsWith("Missing defaults applied to Stored (ST): state OK", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task An_agency_of_another_jurisdiction_or_none_is_not_found()
+    {
+        var other = Guid.NewGuid();
+        _directory.Agencies[other] = new AgencyListing(other, Guid.NewGuid(), "Elsewhere", "X", true);
+
+        Assert.Null(await ApplyAsync(new ApplyAgencyDefaultsCommand(other)));
+        Assert.Null(await ApplyAsync(new ApplyAgencyDefaultsCommand(Guid.NewGuid())));
+        await using var read = CreateContext();
+        Assert.Empty(await read.AgencyConfigurations.IgnoreQueryFilters().ToListAsync());
+    }
+
+    [Fact]
+    public async Task A_code_in_use_or_a_bad_value_writes_nothing()
+    {
+        _directory.CodeInUse = true;
+        var refused = await Assert.ThrowsAsync<ValidationException>(() =>
+            SetUpAsync(new SetUpAgencyCommand("Dup", "MPD", "TX", "Mars/Olympus")));
+
+        Assert.Contains(refused.Errors, e => e.PropertyName == nameof(SetUpAgencyCommand.Code));
+        Assert.Contains(refused.Errors, e => e.PropertyName == ConfigurationKeys.TimeZoneId && e.ErrorMessage.StartsWith("Time zone", StringComparison.Ordinal));
+        Assert.Empty(_directory.Created);
+        await using var read = CreateContext();
+        Assert.Empty(await read.AgencyConfigurations.IgnoreQueryFilters().ToListAsync());
+        Assert.Empty(await read.PicklistItems.ToListAsync());
+    }
+
+    private async Task<(int Settings, int Items, int Active)> CountsAsync(Guid agencyId)
+    {
+        await using var read = CreateContext();
+        return (
+            await read.AgencyConfigurations.IgnoreQueryFilters().CountAsync(c => c.AgencyId == agencyId),
+            await read.PicklistItems.CountAsync(p => p.AgencyId == agencyId),
+            await read.PicklistItems.CountAsync(p => p.AgencyId == agencyId && p.IsActive));
+    }
+
+    private async Task<AgencySetUpResult> SetUpAsync(SetUpAgencyCommand command)
+    {
+        await using var db = CreateContext();
+        return await new SetUpAgencyHandler(db, _tenant, _directory, new DefaultRoles()).Handle(command, CancellationToken.None);
+    }
+
+    private async Task<AgencyDefaultsResult?> ApplyAsync(ApplyAgencyDefaultsCommand command)
+    {
+        await using var db = CreateContext();
+        return await new ApplyAgencyDefaultsHandler(db, _tenant, _directory).Handle(command, CancellationToken.None);
+    }
+
+    private SqliteTestAppDbContext CreateContext() => new(_options, _tenant, new TestDomainEventDispatcher());
+
+    public void Dispose() => _connection.Dispose();
+
+    /// <summary>A jurisdiction admin: no agency of their own.</summary>
+    private sealed class Tenant : ITenantProvider
+    {
+        public Guid GetJurisdictionId() => JurisdictionId;
+        public Guid GetAgencyId() => Guid.Empty;
+        public Guid GetUserId() => UserId;
+        public void SetJurisdictionId(Guid id) { }
+    }
+
+    private sealed class Directory : IAgencyDirectory
+    {
+        public bool CodeInUse { get; set; }
+        public Dictionary<Guid, AgencyListing> Agencies { get; } = [];
+        public List<(Guid, Guid, string, string, string?)> Created { get; } = [];
+
+        public Task<AgencyListing?> FindAsync(Guid agencyId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Agencies.GetValueOrDefault(agencyId));
+
+        public Task<string?> GetJurisdictionStateAsync(Guid jurisdictionId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<string?>("TX");
+
+        public Task<bool> IsCodeInUseAsync(Guid jurisdictionId, string code, CancellationToken cancellationToken = default) =>
+            Task.FromResult(CodeInUse);
+
+        public Task CreateAsync(Guid agencyId, Guid jurisdictionId, string name, string code, string? memberUserId, CancellationToken cancellationToken = default)
+        {
+            Created.Add((agencyId, jurisdictionId, name, code, memberUserId));
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class DefaultRoles : IAgencyRolePermissions
+    {
+        public IReadOnlySet<string> For(Guid agencyId, string role) => RolePermissions.For(role);
+        public bool IsGranted(Guid agencyId, string permission, Func<string, bool> isInRole) => RolePermissions.IsGranted(permission, isInRole);
+        public void Invalidate(Guid agencyId) { }
+    }
+}
