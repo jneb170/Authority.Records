@@ -6,6 +6,7 @@ using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Configurations;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Nibrs;
 
 namespace Modules.Records.Application.Nibrs.Arrestees;
@@ -78,6 +79,19 @@ public sealed class UpdateCitationNibrsHandler(
     }
 }
 
+/// <summary>The refusals the arrestee commands share.</summary>
+public static class NibrsArresteeErrors
+{
+    /// <summary>
+    /// The incident named is not linked to the arrest or citation, or is one the caller may not read: the same
+    /// answer, so nothing is said about an incident out of reach. A 404 over HTTP, as a child the route names is.
+    /// </summary>
+    public const string LinkNotFoundCode = "nibrs.link.not-found";
+
+    internal static DomainException NotLinked(string record) =>
+        new(LinkNotFoundCode, $"The {record} is not linked to that incident.");
+}
+
 /// <summary>
 /// Sets whether an arrest is reported as a linked incident's arrestee, which clears the incident
 /// (roadmap 1.2). Part of the arrest's NIBRS data, so the arrest's edit rules apply; the incident's
@@ -111,9 +125,9 @@ public sealed class SetArrestLinkReportingHandler(
         // The link is reached through this agency's arrest, and its incident must be this agency's too.
         var link = await db.IncidentArrestLinks.FirstOrDefaultAsync(
                        l => l.ArrestId == arrest.Id && l.IncidentId == request.IncidentId && l.JurisdictionId == jurisdictionId, cancellationToken)
-                   ?? throw new InvalidOperationException("The arrest is not linked to that incident.");
+                   ?? throw NibrsArresteeErrors.NotLinked("arrest");
         if (!await db.Incidents.AsNoTracking().WhereVisibleTo(db.Access).AnyAsync(i => i.Id == link.IncidentId, cancellationToken))
-            throw new InvalidOperationException("The arrest is not linked to that incident.");
+            throw NibrsArresteeErrors.NotLinked("arrest");
 
         link.SetReportAsArrestee(request.ReportAsArrestee, context.UserId);
         await db.SaveChangesAsync(cancellationToken);
@@ -148,9 +162,9 @@ public sealed class SetCitationLinkReportingHandler(
 
         var link = await db.IncidentCitationLinks.FirstOrDefaultAsync(
                        l => l.CitationId == citation.Id && l.IncidentId == request.IncidentId && l.JurisdictionId == jurisdictionId, cancellationToken)
-                   ?? throw new InvalidOperationException("The citation is not linked to that incident.");
+                   ?? throw NibrsArresteeErrors.NotLinked("citation");
         if (!await db.Incidents.AsNoTracking().WhereVisibleTo(db.Access).AnyAsync(i => i.Id == link.IncidentId, cancellationToken))
-            throw new InvalidOperationException("The citation is not linked to that incident.");
+            throw NibrsArresteeErrors.NotLinked("citation");
 
         link.SetReportAsArrestee(request.ReportAsArrestee, context.UserId);
         await db.SaveChangesAsync(cancellationToken);

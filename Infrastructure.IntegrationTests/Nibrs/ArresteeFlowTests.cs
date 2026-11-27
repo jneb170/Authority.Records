@@ -354,7 +354,9 @@ public sealed class ArresteeFlowTests : MasterIndexHarness
         var arrestId = await ArrestAsync(await CreateNameAsync("Diaz", "Rosa", Dob), "AR-26-001", open: false, incidentId);
 
         ActWith(Holding(Permissions.ArrestRead, Permissions.ArrestWrite));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new SetArrestLinkReportingCommand(arrestId, incidentId, false)));
+        // The same answer as for an incident not linked at all, so nothing is said about the incident.
+        var refused = await Assert.ThrowsAsync<DomainException>(() => Send(new SetArrestLinkReportingCommand(arrestId, incidentId, false)));
+        Assert.Equal(NibrsArresteeErrors.LinkNotFoundCode, refused.Code);
         await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new UnlinkArrestFromIncidentCommand(arrestId, incidentId)));
         ActWith(null);
 
