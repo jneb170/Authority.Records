@@ -18,7 +18,6 @@ export type CaseClosureRequest = components['schemas']['CaseClosureRequestDto'];
 export type CaseSolvability = components['schemas']['CaseSolvabilityDto'];
 export type CaseFilings = components['schemas']['CaseFilingsDto'];
 export type CaseFiling = components['schemas']['CaseFilingDto'];
-export type IncidentArrestLink = components['schemas']['IncidentArrestLinkDto'];
 
 /** The queues as CaseQueue numbers them (the route's description; the export takes the same numbers). */
 export const CaseQueue = {
@@ -51,7 +50,6 @@ export const caseKeys = {
   counts: ['cases', 'counts'] as const,
   caseload: ['cases', 'caseload'] as const,
   myTasks: ['cases', 'my-tasks'] as const,
-  assignees: ['cases', 'assignees'] as const,
   detail: (id: string) => ['cases', 'detail', id] as const,
   filings: (id: string) => ['cases', 'detail', id, 'filings'] as const,
   byIncident: (recordNumber: number) => ['cases', 'by-incident', recordNumber] as const,
@@ -127,14 +125,6 @@ export const incidentByNumberQuery = (recordNumber: number) =>
         api.GET('/api/v1/incidents/by-number/{recordNumber}', { signal, params: { path: { recordNumber } } }),
       ),
     retry: false,
-  });
-
-/** The arrests linked to the case's incident (arrest.read and incident.read). */
-export const incidentArrestsQuery = (incidentId: string) =>
-  queryOptions({
-    queryKey: ['incidents', 'detail', incidentId, 'arrests'],
-    queryFn: ({ signal }) =>
-      unwrap(() => api.GET('/api/v1/incidents/{id}/arrests', { signal, params: { path: { id: incidentId } } })),
   });
 
 /** The queue as the list shows it now, every page of it (up to the export's 500), as CSV. */

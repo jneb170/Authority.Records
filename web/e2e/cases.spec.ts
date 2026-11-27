@@ -21,21 +21,29 @@ test('the queues: a tab chosen from the counts, tabs opened from the keyboard, t
   await expect(page).not.toHaveURL(/queue=/);
 
   // The arrows move between tabs without opening each one; Enter opens one.
-  const open = page.getByRole('tab', { name: /^All open, \d+/ });
+  const open = page.getByRole('tab', { name: /^All open \d+/ });
   await open.click();
   await expect(page).toHaveURL(/queue=open/);
   await open.press('ArrowRight');
-  await expect(page.getByRole('tab', { name: /^Overdue, \d+/ })).toBeFocused();
+  await expect(page.getByRole('tab', { name: /^Overdue \d+/ })).toBeFocused();
   await expect(page).toHaveURL(/queue=open/);
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/queue=overdue/);
 
   // A typed search goes in the request body, never in the address.
-  await page.getByRole('tab', { name: /^All open, \d+/ }).click();
+  await page.getByRole('tab', { name: /^All open \d+/ }).click();
+  await expect(page.locator('[role="row"][data-href]').first()).toBeVisible();
   await page.getByRole('searchbox', { name: 'Case number or summary' }).fill('Fillmore');
+  const searched = page.waitForRequest(
+    (r) =>
+      r.url().endsWith('/api/v1/cases/search') && r.method() === 'POST' && (r.postData() ?? '').includes('Fillmore'),
+  );
   await page.getByRole('button', { name: 'Search' }).click();
-  const row = page.locator('[role="row"][data-href]').filter({ hasText: 'Fillmore' });
-  await expect(row.first()).toBeVisible();
+  await searched;
+  // Every row left is a match: a search that did nothing would leave the other open cases on screen.
+  const rows = page.locator('[role="row"][data-href]');
+  await expect(rows.filter({ hasNotText: 'Fillmore' })).toHaveCount(0);
+  await expect(rows.first()).toContainText('Fillmore');
   await expect(page).not.toHaveURL(/Fillmore/);
   noErrors();
 });
@@ -44,7 +52,7 @@ test('the case page: a seeded case read from its queue row, with its filing and 
   const noErrors = watchForErrors(page);
   await signInAsVisitor(page);
   await openCases(page);
-  await page.getByRole('tab', { name: /^All open, \d+/ }).click();
+  await page.getByRole('tab', { name: /^All open \d+/ }).click();
   await page.getByRole('searchbox', { name: 'Case number or summary' }).fill('26-004530');
   await page.getByRole('button', { name: 'Search' }).click();
   await page.locator('[role="row"][data-href]').filter({ hasText: '26-004530' }).first().click();

@@ -47,6 +47,19 @@ describe('the tabs', () => {
     expect(tabs.find((t) => t.key === 'filing')?.alert).toBe('1 in custody past the deadline');
   });
 
+  it('say in words what waits on a supervisor or is overdue, and nothing while it is empty', () => {
+    const tabs = queueTabs(counts({ unassigned: 3, toScreen: 2, awaitingApproval: 1, overdue: 4 }));
+    const alert = (key: string) => tabs.find((t) => t.key === key)?.alert;
+    expect([alert('unassigned'), alert('screening'), alert('approvals'), alert('overdue')]).toEqual([
+      '3 waiting',
+      '2 waiting',
+      '1 waiting',
+      '4 overdue',
+    ]);
+    expect(queueTabs(counts()).every((t) => t.alert === undefined)).toBe(true);
+    expect(alert('closed')).toBeUndefined();
+  });
+
   it('say nothing about custody when the count is withheld (a reader who cannot read arrests), never "0"', () => {
     const filing = queueTabs(counts({ toFile: 4, toFileInCustodyOverdue: null })).find((t) => t.key === 'filing');
     expect(filing?.alert).toBeUndefined();

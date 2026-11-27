@@ -8,6 +8,7 @@ import type { AgencySettings } from '../../api/agency';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, type CurrentUser } from '../../auth/session';
 import { ProblemMessage } from '../../components/ProblemMessage';
+import { claimFocus } from '../../layout/focusHeading';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
 import { caseFilingsQuery, type CaseFiling } from './api';
 import { ageText } from './caseCodes';
@@ -51,10 +52,11 @@ export function FilingsSection({
     Permissions.recordsRead,
   ].every((p) => hasPermission(user, p));
 
-  // A queue row for a case to file links here with #filing: once the section is on the page, bring it into view.
+  // A queue row for a case to file links here with #filing: once the section is on the page, its heading takes the
+  // focus (claimFocus, so the page's h1 does not take it back and scroll the view to the top).
   const loaded = Boolean(data);
   useEffect(() => {
-    if (loaded && window.location.hash === '#filing') document.getElementById('filing')?.scrollIntoView();
+    if (loaded && window.location.hash === '#filing') claimFocus(document.getElementById('filing-title'));
   }, [loaded]);
 
   const day = (utc: string) => formatInstantDate(utc, settings.timeZoneId);

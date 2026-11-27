@@ -26,6 +26,7 @@ vi.mock('../../auth/session', () => ({
 
 let theCounts: CaseCounts = counts();
 let rows: CaseListItem[] = [];
+let total: number | undefined;
 const asked: CaseQueueParams[] = [];
 vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
@@ -34,7 +35,7 @@ vi.mock('./api', async (original) => ({
     queryKey: ['cases', 'queue', params],
     queryFn: () => {
       asked.push(params);
-      return Promise.resolve({ items: rows, pageNumber: 1, pageSize: 50, totalCount: rows.length });
+      return Promise.resolve({ items: rows, pageNumber: 1, pageSize: 50, totalCount: total ?? rows.length });
     },
   }),
   myTasksQuery: { queryKey: ['cases', 'my-tasks'], queryFn: () => Promise.resolve([]) },
@@ -70,10 +71,17 @@ function mount(params: Partial<Params> = {}) {
 
 const supervisor = ['case.read', 'case.work', 'case.supervise'];
 
+/**
+ * A tab's accessible name, which is its visible text: jsdom leaves out the space Chromium puts between the tab's flex
+ * items ("All open0" here, "All open 0" in the browser), so both are compared without spaces.
+ */
+const tabName = (expected: string) => (name: string) => name.replace(/\s+/g, '') === expected.replace(/\s+/g, '');
+
 beforeEach(() => {
   navigate.mockClear();
   asked.length = 0;
   rows = [];
+  total = undefined;
   theCounts = counts();
   permissions = ['case.read'];
 });
@@ -92,8 +100,11 @@ describe('the Cases page', () => {
       }),
     ];
     const { container } = mount();
-    expect(await screen.findByRole('tab', { name: 'Awaiting approval, 1', selected: true })).toBeInTheDocument();
-    const table = await screen.findByRole('grid', { name: 'Awaiting approval cases' });
+    expect(
+      await screen.findByRole('tab', { name: tabName('Awaiting approval 1 waiting'), selected: true }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: tabName('To screen 2 waiting') })).toBeInTheDocument();
+    const table = await screen.findByRole('grid', { name: 'Cases: Awaiting approval' });
     expect(await within(table).findByText('Unfounded')).toBeInTheDocument();
     expect(within(table).getByText('You asked')).toBeInTheDocument();
     expect(asked.at(-1)).toMatchObject({ queue: 'approvals', page: 1, size: 50 });
@@ -102,10 +113,10 @@ describe('the Cases page', () => {
 
   it('moves between tabs with the arrows without opening each one, and opens one on Enter', async () => {
     mount({ queue: 'open' });
-    const open = await screen.findByRole('tab', { name: 'All open, 0', selected: true });
+    const open = await screen.findByRole('tab', { name: tabName('All open 0'), selected: true });
     open.focus();
     await userEvent.keyboard('{ArrowRight}');
-    expect(screen.getByRole('tab', { name: 'Overdue, 0' })).toHaveFocus();
+    expect(screen.getByRole('tab', { name: tabName('Overdue 0') })).toHaveFocus();
     expect(navigate).not.toHaveBeenCalled();
     await userEvent.keyboard('{Enter}');
     expect(navigate).toHaveBeenCalledTimes(1);
@@ -113,6 +124,26 @@ describe('the Cases page', () => {
       queue: 'overdue',
       page: undefined,
     });
+  });
+
+  it('keeps the tab it chose when the counts change, and writes it into the URL with a page', async () => {
+    permissions = supervisor;
+    theCounts = counts({ awaitingApproval: 1 });
+    total = 120;
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <CaseListScreen params={{ queue: undefined, page: 1, size: 50 }} />
+      </QueryClientProvider>,
+    );
+    await screen.findByRole('tab', { name: tabName('Awaiting approval 1 waiting'), selected: true });
+    // Another supervisor approves the last request; the counts are read again.
+    theCounts = counts({ toScreen: 2 });
+    await client.invalidateQueries({ queryKey: ['cases', 'counts'] });
+    await screen.findByRole('tab', { name: tabName('To screen 2 waiting') });
+    expect(screen.getByRole('tab', { name: tabName('Awaiting approval 0'), selected: true })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /next page/i }));
+    expect(navigate.mock.calls.at(-1)?.[0].search({})).toMatchObject({ queue: 'approvals' });
   });
 
   it('sends the typed search in the request, never in the URL', async () => {
@@ -127,13 +158,13 @@ describe('the Cases page', () => {
     theCounts = counts({ toFile: 1, toFileInCustodyOverdue: null });
     rows = [caseRow({ unfiledArrestAtUtc: null, daysInCustodyUnfiled: null, isInCustodyFilingOverdue: null })];
     mount({ queue: 'filing' });
-    const table = await screen.findByRole('grid', { name: 'To file cases' });
+    const table = await screen.findByRole('grid', { name: 'Cases: To file' });
     const cell = await within(table).findByRole('rowheader', { name: '26-004101' });
     const row = cell.closest('[role="row"]') as HTMLElement;
     const [, toFile, custody] = within(row).getAllByRole('gridcell');
     expect(toFile?.textContent).toMatch(/To file$/);
     expect(custody?.textContent).toMatch(/—$/);
-    expect(screen.getByRole('tab', { name: 'To file, 1' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: tabName('To file 1') })).toBeInTheDocument();
   });
 
   it('shows the custody of an unfiled arrest, past the deadline in words', async () => {
@@ -148,9 +179,13 @@ describe('the Cases page', () => {
   it('marks unassigned cases and overdue ones in words in the default columns', async () => {
     rows = [caseRow({ isOverdue: true, hasOverdueTask: true })];
     mount({ queue: 'unassigned' });
-    const table = await screen.findByRole('grid', { name: 'Unassigned cases' });
+    const table = await screen.findByRole('grid', { name: 'Cases: Unassigned' });
     expect(await within(table).findByText('Overdue')).toBeInTheDocument();
-    expect(within(table).getAllByText('Unassigned').length).toBeGreaterThan(0);
+    const row = within(table)
+      .getByRole('rowheader', { name: /26-004101/ })
+      .closest('[role="row"]') as HTMLElement;
+    const investigator = within(row).getAllByRole('gridcell')[2];
+    expect(investigator?.textContent).toMatch(/Unassigned$/);
   });
 
   it('shows the caseload to a supervisor only', async () => {
@@ -161,7 +196,7 @@ describe('the Cases page', () => {
     unmount();
     permissions = ['case.read'];
     mount({ queue: 'open' });
-    await screen.findByRole('tab', { name: 'All open, 0' });
+    await screen.findByRole('tab', { name: tabName('All open 0') });
     expect(screen.queryByRole('heading', { name: 'Open caseload' })).not.toBeInTheDocument();
   });
 });

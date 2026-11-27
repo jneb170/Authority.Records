@@ -89,7 +89,9 @@ function CaseView({
   const s = detail.summary;
   const isSupervisor = hasPermission(user, Permissions.caseSupervise);
   // The report status, for the summary (and, in the work-log slice, whether a supplement may be written).
-  const incident = useQuery({ ...incidentByNumberQuery(s.incidentRecordNumber), retry: false });
+  // The incident is read, and linked, only for a reader who can read incidents: never a refusal on the case page.
+  const readsIncidents = hasPermission(user, Permissions.incidentRead);
+  const incident = useQuery({ ...incidentByNumberQuery(s.incidentRecordNumber), enabled: readsIncidents });
   const filings = useQuery(caseFilingsQuery(s.id));
   const number = caseNumber(s);
   const narrativeOwner: NarrativeOwner = {
@@ -116,9 +118,13 @@ function CaseView({
             </Link>
           </li>
           <li>
-            <Link to="/incidents/$incidentId" params={{ incidentId: s.incidentId }}>
-              Incident {number}
-            </Link>
+            {readsIncidents ? (
+              <Link to="/incidents/$incidentId" params={{ incidentId: s.incidentId }}>
+                Incident {number}
+              </Link>
+            ) : (
+              `Incident ${number}`
+            )}
           </li>
           <li aria-current="page">Case file</li>
         </ol>
@@ -144,6 +150,7 @@ function CaseView({
       />
       <div className={styles.page}>
         <SummaryCard
+          readsIncidents={readsIncidents}
           detail={detail}
           settings={settings}
           userId={user.userId}
@@ -157,7 +164,8 @@ function CaseView({
         <SolvabilitySection detail={detail} settings={settings} userId={user.userId} />
         <TasksSection detail={detail} settings={settings} userId={user.userId} />
         <ActivitySection detail={detail} settings={settings} userId={user.userId} />
-        {hasPermission(user, Permissions.incidentRead) && (
+        {/* Left out, not a role message, for a reader who cannot read the incident or narratives. */}
+        {readsIncidents && hasPermission(user, Permissions.recordsRead) && (
           <Section
             id="narratives"
             title="Report and supplements"
@@ -246,7 +254,8 @@ export function CaseByIncidentScreen({ recordNumber }: { recordNumber: number })
         <ProblemMessage error={found.error} action="Could not load the case" />
       </>
     );
-  if (!incident.data || !found.error)
+  // While a "no case" answer is being read again, show nothing: Open case on a stale answer would be refused.
+  if (!incident.data || !found.error || found.isFetching)
     return (
       <p className={styles.muted} aria-busy="true">
         Loading the case…
