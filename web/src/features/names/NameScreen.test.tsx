@@ -155,4 +155,20 @@ describe('NameScreen', () => {
     expect(screen.getByText(/proposed as updates to it: Phone/)).toBeInTheDocument();
     historyState = {};
   });
+
+  it("renders other areas' sections with the name's id, and nothing for one that shows nothing", async () => {
+    const { nameProfileSections } = await import('./profileSections');
+    nameProfileSections.push(
+      ({ nameId }) => <section aria-label="Protection orders">Orders for {nameId}</section>,
+      () => null,
+    );
+    try {
+      show(base);
+      expect(await screen.findByRole('region', { name: 'Protection orders' })).toHaveTextContent(
+        `Orders for ${base.id}`,
+      );
+    } finally {
+      nameProfileSections.length = 0;
+    }
+  });
 });
