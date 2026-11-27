@@ -1,5 +1,5 @@
 import { render, screen } from '@testing-library/react';
-import type { Incident, IncidentReview } from './api';
+import type { Incident } from './api';
 import type { ApprovalPolicy } from './review/approval';
 import { StateBanners } from './StateBanners';
 
@@ -13,22 +13,20 @@ const incident = (over: Partial<Incident> = {}) =>
     reviewStatus: 'NotSubmitted',
     ...over,
   }) as Incident;
-const review = (canApproveNow: boolean) => ({ approvalRequired: true, actions: { canApproveNow } }) as IncidentReview;
-const show = (i: Incident, approval: ApprovalPolicy, r?: IncidentReview) =>
-  render(<StateBanners incident={i} zone="America/Chicago" clock="24h" approval={approval} review={r} />);
+const show = (i: Incident, approval: ApprovalPolicy) =>
+  render(<StateBanners incident={i} zone="America/Chicago" clock="24h" approval={approval} />);
 
 describe('review banners say only what the agency setting makes true', () => {
-  it('tells a draft it needs approval where approval is required, and that submitting is still to come', () => {
-    show(incident(), 'required', review(false));
+  it('tells a draft it needs approval where approval is required, and to submit it for review', () => {
+    show(incident(), 'required');
     expect(screen.getByText('Needs approval')).toBeInTheDocument();
-    expect(screen.getByText(/still to come/)).toBeInTheDocument();
-    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+    expect(screen.getByText(/Submit it for review below/)).toBeInTheDocument();
+    expect(screen.queryByText(/still to come/)).not.toBeInTheDocument();
   });
 
-  it('sends an author who may approve their own reports to the classic Open, which approves and opens it', () => {
-    show(incident(), 'required', review(true));
-    expect(screen.getByRole('link', { name: 'the classic view' })).toHaveAttribute('href', '/incidents/2026-000001');
-    expect(screen.queryByText(/still to come/)).not.toBeInTheDocument();
+  it('sends nobody to the classic view to approve a draft: approving is in the review panel', () => {
+    show(incident(), 'required');
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
   });
 
   it('shows no review banner on a draft where review is off, or before the review answers', () => {
@@ -37,7 +35,7 @@ describe('review banners say only what the agency setting makes true', () => {
   });
 
   it('promises no review screen that does not exist on a report waiting for review', () => {
-    show(incident({ reviewStatus: 'Pending' }), 'required', review(false));
+    show(incident({ reviewStatus: 'Pending' }), 'required');
     expect(screen.getByText('Waiting for review')).toBeInTheDocument();
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
   });

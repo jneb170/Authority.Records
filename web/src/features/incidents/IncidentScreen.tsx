@@ -373,7 +373,7 @@ function IncidentEditor({
           </StatusMessage>
         </div>
       )}
-      <StateBanners incident={incident} zone={zone} clock={clock} approval={approval} review={review} />
+      <StateBanners incident={incident} zone={zone} clock={clock} approval={approval} />
       {/* Deleted, voided, closed and archived reports already say so in StateBanners. */}
       {!canEdit &&
         !incident.isLocked &&
@@ -383,7 +383,7 @@ function IncidentEditor({
         incident.status !== 'Archived' &&
         editability.reason && <StatusMessage kind="info">{editability.reason}</StatusMessage>}
 
-      <ReviewSlot incident={incident} />
+      <ReviewSlot incident={incident} editing={editing} zone={zone} clock={clock} />
 
       <LockBanner
         form={formId}
