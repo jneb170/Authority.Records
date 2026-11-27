@@ -108,6 +108,7 @@ vi.mock('./api', async (original) => ({
 }));
 
 const { NameScreen } = await import('./NameScreen');
+const { markNameDeleted } = await import('./api');
 
 const base = {
   id: '11111111-1111-4111-8111-111111111111',
@@ -347,6 +348,56 @@ describe('the name editor', () => {
       /First name is too long\./,
     );
     expect(screen.getByRole('link', { name: /First name is too long/ })).toBeInTheDocument();
+
+    // A newer read while the user fixes it keeps the errors on their fields.
+    act(() => client.setQueryData(['names', 'detail', base.id], { ...base, version: 'v9' }));
+    await waitFor(() =>
+      expect(screen.getByRole('textbox', { name: /First name/ })).toHaveAccessibleDescription(
+        /First name is too long\./,
+      ),
+    );
+    expect(lastName()).toHaveValue('Carterx');
+  });
+
+  it('offers no second Save while a save is still being answered', async () => {
+    saveName.mockResolvedValue({ ...base, lastOrBusinessName: 'Cartwright', version: 'v2' });
+    const u = await open({ ...base, version: 'v1' } as Name);
+    await u.clear(lastName());
+    await u.type(lastName(), 'Cartwright');
+    // The read after the save gets no answer yet.
+    readsOfRecord.mockImplementation(() => new Promise<Name>(() => {}));
+    await u.click(screen.getByRole('button', { name: /^Save/ }));
+    await waitFor(() => expect(saveName).toHaveBeenCalledTimes(1));
+    expect(await screen.findByRole('button', { name: /Saving/ })).toBeDisabled();
+    await u.keyboard('{Alt>}s{/Alt}');
+    await u.type(lastName(), '{Enter}');
+    expect(saveName).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('Someone saved a newer version of this name')).toBeNull();
+    readsOfRecord.mockImplementation(() => Promise.resolve(record));
+  });
+
+  it('says "Name not found" on a later visit to a name deleted here, and reads nothing', async () => {
+    const fresh = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    markNameDeleted(fresh, base.id);
+    readsOfRecord.mockClear();
+    render(
+      <QueryClientProvider client={fresh}>
+        <NameScreen id={base.id} />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByRole('heading', { level: 1, name: 'Name not found' })).toBeInTheDocument();
+    expect(readsOfRecord).not.toHaveBeenCalled();
+    expect(fresh.getQueryCache().find({ queryKey: ['names', 'deleted', base.id] })?.gcTime).toBe(Infinity);
+  });
+
+  it('shows a refused read again instead of the name it can no longer open', async () => {
+    await show();
+    readsOfRecord.mockImplementationOnce(() =>
+      Promise.reject(new ApiProblem(403, { title: 'Forbidden', detail: 'You may not read names.' } as never)),
+    );
+    await act(() => client.invalidateQueries({ queryKey: ['names', 'detail', base.id] }));
+    expect(await screen.findByText(/Could not load the name/)).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 1, name: 'Carter, Marcus' })).toBeNull();
   });
 
   it('shows a refused delete as a problem and stays on the name', async () => {

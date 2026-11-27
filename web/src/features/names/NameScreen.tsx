@@ -71,8 +71,10 @@ export function NameScreen({ id }: { id: string }) {
   const { data: settings, error: settingsError } = useAgencySettings();
   // Deleted here (a visit after leaving it): gone, with nothing read.
   if (!valid || isProblem(error, ProblemCodes.notFound) || (!name && !readable())) return <NameNotFound />;
-  // A failed read again (on focus) keeps the name on screen, with any unsaved edits; only a first load shows the error.
-  if (error && !name) return <ProblemMessage error={error} action="Could not load the name" />;
+  // A failed read again (offline, a server error, on focus) keeps the name on screen, with any unsaved edits; a first
+  // load shows the error, and so does a refusal (401, 403): the server decides who may see the record.
+  const refused = error instanceof ApiProblem && (error.status === 401 || error.status === 403);
+  if (error && (!name || refused)) return <ProblemMessage error={error} action="Could not load the name" />;
   if (settingsError) return <ProblemMessage error={settingsError} action="Could not load your agency's settings" />;
   if (!name || !settings) return <p aria-busy="true">Loading the name…</p>;
   // Keyed on the record, so nothing of one name's screen (its notice, its form) carries over to another.
@@ -124,10 +126,13 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
   // changed stays. `keepDirtyValues` asks the form's own state when the read lands, not the last render's: a read
   // landing just as the user types (another window opened, focus came back) must not drop the keystrokes.
   // `keepDirty` too: without it React Hook Form keeps the changed fields but says the form is clean, and the leave
-  // guard, the version the edit began with and the unsaved-changes notices all follow `isDirty`.
+  // guard, the version the edit began with and the unsaved-changes notices all follow `isDirty`; `keepErrors`, so the
+  // errors the user is fixing stay. Not while a save is out (`sending`): a reset ends React Hook Form's
+  // `isSubmitting`, which would offer Save again before the save's own answer resets the form.
+  const [sending, setSending] = useState(false);
   useEffect(() => {
-    reset(defaults, { keepDirtyValues: true, keepDirty: true });
-  }, [defaults, reset]);
+    if (!sending) reset(defaults, { keepDirtyValues: true, keepDirty: true, keepErrors: true });
+  }, [defaults, reset, sending]);
 
   // Renew the lock on input, as the Blazor page does on activity.
   useEffect(() => {
@@ -235,6 +240,7 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
     setSaveError(undefined);
     setUnplaced([]);
     setSaved(false);
+    setSending(true);
     try {
       const updated = await saveName(name.id, {
         ...toUpdateRequest(values, name, review, (f) => Boolean(formState.dirtyFields[f])),
@@ -271,6 +277,8 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
         // A lock refusal is the banner's to show: it says who took the lock, when and why, and keeps the edits.
         setSaveError(e);
       }
+    } finally {
+      setSending(false);
     }
   };
   const submit = handleSubmit(
@@ -300,7 +308,7 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
   const bindings = useShortcuts({
     // Also on a record someone else holds: the refusal names them and says whether this user may take over.
     modify: canEdit && !editing && !lock.takenOver && !stale ? () => void lock.startEditing() : undefined,
-    save: editing && !formState.isSubmitting ? () => void submit() : undefined,
+    save: editing && !formState.isSubmitting && !sending ? () => void submit() : undefined,
     release: editing ? () => void release() : undefined,
   });
 
@@ -476,7 +484,7 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
           lock={lock}
           holder={holder}
           canEdit={canEdit && !stale}
-          isSaving={formState.isSubmitting}
+          isSaving={formState.isSubmitting || sending}
           onRelease={() => void release()}
           shortcuts={{
             modify: showBinding(bindings?.modify),
@@ -499,7 +507,7 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
         <DuplicateReviewPanel
           problem={duplicate}
           mode="save"
-          isSending={formState.isSubmitting}
+          isSending={formState.isSubmitting || sending}
           onOpen={(nameId) => void navigate({ to: '/names/$nameId', params: { nameId } })}
           onConfirm={(review) => void handleSubmit((values) => send(values, review))()}
         />
@@ -517,7 +525,7 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
             label="Name details"
             // Read only (the lock lapsed, was lost or not got back), Enter in a field must not send without the lock.
             onSubmit={(e) => {
-              if (editing) void submit(e);
+              if (editing && !sending) void submit(e);
               else e.preventDefault();
             }}
             className={styles.column}

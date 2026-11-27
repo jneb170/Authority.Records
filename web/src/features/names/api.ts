@@ -51,8 +51,11 @@ export const nameKeys = {
 };
 
 /** Records that this session deleted the name, before anything reads it again (`unlessDeleted`). */
-export const markNameDeleted = (queryClient: QueryClient, id: string) =>
+export const markNameDeleted = (queryClient: QueryClient, id: string) => {
+  // Kept for the session, never garbage-collected: a visit after leaving still says "Name not found" with no read.
+  queryClient.setQueryDefaults(nameKeys.deleted(id), { gcTime: Infinity });
   queryClient.setQueryData(nameKeys.deleted(id), true);
+};
 
 /**
  * For a read of one name that a deleted name answers with 404: `enabled` evaluated when a fetch is decided, from the

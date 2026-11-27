@@ -7,7 +7,8 @@ import { requireRead } from '../../layout/areas';
 type Context = { context: { user: Parameters<typeof requireRead>[0] } };
 
 export const readable = ({ context }: Context) => requireRead(context.user, Permissions.nameRead);
-// The form says "Name No. N created." to a create-only role and stays (NameCreateScreen.tsx).
+// Deliberately wider than `readable`: the new-name form serves a role that may create names without reading them
+// (it says "Name No. N created." and stays, NameCreateScreen.tsx). Do not narrow it to `name.read`.
 export const creatable = ({ context }: Context) =>
   requireRead(
     context.user,

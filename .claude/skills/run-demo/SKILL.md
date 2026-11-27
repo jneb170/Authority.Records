@@ -131,6 +131,10 @@ capped at 600 per hour (only records made by demo accounts count, so an Admin's 
 use it up). Test Data → "Generate 50 Name Records" stops at 30 with "Stopped after 30 of 50
 records: demo limit reached". Signing in with the `demo@…` password form still uses the shared account.
 For create-heavy testing start with `DEMO_CREATE_LIMIT=1000 scripts/run-local-demo.sh --fresh`.
+For repeated or multi-user runs (an e2e spec with `--repeat-each`, several lock tests) also lift the cap on new
+visitor accounts: `Demo__Visitors__MaxNewAccountsPerHour=0 DEMO_CREATE_LIMIT=1000 scripts/run-local-demo.sh --fresh`.
+The demo makes at most 120 visitor accounts an hour; past that, every sign-in shares one account, so two "users" are
+the same user and the lock tests fail.
 
 ## Lessons learned (cloud sessions)
 
