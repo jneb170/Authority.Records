@@ -22,10 +22,17 @@ public static class RecordOutputs
     /// <summary>The output was handed to the user.</summary>
     public const string Completed = "Completed";
 
+    /// <summary>
+    /// The output was made and is being handed to the user. It becomes <see cref="Completed"/> in the same transaction as
+    /// the access row that records the request (roadmap 1.4), so an output whose audit row could not be written, or
+    /// whose request failed after it was saved, stays Prepared: it was not handed over.
+    /// </summary>
+    public const string Prepared = "Prepared";
+
     /// <summary>The output was asked for and refused (an export over the agency's row cap). Nothing was handed out.</summary>
     public const string Refused = "Refused";
 
-    public static readonly IReadOnlyList<string> Outcomes = [Completed, Refused];
+    public static readonly IReadOnlyList<string> Outcomes = [Completed, Prepared, Refused];
 
     // ---- Output types: prints ----
 

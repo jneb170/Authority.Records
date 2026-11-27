@@ -22,10 +22,10 @@ namespace Modules.Records.Application.Vehicles.Queries;
 public sealed record FindVehicleMatchesQuery(
     [property: AuditRedact(AuditMask.Token, AuditIdentifier.SerialNumber)] string? Vin = null,
     [property: AuditRedact(AuditMask.Token, AuditIdentifier.PlateNumber)] string? PlateNumber = null,
-    string? PlateStateCode = null,
-    string? PlateTypeCode = null,
+    [property: AuditKeep] string? PlateStateCode = null,
+    [property: AuditKeep] string? PlateTypeCode = null,
     [property: AuditRedact(AuditMask.Token, AuditIdentifier.SerialNumber)] string? OwnerAppliedNumber = null,
-    string? MakeCode = null,
+    [property: AuditKeep] string? MakeCode = null,
     int? ModelYear = null,
     Guid? ExcludeVehicleId = null) : IRequest<IReadOnlyList<VehicleMatchCandidateDto>>
 {
@@ -148,7 +148,7 @@ public sealed class GetVehicleCrossReferencesHandler
 [Audited(AuditKind.Search)]
 public sealed record SearchVehiclesByPlateQuery(
     [property: AuditRedact(AuditMask.Token, AuditIdentifier.PlateNumber)] string Pattern,
-    string? StateCode = null,
+    [property: AuditKeep] string? StateCode = null,
     int PageNumber = 1,
     int PageSize = ListPaging.DefaultPageSize) : IRequest<PagedResult<VehicleListItemDto>>
 {

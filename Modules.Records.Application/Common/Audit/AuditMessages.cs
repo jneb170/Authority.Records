@@ -8,6 +8,9 @@ namespace Modules.Records.Application.Common.Audit;
 /// </summary>
 public static class AuditMessages
 {
+    /// <summary>Added to the row of a request that failed or was cancelled after its change was saved.</summary>
+    public const string ChangesCommitted = "Its change had already been saved.";
+
     public static string For(AuditKind kind, string requestName, IReadOnlyList<AuditSubject> subjects, int? resultCount, string outcome)
     {
         var what = Describe(kind, requestName, subjects, resultCount);

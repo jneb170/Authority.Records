@@ -86,15 +86,15 @@ public sealed class GetVehicleHandlers :
 public sealed record GetVehiclesPageQuery(
     int PageNumber = 1,
     int PageSize = ListPaging.DefaultPageSize,
-    string? MakeCode = null,
+    [property: AuditKeep] string? MakeCode = null,
     [property: AuditRedact(AuditMask.FreeText)] string? Model = null,
-    string? StyleCode = null,
-    string? ColorCode = null,
-    string? VehicleTypeCode = null,
+    [property: AuditKeep] string? StyleCode = null,
+    [property: AuditKeep] string? ColorCode = null,
+    [property: AuditKeep] string? VehicleTypeCode = null,
     int? ModelYearFrom = null,
     int? ModelYearTo = null,
     bool IdentifiedOnly = true,
-    string? SortBy = null,
+    [property: AuditKeep] string? SortBy = null,
     bool SortDescending = true,
     // A name's vehicles (D5): those the person is linked to now or was, never by a removed link. Needs name.read.
     Guid? PersonNameId = null) : IRequest<PagedResult<VehicleListItemDto>>;
