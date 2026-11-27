@@ -2,8 +2,10 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Incidents.Nibrs;
 using Modules.Records.Application.Involvements;
+using Modules.Records.Application.ProtectionOrders;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -49,6 +51,7 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
             NameLinkRecordTypes.Citation => access.CanReadCitations,
             NameLinkRecordTypes.CaseFiling => access.CanReadCases,
             NameLinkRecordTypes.IncidentVictim or NameLinkRecordTypes.IncidentOffender => access.CanReadIncidents,
+            NameLinkRecordTypes.ProtectionOrderParty => access.CanReadProtectionOrders,
             _ => true, // involvements check their report below
         };
         if (!readable)
@@ -129,6 +132,20 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
                     "That person is already an offender on this incident.", cancellationToken);
                 offenderIncident.MoveOffenderNameLink(request.RecordId, request.FromNameId, target.Id, offenderFrom, offenderTo, reason, _modificationContext, lockTimeout);
                 ExemptUnlessReportChanged(offenderIncident);
+                await _db.SaveChangesAsync(cancellationToken);
+                break;
+
+            case NameLinkRecordTypes.ProtectionOrderParty:
+                // Relinking changes who an order restrains or protects (roadmap 1.18, D28), so it also needs the
+                // order's write permission, and refuses while another user has the order open.
+                if (!_currentUser.HasPermission(Permissions.ProtectionOrderWrite))
+                    throw new UnauthorizedAccessException("You don't have permission to do this.");
+                var order = await _db.ProtectionOrders
+                    .WhereVisibleTo(access)
+                    .FirstOrDefaultAsync(o => o.Parties.Any(p => p.Id == request.RecordId && p.NameId == request.FromNameId), cancellationToken)
+                    ?? throw NotFound();
+                var movedPartyId = order.MoveNameLink(request.FromNameId, target.Id, null, reason, userId, lockTimeout);
+                await ProtectionOrderRules.RefreshJuvenileAfterNameMoveAsync(_db, order, movedPartyId, cancellationToken);
                 await _db.SaveChangesAsync(cancellationToken);
                 break;
 

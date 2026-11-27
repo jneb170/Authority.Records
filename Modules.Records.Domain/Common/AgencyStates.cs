@@ -1,3 +1,5 @@
+using Modules.Records.Domain.ProtectionOrders;
+
 namespace Modules.Records.Domain.Common;
 
 /// <summary>US states, DC and the inhabited territories, by USPS code.</summary>
@@ -202,6 +204,15 @@ public sealed record StateProfile(string Code)
                 : $"{TexasFilingStatementStatute}; disclosure under {law}.";
         return law is null ? null : $"Disclosure under {law}.";
     }
+
+    /// <summary>
+    /// What this state's law says about one of its own protection order types (roadmap 1.18, D7): the duration at
+    /// issue, the rule when no period is stated, whether the expiry can move by law, and whether service is needed
+    /// before the order is enforceable as an offense. Null for any other value, and for every state whose rules are
+    /// not on file, so an agency outside Texas is never shown a Texas statute.
+    /// </summary>
+    public ProtectionOrderTypeRule? ProtectionOrderTypeRule(string? typeValue) =>
+        IsTexas ? TexasProtectionOrderTypes.RuleFor(typeValue) : null;
 
     /// <summary>
     /// Resolves the stored <see cref="ConfigurationKeys.AgencyState"/> value, falling back to
