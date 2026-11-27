@@ -1648,31 +1648,6 @@ h1:focus-visible,
     word-break: break-word;
 }
 
-/* Diagonal watermark on printed deleted or voided records; screens show the banner instead. */
-.record-print-watermark {
-    display: none;
-}
-
-@media print {
-    .record-print-watermark {
-        display: block;
-        position: fixed;
-        top: 50%;
-        left: 50%;
-        transform: translate(-50%, -50%) rotate(-30deg);
-        font-size: 9rem;
-        font-weight: 800;
-        letter-spacing: .5rem;
-        color: rgba(185, 28, 28, .18);
-        border: .6rem solid rgba(185, 28, 28, .18);
-        padding: 0 2rem;
-        pointer-events: none;
-        z-index: 2000;
-        -webkit-print-color-adjust: exact;
-        print-color-adjust: exact;
-    }
-}
-
 .admin-picklist-groups {
     display: grid;
     gap: 1rem;
@@ -3255,4 +3230,38 @@ kbd.shortcut-hint {
     border-radius: 0.375rem;
     background: var(--bs-tertiary-bg);
     overflow-wrap: anywhere;
+}
+
+/* Record pages (1.7): printing the page from the browser prints only this pointer, because a copy of a record is
+   made with Print report, which is logged and carries the agency's marking and output number. */
+.print-use-report {
+    display: none;
+}
+
+.export-csv-error {
+    top: 100%;
+    z-index: 1050;
+    min-width: 18rem;
+    max-width: 28rem;
+}
+
+@media print {
+    body:has(.print-use-report) * {
+        visibility: hidden;
+    }
+
+    body:has(.print-use-report) .print-use-report,
+    body:has(.print-use-report) .print-use-report * {
+        visibility: visible;
+    }
+
+    .print-use-report {
+        display: block;
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 0;
+        padding: 2rem;
+        font-size: 14pt;
+    }
 }
