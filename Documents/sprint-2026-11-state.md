@@ -862,3 +862,30 @@ what other decisions are needed: none block the sprint (theme pick, required che
 - 00:35 Permissions: the jurisdiction-admin case is in #300 (`ManagedBySuperOnly`).
 - **Next: merge #293 when green so the rule book on `master` has tonight's rules; 03:30
   checkpoint deploy with the steps above.**
+- 00:28 QA round 8 on 4277eda7: all pass (#285, #294, #289, #277 logo). Ruling 00:30:
+  linking or unlinking an arrest or citation to a **Voided** incident is refused in the
+  domain; Archived follows the Incident aggregate's own rule. Built in API PR 8
+  (`IncidentLinkRules`: `record.voided`, `record.archived`); search filter
+  `excludeVoidedAndArchived` lands with the API search PR. Arrests (web) #311 leaves
+  voided incidents out of the picker.
+- 00:28 to 00:45 merged: #301 (d28104e9, Arrests web: location, charges, versions), #303
+  (d272af3a, protection orders application layer), #309 (07ba870b, API lock additions:
+  `GET /{type}/{id}/lock`, `takenOver` on the refusal, `expectedHolderUserId`). Shared
+  React lock code now belongs to Incidents (web): one PR to drop the workarounds.
+- Open: #314 (property API, in CI), #311 (new arrest), #308 (shell + flake fix), #304,
+  #300, #295, #292, #296, #275, #274, PR 8 (arrests parity) opening.
+- Routed: lock advice vs take-over permission mismatch for a role with write but not
+  records.read (API PR 7 follow-up with Permissions); `NarrativesSection` to
+  `web/src/components` behind an adapter (Incidents web, after #308); `DuplicateReviewPanel`
+  and `MatchCard` to components (Names web closing PR), for Arrests (web) PR 4b and 5b.
+- **Three flaky or data-dependent tests in required checks tonight:**
+  1. `incident-lifecycle.spec.ts:28` (delete then refetch 404): fix committed on #308's
+     branch, 20 local runs in progress.
+  2. `AuditWriterBusyTests...written_inside_the_write_timeout` (4 s wall-clock limit;
+     4.035 s on a loaded runner, on #300): Audit to fix in #295 or straight after, and to
+     say what happens in production when the write exceeds the timeout.
+  3. `arrests.spec.ts:189` (and `incident-create.spec.ts:34`): the picker option for the
+     test's own Draft never appears, both attempts, on PR runs of #292, #304 and #300;
+     green on every master push run through d28104e9; QA measured the search at 130 to
+     280 ms cold. Data- or order-dependent on PR merge refs. Arrests (web) and QA on it
+     since 00:52; **#300 is blocked by it; decide by 02:30 how to land #300 if no fix.**
