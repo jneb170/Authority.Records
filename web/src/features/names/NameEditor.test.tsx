@@ -440,6 +440,25 @@ describe('the name editor', () => {
     expect(blocker.shouldBlock()).toBe(false);
   });
 
+  it('shows the newest version when the newer one refused as stale holds exactly the edits', async () => {
+    const u = await open({ ...base, version: 'v1' } as Name);
+    await u.clear(lastName());
+    await u.type(lastName(), 'Cartwright');
+    // Someone else saved the same change: the read after the refusal holds what is on screen.
+    record = { ...base, lastOrBusinessName: 'Cartwright', version: 'v2' } as Name;
+    saveName.mockRejectedValueOnce(
+      new ApiProblem(409, { code: 'concurrency', title: 'Changed', detail: 'Someone saved a newer version.' } as never),
+    );
+    await u.click(screen.getByRole('button', { name: /^Save/ }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Cartwright, Marcus' })).toBeInTheDocument();
+    const shown = await screen.findByText('The newest version of this name is shown.');
+    await waitFor(() => expect(shown.closest('[tabindex="-1"]')).toHaveFocus());
+    expect(screen.queryByText('Someone saved a newer version of this name')).toBeNull();
+    expect(screen.queryByRole('textbox', { name: /Last name/ })).toBeNull();
+    expect(blocker.shouldBlock()).toBe(false);
+    expect(screen.getByRole('button', { name: /^Modify/ })).toBeInTheDocument();
+  });
+
   it('sends the version the edit began with, and shows a newer one saved meanwhile as a lost lock', async () => {
     const u = await open({ ...base, version: 'v1' } as Name);
     await u.clear(lastName());

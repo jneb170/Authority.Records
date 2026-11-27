@@ -311,6 +311,12 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
   // Unsaved edits stay on screen and leaving asks first, whatever happened to the lock: lapsed, lost, or not got back
   // (Modify again failed). Not once the name is deleted.
   const unsaved = formState.isDirty;
+  // The newer version holds exactly the refused edits (the refresh then resets the form fully): nothing is left to copy,
+  // so the stale message gives way to the newest version, said and focused as "Show the newest version" would.
+  if (stale && !unsaved) {
+    setStale(false);
+    setShowingNewest(true);
+  }
   // The version the edits on screen began from (#278): while nothing is changed it follows each read, which the form
   // then shows; from the first change it stays, so a save over a version someone saved meanwhile (after a lapse, or
   // a save made while nobody held the lock) is refused with `concurrency` rather than undoing their change.
