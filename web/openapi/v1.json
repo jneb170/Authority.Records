@@ -324,6 +324,19 @@
             "default": false,
             "type": "boolean"
           },
+          "arrestedAtTimeZoneId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "arrestedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "arrestedAtZone": {
             "type": [
               "null",
@@ -365,6 +378,13 @@
           },
           "locationId": {
             "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lockExpiresAtUtc": {
+            "format": "date-time",
             "type": [
               "null",
               "string"
@@ -776,6 +796,22 @@
         ],
         "type": "object"
       },
+      "ChargeInEffectDto": {
+        "properties": {
+          "chargeId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "inEffect": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "chargeId",
+          "inEffect"
+        ],
+        "type": "object"
+      },
       "CitationExportRequest": {
         "properties": {
           "descending": {
@@ -1037,6 +1073,13 @@
               "string"
             ]
           },
+          "arrestTypeId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "arrestedAt": {
             "description": "The time on the clock, with no offset or Z (2026-11-26T14:30:00), in the zone named by entryTimeZoneId.",
             "pattern": "^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,7})?)?)?$",
@@ -1055,6 +1098,16 @@
           "arrestedAtTimeUnknown": {
             "default": false,
             "type": "boolean"
+          },
+          "chargeIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
           },
           "entryTimeZoneId": {
             "type": [
@@ -1948,6 +2001,59 @@
           "Refused"
         ]
       },
+      "IncidentAmendmentDto": {
+        "properties": {
+          "amendmentId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "endedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "firstChangedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isOpen": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "startedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "userId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "userName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "amendmentId",
+          "userId",
+          "userName",
+          "startedAtUtc",
+          "endedAtUtc",
+          "firstChangedAtUtc",
+          "reason",
+          "isOpen"
+        ],
+        "type": "object"
+      },
       "IncidentArrestLinkDto": {
         "properties": {
           "arrestId": {
@@ -2253,6 +2359,9 @@
       },
       "IncidentReviewActionsDto": {
         "properties": {
+          "canAmend": {
+            "type": "boolean"
+          },
           "canApprove": {
             "type": "boolean"
           },
@@ -2267,6 +2376,12 @@
           },
           "canWithdraw": {
             "type": "boolean"
+          },
+          "cannotAmendReason": {
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "cannotApproveReason": {
             "type": [
@@ -2292,6 +2407,9 @@
           "isAuthor": {
             "type": "boolean"
           },
+          "modifyNeedsAmendment": {
+            "type": "boolean"
+          },
           "openNeedsApproval": {
             "type": "boolean"
           }
@@ -2307,7 +2425,10 @@
           "cannotReturnReason",
           "isAuthor",
           "openNeedsApproval",
-          "closeNeedsApproval"
+          "closeNeedsApproval",
+          "modifyNeedsAmendment",
+          "canAmend",
+          "cannotAmendReason"
         ],
         "type": "object"
       },
@@ -2315,6 +2436,15 @@
         "properties": {
           "actions": {
             "$ref": "#/components/schemas/IncidentReviewActionsDto"
+          },
+          "amendmentMode": {
+            "type": "string"
+          },
+          "amendments": {
+            "items": {
+              "$ref": "#/components/schemas/IncidentAmendmentDto"
+            },
+            "type": "array"
           },
           "approvalMode": {
             "type": "string"
@@ -2344,6 +2474,9 @@
               "null",
               "string"
             ]
+          },
+          "changedAfterApproval": {
+            "type": "boolean"
           },
           "history": {
             "items": {
@@ -2381,7 +2514,10 @@
           "approvalWasSelf",
           "pendingReviewId",
           "history",
-          "actions"
+          "actions",
+          "amendmentMode",
+          "changedAfterApproval",
+          "amendments"
         ],
         "type": "object"
       },
@@ -5990,6 +6126,20 @@
         ],
         "type": "object"
       },
+      "StartAmendmentRequest": {
+        "properties": {
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object"
+      },
       "SubmitForReviewRequest": {
         "properties": {
           "approveNow": {
@@ -6160,6 +6310,12 @@
               }
             ]
           },
+          "arrestedAtTimeUnknown": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "atTimeOfName": {
             "oneOf": [
               {
@@ -6240,6 +6396,10 @@
               "null",
               "string"
             ]
+          },
+          "refreshAtTimeOfName": {
+            "default": false,
+            "type": "boolean"
           }
         },
         "required": [
@@ -8037,6 +8197,52 @@
         ]
       }
     },
+    "/api/v1/charges/in-effect": {
+      "get": {
+        "description": "Repeat ids for each charge (?on=2024-06-15&ids=...&ids=...), 1 to 100 of them. A screen shows its \"not in effect\" warning from this rather than from a charge's raw dates: a row of the first state list the agency imported counts as in effect before that list's date. Charges outside the agency's catalog are left out.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "on",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ids",
+            "schema": {
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "type": "array"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ChargeInEffectDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Whether each of these charges was in effect on an offense date, by the rule a report's save applies",
+        "tags": [
+          "Lookups"
+        ]
+      }
+    },
     "/api/v1/citations/export": {
       "post": {
         "description": "Optional body: the list's filters and sort. Needs records.export and the list's read permission. Every matching row is exported, with only the columns the list shows; rows for a person under the agency's adult criminal age are withheld and counted in a note. A filter matching more rows than the agency's ExportMaxRows is a 422 `refused`, and the refusal is logged. The file ends with the agency's marking and the output number it is logged under.",
@@ -8842,6 +9048,48 @@
           }
         },
         "summary": "Save the incident's fields and charge links (requires the lock)",
+        "tags": [
+          "Incidents"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/amendments": {
+      "post": {
+        "description": "201 with the review read back, which lists the amendment; the caller then holds the lock as after POST /lock. Refused (422 incident.amendment.not-approved) on a report that is not approved, 409 while someone else holds the lock. Use it wherever the review's actions.modifyNeedsAmendment is set. Not yet enforced: a plain POST /lock on an approved report still works.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartAmendmentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentReviewDto"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Take the approved report for editing: acquire its lock and open an amendment with the reason",
         "tags": [
           "Incidents"
         ]

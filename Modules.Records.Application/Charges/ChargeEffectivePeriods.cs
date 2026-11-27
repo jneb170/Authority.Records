@@ -1,5 +1,7 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.Charges;
 
@@ -27,4 +29,13 @@ internal static class ChargeEffectivePeriods
     /// <summary>Whether the period holds <paramref name="date"/>, counting an unknown start as open.</summary>
     public static bool IsEffectiveOn(DateOnly? effectiveFrom, DateOnly? effectiveTo, bool startKnown, DateOnly date) =>
         (!startKnown || effectiveFrom is null || effectiveFrom <= date) && (effectiveTo is null || effectiveTo >= date);
+
+    /// <summary>Whether <paramref name="charge"/> was in effect on <paramref name="date"/>, given its agency's first list date.</summary>
+    public static bool IsEffectiveOn(Charge charge, DateOnly? firstListDate, DateOnly date) =>
+        IsEffectiveOn(charge.EffectiveFrom, charge.EffectiveTo, StartKnown(charge.DpsListVersion, charge.EffectiveFrom, firstListDate), date);
+
+    /// <summary>The same rule as a query filter: the charges in effect on <paramref name="date"/>.</summary>
+    public static Expression<Func<Charge, bool>> InEffectOn(DateOnly date, DateOnly? firstListDate) =>
+        c => (c.EffectiveTo == null || c.EffectiveTo >= date)
+             && (c.EffectiveFrom == null || c.EffectiveFrom <= date || (c.DpsListVersion != null && c.EffectiveFrom == firstListDate));
 }

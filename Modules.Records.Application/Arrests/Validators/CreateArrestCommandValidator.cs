@@ -29,5 +29,13 @@ public sealed class CreateArrestCommandValidator : AbstractValidator<CreateArres
         RuleFor(x => x.EntryTimeZoneId)
             .Must(EntryTimeZone.IsValid)
             .WithMessage(EntryTimeZone.InvalidMessage);
+
+        // As the save's charges to add (1.25 PR 8): an empty id is refused, not dropped.
+        RuleFor(x => x.ChargeIds)
+            .Must(ids => ids is null || ids.All(id => id != Guid.Empty))
+            .WithMessage("Charge add operations must reference valid charges.");
+
+        RuleFor(x => x.ArrestTypeId)
+            .NotEqual(Guid.Empty).WithMessage("Choose an arrest type, or leave it out.");
     }
 }

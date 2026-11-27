@@ -25,6 +25,8 @@ internal sealed record ChargeSeedDocument(string? State, IReadOnlyList<ChargeSee
 /// One seed catalog entry. <see cref="IsActive"/> false marks a retired entry: the seed keeps the row, inactive,
 /// so records already linked to it still load, but pickers no longer offer it and it cannot be linked again.
 /// A retired entry is never deleted from the file, or a re-seed could no longer find the row it retires.
+/// <see cref="EffectiveFrom"/> and <see cref="EffectiveTo"/> ("2023-09-01") are the offense dates the row applies
+/// to, as the statute that created or repealed the offense sets them; absent means always (roadmap 1.2, section 2A).
 /// </summary>
 internal sealed record ChargeSeedItem(
     string OffenseName,
@@ -39,7 +41,9 @@ internal sealed record ChargeSeedItem(
     string? StatuteCitation = null,
     string? DpsOffenseCode = null,
     string? Level = null,
-    bool IsActive = true)
+    bool IsActive = true,
+    DateOnly? EffectiveFrom = null,
+    DateOnly? EffectiveTo = null)
 {
     /// <summary>
     /// The offense level. <see cref="Level"/>, a DPS level and degree code such as "F2" or "FS",

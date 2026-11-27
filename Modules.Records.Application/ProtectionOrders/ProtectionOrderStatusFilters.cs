@@ -35,29 +35,38 @@ internal static class ProtectionOrderStatusFilters
         var notStated = ProtectionOrderExpiryKind.NotStated;
         var never = ProtectionOrderExpiryKind.NonExpiring;
 
+        // D17: a standing termination taking effect on or before today ends the order, whatever its dates say.
         return filter switch
         {
-            // No termination is recorded yet in this slice (roadmap 1.18, PR 3 adds it), so none is terminated.
-            ProtectionOrderStatusFilter.Terminated => o => false,
+            ProtectionOrderStatusFilter.Terminated => o =>
+                o.Terminations.Any(t => t.WithdrawnAtUtc == null && t.EffectiveOn <= today),
             ProtectionOrderStatusFilter.PastStatedExpiry => o =>
-                o.ExpiryKind == date && o.ExpiresOn < today && movableTypeIds.Contains(o.TypeId),
+                !o.Terminations.Any(t => t.WithdrawnAtUtc == null && t.EffectiveOn <= today)
+                && o.ExpiryKind == date && o.ExpiresOn < today && movableTypeIds.Contains(o.TypeId),
             ProtectionOrderStatusFilter.Expired => o =>
-                o.ExpiryKind == date && o.ExpiresOn < today && !movableTypeIds.Contains(o.TypeId),
+                !o.Terminations.Any(t => t.WithdrawnAtUtc == null && t.EffectiveOn <= today)
+                && o.ExpiryKind == date && o.ExpiresOn < today && !movableTypeIds.Contains(o.TypeId),
             ProtectionOrderStatusFilter.NotYetInEffect => o =>
-                o.EffectiveOn > today && !(o.ExpiryKind == date && o.ExpiresOn < today),
+                !o.Terminations.Any(t => t.WithdrawnAtUtc == null && t.EffectiveOn <= today)
+                && o.EffectiveOn > today && !(o.ExpiryKind == date && o.ExpiresOn < today),
             ProtectionOrderStatusFilter.ExpiresToday => o =>
-                o.EffectiveOn <= today && o.ExpiryKind == date && o.ExpiresOn == today,
+                !o.Terminations.Any(t => t.WithdrawnAtUtc == null && t.EffectiveOn <= today)
+                && o.EffectiveOn <= today && o.ExpiryKind == date && o.ExpiresOn == today,
             ProtectionOrderStatusFilter.ExpiryNotRecorded => o =>
-                o.EffectiveOn <= today && o.ExpiryKind == notStated,
+                !o.Terminations.Any(t => t.WithdrawnAtUtc == null && t.EffectiveOn <= today)
+                && o.EffectiveOn <= today && o.ExpiryKind == notStated,
             ProtectionOrderStatusFilter.InEffect => o =>
-                o.EffectiveOn <= today && (o.ExpiryKind == never || (o.ExpiryKind == date && o.ExpiresOn > today)),
+                !o.Terminations.Any(t => t.WithdrawnAtUtc == null && t.EffectiveOn <= today)
+                && o.EffectiveOn <= today && (o.ExpiryKind == never || (o.ExpiryKind == date && o.ExpiresOn > today)),
             ProtectionOrderStatusFilter.ExpiringSoon => soonUntil is { } until
-                ? o => o.EffectiveOn <= today && o.ExpiryKind == date && o.ExpiresOn > today && o.ExpiresOn <= until
+                ? o => !o.Terminations.Any(t => t.WithdrawnAtUtc == null && t.EffectiveOn <= today)
+                       && o.EffectiveOn <= today && o.ExpiryKind == date && o.ExpiresOn > today && o.ExpiresOn <= until
                 : o => false,
             ProtectionOrderStatusFilter.InForce => o =>
-                (o.EffectiveOn <= today && (o.ExpiryKind == never || o.ExpiryKind == notStated
-                                            || (o.ExpiryKind == date && o.ExpiresOn >= today)))
-                || (o.ExpiryKind == date && o.ExpiresOn < today && movableTypeIds.Contains(o.TypeId)),
+                !o.Terminations.Any(t => t.WithdrawnAtUtc == null && t.EffectiveOn <= today)
+                && ((o.EffectiveOn <= today && (o.ExpiryKind == never || o.ExpiryKind == notStated
+                                                || (o.ExpiryKind == date && o.ExpiresOn >= today)))
+                    || (o.ExpiryKind == date && o.ExpiresOn < today && movableTypeIds.Contains(o.TypeId))),
             _ => o => false,
         };
     }

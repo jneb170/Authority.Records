@@ -1,7 +1,7 @@
 // One arrest, read and edited under its lock, as ArrestDetails.razor does (Documents/specs/web-arrests.md, "Record").
-// This slice edits the arrest's own fields and the arrestee snapshot; the arrestee, incident, location and charge
-// pickers, the lifecycle and the narratives' edits come in later slices, and until then the screen links to the
-// classic page for them, only for users who hold the permission the server checks.
+// It edits the arrest's own fields, the arrestee snapshot, the arrestee, incidents, location and charges, runs the
+// lifecycle actions (ArrestActions) and holds the shared narratives card. Re-copying the snapshot and mugshots stay on
+// the classic page for now, linked only for users who hold the permission the server checks.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useController, useForm, type Control } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -14,6 +14,7 @@ import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { Button } from '../../components/Button';
+import { requestHeadingFocus } from '../../layout/focusHeading';
 import { ErrorSummary, Form, FormTextField, applyServerErrors, fieldId, serverFieldKey } from '../../components/form';
 import { LocationPicker } from '../../components/LocationPicker';
 import { LockBadge } from '../../components/LockBadge';
@@ -34,6 +35,8 @@ import {
   arrestKeys,
   arrestLockRoutes,
   arrestQuery,
+  unlessDeleted,
+  clearArrestDeleted,
   displayNamesQuery,
   picklistSettingQuery,
   saveArrest,
@@ -56,12 +59,23 @@ import { ArresteePicker } from './ArresteePicker';
 import { IncidentLinks } from './IncidentLinks';
 import { dropHandover, peekHandover } from './handover';
 import { hasLinkChanges, noLinks, reconcileLinks, type StagedLinks } from './links';
+import { ArrestActions } from './ArrestActions';
 import { ArrestCharges } from './ArrestCharges';
 import { ArrestLocation } from './ArrestLocation';
-import { NarrativesSection } from './RelatedSections';
+import { NarrativesSection } from '../../components/NarrativesSection';
+import { useEditBaseVersion, useRefreshFromRead } from '../../components/formRefresh';
+import { arrestNarrativeOwner } from './arrestNarratives';
 import { SnapshotSection } from './SnapshotSection';
 import { formatWallClock, formatWallDate, wallClockParts } from './wallClock';
 import styles from './arrests.module.css';
+
+/**
+ * A save refused for one of its incident links, shown on the Incidents section with everything staged kept: an
+ * incident waiting for review (#250), or a link added or removed to a voided or archived incident (the API track's
+ * arrests-to-parity rule; a link already there stays). The last two have codes of their own, with the incident in the
+ * problem's `incidentId`, so `record.voided` and `record.archived` are only ever about the arrest itself.
+ */
+const linkOnlyCodes = ['incident.review.pending', 'incident.link.voided', 'incident.link.archived'];
 
 const formId = 'arrest';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -75,10 +89,31 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const editableStatuses = ['Draft', 'Open'];
 
 export function ArrestScreen({ id, modify }: { id: string; modify?: boolean | undefined }) {
-  const { data: arrest, error } = useQuery({ ...arrestQuery(id), refetchOnWindowFocus: true, enabled: uuid.test(id) });
+  const queryClient = useQueryClient();
+  // Renders again once "Try again" clears the deleted mark (nothing observes the mark itself).
+  const [, setRetried] = useState(0);
+  const { data: arrest, error } = useQuery({
+    ...arrestQuery(id),
+    refetchOnWindowFocus: true,
+    enabled: uuid.test(id) ? unlessDeleted(queryClient, id) : false,
+  });
   // The lock timeout, zone and clock are the agency's: the screen waits for them rather than guess.
   const { data: settings, error: settingsError } = useAgencySettings();
   const notFound = error instanceof ApiProblem && error.code === ProblemCodes.notFound;
+  // Deleted in this tab (ArrestActions): its reads are off, so the mark answers as the server's 404 would, even with
+  // the record still cached.
+  if (uuid.test(id) && !unlessDeleted(queryClient, id)())
+    return (
+      <ArrestNotFound
+        // Restored elsewhere (another tab or user) meanwhile: the mark goes and the arrest is read again.
+        onRetry={() => {
+          clearArrestDeleted(queryClient, id);
+          setRetried((n) => n + 1);
+          // The button goes with the screen: the next page heading (the arrest's, or not found) takes focus.
+          requestAnimationFrame(requestHeadingFocus);
+        }}
+      />
+    );
   // Once the arrest is on screen, a failed re-read (on focus, after a lock step) must not unmount the editor and lose
   // unsaved edits on a weak connection: it is shown above the form instead.
   if (arrest && settings)
@@ -138,6 +173,10 @@ function ArrestEditor({
     () => queryClient.invalidateQueries({ queryKey: arrestKeys.all }),
   );
   const editing = lock.mode === 'editing';
+  // This user has been in Modify on this visit: text they typed into a narrative then stays, even once the arrest
+  // can no longer be modified (closed after Release).
+  const [hasEdited, setHasEdited] = useState(false);
+  if (editing && !hasEdited) setHasEdited(true);
 
   const typeSetting = useQuery(picklistSettingQuery(ArrestPicklists.arrestType));
   const arrestTypeRequired = typeSetting.data?.isRequired ?? false;
@@ -150,12 +189,12 @@ function ArrestEditor({
   // The linked incidents as last read, which the staged links are reconciled with (the section reads the same query).
   const linkedIncidents = useQuery({
     ...arrestIncidentsQuery(arrest.id),
-    enabled: hasPermission(user, Permissions.incidentRead),
+    enabled: hasPermission(user, Permissions.incidentRead) ? unlessDeleted(queryClient, arrest.id) : false,
   });
   // The linked charges as last read, so a staged change someone else already made no longer counts as unsaved.
   const linkedCharges = useQuery({
     ...arrestChargesQuery(arrest.id),
-    enabled: hasPermission(user, Permissions.chargeRead),
+    enabled: hasPermission(user, Permissions.chargeRead) ? unlessDeleted(queryClient, arrest.id) : false,
   });
   const [unplaced, setUnplaced] = useState<string[]>([]);
   const [saved, setSaved] = useState(false);
@@ -169,14 +208,16 @@ function ArrestEditor({
   const defaults = useMemo(() => arrestValues(arrest, zone), [arrest, zone]);
   // The arrestee the user started from: a snapshot edited for one person never lands on another.
   const [startedNameId, setStartedNameId] = useState(arrest.nameId);
-  // The values the form was last reset to: React Hook Form's baseline, against which its dirty fields are counted.
-  // While the user edits, a newer read changes `defaults` but not this, so the checks below compare what the user
-  // typed with what they started from, as the save does.
-  const [baseline, setBaseline] = useState(defaults);
-  // The version of the read the form was last reset to: the edit began from it, so a save over a newer one (someone
-  // saved while this user's lock had lapsed) is refused with a 409 `concurrency` rather than putting these values
-  // over theirs (record versions, #278). Not the newest read's version, which would let that save through.
-  const [baseVersion, setBaseVersion] = useState<string | null>(arrest.version ?? null);
+  // What the form was last reset to by this screen (after a save, or "Show the newest version"), with the version that
+  // reset gave and the read it was made over. It stands until a newer read arrives: after a 204 whose read failed (a
+  // role that may save but not read), the form holds what was saved, not the read before it, and the version is
+  // unknown rather than the one this user's own save has replaced.
+  const [resetTo, setResetTo] = useState<{ values: ArrestFormValues; version: string | null; over: Arrest }>();
+  const resetStands = resetTo !== undefined && resetTo.over === arrest;
+  // What the checks below compare the typed values with: the newest read, which the form's untouched fields also hold
+  // (useRefreshFromRead), so a field the user never changed is never checked as if they had (a time someone else
+  // saved, a snapshot copied again meanwhile).
+  const baseline = resetStands ? resetTo.values : defaults;
   const schema = useMemo(
     () =>
       arrestFormSchema({
@@ -200,33 +241,35 @@ function ArrestEditor({
   });
   const { control, handleSubmit, reset: resetForm, formState, watch } = form;
   const { field: location } = useController({ name: 'locationId', control });
+  // A fresh read (after a save, on focus, after Modify) replaces every value the user has not edited and keeps the
+  // edits (formRefresh.ts). Only a new read resets; a change in what is staged does not, so a 204's cleared snapshot
+  // is not replaced by the read before the save.
+  useRefreshFromRead(form, defaults);
+  // The version the edit began from (record versions, #278): it follows each read until the first change, typed or
+  // staged (an arrestee, primary, link or charge), so a save over someone else's (made while this user's lock had
+  // lapsed) is refused with a 409 `concurrency` rather than putting these values over theirs.
+  // While this screen's own reset stands (a 204 whose read failed), the version is the one that reset gave, not the
+  // read's, which its own save has replaced; from the first change it stays, whatever read comes after.
+  const editBase = useEditBaseVersion(
+    resetStands ? (resetTo.version ?? undefined) : (arrest.version ?? undefined),
+    formState.isDirty || hasLinkChanges(links),
+  );
+  // The arrestee follows each read only while nothing is typed: a snapshot edited for one person never lands on
+  // another.
+  useEffect(() => {
+    if (formState.isDirty) return;
+    setStartedNameId(arrest.nameId);
+  }, [formState.isDirty, arrest.nameId]);
   const reset = useCallback(
     (values: ArrestFormValues, version: string | null) => {
       resetForm(values);
-      setBaseline(values);
-      setBaseVersion(version);
+      editBase.current = version ?? undefined;
+      // Over the read in the cache now (a 200's answer is already there), not the one this render was given.
+      const over = queryClient.getQueryData<Arrest>(arrestKeys.detail(arrest.id));
+      if (over) setResetTo({ values, version, over });
     },
-    [resetForm],
+    [resetForm, editBase, queryClient, arrest.id],
   );
-
-  // A fresh read (after a save, on focus) replaces the values unless the user has unsaved edits. The version moves
-  // with it only when nothing is staged either: a staged arrestee, primary, link or charge dates from the version the
-  // edit began with, and a save of it over someone else's must be refused (judged on what is staged, not reconciled
-  // with the newest read, which would count a change they made too as nothing to save).
-  // Only a new read (or the form turning clean) resets; a change in what is staged does not, so a 204's cleared
-  // snapshot is not replaced by the read before the save.
-  const linksNow = useRef(links);
-  useEffect(() => {
-    linksNow.current = links;
-  }, [links]);
-  useEffect(() => {
-    if (!formState.isDirty) {
-      resetForm(defaults);
-      setBaseline(defaults);
-      if (!hasLinkChanges(linksNow.current)) setBaseVersion(arrest.version ?? null);
-      setStartedNameId(arrest.nameId);
-    }
-  }, [defaults, formState.isDirty, resetForm, arrest.nameId, arrest.version]);
 
   // Renew the lock on input, as the Blazor page does on activity. A typed time drops the choice made for the time
   // before it, so a repeated hour is answered for the time it belongs to and an old choice never overrides the
@@ -304,7 +347,23 @@ function ArrestEditor({
     }
   }, [autoModify, autoStarted, canEdit, heldByOther, lock]);
 
+  // The save's own flag: react-hook-form's isSubmitting turns false whenever the form is reset, and the save's own
+  // answer resets it (useRefreshFromRead) while the save still waits for its re-read, so Save and Release would come
+  // back and a second PUT could go out (answered 409 as if someone else had saved).
+  const [saving, setSaving] = useState(false);
+  const savingNow = useRef(false);
   const save = async (values: ArrestFormValues) => {
+    if (savingNow.current) return;
+    savingNow.current = true;
+    setSaving(true);
+    try {
+      await saveOnce(values);
+    } finally {
+      savingNow.current = false;
+      setSaving(false);
+    }
+  };
+  const saveOnce = async (values: ArrestFormValues) => {
     // After a version conflict nothing is sent again from these values: only the newest version can be saved over.
     if (blocked === 'version-conflict') return;
     setSaveError(undefined);
@@ -338,7 +397,7 @@ function ArrestEditor({
       (f) => Boolean(formState.dirtyFields[f]),
       { zone, modes },
       reconciled,
-      baseVersion,
+      editBase.current ?? null,
     );
     if (built.kind === 'arrestee-changed') {
       setBlocked('arrestee-changed');
@@ -391,8 +450,15 @@ function ArrestEditor({
         requestAnimationFrame(() => document.getElementById('arrest-version-conflict')?.focus());
         return;
       }
-      // An incident waiting for supervisor review refuses link changes (#250): shown on the incidents, all kept.
-      if (e instanceof ApiProblem && e.code === 'incident.review.pending') {
+      // An incident waiting for supervisor review refuses link changes (#250), and so may a voided or archived one:
+      // shown on the incidents, all kept. Elsewhere (the arrest itself, or no Incidents section to show it on) it is
+      // the save's own error.
+      if (
+        e instanceof ApiProblem &&
+        e.code !== undefined &&
+        hasPermission(user, Permissions.incidentRead) &&
+        linkOnlyCodes.includes(e.code)
+      ) {
         setLinkRefusal(e);
         return;
       }
@@ -487,8 +553,8 @@ function ArrestEditor({
     new: mayWrite && !editing ? () => void navigate({ to: '/arrests/new', search: {} }) : undefined,
     // Also while someone else holds the lock: the server's refusal names them and says whether a take-over is offered.
     modify: mayModify && !editing && !lock.takenOver ? () => void lock.startEditing() : undefined,
-    save: editing && !formState.isSubmitting ? () => void submit() : undefined,
-    release: editing ? () => void release() : undefined,
+    save: editing && !formState.isSubmitting && !saving ? () => void submit() : undefined,
+    release: editing && !saving ? () => void release() : undefined,
   });
 
   // Leaving with unsaved edits asks first, also after the lock lapsed or was lost (the values wait for Modify again).
@@ -682,7 +748,7 @@ function ArrestEditor({
         lock={lock}
         holder={holder}
         canEdit={mayModify}
-        isSaving={formState.isSubmitting}
+        isSaving={formState.isSubmitting || saving}
         onRelease={() => void release()}
         shortcuts={{
           modify: showBinding(bindings?.modify),
@@ -838,6 +904,14 @@ function ArrestEditor({
               canReadLocations={can.locations}
             />
           </Form>
+          {/* No action runs over edits not saved: also after a lapsed or lost lock, or a version conflict, while the
+              values wait on screen. */}
+          <ArrestActions
+            arrest={arrest}
+            user={user}
+            editing={editing || lock.mode === 'acquiring' || dirty || blocked !== undefined}
+            heldByOther={heldByOther}
+          />
           {can.charges && (
             <ArrestCharges
               arrest={arrest}
@@ -865,7 +939,25 @@ function ArrestEditor({
               refusal={linkRefusal}
             />
           )}
-          {can.narratives && <NarrativesSection arrest={arrest} classicHref={classic} time={time} />}
+          {/* Outside the arrest's form: a narrative is saved by itself, under its own lock. */}
+          {can.narratives && (
+            <section className={styles.card} aria-labelledby="arrest-sec-narratives">
+              <h2 id="arrest-sec-narratives" tabIndex={-1} className={styles.cardTitle}>
+                Narratives
+              </h2>
+              <NarrativesSection
+                owner={arrestNarrativeOwner(arrest.id, user, queryClient, {
+                  mayChange: mayModify || hasEdited,
+                  isEditing: editing && editableStatuses.includes(arrest.status),
+                  onActivity: lock.noteActivity,
+                })}
+                user={user}
+                settings={settings}
+                addTitleId="arrest-narrative-add-title"
+                headingId="arrest-sec-narratives"
+              />
+            </section>
+          )}
         </div>
 
         <aside className={styles.card} aria-labelledby="arrest-facts-title">
@@ -897,8 +989,8 @@ function ArrestEditor({
           </dl>
           {mayWrite && (
             <p className={styles.asideNote}>
-              To open, finalize, close, archive or delete this arrest, or to copy the arrestee&rsquo;s details from the
-              name record again, use <a href={classic}>the classic view</a>. Mugshots are managed there too.
+              To copy the arrestee&rsquo;s details from the name record again, use{' '}
+              <a href={classic}>the classic view</a>. Mugshots are managed there too.
             </p>
           )}
         </aside>
@@ -990,7 +1082,7 @@ function ChoiceField({ control }: { control: Control<ArrestFormValues> }) {
 }
 
 /** As the Blazor RecordNotFound: say so, and lead back to the list. */
-function ArrestNotFound() {
+function ArrestNotFound({ onRetry }: { onRetry?: () => void }) {
   useEffect(() => {
     document.title = 'Arrest not found — Authority Records';
   }, []);
@@ -999,11 +1091,18 @@ function ArrestNotFound() {
       <PageHeader
         eyebrow="Arrests"
         title="Arrest not found"
-        meta="There is no arrest at this address, or it is not in your agency."
+        meta={
+          onRetry
+            ? 'This arrest was deleted here. If it has been restored since, try again.'
+            : 'There is no arrest at this address, or it is not in your agency.'
+        }
       />
-      <Link to="/arrests" search={{}}>
-        Back to arrests
-      </Link>
+      <div className={styles.linkRow}>
+        {onRetry && <Button onPress={onRetry}>Try again</Button>}
+        <Link to="/arrests" search={{}}>
+          Back to arrests
+        </Link>
+      </div>
     </>
   );
 }
