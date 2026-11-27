@@ -416,6 +416,17 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
             c => c.GetProperty("chargeId").GetGuid() == speeding);
         var statute = await JsonAsync(await officer.GetAsync($"/api/v1/citations/{id}/charge-statute"));
         Assert.Contains("545.351", statute.GetProperty("text").GetString());
+
+        // A new link is to a charge in effect on the citation's date, as on an arrest; one already linked stays linked.
+        var ended = await host.AddCitationChargeAsync(agency, "TRC", "545.352", "Ended before the citation");
+        await host.SetChargeEffectivePeriodAsync(ended, new DateOnly(2020, 1, 1), new DateOnly(2026, 11, 1));
+        var notInEffect = await Problem.ReadAsync(await officer.PutAsync($"/api/v1/citations/{id}", Save(ended)), HttpStatusCode.UnprocessableEntity);
+        Assert.Equal("charge.not-in-effect", Problem.Code(notInEffect));
+        Assert.Single((await JsonAsync(await officer.GetAsync($"/api/v1/citations/{id}/charges"))).EnumerateArray());
+        await JsonAsync(await officer.PutAsync($"/api/v1/citations/{id}",
+            new { description = "Speeding", issueDate = "2026-10-20T14:30:00", chargeIdsToAdd = new[] { ended } }));
+        Assert.Equal(2, (await JsonAsync(await officer.GetAsync($"/api/v1/citations/{id}/charges"))).GetArrayLength());
+        await JsonAsync(await officer.PutAsync($"/api/v1/citations/{id}", Save(ended)));
     }
 
     [Fact]

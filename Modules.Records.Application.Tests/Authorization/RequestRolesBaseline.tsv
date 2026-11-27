@@ -105,6 +105,7 @@ Modules.Records.Application.Citations.Queries.GetCitationsByIncident.GetCitation
 Modules.Records.Application.Citations.Queries.GetCitationsByJurisdiction.GetCitationsByJurisdictionQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	citations
 Modules.Records.Application.Citations.Queries.GetCitationsPage.GetCitationsPageQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	citations
 Modules.Records.Application.Citations.Queries.GetIncidentsByCitation.GetIncidentsByCitationQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	citations
+Modules.Records.Application.Citations.Queries.GetViolationFlags.GetViolationFlagsQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	citations
 Modules.Records.Application.Common.Locks.CanTakeOverLocks.CanTakeOverLocksQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	records
 Modules.Records.Application.Common.Locks.CanTakeOverRecordLock.CanTakeOverRecordLockQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	records
 Modules.Records.Application.Common.Locks.GetLockTakeoverNotice.GetLockTakeoverNoticeQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	records

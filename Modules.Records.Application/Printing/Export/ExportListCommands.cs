@@ -316,7 +316,8 @@ public sealed class ExportCitationListHandler(ISender sender, IApplicationDbCont
         await PrepareAsync(cancellationToken);
         var q = request.Query;
         var description = ExportShapes.Describe(
-            ("description contains", q.DescriptionContains), ("issued from", q.IssuedFrom), ("issued to", q.IssuedTo),
+            ("citation number contains", q.CitationNumber), ("description contains", q.DescriptionContains),
+            ("issued from", q.IssuedFrom), ("issued to", q.IssuedTo),
             ("issued", q.IsIssued), ("needing correction", q.NeedsCorrection ? true : null))
             + "; " + ExportShapes.Sort(q.SortField, q.SortDescending);
 

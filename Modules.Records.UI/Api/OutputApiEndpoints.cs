@@ -162,6 +162,8 @@ public sealed record ArrestExportRequest(
 /// <param name="IsIssued">True for issued citations only, false for pending ones only.</param>
 /// <param name="NeedsCorrection">True for the citations waiting on a correction only.</param>
 /// <param name="Sort">One of <see cref="CitationListSortFields"/>; the record number by default.</param>
+/// <param name="CitationNumber">Contained in the citation number, as the list's search (1.25 PR 11a), so the export is the
+/// list that was shown.</param>
 public sealed record CitationExportRequest(
     string? DescriptionContains = null,
     DateOnly? IssuedFrom = null,
@@ -169,11 +171,13 @@ public sealed record CitationExportRequest(
     bool? IsIssued = null,
     bool? NeedsCorrection = null,
     string? Sort = null,
-    bool? Descending = null)
+    bool? Descending = null,
+    string? CitationNumber = null)
 {
     public GetCitationsPageQuery ToQuery() => new(
         OutputApiEndpoints.Blank(DescriptionContains), IssuedFrom?.ToDateTime(TimeOnly.MinValue), IssuedTo?.ToDateTime(TimeOnly.MinValue),
-        IsIssued, Sort ?? CitationListSortFields.RecordNumber, Descending ?? true, NeedsCorrection: NeedsCorrection ?? false);
+        IsIssued, Sort ?? CitationListSortFields.RecordNumber, Descending ?? true, NeedsCorrection: NeedsCorrection ?? false,
+        CitationNumber: OutputApiEndpoints.Blank(CitationNumber));
 }
 
 /// <summary>A case queue and its search, as the Cases page lists them.</summary>
