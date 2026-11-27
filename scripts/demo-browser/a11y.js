@@ -155,10 +155,26 @@ async function signInAdmin(viewport) {
   return t;
 }
 
+// Modify on an approved incident report asks why first (roadmap 1.1 PR 3), in the Blazor page and the React editor
+// alike: give the reason so the crawl reaches the edit form. Does nothing where no dialog opens.
+async function answerAmendment(page) {
+  const react = page.getByRole('dialog', { name: 'Change an approved report?' });
+  const blazor = page.locator('.modal:has-text("Change an approved report")');
+  await react.or(blazor).first().waitFor({ timeout: 2000 }).catch(() => {});
+  if (await react.isVisible().catch(() => false)) {
+    await react.getByRole('textbox').fill('Accessibility crawl');
+    await react.getByRole('button', { name: 'Change the report' }).click();
+  } else if (await blazor.isVisible().catch(() => false)) {
+    await blazor.locator('textarea').fill('Accessibility crawl');
+    await blazor.locator('button:has-text("Change the report")').click();
+  }
+}
+
 async function enterModify(t) {
   const btn = t.page.locator('button:has-text("Modify")').first();
   await btn.waitFor({ state: 'visible', timeout: 10000 });
   await btn.click();
+  await answerAmendment(t.page);
   await t.page.locator('text=Modify mode').first().waitFor({ timeout: 10000 });
   await t.page.waitForTimeout(800);
 }
@@ -187,9 +203,11 @@ async function crawlTakeOver(t, vp, dark, check) {
     await h.go('/app/incidents', 2500);
     await h.page.locator(APP_FREE_ROW).first().click({ timeout: 10000 });
     await h.page.locator('button:has-text("Modify")').first().click({ timeout: 10000 });
+    await answerAmendment(h.page);
     await h.page.getByText('You are editing').waitFor({ timeout: 10000 });
     await t.go(new URL(h.page.url()).pathname, 2500);
     await t.page.locator('button:has-text("Modify")').first().click({ timeout: 10000 });
+    await answerAmendment(t.page);
     await t.page.locator('button:has-text("Take over the lock")').click({ timeout: 10000 });
     await t.page.getByRole('dialog').waitFor({ timeout: 10000 });
     await t.page.waitForTimeout(500);
@@ -255,6 +273,7 @@ async function runAxe(page) {
           if (p.modify) await enterModify(t);
           for (const sel of p.clicks || []) {
             await t.page.locator(sel).first().click({ timeout: 10000 });
+            if (sel.includes('Modify')) await answerAmendment(t.page);
             await t.page.waitForTimeout(1000);
           }
           if (p.waitFor) await t.page.locator(p.waitFor).first().waitFor({ timeout: 15000 });

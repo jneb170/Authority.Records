@@ -29,9 +29,19 @@ export interface LockRoutes {
    * `releaseUrl` (takeOverRoutes.ts), where the API has one for the record type.
    */
   takeOver?: TakeOverRoute;
+  /**
+   * Takes the free lock with the reason the user gave, where taking it needs one (an approved incident report opens an
+   * amendment, roadmap 1.1). Optional: when set, a take-over that finds the lock free takes it this way, not plainly, so
+   * the reason the user typed is not dropped. Refused while someone holds the lock, it must answer as `acquire` does: the
+   * lock conflict naming the holder.
+   */
+  acquireWithReason?: (reason: string) => Promise<unknown>;
 }
 
 export type LockMode = 'view' | 'acquiring' | 'editing' | 'lapsed' | 'lost';
+
+/** Takes the lock in place of the routes' acquire (`startEditing`). */
+type Acquire = () => Promise<unknown>;
 
 export interface RecordLockState {
   mode: LockMode;
@@ -46,9 +56,13 @@ export interface RecordLockState {
   /**
    * Modify: takes the lock. Refused from `lost` after a take-over (stopEditing first). After an edit that ended
    * unsaved (`lapsed`, `lost`) it renews first, so a take-over meanwhile ends in `lost` with `takenOver` instead; a
-   * refusal there stays in that mode, with the refusal as `problem`.
+   * refusal there stays in that mode, with the refusal as `problem`. `acquire` takes the lock another way where the
+   * record needs it (an approved incident report opens an amendment with a reason, 1.1 PR 3): everything around the
+   * acquire (the broadcast, renewal, release on leaving, the lapse handling) is the same. It is sent after a renewal
+   * that finds the lock still this user's too, so what it records is not dropped; and only its refusals of the lock are
+   * kept as `problem` (a refused reason, or a failure to get an answer, is the caller's to show).
    */
-  startEditing: () => Promise<boolean>;
+  startEditing: (acquire?: Acquire) => Promise<boolean>;
   /**
    * Releases the lock and leaves edit mode. Never throws: a release the server refuses because the lock was taken
    * over leaves the lock lost (with `takenOver`); any other failure leaves the lock to lapse. Outside edit mode
@@ -202,68 +216,81 @@ export function useRecordLock(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const startEditing = useCallback(async () => {
-    const from = modeRef.current;
-    // After a take-over of this user's lock, edit again only from the newest version (stopEditing first): a save
-    // replaces every field, so the values left on screen would put stale data over the new holder's work.
-    if (from === 'lost' && problemRef.current?.problem.takenOver) return false;
-    const forRecord = liveRecord.current;
-    // The screen was left (or moved to another record) while the lock was asked for: the release on leaving ran before
-    // the lock was this tab's, so let go of it here rather than hold it until it lapses.
-    const left = () => {
-      if (liveRecord.current === forRecord) return false;
-      void routesRef.current.release().catch(() => undefined);
-      return true;
-    };
-    setProblem(undefined);
-    setMode('acquiring');
-    if (from === 'lapsed' || from === 'lost') {
-      // Modify again after an edit that ended unsaved: ask first whether the lock was taken over meanwhile (the server
-      // says so on a renewal until this user locks the record again). Otherwise, once the new holder has saved and
-      // released, this Modify would be granted and the values on screen would be saved over theirs.
+  const startEditing = useCallback(
+    async (acquire?: Acquire) => {
+      const from = modeRef.current;
+      // After a take-over of this user's lock, edit again only from the newest version (stopEditing first): a save
+      // replaces every field, so the values left on screen would put stale data over the new holder's work.
+      if (from === 'lost' && problemRef.current?.problem.takenOver) return false;
+      const forRecord = liveRecord.current;
+      // The screen was left (or moved to another record) while the lock was asked for: the release on leaving ran before
+      // the lock was this tab's, so let go of it here rather than hold it until it lapses.
+      const left = () => {
+        if (liveRecord.current === forRecord) return false;
+        void routesRef.current.release().catch(() => undefined);
+        return true;
+      };
+      setProblem(undefined);
+      setMode('acquiring');
+      if (from === 'lapsed' || from === 'lost') {
+        // Modify again after an edit that ended unsaved: ask first whether the lock was taken over meanwhile (the server
+        // says so on a renewal until this user locks the record again). Otherwise, once the new holder has saved and
+        // released, this Modify would be granted and the values on screen would be saved over theirs.
+        let renewed = false;
+        try {
+          await routesRef.current.renew();
+          renewed = true;
+        } catch (error) {
+          if (error instanceof ApiProblem && error.problem.takenOver) {
+            lose(error);
+            return false;
+          }
+          if (!isRefusal(error)) {
+            // The server could not say (offline, 429, 5xx): taking the free lock now could save the values on screen
+            // over someone else's, and would end the server's take-over notice. Stay, and say so.
+            setProblem(error instanceof ApiProblem ? error : unreachable());
+            setMode(from);
+            return false;
+          }
+          // Refused without a take-over (the lock lapsed): ask for the lock as usual.
+        }
+        // Still this user's: carry on editing, or, where the lock is taken another way (an amendment with the reason
+        // just given), take it that way too, so the reason is not dropped.
+        if (renewed && !acquire) {
+          if (left()) return false;
+          acquiredHere.current = true;
+          announce('editing');
+          extend();
+          setMode('editing');
+          changed();
+          return true;
+        }
+      }
       try {
-        await routesRef.current.renew();
+        await (acquire ?? routesRef.current.acquire)();
         if (left()) return false;
-        acquiredHere.current = true; // still this user's: carry on editing
+        acquiredHere.current = true;
         announce('editing');
         extend();
         setMode('editing');
         changed();
         return true;
       } catch (error) {
-        if (error instanceof ApiProblem && error.problem.takenOver) {
-          lose(error);
-          return false;
-        }
-        if (!isRefusal(error)) {
-          // The server could not say (offline, 429, 5xx): taking the free lock now could save the values on screen
-          // over someone else's, and would end the server's take-over notice. Stay, and say so.
-          setProblem(error instanceof ApiProblem ? error : unreachable());
-          setMode(from);
-          return false;
-        }
-        // Refused without a take-over (the lock lapsed): ask for the lock as usual.
+        // Taken another way (`acquire`), the caller shows what is not a refusal of the lock: a refused reason (a 400
+        // `validation`) belongs to the field that asked for it, and a failure to get an answer to the dialog that sent it.
+        const kept =
+          error instanceof ApiProblem && (!acquire || (isRefusal(error) && error.code !== ProblemCodes.validation));
+        setProblem(kept ? error : undefined);
+        // Modify again after an edit that ended unsaved: stay there, so its values stay protected until the user
+        // chooses to show the newest version. Take-over is offered only from a clean view.
+        setMode(from === 'lapsed' || from === 'lost' ? from : 'view');
+        changed(); // the record may now show who holds the lock
+        return false;
       }
-    }
-    try {
-      await routesRef.current.acquire();
-      if (left()) return false;
-      acquiredHere.current = true;
-      announce('editing');
-      extend();
-      setMode('editing');
-      changed();
-      return true;
-    } catch (error) {
-      setProblem(error instanceof ApiProblem ? error : undefined);
-      // Modify again after an edit that ended unsaved: stay there, so its values stay protected until the user
-      // chooses to show the newest version. Take-over is offered only from a clean view.
-      setMode(from === 'lapsed' || from === 'lost' ? from : 'view');
-      changed(); // the record may now show who holds the lock
-      return false;
-    }
+    },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [extend]);
+    [extend],
+  );
 
   // One renewal at a time, shared by whoever asks. Resolves with the refusal when the server ended editing, or with
   // the failure when it could not say (offline, 429, 5xx): then editing goes on, as the lock may still be ours, but a
@@ -331,7 +358,7 @@ export function useRecordLock(
       const route = routesRef.current.takeOver ?? takeOverRouteFor(routesRef.current.releaseUrl);
       if (!route) throw new Error('This record type has no take-over route.');
       const forRecord = liveRecord.current;
-      const { acquire, release } = routesRef.current;
+      const { acquire, acquireWithReason, release } = routesRef.current;
       const refused = (error: unknown) => {
         // A refused reason is the dialog's; a transient failure (429, 5xx) leaves the dialog open to try again.
         if (error instanceof ApiProblem && error.code !== ProblemCodes.validation && !isTransient(error)) {
@@ -347,7 +374,8 @@ export function useRecordLock(
       // taking may have been released, or taken by someone else, since the refusal the dialog was opened from.
       let outcome: 'taken-over' | 'acquired' = 'taken-over';
       try {
-        await acquire();
+        // Where taking the lock needs a reason, the free lock is taken with the one given here.
+        await (acquireWithReason ? acquireWithReason(reason) : acquire());
         outcome = 'acquired'; // free after all: no one's lock to take over
       } catch (error) {
         const stillTheirs =
