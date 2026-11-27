@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Modules.Records.Domain.Common.Violations;
 
 /// <summary>
@@ -11,7 +13,10 @@ namespace Modules.Records.Domain.Common.Violations;
 /// These keys replace the legacy free-text substring inference on the printed Texas form, which
 /// produced false marks (e.g. "Ice" inside "device"). They describe driving facts that are common
 /// across jurisdictions; which subset a given state form renders is a presentation concern.
+/// <para>Over the HTTP API a key is its name (<c>"UnreasonableForConditions"</c>), never its number, which is not
+/// stable (1.25 slice C).</para>
 /// </remarks>
+[JsonConverter(typeof(ViolationFlagKeyJsonConverter))]
 public enum ViolationFlagKey
 {
     // --- Offense grid ---
@@ -62,3 +67,9 @@ public enum ViolationFlagKey
     CollisionSideswipe,
     CollisionRearEnd
 }
+
+/// <summary>
+/// Reads and writes a <see cref="ViolationFlagKey"/> by its name only: a number is refused, because the enum's order may
+/// change (the key is stored by name).
+/// </summary>
+public sealed class ViolationFlagKeyJsonConverter() : JsonStringEnumConverter<ViolationFlagKey>(namingPolicy: null, allowIntegerValues: false);

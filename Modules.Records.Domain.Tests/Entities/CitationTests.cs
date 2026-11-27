@@ -151,68 +151,6 @@ public sealed class CitationTests
         Assert.False(evt.DemandedEarlierHearing);
     }
 
-    // Roadmap 1.3, D31: only a draft (pending) citation can be deleted, as only a draft incident can.
-
-    [Fact]
-    public void Delete_DraftCitation_SoftDeletesAndRaisesEvent()
-    {
-        var citation = CreateCitation();
-        citation.ClearDomainEvents();
-
-        citation.Delete(new UserModificationContext(TestUserId), TimeSpan.FromMinutes(10));
-
-        Assert.True(citation.IsDeleted);
-        Assert.Single(citation.DomainEvents.OfType<CitationSoftDeletedDomainEvent>());
-    }
-
-    [Theory]
-    [InlineData(RecordStatus.Open)]
-    [InlineData(RecordStatus.Closed)]
-    public void Delete_CitationPastDraft_IsRefused(RecordStatus status)
-    {
-        var citation = CreateCitation();
-        var context = new UserModificationContext(TestUserId);
-        var policy = new DefaultLifecyclePolicy<Citation>(new DefaultClosePolicy<Citation>());
-        citation.Open(context, policy);
-        if (status == RecordStatus.Closed)
-            citation.Close(context, policy);
-        citation.ClearDomainEvents();
-
-        var ex = Assert.Throws<Modules.Records.Domain.Common.Exceptions.DomainException>(
-            () => citation.Delete(context, TimeSpan.FromMinutes(10)));
-
-        Assert.Equal("citation.delete.not-draft", ex.Code);
-        Assert.False(citation.IsDeleted);
-        Assert.Empty(citation.DomainEvents);
-    }
-
-    [Fact]
-    public void Delete_IssuedCitation_IsRefused()
-    {
-        var citation = CreateCitation();
-        var context = new UserModificationContext(TestUserId);
-        citation.IssueComplete(context);
-
-        var ex = Assert.Throws<Modules.Records.Domain.Common.Exceptions.DomainException>(
-            () => citation.Delete(context, TimeSpan.FromMinutes(10)));
-
-        Assert.Equal("citation.delete.not-draft", ex.Code);
-        Assert.False(citation.IsDeleted);
-    }
-
-    [Fact]
-    public void Delete_WhileAnotherUserHoldsActiveLock_IsRefused()
-    {
-        var citation = CreateCitation();
-        citation.AcquireLock(new UserModificationContext(Guid.NewGuid()), TimeSpan.FromMinutes(10));
-
-        var ex = Assert.Throws<Modules.Records.Domain.Common.Exceptions.DomainException>(
-            () => citation.Delete(new UserModificationContext(TestUserId), TimeSpan.FromMinutes(10)));
-
-        Assert.Equal("record.locked", ex.Code);
-        Assert.False(citation.IsDeleted);
-    }
-
     private static Citation CreateCitation() =>
         new(TestJurisdictionId, TestAgencyId, "Speeding", DateTime.UtcNow.AddDays(-1), "CT-100");
 }

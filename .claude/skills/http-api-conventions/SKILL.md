@@ -155,7 +155,7 @@ in the remarks on `ApiProblems`:
 | 409 | `property.possible-duplicate` | The property item duplicate check (1.10, D9), with `matches`, `reasonRequired`, `reasonMissing` |
 | 413 | `too-large` | A body over the route's `RequestSizeLimit`, which Kestrel applies (the configuration import's 1 MB); the test server does not, so test the endpoint's metadata |
 | 422 | `incident.link.voided`, `incident.link.archived` | A link to or from a voided or archived incident (`IncidentLinkRefusedException`, 1.25 PR 8), with `incidentId` and `incidentRecordNumber` |
-| 422 | the domain's code, or `refused` | Any other `DomainException`; an `InvalidOperationException` a handler wrote for the user |
+| 422 | the domain's code, or `refused` | Any other `DomainException`; an `InvalidOperationException` a handler wrote for the user. A citation not ready to issue is `citation.issue.incomplete` with the `problems` that block it |
 | 429 | `demo-limit`, `rate-limited` | The demo quota; the sign-in limit |
 | 500 | `server-error` | Anything else, logged with the trace id |
 | 503 | `audit-unavailable` | A read (view, search, list, print, export, audit read) refused because its access audit row could not be written (roadmap 1.4); the client may retry |
@@ -307,20 +307,25 @@ between (1.25 PR 5).
 ## Record lifecycle, deletes and lookups by number
 
 - **Transitions are `POST /{id}/{transition}`** (`open`, `close`, `archive`, `void`,
-  `reopen`, `finalize`, `restore`), with a `ReasonRequest` body where the command takes a reason. They
+  `reopen`, `finalize`, `issue`, `restore`), with a `ReasonRequest` body where the command takes a reason. They
   go through `ApiRecordWrites.ChangeAsync`: 200 with the record read back, 204 for a role
   that may make the change but not read the record. The aggregate decides whether the
   transition is allowed (422 with its code) and whether it needs the lock (409). Where the
   page offers a transition or a delete only while the user edits the record, the command
   refuses it under another user's live lock (`RecordLockRules.EnsureNotBeingEditedByAnother`,
   `record.locked`): incidents' open and close, every arrest transition and delete, a
-  name's, location's or narrative's delete, an arrest's archive (which also needs a final arrest,
+  name's, location's, narrative's or citation's delete, an arrest's archive (which also needs a final arrest,
   `arrest.archive.not-final`). Do not ask for the caller's own lock
   where the record's state leaves none to take: a closed arrest cannot be locked, so an
   archive that needed the lock became impossible once the closer's lock lapsed (1.25 PR 6).
+  A citation stays a draft once issued, so its lock can always be taken: its issue, and a save of an issued
+  citation (the charging document the defendant holds), need the caller's own lock in the aggregate
+  (`Citation.Issue`, `UpdateDetails`), as a save past Draft does. Another user's lock is
+  `record.lock.ownership`, which brings the take-over notice (1.25 slice C).
 - **Soft delete is `DELETE /{id}`** (204), restore `POST /{id}/restore`, under the type's
-  delete permission. A deleted incident still reads, with `isDeleted` set, because the
-  incident page shows it read-only and its read model keeps it; a deleted arrest, name,
+  delete permission. Only a draft incident or citation is deleted, a citation only before it
+  is issued (`incident.delete.not-draft`, `citation.delete.not-draft`, in the aggregates). A deleted incident still reads, with `isDeleted` set, because the
+  incident page shows it read-only and its read model keeps it; a deleted arrest, citation, name,
   location, property item or narrative is a 404 on every route but restore until restored. A deleted list is offered only through a paged
   query (`GET /incidents/deleted`).
 - **Read by record number** is `GET /{type}/by-number/{recordNumber:long}`, because the
@@ -363,7 +368,8 @@ between (1.25 PR 5).
 - **Links between records change where the page changes them.** An arrest's incidents are
   added and removed by the arrest save (lists to add and remove), under its lock; a
   command no page sends that skips the lock or the lifecycle (`LinkArrestToIncidentCommand`)
-  is not exposed.
+  is not exposed. A citation's incidents are the same: through its save, never
+  `LinkCitationToIncidentCommand`.
 - **A save replaces every field it carries**, like the page's Save; a field left out is
   cleared. Say so in the request record's summary and the route's description.
 - **Date-only fields** (date of birth, deceased date) use `CalendarDateJsonConverter`:
@@ -378,6 +384,7 @@ between (1.25 PR 5).
   (`2026-11-20T14:30:00`, or a date alone; an offset or `Z` is a 400, never moved into the
   server's zone), beside `entryTimeZoneId`, the choice for a time that happened twice and
   the time-unknown flag. The schema transformer gives it a pattern and no `date-time` format.
+  An optional one (a citation's court appearance) uses `NullableWallClockDateTimeJsonConverter`.
 - **Name snapshots** (an arrest's arrestee as they were) are bound through
   `NameSnapshotRequest` (calendar dates) and answered masked through `ApiSnapshots`: a read
   carries `***-**-1234`, and a save that sends that mask back with the same arrestee keeps
@@ -385,7 +392,8 @@ between (1.25 PR 5).
   SSN (400 on `AtTimeOfName.SocialSecurityNumber`), as for names. The save validator holds
   the snapshot to the name's rules (type, lengths, SSN, height, weight, dates) and the
   handler its picklist values and address locations to what the pickers offer.
-- **Wall-clock response fields** (`ArrestDto.arrestedAt`) are listed in
+- **Wall-clock response fields** (`ArrestDto.arrestedAt`, `CitationDto.issueDate`,
+  `CitationOffenseDetailsDto.courtAppearanceDateTime`) are listed in
   `RecordsApi.WallClockResponseFields`, so the document gives them the same pattern and no
   `date-time` format: a client must not read them as an instant in its own zone.
 - **Enums** serialize as numbers today (System.Text.Json's default, for example
@@ -394,7 +402,8 @@ between (1.25 PR 5).
   client, not in passing. An enum that first reaches the API in a new route may be a
   string from the start, with `[JsonConverter(typeof(JsonStringEnumConverter<T>))]` on
   the enum: the settings view's `SettingKind` and `SettingStatus`
-  (`/api/v1/configuration/settings`) are.
+  (`/api/v1/configuration/settings`) are, and a citation's `ViolationFlagKey` and
+  `ViolationFlagSource`, whose numbers are not stable (the key is stored by name).
 - **Paging.** Lists answer `PagedResult<T>` (or `IncidentsPage`) from the list page's own
   query, with `page` (1-based; past the last returns the last), `pageSize` (default
   `ListPaging.DefaultPageSize`, over `ListPaging.MaxPageSize` is a 400 from the query's
@@ -445,6 +454,14 @@ treat as an unknown 4xx is not breaking.
   row is a `POST` with the antiforgery token even though it changes no record. Their request bodies
   (`PrintReportRequest`, the `*ExportRequest` records) live beside the routes in `OutputApiEndpoints.cs`, not in
   `ApiContracts.cs`, so the prints track does not edit the API track's shared files.
+- **Uploads.** A route that takes a file (the print logo, `PUT /api/v1/configuration/print-logo`) reads the file
+  itself as the body, not a multipart form: it declares `.Accepts<IFormFile>("image/png", "image/jpeg")` and a
+  `RequestSizeLimit` at the request's own limit (routing then answers 415 for another `Content-Type`, and Kestrel
+  413 for a larger body), reads at most one byte past that limit (the test
+  server applies no `RequestSizeLimit`), and sends what it read. It refuses nothing itself before the request, so
+  the permission is checked first and a refusal is audited; the request's validator judges the file, its first
+  bytes deciding its type rather than the `Content-Type`. A `byte[]` property is never written into the audit
+  row's criteria (`AuditCriteria`).
 - **Client settings.** A setting a screen needs (a timeout, a format, a required-field list) is added to
   `GetClientSettingsQuery`, read by `GET /api/v1/agency/settings`, with its code default, not given its own route.
 

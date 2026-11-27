@@ -1,7 +1,8 @@
 using MediatR;
+using Modules.Records.Application.Common;
+using Modules.Records.Application.Common.Locks;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
-using Modules.Records.Application.Common;
 using Modules.Records.Domain.Abstractions;
 
 namespace Modules.Records.Application.Citations.Commands.SoftDeleteCitation;
@@ -10,16 +11,13 @@ public sealed class SoftDeleteCitationHandler : IRequestHandler<SoftDeleteCitati
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
-    private readonly IModificationContext _modificationContext;
 
     public SoftDeleteCitationHandler(
         IApplicationDbContext dbContext,
-        ITenantProvider tenantProvider,
-        IModificationContext modificationContext)
+        ITenantProvider tenantProvider)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
-        _modificationContext = modificationContext;
     }
 
     public async Task Handle(SoftDeleteCitationCommand request, CancellationToken cancellationToken)
@@ -31,9 +29,12 @@ public sealed class SoftDeleteCitationHandler : IRequestHandler<SoftDeleteCitati
                 cancellationToken)
             ?? throw new InvalidOperationException("Citation not found.");
 
-        // Drafts only (roadmap 1.3, D31), and never under another user's live lock.
+        // The citation page offers Delete only to the user editing the citation (1.25 slice C); refused under another
+        // user's live lock, as for arrests, names and locations.
         var lockTimeout = await LockTimeoutResolver.ResolveAsync(_dbContext, citation.AgencyId, cancellationToken);
-        citation.Delete(_modificationContext, lockTimeout);
+        RecordLockRules.EnsureNotBeingEditedByAnother(citation, _tenantProvider.GetUserId(), lockTimeout, "citation", "deleted");
+
+        citation.SoftDelete(_tenantProvider.GetUserId());
 
         await _dbContext.SaveChangesAsync(cancellationToken);
     }

@@ -83,6 +83,11 @@ public static partial class NibrsIncidentCheck
         var offenses = incident.Offenses;
         var victims = incident.Victims;
         var offenders = incident.Offenders;
+        var texas = context.State.HasTexasNibrsAddendum;
+
+        // Texas Segment 9 can stand alone, with no Group A offense (DPS, "Standalone Segment 9").
+        if (texas)
+            CheckTexasSexualAssault(incident, findings);
 
         if (offenses.Count == 0)
         {
@@ -103,6 +108,12 @@ public static partial class NibrsIncidentCheck
         CheckRelationshipsAcrossVictims(victims, offenders, findings);
 
         CheckArrestees(incident, offenses, offenders, context, findings);
+
+        if (texas)
+        {
+            CheckTexasSegments(offenses, victims, offenders, findings);
+            CheckTexasFamilyViolence(incident, findings);
+        }
 
         return findings;
     }
