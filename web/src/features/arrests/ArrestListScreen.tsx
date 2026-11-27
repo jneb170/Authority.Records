@@ -324,7 +324,12 @@ function DeletedNotice() {
     try {
       await restoreArrest(deleted.id);
       clearArrestDeleted(queryClient, deleted.id);
-      await queryClient.invalidateQueries({ queryKey: ['arrests'] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['arrests'] }),
+        queryClient.invalidateQueries({ queryKey: ['incidents'] }),
+      ]);
+      // This list entry forgets the delete first, so Back or a reload does not offer Undo again.
+      await navigate({ to: '/arrests', search: true, state: {}, replace: true });
       await navigate({ to: '/arrests/$arrestId', params: { arrestId: deleted.id } });
     } catch (e) {
       setProblem(e);

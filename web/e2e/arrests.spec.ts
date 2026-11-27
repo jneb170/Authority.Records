@@ -267,15 +267,19 @@ test('links an incident and changes the arrestee in Modify, saved together and r
   try {
     await waitUntilSearchable(page, incident);
     typed = true;
-    // Counts the scroll events from here on (any element, captured): a scroll closes a React Aria popover.
+    // Records the scroll events from here on (any element, captured): a scroll closes a React Aria popover. One
+    // listener per page; each call only starts the list again.
     await page.evaluate(() => {
-      const w = window as unknown as { e2eScrolls: string[] };
+      const w = window as unknown as { e2eScrolls: string[]; e2eScrollsOn?: boolean };
       w.e2eScrolls = [];
+      if (w.e2eScrollsOn) return;
+      w.e2eScrollsOn = true;
       addEventListener(
         'scroll',
-        (ev) =>
-          w.e2eScrolls.push(`${Math.round(performance.now())}ms ${(ev.target as Element).nodeName ?? 'document'}`),
-        { capture: true },
+        (ev) => w.e2eScrolls.push(`${Math.round(performance.now())}ms ${(ev.target as Node).nodeName}`),
+        {
+          capture: true,
+        },
       );
     });
     await page.keyboard.type(incident.token);

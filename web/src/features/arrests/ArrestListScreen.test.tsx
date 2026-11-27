@@ -14,7 +14,17 @@ const navigate = vi.fn<(nav: Nav) => void>();
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children: ReactNode }) => <a href="/app/x">{children}</a>,
   useNavigate: () => navigate,
-  useRouterState: () => undefined,
+  useRouterState: ({ select }: { select: (s: { location: { state: object } }) => unknown }) =>
+    select({ location: { state: routerState } }),
+}));
+let routerState: object = {};
+const restored: string[] = [];
+vi.mock('./lifecycle', async (original) => ({
+  ...(await original<typeof import('./lifecycle')>()),
+  restoreArrest: (id: string) => {
+    restored.push(id);
+    return Promise.resolve();
+  },
 }));
 vi.mock('../../api/agency', () => ({
   useAgencySettings: () => ({
@@ -85,5 +95,27 @@ describe('the arrest list filters', () => {
     expect(asked().every((s) => s.q === undefined)).toBe(true);
     // Clear is offered while the box holds the refused term, though nothing was applied.
     expect(screen.getByRole('button', { name: 'Clear' })).toBeInTheDocument();
+  });
+});
+
+describe('the notice after a delete', () => {
+  beforeEach(() => {
+    navigate.mockClear();
+    restored.length = 0;
+    routerState = { arrestDeleted: { id: 'a1', recordNumber: 30001 } };
+  });
+  afterEach(() => {
+    routerState = {};
+  });
+
+  it('restores with Undo, makes this list entry forget the delete, then opens the arrest', async () => {
+    mount();
+    expect(screen.getByText(/Arrest #30001 deleted\./)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(navigate).toHaveBeenCalledTimes(2));
+    expect(restored).toEqual(['a1']);
+    // First the list entry's state is cleared in place, so Back or a reload does not offer Undo again.
+    expect(navigate.mock.calls[0]?.[0]).toMatchObject({ to: '/arrests', state: {}, replace: true });
+    expect(navigate.mock.calls[1]?.[0]).toMatchObject({ to: '/arrests/$arrestId', params: { arrestId: 'a1' } });
   });
 });

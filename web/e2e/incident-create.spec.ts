@@ -25,10 +25,13 @@ async function chooseFirst(page: Page, picker: string, text: string) {
   const answered = page
     .waitForResponse((r) => r.url().includes('/api/v1/') && new URL(r.url()).search.toLowerCase().includes(term))
     .catch(() => undefined);
-  // Counts the scroll events from here on (any element, captured): a scroll closes a React Aria popover.
+  // Records the scroll events from here on (any element, captured): a scroll closes a React Aria popover. One
+  // listener per page; each call only starts the list again.
   await page.evaluate(() => {
-    const w = window as unknown as { e2eScrolls: string[] };
+    const w = window as unknown as { e2eScrolls: string[]; e2eScrollsOn?: boolean };
     w.e2eScrolls = [];
+    if (w.e2eScrollsOn) return;
+    w.e2eScrollsOn = true;
     addEventListener(
       'scroll',
       (ev) => w.e2eScrolls.push(`${Math.round(performance.now())}ms ${(ev.target as Node).nodeName}`),

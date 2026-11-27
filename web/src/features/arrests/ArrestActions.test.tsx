@@ -55,6 +55,7 @@ describe('the arrest lifecycle actions on the record', () => {
     expect(await screen.findByText('Arrest opened.')).toBeInTheDocument();
     expect(sent).toEqual(['open']);
     expect(spy).toHaveBeenCalledWith({ queryKey: ['arrests'] });
+    expect(spy).toHaveBeenCalledWith({ queryKey: ['incidents'] });
     await waitFor(() => expect(document.getElementById('arrest-action-result')).toHaveFocus());
     expect((await axe(container)).violations).toEqual([]);
   });
@@ -74,6 +75,7 @@ describe('the arrest lifecycle actions on the record', () => {
 
   it('after a delete goes to the list with the arrest to undo, and never reads the arrest again', async () => {
     const { spy } = mount(arrest('Draft'));
+    client.setQueryData(['arrests', 'detail', 'a1'], arrest('Draft'));
     await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Delete', hidden: false }));
     await waitFor(() => expect(sent).toEqual(['delete']));
@@ -87,6 +89,9 @@ describe('the arrest lifecycle actions on the record', () => {
     // Marked before the navigation: every read of the arrest is off when a fetch is next decided.
     expect(unlessDeleted(client, 'a1')()).toBe(false);
     expect(unlessDeleted(client, 'other')()).toBe(true);
+    // Its cached record goes, so Back to it is not a live Draft; the linked incidents are read again.
+    expect(client.getQueryData(['arrests', 'detail', 'a1'])).toBeUndefined();
+    expect(spy).toHaveBeenCalledWith({ queryKey: ['incidents'] });
   });
 
   it('leaves the reads on when the delete is refused', async () => {

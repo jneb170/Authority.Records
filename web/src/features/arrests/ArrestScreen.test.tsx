@@ -7,7 +7,7 @@ import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import { ApiProblem } from '../../api/problems';
-import type { Arrest } from './api';
+import { markArrestDeleted, type Arrest } from './api';
 
 const settings = {
   agencyId: 'a',
@@ -473,6 +473,8 @@ describe('the arrest record', () => {
     expect(number).toHaveValue('AR-9');
     expect(number).toHaveAttribute('readonly');
     expect(saved).toHaveLength(1);
+    // No lifecycle action runs over the values waiting on screen.
+    expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Show the newest version' }));
     // The typed values go only with the user's word, and focus lands on the form, not the page body.
     await userEvent.click(await screen.findByRole('button', { name: 'Discard and show the newest' }));
@@ -480,6 +482,16 @@ describe('the arrest record', () => {
     expect(screen.queryByText('This arrest changed since you began editing')).toBeNull();
     expect(screen.getByRole('button', { name: /^Modify/ })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Details' })).toHaveFocus());
+    expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument();
+  });
+
+  it('answers as not found for an arrest deleted in this tab, with its record still cached, and reads nothing', async () => {
+    mount((c) => {
+      c.setQueryData(['arrests', 'detail', id], base);
+      markArrestDeleted(c, id);
+    });
+    expect(await screen.findByRole('heading', { level: 1, name: /not found/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Modify/ })).toBeNull();
   });
 
   it('keeps the version the edit began from while only links or charges are staged', async () => {

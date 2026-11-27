@@ -1,7 +1,7 @@
 // One arrest, read and edited under its lock, as ArrestDetails.razor does (Documents/specs/web-arrests.md, "Record").
-// This slice edits the arrest's own fields and the arrestee snapshot; the arrestee, incident, location and charge
-// pickers, the lifecycle and the narratives' edits come in later slices, and until then the screen links to the
-// classic page for them, only for users who hold the permission the server checks.
+// It edits the arrest's own fields, the arrestee snapshot, the arrestee, incidents, location and charges, and runs the
+// lifecycle actions (ArrestActions). The narratives' edits, re-copying the snapshot and mugshots stay on the classic
+// page for now, linked only for users who hold the permission the server checks.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useController, useForm, type Control } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -93,6 +93,9 @@ export function ArrestScreen({ id, modify }: { id: string; modify?: boolean | un
   // The lock timeout, zone and clock are the agency's: the screen waits for them rather than guess.
   const { data: settings, error: settingsError } = useAgencySettings();
   const notFound = error instanceof ApiProblem && error.code === ProblemCodes.notFound;
+  // Deleted in this tab (ArrestActions): its reads are off, so the mark answers as the server's 404 would, even with
+  // the record still cached.
+  if (uuid.test(id) && !unlessDeleted(queryClient, id)()) return <ArrestNotFound />;
   // Once the arrest is on screen, a failed re-read (on focus, after a lock step) must not unmount the editor and lose
   // unsaved edits on a weak connection: it is shown above the form instead.
   if (arrest && settings)
@@ -212,7 +215,7 @@ function ArrestEditor({
     shouldFocusError: false,
     defaultValues: defaults,
   });
-  const { control, handleSubmit, reset: resetForm, getValues, formState, watch } = form;
+  const { control, handleSubmit, reset: resetForm, getFieldState, formState, watch } = form;
   const { field: location } = useController({ name: 'locationId', control });
   const reset = useCallback(
     (values: ArrestFormValues, version: string | null) => {
@@ -239,15 +242,13 @@ function ArrestEditor({
   useEffect(() => {
     if (formState.isDirty) return;
     resetForm(defaults, { keepDirtyValues: true, keepDirty: true });
-    const now = getValues();
-    const typed = (Object.keys(defaults) as (keyof ArrestFormValues)[]).some(
-      (k) => JSON.stringify(now[k]) !== JSON.stringify(defaults[k]),
-    );
+    // The form's own record of what was typed (current, unlike the render's formState).
+    const typed = (Object.keys(defaults) as (keyof ArrestFormValues)[]).some((k) => getFieldState(k).isDirty);
     if (typed) return;
     setBaseline(defaults);
     if (!hasLinkChanges(linksNow.current)) setBaseVersion(arrest.version ?? null);
     setStartedNameId(arrest.nameId);
-  }, [defaults, formState.isDirty, resetForm, getValues, arrest.nameId, arrest.version]);
+  }, [defaults, formState.isDirty, resetForm, getFieldState, arrest.nameId, arrest.version]);
 
   // Renew the lock on input, as the Blazor page does on activity. A typed time drops the choice made for the time
   // before it, so a repeated hour is answered for the time it belongs to and an old choice never overrides the
@@ -859,7 +860,14 @@ function ArrestEditor({
               canReadLocations={can.locations}
             />
           </Form>
-          <ArrestActions arrest={arrest} user={user} editing={editing} heldByOther={heldByOther} />
+          {/* No action runs over edits not saved: also after a lapsed or lost lock, or a version conflict, while the
+              values wait on screen. */}
+          <ArrestActions
+            arrest={arrest}
+            user={user}
+            editing={editing || dirty || blocked !== undefined}
+            heldByOther={heldByOther}
+          />
           {can.charges && (
             <ArrestCharges
               arrest={arrest}
@@ -919,8 +927,8 @@ function ArrestEditor({
           </dl>
           {mayWrite && (
             <p className={styles.asideNote}>
-              To open, finalize, close, archive or delete this arrest, or to copy the arrestee&rsquo;s details from the
-              name record again, use <a href={classic}>the classic view</a>. Mugshots are managed there too.
+              To copy the arrestee&rsquo;s details from the name record again, use{' '}
+              <a href={classic}>the classic view</a>. Mugshots are managed there too.
             </p>
           )}
         </aside>

@@ -59,8 +59,11 @@ export const arrestKeys = {
 };
 
 /** Marks the arrest deleted in this tab, so none of its reads runs again (each would answer 404). */
-export const markArrestDeleted = (client: QueryClient, id: string) =>
+export const markArrestDeleted = (client: QueryClient, id: string) => {
+  // Nothing observes the mark, so it is kept until cleared rather than collected after the default five minutes.
+  client.setQueryDefaults(arrestKeys.deleted(id), { gcTime: Infinity });
   client.setQueryData<boolean>(arrestKeys.deleted(id), true);
+};
 
 /** Clears the mark once the arrest is restored (the list's Undo). */
 export const clearArrestDeleted = (client: QueryClient, id: string) =>

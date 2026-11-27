@@ -52,10 +52,17 @@ export function ArrestActions({
           search: {},
           state: { arrestDeleted: { id: arrest.id, recordNumber: arrest.recordNumber } },
         });
+        // Its cached record goes too, so Back to it answers as not found (ArrestScreen) rather than a live Draft.
+        queryClient.removeQueries({ queryKey: arrestKeys.detail(arrest.id) });
         void queryClient.invalidateQueries({ queryKey: ['arrests', 'list'] });
+        void queryClient.invalidateQueries({ queryKey: ['incidents'] });
         return;
       }
-      await queryClient.invalidateQueries({ queryKey: arrestKeys.all });
+      // The linked incidents read the arrest's status (their readiness to close, their arrests column).
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: arrestKeys.all }),
+        queryClient.invalidateQueries({ queryKey: ['incidents'] }),
+      ]);
       setResult({ done: a.done });
     } catch (e) {
       setResult({ problem: e, label: a.label });
