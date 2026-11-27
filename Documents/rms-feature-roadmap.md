@@ -219,7 +219,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1.16 | Warrants (local file) | 1 | L | 4 | Not built |
 | 1.17 | Field interviews and field contacts | 1 | M | 3 | Not built |
 | 1.18 | Protection orders | 1 | M | 3 | Specified (`Documents/specs/1.18-protection-orders.md`); order and parties built, no screen yet |
-| 1.19 | Records release and redaction (Public Information Act) | 1 | L | 5 | Not built |
+| 1.19 | Records release and redaction (Public Information Act) | 1 | L | 5 | Specified (`Documents/specs/1.19-records-release.md`); building |
 | 1.20 | Sealing, nondisclosure and expunction | 1 | L | 5 | Soft delete only |
 | 1.21 | Standard reports and statistics | 1 | M | 4 | Dashboard counts only |
 | 1.22 | Booking record | 1 | L | 3 | Not built |
@@ -486,7 +486,7 @@ restart.
 
 ### 1.4 Complete audit
 
-Effort M · Value 5 · Status: being built (`Documents/specs/1.4-complete-audit.md`); changes, a citation's court appearance and earlier-hearing demand, and every MediatR request (views, searches with their redacted criteria and results, lists, prints, exports, administration, audit reads, refusals and failures) audited; sign-ins, account changes, tamper evidence, retention and alerting not yet · Depends on: none
+Effort M · Value 5 · Status: being built (`Documents/specs/1.4-complete-audit.md`); changes, a citation's court appearance and earlier-hearing demand, and every MediatR request (views, searches with their redacted criteria and results, lists, prints, exports, administration, audit reads, refusals and failures) and sign-ins (each outcome, with a session id on every row of the session) audited; account changes, tamper evidence, retention and alerting not yet · Depends on: none
 
 **Why.** CJIS requires audit of access, not just change. Mark43 now markets in-app CJIS
 audit logs.
@@ -517,9 +517,14 @@ the user acknowledges, and a breached-password check on set and change. See the 
 minutes), and every item in the authentication section of the readiness gap list is met or
 recorded as the agency's responsibility.
 
+- From 1.4 PR 4a: the web sign-in pages have no rate limit of their own (the API's sign-in has
+  one), so a flood of attempts writes an audit row each; and a session replaced by a new sign-in,
+  or one that expires, gets no end row in the audit trail. See "Not in PR 4a" in
+  `Documents/specs/1.4-complete-audit.md`.
+
 ### 1.6D PostgreSQL for production and the demo
 
-Effort M · Value 5 · Status: in progress, see the Progress checklist in `Documents/specs/1.6D-postgresql.md`. Done: the Npgsql provider can be selected (`DefaultDatabaseProvider=Postgres`), the model builds for PostgreSQL, and `Build & Test` runs it on a real server; the demo host has a PostgreSQL container beside the app, and `deploy/aws/deploy.sh` snapshots, rolls back and resets both SQLite files and PostgreSQL databases (rehearsed by `deploy/aws/test-deploy.sh`). Still to do: the host does not start on PostgreSQL yet; the account import; SQLite in the demo; SQL Server supported; two SQLite-only branches in `AppDbContext` and `SqliteRecordNumberRepair` · Depends on: builds on decision D2
+Effort M · Value 5 · Status: in progress, see the Progress checklist in `Documents/specs/1.6D-postgresql.md`. Done: the Npgsql provider can be selected (`DefaultDatabaseProvider=Postgres`), the model builds for PostgreSQL, and `Build & Test` runs it on a real server; the demo host has a PostgreSQL container beside the app, and `deploy/aws/deploy.sh` snapshots, rolls back and resets both SQLite files and PostgreSQL databases (rehearsed by `deploy/aws/test-deploy.sh`); the host starts on PostgreSQL (startup path, host tests and a query sweep, `scripts/run-local-demo.sh --postgres`, a browser smoke workflow). Still to do: the account import; SQLite in the demo; SQL Server supported; two SQLite-only branches in `AppDbContext` and `SqliteRecordNumberRepair` · Depends on: builds on decision D2
 
 **Plan.** `Documents/specs/1.6D-postgresql.md` has the pull requests in order with a
 Progress checklist, and the decisions taken.
@@ -767,7 +772,7 @@ persons' name records. See the `texas-arrest-to-court` skill.
 
 ### 1.19 Records release and redaction (Texas Public Information Act)
 
-Effort L · Value 5 · Status: not built · Depends on: builds on 1.7, #183; before go-live, 1.3
+Effort L · Value 5 · Status: specified in `Documents/specs/1.19-records-release.md`, building in the 2026-11 sprint · Depends on: builds on 1.7, #183; before go-live, 1.3
 
 **Why.** Records requests are rising fast (Albuquerque up 69% this year), and Texas law
 sets deadlines: an agency that wants to withhold must generally ask the Attorney General

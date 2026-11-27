@@ -17,10 +17,10 @@ namespace Modules.Records.Application.Arrests.Queries.GetArrestsPage;
 [RequiresPermission(Permissions.ArrestRead)]
 [Audited(AuditKind.List)]
 public sealed record GetArrestsPageQuery(
-    string? SuspectContains = null,
+    [property: AuditRedact(AuditMask.FreeText)] string? SuspectContains = null,
     DateTime? ArrestedFrom = null,
     DateTime? ArrestedTo = null,
-    string? StatusContains = null,
+    [property: AuditRedact(AuditMask.FreeText)] string? StatusContains = null,
     string SortField = ArrestListSortFields.RecordNumber,
     bool SortDescending = true,
     int PageNumber = 1,
