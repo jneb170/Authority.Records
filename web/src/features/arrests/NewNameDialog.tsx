@@ -77,6 +77,7 @@ export function NewNameDialog({ typed, onCancel, onChosen }: NewNameDialogProps)
   const done = useRef(false);
   // A search or create is out: no other person can be chosen and nothing closes until it answers.
   const busyNow = useRef(false);
+  const matchesRef = useRef<HTMLDivElement>(null);
   const finish = (name: { id: string; label: string }) => {
     if (done.current) return;
     done.current = true;
@@ -178,6 +179,9 @@ export function NewNameDialog({ typed, onCancel, onChosen }: NewNameDialogProps)
         const candidates = (found as MatchCandidate[] | undefined) ?? [];
         if (candidates.length > 0) {
           setMatches(candidates);
+          // Focus goes to the list: the pressed button now creates past these people, so a second press (a repeat,
+          // a double click) must not land on it unseen.
+          requestAnimationFrame(() => matchesRef.current?.focus());
           return;
         }
         setMatches([]);
@@ -204,7 +208,10 @@ export function NewNameDialog({ typed, onCancel, onChosen }: NewNameDialogProps)
       label={labels[f]}
       options={[{ id: '', label: 'Not set' }, ...(items ?? [])]}
       selectedKey={values[f]}
-      onSelectionChange={(k) => set(f)(String(k ?? ''))}
+      // Ignored while a search or create is out: it sends the values as they were when pressed.
+      onSelectionChange={(k) => {
+        if (!busyNow.current) set(f)(String(k ?? ''));
+      }}
       error={errors[f]}
     />
   );
@@ -236,21 +243,23 @@ export function NewNameDialog({ typed, onCancel, onChosen }: NewNameDialogProps)
               The name index is searched first. The rest of the name record is completed on the Names screens.
             </p>
             {matches && matches.length > 0 && !duplicate && (
-              <StatusMessage kind="warning" title="These people are already in the name index">
-                <MatchList>
-                  {matches.map((m) => (
-                    <MatchCard
-                      key={m.nameId}
-                      candidate={m}
-                      actions={
-                        <Button isDisabled={busy} onPress={() => finish({ id: m.nameId, label: nameLabel(m) })}>
-                          Choose {nameLabel(m)}
-                        </Button>
-                      }
-                    />
-                  ))}
-                </MatchList>
-              </StatusMessage>
+              <div ref={matchesRef} tabIndex={-1}>
+                <StatusMessage kind="warning" title="These people are already in the name index">
+                  <MatchList>
+                    {matches.map((m) => (
+                      <MatchCard
+                        key={m.nameId}
+                        candidate={m}
+                        actions={
+                          <Button isDisabled={busy} onPress={() => finish({ id: m.nameId, label: nameLabel(m) })}>
+                            Choose {nameLabel(m)}
+                          </Button>
+                        }
+                      />
+                    ))}
+                  </MatchList>
+                </StatusMessage>
+              </div>
             )}
             {duplicate && (
               <DuplicateReviewPanel

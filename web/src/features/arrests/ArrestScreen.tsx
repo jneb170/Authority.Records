@@ -352,11 +352,16 @@ function ArrestEditor({
     }
   }, [autoModify, autoStarted, canEdit, heldByOther, lock]);
 
+  // Set at once, so a second save in the same frame (a double press of a confirmation) does not start.
+  const savingNow = useRef(false);
   const save = async (values: ArrestFormValues) => {
+    if (savingNow.current) return;
+    savingNow.current = true;
     setSaving(true);
     try {
       await saveOnce(values);
     } finally {
+      savingNow.current = false;
       setSaving(false);
     }
   };

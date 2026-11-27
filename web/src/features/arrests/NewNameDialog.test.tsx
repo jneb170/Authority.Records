@@ -191,4 +191,19 @@ describe('a new name from the new-arrest form', () => {
     expect(screen.getByRole('textbox', { name: /^Last name/ })).not.toHaveAttribute('readonly');
     expect(createdBodies).toHaveLength(0);
   });
+
+  it('moves the focus to the matches, so a second press never creates past them unseen', async () => {
+    matchAnswer = [doe];
+    mount();
+    const find = screen.getByRole('button', { name: 'Find or create the name' });
+    find.focus();
+    await userEvent.keyboard('{Enter}');
+    expect(await screen.findByText('These people are already in the name index')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByText('These people are already in the name index').closest('[tabindex="-1"]')).toHaveFocus(),
+    );
+    // The repeat lands on the list, not on "None of these".
+    await userEvent.keyboard('{Enter}');
+    expect(createdBodies).toHaveLength(0);
+  });
 });

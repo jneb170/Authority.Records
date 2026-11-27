@@ -128,6 +128,8 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
   const [announcement, say] = useAnnouncement();
   const chooseArrestee = (n: { id: string; label: string }) => {
     setArrestee(n);
+    // The search's words are not kept for a later "New name…" once someone is chosen.
+    setNameTyped('');
     setValue('nameId', n.id, { shouldDirty: true, shouldValidate: formState.isSubmitted });
     say(`${n.label} is the arrestee.`);
   };
@@ -423,7 +425,6 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
               onCancel={() => setCreatingName(false)}
               onChosen={(n) => {
                 setCreatingName(false);
-                setNameTyped('');
                 chooseArrestee(n);
               }}
             />
