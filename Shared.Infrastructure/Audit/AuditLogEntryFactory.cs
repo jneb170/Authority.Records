@@ -234,11 +234,13 @@ internal static class AuditLogEntryFactory
         // Settings changes name the key and both values, e.g. TimeZoneId (#125).
         if (domainEvent is AgencyConfigurationSetDomainEvent set)
         {
+            // Roadmap 1.26: a change made by importing a configuration file says so.
+            var by = set.Imported ? " By import of a configuration file." : string.Empty;
             if (set.Restored)
-                return new AuditLogMetadata("Warning", "Configuration", "Updated", $"Configuration {set.Key} set to \"{set.Value}\" (was the default).");
+                return new AuditLogMetadata("Warning", "Configuration", "Updated", $"Configuration {set.Key} set to \"{set.Value}\" (was the default).{by}");
             return set.PreviousValue is null
-                ? new AuditLogMetadata("Information", "Configuration", "Created", $"Configuration {set.Key} set to \"{set.Value}\".")
-                : new AuditLogMetadata("Warning", "Configuration", "Updated", $"Configuration {set.Key} changed from \"{set.PreviousValue}\" to \"{set.Value}\".");
+                ? new AuditLogMetadata("Information", "Configuration", "Created", $"Configuration {set.Key} set to \"{set.Value}\".{by}")
+                : new AuditLogMetadata("Warning", "Configuration", "Updated", $"Configuration {set.Key} changed from \"{set.PreviousValue}\" to \"{set.Value}\".{by}");
         }
 
         // A print or export of records (1.7): what, how, and the output number printed on the paper.
@@ -272,6 +274,29 @@ internal static class AuditLogEntryFactory
             return new AuditLogMetadata("Warning", "Module", module.IsEnabled ? "SwitchedOn" : "SwitchedOff",
                 $"Module {name} switched {(module.IsEnabled ? "on" : "off")}.");
         }
+
+        // Picklist changes (roadmap 1.26): which item, of which picklist, and what it was before.
+        if (domainEvent is PicklistItemCreatedDomainEvent itemCreated)
+            return new AuditLogMetadata("Information", "Picklist", "Created",
+                $"Picklist {itemCreated.PicklistType}: item \"{itemCreated.Value}\" added as \"{itemCreated.Label}\".");
+        if (domainEvent is PicklistItemUpdatedDomainEvent itemUpdated)
+            return new AuditLogMetadata("Information", "Picklist", "Updated", itemUpdated.PicklistType is null
+                ? $"Picklist item relabelled \"{itemUpdated.Label}\", order {itemUpdated.SortOrder}."
+                : itemUpdated.PreviousLabel is not null
+                    ? $"Picklist {itemUpdated.PicklistType}: item \"{itemUpdated.Value}\" relabelled from \"{itemUpdated.PreviousLabel}\" to \"{itemUpdated.Label}\"."
+                    : $"Picklist {itemUpdated.PicklistType}: item \"{itemUpdated.Value}\" moved from order {itemUpdated.PreviousSortOrder} to {itemUpdated.SortOrder}.");
+        if (domainEvent is PicklistItemDeactivatedDomainEvent itemOff)
+            return new AuditLogMetadata("Warning", "Picklist", "Deactivated", itemOff.PicklistType is null
+                ? "Picklist item switched off."
+                : $"Picklist {itemOff.PicklistType}: item \"{itemOff.Value}\" (\"{itemOff.Label}\") switched off.");
+        if (domainEvent is PicklistItemActivatedDomainEvent itemOn)
+            return new AuditLogMetadata("Information", "Picklist", "Activated", itemOn.PicklistType is null
+                ? "Picklist item switched on."
+                : $"Picklist {itemOn.PicklistType}: item \"{itemOn.Value}\" (\"{itemOn.Label}\") switched on.");
+        if (domainEvent is PicklistSettingChangedDomainEvent required)
+            return new AuditLogMetadata("Warning", "Picklist", "Updated",
+                $"Picklist {required.PicklistType}: a value is {(required.IsRequired ? "now required" : "no longer required")}"
+                + $" (was {(required.PreviousIsRequired == true ? "required" : "optional")}).");
 
         // The agency's structure (1.3): units, shifts and assignments name what changed.
         if (domainEvent is OrgUnitChangedDomainEvent unit)
@@ -326,7 +351,7 @@ internal static class AuditLogEntryFactory
             return new AuditLogMetadata("Warning", "Configuration", "Deleted",
                 Modules.Records.Application.Configurations.Settings.SettingsCatalog.Find(deleted.Key) is null
                     ? $"Configuration {deleted.Key} deleted (was \"{deleted.PreviousValue}\"); it is not a setting."
-                    : $"Configuration {deleted.Key} reset to the default (was \"{deleted.PreviousValue}\").");
+                    : $"Configuration {deleted.Key} reset to the default (was \"{deleted.PreviousValue}\").{(deleted.Imported ? " By import of a configuration file." : string.Empty)}");
         }
 
         // NIBRS exceptional clearance (DE 4, DE 5): the code, date and reason, and the case behind it.
@@ -367,6 +392,26 @@ internal static class AuditLogEntryFactory
             };
             var what = nibrs.Segment == IncidentNibrsSegments.Offense ? $"NIBRS offense {nibrs.Label}" : nibrs.Label;
             return new AuditLogMetadata(severity, "Incident", "Nibrs" + nibrs.Segment + nibrs.Change, $"{what} {verb}.");
+        }
+
+        // NIBRS arrestee fields (roadmap 1.2): the data elements that changed, never their values, as
+        // for the incident's victims and offenders. The link flag says whether the record clears the incident.
+        switch (domainEvent)
+        {
+            case ArrestNibrsArresteeUpdatedDomainEvent arrestNibrs:
+                return new AuditLogMetadata("Information", "Arrest", "NibrsArresteeUpdated",
+                    $"NIBRS arrestee fields updated: {string.Join(", ", arrestNibrs.ChangedElements)}.");
+            case CitationNibrsArresteeUpdatedDomainEvent citationNibrs:
+                return new AuditLogMetadata("Information", "Citation", "NibrsArresteeUpdated",
+                    $"NIBRS arrestee fields updated: {string.Join(", ", citationNibrs.ChangedElements)}.");
+            case IncidentArrestLinkReportingChangedDomainEvent arrestLink:
+                return new AuditLogMetadata("Information", "Arrest", "NibrsLinkReportingChanged", arrestLink.ReportAsArrestee
+                    ? "Arrest now reported as the linked incident's arrestee (NIBRS), which clears the incident."
+                    : "Arrest no longer reported as the linked incident's arrestee (NIBRS).");
+            case IncidentCitationLinkReportingChangedDomainEvent citationLink:
+                return new AuditLogMetadata("Information", "Citation", "NibrsLinkReportingChanged", citationLink.ReportAsArrestee
+                    ? "Citation now reported as the linked incident's arrestee (NIBRS), which clears the incident."
+                    : "Citation no longer reported as the linked incident's arrestee (NIBRS).");
         }
 
         // Name detail rows: the event carries the kind and ids only, so the message names the kind (LEITSC section 2).
@@ -442,7 +487,7 @@ internal static class AuditLogEntryFactory
                         NameLinkRecordTypes.Arrest => "Arrest",
                         NameLinkRecordTypes.Citation => "Citation",
                         NameLinkRecordTypes.CaseFiling => "Case",
-                        NameLinkRecordTypes.Involvement => "Involvement",
+                        NameLinkRecordTypes.Involvement or NameLinkRecordTypes.PropertyOwner => "Involvement",
                         NameLinkRecordTypes.IncidentVictim or NameLinkRecordTypes.IncidentOffender => "Incident",
                         _ => "Name"
                     },
@@ -526,6 +571,17 @@ internal static class AuditLogEntryFactory
                 var disposition = changed.Disposition is null ? "" : $" ({CaseDispositions.Label(changed.Disposition)})";
                 return new AuditLogMetadata("Information", "Case", "StatusChanged",
                     $"Case status changed from {CaseStatuses.Label(changed.PreviousStatus)} to {CaseStatuses.Label(changed.NewStatus)}{disposition}.");
+        }
+
+        // Protection orders (roadmap 1.18). Field names only: the confidential details' values never reach the trail (D11).
+        switch (domainEvent)
+        {
+            case ProtectionOrderConfidentialDetailsUpdatedDomainEvent confidential:
+                return new AuditLogMetadata("Information", "ProtectionOrder", "ConfidentialDetailsUpdated",
+                    $"Protection order confidential details updated ({string.Join(", ", confidential.ChangedFields)}).");
+            case ProtectionOrderPartyNameMovedDomainEvent:
+                return new AuditLogMetadata("Information", "ProtectionOrder", "PartyNameMoved",
+                    "Protection order party moved to another name by a name merge, unmerge or relink.");
         }
 
         var eventName = type.Name.EndsWith("DomainEvent", StringComparison.Ordinal)

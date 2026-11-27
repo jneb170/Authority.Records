@@ -1,50 +1,24 @@
 // The incident screens' routes. Filters, sort and page are search parameters, so a list view can be bookmarked,
-// shared and restored with Back.
+// shared and restored with Back. A user who cannot read incidents (the module switched off, or incident.read not in
+// their role) gets "Page not found" on every one of them (requireRead, layout/areas.ts).
 import { createRoute } from '@tanstack/react-router';
-import { pageSizes } from '../../components/Pager';
+import { Permissions } from '../../auth/permissions';
+import { requireRead } from '../../layout/areas';
 import { signedInRoute } from '../../routes/base';
 import { z } from 'zod';
+import { IncidentByNumberScreen } from './IncidentByNumberScreen';
 import { IncidentCreateScreen } from './IncidentCreateScreen';
 import { IncidentListScreen } from './IncidentListScreen';
 import { IncidentScreen } from './IncidentScreen';
-import { IncidentSort, type IncidentListParams } from './api';
+import { listSearch, withDefaults } from './listSearch';
 
-// Every parameter is optional in the URL (a bare /incidents is valid); a bad value falls back to its default.
-const listSearch = z.object({
-  // A typed or bookmarked ?q=12345 arrives as a number; it is still an incident number to search for.
-  q: z.union([z.string(), z.number()]).transform(String).optional().catch(undefined),
-  status: z.string().optional().catch(undefined),
-  from: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/)
-    .optional()
-    .catch(undefined),
-  to: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/)
-    .optional()
-    .catch(undefined),
-  sort: z
-    .enum(Object.values(IncidentSort) as [string, ...string[]])
-    .optional()
-    .catch(undefined),
-  desc: z.boolean().optional().catch(undefined),
-  page: z.number().int().min(1).optional().catch(undefined),
-  size: z
-    .number()
-    .refine((n) => (pageSizes as readonly number[]).includes(n))
-    .optional()
-    .catch(undefined),
-});
-
-/** The list's defaults: newest first, 50 a page (ListPaging.DefaultPageSize), as on the classic list. */
-function withDefaults(s: z.infer<typeof listSearch>): IncidentListParams {
-  return { ...s, sort: s.sort ?? IncidentSort.created, desc: s.desc ?? true, page: s.page ?? 1, size: s.size ?? 50 };
-}
+const readable = ({ context }: { context: { user: Parameters<typeof requireRead>[0] } }) =>
+  requireRead(context.user, Permissions.incidentRead);
 
 const list = createRoute({
   getParentRoute: () => signedInRoute,
   path: '/incidents',
+  beforeLoad: readable,
   validateSearch: listSearch,
   component: function IncidentListRoute() {
     return <IncidentListScreen params={withDefaults(list.useSearch())} />;
@@ -54,6 +28,7 @@ const list = createRoute({
 const create = createRoute({
   getParentRoute: () => signedInRoute,
   path: '/incidents/new',
+  beforeLoad: readable,
   component: IncidentCreateScreen,
 });
 
@@ -69,6 +44,7 @@ const detailSearch = z.object({
 const detail = createRoute({
   getParentRoute: () => signedInRoute,
   path: '/incidents/$incidentId',
+  beforeLoad: readable,
   validateSearch: detailSearch,
   component: function IncidentRoute() {
     const { incidentId } = detail.useParams();
@@ -77,4 +53,14 @@ const detail = createRoute({
   },
 });
 
-export const incidentRoutes = [list, create, detail] as const;
+const byNumber = createRoute({
+  getParentRoute: () => signedInRoute,
+  path: '/incidents/by-number/$recordNumber',
+  beforeLoad: readable,
+  component: function IncidentByNumberRoute() {
+    const { recordNumber } = byNumber.useParams();
+    return <IncidentByNumberScreen recordNumber={recordNumber} />;
+  },
+});
+
+export const incidentRoutes = [list, create, byNumber, detail] as const;

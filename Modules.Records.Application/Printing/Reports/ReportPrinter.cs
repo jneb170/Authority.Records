@@ -122,6 +122,9 @@ internal sealed class ReportPrinter(
         : copy.NameType == NameTypes.Business || string.IsNullOrWhiteSpace(copy.FirstName) ? copy.LastOrBusinessName
         : $"{copy.LastOrBusinessName}, {string.Join(" ", new[] { copy.FirstName, copy.MiddleName }.Where(x => !string.IsNullOrWhiteSpace(x)))}";
 
+    /// <summary>A coded cell with no code, as the filing packet prints it (a charge row with no DPS code).</summary>
+    public const string NoCode = "\u2014";
+
     public static string Date(DateTime? value) => value?.ToString("MM/dd/yyyy", CultureInfo.InvariantCulture) ?? "";
 
     public async Task<IReadOnlyDictionary<Guid, string>> NamesAsync(IEnumerable<Guid> userIds, CancellationToken cancellationToken)

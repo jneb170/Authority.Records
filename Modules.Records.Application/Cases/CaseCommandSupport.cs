@@ -221,12 +221,15 @@ internal static class CaseCommandSupport
         "Reading cases needs the permission to read incidents as well, because a case is the follow-up of an incident.";
 
     /// <summary>
-    /// Whether a live arrest is linked to the case's incident, for "Cleared by arrest": a deleted arrest keeps its link
-    /// but clears nothing (roadmap 1.3, D30). Not filtered by what the reader can read, so ask it only after
-    /// <see cref="EnsureMayChooseClearedByArrest"/>: the answer is about arrests, which not every reader can see.
+    /// Whether a live arrest linked to the case's incident is reported as its arrestee, for "Cleared by arrest": a
+    /// deleted arrest keeps its link but clears nothing (roadmap 1.3, D30), and an arrest linked only for context
+    /// (<see cref="IncidentArrestLink.ReportAsArrestee"/> off) does not clear the incident in NIBRS (roadmap 1.2), so it
+    /// does not let the case close "Cleared by arrest" either. Not filtered by what the reader can read, so ask it only
+    /// after <see cref="EnsureMayChooseClearedByArrest"/>: the answer is about arrests, which not every reader can see.
     /// </summary>
     public static Task<bool> HasLinkedArrestAsync(IApplicationDbContext db, Case caseRecord, CancellationToken cancellationToken)
-        => LiveIncidentLinks.Arrests(db).AnyAsync(l => l.IncidentId == caseRecord.IncidentId, cancellationToken);
+        => LiveIncidentLinks.Arrests(db)
+            .AnyAsync(l => l.IncidentId == caseRecord.IncidentId && l.ReportAsArrestee, cancellationToken);
 
     /// <summary>
     /// "Cleared by arrest" turns on whether an arrest is linked to the incident, so a user who cannot read arrests (the

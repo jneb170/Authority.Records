@@ -1,3 +1,4 @@
+using Modules.Records.Application.PropertyItems;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Admin.Commands.RebuildReadModels;
 using Modules.Records.Application.Incidents.Nibrs;
@@ -25,15 +26,16 @@ namespace Infrastructure.IntegrationTests.MasterIndices;
 /// </summary>
 public sealed class PropertyOnReportsFlowTests : MasterIndexHarness
 {
-    private static PropertyItemDetails Laptop(string serial = "C02XK1234") => new()
+    private static PropertyItemDetailsInput Laptop(string serial = "C02XK1234") => new()
     {
         PropertyDescriptionCode = "07",
+        IsIdentifiable = true,
         Make = "Apple",
         SerialNumberState = PropertySerialStates.Known,
         SerialNumber = serial
     };
 
-    private static PropertyItemDetails Drugs() => new()
+    private static PropertyItemDetailsInput Drugs() => new()
     {
         PropertyDescriptionCode = "10",
         IsIdentifiable = false,
@@ -45,7 +47,7 @@ public sealed class PropertyOnReportsFlowTests : MasterIndexHarness
     /// <summary>Today in the test agency's zone (the default zone: no zone is configured).</summary>
     private static DateTime LocalToday => IncidentNibrsSupport.ToAgencyDate(DateTime.UtcNow, AgencyTimeZone.FromConfigValue(null));
 
-    private async Task<Guid> ItemAsync(PropertyItemDetails details) => (await Send(new CreatePropertyItemCommand(details))).Id;
+    private async Task<Guid> ItemAsync(PropertyItemDetailsInput details) => (await Send(new CreatePropertyItemCommand(details))).Id;
 
     private async Task SetIncidentStatusAsync(Guid incidentId, RecordStatus status)
     {
@@ -358,6 +360,32 @@ public sealed class PropertyOnReportsFlowTests : MasterIndexHarness
         // The item cannot stop being drugs while a report lists drug lines for it.
         await Assert.ThrowsAsync<InvalidOperationException>(async () => await Send(new UpdatePropertyItemDetailsCommand(drugs,
             Drugs() with { PropertyDescriptionCode = "11" })));
+    }
+
+    [Fact]
+    public async Task ACorrectionRefusedOverAnotherAgencysReport_DoesNotSayWhatThatReportRecords()
+    {
+        ActAs(UserA, AgencyA);
+        var incident = await CreateIncidentAsync();
+        // An identifiable item, shared with agency B, that agency A's report lists drug lines for.
+        var shared = Drugs() with { IsIdentifiable = true, Description = "Marked kilo brick" };
+        var drugs = await ItemAsync(shared);
+        var cocaine = await RoleAsync(PicklistTypes.DrugType, "B");
+        var grams = await RoleAsync(PicklistTypes.DrugMeasurement, "GM");
+        await Send(new LinkPropertyInvolvementCommand(InvolvementOwnerTypes.Incident, incident, drugs, await Role("6"), null,
+            new ReportPropertyFactsInput { DrugLines = [new(cocaine, 1000m, grams)] }));
+
+        ActAs(UserB, AgencyB);
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await Send(new UpdatePropertyItemDetailsCommand(drugs, shared with { PropertyDescriptionCode = "11" })));
+        Assert.DoesNotContain("drug", refused.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("depends on its present description", refused.Message);
+
+        // The report's own agency is told why.
+        ActAs(UserA, AgencyA);
+        var own = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await Send(new UpdatePropertyItemDetailsCommand(drugs, shared with { PropertyDescriptionCode = "11" })));
+        Assert.Contains("list drugs", own.Message);
     }
 
     [Fact]

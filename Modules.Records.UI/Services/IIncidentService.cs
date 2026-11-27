@@ -21,13 +21,7 @@ public interface IIncidentService
     Task<IncidentDto?> GetByIdAsync(Guid id);
     Task<IncidentDto?> GetByRecordNumberAsync(long recordNumber);
     Task<long> CreateAsync(IncidentDetails details);
-    /// <summary>
-    /// The page's Open action. Where the agency reviews incident reports (roadmap 1.1) and allows self-approval, and the
-    /// user may approve their own report, it submits and approves the report in one step, recorded in its review
-    /// history and audit trail as a self-approval; returns true then. Otherwise it opens the report as before, which
-    /// an agency that reviews reports refuses until the report is approved.
-    /// </summary>
-    Task<bool> OpenAsync(Guid id);
+    Task OpenAsync(Guid id);
     Task CloseAsync(Guid id);
     Task ArchiveAsync(Guid id);
     /// <param name="occurredOnTimeZoneId">The zone <paramref name="occurredOn"/> was converted to UTC with (#134).</param>
@@ -39,7 +33,9 @@ public interface IIncidentService
         DateTime? occurredOn = null,
         IReadOnlyCollection<Guid>? chargeIdsToAdd = null,
         IReadOnlyCollection<Guid>? chargeIdsToRemove = null,
-        string? occurredOnTimeZoneId = null);
+        string? occurredOnTimeZoneId = null,
+        // 1.25 PR 5: the version the page loaded the record with; a save over a newer one is refused.
+        Guid? expectedVersion = null);
     Task AcquireLockAsync(Guid id);
     Task RenewLockAsync(Guid id);
     Task ReleaseLockAsync(Guid id);

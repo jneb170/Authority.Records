@@ -1,7 +1,9 @@
+using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Configurations;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -14,6 +16,7 @@ namespace Modules.Records.Application.Printing.Reports;
 /// number and the agency's handling marking, which the page prints in its footer.
 /// </summary>
 [RequiresPermission(Permissions.RecordsPrint)]
+[Audited(AuditKind.Print, Subject = AuditSubjects.Name, SubjectKey = nameof(RecordNumber))]
 public sealed record RecordNamePrintCommand(long RecordNumber) : IRequest<RecordedPrint>;
 
 /// <summary>A print the browser draws: its output number, the handling line, and who printed it, to print with it.</summary>
@@ -26,6 +29,7 @@ public sealed record RecordedPrint(string OutputNumber, string Marking, string P
 /// Returns the output number. The form itself carries no internal marking or output number.
 /// </summary>
 [RequiresPermission(Permissions.CitationRead)]
+[Audited(AuditKind.Print, Subject = AuditSubjects.Citation, SubjectKey = nameof(RecordNumber))]
 public sealed record RecordCitationFormPrintCommand(long RecordNumber) : IRequest<string>;
 
 public sealed class RecordNamePrintValidator : AbstractValidator<RecordNamePrintCommand>
@@ -74,7 +78,9 @@ public sealed class RecordCitationFormPrintHandler(IApplicationDbContext db, ITe
         if (!state.State.HasTexasCitationForm)
             throw new InvalidOperationException("Citation record not found.");
 
+        // Only a citation the user can see (roadmap 1.3): the agency's, with the citations module on.
         var citationId = await db.Citations.AsNoTracking()
+            .WhereVisibleTo(db.Access)
             .Where(c => c.RecordNumber == request.RecordNumber)
             .Select(c => (Guid?)c.Id)
             .FirstOrDefaultAsync(cancellationToken)

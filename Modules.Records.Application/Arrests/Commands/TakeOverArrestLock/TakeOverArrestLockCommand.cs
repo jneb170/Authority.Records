@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 
@@ -9,4 +10,7 @@ namespace Modules.Records.Application.Arrests.Commands.TakeOverArrestLock;
 /// <c>LockTakeoverRoles</c> setting, which the handler enforces.
 /// </summary>
 [RequiresPermission(Permissions.ArrestWrite)]
-public sealed record TakeOverArrestLockCommand(Guid ArrestId, string Reason) : IRequest;
+/// <param name="ExpectedHolderUserId">The holder the caller was shown, if any: the takeover is refused as a
+/// conflict when someone else holds the lock by then (1.25 PR 7).</param>
+[Audited(AuditKind.Change, Subject = AuditSubjects.Arrest, SubjectKey = nameof(ArrestId))]
+public sealed record TakeOverArrestLockCommand(Guid ArrestId, string Reason, Guid? ExpectedHolderUserId = null) : IRequest;

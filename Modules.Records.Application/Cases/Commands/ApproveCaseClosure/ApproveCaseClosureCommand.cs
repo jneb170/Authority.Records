@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
 using Modules.Records.Application.Abstractions;
@@ -15,6 +16,7 @@ namespace Modules.Records.Application.Cases.Commands.ApproveCaseClosure;
 /// </summary>
 /// <param name="Note">An optional comment for the investigator.</param>
 [RequiresPermission(Permissions.CaseSupervise)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.Case, SubjectKey = nameof(CaseId))]
 public sealed record ApproveCaseClosureCommand(Guid CaseId, string? Note = null) : IRequest;
 
 public sealed class ApproveCaseClosureValidator : AbstractValidator<ApproveCaseClosureCommand>

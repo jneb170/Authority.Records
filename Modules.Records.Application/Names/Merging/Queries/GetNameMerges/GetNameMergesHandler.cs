@@ -1,3 +1,4 @@
+using Modules.Records.Domain.Entities;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -37,6 +38,7 @@ public sealed class GetNameMergesHandler : IRequestHandler<GetNameMergesQuery, I
 
         // The entry count is what the reader can see (roadmap 1.3, D35): the names' own changes, and the links on their
         // agency's records of a type they can read; another agency's links are not counted, as in the merge preview.
+        // Protection order parties are left out (roadmap 1.18, D28).
         var mergeIds = merges.Select(m => m.Id).ToList();
         var entries = await _db.NameMerges
             .AsNoTracking()
@@ -45,7 +47,7 @@ public sealed class GetNameMergesHandler : IRequestHandler<GetNameMergesQuery, I
             .ToListAsync(cancellationToken);
         var view = await NameMergeLinkView.LoadAsync(_db, entries.Select(e => (e.Kind, e.ItemId, e.Detail)), cancellationToken);
         var entryCounts = entries
-            .Where(e => view.Sees(e.Kind, e.ItemId, e.Detail))
+            .Where(e => NameMergeEntryKinds.IsCounted(e.Kind) && view.Sees(e.Kind, e.ItemId, e.Detail))
             .GroupBy(e => e.MergeId)
             .ToDictionary(g => g.Key, g => g.Count());
 

@@ -2,10 +2,12 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Names.Matching;
+using Modules.Records.Application.ProtectionOrders;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.ProtectionOrders;
 
 namespace Modules.Records.Application.Names.Merging.Commands.MergeNames;
 
@@ -14,12 +16,14 @@ public sealed class MergeNamesHandler : IRequestHandler<MergeNamesCommand, Merge
     private readonly IApplicationDbContext _db;
     private readonly ITenantProvider _tenantProvider;
     private readonly IModificationContext _modificationContext;
+    private readonly ICurrentUserContext _currentUser;
 
-    public MergeNamesHandler(IApplicationDbContext db, ITenantProvider tenantProvider, IModificationContext modificationContext)
+    public MergeNamesHandler(IApplicationDbContext db, ITenantProvider tenantProvider, IModificationContext modificationContext, ICurrentUserContext currentUser)
     {
         _db = db;
         _tenantProvider = tenantProvider;
         _modificationContext = modificationContext;
+        _currentUser = currentUser;
     }
 
     public async Task<MergeNamesResult> Handle(MergeNamesCommand request, CancellationToken cancellationToken)
@@ -84,6 +88,44 @@ public sealed class MergeNamesHandler : IRequestHandler<MergeNamesCommand, Merge
             CountLink(filing.AgencyId);
         }
 
+        // Protection order parties in every agency (roadmap 1.18, D28), deleted orders too, so an order never stays on a
+        // merged-away name and drops off the survivor's record. Not counted in what the reviewer is told: the order may
+        // be another agency's. An order that already names the survivor is left as it is and never refuses the merge,
+        // because a refusal only orders could cause would tell the reviewer that the two people share one: the order
+        // still shows on the survivor's record (the name section follows merges), and its own agency is advised to
+        // check it ("parties-are-one-person").
+        var orders = await _db.ProtectionOrders
+            .IgnoreQueryFilters([QueryFilterNames.Agency, QueryFilterNames.SoftDelete])
+            .Where(o => o.JurisdictionId == jurisdictionId && o.Parties.Any(p => p.NameId == retiredId))
+            .ToListAsync(cancellationToken);
+        foreach (var order in orders)
+        {
+            var timeout = await locks.TimeoutForAsync(order.AgencyId, cancellationToken);
+            if (order.Names(survivorId))
+            {
+                // Left alone, but an order open for editing stops the merge as a moved one would, so the outcome is the
+                // same whether or not the order also names the survivor.
+                locks.Move(order.AgencyId, () => order.EnsureFreeForNameMove(userId, timeout));
+                continue;
+            }
+            var partyId = Guid.Empty;
+            locks.Move(order.AgencyId, () => partyId = order.MoveNameLink(retiredId, survivorId, merge.Id, null, userId, timeout));
+            merge.Record(NameMergeEntryKinds.ProtectionOrderParty, partyId, order.Id.ToString("D"));
+        }
+
+        // D24: every order now restraining the survivor (moved here, or already on it) is worked out again from the
+        // survivor's date of birth as merged, which is not saved yet.
+        var restrainingSurvivor = orders.Where(o => o.GetRestrainedParty().NameId == survivorId)
+            .Concat(await _db.ProtectionOrders
+                .IgnoreQueryFilters([QueryFilterNames.Agency, QueryFilterNames.SoftDelete])
+                .Where(o => o.JurisdictionId == jurisdictionId
+                            && o.Parties.Any(p => p.NameId == survivorId && p.Role == ProtectionOrderPartyRole.Restrained))
+                .ToListAsync(cancellationToken))
+            .DistinctBy(o => o.Id)
+            .ToList();
+        foreach (var order in restrainingSurvivor)
+            await ProtectionOrderRules.RefreshJuvenileAsync(_db, order, survivor.DateOfBirth, cancellationToken);
+
         // Current involvements only: unlinked ones are history of what the report once said.
         var involvements = await _db.NameInvolvements
             .IgnoreQueryFilters([QueryFilterNames.Agency])
@@ -109,6 +151,25 @@ public sealed class MergeNamesHandler : IRequestHandler<MergeNamesCommand, Merge
             involvement.MoveToName(retiredId, survivorId, merge.Id, null, userId);
             merge.Record(NameMergeEntryKinds.Involvement, involvement.Id);
             CountLink(involvement.AgencyId);
+        }
+
+        // Owners recorded on property involvements (D11), current ones only, in every agency, as
+        // for the person involvements above. An owner is not a role, so nothing can be listed twice.
+        // Only the reviewer's agency's are counted in the result: the preview shows no other
+        // agency's count (#118), and a count here would tell the reviewer another agency's report
+        // names the person.
+        var owned = await _db.PropertyInvolvements
+            .IgnoreQueryFilters([QueryFilterNames.Agency])
+            .Where(i => i.JurisdictionId == jurisdictionId && i.OwnerNameId == retiredId)
+            .ToListAsync(cancellationToken);
+        var countOwners = _currentUser.HasPermission(Permissions.PropertyRead);
+        var readableReports = _db.Access.ReadableReportTypes;
+        foreach (var involvement in owned)
+        {
+            involvement.MoveOwnerLink(retiredId, survivorId, merge.Id, null, userId);
+            merge.Record(NameMergeEntryKinds.PropertyOwner, involvement.Id);
+            if (involvement.AgencyId == reviewerAgencyId && countOwners && readableReports.Contains(involvement.OwnerType))
+                reportLinks++;
         }
 
         // NIBRS victims and offenders. A segment stays when the incident already lists the survivor

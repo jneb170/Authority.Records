@@ -14,20 +14,21 @@ public sealed class PropertyItemValidationTests
 {
     private static readonly PropertyItemDetailsValidator Validator = new();
 
-    private static PropertyItemDetails Valid() => new()
+    private static PropertyItemDetailsInput Valid() => new()
     {
         PropertyDescriptionCode = "07",
+        IsIdentifiable = true,
         SerialNumberState = PropertySerialStates.Known,
         SerialNumber = "C02-XK-1234"
     };
 
-    private static void AssertRefused(PropertyItemDetails details, string property)
+    private static void AssertRefused(PropertyItemDetailsInput details, string property)
     {
         var result = Validator.Validate(details);
         Assert.False(result.IsValid);
         Assert.Contains(result.Errors, e => e.PropertyName == property);
         // Whatever the validator refuses, the aggregate refuses too.
-        Assert.ThrowsAny<Exception>(() => new PropertyItem(Guid.NewGuid(), Guid.NewGuid(), details));
+        Assert.ThrowsAny<Exception>(() => new PropertyItem(Guid.NewGuid(), Guid.NewGuid(), details.ToDetails()));
     }
 
     [Fact]
@@ -38,25 +39,30 @@ public sealed class PropertyItemValidationTests
     [InlineData(null)]
     [InlineData("99")]
     public void TheDescription_MustBeANibrsCode(string? code) =>
-        AssertRefused(Valid() with { PropertyDescriptionCode = code! }, nameof(PropertyItemDetails.PropertyDescriptionCode));
+        AssertRefused(Valid() with { PropertyDescriptionCode = code! }, nameof(PropertyItemDetailsInput.PropertyDescriptionCode));
+
+    [Fact]
+    public void WhetherTheItemCanBeToldApart_MustBeSaid() =>
+        Assert.Contains(new PropertyItemDetailsValidator().Validate(Valid() with { IsIdentifiable = null }).Errors,
+            e => e.PropertyName == nameof(PropertyItemDetailsInput.IsIdentifiable));
 
     [Fact]
     public void AKnownSerial_MustHaveLettersOrDigits() =>
-        AssertRefused(Valid() with { SerialNumber = "---" }, nameof(PropertyItemDetails.SerialNumber));
+        AssertRefused(Valid() with { SerialNumber = "---" }, nameof(PropertyItemDetailsInput.SerialNumber));
 
     [Fact]
     public void ASerial_WithAStateOtherThanKnown_IsRefused() =>
-        AssertRefused(Valid() with { SerialNumberState = PropertySerialStates.None }, nameof(PropertyItemDetails.SerialNumber));
+        AssertRefused(Valid() with { SerialNumberState = PropertySerialStates.None }, nameof(PropertyItemDetailsInput.SerialNumber));
 
     [Fact]
     public void ASerialOverThirtyLettersAndDigits_IsRefused() =>
-        AssertRefused(Valid() with { SerialNumber = new string('A', 31) }, nameof(PropertyItemDetails.SerialNumber));
+        AssertRefused(Valid() with { SerialNumber = new string('A', 31) }, nameof(PropertyItemDetailsInput.SerialNumber));
 
     [Theory]
     [InlineData("---")]
     [InlineData("1234567890123456789012345678901")]
     public void AnOwnerAppliedNumber_MustBeLettersAndDigitsThatFit(string number) =>
-        AssertRefused(Valid() with { OwnerAppliedNumber = number }, nameof(PropertyItemDetails.OwnerAppliedNumber));
+        AssertRefused(Valid() with { OwnerAppliedNumber = number }, nameof(PropertyItemDetailsInput.OwnerAppliedNumber));
 
     [Fact]
     public void FirearmDetails_OnAnItemThatIsNotAFirearm_AreRefused() =>
@@ -64,11 +70,11 @@ public sealed class PropertyItemValidationTests
 
     [Fact]
     public void ABarrelThatRoundsToZero_IsRefused() =>
-        AssertRefused(Valid() with { PropertyDescriptionCode = "13", BarrelLength = 0.04m }, nameof(PropertyItemDetails.BarrelLength));
+        AssertRefused(Valid() with { PropertyDescriptionCode = "13", BarrelLength = 0.04m }, nameof(PropertyItemDetailsInput.BarrelLength));
 
     [Fact]
     public void AnItemWithANumber_MustBeIdentifiable() =>
-        AssertRefused(Valid() with { IsIdentifiable = false }, nameof(PropertyItemDetails.IsIdentifiable));
+        AssertRefused(Valid() with { IsIdentifiable = false }, nameof(PropertyItemDetailsInput.IsIdentifiable));
 
     [Theory]
     [InlineData("Advise")]

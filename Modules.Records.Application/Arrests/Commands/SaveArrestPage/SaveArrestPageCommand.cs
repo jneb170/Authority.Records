@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Domain.Common;
 using Modules.Records.Application.DTOs;
 using MediatR;
@@ -6,6 +7,7 @@ using Modules.Records.Application.Abstractions;
 namespace Modules.Records.Application.Arrests.Commands.SaveArrestPage;
 
 [RequiresPermission(Permissions.ArrestWrite)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.Arrest, SubjectKey = nameof(ArrestId))]
 public sealed record SaveArrestPageCommand(
     Guid ArrestId,
     Guid NameId,
@@ -24,4 +26,6 @@ public sealed record SaveArrestPageCommand(
     // agency's current zone.
     string? EntryTimeZoneId = null,
     // #134 step 4: the user's answer when the entered arrest time happened twice as the clocks went back.
-    AmbiguousTimeChoice? ArrestedAtChoice = null) : IRequest;
+    AmbiguousTimeChoice? ArrestedAtChoice = null,
+    // 1.25 PR 5: the version of the arrest the screen read; a save over a newer one is refused. Null: not checked.
+    Guid? ExpectedVersion = null) : IRequest;

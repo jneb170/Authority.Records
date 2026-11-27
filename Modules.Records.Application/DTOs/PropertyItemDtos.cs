@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Domain.Matching;
 
 namespace Modules.Records.Application.DTOs;
@@ -7,7 +8,8 @@ namespace Modules.Records.Application.DTOs;
 /// from the national list, NCIC labels from the reader's agency picklist (falling back to the code).
 /// Who entered the item and when is shown only to the agency that entered it (D16); another agency
 /// sees null. Who changed it last is not shown at all: it may be another agency's user, and the
-/// item does not record whose. The audit log has every change.
+/// item does not record whose. The audit log has every change. <c>ReportedStolenBy</c> names the
+/// other agencies that tell their neighbours they reported the item stolen (D10); empty otherwise.
 /// </summary>
 public sealed record PropertyItemDto(
     Guid Id,
@@ -38,7 +40,11 @@ public sealed record PropertyItemDto(
     Guid? LockedByUserId,
     bool EnteredByYourAgency,
     Guid? CreatedBy,
-    DateTime? CreatedAtUtc);
+    DateTime? CreatedAtUtc,
+    IReadOnlyList<string>? ReportedStolenBy = null) : IAuditSubject
+{
+    public AuditSubject GetAuditSubject() => new(AuditSubjects.PropertyItem, Id, RecordNumber);
+}
 
 /// <summary>A row of the property list. The same visibility as <see cref="PropertyItemDto"/>.</summary>
 public sealed record PropertyItemListItemDto(
@@ -53,7 +59,10 @@ public sealed record PropertyItemListItemDto(
     string SerialNumberState,
     string? SerialNumber,
     string? Color,
-    bool IsLocked);
+    bool IsLocked) : IAuditSubject
+{
+    public AuditSubject GetAuditSubject() => new(AuditSubjects.PropertyItem, Id, RecordNumber);
+}
 
 /// <summary>
 /// An existing item that may be the item being entered, with the evidence. Carries no serial or
@@ -69,4 +78,8 @@ public sealed record PropertyMatchCandidateDto(
     int Score,
     MatchStrength Strength,
     bool HasConflicts,
-    IReadOnlyList<MatchEvidenceDto> Evidence);
+    IReadOnlyList<MatchEvidenceDto> Evidence,
+    IReadOnlyList<string>? ReportedStolenBy = null) : IAuditSubject
+{
+    public AuditSubject GetAuditSubject() => new(AuditSubjects.PropertyItem, PropertyItemId, RecordNumber);
+}

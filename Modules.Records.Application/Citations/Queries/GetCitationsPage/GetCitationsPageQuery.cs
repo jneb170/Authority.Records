@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Paging;
@@ -19,8 +20,9 @@ namespace Modules.Records.Application.Citations.Queries.GetCitationsPage;
 /// use (<c>GetCitationIssueProblemsQuery</c>), run in the database. Combined with the other filters.
 /// </param>
 [RequiresPermission(Permissions.CitationRead)]
+[Audited(AuditKind.List)]
 public sealed record GetCitationsPageQuery(
-    string? DescriptionContains = null,
+    [property: AuditRedact(AuditMask.FreeText)] string? DescriptionContains = null,
     DateTime? IssuedFrom = null,
     DateTime? IssuedTo = null,
     bool? IsIssued = null,

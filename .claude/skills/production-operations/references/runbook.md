@@ -26,6 +26,7 @@ against this deployment when written. Rehearse them on a local instance first.
 | App | Container from `Dockerfile`, image `ghcr.io/<owner>/<repo>:<sha>`, port 8080, non-root | `Modules.Records.UI`, Blazor Server, `ASPNETCORE_ENVIRONMENT=Production` |
 | Proxy | Caddy container, ports 80 and 443 | Automatic Let's Encrypt certificates, proxies to `app:8080`, WebSockets |
 | Databases | SQLite files `/data/db/app.db` and `/data/db/auth.db` on volume `app-db` | Provider fixed in the image: `DefaultDatabaseProvider=Sqlite` |
+| PostgreSQL | `db` container, `postgres:16-bookworm`, volume `pg-data`, databases `authority_app` and `authority_auth` (roadmap 1.6D) | Empty until the cutover. On a network only the app shares, no published port. The app's role `authority` and its password are in `postgres.env` (mode 600, created by `deploy.sh`, applied at every deploy, reset and rollback); the superuser has no network password and is reached only with `docker compose exec db psql -U postgres`, so by whoever has a shell as `ubuntu` |
 | Keys | ASP.NET Data Protection keys on volume `app-keys` | Losing them signs everyone out and invalidates reset tokens; they are stored unencrypted |
 | Uploads | Mugshots on volume `app-uploads`, outside the web root, served through `/mugshots/{id}` | |
 | Settings | `.env` (written by each deploy: `APP_IMAGE`, `SITE_ADDRESS`, `ACME_EMAIL`) and `app.env` (hand-maintained, never overwritten, mode 600) | Any ASP.NET setting, `__` for nesting |
@@ -39,11 +40,24 @@ and so on.
 A merge to `master` deploys. The workflow restores with NuGet audit failing on high and
 critical advisories, builds, runs every test project (integration tests included), builds and
 pushes the image tagged with the commit SHA, copies the compose file, Caddyfile and `.env`
-and `deploy/aws/deploy.sh` to the host, and runs `deploy.sh deploy` there: record the
-running image as the rollback target, pull, stop the app, snapshot the SQLite files to
-`/data/db/predeploy`, start the new image, and wait up to about three minutes for `/health`
-(from inside the compose network) to report the new commit. If it does not, the script
-prints the app's logs and rolls back by itself. Once the app is healthy, if the Caddyfile
+and `deploy/aws/deploy.sh` to the host, and runs `deploy.sh deploy` there: check that both
+PostgreSQL credential files parse, pull (a failed pull stops here and puts `.env` back),
+create `postgres.env` and `postgres-init.env` if they are missing, start the `db` container
+and wait for it, set up the role `authority` (a database that does not become ready stops
+the deploy here), stop the app, snapshot both kinds of storage
+(the SQLite files to `/data/db/predeploy`; each PostgreSQL database that exists to
+`<name>_predeploy`, one that does not recorded as absent in `predeploy-postgres`), start
+the new image, and wait up to about three minutes for `/health` (from inside the compose
+network) to report the new commit. If it does not, the script prints the app's logs and
+rolls back by itself. At the end it prints `free -m` and `docker stats --no-stream`. A
+deploy that stops before it stops the app (credential files, pull, database) puts `.env`,
+the compose file and the Caddyfile back to the ones the running app was started with, so a
+later reset never starts files that were never deployed; the rollback target is recorded
+only once the snapshot has been taken. The workflow runs `deploy.sh deploy` detached
+(`deploy-deploy.log` on the host), so a cancelled run cannot stop it, or its own rollback,
+half way.
+Which storage an image uses is read from the image's `DefaultDatabaseProvider`
+(`docker image inspect`); the snapshot covers both whatever the image being replaced uses. Once the app is healthy, if the Caddyfile
 changed, it applies it with `caddy reload` (or, if Caddy is not running or still sees the old
 file, validates the new one and recreates Caddy). A Caddyfile Caddy rejects shows as a
 workflow warning, never as a failed deploy or a rollback: Caddy keeps its running config and
@@ -90,9 +104,24 @@ A failed deploy rolls back by itself (see "Deploy"). By hand, three ways
 (`Documents/aws-deployment-guide.md`):
 
 - On the host, `bash deploy.sh rollback`: returns to the image in `previous-image` and
-  copies back the database snapshot taken by the deploy being undone. It refuses to
-  restore a snapshot taken for another deploy, and does nothing when the previous image
-  is already running.
+  restores the snapshot taken by the deploy being undone (`predeploy-for` names it): for
+  a SQLite image the files, and the PostgreSQL databases as recorded, a database that did
+  not exist before the deploy being dropped (a failure there is a warning, since that
+  image does not use them); for a PostgreSQL image the databases. A database is put back
+  by renaming it aside and the copy in, in one transaction, then dropping the old one, and
+  `.env` is changed only after the restore, so a rollback stopped half way can be run
+  again; one that stopped after changing `.env` finds no app running and finishes by
+  starting it. It also puts back the compose file from before the deploy
+  (`docker-compose.rollback.yml`, kept like `Caddyfile.rollback`) before it touches the
+  database, so `db` runs with its earlier settings. The `db` image is pinned by digest in the
+  compose file, so a new build never arrives with a deploy unannounced. A snapshot names what
+  it was taken on: the PostgreSQL cluster's system identifier in `predeploy-postgres`, and the
+  deploy in `/data/db/predeploy/for-image` on the volume itself. A restore that finds another
+  cluster, or another deploy's files, leaves the databases or files alone with a warning, so a
+  deploy whose compose file moved `db`'s data directory or the app's volume cannot make a
+  rollback drop or overwrite the live data. It refuses to restore a snapshot taken for another deploy, and does nothing when
+  the previous image is already running. The workflow runs it detached
+  (`run-detached.sh`; log in `deploy-rollback.log`).
 - Re-run an earlier successful workflow run (**Actions, the run, Re-run all jobs**). This
   is a normal deploy of the older image: it does not restore any snapshot.
 - On the host, set `APP_IMAGE` in `.env` to an older `:<sha>` tag and run
@@ -111,16 +140,21 @@ which kind of release it is before merging, not during the outage.
 
 `.github/workflows/demo-reset.yml` runs `deploy.sh reset` every night (09:07 UTC) and
 then the visitor check; run it on demand from **Actions, Demo reset, Run workflow**. The
-script stops the app, moves `app.db` (with its `-wal` and `-shm` files) to
-`/data/db/prereset` and the mugshot directory to `/data/uploads/prereset`, and starts the
-app on an empty `app.db`, so migrations and `DemoSeeder` rebuild the dataset as on a
-first start. `auth.db` and the Data Protection keys are untouched. If `/health` does not
-answer within the usual wait, it moves the files back and exits 1. If the app comes up but
-the visitor check then fails (for example, the seeder did not fill `app.db`), the workflow
-runs `deploy.sh undo-reset`, which puts the set-aside data back. `undo-reset` acts only on a
-finished set-aside (`/data/db/prereset/complete`) taken for the image now in `.env`. Either
-undo always starts the app again, even if putting the files back fails; the set-aside copy
-then stays in `prereset`, and the script writes `reset-undo-failed` next to `deploy.sh`.
+script resets the storage of the image the app container runs (read from that image, not
+from `.env`, which it sets back to that image if they differ). For a SQLite image it stops
+the app, moves `app.db` (with its `-wal` and `-shm` files) to `/data/db/prereset`; for a
+PostgreSQL image it drops `authority_app_prereset` and renames `authority_app` to it. Either
+way it moves the mugshot directory to `/data/uploads/prereset` and starts the app (and
+Caddy, by name, never the `db` container) on an empty records database, so migrations and
+`DemoSeeder` rebuild the dataset as on a first start. `auth.db`, `authority_auth` and the
+Data Protection keys are untouched. If `/health` does not answer within the usual wait, it
+puts the data back and exits 1. If the app comes up but the visitor check then fails (for
+example, the seeder did not fill the database), the workflow runs `deploy.sh undo-reset`,
+which puts the set-aside data back. `undo-reset` acts only on a finished set-aside
+(`prereset-complete` next to `deploy.sh`, naming the image and the kind) taken for the
+image the app container runs. Either undo always starts the app again, even if putting the
+data back fails; the set-aside copy then stays in `prereset` or `authority_app_prereset`,
+and the script writes `reset-undo-failed` next to `deploy.sh`.
 Resets refuse to run while that file exists, so the next night cannot delete the only copy:
 recover the data from `prereset` by hand, then remove the file. The reset also refuses when
 the app is unhealthy beforehand (no working state to return to) and when the running app
@@ -302,6 +336,18 @@ from the Admin page (`RebuildReadModelsCommand`, Admin only).
 Disk fills from SQLite growth, mugshots, the audit trail and outbox tables, and old images
 (the deploy runs `docker image prune -f`). A full disk corrupts nothing by itself but
 stops writes and can fail a migration halfway.
+
+### Restore an agency's role to its default (not yet exercised)
+
+Under D37 (`Documents/specs/1.3-permissions-remaining.md`) nobody gives a role a permission they
+do not hold, so if an agency takes a permission away from every role (an administrator who
+unticks `audit.read` everywhere, by mistake or on purpose), nobody in the agency can give it
+back, and Super holds no `admin.roles`. Until 1.3 PR 7 adds a Super-only reset, an operator
+restores the role: take a snapshot, then delete that agency's row for the role from
+`AgencyRoles` in `app.db` (`DELETE FROM AgencyRoles WHERE AgencyId = '<agency id>' AND RoleName
+= '<role>';`), and restart the app so the cached roles are reloaded. The role then follows its
+recommended default. Record who asked, why, and the row's `Permissions` value before deleting
+it; the audit trail keeps the role's earlier changes.
 
 ## When something is wrong
 

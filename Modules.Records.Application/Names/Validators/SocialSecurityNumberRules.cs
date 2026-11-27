@@ -49,6 +49,13 @@ public static partial class SocialSecurityNumberRules
         return !KnownInvalid.Contains(area + group + serial);
     }
 
+    /// <summary>The width of every SSN column (a name's, and the arrest and citation snapshots'): XXX-XX-XXXX.</summary>
+    public const int MaxLength = 11;
+
+    /// <summary>
+    /// A valid number, as sent no longer than its column: the value is stored as sent, so one padded with spaces, or
+    /// spaces alone, would pass the pattern (which is read trimmed) and overflow the column (1.25 PR 6).
+    /// </summary>
     public static IRuleBuilderOptions<T, string?> ValidSocialSecurityNumber<T>(this IRuleBuilder<T, string?> rule) =>
-        rule.Must(IsValid).WithMessage(InvalidMessage);
+        rule.Must(value => (value is null || value.Length <= MaxLength) && IsValid(value)).WithMessage(InvalidMessage);
 }

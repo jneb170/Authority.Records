@@ -721,15 +721,7 @@ public sealed class ChargeSeedLevelTests : IDisposable
         return root.ToJsonString();
     }
 
-    private static string SeedFilePath()
-    {
-        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
-        {
-            var candidate = Path.Combine(dir.FullName, "Documents", "charges.tx.json");
-            if (File.Exists(candidate)) return candidate;
-        }
-        throw new FileNotFoundException("Documents/charges.tx.json not found above the test output directory.");
-    }
+    private static string SeedFilePath() => ChargeSeedFile.Path;
 
     /// <summary>The shared <see cref="TestTenantProvider"/> has no user; links record who made them.</summary>
     private sealed class UserTenantProvider(Guid jurisdictionId, Guid agencyId) : ITenantProvider

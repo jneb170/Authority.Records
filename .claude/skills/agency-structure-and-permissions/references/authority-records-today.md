@@ -77,7 +77,7 @@ still Identity roles, the same in every agency they belong to) and scope.
 
 **Modules (1.3, the first build slice).** `ModuleCatalog` (`Modules.Records.Application/Abstractions`) groups the
 permissions into modules by area: incidents, arrests, citations and cases can be switched off per agency; names,
-locations, records, reference data, administration and audit are core. A switched-off module is an `AgencyModule`
+locations, records, reference data, administration and audit are core. Protection orders (`protection-orders`, roadmap 1.18) can be switched off too: `protection-order.read` is in every role's reads, `.serve` with the writes, `.write` for supervisors and records, `.confidential` (the protected people's addresses and places) for records only, `.delete` with supervision; a role an agency edited gets none of them, since they guard nothing it could already do. A switched-off module is an `AgencyModule`
 row in `app.db` (`GetAgencyModulesQuery`, `SetAgencyModuleCommand`, `GET`/`PUT /api/v1/modules`, `admin.roles`).
 `IAgencyModules` answers from a per-agency cache that the command clears; `IAgencyRolePermissions.IsGranted` asks it, so
 a module switched off, or one its module depends on (cases needs incidents), takes its permissions from everyone in
@@ -102,6 +102,13 @@ units: the `InvestigativeUnit` picklist is retired, its items became top-level u
 `SeedDefaultOrgUnitsCommand` creates the six defaults for an agency with none. The `OrganizationScope` setting
 (`AgencyWide` default, or `Units`) is stored now and read by scopes (1.3 PR 5). Shared master-index records (names,
 locations, property) stay jurisdiction-wide; only their links to agency records are filtered (spec D29).
+
+**Restricted-access permissions (1.3, D27, D37).** A permission that opens records or details the rest of the agency
+may not see (`protection-order.confidential` now; `restricted.*`, sealing and release later) goes in
+`RolePermissions.RestrictedAccess`, deliberately: it is the only exemption `AdminRoleDefaultsTests` allows from "the
+Admin role holds by default every permission another default role holds", Admin never holds it by default, nobody adds
+it to a role without holding it, and giving a user a role that holds it is recorded in the access audit
+(`RestrictedAccessGiven`) under D27's default mode, Warn.
 
 **What a user may see in queries (1.3).** `IApplicationDbContext.Access` is a `RecordAccess` snapshot: the active
 agency, the user, and which record types the user can read (a case needs `case.read` and `incident.read`). Every query
@@ -193,7 +200,13 @@ holder. A shared name or location locked by another agency's user cannot be take
 end sessions and circuits when a user is deactivated.
 
 **Audit.** Domain events are written to an audit trail and shown in the Admin and Super
-log viewers. It records changes. It does not record views, searches, prints or exports.
+log viewers. Since roadmap 1.4 every MediatR request is audited as well (`AuditBehavior`,
+outermost in the pipeline): views with the record viewed, searches with their redacted
+criteria and the records they returned, lists, prints, exports, administration, audit
+reads, and every refused or failed attempt. Each request declares its kind with
+`[Audited]`, and `RequestAuditCoverageTests` fails without it. Sign-ins are audited too, each
+row of a session carrying its `sid` (PR 4a). Account changes, tamper evidence and retention are
+later slices of `Documents/specs/1.4-complete-audit.md`.
 
 ## Gaps against an agency's needs
 
@@ -205,7 +218,7 @@ log viewers. It records changes. It does not record views, searches, prints or e
 | No record-level restriction | Juvenile, sensitive and internal records are visible to every user in the agency |
 | Separation of duties only where approval exists | Cases bar the investigator and the requester from approving a suspension or closure, and the case's own investigator from changing the incident's exceptional clearance directly (roadmap 1.2), each relaxed only by the agency's self-approval setting, which the audit trail marks. Report review (1.1) and other approvals have none yet |
 | Closed-record amendment is unreachable | A closed record can only be reopened, not corrected in place (lock takeover now exists, #127) |
-| No view, search or export auditing | Misuse cannot be investigated; falls short of the CJIS audit events in `ncic-cjis` |
+| No account-change auditing yet (1.4 PR 4b) | Role grants and membership changes leave no trace; views, searches and exports are audited since 1.4 PR 3, and sign-ins since PR 4a |
 | `Admin` doubles as "sees everything" | Privileged administration is not separated from record access |
 | No evidence custodian role | Waits for the evidence module (1.11) and its permissions |
 

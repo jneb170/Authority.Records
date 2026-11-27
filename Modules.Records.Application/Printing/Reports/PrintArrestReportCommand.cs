@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using System.Globalization;
 using FluentValidation;
 using MediatR;
@@ -22,9 +23,17 @@ namespace Modules.Records.Application.Printing.Reports;
 /// not see is left out and named. The print is logged before it is returned. No SSN or licence number is printed.
 /// </summary>
 [RequiresPermission(Permissions.RecordsPrint)]
+[Audited(AuditKind.Print)]
 public sealed record PrintArrestReportCommand(
     Guid? Id = null, long? RecordNumber = null, IReadOnlyList<string>? Sections = null, string? Recipient = null)
-    : IRequest<RecordReport>;
+    : IRequest<RecordReport>, IAuditSubjectSource
+{
+    /// <summary>The arrest printed, by whichever key the caller gave (roadmap 1.4).</summary>
+    public IEnumerable<AuditSubject> GetAuditSubjects() =>
+        Id is { } id ? [AuditSubject.ById(AuditSubjects.Arrest, id)]
+        : RecordNumber is { } number ? [AuditSubject.ByNumber(AuditSubjects.Arrest, number)]
+        : [];
+}
 
 public sealed class PrintArrestReportValidator : AbstractValidator<PrintArrestReportCommand>
 {
@@ -81,9 +90,9 @@ public sealed class PrintArrestReportHandler(
         // Marked juvenile by the export's fail-safe rule: either known date of birth (the snapshot, else the linked
         // name's), at the arrest or at the primary incident's occurred date.
         var facts = new Export.LinkedRecordFacts(db);
-        await facts.LoadAsync([arrest.NameId], [arrest.PrimaryIncidentId], cancellationToken);
+        await facts.LoadAsync([arrest.NameId], [], cancellationToken, [arrest.Id]);
         var juvenile = Export.ExportContext.WasJuvenile(
-            [person?.DateOfBirth, facts.BirthOf(arrest.NameId)], [arrest.ArrestedAt.Date, facts.OccurredOn(arrest.PrimaryIncidentId, p.Zone)],
+            [person?.DateOfBirth, facts.BirthOf(arrest.NameId)], [arrest.ArrestedAt.Date, facts.OccurredOnOfArrest(arrest.Id, p.Zone)],
             p.AdultCriminalAge);
         string? location = null;
         if (arrest.LocationId is { } locationId && p.Can(Permissions.LocationRead)
@@ -140,7 +149,7 @@ public sealed class PrintArrestReportHandler(
             IReadOnlyList<string> headers = dps ? ["Charge", "Statute", "Level", "DPS code"] : ["Charge", "Statute", "Level"];
             built.Add(new ReportSection(PrintSections.Charges, "Charges", [
                 new ReportTable(headers, charges.Select(c => (IReadOnlyList<string?>)(dps
-                    ? [c.OffenseName, c.StatuteLabel, c.LevelLabel, c.DpsOffenseCode]
+                    ? [c.OffenseName, c.StatuteLabel, c.LevelLabel, string.IsNullOrWhiteSpace(c.DpsOffenseCode) ? ReportPrinter.NoCode : c.DpsOffenseCode]
                     : [c.OffenseName, c.StatuteLabel, c.LevelLabel])).ToList(), "No charges linked."),
             ]));
         }

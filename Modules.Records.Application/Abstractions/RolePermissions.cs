@@ -12,14 +12,14 @@ public static class RolePermissions
     private static readonly string[] Reads =
     [
         Permissions.IncidentRead, Permissions.ArrestRead, Permissions.CitationRead, Permissions.NameRead,
-        Permissions.LocationRead, Permissions.PropertyRead, Permissions.RecordsRead, Permissions.CaseRead, Permissions.ChargeRead,
+        Permissions.LocationRead, Permissions.PropertyRead, Permissions.ProtectionOrderRead, Permissions.RecordsRead, Permissions.CaseRead, Permissions.ChargeRead,
         Permissions.PicklistRead, Permissions.ConfigRead, Permissions.RecordsPrint,
     ];
 
     private static readonly string[] Writes =
     [
         Permissions.IncidentWrite, Permissions.ArrestWrite, Permissions.CitationWrite, Permissions.NameWrite,
-        Permissions.LocationWrite, Permissions.PropertyWrite, Permissions.RecordsWrite,
+        Permissions.LocationWrite, Permissions.PropertyWrite, Permissions.ProtectionOrderServe, Permissions.RecordsWrite,
     ];
 
     /// <summary>Supervisory acts on records and the agency set-up supervisors share with administrators.</summary>
@@ -28,7 +28,7 @@ public static class RolePermissions
         Permissions.IncidentDelete, Permissions.IncidentReopen, Permissions.IncidentArchive, Permissions.IncidentVoid,
         Permissions.IncidentApprove, Permissions.IncidentClear,
         Permissions.ArrestDelete, Permissions.CitationDelete, Permissions.NameDelete, Permissions.LocationDelete,
-        Permissions.PropertyDelete, Permissions.RecordsDelete, Permissions.CaseSupervise, Permissions.ChargeSeed, Permissions.AdminPicklists,
+        Permissions.PropertyDelete, Permissions.ProtectionOrderDelete, Permissions.RecordsDelete, Permissions.CaseSupervise, Permissions.ChargeSeed, Permissions.AdminPicklists,
         Permissions.DemoTestData,
     ];
 
@@ -43,12 +43,17 @@ public static class RolePermissions
         new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal)
         {
             [RoleNames.Super] = Set(Permissions.SuperAuditRead, Permissions.SuperJurisdictions),
-            [RoleNames.Admin] = Set([.. Reads, .. Writes, .. Supervision, .. Administration, Permissions.NameMerge, Permissions.CaseWork, Permissions.RecordsExport]),
+            // Every agency permission another default role holds, but the restricted-access ones (RestrictedAccess): the
+            // agency administrator gives users their roles, and may give only what they hold (D37).
+            [RoleNames.Admin] = Set([.. Reads, .. Writes, .. Supervision, .. Administration, Permissions.NameMerge, Permissions.CaseWork, Permissions.RecordsExport,
+                Permissions.ProtectionOrderWrite]),
             [RoleNames.Command] = Set([.. Reads, Permissions.AuditRead, Permissions.RecordsExport]),
-            [RoleNames.Supervisor] = Set([.. Reads, .. Writes, .. Supervision, Permissions.NameMerge, Permissions.CaseWork, Permissions.RecordsExport]),
+            [RoleNames.Supervisor] = Set([.. Reads, .. Writes, .. Supervision, Permissions.NameMerge, Permissions.CaseWork, Permissions.RecordsExport,
+                Permissions.ProtectionOrderWrite]),
             [RoleNames.Officer] = Set([.. Reads, .. Writes, Permissions.CaseWork]),
             [RoleNames.Investigator] = Set([.. Reads, .. Writes, Permissions.CaseWork]),
-            [RoleNames.Records] = Set([.. Reads, .. Writes, Permissions.NameMerge, Permissions.IncidentClear, Permissions.RecordsExport]),
+            [RoleNames.Records] = Set([.. Reads, .. Writes, Permissions.NameMerge, Permissions.IncidentClear, Permissions.RecordsExport,
+                Permissions.ProtectionOrderWrite, Permissions.ProtectionOrderConfidential]),
             [RoleNames.Dispatcher] = Set(Reads),
             [RoleNames.Analyst] = Set([.. Reads, Permissions.RecordsExport]),
         };
@@ -62,6 +67,14 @@ public static class RolePermissions
         {
             [RoleNames.Admin] = Set(Permissions.AdminUsers, Permissions.AdminRoles),
         };
+
+    /// <summary>
+    /// The restricted-access permissions (roadmap 1.3, D27): they open records or details the rest of the agency may not
+    /// see, so the agency administrator does not hold them by default, and who may give a role that holds them follows
+    /// D27's separation of user administration from restricted access (<c>UserRoleAssignmentRule</c>). A track that adds
+    /// such a permission adds it here.
+    /// </summary>
+    public static readonly IReadOnlySet<string> RestrictedAccess = Set(Permissions.ProtectionOrderConfidential);
 
     /// <summary>The permissions <paramref name="role"/> holds by default; none for an unknown role.</summary>
     public static IReadOnlySet<string> For(string role)

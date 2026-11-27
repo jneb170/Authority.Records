@@ -141,6 +141,8 @@ else if (_view is not null)
         </section>
     }
 
+    <PrintLogoSettings />
+
     @if (_view.UnrecognisedKeys.Count > 0)
     {
         <section class="card mb-4 border-warning" aria-labelledby="unrecognised-settings">
@@ -171,6 +173,8 @@ else if (_view is not null)
             </div>
         </section>
     }
+
+    <ConfigurationTransferPanel OnImported="OnImportedAsync" />
 
     <div class="mt-4">
         <h3 class="h6">Number format tokens</h3>
@@ -248,6 +252,12 @@ else if (_view is not null)
         var area = _view.Areas.FirstOrDefault(a => AreaId(a.Name) == fragment);
         if (area is not null && _areaHeadings.TryGetValue(area.Name, out var heading))
             await heading.FocusAsync(preventScroll: false);
+    }
+
+    private async Task OnImportedAsync(string message)
+    {
+        await LoadAsync();
+        _successMessage = message;
     }
 
     private static string AreaId(string area) => "area-" + new string(area.Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant();

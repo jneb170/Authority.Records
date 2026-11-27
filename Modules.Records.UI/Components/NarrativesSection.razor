@@ -25,7 +25,7 @@
                 @if (_lockedNarrative is { } locked)
                 {
                     @* Edit was refused because someone else has this narrative open (#127). *@
-                    <LockTakeoverButton Record="LockableRecord.Narrative" RecordId="@locked.Id" HolderName="@_lockedByName"
+                    <LockTakeoverButton Record="LockableRecord.Narrative" RecordId="@locked.Id" HolderName="@_lockedByName" HolderUserId="@(locked.LockedByUserId)"
                                         OnTakenOver="() => BeginEditAsync(locked)" OnLockFreed="LockFreedAsync" />
                 }
             </div>
@@ -135,6 +135,8 @@
     private bool _busy;
     private bool _adding;
     private Guid? _editingId;
+    // 1.25 PR 5: the version of the narrative being edited, as it was when the edit began.
+    private Guid? _editingVersion;
     private string _draftTitle = string.Empty;
     private string _draftContent = string.Empty;
     private string? _error;
@@ -223,8 +225,11 @@
         catch (DomainException ex) when (ex.Code == "record.locked")
         {
             _error = ex.Message;
-            _lockedNarrative = n;
-            _lockedByName = (await NarrativeService.GetByIdAsync(n.Id))?.LockedByUserId is { } holder
+            // The narrative as it is now, not the list's row: the holder named and the one a takeover expects
+            // (1.25 PR 7) are the same user.
+            var fresh = await NarrativeService.GetByIdAsync(n.Id);
+            _lockedNarrative = fresh ?? n;
+            _lockedByName = fresh?.LockedByUserId is { } holder
                 ? await UserLookupService.GetDisplayNameAsync(holder)
                 : null;
         }
@@ -244,6 +249,7 @@
         _error = null;
         _lockedNarrative = null;
         _editingId = current.Id;
+        _editingVersion = current.Version;
         _draftTitle = current.Title;
         _draftContent = current.Content;
     }
@@ -261,7 +267,7 @@
         _error = null;
         try
         {
-            await NarrativeService.UpdateContentAsync(id, _draftTitle, _draftContent);
+            await NarrativeService.UpdateContentAsync(id, _draftTitle, _draftContent, _editingVersion);
             await NarrativeService.ReleaseLockAsync(id);
             _editingId = null;
             await LoadAsync();

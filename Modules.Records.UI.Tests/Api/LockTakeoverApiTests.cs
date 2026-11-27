@@ -102,6 +102,52 @@ public sealed class LockTakeoverApiTests(ApiTestHost host) : IClassFixture<ApiTe
             (await supervisor.PostAsync($"/api/v1/incidents/{id}/lock/take-over", new { reason = "Officer is off shift" })).StatusCode);
     }
 
+    /// <summary>
+    /// Names and locations are shared by every agency of the jurisdiction, but a supervisor takes over only their own
+    /// agency's locks. The refusal's <c>canTakeOver</c> is the takeover's whole answer, so another agency's supervisor
+    /// is not offered a takeover the server then refuses (1.25 PR 6).
+    /// </summary>
+    [Theory]
+    [InlineData("names")]
+    [InlineData("locations")]
+    public async Task ASharedRecordLockedByAnotherAgency_OffersNoTakeover_AndRefusesOne(string area)
+    {
+        using var holder = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, ApiTestHost.AgencyA));
+        using var otherAgency = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, ApiTestHost.AgencyB));
+        using var sameAgency = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, ApiTestHost.AgencyA));
+        var id = area == "names" ? await CreatePersonAsync(holder) : await CreateLocationAsync(holder);
+        Assert.Equal(HttpStatusCode.NoContent, (await holder.PostAsync($"/api/v1/{area}/{id}/lock")).StatusCode);
+
+        var refused = await Problem.ReadAsync(await otherAgency.PostAsync($"/api/v1/{area}/{id}/lock"), HttpStatusCode.Conflict);
+        Assert.False(refused.GetProperty("canTakeOver").GetBoolean());
+        Assert.Equal(HttpStatusCode.Forbidden,
+            (await otherAgency.PostAsync($"/api/v1/{area}/{id}/lock/take-over", new { reason = "Records review" })).StatusCode);
+
+        // The holder's own agency's supervisor is offered it, and may.
+        var offered = await Problem.ReadAsync(await sameAgency.PostAsync($"/api/v1/{area}/{id}/lock"), HttpStatusCode.Conflict);
+        Assert.True(offered.GetProperty("canTakeOver").GetBoolean());
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await sameAgency.PostAsync($"/api/v1/{area}/{id}/lock/take-over", new { reason = "Records review" })).StatusCode);
+    }
+
+    /// <summary>A record nobody could lock (a closed arrest) offers no takeover of a lock left on it, and refuses one.</summary>
+    [Fact]
+    public async Task AClosedRecordsLock_IsNotOfferedForTakeover()
+    {
+        using var holder = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor));
+        var id = await CreateArrestAsync(holder);
+        Assert.Equal(HttpStatusCode.NoContent, (await holder.PostAsync($"/api/v1/arrests/{id}/lock")).StatusCode);
+        await JsonAsync(await holder.PostAsync($"/api/v1/arrests/{id}/open"));
+        await JsonAsync(await holder.PostAsync($"/api/v1/arrests/{id}/close"));
+
+        var refused = await Problem.ReadAsync(await supervisor.PostAsync($"/api/v1/arrests/{id}/archive"), HttpStatusCode.Conflict);
+        Assert.Equal("record.locked", Problem.Code(refused));
+        Assert.False(refused.GetProperty("canTakeOver").GetBoolean());
+        Assert.Equal("record.closed.lock", Problem.Code(await Problem.ReadAsync(
+            await supervisor.PostAsync($"/api/v1/arrests/{id}/lock/take-over", new { reason = "Records review" }), HttpStatusCode.UnprocessableEntity)));
+    }
+
     [Theory]
     [InlineData("names")]
     [InlineData("locations")]
@@ -139,6 +185,157 @@ public sealed class LockTakeoverApiTests(ApiTestHost host) : IClassFixture<ApiTe
         var paths = (await JsonAsync(await client.GetAsync("/api/v1/openapi.json"))).GetProperty("paths");
 
         foreach (var area in new[] { "incidents", "names", "locations", "narratives", "arrests" })
+        {
             Assert.True(paths.TryGetProperty($"/api/v1/{area}/{{id}}/lock/take-over", out _), area);
+            Assert.True(paths.GetProperty($"/api/v1/{area}/{{id}}/lock").TryGetProperty("get", out _), area);
+        }
+        var schemas = (await JsonAsync(await client.GetAsync("/api/v1/openapi.json"))).GetProperty("components").GetProperty("schemas");
+        Assert.True(schemas.GetProperty("TakeOverRequest").GetProperty("properties").TryGetProperty("expectedHolderUserId", out _));
+        Assert.True(schemas.GetProperty("RecordLockResponse").GetProperty("properties").TryGetProperty("canTakeOver", out _));
     }
+
+    public static TheoryData<string> LockableAreas => new() { "incidents", "arrests", "names", "locations", "narratives" };
+
+    /// <summary>
+    /// 1.25 PR 7: <c>GET /{id}/lock</c> answers what the lock refusal answers (the holder, whether the caller may take
+    /// the lock over, and, for the user it was taken from, who took it while they still hold it) and changes nothing:
+    /// the lock stays where it was and the record's version does not move.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(LockableAreas))]
+    public async Task TheLockRead_SaysWhoHoldsIt_AndWhoMayTakeItOver_AndChangesNothing(string area)
+    {
+        var holderAccount = await host.CreateUserAsync(RoleNames.Officer);
+        var supervisorAccount = await host.CreateUserAsync(RoleNames.Supervisor);
+        using var holder = await host.SignedInAsync(holderAccount);
+        using var other = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        using var supervisor = await host.SignedInAsync(supervisorAccount);
+        var id = await CreateInAsync(area, holder);
+        var path = $"/api/v1/{area}/{id}";
+
+        var free = await JsonAsync(await supervisor.GetAsync($"{path}/lock"));
+        Assert.False(free.GetProperty("isLocked").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, free.GetProperty("lockedBy").ValueKind);
+        Assert.False(free.GetProperty("canTakeOver").GetBoolean());
+
+        Assert.Equal(HttpStatusCode.NoContent, (await holder.PostAsync($"{path}/lock")).StatusCode);
+        var version = (await JsonAsync(await holder.GetAsync(path))).GetProperty("version").GetGuid();
+        var lockTrail = await host.LockAuditCountAsync(id);
+
+        var seen = await JsonAsync(await supervisor.GetAsync($"{path}/lock"));
+        Assert.True(seen.GetProperty("isLocked").GetBoolean());
+        Assert.Equal(holderAccount.UserId, seen.GetProperty("lockedBy").GetProperty("userId").GetGuid());
+        Assert.True(seen.GetProperty("canTakeOver").GetBoolean());
+        Assert.False((await JsonAsync(await other.GetAsync($"{path}/lock"))).GetProperty("canTakeOver").GetBoolean());
+        var own = await JsonAsync(await holder.GetAsync($"{path}/lock"));
+        Assert.Equal(holderAccount.UserId, own.GetProperty("lockedBy").GetProperty("userId").GetGuid());
+        Assert.False(own.GetProperty("canTakeOver").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, own.GetProperty("takenOver").ValueKind);
+
+        var record = await JsonAsync(await holder.GetAsync(path));
+        Assert.Equal(holderAccount.UserId, record.GetProperty("lockedByUserId").GetGuid());
+        Assert.Equal(version, record.GetProperty("version").GetGuid());
+        Assert.Equal(lockTrail, await host.LockAuditCountAsync(id));
+
+        // Taken over: the former holder reads who took it, while the taker still holds it.
+        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.PostAsync($"{path}/lock/take-over",
+            new { reason = "Records review", expectedHolderUserId = holderAccount.UserId })).StatusCode);
+        var taken = await JsonAsync(await holder.GetAsync($"{path}/lock"));
+        Assert.Equal(supervisorAccount.UserId, taken.GetProperty("lockedBy").GetProperty("userId").GetGuid());
+        Assert.Equal(supervisorAccount.UserId, taken.GetProperty("takenOver").GetProperty("userId").GetGuid());
+        Assert.Equal("Records review", taken.GetProperty("takenOver").GetProperty("reason").GetString());
+        Assert.Equal(JsonValueKind.Null, (await JsonAsync(await other.GetAsync($"{path}/lock"))).GetProperty("takenOver").ValueKind);
+
+        // Once the taker lets it go, an old takeover explains nothing, even when they lock it again later.
+        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.DeleteAsync($"{path}/lock")).StatusCode);
+        var released = await JsonAsync(await holder.GetAsync($"{path}/lock"));
+        Assert.False(released.GetProperty("isLocked").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, released.GetProperty("takenOver").ValueKind);
+        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.PostAsync($"{path}/lock")).StatusCode);
+        Assert.Equal(JsonValueKind.Null, (await JsonAsync(await holder.GetAsync($"{path}/lock"))).GetProperty("takenOver").ValueKind);
+        Assert.False((await Problem.ReadAsync(await holder.PostAsync($"{path}/lock"), HttpStatusCode.Conflict)).TryGetProperty("takenOver", out _));
+
+        Assert.Equal(HttpStatusCode.NotFound, (await holder.GetAsync($"/api/v1/{area}/{Guid.NewGuid()}/lock")).StatusCode);
+    }
+
+    /// <summary>
+    /// 1.25 PR 7: the user whose lock was taken over, trying to lock the record again while the user who took it holds
+    /// it, is told who took it and why, as their save would be; anyone else is refused with the holder only.
+    /// </summary>
+    [Fact]
+    public async Task TheFormerHoldersAcquire_IsToldWhoTookTheLock()
+    {
+        var holderAccount = await host.CreateUserAsync(RoleNames.Officer);
+        var supervisorAccount = await host.CreateUserAsync(RoleNames.Supervisor);
+        using var holder = await host.SignedInAsync(holderAccount);
+        using var other = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        using var supervisor = await host.SignedInAsync(supervisorAccount);
+        var id = await CreatePersonAsync(holder);
+        Assert.Equal(HttpStatusCode.NoContent, (await holder.PostAsync($"/api/v1/names/{id}/lock")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await supervisor.PostAsync($"/api/v1/names/{id}/lock/take-over", new { reason = "Officer is off shift" })).StatusCode);
+
+        var refused = await Problem.ReadAsync(await holder.PostAsync($"/api/v1/names/{id}/lock"), HttpStatusCode.Conflict);
+        Assert.Equal("record.locked", Problem.Code(refused));
+        Assert.Equal(supervisorAccount.UserId, refused.GetProperty("takenOver").GetProperty("userId").GetGuid());
+        Assert.Contains("Officer is off shift", refused.GetProperty("detail").GetString());
+
+        var othersRefusal = await Problem.ReadAsync(await other.PostAsync($"/api/v1/names/{id}/lock"), HttpStatusCode.Conflict);
+        Assert.Equal(supervisorAccount.UserId, othersRefusal.GetProperty("lockedBy").GetProperty("userId").GetGuid());
+        Assert.False(othersRefusal.TryGetProperty("takenOver", out _));
+    }
+
+    /// <summary>
+    /// 1.25 PR 7: a takeover sent for the holder the client was shown is refused as a conflict when someone else holds
+    /// the lock by then, and moves nothing; sent for the holder now, it goes through.
+    /// </summary>
+    [Fact]
+    public async Task ATakeoverForAHolderWhoNoLongerHoldsTheLock_IsAConflict_AndMovesNothing()
+    {
+        var holderAccount = await host.CreateUserAsync(RoleNames.Officer);
+        var secondAccount = await host.CreateUserAsync(RoleNames.Supervisor);
+        using var holder = await host.SignedInAsync(holderAccount);
+        using var first = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor));
+        using var second = await host.SignedInAsync(secondAccount);
+        var id = await CreatePersonAsync(holder);
+        Assert.Equal(HttpStatusCode.NoContent, (await holder.PostAsync($"/api/v1/names/{id}/lock")).StatusCode);
+
+        // The first supervisor is shown the officer; the second takes the lock over before the first sends theirs.
+        Assert.Equal(HttpStatusCode.NoContent, (await second.PostAsync($"/api/v1/names/{id}/lock/take-over",
+            new { reason = "Records review", expectedHolderUserId = holderAccount.UserId })).StatusCode);
+        var conflict = await Problem.ReadAsync(await first.PostAsync($"/api/v1/names/{id}/lock/take-over",
+            new { reason = "Records review", expectedHolderUserId = holderAccount.UserId }), HttpStatusCode.Conflict);
+
+        Assert.Equal("record.lock.takeover.conflict", Problem.Code(conflict));
+        Assert.Equal(secondAccount.UserId, (await JsonAsync(await first.GetAsync($"/api/v1/names/{id}"))).GetProperty("lockedByUserId").GetGuid());
+        Assert.Equal(HttpStatusCode.NoContent, (await first.PostAsync($"/api/v1/names/{id}/lock/take-over",
+            new { reason = "Records review", expectedHolderUserId = secondAccount.UserId })).StatusCode);
+
+        // An empty id is not a user.
+        var empty = await Problem.ReadAsync(await second.PostAsync($"/api/v1/names/{id}/lock/take-over",
+            new { reason = "Records review", expectedHolderUserId = Guid.Empty }), HttpStatusCode.BadRequest);
+        Assert.Equal("validation", Problem.Code(empty));
+    }
+
+    /// <summary>Another agency's record is not found, as its read is: the lock read reveals nothing more.</summary>
+    [Fact]
+    public async Task AnotherAgencysRecordsLock_IsNotFound()
+    {
+        using var agencyA = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, ApiTestHost.AgencyA));
+        using var agencyB = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, ApiTestHost.AgencyB));
+        var id = await CreateIncidentAsync(agencyA);
+        Assert.Equal(HttpStatusCode.NoContent, (await agencyA.PostAsync($"/api/v1/incidents/{id}/lock")).StatusCode);
+
+        Assert.Equal(HttpStatusCode.NotFound, (await agencyB.GetAsync($"/api/v1/incidents/{id}/lock")).StatusCode);
+    }
+
+    private static async Task<Guid> CreateInAsync(string area, ApiClient client) => area switch
+    {
+        "incidents" => await CreateIncidentAsync(client),
+        "names" => await CreatePersonAsync(client),
+        "locations" => await CreateLocationAsync(client),
+        "arrests" => await CreateArrestAsync(client),
+        _ => (await JsonAsync(await client.PostAsync($"/api/v1/incidents/{await CreateIncidentAsync(client)}/narratives",
+            new { title = "Statement", content = "Text" }), HttpStatusCode.Created)).GetProperty("id").GetGuid(),
+    };
 }

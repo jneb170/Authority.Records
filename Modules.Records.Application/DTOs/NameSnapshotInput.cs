@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 namespace Modules.Records.Application.DTOs;
 
 public sealed record NameSnapshotInput(
@@ -7,8 +8,8 @@ public sealed record NameSnapshotInput(
     string? MiddleName = null,
     Guid? SexId = null,
     Guid? RaceId = null,
-    DateTime? DateOfBirth = null,
-    string? DriversLicenseNumber = null,
+    [property: AuditRedact(AuditMask.Token, AuditIdentifier.DateOfBirth)] DateTime? DateOfBirth = null,
+    [property: AuditRedact(AuditMask.Token, AuditIdentifier.DriversLicenseNumber)] string? DriversLicenseNumber = null,
     Guid? DriversLicenseStateId = null,
     int? HeightInches = null,
     int? WeightLbs = null,
@@ -16,15 +17,15 @@ public sealed record NameSnapshotInput(
     Guid? EyeColorId = null,
     Guid? SuffixId = null,
     string? PlaceOfBirth = null,
-    string? FbiNumber = null,
+    [property: AuditRedact(AuditMask.Token, AuditIdentifier.FbiNumber)] string? FbiNumber = null,
     string? LocalNumber = null,
-    string? PrimaryPhone = null,
+    [property: AuditRedact(AuditMask.Token, AuditIdentifier.Phone)] string? PrimaryPhone = null,
     string? PrimaryPhoneExtension = null,
-    string? WorkPhone = null,
+    [property: AuditRedact(AuditMask.Token, AuditIdentifier.Phone)] string? WorkPhone = null,
     string? WorkPhoneExtension = null,
-    string? OtherPhone = null,
+    [property: AuditRedact(AuditMask.Token, AuditIdentifier.Phone)] string? OtherPhone = null,
     string? OtherPhoneExtension = null,
-    string? SocialSecurityNumber = null,
+    [property: AuditRedact(AuditMask.Token, AuditIdentifier.SocialSecurityNumber)] string? SocialSecurityNumber = null,
     bool IsCitizen = false,
     DateTime? DeceasedDate = null,
     NameSnapshotAddressDto? PrimaryAddress = null,

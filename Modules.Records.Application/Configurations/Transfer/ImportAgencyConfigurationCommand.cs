@@ -1,0 +1,259 @@
+using Modules.Records.Application.Abstractions.Audit;
+using FluentValidation;
+using FluentValidation.Results;
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Entities;
+
+namespace Modules.Records.Application.Configurations.Transfer;
+
+/// <summary>
+/// Applies a configuration document to the caller's agency (roadmap 1.26), as its preview showed: all or nothing, in one
+/// save. Each value in the file is set, each stored setting the file leaves out is reset to its default, and required
+/// settings are never reset, so an export from one agency imported into another gives the same settings. Every change
+/// is audited as its own entry, with the old and the new value, under the caller's agency.
+/// </summary>
+/// <param name="Sections">The sections to import; each must be listed in the document.</param>
+/// <param name="BaseFingerprint">The preview's <see cref="ConfigurationImportPreview.BaseFingerprint"/>. Refused with <see cref="ConfigurationChangedCode"/> when the agency's configuration changed since, or the document or <paramref name="ChangeStateAndTimeZone"/> is not the one previewed.</param>
+/// <remarks>
+/// Picklists need <see cref="Permissions.AdminPicklists"/> and roles <see cref="Permissions.AdminRoles"/> as well, checked
+/// against the caller: without one, that section is skipped. A role is never given a permission the importer does not hold.
+/// </remarks>
+[RequiresPermission(Permissions.AdminConfig)]
+[Audited(AuditKind.Admin)]
+public sealed record ImportAgencyConfigurationCommand(
+    // A file's content is never written to the audit trail (roadmap 1.4); each setting it changes is its own change row.
+    [property: AuditRedact(AuditMask.Omit)] AgencyConfigurationDocument Document,
+    IReadOnlyList<string> Sections,
+    string BaseFingerprint,
+    bool ChangeStateAndTimeZone = false) : IRequest<ConfigurationImportResult>
+{
+    /// <summary>The <see cref="DomainException.Code"/> when the agency's configuration changed after the preview.</summary>
+    public const string ConfigurationChangedCode = "configuration-changed";
+}
+
+/// <summary>How many rows the import changed, by kind.</summary>
+public sealed record ConfigurationImportResult(int Added, int Changed, int Reset, int Unchanged, int Skipped, int Deactivated);
+
+public sealed class ImportAgencyConfigurationCommandValidator : AbstractValidator<ImportAgencyConfigurationCommand>
+{
+    public ImportAgencyConfigurationCommandValidator()
+    {
+        RuleFor(c => c.Document).NotNull().WithMessage("Choose a configuration file.");
+        RuleFor(c => c.Document).SetValidator(new AgencyConfigurationDocumentValidator()).When(c => c.Document is not null);
+
+        RuleFor(c => c.Sections)
+            .NotEmpty()
+            .WithMessage("Choose at least one section to import.");
+        RuleForEach(c => c.Sections)
+            .Must((c, section) => c.Document?.Sections?.Contains(section) == true)
+            .WithMessage((_, section) => $"The file holds no {section} section, so it cannot be imported.");
+
+        RuleFor(c => c.BaseFingerprint)
+            .NotEmpty()
+            .MaximumLength(128)
+            .WithMessage("Preview the import before applying it.");
+    }
+}
+
+public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAgencyConfigurationCommand, ConfigurationImportResult>
+{
+    private readonly IApplicationDbContext _dbContext;
+    private readonly ITenantProvider _tenantProvider;
+    private readonly IAgencyRolePermissions _agencyRoles;
+    private readonly ICurrentUserContext? _currentUser;
+
+    public ImportAgencyConfigurationHandler(
+        IApplicationDbContext dbContext, ITenantProvider tenantProvider, IAgencyRolePermissions agencyRoles,
+        ICurrentUserContext? currentUser = null)
+    {
+        _dbContext = dbContext;
+        _tenantProvider = tenantProvider;
+        _agencyRoles = agencyRoles;
+        _currentUser = currentUser;
+    }
+
+    public async Task<ConfigurationImportResult> Handle(ImportAgencyConfigurationCommand request, CancellationToken cancellationToken)
+    {
+        var jurisdictionId = _tenantProvider.GetJurisdictionId();
+        var agencyId = _tenantProvider.GetAgencyId();
+        var userId = _tenantProvider.GetUserId();
+
+        // The same plan the preview showed, recomputed, so nothing the preview did not show is applied.
+        var target = await ConfigurationTarget.ReadAsync(_dbContext, agencyId, cancellationToken);
+        var plan = ConfigurationImportPlan.Plan(request.Document, request.Sections, request.ChangeStateAndTimeZone, target, agencyId, _agencyRoles, _currentUser);
+        if (!string.Equals(plan.Preview.BaseFingerprint, request.BaseFingerprint, StringComparison.Ordinal))
+            throw Changed();
+
+        var rows = plan.Preview.Rows;
+        var refused = rows.Where(r => r.Kind == ImportRowKind.Refused)
+            .Select(r => new ValidationFailure(r.Key, r.Reason ?? $"{r.Key} is refused."))
+            .ToList();
+        if (refused.Count > 0)
+            throw new ValidationException(refused);
+
+        // Roles first, then settings, then picklists, in one save: every change, or none.
+        await ApplyRolesAsync(plan.Roles, target, jurisdictionId, agencyId, cancellationToken);
+        await ApplySettingsAsync(rows, jurisdictionId, agencyId, userId, cancellationToken);
+        await ApplyPicklistsAsync(plan, target, jurisdictionId, agencyId, cancellationToken);
+        try
+        {
+            await _dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            // A row added or changed by someone else between the read and the save (the unique indexes, the role's version).
+            throw Changed();
+        }
+        finally
+        {
+            if (plan.Roles.Count > 0)
+                _agencyRoles.Invalidate(agencyId);
+        }
+
+        return new ConfigurationImportResult(
+            rows.Count(r => r.Kind == ImportRowKind.Add),
+            rows.Count(r => r.Kind == ImportRowKind.Change),
+            rows.Count(r => r.Kind == ImportRowKind.ResetToDefault),
+            rows.Count(r => r.Kind == ImportRowKind.Unchanged),
+            rows.Count(r => r.Kind == ImportRowKind.Skipped),
+            rows.Count(r => r.Kind == ImportRowKind.Deactivate));
+    }
+
+    private async Task ApplyRolesAsync(
+        IReadOnlyList<RoleChange> changes, ConfigurationTarget target, Guid jurisdictionId, Guid agencyId, CancellationToken cancellationToken)
+    {
+        if (changes.Count == 0)
+            return;
+        var names = changes.Select(c => c.Role).ToList();
+        var existing = await _dbContext.AgencyRoles
+            .Where(r => r.AgencyId == agencyId && names.Contains(r.RoleName))
+            .ToListAsync(cancellationToken);
+        foreach (var change in changes)
+        {
+            var defaults = RolePermissions.For(change.Role);
+            var role = existing.FirstOrDefault(r => r.RoleName == change.Role);
+            // Read again for the save: a role changed since the plan was read means the plan is stale.
+            if (role?.IsCustomized == true != target.CustomizedRoles.ContainsKey(change.Role)
+                || (role?.IsCustomized == true && !target.PermissionsOf(change.Role).SetEquals(
+                    role.EffectivePermissions(defaults).Where(p => Permissions.Agency.Contains(p)).Concat(RolePermissions.LockedFor(change.Role)))))
+                throw Changed();
+            if (role is null)
+            {
+                role = AgencyRole.Create(jurisdictionId, agencyId, change.Role);
+                role.SetPermissions(change.Permissions, defaults);
+                if (role.IsCustomized)
+                    _dbContext.AgencyRoles.Add(role);
+            }
+            else
+            {
+                role.SetPermissions(change.Permissions, defaults);
+            }
+        }
+    }
+
+    private async Task ApplyPicklistsAsync(
+        ConfigurationPlan plan, ConfigurationTarget target, Guid jurisdictionId, Guid agencyId, CancellationToken cancellationToken)
+    {
+        if (plan.Picklists.Count == 0 && plan.PicklistRequired.Count == 0)
+            return;
+        var types = plan.Picklists.Select(c => c.Type).Concat(plan.PicklistRequired.Select(c => c.Type)).Distinct().ToList();
+        var items = await _dbContext.PicklistItems
+            .Where(i => i.AgencyId == agencyId && types.Contains(i.PicklistType))
+            .ToListAsync(cancellationToken);
+        var settings = await _dbContext.PicklistSettings
+            .Where(s => s.AgencyId == agencyId && types.Contains(s.PicklistType))
+            .ToListAsync(cancellationToken);
+
+        foreach (var change in plan.Picklists)
+        {
+            // The plan matched the file's value to a stored one without regard to case, and carries the stored value, so
+            // the item is found by that value exactly: two stored values differing only in case stay apart.
+            if (change.Kind == ImportRowKind.Add)
+            {
+                if (items.Any(i => i.PicklistType == change.Type && string.Equals(i.Value, change.Value, StringComparison.OrdinalIgnoreCase)))
+                    throw Changed();
+                var added = new PicklistItem(jurisdictionId, agencyId, change.Type, change.Value, change.Label, change.SortOrder);
+                if (!change.IsActive)
+                    added.Deactivate();
+                _dbContext.PicklistItems.Add(added);
+                continue;
+            }
+            var item = items.FirstOrDefault(i => i.PicklistType == change.Type && i.Value == change.Value);
+            var planned = target.PicklistItems.FirstOrDefault(i => i.Type == change.Type && i.Value == change.Value);
+            // Read again for the save: an item changed since the plan was read means the plan is stale.
+            if (item is null || planned is null
+                || (item.Label, item.SortOrder, item.IsActive) != (planned.Label, planned.SortOrder, planned.IsActive))
+                throw Changed();
+            if (change.Kind == ImportRowKind.Deactivate)
+            {
+                item.Deactivate();
+                continue;
+            }
+            if (item.Label != change.Label)
+                item.UpdateLabel(change.Label);
+            if (item.SortOrder != change.SortOrder)
+                item.UpdateSortOrder(change.SortOrder);
+            if (item.IsActive != change.IsActive)
+            {
+                if (change.IsActive)
+                    item.Activate();
+                else
+                    item.Deactivate();
+            }
+        }
+
+        foreach (var change in plan.PicklistRequired)
+        {
+            var setting = settings.FirstOrDefault(s => s.PicklistType == change.Type);
+            if ((setting?.IsRequired ?? false) != (target.PicklistRequired.TryGetValue(change.Type, out var was) && was))
+                throw Changed();
+            if (setting is null)
+                _dbContext.PicklistSettings.Add(new PicklistSetting(jurisdictionId, agencyId, change.Type, change.IsRequired));
+            else
+                setting.SetRequired(change.IsRequired);
+        }
+    }
+
+    private static DomainException Changed() =>
+        new(ImportAgencyConfigurationCommand.ConfigurationChangedCode,
+            "The agency's configuration, the file or the choice of state and time zone changed after the preview. Preview the file again before importing it.");
+
+    private async Task ApplySettingsAsync(
+        IReadOnlyList<ImportRow> rows, Guid jurisdictionId, Guid agencyId, Guid userId, CancellationToken cancellationToken)
+    {
+        var changes = rows
+            .Where(r => r.Section == ConfigurationSections.Settings
+                && r.Kind is ImportRowKind.Add or ImportRowKind.Change or ImportRowKind.ResetToDefault)
+            .ToList();
+        if (changes.Count == 0)
+            return;
+
+        // Deleted rows too: the unique index on (JurisdictionId, AgencyId, Key) still holds a reset setting's row,
+        // so it is restored rather than a second one added.
+        var keys = changes.Select(r => r.Key).ToList();
+        var existing = await _dbContext.AgencyConfigurations
+            .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+            .Where(c => c.AgencyId == agencyId && keys.Contains(c.Key))
+            .ToListAsync(cancellationToken);
+
+        foreach (var row in changes)
+        {
+            var stored = existing.Where(c => c.Key == row.Key).OrderBy(c => c.IsDeleted).FirstOrDefault();
+            // Read again for the save: a row changed or reset since the plan was read means the plan is stale.
+            var active = stored is { IsDeleted: false };
+            if (row.Kind == ImportRowKind.Add ? active : !active)
+                throw Changed();
+            var value = row.Kind == ImportRowKind.ResetToDefault ? null : row.IncomingValue!;
+            if (stored is not null)
+                stored.ApplyImported(value, userId);
+            else if (value is not null)
+                _dbContext.AgencyConfigurations.Add(AgencyConfiguration.Imported(jurisdictionId, agencyId, row.Key, value));
+        }
+
+    }
+}

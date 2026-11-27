@@ -95,6 +95,12 @@ internal static class AgencyScopeExtensions
     public static IQueryable<LocationReadModel> WhereVisibleTo(this IQueryable<LocationReadModel> query, RecordAccess access)
         => access.CanReadLocations ? query : query.Where(_ => false);
 
+    /// <summary>The agency's protection orders (roadmap 1.18), for users who can read them.</summary>
+    public static IQueryable<ProtectionOrder> WhereVisibleTo(this IQueryable<ProtectionOrder> query, RecordAccess access)
+        => !access.CanReadProtectionOrders || access.AgencyId == Guid.Empty
+            ? query.Where(_ => false)
+            : query.Where(x => x.AgencyId == access.AgencyId);
+
     public static IQueryable<Incident> WhereVisibleTo(this IQueryable<Incident> query, RecordAccess access)
     {
         if (!access.CanReadIncidents || access.AgencyId == Guid.Empty)

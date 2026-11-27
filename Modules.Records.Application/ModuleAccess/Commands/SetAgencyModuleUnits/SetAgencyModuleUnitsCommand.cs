@@ -1,4 +1,5 @@
 using FluentValidation;
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -15,6 +16,7 @@ namespace Modules.Records.Application.ModuleAccess.Commands.SetAgencyModuleUnits
 /// be. Returns the module's new version.
 /// </summary>
 [RequiresPermission(Permissions.AdminRoles)]
+[Audited(AuditKind.Admin)]
 public sealed record SetAgencyModuleUnitsCommand(
     string ModuleKey, bool Limited, IReadOnlyList<Guid> UnitIds, long ExpectedVersion) : IRequest<long>;
 

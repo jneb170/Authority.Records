@@ -354,6 +354,39 @@ public sealed class IncidentReviewTests
     }
 
     [Fact]
+    public void The_open_and_close_flags_say_what_open_and_close_will_refuse()
+    {
+        var waiting = NewDraft();
+        waiting.SubmitForReview(Ctx(Officer), 0, 0, LockTimeout);
+        Assert.False(waiting.OpenNeedsApproval(approvalRequiredNow: false));   // approval turned off while it waits:
+        Assert.Equal("incident.review.pending", Assert.Throws<DomainException>(   // Open is still refused, as pending
+            () => waiting.Open(Ctx(Officer), Lifecycle())).Code);
+
+        var draft = NewDraft();
+        Assert.True(draft.OpenNeedsApproval(approvalRequiredNow: true));
+        Assert.False(draft.OpenNeedsApproval(approvalRequiredNow: false));
+        Assert.False(draft.CloseNeedsApproval(approvalRequiredNow: true)); // a draft isn't closed at all; Open comes first
+
+        var incident = ApprovedOpen();
+        Assert.False(incident.OpenNeedsApproval(approvalRequiredNow: true));
+        Assert.False(incident.CloseNeedsApproval(approvalRequiredNow: true));
+
+        incident.Close(Ctx(Officer), Lifecycle());
+        incident.Reopen("Correction", Ctx(Sergeant), LockTimeout, approvalRequired: true);
+        Assert.True(incident.CloseNeedsApproval(approvalRequiredNow: true));
+        Assert.False(incident.CloseNeedsApproval(approvalRequiredNow: false));
+        Assert.Throws<DomainException>(() => incident.Close(Ctx(Officer), Lifecycle(), approvalRequiredNow: true));
+
+        // Pending: refused whatever the setting says now, as Close refuses it.
+        incident.SubmitForReview(Ctx(Officer), 0, 0, LockTimeout);
+        Assert.True(incident.CloseNeedsApproval(approvalRequiredNow: false));
+        Assert.Throws<DomainException>(() => incident.Close(Ctx(Officer), Lifecycle(), approvalRequiredNow: false));
+
+        incident.ApproveReport(incident.PendingReview!.Id, Ctx(OtherSergeant), Supervisor, Lifecycle(), Authors(Officer), 0, null);
+        Assert.False(incident.CloseNeedsApproval(approvalRequiredNow: true));
+    }
+
+    [Fact]
     public void A_reopened_report_closes_once_the_agency_no_longer_requires_approval()
     {
         var incident = ApprovedOpen();

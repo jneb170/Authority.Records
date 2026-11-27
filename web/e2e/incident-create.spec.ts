@@ -19,14 +19,34 @@ async function chooseFirst(page: Page, picker: string, text: string) {
   // Focus, then type as a user does: fill() may scroll the page after the list has opened, and React Aria closes a
   // popover when the page under it scrolls.
   await box.clear();
+  // The lookup's answer for the whole term, attached on failure with the signed-in user: an empty answer is the
+  // server (or its data), a result not shown the picker.
+  const term = `=${encodeURIComponent(text).toLowerCase()}`;
+  const answered = page
+    .waitForResponse((r) => r.url().includes('/api/v1/') && new URL(r.url()).search.toLowerCase().includes(term))
+    .catch(() => undefined);
   await page.keyboard.type(text);
-  // Wait for a result (the list's "Searching…" line is an option to the accessibility tree too).
-  await expect(
-    page
-      .getByRole('option')
-      .filter({ hasText: new RegExp(text, 'i') })
-      .first(),
-  ).toBeVisible();
+  try {
+    // Wait for a result (the list's "Searching…" line is an option to the accessibility tree too).
+    await expect(
+      page
+        .getByRole('option')
+        .filter({ hasText: new RegExp(text, 'i') })
+        .first(),
+    ).toBeVisible();
+  } catch (e) {
+    const r = await answered;
+    const me = await page.request.get('/api/v1/auth/me').catch(() => undefined);
+    await test.info().attach(`The ${picker} lookup for "${text}"`, {
+      body: r ? `${r.status()} ${r.url()}\n${await r.text()}` : 'No lookup response with the term was seen.',
+      contentType: 'text/plain',
+    });
+    await test.info().attach('GET /auth/me', {
+      body: me ? `${me.status()} ${await me.text()}` : 'No answer.',
+      contentType: 'text/plain',
+    });
+    throw e;
+  }
   await box.press('ArrowDown');
   await box.press('Enter');
 }
@@ -41,7 +61,12 @@ test('a report started with its time, place and an offense lands in the editor, 
 
   const description = `Started in the new interface ${Date.now()}`;
   await page.getByRole('textbox', { name: 'Description' }).fill(description);
-  await page.getByLabel('Occurred on').fill('2026-11-20T14:30');
+  // A time no earlier run used: the same place at the same time is a possible duplicate, which asks before creating.
+  const step = Math.floor(Date.now() / 1000);
+  const when = new Date(Date.UTC(2020, 0, 1) + ((step * 7919) % (5 * 365 * 24 * 60)) * 60_000)
+    .toISOString()
+    .slice(0, 16);
+  await page.getByLabel('Occurred on').fill(when);
   await chooseFirst(page, 'Location', 'Ave');
   await expect(page.getByRole('button', { name: 'Clear the location' })).toBeVisible();
   await chooseFirst(page, 'Add an offense', 'theft');
@@ -110,7 +135,7 @@ test('in the editor an offense is added and removed with the save, and Escape in
   // A charge not on the report yet (earlier runs may have left one there).
   await box.clear();
   await page.keyboard.type('theft');
-  await page.getByRole('option').filter({ hasText: /theft/i }).filter({ hasNotText: 'On the report' }).first().click();
+  await page.getByRole('option').filter({ hasText: /theft/i }).filter({ hasNotText: 'Already added' }).first().click();
   await expect(offenses.getByRole('listitem')).toHaveCount(before + 1);
   await page.getByRole('button', { name: /^Save/ }).click();
   await expect(page.getByText('Saved.')).toBeVisible();

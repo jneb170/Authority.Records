@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -15,7 +16,8 @@ namespace Modules.Records.Application.PropertyItems.Commands.UpdatePropertyItemD
 /// the item is matched again and the candidates are returned; a match never refuses the save.
 /// </summary>
 [RequiresPermission(Permissions.PropertyWrite)]
-public sealed record UpdatePropertyItemDetailsCommand(Guid PropertyItemId, PropertyItemDetails Details)
+[Audited(AuditKind.Change, Subject = AuditSubjects.PropertyItem, SubjectKey = nameof(PropertyItemId))]
+public sealed record UpdatePropertyItemDetailsCommand(Guid PropertyItemId, PropertyItemDetailsInput Details)
     : IRequest<UpdatePropertyItemDetailsResult>
 {
     public override string ToString() =>
@@ -25,7 +27,11 @@ public sealed record UpdatePropertyItemDetailsCommand(Guid PropertyItemId, Prope
 /// <summary>The fields that changed and, when matching fields changed, the item's candidates.</summary>
 public sealed record UpdatePropertyItemDetailsResult(
     IReadOnlyList<string> ChangedFields,
-    IReadOnlyList<PropertyMatchCandidateDto> CrossReferences);
+    IReadOnlyList<PropertyMatchCandidateDto> CrossReferences) : IAuditSubjects
+{
+    /// <summary>The other agencies' items the save showed, for its audit row (roadmap 1.4).</summary>
+    public IEnumerable<AuditSubject> GetAuditSubjects() => CrossReferences.Select(c => c.GetAuditSubject());
+}
 
 public sealed class UpdatePropertyItemDetailsCommandValidator : AbstractValidator<UpdatePropertyItemDetailsCommand>
 {
@@ -42,29 +48,33 @@ public sealed class UpdatePropertyItemDetailsHandler
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
     private readonly IModificationContext _modificationContext;
+    private readonly ICaseAssigneeDirectory _directory;
 
     public UpdatePropertyItemDetailsHandler(
-        IApplicationDbContext dbContext, ITenantProvider tenantProvider, IModificationContext modificationContext)
+        IApplicationDbContext dbContext, ITenantProvider tenantProvider, IModificationContext modificationContext,
+        ICaseAssigneeDirectory directory)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
         _modificationContext = modificationContext;
+        _directory = directory;
     }
 
     public async Task<UpdatePropertyItemDetailsResult> Handle(
         UpdatePropertyItemDetailsCommand request, CancellationToken cancellationToken)
     {
         var item = await PropertyItemRules.FindAsync(_dbContext, _tenantProvider, request.PropertyItemId, cancellationToken);
-        await PropertyItemRules.EnsureNcicCodesAsync(_dbContext, _tenantProvider, request.Details, item, cancellationToken);
+        var details = request.Details.ToDetails();
+        await PropertyItemRules.EnsureNcicCodesAsync(_dbContext, _tenantProvider, details, item, cancellationToken);
 
         // An item that cannot be told apart is the entering agency's only (D6), so only that agency
         // may make a shared item one: another agency would hide the item from itself and its neighbours.
-        if (item.IsIdentifiable && !request.Details.IsIdentifiable && item.AgencyId != _tenantProvider.GetAgencyId())
+        if (item.IsIdentifiable && !details.IsIdentifiable && item.AgencyId != _tenantProvider.GetAgencyId())
             throw new InvalidOperationException(
                 "Only the agency that entered this item can record it as one that cannot be told apart from others.");
-        await PropertyItemRules.EnsureCorrectionFitsReportsAsync(_dbContext, item, request.Details, cancellationToken);
+        await PropertyItemRules.EnsureCorrectionFitsReportsAsync(_dbContext, item, details, _tenantProvider.GetAgencyId(), cancellationToken);
 
-        var changed = item.UpdateDetails(request.Details, _modificationContext);
+        var changed = item.UpdateDetails(details, _modificationContext);
         await _dbContext.SaveChangesAsync(cancellationToken);
 
         if (!changed.Any(PropertyItem.MatchFields.Contains))
@@ -74,6 +84,8 @@ public sealed class UpdatePropertyItemDetailsHandler
             item.JurisdictionId, PropertyMatchFinder.ProfileOf(item), item.Id, cancellationToken);
         return new UpdatePropertyItemDetailsResult(
             changed,
-            scored.Take(PropertyMatchFinder.MaxCandidatesReturned).Select(PropertyMatchFinder.ToDto).ToList());
+            await PropertyStolenNotices.WithNoticesAsync(_dbContext, _directory,
+                scored.Take(PropertyMatchFinder.MaxCandidatesReturned).Select(PropertyMatchFinder.ToDto),
+                _tenantProvider.GetAgencyId(), cancellationToken));
     }
 }

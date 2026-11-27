@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -13,7 +14,12 @@ namespace Modules.Records.Application.Involvements.Queries.GetReportProperty;
 /// so another agency's report and a missing one look the same. Unlinked involvements are left out.
 /// </summary>
 [RequiresPermission(Permissions.PropertyRead)]
-public sealed record GetReportPropertyQuery(string OwnerType, Guid OwnerId) : IRequest<IReadOnlyList<ReportPropertyDto>?>;
+[Audited(AuditKind.View)]
+public sealed record GetReportPropertyQuery(string OwnerType, Guid OwnerId) : IRequest<IReadOnlyList<ReportPropertyDto>?>, IAuditSubjectSource
+{
+    /// <summary>The record whose property is shown (roadmap 1.4); its type is in the request.</summary>
+    public IEnumerable<AuditSubject> GetAuditSubjects() => [AuditSubject.ById(AuditSubjects.FromOwnerType(OwnerType), OwnerId)];
+}
 
 /// <summary>One property item in one role on a report.</summary>
 public sealed record ReportPropertyDto(
@@ -45,6 +51,7 @@ public sealed record ReportPropertyDto(
     bool IsValueUnknown,
     Guid? ValueSourceId,
     Guid? LocationId,
+    Guid? OwnerNameId,
     string? Remarks,
     IReadOnlyList<ReportPropertyDrugLineDto> DrugLines,
     DateTime? CopiedAtUtc);
@@ -90,7 +97,7 @@ public sealed class GetReportPropertyHandler : IRequestHandler<GetReportProperty
                     copy?.ArticleTypeCode, copy?.Make, copy?.Model, copy?.SerialNumberState ?? PropertySerialStates.Unknown,
                     copy?.SerialNumberAsMarked, copy?.OwnerAppliedNumberAsMarked, copy?.Color, copy?.Description,
                     copy?.GunMakeCode, copy?.Caliber,
-                    x.Quantity, x.Value, x.IsValueUnknown, x.ValueSourceId, x.LocationId, x.Remarks,
+                    x.Quantity, x.Value, x.IsValueUnknown, x.ValueSourceId, x.LocationId, x.OwnerNameId, x.Remarks,
                     x.DrugLines.OrderBy(d => d.LineNumber)
                         .Select(d => new ReportPropertyDrugLineDto(d.DrugTypeId, d.DrugTypeCode, d.Quantity, d.MeasurementId, d.MeasurementCode))
                         .ToList(),

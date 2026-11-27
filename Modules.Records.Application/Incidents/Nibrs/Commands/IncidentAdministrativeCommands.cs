@@ -1,6 +1,7 @@
 using FluentValidation;
 using MediatR;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Cases;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Configurations;
@@ -15,6 +16,7 @@ namespace Modules.Records.Application.Incidents.Nibrs.Commands;
 /// the incident's lock rules apply.
 /// </summary>
 [RequiresPermission(Permissions.IncidentWrite)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.Incident, SubjectKey = nameof(IncidentId))]
 public sealed record SetIncidentCargoTheftCommand(Guid IncidentId, bool? CargoTheft) : IRequest;
 
 public sealed class SetIncidentCargoTheftValidator : AbstractValidator<SetIncidentCargoTheftCommand>
@@ -47,6 +49,7 @@ public sealed class SetIncidentCargoTheftHandler(
 /// <param name="ConditionsConfirmed">The user confirmed all four conditions for an exceptional clearance.</param>
 /// <param name="Reason">Why: what the four conditions rest on, or why an earlier clearance is replaced.</param>
 [RequiresPermission(Permissions.IncidentClear)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.Incident, SubjectKey = nameof(IncidentId))]
 public sealed record SetExceptionalClearanceCommand(
     Guid IncidentId,
     string Code,
@@ -79,6 +82,7 @@ public sealed class SetExceptionalClearanceHandler(
         var incident = await IncidentNibrsSupport.LoadAsync(db, tenant, request.IncidentId, cancellationToken);
         var selfApproved = await CaseClearance.EnsureDirectChangeAllowedAsync(db, incident, context.UserId, removing: false, cancellationToken);
         var settings = await AgencyNibrsSettings.GetAsync(db, incident.AgencyId, cancellationToken);
+        await CaseClearance.EnsureNotClearedByArrestAsync(db, incident.Id, incident.JurisdictionId, request.Date, settings, cancellationToken);
         var lockTimeout = await LockTimeoutResolver.ResolveAsync(db, incident.AgencyId, cancellationToken);
 
         incident.ClearExceptionally(
@@ -90,6 +94,7 @@ public sealed class SetExceptionalClearanceHandler(
 
 /// <summary>Removes an incident's exceptional clearance (DE 4 back to N = Not Applicable), with a reason.</summary>
 [RequiresPermission(Permissions.IncidentClear)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.Incident, SubjectKey = nameof(IncidentId))]
 public sealed record RemoveExceptionalClearanceCommand(Guid IncidentId, string Reason) : IRequest;
 
 public sealed class RemoveExceptionalClearanceValidator : AbstractValidator<RemoveExceptionalClearanceCommand>

@@ -175,6 +175,7 @@ public sealed class ArrestTests
         var context = CreateContext();
         arrest.Open(context, DefaultPolicy());
         arrest.Close(context, DefaultPolicy());
+        arrest.Finalize();
         arrest.ClearDomainEvents();
 
         arrest.Archive(context, DefaultPolicy());
@@ -183,6 +184,26 @@ public sealed class ArrestTests
         var evt = Assert.Single(arrest.DomainEvents.OfType<LifecycleStatusChangedDomainEvent<Arrest>>());
         Assert.Equal(RecordStatus.Closed, evt.PreviousStatus);
         Assert.Equal(RecordStatus.Archived, evt.NewStatus);
+    }
+
+    /// <summary>
+    /// 1.25 PR 6: an archived arrest cannot be finalized, and its incidents close only once it is final, so an arrest
+    /// that is not final is not archived.
+    /// </summary>
+    [Fact]
+    public void Archive_OfAnArrestNotYetFinal_IsRefused_AndChangesNothing()
+    {
+        var arrest = CreateArrest();
+        var context = CreateContext();
+        arrest.Open(context, DefaultPolicy());
+        arrest.Close(context, DefaultPolicy());
+        arrest.ClearDomainEvents();
+
+        var refused = Assert.Throws<DomainException>(() => arrest.Archive(context, DefaultPolicy()));
+
+        Assert.Equal(Arrest.ArchiveNotFinalCode, refused.Code);
+        Assert.Equal(RecordStatus.Closed, arrest.Status);
+        Assert.Empty(arrest.DomainEvents);
     }
 
     [Fact]
@@ -212,6 +233,7 @@ public sealed class ArrestTests
         var context = CreateContext();
         arrest.Open(context, DefaultPolicy());
         arrest.Close(context, DefaultPolicy());
+        arrest.Finalize();
         arrest.Archive(context, DefaultPolicy());
         arrest.ClearDomainEvents();
 

@@ -3,7 +3,7 @@
 // (Documents/specs/web-arrests.md, "List").
 import { useEffect, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { useNavigate } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { Plus, Search, X } from 'lucide-react';
 import { useAgencySettings } from '../../api/agency';
 import { Permissions } from '../../auth/permissions';
@@ -45,8 +45,7 @@ export function ArrestListScreen({ params }: { params: ArrestListParams }) {
     void navigate({ search: (prev: Partial<ArrestListParams>) => ({ ...prev, ...change }), replace });
 
   const bindings = useShortcuts({
-    // Creating moves to React with a later slice; until then New opens the classic page.
-    new: canCreate ? () => window.location.assign('/arrests/create') : undefined,
+    new: canCreate ? () => void navigate({ to: '/arrests/new', search: {} }) : undefined,
   });
 
   const clock = settings?.timeDisplayFormat ?? '24h';
@@ -129,11 +128,11 @@ export function ArrestListScreen({ params }: { params: ArrestListParams }) {
         meta={total !== undefined ? `${total.toLocaleString()} arrest records` : 'Arrest records'}
         actions={
           canCreate && (
-            <a className={styles.primaryLink} href="/arrests/create">
+            <Link className={styles.primaryLink} to="/arrests/new" search={{}}>
               <Plus aria-hidden="true" />
               New arrest
               {bindings && <kbd aria-hidden="true">{showBinding(bindings.new)}</kbd>}
-            </a>
+            </Link>
           )
         }
       />

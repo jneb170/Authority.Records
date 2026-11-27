@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using MediatR;
+using Modules.Records.Application.Common.Locks;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Charges.Queries.GetChargesByIncident;
 using Modules.Records.Application.Common.Paging;
@@ -117,6 +118,9 @@ public static class IncidentApiEndpoints
         incidents.MapGet("/reviews/returned", ReturnedToMeAsync).Produces<PagedResult<ReviewQueueItemDto>>()
             .WithSummary("Reports returned to you (as creator or last submitter), newest return first, with the comments");
 
+        incidents.MapGet("/{id:guid}/lock", GetLockAsync).Produces<RecordLockResponse>()
+            .WithSummary("The incident's edit lock as it stands, without taking it")
+            .WithDescription("Who holds a live lock, whether you may take it over now, and who took your own lock over while they still hold it: the lock refusal's answers, read without taking, renewing or changing anything.");
         incidents.MapPost("/{id:guid}/lock", AcquireLockAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Acquire the incident's edit lock");
         incidents.MapPost("/{id:guid}/lock/renew", RenewLockAsync).Produces(StatusCodes.Status204NoContent)
@@ -201,7 +205,8 @@ public static class IncidentApiEndpoints
             request.OccurredOn?.UtcDateTime,
             request.ChargeIdsToAdd,
             request.ChargeIdsToRemove,
-            request.OccurredOnTimeZoneId), id, sender, users, user, ct);
+            request.OccurredOnTimeZoneId,
+            request.ExpectedVersion), id, sender, users, user, ct);
 
     private static Task<IResult> OpenAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
         ChangeAsync(new OpenIncidentCommand(id), id, sender, users, user, ct);
@@ -238,8 +243,11 @@ public static class IncidentApiEndpoints
     private static Task<IResult> ReleaseLockAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
         ApiRecordWrites.SendAsync(new ReleaseIncidentLockCommand(id), Locked(id, sender), sender, users, user, ct);
 
-    private static Task<IResult> TakeOverLockAsync(Guid id, ReasonRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
-        ApiRecordWrites.SendAsync(new TakeOverIncidentLockCommand(id, request.Reason ?? string.Empty), Locked(id, sender), sender, users, user, ct);
+    private static Task<IResult> GetLockAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ApiRecordWrites.LockStatusAsync(Locked(id, sender), sender, users, user, ct);
+
+    private static Task<IResult> TakeOverLockAsync(Guid id, TakeOverRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ApiRecordWrites.SendAsync(new TakeOverIncidentLockCommand(id, request.Reason ?? string.Empty, request.ExpectedHolderUserId), Locked(id, sender), sender, users, user, ct);
 
     private static Task<IncidentReviewDto> GetReviewAsync(Guid id, ISender sender, CancellationToken ct) =>
         sender.Send(new GetIncidentReviewQuery(id), ct);
@@ -283,7 +291,7 @@ public static class IncidentApiEndpoints
             : TypedResults.NoContent();
     }
 
-    private static LockedRecord Locked(Guid id, ISender sender) => new("incident", id, async ct =>
+    private static LockedRecord Locked(Guid id, ISender sender) => new(LockableRecord.Incident, id, async ct =>
         await sender.Send(new GetIncidentByIdQuery(id), ct) is { } incident
             ? new LockState(incident.IsLocked, incident.LockedByUserId)
             : null);

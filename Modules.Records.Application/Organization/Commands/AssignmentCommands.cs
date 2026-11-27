@@ -1,4 +1,5 @@
 using FluentValidation;
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -13,6 +14,7 @@ namespace Modules.Records.Application.Organization.Commands;
 /// assignments.
 /// </summary>
 [RequiresPermission(Permissions.AdminOrg)]
+[Audited(AuditKind.Admin)]
 public sealed record AssignUserCommand(
     Guid UserId,
     Guid UnitId,
@@ -24,10 +26,12 @@ public sealed record AssignUserCommand(
 
 /// <summary>Ends an assignment on <paramref name="EndsOn"/>, its last day. History that has passed is not changed.</summary>
 [RequiresPermission(Permissions.AdminOrg)]
+[Audited(AuditKind.Admin)]
 public sealed record EndAssignmentCommand(Guid AssignmentId, DateOnly EndsOn) : IRequest;
 
 /// <summary>Cancels an assignment that has not started; it stays in the history as cancelled.</summary>
 [RequiresPermission(Permissions.AdminOrg)]
+[Audited(AuditKind.Admin)]
 public sealed record CancelAssignmentCommand(Guid AssignmentId) : IRequest;
 
 public sealed class AssignUserValidator : AbstractValidator<AssignUserCommand>

@@ -1,6 +1,8 @@
 using Modules.Records.Application.Common.Locks;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Implementations;
+using Modules.Records.Domain.ProtectionOrders;
+using Modules.Records.Application.ProtectionOrders;
 
 namespace Modules.Records.Application.Configurations.Settings;
 
@@ -84,6 +86,7 @@ public static class SettingsCatalog
         new()
         {
             Key = ConfigurationKeys.AgencyOri,
+            IdentifiesAgency = true,
             Area = SettingAreas.AgencyAndState,
             Title = "ORI",
             Description = "The agency's Originating Agency Identifier, NIBRS data element 1: nine letters and digits, for example TX0000000. " +
@@ -109,6 +112,19 @@ public static class SettingsCatalog
             DefaultFor = _ => ConfigurationKeys.DefaultNibrsReportsCargoTheft,
             ToCanonical = v => NibrsSettings.Canonical(v) ?? v.Trim(),
             Check = ChoiceCheck(ConfigurationKeys.NibrsReportsCargoTheft, NibrsSettings.YesNo),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.NibrsArrestTypeMap,
+            Area = SettingAreas.Incidents,
+            Title = "Arrest types in NIBRS",
+            Description = "How the agency's arrest types report as NIBRS data element 43, Type of Arrest: pairs of an arrest type and O " +
+                          "(on-view), S (summoned or cited), T (taken into custody) or X (another agency reports the arrest, so this agency " +
+                          "does not), separated by semicolons. A type left out is chosen by the officer on each arrest.",
+            Kind = SettingKind.Structured,
+            DefaultFor = _ => NibrsArrestTypeMap.Default,
+            ToCanonical = v => NibrsArrestTypeMap.Canonical(v) ?? v.Trim(),
+            Check = v => NibrsArrestTypeMap.TryParse(v, out _, out var error) ? null : $"NibrsArrestTypeMap: {error}",
         },
         new()
         {
@@ -208,6 +224,23 @@ public static class SettingsCatalog
         NumberFormat(ConfigurationKeys.CitationFormat, "Citation number format", ConfigurationKeys.DefaultCitationFormat),
 
         // ---- Record locks ----
+        new()
+        {
+            Key = ConfigurationKeys.ProtectionOrderExpiringSoonDays,
+            Area = SettingAreas.ProtectionOrders,
+            Title = "Protection orders expiring soon (days)",
+            Description = "How many days before its stated expiry date an order in effect is flagged as expiring soon on the lists and on " +
+                          "name records, so the records unit can confirm an extension with the court. 0 switches the flag off.",
+            Kind = SettingKind.WholeNumber,
+            Minimum = 0,
+            Maximum = ProtectionOrderStatusRules.MaxExpiringSoonDays,
+            DefaultFor = _ => ConfigurationKeys.DefaultProtectionOrderExpiringSoonDays.ToString(),
+            ToCanonical = WholeNumber,
+            Check = WholeNumberCheck(0, ProtectionOrderStatusRules.MaxExpiringSoonDays,
+                $"ProtectionOrderExpiringSoonDays must be a whole number of days between 0 and {ProtectionOrderStatusRules.MaxExpiringSoonDays}."),
+            // ProtectionOrderSettings.ExpiringSoonDays: a valid whole number, otherwise the default.
+            ResolveWith = (stored, _state) => ProtectionOrderSettings.ExpiringSoonDays(stored).ToString(),
+        },
         new()
         {
             Key = ConfigurationKeys.LockTimeoutSeconds,
@@ -400,6 +433,21 @@ public static class SettingsCatalog
             DefaultFor = _ => PropertyDuplicateMatchModes.Default,
             ToCanonical = Trim,
             Check = ChoiceCheck(ConfigurationKeys.PropertyDuplicateMatch, PropertyDuplicateMatchModes.All),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.PropertyStolenNotice,
+            Area = SettingAreas.Property,
+            Title = "Tell other agencies about this agency's thefts",
+            Description = "Whether other agencies in the jurisdiction, viewing a shared property item or a match to it, see that this agency " +
+                          "reported it stolen. AgencyName shows this agency's name until it records the recovery; never the report, its " +
+                          "number, date, owner, value or remarks. None tells them nothing.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((PropertyStolenNoticeModes.None, "Tell them nothing"),
+                                    (PropertyStolenNoticeModes.AgencyName, "Show this agency's name on the item")),
+            DefaultFor = _ => PropertyStolenNoticeModes.Default,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.PropertyStolenNotice, PropertyStolenNoticeModes.All),
         },
 
         // ---- Cases ----
@@ -634,6 +682,7 @@ public static class SettingsCatalog
         new()
         {
             Key = ConfigurationKeys.PrintHeaderText,
+            IdentifiesAgency = true,
             Area = SettingAreas.PrintsAndExports,
             Title = "Report heading",
             Description = $"The heading at the top of every printed report, for example \"City of Example Police Department\". Unset, the agency's name. At most {ConfigurationKeys.MaxPrintHeaderTextLength} characters.",

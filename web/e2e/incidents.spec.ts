@@ -49,7 +49,7 @@ test('editing under the lock: keyboard shortcuts, a client error in the summary,
   noErrors();
 });
 
-test('a record another user is editing is read only and says so', async ({ browser }) => {
+test('a record another user is editing is read only and says who when Modify is refused', async ({ browser }) => {
   const a = await (await browser.newContext()).newPage();
   const b = await (await browser.newContext()).newPage();
   await signInAsVisitor(a);
@@ -61,7 +61,10 @@ test('a record another user is editing is read only and says so', async ({ brows
   await signInAsVisitor(b);
   await b.goto(url);
   await expect(b.getByText(/Read only while/)).toBeVisible();
-  await expect(b.getByRole('button', { name: /^Modify/ })).toHaveCount(0);
+  await expect(b.getByRole('textbox', { name: 'Description' })).toHaveAttribute('readonly', '');
+  // Modify asks the server, which refuses and names the holder (take-over: lock-takeover.spec.ts).
+  await b.getByRole('button', { name: /^Modify/ }).click();
+  await expect(b.getByRole('alert').filter({ hasText: /is editing this incident/ })).toBeVisible();
   await expect(b.getByRole('textbox', { name: 'Description' })).toHaveAttribute('readonly', '');
 
   await a.getByRole('button', { name: /^Release/ }).click();
@@ -83,4 +86,51 @@ test('releasing with unsaved changes asks first, and Cancel keeps them', async (
   await page.getByRole('button', { name: /^Release/ }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Discard and release' }).click();
   await expect(page.getByRole('button', { name: /^Modify/ })).toBeVisible();
+});
+
+test('a save over a version saved meanwhile is refused, and the newest version can be shown', async ({ page }) => {
+  // A draft saves without the lock, so a write through the API moves its version under the edit on screen.
+  const noErrors = watchForErrors(page, [409]);
+  await signInAsVisitor(page);
+  await page.goto('/app/incidents/new');
+  await page.getByRole('textbox', { name: 'Description' }).fill(`Version check ${Date.now()}`);
+  await page.getByRole('button', { name: /Create report/ }).click();
+  await expect(page.getByText('You are editing')).toBeVisible();
+  const id = new URL(page.url()).pathname.split('/').pop() ?? '';
+
+  const description = page.getByRole('textbox', { name: 'Description' });
+  await description.fill('Changed on screen, not saved yet.');
+
+  const read = (await (await page.request.get(`/api/v1/incidents/${id}`)).json()) as {
+    details: { incidentNum: string; cfsNum?: string | null; localNum?: string | null; description?: string | null };
+    locationId?: string | null;
+    occurredOn?: string | null;
+    occurredOnTimeZoneId?: string | null;
+  };
+  const token = (await (await page.request.get('/api/v1/auth/antiforgery')).json()) as {
+    headerName: string;
+    requestToken: string;
+  };
+  const elsewhere = await page.request.put(`/api/v1/incidents/${id}`, {
+    headers: { [token.headerName]: token.requestToken },
+    data: {
+      incidentNum: read.details.incidentNum,
+      cfsNum: read.details.cfsNum,
+      localNum: read.details.localNum,
+      description: 'Saved elsewhere meanwhile.',
+      locationId: read.locationId,
+      occurredOn: read.occurredOn,
+      occurredOnTimeZoneId: read.occurredOnTimeZoneId,
+      chargeIdsToAdd: [],
+      chargeIdsToRemove: [],
+    },
+  });
+  expect(elsewhere.status(), await elsewhere.text()).toBeLessThan(300);
+
+  await page.getByRole('button', { name: /^Save/ }).click();
+  await expect(page.getByText('Someone else changed this record')).toBeVisible();
+  await expect(description).toHaveValue('Changed on screen, not saved yet.');
+  await page.getByRole('button', { name: 'Discard my changes and show the newest version' }).click();
+  await expect(description).toHaveValue('Saved elsewhere meanwhile.');
+  noErrors();
 });

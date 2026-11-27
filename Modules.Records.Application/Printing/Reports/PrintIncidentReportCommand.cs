@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
 using Modules.Records.Application.Abstractions;
@@ -29,9 +30,17 @@ namespace Modules.Records.Application.Printing.Reports;
 /// <param name="Sections">Section codes to print (<see cref="PrintSections.Incident"/>); null for the agency's defaults.</param>
 /// <param name="Recipient">Who the copy is for, printed on the front page and logged, e.g. "Harris County DA".</param>
 [RequiresPermission(Permissions.RecordsPrint)]
+[Audited(AuditKind.Print)]
 public sealed record PrintIncidentReportCommand(
     Guid? Id = null, long? RecordNumber = null, IReadOnlyList<string>? Sections = null, string? Recipient = null)
-    : IRequest<RecordReport>;
+    : IRequest<RecordReport>, IAuditSubjectSource
+{
+    /// <summary>The incident printed, by whichever key the caller gave (roadmap 1.4).</summary>
+    public IEnumerable<AuditSubject> GetAuditSubjects() =>
+        Id is { } id ? [AuditSubject.ById(AuditSubjects.Incident, id)]
+        : RecordNumber is { } number ? [AuditSubject.ByNumber(AuditSubjects.Incident, number)]
+        : [];
+}
 
 public sealed class PrintIncidentReportValidator : AbstractValidator<PrintIncidentReportCommand>
 {
@@ -99,6 +108,8 @@ public sealed class PrintIncidentReportHandler(
                 new("Incident number", number),
                 new("Record", incident.RecordNumber.ToString(System.Globalization.CultureInfo.InvariantCulture)),
                 new("Status", incident.Status),
+                // Roadmap 1.1: where the report stands in supervisor review, so an unapproved copy never reads as final.
+                new("Supervisor review", ReviewStatuses.Label(incident.ReviewStatus)),
                 new("Occurred", incident.OccurredOn is { } on ? p.RecordTime(on, incident.OccurredOnOffsetMinutes, incident.OccurredOnTimeZoneId) : "Not recorded"),
                 new("Location", location ?? (incident.LocationId is null ? "Not recorded" : "Not shown")),
                 new("Entered by", names.GetValueOrDefault(incident.CreatedBy, "Unknown")),
@@ -130,13 +141,19 @@ public sealed class PrintIncidentReportHandler(
             ];
             if (persons.Arrestees.Count > 0)
             {
+                // The exports' rule, with every date known for the person: the record's copy and the linked name's
+                // date of birth, at the arrest or issue, this incident, and an arrest's own primary incident.
+                var arresteeFacts = new Export.LinkedRecordFacts(db);
+                await arresteeFacts.LoadAsync(persons.Arrestees.Select(a => a.NameId), [], cancellationToken,
+                    persons.Arrestees.Where(a => a.RecordType == "Arrest").Select(a => a.RecordId));
                 blocks.Add(new ReportNote("From the linked arrests and citations:"));
                 blocks.Add(new ReportTable(["Role", "Name", "Date of birth", "Age", "Sex", "Race", "Record"],
                     persons.Arrestees.Select(a =>
                     {
-                        // The exports' rule: the date of birth at the arrest or issue, or at the incident (the conduct).
                         var isJuvenile = p.IsJuvenile(a.AgeAtTime, null, null)
-                            || Export.ExportContext.WasJuvenile([a.DateOfBirth], [a.Date.Date, occurredDate], p.AdultCriminalAge);
+                            || Export.ExportContext.WasJuvenile(
+                                [a.DateOfBirth, arresteeFacts.BirthOf(a.NameId)],
+                                [a.Date.Date, occurredDate, arresteeFacts.OccurredOnOfArrest(a.RecordId, p.Zone)], p.AdultCriminalAge);
                         juvenile |= isJuvenile;
                         return (IReadOnlyList<string?>)[
                             a.RecordType == "Citation" ? "Arrestee (cited)" : "Arrestee",
@@ -158,7 +175,7 @@ public sealed class PrintIncidentReportHandler(
                 var dps = p.State.HasDpsOffenseCodeList;
                 IReadOnlyList<string> headers = dps ? ["Charge", "Statute", "Level", "DPS code"] : ["Charge", "Statute", "Level"];
                 blocks.Add(new ReportTable(headers, charges.Select(c => (IReadOnlyList<string?>)(dps
-                    ? [c.OffenseName, c.StatuteLabel, c.LevelLabel, c.DpsOffenseCode]
+                    ? [c.OffenseName, c.StatuteLabel, c.LevelLabel, string.IsNullOrWhiteSpace(c.DpsOffenseCode) ? ReportPrinter.NoCode : c.DpsOffenseCode]
                     : [c.OffenseName, c.StatuteLabel, c.LevelLabel])).ToList(), "No charges linked."));
             }
             else
@@ -193,13 +210,15 @@ public sealed class PrintIncidentReportHandler(
             {
                 var arrests = await sender.Send(new GetArrestsByIncidentQuery(incident.Id), cancellationToken);
                 var facts = new Export.LinkedRecordFacts(db);
-                await facts.LoadAsync(arrests.Select(a => a.NameId), [], cancellationToken);
+                await facts.LoadAsync(arrests.Select(a => a.NameId), [], cancellationToken, arrests.Select(a => a.Id));
                 blocks.Add(new ReportTable(["Arrest", "Person", "Arrested", "Status"],
                     arrests.Select(a =>
                     {
-                        // The exports' rule: either known date of birth, at the arrest or at the incident.
+                        // The exports' rule: either known date of birth, at the arrest, this incident or the arrest's
+                        // own primary incident (which may be another, earlier one).
                         var isJuvenile = Export.ExportContext.WasJuvenile(
-                            [a.AtTimeOfName?.DateOfBirth, facts.BirthOf(a.NameId)], [a.ArrestedAt.Date, occurredDate], p.AdultCriminalAge);
+                            [a.AtTimeOfName?.DateOfBirth, facts.BirthOf(a.NameId)],
+                            [a.ArrestedAt.Date, occurredDate, facts.OccurredOnOfArrest(a.Id, p.Zone)], p.AdultCriminalAge);
                         juvenile |= isJuvenile;
                         return (IReadOnlyList<string?>)[OrHash(a.ArrestNum, a.RecordNumber),
                             ReportPrinter.PersonName(a.AtTimeOfName, a.SuspectName) + (isJuvenile ? " (JUVENILE)" : ""),
@@ -260,7 +279,11 @@ public sealed class PrintIncidentReportHandler(
         var header = await p.HeaderAsync(reservation, request.Recipient, juvenile, cancellationToken);
 
         return new RecordReport(header, "Incident report", $"Incident {number}",
-            incident.IsVoided ? "VOID" : incident.Status == nameof(RecordStatus.Draft) ? "DRAFT" : null,
+            incident.IsVoided ? "VOID"
+                : incident.Status == nameof(RecordStatus.Draft) ? "DRAFT"
+                : incident.ReviewStatus is ReviewStatuses.Pending or ReviewStatuses.Returned
+                    or ReviewStatuses.Reopened or ReviewStatuses.Amended ? "NOT APPROVED"
+                : null,
             built, notIncluded);
     }
 

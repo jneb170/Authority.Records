@@ -1,5 +1,6 @@
 using Authority.Records.Testing;
 using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Application.Names.Commands.SoftDeleteName;
 using Modules.Records.Domain.Common;
@@ -55,6 +56,17 @@ public sealed class NameCreateDuplicateFlowTests : MasterIndexHarness
         Assert.Contains(existing.RecordNumber.ToString(), refused.Message);
         Assert.DoesNotContain("41872256", refused.Message);
         Assert.Equal(1, await NameCountAsync());
+
+        // The check showed the caller the existing person, so the refused create's audit row names them (roadmap 1.4).
+        await using (var audit = CreateDb())
+        {
+            var row = await audit.AuditLogReadModels.Include(a => a.Subjects)
+                .SingleAsync(a => a.RequestName == nameof(CreateNameCommand) && a.Category == AuditCategories.Command);
+            Assert.Equal(AuditOutcomes.Rejected, row.Outcome);
+            var named = row.Subjects.Select(x => x.RecordId).Append(row.AggregateId == Guid.Empty ? null : row.AggregateId);
+            Assert.Contains(match.Candidate.NameId, named);
+            Assert.DoesNotContain("41872256", row.Payload);
+        }
 
         // A block is not something a confirmation or reason gets past.
         await Assert.ThrowsAsync<PossibleDuplicateNameException>(() => Send(Person(

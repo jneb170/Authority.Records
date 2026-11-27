@@ -11,8 +11,23 @@ public static class LockTakeoverRules
     public const int ReasonMaxLength = 250;
 }
 
+/// <summary>A record with a content version (1.25 PR 5), as the persistence layer sees it.</summary>
+public interface IContentVersioned
+{
+    Guid ContentVersion { get; }
+
+    void MarkContentChanged();
+
+    /// <summary>
+    /// True for a column of the record's own row that its own commands save apart from the record's save (an
+    /// incident's NIBRS administrative segment): changing it does not move the record's version, so a screen that
+    /// saves it in the middle of editing the record does not collide with its own next save.
+    /// </summary>
+    bool IsSavedSeparately(string column);
+}
+
 public abstract class LockableAggregateRoot<TAggregate>
-    : StatefulAggregateRoot<TAggregate>
+    : StatefulAggregateRoot<TAggregate>, IContentVersioned
     where TAggregate : LockableAggregateRoot<TAggregate>
 {
     protected abstract IAuthorizationPolicy<TAggregate> AuthorizationPolicy { get; }
@@ -21,6 +36,34 @@ public abstract class LockableAggregateRoot<TAggregate>
 
     public Guid? LockedByUserId { get; protected set; }
     public DateTime? LockedAtUtc { get; protected set; }
+
+    /// <summary>
+    /// The version of the record's content (1.25 PR 5, optimistic concurrency): a new value whenever a change to the
+    /// record itself is saved, never for its lock (acquire, renew, release, takeover) and never for a read-model
+    /// rebuild or replay, which touch only the read models. A client sends back the version it read with its save;
+    /// a save over a newer one is refused (<see cref="RecordVersionConflictException"/>). Set by the persistence
+    /// layer when one of the record's own columns changes, and by <see cref="MarkContentChanged"/> where a save
+    /// changes what belongs to the record in other tables (an incident's charges, an arrest's links and snapshot).
+    /// Records saved before versions existed hold <see cref="Guid.Empty"/> until their next change.
+    /// </summary>
+    public Guid ContentVersion { get; private set; }
+
+    /// <summary>Gives the record a new <see cref="ContentVersion"/>.</summary>
+    public void MarkContentChanged() => ContentVersion = Guid.NewGuid();
+
+    /// <inheritdoc />
+    public virtual bool IsSavedSeparately(string column) => false;
+
+    /// <summary>
+    /// Refuses a save that was made against an older version of the record: <paramref name="expected"/> is the
+    /// version the client read; null (a caller that sends none) is not checked.
+    /// </summary>
+    /// <param name="what">The record, as the message names it ("incident").</param>
+    public void EnsureVersion(Guid? expected, string what)
+    {
+        if (expected is { } version && version != ContentVersion)
+            throw new RecordVersionConflictException(what);
+    }
     /// <summary>
     /// True while lock columns are set. This is the stored state only: a lock past its timeout
     /// stays set until its owner releases it, someone acquires over it, or the cleanup sweep
@@ -80,20 +123,12 @@ public abstract class LockableAggregateRoot<TAggregate>
     }
 
     /// <summary>
-    /// Moves a live lock held by another user to the acting user (issue #127), for example when an
-    /// officer has gone off shift with the record still in modify mode. Needs
-    /// <see cref="IModificationContext.CanOverrideLocks"/> and a reason, and raises
-    /// <see cref="LockOverriddenDomainEvent{TAggregate}"/> naming the previous holder, so the audit
-    /// trail shows who took the record from whom and why. The previous holder's next save, renew
-    /// or release is refused by the ordinary lock-ownership checks.
+    /// Every rule of the record's own that <see cref="TakeOverLock"/> checks before it moves the lock: not archived,
+    /// a context that may override locks, a live lock held by someone else, and a record the new holder could lock at
+    /// all. The HTTP API's lock refusal runs it to say whether the caller may take the lock over, so the advice and the
+    /// takeover never disagree (<c>CanTakeOverRecordLockQuery</c>).
     /// </summary>
-    /// <remarks>
-    /// Only a lock that is still live can be taken over. An unlocked record, or one whose lock has
-    /// passed <paramref name="lockTimeout"/>, is free: <see cref="AcquireLock"/> takes it with no
-    /// reason. The rules for locking a record at all (not deleted, voided, archived or closed) apply
-    /// to the new holder as they would to a plain acquire.
-    /// </remarks>
-    public virtual void TakeOverLock(IModificationContext context, string reason, TimeSpan lockTimeout)
+    public virtual void EnsureCanTakeOverLock(IModificationContext context, TimeSpan lockTimeout)
     {
         EnsureNotArchived();
 
@@ -102,21 +137,6 @@ public abstract class LockableAggregateRoot<TAggregate>
             throw new DomainException(
                 "record.lock.takeover.denied",
                 "You are not permitted to take over another user's lock.");
-        }
-
-        var trimmed = reason?.Trim() ?? string.Empty;
-        if (trimmed.Length == 0)
-        {
-            throw new DomainException(
-                "record.lock.takeover.reason",
-                "Give a reason for taking over the lock.");
-        }
-
-        if (trimmed.Length > LockTakeoverRules.ReasonMaxLength)
-        {
-            throw new DomainException(
-                "record.lock.takeover.reason",
-                $"The reason can be at most {LockTakeoverRules.ReasonMaxLength} characters.");
         }
 
         if (!IsLockActive(lockTimeout))
@@ -142,6 +162,40 @@ public abstract class LockableAggregateRoot<TAggregate>
             throw new DomainException(
                 "record.closed.lock",
                 "Closed records cannot be locked.");
+        }
+    }
+
+    /// <summary>
+    /// Moves a live lock held by another user to the acting user (issue #127), for example when an
+    /// officer has gone off shift with the record still in modify mode. Needs
+    /// <see cref="IModificationContext.CanOverrideLocks"/> and a reason, and raises
+    /// <see cref="LockOverriddenDomainEvent{TAggregate}"/> naming the previous holder, so the audit
+    /// trail shows who took the record from whom and why. The previous holder's next save, renew
+    /// or release is refused by the ordinary lock-ownership checks.
+    /// </summary>
+    /// <remarks>
+    /// Only a lock that is still live can be taken over. An unlocked record, or one whose lock has
+    /// passed <paramref name="lockTimeout"/>, is free: <see cref="AcquireLock"/> takes it with no
+    /// reason. The rules for locking a record at all (not deleted, voided, archived or closed) apply
+    /// to the new holder as they would to a plain acquire.
+    /// </remarks>
+    public virtual void TakeOverLock(IModificationContext context, string reason, TimeSpan lockTimeout)
+    {
+        EnsureCanTakeOverLock(context, lockTimeout);
+
+        var trimmed = reason?.Trim() ?? string.Empty;
+        if (trimmed.Length == 0)
+        {
+            throw new DomainException(
+                "record.lock.takeover.reason",
+                "Give a reason for taking over the lock.");
+        }
+
+        if (trimmed.Length > LockTakeoverRules.ReasonMaxLength)
+        {
+            throw new DomainException(
+                "record.lock.takeover.reason",
+                $"The reason can be at most {LockTakeoverRules.ReasonMaxLength} characters.");
         }
 
         var previousHolder = LockedByUserId!.Value;
@@ -184,6 +238,23 @@ public abstract class LockableAggregateRoot<TAggregate>
         LockedAtUtc = null;
 
         AddDomainEvent(new LockReleasedDomainEvent<TAggregate>(Id, context.UserId));
+    }
+
+    /// <summary>
+    /// A record deleted under a lock leaves it unlocked (1.25 PR 7, found by the citations session). Before, the lock
+    /// stayed: the holder's release after the delete was a 404, and a restore brought the record back still locked to
+    /// them. The delete commands refuse a live lock of anyone else's, so what is cleared here is the deleter's own lock or
+    /// one that lapsed; it is recorded as a release by the deleter, as the lock trail records every other release.
+    /// </summary>
+    public override void SoftDelete(Guid userId)
+    {
+        base.SoftDelete(userId);
+        if (LockedByUserId is null)
+            return;
+
+        LockedByUserId = null;
+        LockedAtUtc = null;
+        AddDomainEvent(new LockReleasedDomainEvent<TAggregate>(Id, userId));
     }
 
     protected virtual void EnsureCanModify(IModificationContext context)

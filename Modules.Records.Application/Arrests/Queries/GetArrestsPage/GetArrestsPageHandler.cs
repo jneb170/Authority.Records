@@ -82,6 +82,14 @@ public sealed class GetArrestsPageHandler : IRequestHandler<GetArrestsPageQuery,
         return new PagedResult<ArrestDto>(dtos, totalCount, pageNumber, request.PageSize);
     }
 
+    /// <remarks>
+    /// "Arrested at" sorts by the instant, computed from the wall-clock column: less its stored #134 offset, which is
+    /// <c>ArrestedAtUtc</c> (<c>Arrest.RecordArrestTime</c> keeps the two naming the same instant), or moved by the
+    /// agency's offset on a row the backfill has not reached. Coalescing <c>ArrestedAtUtc</c> with the wall-clock
+    /// column instead puts timestamp with and without time zone in one expression, which PostgreSQL refuses (roadmap
+    /// 1.6D). The one difference: a time saved before #134 inside a spring-forward gap, which did not exist, keeps its
+    /// wall clock and sorts an hour before its instant, among that hour's arrests.
+    /// </remarks>
     private static IOrderedQueryable<ArrestRow> Sort(IQueryable<ArrestRow> rows, string field, bool descending, double legacyUtcShiftMinutes)
     {
         IOrderedQueryable<ArrestRow> ordered = (field, descending) switch
@@ -90,8 +98,8 @@ public sealed class GetArrestsPageHandler : IRequestHandler<GetArrestsPageQuery,
             (ArrestListSortFields.ArrestNum,  true)  => rows.OrderByDescending(r => r.Arrest.ArrestNum),
             (ArrestListSortFields.Suspect,    false) => rows.OrderBy(r => r.SuspectLast).ThenBy(r => r.SuspectFirst),
             (ArrestListSortFields.Suspect,    true)  => rows.OrderByDescending(r => r.SuspectLast).ThenByDescending(r => r.SuspectFirst),
-            (ArrestListSortFields.ArrestedAt, false) => rows.OrderBy(r => r.Arrest.ArrestedAtUtc ?? r.Arrest.ArrestedAt.AddMinutes(legacyUtcShiftMinutes)),
-            (ArrestListSortFields.ArrestedAt, true)  => rows.OrderByDescending(r => r.Arrest.ArrestedAtUtc ?? r.Arrest.ArrestedAt.AddMinutes(legacyUtcShiftMinutes)),
+            (ArrestListSortFields.ArrestedAt, false) => rows.OrderBy(r => r.Arrest.ArrestedAt.AddMinutes(r.Arrest.ArrestedAtOffsetMinutes != null ? -r.Arrest.ArrestedAtOffsetMinutes.Value : legacyUtcShiftMinutes)),
+            (ArrestListSortFields.ArrestedAt, true)  => rows.OrderByDescending(r => r.Arrest.ArrestedAt.AddMinutes(r.Arrest.ArrestedAtOffsetMinutes != null ? -r.Arrest.ArrestedAtOffsetMinutes.Value : legacyUtcShiftMinutes)),
             (ArrestListSortFields.Status,     false) => rows.OrderBy(r => r.Arrest.Status),
             (ArrestListSortFields.Status,     true)  => rows.OrderByDescending(r => r.Arrest.Status),
             (_,                               false) => rows.OrderBy(r => r.Arrest.RecordNumber),

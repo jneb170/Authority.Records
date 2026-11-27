@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -11,6 +12,7 @@ namespace Modules.Records.Application.Cases.Commands.OpenCase;
 /// agency whose intake mode is "Manual". Idempotent: returns the existing case's id when there is one.
 /// </summary>
 [RequiresPermission(Permissions.CaseSupervise)]
+[Audited(AuditKind.Change)]
 public sealed record OpenCaseCommand(Guid IncidentId) : IRequest<Guid>;
 
 public sealed class OpenCaseValidator : AbstractValidator<OpenCaseCommand>

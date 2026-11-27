@@ -3,6 +3,7 @@ using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Arrests.Queries.GetArrestsPage;
 using Modules.Records.Application.Cases.Queries.GetCases;
@@ -27,26 +28,32 @@ namespace Modules.Records.Application.Printing.Export;
 
 /// <summary>Exports the incidents list (1.7).</summary>
 [RequiresPermission(Permissions.RecordsExport)]
+[Audited(AuditKind.Export)]
 public sealed record ExportIncidentListCommand(GetIncidentsPageQuery Query) : IRequest<CsvExport>;
 
 /// <summary>Exports the arrests list (1.7). Rows for a suspect under the adult age at arrest are withheld.</summary>
 [RequiresPermission(Permissions.RecordsExport)]
+[Audited(AuditKind.Export)]
 public sealed record ExportArrestListCommand(GetArrestsPageQuery Query) : IRequest<CsvExport>;
 
 /// <summary>Exports the citations list (1.7). Rows for a defendant under the adult age at issue are withheld.</summary>
 [RequiresPermission(Permissions.RecordsExport)]
+[Audited(AuditKind.Export)]
 public sealed record ExportCitationListCommand(GetCitationsPageQuery Query) : IRequest<CsvExport>;
 
 /// <summary>Exports the master name index list (1.7). Rows for a person under the adult age today are withheld.</summary>
 [RequiresPermission(Permissions.RecordsExport)]
+[Audited(AuditKind.Export)]
 public sealed record ExportNameListCommand(GetNamesPageQuery Query) : IRequest<CsvExport>;
 
 /// <summary>Exports the master location index list (1.7).</summary>
 [RequiresPermission(Permissions.RecordsExport)]
+[Audited(AuditKind.Export)]
 public sealed record ExportLocationListCommand(GetLocationsPageQuery Query) : IRequest<CsvExport>;
 
 /// <summary>Exports one cases queue (1.7), as <see cref="GetCasesQuery"/> returns it (at most its 500 rows).</summary>
 [RequiresPermission(Permissions.RecordsExport)]
+[Audited(AuditKind.Export)]
 public sealed record ExportCaseListCommand(GetCasesQuery Query) : IRequest<CsvExport>;
 
 public sealed class ExportIncidentListValidator : AbstractValidator<ExportIncidentListCommand>
@@ -117,8 +124,8 @@ internal static class ExportShapes
         // arrest date and the primary incident's occurred date, against every date of birth known for the person.
         (a, ctx) => ctx.WasJuvenile(
             [a.AtTimeOfName?.DateOfBirth, facts.BirthOf(a.NameId)],
-            [a.ArrestedAt.Date, facts.OccurredOn(a.PrimaryIncidentId, ctx.Zone)]),
-        (rows, ct) => facts.LoadAsync(rows.Select(a => a.NameId), rows.Select(a => a.PrimaryIncidentId), ct));
+            [a.ArrestedAt.Date, facts.OccurredOnOfArrest(a.Id, ctx.Zone)]),
+        (rows, ct) => facts.LoadAsync(rows.Select(a => a.NameId), [], ct, rows.Select(a => a.Id)));
 
     public static ExportShape<CitationDto> Citations(ExportContextHolder c, LinkedRecordFacts facts) => new(
         RecordOutputs.CitationList, "Citation", "citations",
@@ -183,32 +190,62 @@ internal static class ExportShapes
 /// name's date of birth (the row's snapshot of the person may have none, or a different one), and the primary
 /// incident's occurred date (the conduct can predate the arrest).
 /// </summary>
+/// <remarks>
+/// A protective check must not get weaker because the caller can see less (the rule book's protective-check rule):
+/// these facts are read through <c>ReadToDecide</c>, whatever the caller's read permissions and module switches, so an
+/// exporter or printer without <c>name.read</c> or <c>incident.read</c> still has a juvenile's row withheld or marked.
+/// They decide the withholding and the marking and are never put in the output. The read stays narrow: only the
+/// dates, only for ids on rows the caller was already given, inside the jurisdiction (names, the shared index) and the
+/// active agency (arrests and incidents), deleted records included since more known dates only make the test
+/// stricter. Without an active agency nothing is read; the list queries then return no rows either, so nothing is
+/// released undecided.
+/// </remarks>
 internal sealed class LinkedRecordFacts(IApplicationDbContext db)
 {
     private Dictionary<Guid, DateTime?> _births = [];
     private Dictionary<Guid, (DateTime? On, short? Offset, string? ZoneId)> _occurred = [];
+    private Dictionary<Guid, Guid?> _arrestIncidents = [];
 
-    // Only what the reader can read (roadmap 1.3): a name's birth date needs name.read, an incident's date incident.read.
-    public async Task LoadAsync(IEnumerable<Guid?> nameIds, IEnumerable<Guid?> incidentIds, CancellationToken cancellationToken)
+    /// <summary>
+    /// Loads the dates for <paramref name="nameIds"/> and <paramref name="incidentIds"/>, and for each of
+    /// <paramref name="arrestIds"/> its primary incident's, found from the arrest itself: an arrest's page and list
+    /// leave the primary incident out for a reader who cannot read incidents.
+    /// </summary>
+    public async Task LoadAsync(
+        IEnumerable<Guid?> nameIds, IEnumerable<Guid?> incidentIds, CancellationToken cancellationToken,
+        IEnumerable<Guid>? arrestIds = null)
     {
+        var access = db.Access;
+        var arrests = (arrestIds ?? []).Distinct().ToList();
+        if (arrests.Count > 0)
+            _arrestIncidents = await db.Arrests.AsNoTracking()
+                .ReadToDecide(access)
+                .Where(a => arrests.Contains(a.Id))
+                .Select(a => new { a.Id, a.PrimaryIncidentId })
+                .ToDictionaryAsync(a => a.Id, a => a.PrimaryIncidentId, cancellationToken);
+
         var names = nameIds.OfType<Guid>().Distinct().ToList();
         if (names.Count > 0)
-            _births = await db.NameReadModels.AsNoTracking()
-                .WhereVisibleTo(db.Access)
+            _births = await db.Names.AsNoTracking()
+                .ReadToDecide(access)
                 .Where(n => names.Contains(n.Id))
                 .Select(n => new { n.Id, n.DateOfBirth })
                 .ToDictionaryAsync(n => n.Id, n => n.DateOfBirth, cancellationToken);
 
-        var incidents = incidentIds.OfType<Guid>().Distinct().ToList();
+        var incidents = incidentIds.Concat(_arrestIncidents.Values).OfType<Guid>().Distinct().ToList();
         if (incidents.Count > 0)
-            _occurred = await db.IncidentReadModels.AsNoTracking()
-                .WhereVisibleTo(db.Access)
+            _occurred = await db.Incidents.AsNoTracking()
+                .ReadToDecide(access)
                 .Where(i => incidents.Contains(i.Id))
                 .Select(i => new { i.Id, i.OccurredOn, i.OccurredOnOffsetMinutes, i.TimeZoneId })
                 .ToDictionaryAsync(i => i.Id, i => (i.OccurredOn, i.OccurredOnOffsetMinutes, i.TimeZoneId), cancellationToken);
     }
 
     public DateTime? BirthOf(Guid? nameId) => nameId is { } id && _births.TryGetValue(id, out var dob) ? dob : null;
+
+    /// <summary>The occurred date of the arrest's primary incident, as <see cref="OccurredOn"/> gives it.</summary>
+    public DateTime? OccurredOnOfArrest(Guid arrestId, TimeZoneInfo agencyZone) =>
+        _arrestIncidents.TryGetValue(arrestId, out var incidentId) ? OccurredOn(incidentId, agencyZone) : null;
 
     /// <summary>The incident's occurred date in its own zone (else the agency's), as its page shows it.</summary>
     public DateTime? OccurredOn(Guid? incidentId, TimeZoneInfo agencyZone) =>

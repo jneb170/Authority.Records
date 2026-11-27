@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 
@@ -11,6 +12,7 @@ namespace Modules.Records.Application.Names.Commands.UpdateNameDetails;
 /// <see cref="NotDuplicateReason"/>. A blocking match cannot be saved past.
 /// </summary>
 [RequiresPermission(Permissions.NameWrite)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.Name, SubjectKey = nameof(NameId))]
 public sealed record UpdateNameDetailsCommand(
     Guid NameId,
     string NameType,
@@ -19,8 +21,8 @@ public sealed record UpdateNameDetailsCommand(
     string? MiddleName,
     Guid? SexId,
     Guid? RaceId,
-    DateTime? DateOfBirth,
-    string? DriversLicenseNumber,
+    [property: AuditRedact(AuditMask.Token, AuditIdentifier.DateOfBirth)] DateTime? DateOfBirth,
+    [property: AuditRedact(AuditMask.Token, AuditIdentifier.DriversLicenseNumber)] string? DriversLicenseNumber,
     Guid? DriversLicenseStateId,
     int? HeightInches,
     int? WeightLbs,
@@ -28,18 +30,18 @@ public sealed record UpdateNameDetailsCommand(
     Guid? EyeColorId,
     Guid? SuffixId,
     string? PlaceOfBirth,
-    string? FbiNumber,
+    [property: AuditRedact(AuditMask.Token, AuditIdentifier.FbiNumber)] string? FbiNumber,
     string? LocalNumber,
-    string? SocialSecurityNumber,
+    [property: AuditRedact(AuditMask.Token, AuditIdentifier.SocialSecurityNumber)] string? SocialSecurityNumber,
     bool IsCitizen,
     DateTime? DeceasedDate,
     Guid? PrimaryLocationId   = null,
     Guid? SecondaryLocationId = null,
-    string? PrimaryPhone = null,
+    [property: AuditRedact(AuditMask.Token, AuditIdentifier.Phone)] string? PrimaryPhone = null,
     string? PrimaryPhoneExtension = null,
-    string? WorkPhone = null,
+    [property: AuditRedact(AuditMask.Token, AuditIdentifier.Phone)] string? WorkPhone = null,
     string? WorkPhoneExtension = null,
-    string? OtherPhone = null,
+    [property: AuditRedact(AuditMask.Token, AuditIdentifier.Phone)] string? OtherPhone = null,
     string? OtherPhoneExtension = null,
     Guid? EthnicityId = null,
     Guid? SkinToneId = null,
@@ -47,4 +49,6 @@ public sealed record UpdateNameDetailsCommand(
     string? FingerprintClassification = null,
     string? ModusOperandi = null,
     IReadOnlyList<Guid>? ReviewedMatchNameIds = null,
-    string? NotDuplicateReason = null) : IRequest;
+    string? NotDuplicateReason = null,
+    // 1.25 PR 5: the version of the name the screen read; a save over a newer one is refused. Null: not checked.
+    Guid? ExpectedVersion = null) : IRequest;

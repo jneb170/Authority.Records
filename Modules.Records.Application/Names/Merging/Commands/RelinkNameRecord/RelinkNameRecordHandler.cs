@@ -2,8 +2,10 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Incidents.Nibrs;
 using Modules.Records.Application.Involvements;
+using Modules.Records.Application.ProtectionOrders;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -17,12 +19,14 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
     private readonly IApplicationDbContext _db;
     private readonly ITenantProvider _tenantProvider;
     private readonly IModificationContext _modificationContext;
+    private readonly ICurrentUserContext _currentUser;
 
-    public RelinkNameRecordHandler(IApplicationDbContext db, ITenantProvider tenantProvider, IModificationContext modificationContext)
+    public RelinkNameRecordHandler(IApplicationDbContext db, ITenantProvider tenantProvider, IModificationContext modificationContext, ICurrentUserContext currentUser)
     {
         _db = db;
         _tenantProvider = tenantProvider;
         _modificationContext = modificationContext;
+        _currentUser = currentUser;
     }
 
     public async Task<RelinkNameRecordResult> Handle(RelinkNameRecordCommand request, CancellationToken cancellationToken)
@@ -47,6 +51,7 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
             NameLinkRecordTypes.Citation => access.CanReadCitations,
             NameLinkRecordTypes.CaseFiling => access.CanReadCases,
             NameLinkRecordTypes.IncidentVictim or NameLinkRecordTypes.IncidentOffender => access.CanReadIncidents,
+            NameLinkRecordTypes.ProtectionOrderParty => access.CanReadProtectionOrders,
             _ => true, // involvements check their report below
         };
         if (!readable)
@@ -90,6 +95,20 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
                 await InvolvementRules.SaveAsync(_db, cancellationToken);
                 break;
 
+            case NameLinkRecordTypes.PropertyOwner:
+                // Property on a report is the property index's too: no property read, no owner to move.
+                if (!_currentUser.HasPermission(Permissions.PropertyRead))
+                    throw NotFound();
+                var property = await _db.PropertyInvolvements.FirstOrDefaultAsync(i => i.Id == request.RecordId, cancellationToken)
+                    ?? throw NotFound();
+                // A relink corrects which name record the owner is, as for a person on the report, so
+                // it follows the person relink: refused on a voided incident, allowed on an archived
+                // one (a merge moves the owner there too).
+                await InvolvementRules.ResolveWritableOwnerAgencyAsync(_db, property.OwnerType, property.OwnerId, cancellationToken);
+                property.MoveOwnerLink(request.FromNameId, target.Id, null, reason, userId);
+                await InvolvementRules.SaveAsync(_db, cancellationToken);
+                break;
+
             case NameLinkRecordTypes.IncidentVictim:
                 var victimIncident = await _db.Incidents
                     .FirstOrDefaultAsync(i => i.Victims.Any(v => v.Id == request.RecordId), cancellationToken)
@@ -113,6 +132,20 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
                     "That person is already an offender on this incident.", cancellationToken);
                 offenderIncident.MoveOffenderNameLink(request.RecordId, request.FromNameId, target.Id, offenderFrom, offenderTo, reason, _modificationContext, lockTimeout);
                 ExemptUnlessReportChanged(offenderIncident);
+                await _db.SaveChangesAsync(cancellationToken);
+                break;
+
+            case NameLinkRecordTypes.ProtectionOrderParty:
+                // Relinking changes who an order restrains or protects (roadmap 1.18, D28), so it also needs the
+                // order's write permission, and refuses while another user has the order open.
+                if (!_currentUser.HasPermission(Permissions.ProtectionOrderWrite))
+                    throw new UnauthorizedAccessException("You don't have permission to do this.");
+                var order = await _db.ProtectionOrders
+                    .WhereVisibleTo(access)
+                    .FirstOrDefaultAsync(o => o.Parties.Any(p => p.Id == request.RecordId && p.NameId == request.FromNameId), cancellationToken)
+                    ?? throw NotFound();
+                var movedPartyId = order.MoveNameLink(request.FromNameId, target.Id, null, reason, userId, lockTimeout);
+                await ProtectionOrderRules.RefreshJuvenileAfterNameMoveAsync(_db, order, movedPartyId, cancellationToken);
                 await _db.SaveChangesAsync(cancellationToken);
                 break;
 

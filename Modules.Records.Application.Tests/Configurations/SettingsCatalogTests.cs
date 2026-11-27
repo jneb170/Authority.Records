@@ -119,6 +119,7 @@ public sealed class SettingsCatalogTests
     [InlineData(ConfigurationKeys.CaseClosureApproval)]
     [InlineData(ConfigurationKeys.CaseFilingChecklistMode)]
     [InlineData(ConfigurationKeys.PropertyDuplicateMatch)]
+    [InlineData(ConfigurationKeys.PropertyStolenNotice)]
     [InlineData(ConfigurationKeys.OrganizationScope)]
     [InlineData(ConfigurationKeys.ReportApprovalMode)]
     [InlineData(ConfigurationKeys.ReportApprovalNibrsErrors)]
@@ -134,6 +135,7 @@ public sealed class SettingsCatalogTests
             ConfigurationKeys.CaseIntakeMode => CaseIntakeModes.All,
             ConfigurationKeys.CaseClosureApproval => CaseClosureApprovalModes.All,
             ConfigurationKeys.PropertyDuplicateMatch => PropertyDuplicateMatchModes.All,
+            ConfigurationKeys.PropertyStolenNotice => PropertyStolenNoticeModes.All,
             ConfigurationKeys.OrganizationScope => OrganizationScopes.All,
             ConfigurationKeys.ReportApprovalMode => ReportApprovalModes.All,
             ConfigurationKeys.ReportApprovalNibrsErrors => ReportApprovalNibrsModes.All,
@@ -223,6 +225,7 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.ReportApprovalNibrsErrors, null }, { ConfigurationKeys.ReportApprovalNibrsErrors, "Block" }, { ConfigurationKeys.ReportApprovalNibrsErrors, "Ignore" },
         { ConfigurationKeys.AgencyOri, null }, { ConfigurationKeys.AgencyOri, " tx0000000 " }, { ConfigurationKeys.AgencyOri, "TX-12345" },
         { ConfigurationKeys.NibrsReportsCargoTheft, null }, { ConfigurationKeys.NibrsReportsCargoTheft, "no" }, { ConfigurationKeys.NibrsReportsCargoTheft, "Maybe" },
+        { ConfigurationKeys.NibrsArrestTypeMap, null }, { ConfigurationKeys.NibrsArrestTypeMap, " OnView = o , Custodial=T " }, { ConfigurationKeys.NibrsArrestTypeMap, "OnView=Q" },
     };
 
     /// <summary>What the print reader falls back to for the heading when the agency has none and its name is unknown.</summary>
@@ -350,6 +353,8 @@ public sealed class SettingsCatalogTests
                 return (await Modules.Records.Application.Incidents.Review.IncidentReviewSupport.GetPolicyAsync(db, agencyId, ReportApprovalTypes.Incident, ct)).NibrsMode;
             case FilingCustodyDays: return (await Modules.Records.Application.Cases.Filing.CaseFilingSupport.GetSettingsAsync(db, agencyId, ct)).InCustodyDays.ToString();
             case ConfigurationKeys.AgencyOri: return (await AgencyNibrsSettings.GetAsync(db, agencyId, ct)).Ori;
+            case ConfigurationKeys.NibrsArrestTypeMap:
+                return string.Join("; ", (await AgencyNibrsSettings.GetAsync(db, agencyId, ct)).ArrestTypeMap.Entries.Select(e => $"{e.Key}={e.Value}"));
             case ConfigurationKeys.NibrsReportsCargoTheft:
                 return (await AgencyNibrsSettings.GetAsync(db, agencyId, ct)).ReportsCargoTheft ? NibrsSettings.Yes : NibrsSettings.No;
             default: throw new ArgumentOutOfRangeException(nameof(key), key, "No reader test for this key.");
@@ -365,6 +370,9 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.NameDuplicateStrongMatch, "RequireReason" }, { ConfigurationKeys.NameDuplicateStrongMatch, "Skip" },
         { ConfigurationKeys.CaseFilingChecklistMode, "Block" }, { ConfigurationKeys.CaseFilingChecklistMode, "Stop" },
         { ConfigurationKeys.PropertyDuplicateMatch, null }, { ConfigurationKeys.PropertyDuplicateMatch, " Advise " }, { ConfigurationKeys.PropertyDuplicateMatch, "Block" },
+        { ConfigurationKeys.PropertyStolenNotice, null }, { ConfigurationKeys.PropertyStolenNotice, " AgencyName " }, { ConfigurationKeys.PropertyStolenNotice, "Everything" },
+        { ConfigurationKeys.ProtectionOrderExpiringSoonDays, null }, { ConfigurationKeys.ProtectionOrderExpiringSoonDays, " 30 " },
+        { ConfigurationKeys.ProtectionOrderExpiringSoonDays, "0" }, { ConfigurationKeys.ProtectionOrderExpiringSoonDays, "91" },
         { ConfigurationKeys.MapStartCoordinates, null }, { ConfigurationKeys.MapStartCoordinates, "30.1,-97.5" },
         { ConfigurationKeys.MapStartCoordinates, "130.1,-97.5" }, { ConfigurationKeys.MapStartCoordinates, "Austin" },
         { ConfigurationKeys.CaseSolvabilityWeights, null }, { ConfigurationKeys.CaseSolvabilityWeights, "WitnessExists=3" }, { ConfigurationKeys.CaseSolvabilityWeights, "Luck=9" },
@@ -387,6 +395,9 @@ public sealed class SettingsCatalogTests
                 Assert.Equal(NameDuplicateStrongMatchModes.RequiresReason(stored), resolved == NameDuplicateStrongMatchModes.RequireReason); break;
             case ConfigurationKeys.CaseFilingChecklistMode: Assert.Equal(CaseFilingChecklistModes.Blocks(stored), resolved == CaseFilingChecklistModes.Block); break;
             case ConfigurationKeys.PropertyDuplicateMatch: Assert.Equal(PropertyDuplicateMatchModes.Resolve(stored), resolved); break;
+            case ConfigurationKeys.PropertyStolenNotice: Assert.Equal(PropertyStolenNoticeModes.Resolve(stored), resolved); break;
+            case ConfigurationKeys.ProtectionOrderExpiringSoonDays:
+                Assert.Equal(Modules.Records.Application.ProtectionOrders.ProtectionOrderSettings.ExpiringSoonDays(stored).ToString(), resolved); break;
             case ConfigurationKeys.MapStartCoordinates: Assert.Equal(MapCoordinates.FromConfigValue(stored), MapCoordinates.FromConfigValue(resolved)); break;
             case ConfigurationKeys.CaseSolvabilityWeights:
                 Assert.Equal(SolvabilityWeights.TryParse(stored, out _, out _) && stored is not null, resolved is not null); break;

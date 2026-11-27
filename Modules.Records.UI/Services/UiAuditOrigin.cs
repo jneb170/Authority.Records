@@ -1,0 +1,112 @@
+using System.Net;
+using System.Security.Claims;
+using Microsoft.AspNetCore.Components.Authorization;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.UI.Api;
+
+namespace Modules.Records.UI.Services;
+
+/// <summary>
+/// Where a request in the UI host came from, for the audit row (roadmap 1.4, CJIS AU-3 and AU-3(1)): <c>Api</c> for
+/// <c>/api/v1</c>, <c>Web</c> for pages and the Blazor circuit, <c>System</c> for work with neither (startup seeding,
+/// the nightly reset, background services), with the client's address and the session's <c>sid</c> claim.
+/// </summary>
+/// <remarks>
+/// <para>
+/// An API request and a prerendered page each have their own scope and their own <c>HttpContext</c>, read here after
+/// the forwarded-headers middleware, which production enables (<c>ASPNETCORE_FORWARDEDHEADERS_ENABLED</c>), so behind
+/// Caddy the address is the client's, not the proxy's.
+/// </para>
+/// <para>
+/// A Blazor circuit has no usable <c>HttpContext</c> after the SignalR handshake. <c>App.razor</c> reads the address of
+/// the page request that starts the circuit and passes it to <c>Routes</c> as a root component parameter, which Blazor
+/// protects from the browser; <c>Routes</c> puts it in the circuit's <see cref="CircuitClientAddress"/>. The session
+/// comes from the circuit's authentication state.
+/// </para>
+/// </remarks>
+public sealed class UiAuditOrigin(
+    IHttpContextAccessor accessor,
+    CircuitClientAddress circuitAddress,
+    AuthenticationStateProvider? authentication = null) : IAuditOrigin
+{
+    /// <summary>The claim naming the signed-in session (issued at sign-in, roadmap 1.4 D16).</summary>
+    public const string SessionIdClaim = AuditClaims.SessionId;
+
+    private (string Source, string? Address, string? Session)? _captured;
+
+    public string Source => Capture().Source;
+    public string? ClientAddress => Capture().Address;
+    public string? SessionId => Capture().Session;
+
+    /// <summary>The client address of a request, IPv4-mapped addresses written as IPv4; null without one.</summary>
+    public static string? AddressOf(HttpContext? http) => Normalize(http?.Connection.RemoteIpAddress);
+
+    private (string Source, string? Address, string? Session) Capture()
+    {
+        if (_captured is { } captured)
+            return captured;
+
+        var http = accessor.HttpContext;
+        if (http is not null)
+        {
+            var fromRequest = (
+                ApiRoutes.IsApiRequest(http) ? AuditSources.Api : AuditSources.Web,
+                AddressOf(http),
+                http.User.FindFirst(SessionIdClaim)?.Value);
+            _captured = fromRequest;
+            return fromRequest;
+        }
+
+        // Routes marks the circuit when it starts, before any page sends a request. A scope it has not marked is the
+        // system's own work, even one that acts as a user (the demo seeder sets a host authentication state).
+        if (!circuitAddress.IsCircuit)
+            return (AuditSources.System, null, null);
+
+        var fromCircuit = (AuditSources.Web, circuitAddress.Value, CircuitUser()?.FindFirst(SessionIdClaim)?.Value);
+        _captured = fromCircuit;
+        return fromCircuit;
+    }
+
+    private ClaimsPrincipal? CircuitUser()
+    {
+        if (authentication is null)
+            return null;
+
+        try
+        {
+            // ServerAuthenticationStateProvider completes synchronously from the circuit's initial principal.
+            var state = authentication.GetAuthenticationStateAsync();
+            return state.IsCompletedSuccessfully ? state.Result.User : null;
+        }
+        catch (InvalidOperationException)
+        {
+            // No authentication state outside a circuit or a request.
+            return null;
+        }
+    }
+
+    private static string? Normalize(IPAddress? address) =>
+        address is null ? null
+        : address.IsIPv4MappedToIPv6 ? address.MapToIPv4().ToString()
+        : address.ToString();
+}
+
+/// <summary>
+/// The client address of the page request that started this Blazor circuit (roadmap 1.4), set once by <c>Routes</c>
+/// from its protected root component parameter, for <see cref="UiAuditOrigin"/>. Scoped: one per circuit.
+/// </summary>
+public sealed class CircuitClientAddress
+{
+    /// <summary>True once <c>Routes</c> has started in this scope, so the scope serves a Blazor circuit.</summary>
+    public bool IsCircuit { get; private set; }
+
+    public string? Value { get; private set; }
+
+    /// <summary>Marks the scope as a circuit and records the address the first time; it does not change while the circuit lives.</summary>
+    public void Set(string? address)
+    {
+        IsCircuit = true;
+        if (Value is null && !string.IsNullOrWhiteSpace(address))
+            Value = address.Length <= 64 ? address : address[..64];
+    }
+}

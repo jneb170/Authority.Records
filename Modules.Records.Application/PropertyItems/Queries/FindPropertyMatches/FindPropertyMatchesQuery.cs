@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
 using Modules.Records.Application.Abstractions;
@@ -15,10 +16,11 @@ namespace Modules.Records.Application.PropertyItems.Queries.FindPropertyMatches;
 /// Writes nothing. The candidates carry no numbers, and <see cref="ToString"/> hides them from logs.
 /// </summary>
 [RequiresPermission(Permissions.PropertyRead)]
+[Audited(AuditKind.Search)]
 public sealed record FindPropertyMatchesQuery(
-    string? SerialNumber = null,
-    string? OwnerAppliedNumber = null,
-    string? Make = null,
+    [property: AuditRedact(AuditMask.Token, AuditIdentifier.SerialNumber)] string? SerialNumber = null,
+    [property: AuditRedact(AuditMask.Token, AuditIdentifier.SerialNumber)] string? OwnerAppliedNumber = null,
+    [property: AuditRedact(AuditMask.FreeText)] string? Make = null,
     string? GunMakeCode = null,
     string? PropertyDescriptionCode = null,
     Guid? ExcludePropertyItemId = null) : IRequest<IReadOnlyList<PropertyMatchCandidateDto>>
@@ -49,11 +51,13 @@ public sealed class FindPropertyMatchesHandler
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly ICaseAssigneeDirectory _directory;
 
-    public FindPropertyMatchesHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider)
+    public FindPropertyMatchesHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICaseAssigneeDirectory directory)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
+        _directory = directory;
     }
 
     public async Task<IReadOnlyList<PropertyMatchCandidateDto>> Handle(
@@ -71,6 +75,8 @@ public sealed class FindPropertyMatchesHandler
 
         var scored = await new PropertyMatchFinder(_dbContext).FindAsync(
             _tenantProvider.GetJurisdictionId(), probe, request.ExcludePropertyItemId, cancellationToken);
-        return scored.Take(PropertyMatchFinder.MaxCandidatesReturned).Select(PropertyMatchFinder.ToDto).ToList();
+        return await PropertyStolenNotices.WithNoticesAsync(_dbContext, _directory,
+            scored.Take(PropertyMatchFinder.MaxCandidatesReturned).Select(PropertyMatchFinder.ToDto),
+            _tenantProvider.GetAgencyId(), cancellationToken);
     }
 }

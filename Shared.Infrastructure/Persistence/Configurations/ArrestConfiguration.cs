@@ -32,6 +32,18 @@ namespace Shared.Infrastructure.Persistence.Configurations
             // #134 step 2: ArrestedAt as UTC plus offset and zone, dual-written beside it.
             builder.Property(x => x.TimeZoneId).HasMaxLength(RecordTimeZone.MaxIdLength).IsRequired(false);
 
+            // NIBRS arrestee fields (roadmap 1.2), codes only: DE 43 and DE 45 to DE 52.
+            builder.Property(x => x.NibrsTypeOfArrest).HasMaxLength(1);
+            builder.Property(x => x.NibrsArrestOffenseCode).HasMaxLength(3);
+            builder.Property(x => x.NibrsArmedWith).HasMaxLength(16);
+            builder.Property(x => x.NibrsAge).HasMaxLength(4);
+            builder.Property(x => x.NibrsSex).HasMaxLength(1);
+            builder.Property(x => x.NibrsRace).HasMaxLength(1);
+            builder.Property(x => x.NibrsEthnicity).HasMaxLength(1);
+            builder.Property(x => x.NibrsResidentStatus).HasMaxLength(1);
+            builder.Property(x => x.NibrsJuvenileDisposition).HasMaxLength(1);
+            builder.Ignore(x => x.NibrsArrestee);
+
             builder.HasIndex(x => x.NameId);
             builder.HasIndex(x => x.PrimaryIncidentId);
 

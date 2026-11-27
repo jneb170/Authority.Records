@@ -1,0 +1,275 @@
+@* Export and import of the agency's settings (roadmap 1.26, PR 4), on the Agency Settings page. *@
+@using System.Text.Json
+@using Microsoft.JSInterop
+@using FluentValidation
+@using Modules.Records.Application.Configurations.Transfer
+@using Modules.Records.Domain.Common.Exceptions
+@inject IAgencyConfigurationService ConfigService
+@inject IJSRuntime JS
+@inject ILogger<ConfigurationTransferPanel> Logger
+
+<section class="card mb-4" aria-labelledby="configuration-transfer">
+    <div class="card-header">
+        <h3 class="h6 mb-0" id="configuration-transfer" tabindex="-1">Export and import</h3>
+    </div>
+    <div class="card-body">
+        <p class="small text-muted mb-2">
+            Export saves your agency's settings to a file. Import compares a file, from a test agency or a starter
+            configuration, with your settings, shows what would change, and applies it only when you confirm.
+            A setting or role the file leaves out goes back to its default, and a picklist item it leaves out is switched off.
+            Official code tables are never imported, and no role gains a permission you do not hold. The file holds no records,
+            users or secrets.
+        </p>
+        @* Built in this circuit, for the agency the user is working in (an /api link would act as their primary agency). *@
+        <div class="mb-3">
+            <BusyButton Class="btn btn-sm btn-outline-primary" BusyText="Exporting…" OnClick="ExportAsync">
+                <i class="bi bi-download" aria-hidden="true"></i> Export settings
+            </BusyButton>
+        </div>
+
+        <div class="mb-2">
+            <label class="form-label" for="configuration-import-file">Configuration file to import (.json, at most 1 MB)</label>
+            <InputFile id="configuration-import-file" class="form-control form-control-sm" accept=".json,application/json"
+                       OnChange="OnFileSelectedAsync" aria-describedby="@(_fileError is not null ? "configuration-import-error" : null)" />
+        </div>
+        @if (_fileError is not null)
+        {
+            <div id="configuration-import-error" class="text-danger small mb-2" role="alert">@_fileError</div>
+        }
+
+        @if (_preview is not null)
+        {
+            <div class="mt-3" aria-live="polite">
+                <p class="small mb-2">
+                    From <strong>@(_preview.Source?.AgencyName ?? "an unnamed agency")</strong> (@_preview.Source?.State):
+                    @Count(ImportRowKind.Add) to add, @Count(ImportRowKind.Change) to change,
+                    @Count(ImportRowKind.ResetToDefault) to reset to the default, @Count(ImportRowKind.Deactivate) to switch off,
+                    @Count(ImportRowKind.Unchanged) unchanged,
+                    @Count(ImportRowKind.Skipped) skipped, @Count(ImportRowKind.Refused) refused.
+                </p>
+
+                @if (_preview.StateOrTimeZoneDiffers)
+                {
+                    <div class="alert alert-warning py-2 small">
+                        <p class="mb-1">
+                            The file is for @(_preview.IncomingState ?? _preview.CurrentState) in @(_preview.IncomingTimeZone ?? _preview.CurrentTimeZone);
+                            your agency is in @_preview.CurrentState, @_preview.CurrentTimeZone.
+                            The state decides the legal limits every other value is checked against, and a new time zone applies
+                            to new records only.
+                        </p>
+                        <div class="form-check mb-0">
+                            <input class="form-check-input" type="checkbox" id="configuration-import-state"
+                                   checked="@_changeStateAndTimeZone" @onchange="OnStateFlagChangedAsync" />
+                            <label class="form-check-label" for="configuration-import-state">Take the file's state and time zone</label>
+                        </div>
+                    </div>
+                }
+
+                @{ var shown = _preview.Rows.Where(r => r.Kind != ImportRowKind.Unchanged).ToList(); }
+                @if (shown.Count == 0)
+                {
+                    <p class="small">Your agency already has every setting in the file.</p>
+                }
+                else
+                {
+                    <table class="table table-sm small align-middle" style="table-layout: fixed">
+                        <caption class="visually-hidden">What the import would change</caption>
+                        <colgroup><col style="width: 10%" /><col style="width: 22%" /><col style="width: 12%" /><col style="width: 18%" /><col style="width: 18%" /><col style="width: 20%" /></colgroup>
+                        <thead>
+                            <tr><th scope="col">Section</th><th scope="col">Item</th><th scope="col">Result</th><th scope="col">Now</th><th scope="col">From the file</th><th scope="col">Why</th></tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var r in shown)
+                            {
+                                <tr>
+                                    <td>@SectionText(r.Section)</td>
+                                    <td class="text-break">@(r.Title ?? r.Key)<br /><small class="text-muted"><code>@r.Key</code></small></td>
+                                    @* The result in words, and for a refusal in bold red as well (not colour alone, nor a row colour that dims the key). *@
+                                    <td class="@(r.Kind == ImportRowKind.Refused ? "text-danger fw-semibold" : null)">@KindText(r.Kind)</td>
+                                    <td class="text-break">@Shown(r.CurrentValue, "Default")</td>
+                                    <td class="text-break">@Shown(r.IncomingValue, r.Kind == ImportRowKind.ResetToDefault ? "Default" : "")</td>
+                                    <td class="text-break">@r.Reason</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+
+                @if (_importErrors.Count > 0)
+                {
+                    <div class="alert alert-danger small" role="alert">
+                        <ul class="mb-0">@foreach (var e in _importErrors) { <li>@e</li> }</ul>
+                    </div>
+                }
+
+                @if (!_preview.CanImport)
+                {
+                    <p class="text-danger small">The file can't be imported until the refused settings are corrected in it: nothing is imported while any is refused.</p>
+                }
+                <BusyButton Class="btn btn-sm btn-primary" BusyText="Importing…" Disabled="@(!_preview.CanImport || shown.Count == 0)" OnClick="ImportAsync">Import these changes</BusyButton>
+                <button class="btn btn-sm btn-outline-secondary ms-2" @onclick="Clear">Cancel</button>
+            </div>
+        }
+    </div>
+</section>
+
+@code {
+    /// <summary>Called after an import, so the page reloads the settings.</summary>
+    [Parameter] public EventCallback<string> OnImported { get; set; }
+
+    /// <summary>The largest file the page reads, as the API's import accepts.</summary>
+    private const long MaxFileBytes = 1024 * 1024;
+
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    private AgencyConfigurationDocument? _document;
+    private ConfigurationImportPreview? _preview;
+    private bool _changeStateAndTimeZone;
+    private string? _fileError;
+    private List<string> _importErrors = [];
+
+    private static readonly JsonSerializerOptions ExportJson = new(JsonSerializerDefaults.Web) { WriteIndented = true };
+
+    private async Task ExportAsync()
+    {
+        _fileError = null;
+        try
+        {
+            var document = await ConfigService.ExportAsync();
+            var fileName = $"agency-configuration-{document.ExportedAtUtc:yyyy-MM-dd}.json";
+            await JS.InvokeVoidAsync("authorityDownload", fileName, "application/json", JsonSerializer.Serialize(document, ExportJson));
+        }
+        catch (Exception ex)
+        {
+            _fileError = Failure(ex, "The export failed.");
+        }
+    }
+
+    /// <summary>A refusal's own message, or for anything else a plain one (logged), so the page keeps working.</summary>
+    private string Failure(Exception ex, string what)
+    {
+        if (ex is UnauthorizedAccessException)
+            return ex.Message;
+        Logger.LogError(ex, "Configuration transfer failed");
+        return $"{what} Nothing was changed. Try again, and if it keeps failing, report the time it happened.";
+    }
+
+    private static string SectionText(string section) => section switch
+    {
+        ConfigurationSections.Settings => "Setting",
+        ConfigurationSections.Picklists => "Picklist",
+        ConfigurationSections.Roles => "Role",
+        _ => section,
+    };
+
+    private int Count(ImportRowKind kind) => _preview?.Rows.Count(r => r.Kind == kind) ?? 0;
+
+    private static string KindText(ImportRowKind kind) => kind switch
+    {
+        ImportRowKind.Add => "Added",
+        ImportRowKind.Change => "Changed",
+        ImportRowKind.ResetToDefault => "Reset to default",
+        ImportRowKind.Unchanged => "Unchanged",
+        ImportRowKind.Deactivate => "Switched off",
+        ImportRowKind.Skipped => "Skipped",
+        _ => "Refused",
+    };
+
+    private static string Shown(string? value, string unset) => value is null ? unset : value.Length == 0 ? "(blank)" : value;
+
+    private async Task OnFileSelectedAsync(InputFileChangeEventArgs args)
+    {
+        Clear();
+        var file = args.File;
+        if (file.Size > MaxFileBytes)
+        {
+            _fileError = "The file is larger than 1 MB, so it is not a configuration file this application wrote.";
+            return;
+        }
+
+        try
+        {
+            await using var stream = file.OpenReadStream(MaxFileBytes);
+            _document = await JsonSerializer.DeserializeAsync<AgencyConfigurationDocument>(stream, Json);
+        }
+        catch (JsonException)
+        {
+            _fileError = "The file is not a configuration file: it is not valid JSON.";
+            return;
+        }
+        catch (Exception ex)
+        {
+            _fileError = Failure(ex, "The file could not be read.");
+            return;
+        }
+
+        if (_document is null)
+        {
+            _fileError = "The file is empty.";
+            return;
+        }
+        await PreviewAsync();
+    }
+
+    private async Task OnStateFlagChangedAsync(ChangeEventArgs e)
+    {
+        _changeStateAndTimeZone = e.Value is true;
+        // The old comparison does not hold for the new choice: no Import button until the new one is shown.
+        _preview = null;
+        await PreviewAsync();
+    }
+
+    private async Task PreviewAsync()
+    {
+        _importErrors = [];
+        try
+        {
+            _preview = await ConfigService.PreviewImportAsync(_document!, _changeStateAndTimeZone);
+        }
+        catch (ValidationException ex)
+        {
+            _preview = null;
+            _fileError = string.Join(" ", ex.Errors.Select(e => e.ErrorMessage).Distinct());
+        }
+        catch (Exception ex)
+        {
+            _preview = null;
+            _fileError = Failure(ex, "The file could not be compared with your settings.");
+        }
+    }
+
+    private async Task ImportAsync()
+    {
+        _importErrors = [];
+        try
+        {
+            var result = await ConfigService.ImportAsync(_document!, _preview!.BaseFingerprint, _changeStateAndTimeZone);
+            Clear();
+            await OnImported.InvokeAsync(
+                $"Imported: {result.Added} added, {result.Changed} changed, {result.Reset} reset to the default, {result.Deactivated} switched off, {result.Unchanged} unchanged, {result.Skipped} skipped.");
+        }
+        catch (ValidationException ex)
+        {
+            _importErrors = ex.Errors.Select(e => e.ErrorMessage).Distinct().ToList();
+        }
+        catch (DomainException ex) when (ex.Code == ImportAgencyConfigurationCommand.ConfigurationChangedCode)
+        {
+            // Someone changed a setting since the preview: show the new comparison and let the admin decide again.
+            await PreviewAsync();
+            _importErrors = [ex.Message + " The comparison above is up to date."];
+        }
+        catch (Exception ex)
+        {
+            _importErrors = [Failure(ex, "The import failed.")];
+        }
+    }
+
+    private void Clear()
+    {
+        _document = null;
+        _preview = null;
+        _fileError = null;
+        _importErrors = [];
+        _changeStateAndTimeZone = false;
+    }
+}

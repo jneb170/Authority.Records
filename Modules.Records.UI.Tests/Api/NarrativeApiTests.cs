@@ -68,6 +68,32 @@ public sealed class NarrativeApiTests(ApiTestHost host) : IClassFixture<ApiTestH
         Assert.Contains(holderAccount.DisplayName, problem.GetProperty("detail").GetString());
     }
 
+    /// <summary>
+    /// 1.25 PR 6: a narrative is not deleted while another user edits it under its lock (their save would fail with
+    /// not found): the lock refusal, naming the holder and saying whether the caller may take the lock over. Once the
+    /// holder releases it, the delete goes through.
+    /// </summary>
+    [Fact]
+    public async Task WhileAnotherUserHoldsTheLock_DeleteIs409NamingTheHolder_AndDeletesNothing()
+    {
+        var holderAccount = await host.CreateUserAsync(RoleNames.Officer);
+        using var holder = await host.SignedInAsync(holderAccount);
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor));
+        var id = await AddNarrativeAsync(holder, await CreateIncidentAsync(holder));
+        Assert.Equal(HttpStatusCode.NoContent, (await holder.PostAsync($"/api/v1/narratives/{id}/lock")).StatusCode);
+
+        var problem = await Problem.ReadAsync(await supervisor.DeleteAsync($"/api/v1/narratives/{id}"), HttpStatusCode.Conflict);
+
+        Assert.Equal("record.locked", Problem.Code(problem));
+        Assert.Equal(holderAccount.UserId, problem.GetProperty("lockedBy").GetProperty("userId").GetGuid());
+        Assert.True(problem.GetProperty("canTakeOver").GetBoolean());
+        var saved = await JsonAsync(await holder.PutAsync($"/api/v1/narratives/{id}", new { title = "Statement", content = "Still mine." }));
+        Assert.Equal("Still mine.", saved.GetProperty("content").GetString());
+
+        Assert.Equal(HttpStatusCode.NoContent, (await holder.DeleteAsync($"/api/v1/narratives/{id}/lock")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.DeleteAsync($"/api/v1/narratives/{id}")).StatusCode);
+    }
+
     [Fact]
     public async Task ReadOnlyRole_Gets403ForChanges()
     {

@@ -24,6 +24,10 @@
                 <i class="bi @(_showDeleted ? "bi-list-ul" : "bi-trash3") me-1"></i>@(_showDeleted ? "Show current" : "Show deleted")
             </button>
         }
+        @if (!_showDeleted)
+        {
+            <ExportCsvButton ReadPolicy="@Modules.Records.Application.Abstractions.Permissions.IncidentRead" Command="@(() => new Modules.Records.Application.Printing.Export.ExportIncidentListCommand(new GetIncidentsPageQuery(_appliedFilter, _sortColumn, !_sortAscending)))" />
+        }
         <AuthorizeView Policy="@Permissions.IncidentWrite" Context="createAuth">
             <a class="btn btn-primary" href="/incidents/create"><i class="bi bi-plus-lg me-1"></i>New Incident</a>
         </AuthorizeView>
@@ -153,6 +157,11 @@ else if (_page is not null)
                     <td data-label="Description" class="list-cell-truncate" title="@i.Details.Description">@i.Details.Description</td>
                     <td data-label="Status">
                         <StatusBadge Status="@i.Status" />
+                        @* Supervisor review (roadmap 1.1): a report waiting for a reviewer, or returned to its author. *@
+                        @if (i.ReviewStatus is ReviewStatuses.Pending or ReviewStatuses.Returned)
+                        {
+                            <span class="record-pill ms-1 incident-review-pill"><i class="bi @(i.ReviewStatus == ReviewStatuses.Pending ? "bi-hourglass-split" : "bi-arrow-return-left")" aria-hidden="true"></i><span>@ReviewStatuses.Label(i.ReviewStatus)</span></span>
+                        }
                         @if (i.IsDeleted)
                         {
                             <span class="record-pill record-pill-danger ms-1"><i class="bi bi-trash3-fill" aria-hidden="true"></i><span>Deleted</span></span>

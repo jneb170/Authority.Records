@@ -10,7 +10,9 @@ using Modules.Records.Application.Arrests.Commands.AcquireArrestLock;
 using Modules.Records.Application.Arrests.Commands.TakeOverArrestLock;
 using Modules.Records.Application.Citations.Commands.AcquireCitationLock;
 using Modules.Records.Application.Citations.Commands.TakeOverCitationLock;
+using Modules.Records.Application.Common.Locks;
 using Modules.Records.Application.Common.Locks.CanTakeOverLocks;
+using Modules.Records.Application.Common.Locks.CanTakeOverRecordLock;
 using Modules.Records.Application.Common.Locks.GetLockTakeoverNotice;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Incidents.Commands.AcquireIncidentLock;
@@ -26,6 +28,7 @@ using Modules.Records.Application.Names.Commands.TakeOverNameLock;
 using Modules.Records.Application.Narratives.Commands.AcquireNarrativeLock;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Application.Narratives.Commands.TakeOverNarrativeLock;
+using Modules.Records.Application.PropertyItems.Commands.PropertyItemLocks;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -184,6 +187,42 @@ public sealed class LockTakeoverFlowTests : IDisposable
         Assert.Equal((lieutenant, "Sergeant called out to a scene"), (sergeantsNotice!.TakenByUserId, sergeantsNotice.Reason));
     }
 
+    /// <summary>
+    /// 1.25 PR 7: a user whose lock was taken over and who takes it back in turn holds the lock again, so they are no
+    /// longer told it was taken from them (the notice was stale: a takeover records LockOverridden, not LockAcquired).
+    /// The one it is taken back from is told, and each takeover is still audited once, as LockOverridden.
+    /// </summary>
+    [Fact]
+    public async Task AUserWhoTakesTheLockBack_IsNoLongerToldItWasTaken()
+    {
+        var incidentId = await SeedIncidentAsync();
+        var lieutenant = Guid.NewGuid();
+        AsSupervisor();
+        await Send(new AcquireIncidentLockCommand(incidentId));
+        As(lieutenant, RoleNames.Supervisor);
+        await Send(new TakeOverIncidentLockCommand(incidentId, "Sergeant called out to a scene"));
+        AsSupervisor();
+        Assert.Equal(lieutenant, (await Send(new GetLockTakeoverNoticeQuery(incidentId)))!.TakenByUserId);
+
+        await Send(new TakeOverIncidentLockCommand(incidentId, "Back from the scene"));
+
+        Assert.Null(await Send(new GetLockTakeoverNoticeQuery(incidentId)));
+        As(lieutenant, RoleNames.Supervisor);
+        var lieutenantsNotice = await Send(new GetLockTakeoverNoticeQuery(incidentId));
+        Assert.Equal((_supervisor, "Back from the scene"), (lieutenantsNotice!.TakenByUserId, lieutenantsNotice.Reason));
+
+        using var scope = _provider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var lockTrail = await db.AuditLogReadModels
+            .Where(a => a.AggregateId == incidentId && a.ActionType.StartsWith("Lock"))
+            .OrderBy(a => a.OccurredOnUtc)
+            .Select(a => new { a.ActionType, a.UserId })
+            .ToListAsync();
+        Assert.Equal(
+            [("LockAcquired", (Guid?)_supervisor), ("LockOverridden", lieutenant), ("LockOverridden", _supervisor)],
+            lockTrail.Select(a => (a.ActionType, a.UserId)));
+    }
+
     [Fact]
     public async Task Officer_IsRefusedByDefault_AndTheLockStaysPut()
     {
@@ -268,7 +307,7 @@ public sealed class LockTakeoverFlowTests : IDisposable
         Assert.Equal("record.lock.takeover.free", ex.Code);
     }
 
-    public static TheoryData<string> OtherRecordTypes => ["arrest", "citation", "name", "location", "narrative"];
+    public static TheoryData<string> OtherRecordTypes => ["arrest", "citation", "name", "location", "narrative", "property"];
 
     [Theory]
     [MemberData(nameof(OtherRecordTypes))]
@@ -277,9 +316,13 @@ public sealed class LockTakeoverFlowTests : IDisposable
         var id = await SeedAsync(type);
         AsOfficer();
         await AcquireAsync(type, id);
+        Assert.False(await Send(new CanTakeOverRecordLockQuery(Record(type), id)));
 
+        // The advice agrees with the takeover: offered to the supervisor, then not, once the lock is theirs.
         AsSupervisor();
+        Assert.True(await Send(new CanTakeOverRecordLockQuery(Record(type), id)));
         await TakeOverAsync(type, id);
+        Assert.False(await Send(new CanTakeOverRecordLockQuery(Record(type), id)));
 
         using var scope = _provider.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -301,10 +344,52 @@ public sealed class LockTakeoverFlowTests : IDisposable
         await Send(new AcquireNameLockCommand(nameId));
 
         AsSupervisor();
+        Assert.False(await Send(new CanTakeOverRecordLockQuery(LockableRecord.Name, nameId)));
         var ex = await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
             Send(new TakeOverNameLockCommand(nameId, Reason)));
         Assert.Contains("another agency", ex.Message);
     }
+
+    /// <summary>
+    /// 1.25 PR 6: a record the caller cannot reach answers no, as the takeover refuses it: another agency's arrest
+    /// (the agency filter hides it), and a narrative attached to no record (only its author reaches it), whose access
+    /// check refuses it as not found.
+    /// </summary>
+    [Fact]
+    public async Task ARecordTheCallerCannotReach_IsNotOfferedForTakeover()
+    {
+        Guid arrestId, narrativeId;
+        using (var scope = _provider.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var arrest = new Arrest(_jurisdictionId, _otherAgencyId, null, DateTime.UtcNow.AddDays(-1), "AR-9", null);
+            arrest.AcquireLock(new UserModificationContext(_otherAgencyOfficer), TimeSpan.FromMinutes(30));
+            var narrative = new Narrative(_jurisdictionId, "Note", "Unattached");
+            narrative.AcquireLock(new UserModificationContext(_officer), TimeSpan.FromHours(4), _agencyId);
+            db.Arrests.Add(arrest);
+            db.Narratives.Add(narrative);
+            await db.SaveChangesAsync();
+            (arrestId, narrativeId) = (arrest.Id, narrative.Id);
+        }
+
+        AsSupervisor();
+        Assert.False(await Send(new CanTakeOverRecordLockQuery(LockableRecord.Arrest, arrestId)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new TakeOverArrestLockCommand(arrestId, Reason)));
+        Assert.False(await Send(new CanTakeOverRecordLockQuery(LockableRecord.Narrative, narrativeId)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new TakeOverNarrativeLockCommand(narrativeId, Reason)));
+        Assert.False(await Send(new CanTakeOverRecordLockQuery(LockableRecord.Incident, Guid.NewGuid())));
+    }
+
+    private static LockableRecord Record(string type) => type switch
+    {
+        "arrest" => LockableRecord.Arrest,
+        "citation" => LockableRecord.Citation,
+        "name" => LockableRecord.Name,
+        "location" => LockableRecord.Location,
+        "narrative" => LockableRecord.Narrative,
+        "property" => LockableRecord.PropertyItem,
+        _ => LockableRecord.Incident,
+    };
 
     [Fact]
     public async Task TheLoserOfTwoSimultaneousTakeovers_IsToldInWords()
@@ -406,6 +491,14 @@ public sealed class LockTakeoverFlowTests : IDisposable
                 db.Locations.Add(location);
                 id = location.Id;
                 break;
+            case "property":
+                var item = new PropertyItem(_jurisdictionId, _agencyId, new PropertyItemDetails
+                {
+                    PropertyDescriptionCode = "07", SerialNumberState = PropertySerialStates.None, Description = "Laptop"
+                });
+                db.PropertyItems.Add(item);
+                id = item.Id;
+                break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(type), type, null);
         }
@@ -421,6 +514,7 @@ public sealed class LockTakeoverFlowTests : IDisposable
         "name" => Send(new AcquireNameLockCommand(id)),
         "location" => Send(new AcquireLocationLockCommand(id)),
         "narrative" => Send(new AcquireNarrativeLockCommand(id)),
+        "property" => Send(new AcquirePropertyItemLockCommand(id)),
         _ => throw new ArgumentOutOfRangeException(nameof(type), type, null),
     };
 
@@ -431,6 +525,7 @@ public sealed class LockTakeoverFlowTests : IDisposable
         "name" => Send(new TakeOverNameLockCommand(id, Reason)),
         "location" => Send(new TakeOverLocationLockCommand(id, Reason)),
         "narrative" => Send(new TakeOverNarrativeLockCommand(id, Reason)),
+        "property" => Send(new TakeOverPropertyItemLockCommand(id, Reason)),
         _ => throw new ArgumentOutOfRangeException(nameof(type), type, null),
     };
 
@@ -441,6 +536,7 @@ public sealed class LockTakeoverFlowTests : IDisposable
         "name" => await db.Names.Where(r => r.Id == id).Select(r => r.LockedByUserId).SingleAsync(),
         "location" => await db.Locations.Where(r => r.Id == id).Select(r => r.LockedByUserId).SingleAsync(),
         "narrative" => await db.Narratives.Where(r => r.Id == id).Select(r => r.LockedByUserId).SingleAsync(),
+        "property" => await db.PropertyItems.Where(r => r.Id == id).Select(r => r.LockedByUserId).SingleAsync(),
         _ => throw new ArgumentOutOfRangeException(nameof(type), type, null),
     };
 

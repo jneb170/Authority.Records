@@ -3,13 +3,24 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
+using Modules.Records.Application.Configurations.Transfer;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.Incidents.Queries.FindPossibleDuplicateIncidents;
+using Modules.Records.Application.Involvements.Commands.LinkPropertyInvolvement;
+using Modules.Records.Application.Involvements.Commands.UpdateInvolvement;
+using Modules.Records.Application.Involvements.Commands.UpdatePropertyInvolvement;
+using Modules.Records.Application.Involvements.ReportProperty;
 using Modules.Records.Application.Locations.Commands.CreateLocation;
 using Modules.Records.Application.Locations.Commands.UpdateLocationDetails;
 using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Application.Names.Commands.UpdateNameDetails;
 using Modules.Records.Application.Names.Queries.FindNameMatches;
+using Modules.Records.Application.PropertyItems;
+using Modules.Records.Application.PropertyItems.Commands.UpdatePropertyItemDetails;
+using Modules.Records.Application.PropertyItems.Queries.SearchPropertyBySerial;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.ValueObjects;
 
 namespace Modules.Records.UI.Api;
@@ -92,7 +103,8 @@ public sealed record UpdateIncidentRequest(
     DateTimeOffset? OccurredOn = null,
     string? OccurredOnTimeZoneId = null,
     IReadOnlyList<Guid>? ChargeIdsToAdd = null,
-    IReadOnlyList<Guid>? ChargeIdsToRemove = null)
+    IReadOnlyList<Guid>? ChargeIdsToRemove = null,
+    Guid? ExpectedVersion = null)
 {
     public IncidentDetails ToDetails() => new CreateIncidentRequest(IncidentNum, LocalNum, Description, CfsNum).ToDetails();
 }
@@ -208,7 +220,8 @@ public sealed record UpdateNameRequest(
     string? FingerprintClassification = null,
     string? ModusOperandi = null,
     IReadOnlyList<Guid>? ReviewedMatchNameIds = null,
-    string? NotDuplicateReason = null)
+    string? NotDuplicateReason = null,
+    Guid? ExpectedVersion = null)
 {
     public UpdateNameDetailsCommand ToCommand(Guid id) => new(
         id, NameType ?? string.Empty, LastOrBusinessName ?? string.Empty, FirstName, MiddleName,
@@ -220,7 +233,7 @@ public sealed record UpdateNameRequest(
         PrimaryLocationId, SecondaryLocationId,
         PrimaryPhone, PrimaryPhoneExtension, WorkPhone, WorkPhoneExtension, OtherPhone, OtherPhoneExtension,
         EthnicityId, SkinToneId, IsUnidentified, FingerprintClassification, ModusOperandi,
-        ReviewedMatchNameIds, NotDuplicateReason);
+        ReviewedMatchNameIds, NotDuplicateReason, ExpectedVersion);
 
     /// <summary>Never prints the SSN, licence or FBI number, so the request is safe in a log or exception message.</summary>
     public override string ToString() => $"{nameof(UpdateNameRequest)} {{ NameType = {NameType} }}";
@@ -267,8 +280,8 @@ public sealed record FindNameMatchesRequest(
 }
 
 /// <summary>
-/// An address for the Master Location Index, as on the Locations pages: the body of a create, and of a save, which
-/// like the incident save replaces every field (a field left out is cleared). <see cref="StreetAddress"/> (the street
+/// An address for the Master Location Index, as on the Locations pages: the body of a create (a save's is
+/// <see cref="UpdateLocationRequest"/>, the same fields and the version read). <see cref="StreetAddress"/> (the street
 /// name) and <see cref="City"/> are required; the directions, street type, state and country are picklist item ids
 /// (<c>GET /api/v1/picklists/{type}</c>).
 /// </summary>
@@ -295,12 +308,36 @@ public sealed record LocationRequest(
         PreDirectionId, StreetTypeId, PostDirectionId,
         StateId, CountryId, Zip, AptSuite,
         Coordinates, CommonPlaceName, Comments, Address);
+}
 
-    public UpdateLocationDetailsCommand ToUpdateCommand(Guid id) => new(
+/// <summary>
+/// A save of a location, sent while holding its lock: the fields of <see cref="LocationRequest"/>, every one replaced
+/// (a field left out is cleared), and the version the location was read with.
+/// </summary>
+/// <param name="ExpectedVersion">The <c>version</c> the location was read with. A save over a newer version is a 409
+/// <c>concurrency</c>; left out, the save is not checked.</param>
+public sealed record UpdateLocationRequest(
+    string? StreetAddress,
+    string? City,
+    string? StreetNumber = null,
+    Guid? PreDirectionId = null,
+    Guid? StreetTypeId = null,
+    Guid? PostDirectionId = null,
+    Guid? StateId = null,
+    Guid? CountryId = null,
+    string? Zip = null,
+    string? AptSuite = null,
+    string? Coordinates = null,
+    string? CommonPlaceName = null,
+    string? Comments = null,
+    string? Address = null,
+    Guid? ExpectedVersion = null)
+{
+    public UpdateLocationDetailsCommand ToCommand(Guid id) => new(
         id, StreetAddress ?? string.Empty, City ?? string.Empty, StreetNumber,
         PreDirectionId, StreetTypeId, PostDirectionId,
         StateId, CountryId, Zip, AptSuite,
-        Coordinates, CommonPlaceName, Comments, Address);
+        Coordinates, CommonPlaceName, Comments, Address, ExpectedVersion);
 }
 
 /// <summary>
@@ -308,6 +345,13 @@ public sealed record LocationRequest(
 /// (required, its length) are the command's validator's.
 /// </summary>
 public sealed record ReasonRequest(string? Reason);
+
+/// <summary>
+/// Taking over another user's lock (issue #127): the reason, and the holder the client was shown (1.25 PR 7). With
+/// <c>expectedHolderUserId</c>, a takeover is refused as a 409 <c>record.lock.takeover.conflict</c> when someone else
+/// holds the lock by then, so it never takes the lock from a user the client did not show. Left out, it is not checked.
+/// </summary>
+public sealed record TakeOverRequest(string? Reason, Guid? ExpectedHolderUserId = null);
 
 /// <summary>Submitting a report for review (roadmap 1.1). approveNow: approve it in the same action, where the agency allows self-approval.</summary>
 public sealed record SubmitForReviewRequest(bool? ApproveNow);
@@ -326,6 +370,15 @@ public sealed record ReturnReviewRequest(Guid? ReviewId, string? Comments);
 /// gave. Changes the caller made since their last save were not saved.
 /// </summary>
 public sealed record LockTakenOverResponse(Guid UserId, string? DisplayName, DateTimeOffset TakenAt, string Reason);
+
+/// <summary>
+/// A record's lock as it stands (<c>GET /{id}/lock</c>, 1.25 PR 7), read without taking or changing it: whether a live
+/// lock is held and by whom (<c>lockedBy</c>, named as the lock refusal names them), whether the caller may take it
+/// over now (<c>canTakeOver</c>, the takeover's own checks; false for a free lock or the caller's own), and, when the
+/// caller's own lock was taken over and they have not locked the record since, who took it (<c>takenOver</c>). The same
+/// answers the lock refusal's 409 gives, so a screen can offer a takeover, or explain a lost lock, as soon as it opens.
+/// </summary>
+public sealed record RecordLockResponse(bool IsLocked, LockHolderResponse? LockedBy, bool CanTakeOver, LockTakenOverResponse? TakenOver);
 
 /// <summary>
 /// The incident form as it stands, checked for a report of the same call before or while it is written (roadmap 2.7):
@@ -347,7 +400,9 @@ public sealed record PossibleDuplicateIncidentsRequest(
 /// A save of a narrative's title and text, sent while holding its lock. Like the page's Save it replaces both: the
 /// title is required, and text left out is cleared.
 /// </summary>
-public sealed record UpdateNarrativeRequest(string? Title, string? Content);
+/// <param name="ExpectedVersion">The <c>version</c> the narrative was read with. A save over a newer version is a 409
+/// <c>concurrency</c>; left out, the save is not checked.</param>
+public sealed record UpdateNarrativeRequest(string? Title, string? Content, Guid? ExpectedVersion = null);
 
 /// <summary>Whether a picklist must be filled in on the record pages that use it. A picklist with no setting is not required.</summary>
 public sealed record PicklistSettingResponse(string PicklistType, bool IsRequired);
@@ -516,12 +571,13 @@ public sealed record UpdateArrestRequest(
     IReadOnlyList<Guid>? ChargeIdsToRemove = null,
     NameSnapshotRequest? AtTimeOfName = null,
     string? EntryTimeZoneId = null,
-    Modules.Records.Domain.Common.AmbiguousTimeChoice? ArrestedAtChoice = null)
+    Modules.Records.Domain.Common.AmbiguousTimeChoice? ArrestedAtChoice = null,
+    Guid? ExpectedVersion = null)
 {
     public Modules.Records.Application.Arrests.Commands.SaveArrestPage.SaveArrestPageCommand ToCommand(Guid arrestId, string? socialSecurityNumber) => new(
         arrestId, NameId, ArrestedAt, ArrestTypeId, ArrestNum ?? string.Empty, LocationId, PrimaryIncidentId,
         IncidentIdsToAdd, IncidentIdsToRemove, ChargeIdsToAdd, ChargeIdsToRemove,
-        AtTimeOfName?.ToInput(socialSecurityNumber), EntryTimeZoneId, ArrestedAtChoice);
+        AtTimeOfName?.ToInput(socialSecurityNumber), EntryTimeZoneId, ArrestedAtChoice, ExpectedVersion);
 }
 
 /// <summary>
@@ -570,3 +626,113 @@ public sealed record NameSnapshotRequest(
 
 /// <summary>A narrative to add to an arrest or a citation (they have no supplements).</summary>
 public sealed record CreateRecordNarrativeRequest(string? Title, string? Content);
+
+/// <summary>A configuration file to compare with the caller's agency.</summary>
+/// <param name="Document">The file, as <c>GET /configuration/export</c> returns it.</param>
+/// <param name="ChangeStateAndTimeZone">Take the file's state and time zone; without it the agency keeps its own.</param>
+/// <param name="Sections">The sections to compare; left out, every section the file lists. Import with the same.</param>
+public sealed record PreviewConfigurationImportRequest(
+    AgencyConfigurationDocument? Document, bool ChangeStateAndTimeZone = false, IReadOnlyList<string>? Sections = null)
+{
+    public PreviewAgencyConfigurationImportQuery ToQuery() => new(Document!, ChangeStateAndTimeZone, Sections);
+}
+
+/// <summary>A configuration file to apply to the caller's agency, after its preview.</summary>
+/// <param name="Sections">The sections to import, each one the file lists; left out, all of them. The same as the preview's.</param>
+/// <param name="BaseFingerprint">The preview's <c>baseFingerprint</c>.</param>
+public sealed record ImportConfigurationRequest(
+    AgencyConfigurationDocument? Document,
+    IReadOnlyList<string>? Sections,
+    string? BaseFingerprint,
+    bool ChangeStateAndTimeZone = false)
+{
+    public ImportAgencyConfigurationCommand ToCommand() =>
+        new(Document!, Sections ?? Document?.Sections ?? [], BaseFingerprint ?? string.Empty, ChangeStateAndTimeZone);
+}
+
+/// <summary>
+/// A save of a property item (roadmap 1.10), sent while holding its lock when someone else may hold it. Like every
+/// save it replaces every field of <see cref="Details"/>: a field left out is cleared (<c>serialNumberState</c> left
+/// out is <c>Unknown</c>), and <c>isIdentifiable</c> is required, as on a create. Errors are keyed
+/// <c>Details.SerialNumber</c>, as the body nests them.
+/// </summary>
+public sealed record UpdatePropertyItemRequest(PropertyItemDetailsInput? Details)
+{
+    // Details left out: the command's validator answers it, keyed Details.
+    public UpdatePropertyItemDetailsCommand ToCommand(Guid propertyItemId) => new(propertyItemId, Details!);
+
+    // The serial and owner-applied numbers stay out of logs.
+    public override string ToString() => nameof(UpdatePropertyItemRequest);
+}
+
+/// <summary>
+/// A search of the property index by part of a serial or owner-applied number (a partly legible serial). Sent in a
+/// POST body because a number never travels in a URL. <see cref="Fragment"/> needs at least 4 letters and digits.
+/// </summary>
+/// <param name="Page">1-based. A page past the last returns the last page.</param>
+/// <param name="PageSize">Rows per page, 1 to <see cref="ListPaging.MaxPageSize"/>.</param>
+public sealed record PropertySerialSearchRequest(string? Fragment, int? Page = null, int? PageSize = null)
+{
+    public SearchPropertyBySerialQuery ToQuery() => new(Fragment ?? string.Empty, Page ?? 1, PageSize ?? ListPaging.DefaultPageSize);
+
+    // The fragment stays out of logs.
+    public override string ToString() => $"{nameof(PropertySerialSearchRequest)} {{ Page = {Page} }}";
+}
+
+/// <summary>
+/// A property item put on a report in a role (the agency's <c>PropertyInvolvementRole</c> picklist: stolen, recovered,
+/// seized ...), with what the report says about it. <see cref="InvolvedOn"/> is the date of the loss, seizure or find,
+/// a calendar date (<c>2026-11-20</c>); for a recovery it is the date recovered, and required. The report is the route's.
+/// </summary>
+public sealed record LinkPropertyRequest(
+    Guid? PropertyItemId,
+    Guid? RoleId,
+    [property: JsonConverter(typeof(CalendarDateJsonConverter))] DateTime? InvolvedOn = null,
+    ReportPropertyFactsInput? Facts = null)
+{
+    public LinkPropertyInvolvementCommand ToCommand(string ownerType, Guid ownerId) => new(
+        ownerType, ownerId, PropertyItemId ?? Guid.Empty, RoleId ?? Guid.Empty, InvolvedOn, Facts);
+
+    // The remarks and value stay out of logs.
+    public override string ToString() => $"{nameof(LinkPropertyRequest)} {{ PropertyItemId = {PropertyItemId}, RoleId = {RoleId} }}";
+}
+
+/// <summary>
+/// A save of what a report says about a property item: quantity, total value or unknown, whose estimate, where, the
+/// owner, remarks and drug lines. Like every save it replaces all of <see cref="Facts"/>, drug lines included: a fact
+/// left out is cleared. <see cref="Facts"/> itself is required (a 400 keyed <c>Facts</c>), so a body that sends the
+/// facts flat clears nothing. Errors are keyed <c>Facts.Value</c>, as the body nests them.
+/// </summary>
+public sealed record UpdateReportPropertyRequest(ReportPropertyFactsInput? Facts)
+{
+    // Facts left out: the command's validator answers it, keyed Facts.
+    public UpdatePropertyInvolvementCommand ToCommand(Guid involvementId) => new(involvementId, Facts!);
+
+    // The remarks and value stay out of logs.
+    public override string ToString() => nameof(UpdateReportPropertyRequest);
+}
+
+/// <summary>
+/// A new role or date for an entry on a report. Both are sent: the role is required, and a date left out is cleared.
+/// <see cref="InvolvedOn"/> is a calendar date (<c>2026-11-20</c>).
+/// </summary>
+public sealed record ChangeInvolvementRoleRequest(
+    Guid? RoleId,
+    [property: JsonConverter(typeof(CalendarDateJsonConverter))] DateTime? InvolvedOn = null)
+{
+    public UpdateInvolvementCommand ToCommand(string indexType, Guid involvementId) =>
+        new(indexType, involvementId, RoleId ?? Guid.Empty, InvolvedOn);
+}
+
+/// <summary>
+/// The entry that now holds an index record on a report: the new entry's id, or after a role change the id of the
+/// entry in the new role (a change of the date alone keeps the id).
+/// </summary>
+public sealed record InvolvementIdResponse(Guid InvolvementId);
+
+/// <summary>
+/// The entry a link ended on. <see cref="LinkedToExisting"/> is true (and the answer a 200, not a 201) when the item
+/// was already on the report in that role: the existing entry is answered unchanged, and the facts sent were not
+/// applied. Save them with <c>PUT .../property/{involvementId}</c>.
+/// </summary>
+public sealed record LinkPropertyResponse(Guid InvolvementId, bool LinkedToExisting);

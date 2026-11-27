@@ -3,9 +3,10 @@
 // kept in browser history and proxy logs.
 import { createRoute } from '@tanstack/react-router';
 import { signedInRoute } from '../../routes/base';
+import { NameCreateScreen } from './NameCreateScreen';
 import { NameListScreen } from './NameListScreen';
 import { NameScreen } from './NameScreen';
-import { nameListSearch, withDefaults } from './listSearch';
+import { nameListSearch, newNameSearch, withDefaults } from './listSearch';
 
 const list = createRoute({
   getParentRoute: () => signedInRoute,
@@ -14,6 +15,15 @@ const list = createRoute({
   component: function NameListRoute() {
     const search = list.useSearch();
     return <NameListScreen params={withDefaults(search)} search={search} />;
+  },
+});
+
+const create = createRoute({
+  getParentRoute: () => signedInRoute,
+  path: '/names/new',
+  validateSearch: newNameSearch,
+  component: function NewNameRoute() {
+    return <NameCreateScreen seed={create.useSearch()} />;
   },
 });
 
@@ -26,4 +36,4 @@ const detail = createRoute({
   },
 });
 
-export const nameRoutes = [list, detail] as const;
+export const nameRoutes = [list, create, detail] as const;

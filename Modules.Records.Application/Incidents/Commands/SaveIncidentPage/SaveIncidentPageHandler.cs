@@ -47,6 +47,10 @@ public sealed class SaveIncidentPageHandler : IRequestHandler<SaveIncidentPageCo
             _modificationContext,
             EntryTimeZone.Resolve(request.OccurredOnTimeZoneId, () => _agencyTimeZones?.GetTimeZone(incident.AgencyId)));
 
+        // 1.25 PR 5: a save made against an older version is refused, once the lock has been checked.
+        incident.EnsureVersion(request.ExpectedVersion, "incident");
+        var chargesChanged = false;
+
         if (chargeIdsToRemove.Count > 0)
         {
             var linksToRemove = await _dbContext.IncidentChargeLinks
@@ -59,6 +63,7 @@ public sealed class SaveIncidentPageHandler : IRequestHandler<SaveIncidentPageCo
             }
 
             _dbContext.IncidentChargeLinks.RemoveRange(linksToRemove);
+            chargesChanged |= linksToRemove.Count > 0;
         }
 
         if (chargeIdsToAdd.Count > 0)
@@ -84,13 +89,20 @@ public sealed class SaveIncidentPageHandler : IRequestHandler<SaveIncidentPageCo
                 throw new InvalidOperationException("Only active charges can be linked.");
 
             await ChargeAvailability.EnsureOfferedAsync(_dbContext, _tenantProvider.GetAgencyId(), newCharges, cancellationToken);
+            // Against the occurrence date this save sets (UpdateDetails ran above).
+            await ChargeAvailability.EnsureInEffectAsync(_dbContext, incident, newCharges, cancellationToken);
 
             foreach (var chargeId in chargeIdsToAdd.Except(existingChargeIds))
             {
                 _dbContext.IncidentChargeLinks.Add(
                     new IncidentChargeLink(jurisdictionId, request.IncidentId, chargeId, userId));
+                chargesChanged = true;
             }
         }
+
+        // The charges are saved with the incident, in their own table: changing them is a change to the incident.
+        if (chargesChanged)
+            incident.MarkContentChanged();
 
         await _dbContext.SaveChangesAsync(cancellationToken);
     }

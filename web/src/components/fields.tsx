@@ -14,6 +14,7 @@ import {
   Text,
   TextArea,
   TextField as AriaTextField,
+  type TextFieldProps as AriaTextFieldProps,
 } from 'react-aria-components';
 import { Check, ChevronDown } from 'lucide-react';
 import styles from './fields.module.css';
@@ -63,6 +64,10 @@ export interface TextFieldProps extends FieldChrome {
   multiline?: boolean;
   rows?: number;
   name?: string;
+  /** Only where the dialog pattern puts focus on the field (a dialog that opens to ask for it). */
+  autoFocus?: boolean;
+  /** React Aria's: the key stops here unless the handler calls `continuePropagation()`. */
+  onKeyDown?: AriaTextFieldProps['onKeyDown'];
 }
 
 export function TextField({

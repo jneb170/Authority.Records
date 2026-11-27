@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Abstractions;
@@ -14,6 +15,7 @@ namespace Modules.Records.Application.Names.Commands.CreateName;
 /// default and cannot be overridden unless the agency allows it.
 /// </summary>
 [RequiresPermission(Permissions.NameWrite)]
+[Audited(AuditKind.Change)]
 public sealed record CreateNameCommand(
     string NameType,
     string LastOrBusinessName,
@@ -21,8 +23,8 @@ public sealed record CreateNameCommand(
     string? MiddleName,
     Guid? SexId,
     Guid? RaceId,
-    DateTime? DateOfBirth,
-    string? DriversLicenseNumber,
+    [property: AuditRedact(AuditMask.Token, AuditIdentifier.DateOfBirth)] DateTime? DateOfBirth,
+    [property: AuditRedact(AuditMask.Token, AuditIdentifier.DriversLicenseNumber)] string? DriversLicenseNumber,
     Guid? DriversLicenseStateId,
     int? HeightInches,
     int? WeightLbs,
@@ -30,16 +32,16 @@ public sealed record CreateNameCommand(
     Guid? EyeColorId,
     Guid? SuffixId,
     string? PlaceOfBirth,
-    string? FbiNumber,
+    [property: AuditRedact(AuditMask.Token, AuditIdentifier.FbiNumber)] string? FbiNumber,
     string? LocalNumber,
-    string? SocialSecurityNumber,
+    [property: AuditRedact(AuditMask.Token, AuditIdentifier.SocialSecurityNumber)] string? SocialSecurityNumber,
     bool IsCitizen,
     DateTime? DeceasedDate,
-    string? PrimaryPhone = null,
+    [property: AuditRedact(AuditMask.Token, AuditIdentifier.Phone)] string? PrimaryPhone = null,
     string? PrimaryPhoneExtension = null,
-    string? WorkPhone = null,
+    [property: AuditRedact(AuditMask.Token, AuditIdentifier.Phone)] string? WorkPhone = null,
     string? WorkPhoneExtension = null,
-    string? OtherPhone = null,
+    [property: AuditRedact(AuditMask.Token, AuditIdentifier.Phone)] string? OtherPhone = null,
     string? OtherPhoneExtension = null,
     Guid? EthnicityId = null,
     Guid? SkinToneId = null,

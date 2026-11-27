@@ -105,7 +105,7 @@ Hourly check: scheduled task `trig_01D5NeotP29EVdjGzxYNErBC`.
 
 ## For the owner
 
-- Open from before the sprint: the PC 38.02(a) Class C row (#210); whether to deactivate the
+- (Settled 18:05: #210 decided and closed by #261.) Was open before the sprint: the PC 38.02(a) Class C row (#210); whether to deactivate the
   retired "Fraud" row in existing databases; making "Accessibility crawl" a required check;
   the flaky licence-scan test (QA track will look at it).
 - Branch protection: if "require conversation resolution" is on, declined threads will
@@ -320,3 +320,609 @@ what other decisions are needed: none block the sprint (theme pick, required che
   `/admin/configurations`, routed to Config; the Blazor Modify-mode one above).
 - API: record versions (optional `ExpectedVersion`, 409 on mismatch) is its PR 5, after
   arrests; tell React sessions to send it when it is on `master`.
+
+### 19:26 hourly check, and after
+
+- `master` green through #239. #257 (rule book: required checks, permissions rules, no
+  queue) merged 19:31; the conductor's branch restarts from `master` here.
+- Merged without the queue: #254 (Incidents web spec, 19:27), #260 (Names search and
+  profile, 19:30). Still free to merge: #256, #264, #261. Open in review: #266 arrests
+  API, #267 property on reports, #265 lock take-over, #263 audit pipeline.
+- Model-change hold still on, waiting for #244 (head f1df52b, in CI at 19:30).
+- **Owner decisions 19:25 to 19:30:** a deleted record of any type is hidden from users
+  without that type's delete permission (Permissions D30, in 1.3 PR 4: `incident.delete`,
+  `arrest.delete`, `citation.delete`; narratives `records.delete` plus the owner's read;
+  `name.delete`, `location.delete`, `property.delete` jurisdiction-wide; cases follow
+  their incident; mugshots to be confirmed). When PR 4 merges: tell API, Indices and the
+  React sessions the rule and the permission names.
+- Lock take-over (#265) will change an e2e assertion in the Locations and Names screens;
+  whichever PR merges second fixes it (told both sides).
+- Declined threads for the owner now also on #260 (two: profile waits for settings;
+  `?q=1.50` read as a number by the router).
+- 19:31 to 19:35 merged: #264 (record prints; "Entered by" replaces "Arresting officer",
+  told the owner), #261 (Class C PC 38.02(a) row; #210 closed; follow-up offered to the
+  owner: a row for 38.02(b-1), Opus 5.5 `xhigh` if yes), #245 (settings catalog; rule
+  sent to API, Persistence, Indices, NIBRS, Data, Permissions, Audit, Incidents and now
+  in the rule book). #267 (property on reports) is clean and held with the model PRs.
+- Asked Persistence at 19:36 where #244 stands; release the hold at 19:46 if not merged.
+
+### 19:36 #244 merged; hold released
+
+- #244 (PostgreSQL provider, switched off, tested in CI) merged 19:32 as 52248ef. Hold
+  on model-changing PRs released 19:36 to Permissions (#248), NIBRS (#242), Incidents
+  (#250), Indices (#267), Audit (#263), API, Config and Data, with the rule (now in the
+  rule book). The first Persistence session (Fable 5.2) finished and stopped.
+- Started the continuation: `session_01NCKqUfZDKRwbbxSuFinMdB`,
+  `claude/sprint-postgres-16d-2`, Opus 5.5 `xhigh`, PR 3 (host on PostgreSQL) to PR 8.
+  It will ask for: one hand-started "Demo reset" after its PR 5 and the next checkpoint
+  deploy; a hold plus a deploy of the cutover commit alone at PR 6. Cutover's latest
+  time: 2026-11-28 03:30 UTC.
+- Instants now read back as `DateTimeKind.Utc`, so API responses write them with a
+  trailing `Z`: asked API to check the snapshot and tell the React sessions if a shape
+  changed; asked Audit and Data to check signed rows and printed times.
+
+### 20:26 hourly check
+
+- `master` green on every push run through #273 (14 merges since 19:16, none tested
+  against each other; all green).
+- Merged 19:44 to 20:20: #256 Locations (web), #266 arrests API, #242 NIBRS admin segment,
+  #270 print and export endpoints, #250 report approval (domain and application), #273
+  Arrests (web) spec.
+- Ready or in review: #248 Permissions, #263 Audit, #267 Indices, #268 Incidents (web),
+  #277 Data (last PR of 1.7), #278 API record versions, #279 Incidents review endpoints,
+  #275 NIBRS arrestees, #276 charge row 38.02(b-1), #274 Locations (web), #272 Names
+  (web), #271 Config settings page, #265 lock take-over.
+- New sessions: Persistence continuation `session_01NCKqUfZDKRwbbxSuFinMdB`
+  (`claude/sprint-postgres-16d-2`, Opus 5.5 `xhigh`; doing its PR 5, deploy plumbing,
+  first); charge row 38.02(b-1) `session_01NCKqUiBm4tnEnMZEnD1Zab`
+  (`claude/sprint-charge-3802b1`, Opus 5.5 `xhigh`); Arrests (web)
+  `session_01NCKqUjkruhf3JEf1z1h6Hh` (`claude/sprint-web-arrests`, Opus 5.5 `high`).
+- **Before the 21:30 deploy:** report approval (#250) makes opening an incident need
+  approval by default; the screens are not built. Asked Incidents and QA at 20:18 whether
+  a draft can still be opened on screen (demo agency: self-approval) and whether
+  `check-deploy.js` and the smoke crawl pass. Hold the deploy if a draft cannot be opened.
+- Owner decisions since 19:30: 38.02(b-1) row yes; draft-only delete for arrests and
+  citations, fixed (Permissions D31). Owner has an 18-item list of declined threads
+  (summarised 20:05) and has not yet said which to resolve.
+- Permissions rulings (in its spec; PR 4 unless noted): D30 deleted records hidden; D31;
+  D32 charges are per-agency; D33 restricted records absent from exports; D34 a permission
+  can require another (PR 6); D35 link counts per caller, one audit row per agency.
+- Routed this hour: cross-agency charges read (closed by #248); name-merge count leak
+  (Permissions D35); ten arrests API gaps (API; two are defects: archive impossible after
+  the closer's lock lapses, `ArrestNum` length); `canTakeOver` must be the server's full
+  answer (API); shared pickers to `web/src/components` (Incidents web).
+- To verify: a subagent said declined threads on #242, #244, #246 and #256 are marked
+  resolved although the author wrote "leaving this open for the owner". Check who resolved
+  them; a session must not resolve a thread it declined.
+- Rules now in the rule book on this branch (PR #269): declaring a setting; model changes
+  and PostgreSQL. Still to add: report approval in tests (from #250), the parent-id
+  visibility rule (when #248 merges), the audit marker rule (when #263 merges).
+- 20:26 QA answer: on master f53df0ec a draft incident cannot be opened by any path
+  (Blazor, `/app`, API 422 `incident.review.required`); `check-deploy.js` and the smoke
+  crawl pass. 20:31 asked Incidents for a small PR seeding the demo agency with
+  `ReportApprovalRequired=None` until the screens land, ahead of #279, and to say whether
+  the seeder writes it on an existing database (if not, hand-start "Demo reset" after the
+  deploy). QA re-tests when it merges. **The 21:30 deploy waits for that merge; at 22:30
+  (one-shot reminder `trig_01Mx4Syy4SWgbXdQTn5jgjSR`) deploy anyway and note the gap.**
+- 20:31 relayed to Arrests (web): shared pickers move to `web/src/components/` in
+  Incidents (web) PR 3; it must tell me when its `/app/arrests/new` and
+  `/app/arrests/by-number/{n}` routes are on master (#280), to pass on to Incidents (web).
+- Checked #242, #244, #246, #256 (20:35): no thread is both resolved and declined; all 45
+  threads resolved with a "Fixed" or "Recorded" reply naming a commit. Five were fixed in
+  part with the rest documented or deferred (#242 ORI prefix check left to error 059;
+  #244 fingerprint precision documented with a PR 3 check, unknown provider names still
+  fall to SQL Server until PR 7, re-link-after-soft-delete test deferred to PR 3,
+  `NameDuplicateScanState` not tested separately on PostgreSQL). Nothing to undo.
+- 20:31 #268 merged (702dcd7): start an incident in `/app` (New incident, pickers).
+- 20:37 **#248 merged (4825a63)**: modules and `WhereVisibleTo`. Rule book updated on this
+  branch and broadcast to all working tracks at 20:40. Three declined threads left open
+  for the owner on #248 (was counted as one; the owner's list is now 20). Close-down uses
+  `Demo:DisabledModules` or `PUT /api/v1/modules/{key}` to hide unfinished modules.
+  Permissions PR 3 (agency structure) opens next.
+- 20:34 NIBRS #275: review freeze applied to everything 1.2 writes on an incident; arrest
+  and citation arrestee fields are not frozen; merges when CI is green.
+- 20:42 **Demo fix changed.** Incidents answered (messages crossed): no seed change;
+  on #279 the Blazor Open action submits and approves in one step when `CanApproveNow`
+  (mode SelfApproval, holds `incident.approve`, wrote or changed the report). Accepted.
+  Limit: a visitor cannot open a seeded draft they have not changed. #279 aims to merge by
+  21:15; QA re-tests (new steps sent), then deploy. Asked Incidents whether the seeder
+  writes `ReportApprovalMode=SelfApproval` on an existing database; if not, hand-start
+  "Demo reset" after the deploy. Board text still says "demo agency set to open reports
+  without review"; correct it at the deploy.
+- 20:45 to 20:54 QA rounds 3 and 4 on #248: no leaks. Defects sent to Permissions (20:47,
+  20:54): A1 a switched-off module answers with the role message (Blazor shell, the
+  access-denied redirect, `/app/incidents`; `/app` lands on Incidents and its 404 links
+  there); A2 "No citations recorded" on an incident that has one, module off; B1 false
+  zeros without `arrest.read` ("No arrests recorded", Arrests column 0, API `arrestCount`
+  0). Asked Permissions for the rule wording (recommended: withheld, null in the API,
+  section not rendered; switched-off module is not found), a small fix PR, and the list of
+  API fields that change. **When it answers:** broadcast the rule, tell API (snapshot) and
+  give the React side (landing page, 404 link, column and section) to Incidents (web).
+- 20:49 API plan: #278 ready; PR 6 defects (arrest archive after lock lapse, string
+  lengths, `canTakeOver`); PR 7 arrests parity; PR 8 citations; PR 9 allowed actions;
+  mugshots with names (E). Relayed to Arrests (web) 20:51.
+- QA docs PR #283 (CLAUDE.md and ARCHITECTURE.md catch-up) ready.
+- 20:53 Permissions adopted the withheld-not-zero rule (in the rule book). All fixes in
+  #284 (PR 3, ready in about two hours): prints, Blazor sections and columns, the
+  "switched off" page, `IncidentDto.arrestCount`/`citationCount` nullable. It does not
+  touch `web/src`: each React track hides its own sections; Incidents (web) also owns the
+  `/app` landing page and 404 link when Incidents is off. Told React tracks, Data, Indices,
+  API at 20:57 to 21:00.
+- 20:57 #272 merged (d46d007): names edited under the lock in `/app`.
+- 21:02 **#279 merged (6b5ec701)**: review endpoints and the Blazor one-step Open. The
+  seeder writes agency settings on every start, so the live demo gets
+  `ReportApprovalMode=SelfApproval` at the deploy; **no Demo reset needed**. `/app` opens a
+  report through `POST /incidents/{id}/review/submit` (`approveNow` where
+  `actions.canApproveNow`), relayed to Incidents (web). QA re-testing 6b5ec701 (asked
+  21:03, including the existing-database case); **deploy when QA passes and the master
+  push run is green**. Incidents next: PR 5 Blazor review screens, PR 5b React (in the
+  slot Incidents (web) PR 3 leaves; pass the file names on when PR 3 merges).
+- 21:05 Incidents: the review read already answers per record (`approvalRequired`,
+  `reviewStatus`, `actions.*`); a small PR adds `actions.openNeedsApproval` and
+  `closeNeedsApproval` within the hour. Field names relayed to Incidents (web) and API
+  (PR 9 must agree). Those three sessions now talk directly.
+- 21:10 **Rule: do not chase `master`** (rule book, broadcast 21:11): merge once the three
+  checks are green on a head that contained `master` when the run started, unless what
+  landed since is a migration (and the PR has one), the OpenAPI snapshot (and the PR
+  changes the API), a file the PR changes, or a rule in force it does not follow.
+- 21:12 `master` green at 6b5ec701.
+- 21:14 **Decision (conductor, cautious default; tell the owner):** a protective check
+  (the export's juvenile check, found by Data after #248) reads what it needs to decide
+  regardless of the caller's read permissions, inside tenant and jurisdiction, never
+  outputs it, and withholds when it cannot decide. Data fixes the export in a small PR
+  after #277 (security-review, access reviewer, Permissions confirms the read);
+  Permissions to provide a named decision-only read and a rule-book sentence.
+- Data: #277 follows the hidden-type rule (buttons need the type's read permission). After
+  its final report: brief 1.19 (Opus 5.5 `xhigh`) in a new session.
+- 21:07 QA re-test of 6b5ec701: PASS on every point (new report opens in one step with a
+  self-approval recorded; an existing database gets the settings on start; `/app` shows
+  the reports Open; `check-deploy.js` and smoke pass). Cosmetic: audit rows are inserted
+  approved-first (timestamps right); told Incidents with the deploy result.
+- **21:08 checkpoint deploy started** (`deploy.yml` by hand on `master` 6b5ec701). Result
+  check scheduled for 21:18 (`trig_01GKu4axug8KUkWDh6BT4bLk`). The 22:30 fallback is
+  deleted. Note: times I wrote in messages between 21:00 and 21:16 run about six minutes
+  fast; the clock here is right.
+- **21:18 checkpoint deploy succeeded** at 6b5ec701 (run 45896026636; health and visitor
+  check passed). Next checkpoint 2026-11-27 03:30 UTC.
+- 21:10 #280 merged (Arrests in React: list, record, edit under the lock); not in the
+  21:18 deploy. `/app/arrests/by-number/{n}` live, relayed to Incidents (web). Two
+  declined threads left for the owner on #280: owner's list is now 22 across ten PRs.
+
+### 21:26 hourly check
+
+- `master` green on every push run through #276 (16b6083). Checkpoint deploy done at
+  21:18 (6b5ec701). No session stalled; idle ones are waiting on CI.
+- Merged since 20:26: #268, #248, #272, #279, #280, #276 (charge row 38.02(b-1), 21:20;
+  two declined threads for the owner: list is 24 across eleven PRs).
+- Open: #263 Audit, #267 Indices, #271 Config, #277 Data, #278 API, #283 QA docs, #285
+  Incidents (needs-approval flags) ready; #265, #274, #275, #281 (1.6D PR 5), #282, #284
+  in review.
+- **New sessions (21:28):** 1.9 vehicle index `session_01NCKqUfqBzvdNLxyV27Kd7U`
+  (`claude/sprint-vehicle-19`, Opus 5.5 `xhigh`: existing `CitationVehicle` data and a
+  legal document); 1.18 protection orders `session_01NCKqUhVNTDCtkWSiFDj1g1`
+  (`claude/sprint-protection-orders-118`, Opus 5.5 `xhigh`). Both spec-first; both build
+  their own `/api/v1` paths and React screens. Charge row session
+  `session_01NCKqUiBm4tnEnMZEnD1Zab` finished.
+- Follow-ups from #276 routed: effective dates on seed and agency charges (NIBRS, small PR
+  after #275); empty "DPS code" cell on prints (Data); `SearchChargesHandler` LIKE escape
+  (QA, small PR, and check the other LIKE searches).
+- Still to start as capacity allows: 1.19 (Data, after its 1.7 report), 1.16 warrants and
+  1.17 field interviews (better after 1.9's first slices), 1.13 organization index, 1.11
+  evidence custody (`xhigh`), injectable clock (backlog; touches many files, hold until
+  fewer branches are open).
+- Waiting for answers: Permissions (decision-only read method and rule sentence; #284
+  about two hours from 20:53); Incidents (web) (shell file for the "switched off" page and
+  landing rule; file names when #282 merges); Audit (#263 merge, then the `[Audited]`
+  marker rule to broadcast, Data and the two new sessions included).
+- 21:27 #267 merged (bc0bd1f): property on reports (application layer). Indices next:
+  PR 3b (owner link, owner search, `PropertyStolenNotice` setting, demo data). Told the
+  1.10 and 1.9 sessions to agree how a stolen or recovered vehicle is recorded (once, not
+  as property and again as a vehicle) before the 1.9 spec merges.
+- 21:35 Permissions: `ReadToDecide(access)` (beside `WhereVisibleTo`; pins the agency,
+  lifts only soft delete, ignores read permissions and module switches) goes into #284;
+  spec D36. **When #284 merges, add to the rule book and broadcast:** "A protective check
+  (withholding, marking or restricting a record because of a linked record) reads what it
+  needs through `ReadToDecide(access)`, never `WhereVisibleTo` and never a bare
+  `IgnoreQueryFilters`. Its values only decide and are never shown or exported, and the
+  check fails closed when it cannot read (spec D36)." Dashboard counts are nullable too.
+- 21:36 #271 merged (1683f48): Agency Settings page by area and
+  `/api/v1/configuration/settings`. Config next: PR 4a, export and import of settings.
+- 21:51 **#265 merged (5a616c96)**: lock take-over in the React `LockBanner`. Session
+  `session_01NCKqUjPBvxpLATpYiqoWDc` finished. One declined thread for the owner (list: 25
+  across twelve PRs). Its six server lock gaps sent to API (21:54); screen follow-ups
+  (`holder.userId`, Modify shortcut on a held record) sent to the four React sessions.
+- 21:52 **#278 merging** (record versions). Rule in the rule book; React sessions told to
+  send the version the edit began with. **Make `expectedVersion` required before the
+  sprint ends** (API track, once every screen sends it).
+- API PR 6 (not yet up): narrative delete refused under another user's lock; archive needs
+  a final arrest (`arrest.archive.not-final`); `canTakeOver` full answer; string lengths.
+- Small fixes with QA: LIKE escape in charge search; `/admin/nicknames` button contrast
+  and making the a11y crawl see the page with rows.
+- Names (web) #287 draft: create with search-before-create.
+- 21:53 PR #269 marked ready, head ad0f2d40 (master merged in); merge when the three
+  checks are green (reminder 22:10, trig_019HibGefP8yWs4VPdiVT8Cj). No pushes until then.
+- 21:53 API plan after #265's gaps: PR 6 defects (gap 5, narrative delete under lock,
+  archive needs a final arrest, string lengths) waits on #278; PR 7 locks (GET /{id}/lock,
+  takenOver on the acquire refusal, expectedHolderUserId, stale take-over notice); then
+  arrests parity, allowed actions, name tools, slice F, slice G.
+- 21:54 **Second API session** `session_01NCKqUjFmwigY47FNFP6sEE`
+  (`claude/sprint-api-125-citations`, Opus 5.5 `xhigh`): slice C citations, then slice D
+  cases, taken from the first API session's queue so React citations and cases are not
+  last. First API session told at 21:56 (hand over notes; update the spec's plan).
+  When citations endpoints merge: start "Citations in React" (Opus 5.5 `high`).
+- 21:55 #288 merged (013dbdb): export and import of agency settings (Config PR 4a). One
+  declined test-gap thread for the owner (list: 26 across thirteen PRs). Settings export
+  not audited yet: told Audit 21:58. Config next: PR 4b, picklists and roles in the file.
+- 21:58 asked Audit what #263 is waiting on (ready since before 20:26).
+- 21:58 **MERGE HOLD for #263.** #263's `RequestAuditCoverageTests` fails for any request
+  without its audit annotation, so each merge that adds a request sent it round again
+  (#267 at 21:45, then #288). Told API, NIBRS, Data, Permissions, Config, Incidents,
+  Indices, Persistence-2, QA: no merge that touches `Modules.Records.Application`,
+  `Modules.Records.UI/Api`, a migration or `web/openapi/v1.json` until lifted; documents
+  and `web/`-only PRs may merge. Audit: merge master, annotate, push, send the head, merge
+  when green, then send the merge commit and the marker rule. Lift by 22:25, at the latest
+  22:40 (reminder set). **On lift: broadcast the marker rule to every server-side session
+  and the three new ones (1.9, 1.18, API citations).**
+- 21:57 Indices #286 (PR 3b: owners on property involvements, stolen notice) ready, held.
+  Property/vehicle agreed: vehicle index owns VIN, plates, make/model, registered owner;
+  NIBRS loss facts stay on PropertyInvolvement; vehicle-coded PropertyItem gets a nullable
+  VehicleId after the Vehicles table merges. Indices starting PR 4 (property endpoints).
+- QA: LIKE-escape fix ready, held; nicknames contrast fix as its own PR after #283.
+- 22:00 Config found: `SetAgencyRolePermissionsCommand` has no escalation guard (admin.roles
+  can grant permissions the caller lacks); its import (PR 4b) refuses that. Sent to
+  Permissions to rule on; **put the decision on the owner's list when it answers.**
+- 22:04 Audit: #263 final head bff783db in CI (started ~22:01). Asked API to hold #278
+  too. Permissions has #284 pre-annotated on a scratch merge (19 requests, 10,834 tests).
+- 22:05 **Permissions D37** (owner's list, on the board): nobody grants a permission they
+  do not hold; one rule for the Roles page, PUT /roles and the settings import; Super and
+  seeded defaults excepted. Built after #284 unless the owner rules otherwise.
+- 22:04 QA: fix `web/e2e/lock-takeover.spec.ts` (helper `setAgencySetting` broken by #271;
+  use the settings API); CI does not run Playwright, QA runs e2e each round.
+- 22:05 Persistence: #281 (1.6D PR 5, deploy plumbing: `db` container, postgres env files,
+  snapshot of both stores, memory lines in the deploy log, detached rollback) ready soon;
+  touches only `deploy/aws`, workflows and documents. **After it merges: at the next
+  checkpoint deploy read the db-healthy and memory lines, then hand-start one "Demo
+  reset", and tell Persistence whether both passed** (the cutover waits for both).
+- 22:06 **Required check red.** The "Accessibility crawl" check also runs the React e2e
+  suite (`a11y.yml`); `web/e2e/lock-takeover.spec.ts:155` fails on every head containing
+  master 5a616c9 or later (#271 rebuilt the settings page that #265's test drove through
+  `setAgencySetting`). I had wrongly told QA and the owner that CI does not run
+  Playwright. QA fixed the helper in one commit, 7769dcd1 (through the settings API), on
+  #283; ready PRs cherry-pick it. Hold for server-side PRs extended to 23:00 at the latest.
+- 22:08 QA's full e2e run with the fix: 42 tests, 41 passed, 1 skipped by design.
+- 22:15 Locations (web): #274 adopts take-over; follow-up PR after #278 to send
+  `expectedVersion`. API told to set `expectedVersion: null` in `toLocationRequest` if
+  #274 lands first.
+- **22:21 #263 merged (2c2f2130)**: audit on every MediatR request, with the e2e fix.
+  **Hold lifted 22:22.** Marker rule broadcast to API (both), NIBRS, Data, Permissions,
+  Config, Incidents, Indices, QA, 1.9, 1.18, and written into the rule book. Order asked
+  for among migration PRs: #284 first, then #286 (Indices waits for my word), then #275
+  (NIBRS waits for both); go-ahead regardless at 23:00 and 23:10. #278 first among
+  snapshot PRs. Audit next: PR 4 (sign-ins, accounts, admin, prints and exports; the
+  arrest finalise change row; maybe move the settings export to Export).
+- **22:24 #269 merged (e6311e83)**: the rule book on `master` now has every rule to 21:55.
+  Next rule-book PR opened from this branch with the audit and crawl-check rules.
+- Still to announce: `ReadToDecide` (when #284 merges); the shell file for the "switched
+  off" page (Incidents (web)); API lock additions 1, 3, 4 (API PR 7).
+
+### 22:26 hourly check
+
+- `master` green on push runs through #269 (e6311e83); #282's run in progress. Note: push
+  runs do not include the Accessibility workflow (pull requests only), which is why
+  `master` looked green while the crawl check was red for every PR. Asked QA (22:32) to
+  add `push` on `master` to `a11y.yml` and to check that run first in every round.
+- Merged since 21:26: #267, #271, #265, #288, #263 (22:21), #269 (22:24), #282 (22:25).
+- Open: #278, #277, #285, #284, #286, #283, #290 ready; #274, #275, #281, #287, #289,
+  #291, #292, #293 in review or draft. Merge order asked for: #278 (snapshot), #284 then
+  #286 then #275 (migrations).
+- No session stalled. Three new sessions are producing: 1.18 spec PR #290 (ready), 1.9
+  spec PR #291, API citations writing handlers.
+- 22:24 Audit admitted hand-merging the two model snapshots in #263 (against the runbook);
+  both match the model and neither is deployed. Ruling: leave it; Audit tells Persistence
+  about the ordering and adds a pending-model-changes check in its PR 4; the settings
+  export moves to `AuditKind.Export` there.
+- 22:25 #282 merged (b47b2dc8): lifecycle, readiness, banners, deleted list, by-number in
+  `/app`. File names for the review slot sent to Incidents; shared pickers now in
+  `web/src/components/`, told Arrests (web).
+- Owner's list: D37 (role grants), the declined findings (about 25 across twelve PRs; to
+  recount exactly when asked), ruleset settings to re-enable at the end.
+- 22:39 QA rounds 5 and 6 on 2c2f2130: all pass (10,380 tests, e2e 42/41/1 skipped, crawl
+  clean; #276, #280, #271 confirmed; audit rows for every request kind). Finding: a name
+  search stores Phone in clear in the audit criteria. Ruling: redact (new Phone kind);
+  sent to Audit 22:41. Nit to Config: refusal message names the key, not the title.
+- 22:42 1.18 spec merged (#290). Routed: slot in `NameScreen.tsx` (Names web); `RecordAccess`,
+  juvenile masking never hiding an order, `protection-order.confidential` in the
+  separation rule (Permissions). Decision: the Blazor name page gets one read-only line
+  (count and most urgent status, link to `/app/names/{id}`), nothing more.
+- **22:45 Audit leak found by the 1.9 session:** identifiers inside Domain types reach the
+  trail in clear (`PropertyItemDetails.SerialNumber`, `OwnerAppliedNumber`); the coverage
+  test walks only Application types and its regex lacks Serial and Vin. **Asked Audit for a
+  small fix PR now, on master before the 03:30 deploy** (safe-by-construction walker,
+  wider regex, property requests with the 1.10 session, the phone fix, a marker test over
+  every request type). Audit to say by 02:00 if it cannot make 03:00. **At the 03:30
+  checkpoint: confirm that fix is on master before deploying, or decide.**
+- 1.9: spec #291 merging; D24 one property involvement names the vehicle
+  (`PropertyItem.VehicleId`); PR 2a next (aggregate, plates, VIN rules, permissions, module
+  `vehicles`). Vehicles will want a print and an export from Data later (its PR 5).
+- 22:43 **#278 merged (9a161411)**: record versions. React sessions told to send the
+  version the edit began with; the location save has its own body `UpdateLocationRequest`.
+  API to make `expectedVersion` required before the sprint ends (after read models carry
+  their version), on my word that every React screen sends it.
+- 22:50 Audit: #295 open (1.4 PR 4a, sign-in audit: every log-on outcome, a `sid` per
+  session). Rulings placed: phone and e-mail Token, street address and free text Omit,
+  person names stay in clear (recorded in the spec), tokenizer real in PR 5, settings
+  export to Export in 4d, pending-model-changes tests for SQL Server and AuthDbContext.
+- 22:55 **Audit leak, corrected impact:** `AuditBehavior` keeps criteria only for Search,
+  List, AuditRead and Admin queries, so Change commands (the property serial example)
+  never reach a row; no serial is stored on `master`. The phone in the name search is.
+  Fix goes into #295 as its own commit (Audit can push only one branch): nested values of
+  non-Application types written as "not recorded", identifier-named properties masked even
+  without the attribute, wider name list, the phone fix, a marker test over every request
+  type. Indices adds `PropertyItemDetailsInput` separately (welcome, not blocking).
+  **Still: #295's redaction commit on `master` before the 03:30 deploy; Audit says by
+  02:00 if not.**
+- #284 not merged at 22:50 (new head 808dd4cd at 22:35, in CI). Go-ahead to Indices at
+  23:00 and NIBRS at 23:10 regardless.
+- 22:50 #284 needs one more CI round (took #278's migration, snapshot and ten shared
+  files); expects to merge about 23:15. **Second short hold (22:54):** PRs that carry a
+  migration or change the OpenAPI snapshot stay off `master` until #284 is in, 23:30 at
+  the latest (reminder `Release the hold for #284`): Indices #286, NIBRS #275 (after
+  #286; regardless at 23:45), Incidents #285, API PR 6, Config #292, Audit #295. On
+  release: broadcast `ReadToDecide` and the nullable counts.
+- 22:55 Owner asked for a roadmap summary as a PDF with graphics: built and sent
+  (scratchpad `report/authority-records-roadmap-progress-2026-11-26.pdf`, generator
+  `report/build_report.py`; four pages: headline numbers and sprint clock, roadmap by
+  tier, the go-live gate by slices, React and what to watch). Figures at 23:00: 56 PRs
+  merged, 11 of 29 tier 1 items in work, gate slices 29 merged, 8 in review, 36 to build.
+- 22:54 to 23:00: QA #283 merged (ed0ca313), #298 open (charge search, nicknames
+  contrast); Config holding #292 (snapshot); Incidents (web) #294 narratives in CI, sends
+  `expectedVersion`, fixed a `useRecordLock` leak; Arrests (web) #289 merged (4549ed97:
+  change the arrestee, link incidents under the lock), one declined thread for the owner.
+- 23:00 API gap 13 (typed search text in URLs): API PR 9 adds POST forms for incident,
+  arrest, name and location searches. **Ruling 23:27:** the Audit track builds the
+  free-text audit mask (SSN- and phone-shaped runs replaced by tokens, term otherwise
+  readable), in #295 or 4b; API uses the attribute in PR 9 and does not wait for it.
+- 23:15 Owner asked for a second PDF, tiers 1G to 6: sent
+  (`report/authority-records-roadmap-later-tiers-2026-11-26.pdf`, generator
+  `report/build_later_tiers.py`), and the first re-issued with tier 2 and tier 5 counts
+  corrected (2.1 licence scan is partly built since #202; 5.2 and 5.4 partly delivered).
+  QA asked to correct the roadmap table's status column for 2.1, 2.6, 5.2, 5.4.
+- 23:08 QA #298 merged (8d760f17): charge search LIKE escape, outline-warning contrast,
+  nicknames crawl entry. Next QA PR: `a11y.yml` push trigger and roadmap status fixes.
+- **23:10 #284 merged (c7901bf9)**: agency structure, the QA fixes for #248 (switched-off
+  pages, withheld counts), `ReadToDecide`. **Hold released 23:12**: Indices #286 goes
+  first among migrations, NIBRS #275 after it (regardless at 23:45), snapshot PRs (#285,
+  #297, #292, #295) at once. Rules added to the rule book (decision-only reads; agency
+  structure) and broadcast.
+- **Live hole reported by Permissions (fixed in its next PR, 4a):** through the Users
+  page a holder of `admin.users` can add themselves to a role with permissions they lack,
+  and, because Identity roles are global, an administrator of agency A can make a user of
+  agency B an Admin there. PR 4a applies D37 to user-role assignment. Told the owner;
+  asked Permissions to land it as early as it can and say by 02:00 if it will miss the
+  03:30 deploy. Note: times I wrote in messages around 23:00 ran about twenty minutes
+  fast; use `date -u` before writing a time.
+- 23:11 Permissions: the user-role hole predates the sprint (global Identity roles since
+  #66 in May; per-agency role permissions since 2026-11-25). **#300** (draft) carries only
+  D37: the role-edit guard and the user-role assignment guard; expected on `master` well
+  before 02:00. D30 to D32, D35 and the older leaks follow in the next PR. Also asked
+  (23:14) for the agency's not-enabled modules on `/auth/me`, for the `/app` switched-off
+  page (Incidents (web) shell PR answers "not found" until then).
+- 23:14 Audit: #295 ready (sign-ins plus the redaction commit c63add4c: non-Application
+  nested values "not recorded", identifier-named values masked without the attribute,
+  phone/e-mail/DOB Token, addresses Omit, names kept; marker test over every request;
+  `MigrationSetModelTests`). Reviews and CI running; expected well before 03:00. The
+  free-text search mask is not in it yet (asked 23:07; confirm where it lands).
+- 23:16 Data: #277 green three times, still chasing shared page files. **Tie-breaker added
+  to the rule book:** after three green rounds, a clean trial merge plus a local run of
+  the affected tests is enough. Data's fix PR (juvenile check through `ReadToDecide`, DPS
+  dash) opens after #277; then its 1.7 report; **then brief 1.19 in a new session.**
+- 23:12 Owner asked for the share of Fable use: about 10% of session-hours so far (the
+  conductor and the 1.6D plan session; 12 of 116 session-hours), 40% Opus `xhigh`, 50%
+  Opus `high`; about 5 to 6% for the rest of the sprint; about 5% going forward under the
+  CLAUDE.md rules. Estimates, no token meter.
+
+### 23:26 hourly check
+
+- `master` green on push runs through #294 (e28e4a1a); #299's run in progress. From #299
+  the Accessibility workflow also runs on pushes to `master`: check that run too.
+- Merged since 22:26: #290, #278, #283, #289, #298, #284 (23:10), #294 (23:18), #299
+  (23:24: `a11y.yml` push trigger, roadmap status fixes).
+- Open: ready #277, #285, #286, #292, #295, #297; draft or in review #274, #275, #281,
+  #287, #291, #293, #296 (citations API), #300 (D37 guard), #301 (Arrests web), #302
+  (narrative take-over).
+- No session stalled. Idle ones wait on CI.
+- QA reproduced the user-role hole on c7901bf9 (two cases; cause in
+  `UserManagementService.UpdateAsync` "Sync roles"; create may share it). Passed to
+  Permissions; #300 refuses both, covers create, rule in the application layer
+  (`UserRoleAssignmentRule`) with `UserRoleWriteCoverageTests`. QA re-runs on merge.
+- Incidents (web): #294 merged; shell PR builds `web/src/layout/areas.ts`
+  (`landingEntry`, `requireRead` in each area route's `beforeLoad`). **When it merges,
+  tell the other React tracks to add `requireRead` to their routes.**
+- **Before the 03:30 deploy, confirm on `master`: #295 (audit redaction) and #300 (role
+  guard).** If #281 (deploy plumbing) is in, read the db-healthy and memory lines and
+  hand-start one Demo reset afterwards.
+- 23:28 #285 merged (ea46dbab): `openNeedsApproval` and `closeNeedsApproval` on the review
+  read. Incidents next: PR 5 Blazor review screens (built, opening), then PR 5b React slot.
+- 23:33 QA round 7 on c7901bf9: #284's fixes pass on the classic pages; agency structure
+  passes; React e2e 47/46/1. Still open (sent to Permissions 23:35 for the PR after #300):
+  a route under a switched-off module answers a plain 403 with no module code, so `/app`
+  still shows the role message; three nits (visitors as "Unknown user" in unit members;
+  bad shift time gets a generic 400; Supervisor may move an owning unit). Decision: a11y
+  push runs get `cancel-in-progress` off so each merge has a result (QA, small PR).
+  #277 appears merged (QA saw its push run); QA to re-check the logo upload for 5.2.
+- 23:34 **#286 merged (9999a06e)**: owners on property involvements, stolen notice. NIBRS
+  told GO for #275 at 23:36. Indices next: `PropertyItemDetailsInput` (audit), then PR 4,
+  the `/api/v1/property` endpoints (reviewed locally).
+
+### 2026-11-27 00:02: restart after the account's usage limit
+
+- **Every track stopped between 23:36 and 23:57 UTC** when the account's usage limit was
+  reached (15 sessions showed `failed`; 1.9 and Locations (web) idle on open PRs). The
+  owner said at about 00:00 that usage had reset. At 00:04 I sent each of the 17 working
+  sessions a restart message: check what was in flight (a tool call may have been cut
+  off), then continue, with its priority and what merged meanwhile.
+- `master` at 9999a06e (#286, 23:33) is green on both workflows: Build & Deploy and
+  Accessibility (crawl and e2e), the first push run of the latter to finish. Nothing
+  merged between 23:34 and 00:04.
+- Lost time: about 25 to 30 minutes per track. **If sessions show `failed` again, the
+  cause is likely the same; restart them the same way and tell the owner.** The hourly
+  check must look at `status_bucket` for `failed`, not only at stalled timestamps.
+- Unchanged deadlines for the 03:30 deploy: #295 (audit redaction) and #300 (role guard)
+  on `master`; both sessions say by 02:00 if not. #281 (deploy plumbing) only if merged by
+  03:00 with its merge report, otherwise 09:30.
+- 00:04 to 00:10 restart replies: no session lost work; several lost a review agent or a
+  CI run to the limit and are re-running it.
+  - Permissions #300: security review found no bypass but nearby gaps, fixed with tests
+    (account takeover by password/MFA reset or reset e-mail change; a demoted admin's
+    stale tab; role names in the wrong case; save order). Documented, not fixed: a
+    permission no role holds cannot be given back inside the agency; agency creation gives
+    its creator default roles unchecked (next slice). Merge expected about 00:45.
+  - Audit #295: free-text mask `[AuditRedact(AuditMask.FreeText)]` is in (SSN and phone
+    shapes in search terms); page-flow test fixed; reviews done; merge expected about 01:00.
+  - Persistence #281: review finished, new head fe00e62 in CI, merges in 25 to 40 minutes
+    with its merge report; PR 3 (host on PostgreSQL) reviewed next.
+  - Data: #277 merged (19d5f4c4, on the tie-breaker); fix PR **#306** open and green
+    (juvenile check and JUVENILE mark through `ReadToDecide`, DPS dash); logo upload exists
+    on the Configurations page since #277, no `/api/v1` route for it yet. Final 1.7 report
+    after #306. **Then brief 1.19.**
+  - NIBRS #275: master merged, migration regenerated, its one CI run started.
+  - API citations #296 green, merging; then cases. Noted for API-1: a deleted record keeps
+    its deleter's lock (every type).
+  - Config #292 green, merging; PR 5 (new-agency setup) review found an account-takeover
+    path that #300 already closes: told to build on #300's rule, not duplicate it.
+  - Indices #307 open (property serials masked in audit criteria); PR 4 (property API)
+    ready behind it. 1.18 PR 2 is #303, green, last review re-running. Arrests (web) #301
+    green, review round 2 re-running. Locations (web) #274 re-running CI.
+- 00:05 QA: #305 merged (afa9d92e): a11y push runs no longer cancel each other. Master's
+  Accessibility run for 9999a06e passed. Round 8 started.
+- 00:08 **1.7 finished** (Data): #306 merged (671311cc). Seven PRs: #231, #243, #255, #264,
+  #270, #277, #306. Follow-ups routed 00:10: juvenile names in free text in exports
+  (Permissions PR 4); `/api/v1` route for the print logo (Config, small); Print and Export
+  buttons in `/app` (Incidents (web) builds the shared buttons after its shell PR, then
+  the other React tracks add theirs). Data session `session_01NCKqUg183zJbNoUrByRj27`
+  stopped.
+- **00:06 new session: 1.19 records release and redaction**
+  `session_01NCKqUjZ8iNiqBC98FCVt4Q` (`claude/sprint-release-119`, Opus 5.5 `xhigh`),
+  spec-first. Permissions to send it the restriction model when PR 4's design settles.
+- 00:07 rule book: a clean addition to a shared append-only list (`a11y.js` route list,
+  `router.tsx`, `navigation.tsx`, `permissions.ts`) does not restart the checks (asked by
+  Names (web) for #287).
+- Restart replies still missing at 00:12: API-1, Incidents, Incidents (web).
+- 00:07 to 00:15: Incidents #304 (Blazor review screens) in CI; API-1 #297 merged
+  (4277eda7, defects), PR 7 locks next, then arrests parity, then "PR 15" POST searches;
+  Incidents (web) #302 merged (d9d7210f, narrative take-over), shell PR is **#308**
+  (`web/src/layout/areas.ts`: `requireRead` in each area route's `beforeLoad`,
+  `landingEntry`). **When #308 merges, tell the React tracks to add `requireRead`.**
+  All 17 restarted sessions have reported; none lost work.
+- 00:20 Config: the account takeover of a jurisdiction admin (no home agency) by the first
+  Admin of an agency they created is reachable on `master`, and #300's rule may pass it.
+  Sent to Permissions 00:21: one clause in `UserRoleAssignmentRule` (a user with no home
+  agency is managed by Super only), in #300 if it fits before 02:00, else first in the
+  next PR. QA to reproduce and re-run it.
+- **00:22 flaky required check** (QA, on 4277eda7): `web/e2e/incident-lifecycle.spec.ts:28`
+  fails about 1 run in 3 with a 404 console error; cause `LifecycleBar.tsx` removing the
+  readiness and review queries while their observers are mounted. Incidents (web) fixing
+  it now on #308 (20 local runs first); QA carries it if #308 cannot merge in half an
+  hour. Told all tracks at 00:25: a red crawl check on that test alone gets one re-run.
+- 00:23 Names (web) #287 merged (89bc535): create a name with search before create. Its
+  closing PR is next (record versions, the `profileSections` slot, docs).
+- **00:27 #281 merged (f2f82c56)**: 1.6D PR 5, deploy plumbing. **The 03:30 deploy is the
+  first through the new `deploy.sh`** (the image is still SQLite; no data moves). What to
+  do at the checkpoint, from the Persistence track:
+  - If the db container comes up, the Deploy step's log shows "The database is ready:
+    16.x", the snapshot, "/health reports ...", and a block "Memory on the host (MB) and
+    per container:" (`free -m` and `docker stats`). **Send Persistence that block** (gate 1
+    of the cutover). Memory floor, read from the "available" column of the `Mem:` row:
+    600 MB or more, go; 300 to 600, tell Persistence before the cutover; below 300, stop.
+  - If it does not come up, the log shows "Starting the database container.", "The
+    database did not become ready. Recent logs ...", "The database is not ready, so the
+    deploy stops here.", a second attempt and a warning (expected on this first deploy),
+    the memory block, and the step fails. Safe if there is no "Container
+    authority-records-app-1 Stopping" line, no snapshot lines, and `/health` still reports
+    the previous commit. Nothing to do on the host; send Persistence the step's log.
+  - **After a successful deploy, hand-start "Demo reset" once** (`demo-reset.yml`,
+    `workflow_dispatch`) and send Persistence pass or fail and the `free -m` block.
+  - Persistence next: PR 3 (host on PostgreSQL), reviewed; then PR 4.
+
+### 2026-11-27 00:26 hourly check
+
+- No session `failed` or stalled since the 00:04 restart. 18 working (1.19 added).
+- `master` tip 2340f53f. Accessibility push runs green through #306 (671311cc); runs for
+  #287, #281, #291, #307 in progress (they take 14 to 20 minutes with the runners busy).
+- Merged since 23:26: #285, #277, #286, #305, #297, #302, #306, #287 (89bc535), #281
+  (f2f82c56), #291 (564dd2e1, 1.9 spec), #307 (2340f53f).
+- Open and close to merging: #300 (about 01:00), #295 (about 01:00), #304, #292, #296,
+  #275, #274, #301, #303, #308; my #293 (rule book).
+- 00:24 Config: two more e2e failures on #292's crawl (`arrests.spec.ts:189`,
+  `incident-create.spec.ts:34`: search pickers time out on first use). QA investigating
+  ahead of round 8 (server slowness after #263/#298, or the tests); not to lengthen a
+  timeout without cause.
+- 00:26 rule book: any `.md` file is a shared document (asked by Incidents for #304);
+  broadcast to API (both), Permissions, Audit, NIBRS, Config.
+- 00:35 Permissions: the jurisdiction-admin case is in #300 (`ManagedBySuperOnly`).
+- **Next: merge #293 when green so the rule book on `master` has tonight's rules; 03:30
+  checkpoint deploy with the steps above.**
+- 00:28 QA round 8 on 4277eda7: all pass (#285, #294, #289, #277 logo). Ruling 00:30:
+  linking or unlinking an arrest or citation to a **Voided** incident is refused in the
+  domain; Archived follows the Incident aggregate's own rule. Built in API PR 8
+  (`IncidentLinkRules`: `record.voided`, `record.archived`); search filter
+  `excludeVoidedAndArchived` lands with the API search PR. Arrests (web) #311 leaves
+  voided incidents out of the picker.
+- 00:28 to 00:45 merged: #301 (d28104e9, Arrests web: location, charges, versions), #303
+  (d272af3a, protection orders application layer), #309 (07ba870b, API lock additions:
+  `GET /{type}/{id}/lock`, `takenOver` on the refusal, `expectedHolderUserId`). Shared
+  React lock code now belongs to Incidents (web): one PR to drop the workarounds.
+- Open: #314 (property API, in CI), #311 (new arrest), #308 (shell + flake fix), #304,
+  #300, #295, #292, #296, #275, #274, PR 8 (arrests parity) opening.
+- Routed: lock advice vs take-over permission mismatch for a role with write but not
+  records.read (API PR 7 follow-up with Permissions); `NarrativesSection` to
+  `web/src/components` behind an adapter (Incidents web, after #308); `DuplicateReviewPanel`
+  and `MatchCard` to components (Names web closing PR), for Arrests (web) PR 4b and 5b.
+- **Three flaky or data-dependent tests in required checks tonight:**
+  1. `incident-lifecycle.spec.ts:28` (delete then refetch 404): fix committed on #308's
+     branch, 20 local runs in progress.
+  2. `AuditWriterBusyTests...written_inside_the_write_timeout` (4 s wall-clock limit;
+     4.035 s on a loaded runner, on #300): Audit to fix in #295 or straight after, and to
+     say what happens in production when the write exceeds the timeout.
+  3. `arrests.spec.ts:189` (and `incident-create.spec.ts:34`): the picker option for the
+     test's own Draft never appears, both attempts, on PR runs of #292, #304 and #300;
+     green on every master push run through d28104e9; QA measured the search at 130 to
+     280 ms cold. Data- or order-dependent on PR merge refs. Arrests (web) and QA on it
+     since 00:52; **#300 is blocked by it; decide by 02:30 how to land #300 if no fix.**
+- 00:45 Incidents (web): the lifecycle flake fix is on #308 (20 of 20 locally). Real cause:
+  the lock release invalidates the record's queries in the same tick as the delete, so an
+  `enabled` computed at render time is stale; fix is `enabled` as a function of the cached
+  record (`unlessDeleted(queryClient, id)`). Corrected pattern sent to Names, Locations
+  and Arrests (web) at 00:47.
+- 00:48 QA on `arrests.spec.ts:189`: cannot reproduce (a failing head built and run as CI
+  does passed 50 of 50). Lead: the incident search reads `IncidentReadModels`; the failing
+  job's app log shows `OperationCanceledException` in `AppDbContext.SaveChangesAsync`
+  during immediate dispatch just before the failures; a failed immediate dispatch waits
+  for the outbox. Actions 00:52: Arrests (web) adds a response capture and a bounded poll
+  to both tests (small `web/e2e` PR; **send its SHA to #300, #304, #292**); **new session
+  `session_01NCKqUgeCVgwPtxa8gVihLX`** (`claude/sprint-dispatch-cancel`, Opus 5.5 `xhigh`)
+  investigates whether a request's cancellation reaches the post-commit dispatch and
+  leaves a read model stale; reports within 30 minutes whether the hypothesis holds.
+- #292: re-run green, then one more round for a real conflict with #303; in CI.
+- 00:50 to 01:01 **`arrests.spec.ts:189`: cause still unknown.** Arrests (web) first said
+  the search's substring match and cap of ten hid the Draft (commit 28febb44 on #311),
+  then withdrew it at 00:58: the search orders by RecordNumber descending, so the Draft
+  was first; 28febb44 is a hardening only. I had passed the first explanation to the
+  owner, API-1, #300, #304 and #292 as the cause and corrected all of them at 01:00.
+  The dispatch-cancel session reported at 00:53 that the cancelled-dispatch hypothesis is
+  NOT the cause (no failed dispatch in two of three failing logs; the test's POST is never
+  aborted); the mechanism is real but bounded (outbox redelivers within about 5 s).
+  Now: Arrests (web) pushes a diagnostic commit on #311 (capture of the search, create and
+  `/auth/me` responses; bounded poll), covering `incident-create.spec.ts:34` too; the
+  dispatch-cancel session owns finding the cause and reports by 01:45; **02:30 decision on
+  landing #300 stands.** Blocked PRs re-run once, then take the diagnostic commit.
+- 00:50 QA reproduced the jurisdiction-admin takeover on master end to end (signed in as
+  the taken-over account). #300's head 462d552f targets it.
+- 00:52 NIBRS #275: one more round (migration after #303's AddProtectionOrders). Told 1.9
+  and 1.18 to keep migration PRs behind it; go regardless at 01:45. NIBRS found the
+  charge-in-effect rule refused DPS list-20 rows before 2025-09-01 (first import stamps the
+  list's date); fixed in #275 (`ChargeEffectivePeriods`). Same misreading in
+  `CaseFilingSupport` (NIBRS fixes in PR 3b) and the React `OffensesSection` warning
+  (Incidents web switches to a server field NIBRS will add).
+- 00:55 Names (web) closing PR is **#315** (delete flow, `DuplicateReview` to components,
+  `createName`/`findMatches` to `web/src/api/names.ts`); merges within the hour.

@@ -1,4 +1,5 @@
 using FluentValidation;
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -17,7 +18,12 @@ namespace Modules.Records.Application.Organization.Commands;
 /// the record open. Audited.
 /// </summary>
 [RequiresPermission(Permissions.RecordsWrite)]
-public sealed record SetRecordOwningUnitCommand(string RecordType, Guid RecordId, Guid UnitId) : IRequest;
+[Audited(AuditKind.Change)]
+public sealed record SetRecordOwningUnitCommand(string RecordType, Guid RecordId, Guid UnitId) : IRequest, IAuditSubjectSource
+{
+    /// <summary>The record being moved, so a refused move names it (roadmap 1.4).</summary>
+    public IEnumerable<AuditSubject> GetAuditSubjects() => [AuditSubject.ById(AuditSubjects.FromOwnerType(RecordType), RecordId)];
+}
 
 public sealed class SetRecordOwningUnitValidator : AbstractValidator<SetRecordOwningUnitCommand>
 {

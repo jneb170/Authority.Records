@@ -301,4 +301,38 @@ describe('the save body', () => {
   it('sends nothing for an arrest without a linked name', () => {
     expect(toUpdateRequest(values, arrest({ nameId: null }), null, dirty(), ctx).kind).toBe('no-name');
   });
+
+  it('sends the staged links, and no snapshot with a new arrestee even if it was edited', () => {
+    const links = {
+      nameId: '33333333-3333-3333-3333-333333333333',
+      primaryIncidentId: 'inc-2',
+      incidentIdsToAdd: ['inc-2'],
+      incidentIdsToRemove: ['inc-1'],
+      chargeIdsToAdd: [],
+      chargeIdsToRemove: [],
+      primaryConflicts: [],
+    };
+    const r = toUpdateRequest({ ...values, sFirstName: 'Jon' }, arrest(), nameId, dirty('sFirstName'), ctx, links);
+    expect(r.kind === 'ok' && r.body).toMatchObject({
+      nameId: links.nameId,
+      primaryIncidentId: 'inc-2',
+      incidentIdsToAdd: ['inc-2'],
+      incidentIdsToRemove: ['inc-1'],
+      atTimeOfName: null,
+    });
+  });
+
+  it('can give an arrest with no name its arrestee', () => {
+    const links = {
+      nameId: nameId,
+      primaryIncidentId: null,
+      incidentIdsToAdd: [],
+      incidentIdsToRemove: [],
+      chargeIdsToAdd: [],
+      chargeIdsToRemove: [],
+      primaryConflicts: [],
+    };
+    const r = toUpdateRequest(values, arrest({ nameId: null }), null, dirty(), ctx, links);
+    expect(r.kind === 'ok' && r.body.nameId).toBe(nameId);
+  });
 });

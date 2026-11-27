@@ -29,6 +29,7 @@ public sealed class RecordAccess
         bool cases,
         bool names,
         bool locations,
+        bool protectionOrders,
         DeletedRecordTypes deleted)
     {
         AgencyId = agencyId;
@@ -39,6 +40,7 @@ public sealed class RecordAccess
         CanReadCases = cases;
         CanReadNames = names;
         CanReadLocations = locations;
+        CanReadProtectionOrders = protectionOrders;
         _deleted = deleted;
     }
 
@@ -56,6 +58,9 @@ public sealed class RecordAccess
     public bool CanReadCases { get; }
     public bool CanReadNames { get; }
     public bool CanReadLocations { get; }
+
+    /// <summary>The agency's protection orders (roadmap 1.18): the module switched on and <see cref="Permissions.ProtectionOrderRead"/> held.</summary>
+    public bool CanReadProtectionOrders { get; }
 
     /// <summary>Deleted incidents, and the cases on them (D30): <see cref="Permissions.IncidentDelete"/> with the read.</summary>
     public bool CanSeeDeletedIncidents => (_deleted & DeletedRecordTypes.Incidents) != 0;
@@ -106,6 +111,7 @@ public sealed class RecordAccess
             incidents && hasPermission(Permissions.CaseRead),
             names,
             locations,
+            hasPermission(Permissions.ProtectionOrderRead),
             deleted);
     }
 
@@ -115,7 +121,7 @@ public sealed class RecordAccess
     /// permission.
     /// </summary>
     public static RecordAccess AllOf(Guid agencyId, Guid userId = default) =>
-        new(agencyId, userId, true, true, true, true, true, true, DeletedRecordTypes.All);
+        new(agencyId, userId, true, true, true, true, true, true, true, DeletedRecordTypes.All);
 
     /// <summary>
     /// True when the user can read records of <paramref name="ownerType"/>, one of the owner types narratives,

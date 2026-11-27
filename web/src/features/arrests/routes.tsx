@@ -1,15 +1,23 @@
 // The Arrests screens' routes. Filters, sort and page are search parameters, so a list view can be bookmarked,
 // shared and restored with Back. /arrests/by-number/{n} serves links that know the record number (Blazor pages,
-// other records) and replaces itself with the id route.
+// other records) and replaces itself with the id route. A user who cannot read arrests (the module switched off, or
+// arrest.read not in their role) gets "Page not found" on every one of them (requireRead, layout/areas.ts).
 import { createRoute } from '@tanstack/react-router';
 import { z } from 'zod';
+import { Permissions } from '../../auth/permissions';
+import { requireRead } from '../../layout/areas';
 import { signedInRoute } from '../../routes/base';
 import { ArrestByNumberScreen, ArrestScreen } from './ArrestScreen';
+import { ArrestCreateScreen } from './ArrestCreateScreen';
 import { ArrestListScreen } from './ArrestListScreen';
 import { arrestListSearch, withDefaults } from './listSearch';
 
+const readable = ({ context }: { context: { user: Parameters<typeof requireRead>[0] } }) =>
+  requireRead(context.user, Permissions.arrestRead);
+
 const list = createRoute({
   getParentRoute: () => signedInRoute,
+  beforeLoad: readable,
   path: '/arrests',
   validateSearch: arrestListSearch,
   component: function ArrestListRoute() {
@@ -20,10 +28,25 @@ const list = createRoute({
 // A static segment: the router ranks it before $arrestId.
 const byNumber = createRoute({
   getParentRoute: () => signedInRoute,
+  beforeLoad: readable,
   path: '/arrests/by-number/$recordNumber',
   component: function ArrestByNumberRoute() {
     const { recordNumber } = byNumber.useParams();
     return <ArrestByNumberScreen recordNumber={recordNumber} />;
+  },
+});
+
+// A new arrest; ?incident=<id> starts it from that incident (the primary), and goes back there. A static segment,
+// ranked before $arrestId.
+const newSearch = z.object({ incident: z.string().uuid().optional().catch(undefined) });
+const create = createRoute({
+  getParentRoute: () => signedInRoute,
+  beforeLoad: readable,
+  path: '/arrests/new',
+  validateSearch: newSearch,
+  component: function ArrestCreateRoute() {
+    const { incident } = create.useSearch();
+    return <ArrestCreateScreen incidentId={incident} />;
   },
 });
 
@@ -37,6 +60,7 @@ const detailSearch = z.object({
 
 const detail = createRoute({
   getParentRoute: () => signedInRoute,
+  beforeLoad: readable,
   path: '/arrests/$arrestId',
   validateSearch: detailSearch,
   component: function ArrestRoute() {
@@ -46,4 +70,4 @@ const detail = createRoute({
   },
 });
 
-export const arrestRoutes = [list, byNumber, detail] as const;
+export const arrestRoutes = [list, byNumber, create, detail] as const;

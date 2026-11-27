@@ -1,6 +1,7 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.ProtectionOrders;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -95,6 +96,25 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
             Count(moved, view.Sees(NameMergeEntryKinds.CaseFiling, filing.Id, null));
         }
 
+        // Protection order parties (roadmap 1.18, D28) move back unless the order has since been corrected so the
+        // party is gone or the retired name is already on it. Left out of the counts the reviewer sees.
+        var orderPartyIds = Ids(merge, NameMergeEntryKinds.ProtectionOrderParty);
+        if (orderPartyIds.Count > 0)
+        {
+            foreach (var order in await _db.ProtectionOrders
+                         .IgnoreQueryFilters([QueryFilterNames.Agency, QueryFilterNames.SoftDelete])
+                         .Where(o => o.JurisdictionId == jurisdictionId && o.Parties.Any(p => orderPartyIds.Contains(p.Id)))
+                         .ToListAsync(cancellationToken))
+            {
+                var party = order.Parties.FirstOrDefault(p => orderPartyIds.Contains(p.Id));
+                if (party is null || party.NameId != survivorId || order.Parties.Any(p => p.NameId == retiredId))
+                    continue;
+                var timeout = await locks.TimeoutForAsync(order.AgencyId, cancellationToken);
+                locks.Move(order.AgencyId, () => order.MoveNameLink(survivorId, retiredId, merge.Id, null, userId, timeout));
+                await ProtectionOrderRules.RefreshJuvenileAfterNameMoveAsync(_db, order, party.Id, cancellationToken);
+            }
+        }
+
         // An involvement unlinked since the merge stays as history with the survivor.
         var involvementIds = Ids(merge, NameMergeEntryKinds.Involvement);
         var involvements = await _db.NameInvolvements
@@ -111,6 +131,21 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
         // An involvement no longer there at all is counted as kept, for a user who could have seen it.
         kept += involvementIds.Except(involvements.Select(i => i.Id))
             .Count(id => view.Sees(NameMergeEntryKinds.Involvement, id, null));
+
+        // An owner unlinked since the merge, or relinked to someone else, stays as it is.
+        var propertyOwnerIds = Ids(merge, NameMergeEntryKinds.PropertyOwner);
+        var owned = await _db.PropertyInvolvements
+            .IgnoreQueryFilters([QueryFilterNames.Agency, QueryFilterNames.SoftDelete])
+            .Where(i => i.JurisdictionId == jurisdictionId && propertyOwnerIds.Contains(i.Id))
+            .ToListAsync(cancellationToken);
+        foreach (var involvement in owned)
+        {
+            var moved = !involvement.IsDeleted && involvement.OwnerNameId == survivorId;
+            if (moved)
+                involvement.MoveOwnerLink(survivorId, retiredId, merge.Id, null, userId);
+            Count(moved);
+        }
+        kept += propertyOwnerIds.Count - owned.Count;
 
         // A segment removed since the merge, relinked to someone else, or whose incident now lists
         // the retired name in the same segment, stays as it is.

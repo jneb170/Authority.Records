@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
@@ -15,8 +16,9 @@ namespace Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
 /// <paramref name="NotDuplicateReason"/>). Creating past a match is audited.
 /// </summary>
 [RequiresPermission(Permissions.PropertyWrite)]
+[Audited(AuditKind.Change)]
 public sealed record CreatePropertyItemCommand(
-    PropertyItemDetails Details,
+    PropertyItemDetailsInput Details,
     IReadOnlyList<Guid>? ReviewedMatchItemIds = null,
     string? NotDuplicateReason = null) : IRequest<CreatePropertyItemResult>, IRateLimitedCommand
 {
@@ -29,4 +31,8 @@ public sealed record CreatePropertyItemCommand(
 public sealed record CreatePropertyItemResult(
     Guid Id,
     long RecordNumber,
-    IReadOnlyList<PropertyMatchCandidateDto> CrossReferences);
+    IReadOnlyList<PropertyMatchCandidateDto> CrossReferences) : IAuditSubjects
+{
+    /// <summary>The other agencies' items the save showed, for its audit row (roadmap 1.4); not the item created.</summary>
+    public IEnumerable<AuditSubject> GetAuditSubjects() => CrossReferences.Select(c => c.GetAuditSubject());
+}

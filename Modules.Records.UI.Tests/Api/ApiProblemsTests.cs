@@ -71,6 +71,17 @@ public sealed class ApiProblemsTests
     }
 
     [Fact]
+    public void AStaleVersion_IsTheSameConflictAsTheDatabasesOne_AndSaysWhichRecord()
+    {
+        var problem = Assert.IsType<ProblemHttpResult>(ApiProblems.ForException(
+            new Modules.Records.Domain.Common.Exceptions.RecordVersionConflictException("arrest")));
+
+        Assert.Equal(StatusCodes.Status409Conflict, problem.StatusCode);
+        Assert.Equal(ApiProblems.ConcurrencyCode, problem.ProblemDetails.Extensions["code"]);
+        Assert.Contains("arrest was changed", problem.ProblemDetails.Detail);
+    }
+
+    [Fact]
     public void ConcurrencyConflict_DoesNotPassOnTheFrameworkMessage()
     {
         var problem = Assert.IsType<ProblemHttpResult>(ApiProblems.ForException(new DbUpdateConcurrencyException("Entity 'Incident' row version 0x00AF")));
@@ -89,6 +100,15 @@ public sealed class ApiProblemsTests
         Assert.Equal("Only active charges can be linked.", refused.ProblemDetails.Detail);
         Assert.Equal(StatusCodes.Status404NotFound, missing.StatusCode);
         Assert.Equal(StatusCodes.Status422UnprocessableEntity, charges.StatusCode);
+    }
+
+    [Fact]
+    public void PropertyItemNotFound_Is404InTheJurisdiction()
+    {
+        var missing = Assert.IsType<ProblemHttpResult>(ApiProblems.ForException(ThrownByTheApplication("Property item not found.")));
+
+        Assert.Equal(StatusCodes.Status404NotFound, missing.StatusCode);
+        Assert.Equal("No property item with that id exists in your jurisdiction.", missing.ProblemDetails.Detail);
     }
 
     [Fact]

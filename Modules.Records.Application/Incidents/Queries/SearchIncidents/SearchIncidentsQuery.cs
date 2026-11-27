@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Paging;
@@ -22,8 +23,9 @@ namespace Modules.Records.Application.Incidents.Queries.SearchIncidents;
 /// is always zero.
 /// </remarks>
 [RequiresPermission(Permissions.IncidentRead)]
+[Audited(AuditKind.Search)]
 public sealed record SearchIncidentsQuery(
-    string? Term,
+    [property: AuditRedact(AuditMask.FreeText)] string? Term,
     int PageNumber = 1,
     int PageSize = ListPaging.DefaultPageSize)
     : IRequest<IncidentsPage>;

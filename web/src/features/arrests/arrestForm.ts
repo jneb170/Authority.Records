@@ -6,6 +6,7 @@ import { z } from 'zod';
 import type { AgencySettings } from '../../api/agency';
 import { resolveLocal, toLocalInput } from '../../time/zonedTime';
 import type { Arrest, NameSnapshot, NameSnapshotRequest, UpdateArrestRequest } from './api';
+import type { ReconciledLinks } from './links';
 import { toWallInput, wallClockParts } from './wallClock';
 
 type TimeModes = Pick<AgencySettings, 'ambiguousLocalTime' | 'nonexistentLocalTime'> | undefined;
@@ -81,6 +82,39 @@ const snapshotWidths: Partial<Record<keyof typeof snapshotShape, number>> = {
 };
 
 export type SnapshotField = keyof typeof snapshotShape;
+
+/** The snapshot fields' values for an arrest with no snapshot (as arrestValues gives them for atTimeOfName null). */
+export const blankSnapshot = {
+  sNameType: 'Person',
+  sLastOrBusinessName: '',
+  sFirstName: '',
+  sMiddleName: '',
+  sSuffixId: '',
+  sPlaceOfBirth: '',
+  sDateOfBirth: '',
+  sSexId: '',
+  sRaceId: '',
+  sIsCitizen: 'no',
+  sDeceasedDate: '',
+  sHeightInches: '',
+  sWeightLbs: '',
+  sHairColorId: '',
+  sEyeColorId: '',
+  sSsnMode: 'replace',
+  sSsn: '',
+  sFbiNumber: '',
+  sLocalNumber: '',
+  sDriversLicenseNumber: '',
+  sDriversLicenseStateId: '',
+  sPrimaryPhone: '',
+  sPrimaryPhoneExtension: '',
+  sWorkPhone: '',
+  sWorkPhoneExtension: '',
+  sOtherPhone: '',
+  sOtherPhoneExtension: '',
+  sPrimaryAddress: '',
+  sSecondaryAddress: '',
+} as const satisfies Record<keyof typeof snapshotShape, string>;
 export const snapshotFields = Object.keys(snapshotShape) as SnapshotField[];
 
 export interface FormContext {
@@ -109,6 +143,8 @@ export const arrestFormSchema = (ctx: FormContext) =>
       // The column is 50 (ArrestConfiguration); the validators have no rule yet (spec, "API gaps").
       arrestNum: max(50),
       arrestTypeId: z.string(),
+      // The location index's id ('' for none), chosen in the location picker.
+      locationId: z.string(),
       arrestedAt: z.string(),
       arrestedAtChoice: z.enum(['earlier', 'later']).optional(),
       ...snapshotShape,
@@ -189,6 +225,7 @@ function snapshotRules(v: ArrestFormValues, ctx: z.RefinementCtx) {
 export const arrestLabels: Record<keyof ArrestFormValues, string> = {
   arrestNum: 'Arrest number',
   arrestTypeId: 'Arrest type',
+  locationId: 'Location',
   arrestedAt: 'Arrested at',
   arrestedAtChoice: 'Which time',
   sNameType: 'Name type',
@@ -267,6 +304,7 @@ export function arrestValues(arrest: Arrest, zone: string): ArrestFormValues {
   return {
     arrestNum: arrest.arrestNum ?? '',
     arrestTypeId: arrest.arrestTypeId ?? '',
+    locationId: arrest.locationId ?? '',
     // A date-only arrest starts empty, so a date is never saved with a midnight nobody entered.
     arrestedAt: arrest.arrestedAtTimeUnknown ? '' : toWallInput(arrest.arrestedAt),
     arrestedAtChoice: storedChoice(arrest, zone),
@@ -338,7 +376,8 @@ export type BuiltSave = { kind: 'ok'; body: UpdateArrestRequest } | SaveBlock;
  * - The snapshot: untouched, it is left out, so the server keeps it (SaveArrestPageHandler). Edited, every field goes,
  *   the untouched ones as `latest` has them; the SSN goes back as the mask (the stored number is kept for the same
  *   arrestee) or as typed. When `latest` names another arrestee than the one the user started from, nothing is sent.
- * - No incident or charge changes: this screen does not stage any yet.
+ * - The links: the staged arrestee, primary and incident changes (links.ts), reconciled with the newest read; no charge
+ *   changes yet.
  */
 export function toUpdateRequest(
   values: ArrestFormValues,
@@ -346,9 +385,20 @@ export function toUpdateRequest(
   loadedNameId: string | null | undefined,
   changed: (field: keyof ArrestFormValues) => boolean,
   ctx: Pick<FormContext, 'zone' | 'modes'>,
+  /** The staged links, reconciled with the newest read (links.ts). Left out, the links go back as `latest` has them. */
+  links?: ReconciledLinks,
+  /**
+   * The version the edit began from (the read the form was last reset to), not `latest`'s: the server refuses a save
+   * over a newer one (409 `concurrency`). Null is not checked.
+   */
+  expectedVersion: string | null = null,
 ): BuiltSave {
-  if (!latest.nameId) return { kind: 'no-name' };
-  const snapshotEdited = snapshotFields.some((f) => changed(f));
+  const nameId = links?.nameId ?? latest.nameId;
+  if (!nameId) return { kind: 'no-name' };
+  // Another arrestee chosen here: the server copies the new person's snapshot (the screen discards snapshot edits
+  // before the change), so no snapshot is sent.
+  const newArrestee = Boolean(links && links.nameId && links.nameId !== latest.nameId);
+  const snapshotEdited = !newArrestee && snapshotFields.some((f) => changed(f));
   if (snapshotEdited && latest.nameId !== loadedNameId) return { kind: 'arrestee-changed' };
 
   // A changed choice alone re-sends the time on screen only while it is still the newest read's: answered for a time
@@ -375,19 +425,21 @@ export function toUpdateRequest(
   return {
     kind: 'ok',
     body: {
-      nameId: latest.nameId,
+      nameId,
       arrestedAt,
       arrestedAtChoice,
       entryTimeZoneId: ctx.zone,
       arrestNum: text('arrestNum', latest.arrestNum),
       arrestTypeId: text('arrestTypeId', latest.arrestTypeId),
-      locationId: latest.locationId ?? null,
-      primaryIncidentId: latest.primaryIncidentId ?? null,
-      incidentIdsToAdd: [],
-      incidentIdsToRemove: [],
-      chargeIdsToAdd: [],
-      chargeIdsToRemove: [],
+      locationId: text('locationId', latest.locationId),
+      primaryIncidentId: links ? links.primaryIncidentId : (latest.primaryIncidentId ?? null),
+      incidentIdsToAdd: links?.incidentIdsToAdd ?? [],
+      incidentIdsToRemove: links?.incidentIdsToRemove ?? [],
+      chargeIdsToAdd: links?.chargeIdsToAdd ?? [],
+      chargeIdsToRemove: links?.chargeIdsToRemove ?? [],
       atTimeOfName: snapshotEdited ? toSnapshotRequest(values, latest.atTimeOfName ?? undefined, changed) : null,
+      // Record versions (#278, "Record versions" in the http-api-conventions skill).
+      expectedVersion,
     } satisfies Required<UpdateArrestRequest>,
   };
 }

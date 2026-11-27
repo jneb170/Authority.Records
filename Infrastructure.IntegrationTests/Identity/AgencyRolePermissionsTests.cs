@@ -172,6 +172,18 @@ public sealed class AgencyRolePermissionsTests : IDisposable
     }
 
     [Fact]
+    public async Task A_restricted_access_permission_is_never_added_to_a_role_by_an_editor_who_lacks_it()
+    {
+        // D37 holds for role edits even for restricted access (D27): Admin does not hold protection-order.confidential by
+        // default, so it cannot put it on a role, its own or another; only the Records role holds it by default.
+        ActAs(RoleNames.Admin, AgencyA);
+        var supervisor = (await Send(new GetAgencyRolesQuery())).Single(r => r.Name == RoleNames.Supervisor);
+        var refused = await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new SetAgencyRolePermissionsCommand(
+            RoleNames.Supervisor, [.. supervisor.Permissions, Permissions.ProtectionOrderConfidential], supervisor.Version)));
+        Assert.Contains(Permissions.ProtectionOrderConfidential, refused.Message);
+    }
+
+    [Fact]
     public async Task A_save_over_someone_elses_change_is_refused()
     {
         ActAs(RoleNames.Admin, AgencyA);

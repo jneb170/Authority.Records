@@ -194,6 +194,14 @@ public static class ConfigurationKeys
     public const string DefaultNibrsReportsCargoTheft = NibrsSettings.Yes;
 
     /// <summary>
+    /// How the agency's arrest types report as NIBRS data element 43, Type of Arrest: pairs of an
+    /// arrest type picklist value and O, S, T or X, separated by semicolons (see
+    /// <see cref="Common.NibrsArrestTypeMap"/>). X means another agency reports the arrest, so this
+    /// agency does not. Default <see cref="Common.NibrsArrestTypeMap.Default"/>.
+    /// </summary>
+    public const string NibrsArrestTypeMap = "NibrsArrestTypeMap";
+
+    /// <summary>
     /// Age from which a person is prosecuted as an adult: anyone younger on the offense date is a
     /// juvenile, and documents carrying their information say so. A whole number from
     /// <see cref="MinAdultCriminalAge"/> to <see cref="MaxAdultCriminalAge"/>, never under the state's legal age
@@ -241,6 +249,22 @@ public static class ConfigurationKeys
     /// "RequireReason" also asks for a reason. Creating past a match is audited.
     /// </summary>
     public const string PropertyDuplicateMatch = "PropertyDuplicateMatch";
+
+    /// <summary>
+    /// What other agencies in the jurisdiction learn about this agency's thefts of a shared property
+    /// item (roadmap 1.10, D10). One of <see cref="PropertyStolenNoticeModes"/>: "None" (default)
+    /// tells them nothing; "AgencyName" shows "reported stolen by" the agency's name on the item and
+    /// its cross-references while the agency holds a theft of it with no recovery after it.
+    /// </summary>
+    public const string PropertyStolenNotice = "PropertyStolenNotice";
+
+    /// <summary>
+    /// How many days before its stated expiry an order in effect is flagged "expiring soon" on lists and name records
+    /// (roadmap 1.18, D15). Whole number 0 to 90; 0 switches the flag off. Read through
+    /// <c>ProtectionOrderSettings.ExpiringSoonDays</c>.
+    /// </summary>
+    public const string ProtectionOrderExpiringSoonDays = "ProtectionOrderExpiringSoonDays";
+    public const int DefaultProtectionOrderExpiringSoonDays = 14;
 
     /// <summary>
     /// How close in time, in minutes, an existing incident at the same location has to have occurred

@@ -21,8 +21,6 @@ using Modules.Records.Application.Incidents.Queries.GetIncidentByRecordNumber;
 using Modules.Records.Application.Incidents.Queries.GetIncidentReadiness;
 using Modules.Records.Application.Incidents.Queries.GetIncidentsByJurisdiction;
 using Modules.Records.Application.Incidents.Queries.SearchIncidents;
-using Modules.Records.Application.Incidents.Review.Commands;
-using Modules.Records.Application.Incidents.Review.Queries;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.ValueObjects;
 
@@ -57,28 +55,8 @@ public sealed class IncidentService : IIncidentService
     public Task<long> CreateAsync(IncidentDetails details) =>
         _sender.Send(new CreateIncidentCommand(details));
 
-    public async Task<bool> OpenAsync(Guid id)
-    {
-        // Until the review screens (1.1, PR 5), Open is how a self-approving author approves their report.
-        var review = await _sender.Send(new GetIncidentReviewQuery(id));
-        if (review.Actions.CanApproveNow)
-        {
-            await _sender.Send(new SubmitIncidentForReviewCommand(id, ApproveNow: true));
-            return true;
-        }
-
-        // The open command would refuse with "Submit the report for review", which this page can't do yet.
-        if (review.ApprovalRequired && review.Actions.CanSubmit)
-        {
-            throw new Domain.Common.Exceptions.DomainException(
-                "incident.review.required",
-                "This agency has incident reports approved before they open, and the screens to submit a report for review are still to come. " +
-                "Until then you can open a report here only if you wrote or changed it, you may approve reports, and the agency lets authors approve their own.");
-        }
-
-        await _sender.Send(new OpenIncidentCommand(id));
-        return false;
-    }
+    public Task OpenAsync(Guid id) =>
+        _sender.Send(new OpenIncidentCommand(id));
 
     public Task CloseAsync(Guid id) =>
         _sender.Send(new CloseIncidentCommand(id));
@@ -96,8 +74,10 @@ public sealed class IncidentService : IIncidentService
         DateTime? occurredOn = null,
         IReadOnlyCollection<Guid>? chargeIdsToAdd = null,
         IReadOnlyCollection<Guid>? chargeIdsToRemove = null,
-        string? occurredOnTimeZoneId = null) =>
-        _sender.Send(new SaveIncidentPageCommand(id, details, locationId, occurredOn, chargeIdsToAdd, chargeIdsToRemove, occurredOnTimeZoneId));
+        string? occurredOnTimeZoneId = null,
+        // 1.25 PR 5: the version the page loaded the record with; a save over a newer one is refused.
+        Guid? expectedVersion = null) =>
+        _sender.Send(new SaveIncidentPageCommand(id, details, locationId, occurredOn, chargeIdsToAdd, chargeIdsToRemove, occurredOnTimeZoneId, expectedVersion));
 
     public Task AcquireLockAsync(Guid id) =>
         _sender.Send(new AcquireIncidentLockCommand(id));

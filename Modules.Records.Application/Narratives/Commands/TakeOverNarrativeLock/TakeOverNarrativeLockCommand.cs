@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 
@@ -9,4 +10,7 @@ namespace Modules.Records.Application.Narratives.Commands.TakeOverNarrativeLock;
 /// <c>LockTakeoverRoles</c> setting, which the handler enforces.
 /// </summary>
 [RequiresPermission(Permissions.RecordsWrite)]
-public sealed record TakeOverNarrativeLockCommand(Guid NarrativeId, string Reason) : IRequest;
+/// <param name="ExpectedHolderUserId">The holder the caller was shown, if any: the takeover is refused as a
+/// conflict when someone else holds the lock by then (1.25 PR 7).</param>
+[Audited(AuditKind.Change, Subject = AuditSubjects.Narrative, SubjectKey = nameof(NarrativeId))]
+public sealed record TakeOverNarrativeLockCommand(Guid NarrativeId, string Reason, Guid? ExpectedHolderUserId = null) : IRequest;

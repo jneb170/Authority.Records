@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -14,6 +15,7 @@ namespace Modules.Records.Application.Configurations.Commands.ResetAgencySetting
 /// Audited as a reset, with the value it had.
 /// </summary>
 [RequiresPermission(Permissions.AdminConfig)]
+[Audited(AuditKind.Admin)]
 public sealed record ResetAgencySettingCommand(string Key) : IRequest;
 
 public sealed class ResetAgencySettingCommandValidator : AbstractValidator<ResetAgencySettingCommand>

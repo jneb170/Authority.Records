@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 
@@ -10,6 +11,7 @@ namespace Modules.Records.Application.Roles.Commands.SetAgencyRolePermissions;
 /// permissions they hold themselves (D37); removing is always allowed.
 /// </summary>
 [RequiresPermission(Abstractions.Permissions.AdminRoles)]
+[Audited(AuditKind.Admin)]
 public sealed record SetAgencyRolePermissionsCommand(
     string RoleName,
     IReadOnlyList<string> Permissions,

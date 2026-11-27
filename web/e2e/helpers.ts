@@ -1,3 +1,6 @@
+import { createHmac } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { expect, type Page } from '@playwright/test';
 
 /**
@@ -12,14 +15,16 @@ export async function signInAsVisitor(page: Page) {
 
 /**
  * Fails the test on any console error, uncaught exception or CSP violation, except the 401 the browser logs for the
- * first /auth/me before anyone has signed in.
+ * first /auth/me before anyone has signed in, and the refusals a test provokes on purpose (`expectedStatuses`, such as
+ * 409 for a lock someone else holds), which the browser also logs as console errors.
  */
-export function watchForErrors(page: Page): () => void {
+export function watchForErrors(page: Page, expectedStatuses: number[] = []): () => void {
   const errors: string[] = [];
+  const expected = [401, ...expectedStatuses];
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
   page.on('console', (m) => {
     if (m.type() !== 'error') return;
-    if (/status of 401/.test(m.text())) return;
+    if (expected.some((status) => m.text().includes(`status of ${status}`))) return;
     errors.push(`console: ${m.text()}`);
   });
   void page.addInitScript(() => {
@@ -31,10 +36,118 @@ export function watchForErrors(page: Page): () => void {
 }
 
 /**
- * Opens an incident in the list that nobody has locked. `which` picks a different one per test, so tests that leave a
- * record locked (or whose lock is still being released) do not meet each other.
+ * Opens an incident in the list that nobody has locked and that can be edited (Draft or Open). `which` picks a
+ * different one per test, so tests that leave a record locked (or whose lock is still being released) do not meet
+ * each other.
  */
 export async function openFreeIncident(page: Page, which = 0) {
-  await page.locator('[role="row"][data-href]').filter({ hasText: 'Not locked' }).nth(which).click();
+  await page
+    .locator('[role="row"][data-href]')
+    .filter({ hasText: 'Not locked' })
+    .filter({ has: page.getByRole('gridcell').filter({ hasText: /^(Draft|Open)$/ }) })
+    .nth(which)
+    .click();
   await expect(page.getByRole('button', { name: /^Modify/ })).toBeVisible();
+}
+
+/** The signed-in user's display name, as other users' lock refusals name them. */
+export async function displayNameOf(page: Page): Promise<string> {
+  const me = (await (await page.request.get('/api/v1/auth/me')).json()) as { displayName: string };
+  return me.displayName;
+}
+
+// The local admin's two-step sign-in key, shared with the accessibility crawl (scripts/demo-browser/a11y.js), which
+// enrols the admin on a fresh database and keeps the key here for later runs.
+const adminKeyFile = join(process.env.DEMO_WORK_DIR ?? '/tmp/authority-demo', 'a11y', 'admin-totp-key.txt');
+
+/** RFC 6238 (HMAC-SHA1, 30 s, 6 digits) from a base32 key, as a11y.js computes it. */
+function totp(base32: string): string {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  let bits = '';
+  for (const c of base32.replace(/[\s=-]/g, '').toUpperCase()) bits += alphabet.indexOf(c).toString(2).padStart(5, '0');
+  const key = Buffer.from((bits.match(/.{8}/g) ?? []).map((b) => parseInt(b, 2)));
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)));
+  const h = createHmac('sha1', key).update(counter).digest();
+  const o = (h[h.length - 1] ?? 0) & 0xf;
+  return String((h.readUInt32BE(o) & 0x7fffffff) % 1000000).padStart(6, '0');
+}
+
+/**
+ * Signs in as the local demo's administrator (admin@demo.authorityrecords.dev, DEMO_ADMIN_PASSWORD) on the Razor
+ * sign-in page, through the two-step sign-in: enrolling it on a fresh database, as the accessibility crawl does.
+ */
+export async function signInAsAdmin(page: Page) {
+  await page.goto('/Account/Login');
+  await page.fill('input[name="Input.Email"]', 'admin@demo.authorityrecords.dev');
+  await page.fill('input[name="Input.Password"]', process.env.DEMO_ADMIN_PASSWORD ?? 'Local-Admin-1!');
+  await page.getByRole('button', { name: 'Sign In', exact: true }).click();
+  await page.waitForLoadState('load');
+  const at = () => new URL(page.url()).pathname.toLowerCase();
+  if (at().startsWith('/account/mfa')) {
+    const key = (await page.locator('code[aria-label="Setup key"]').innerText()).trim();
+    mkdirSync(dirname(adminKeyFile), { recursive: true });
+    writeFileSync(adminKeyFile, key);
+    await page.fill('input[name="Input.Code"]', totp(key));
+    await page.getByRole('button', { name: 'Turn on two-step sign-in' }).click();
+    await page.getByRole('link', { name: /I've saved my codes/ }).click();
+  } else if (at().startsWith('/account/login-mfa')) {
+    if (!existsSync(adminKeyFile)) throw new Error(`The admin needs a two-step code and ${adminKeyFile} is missing.`);
+    await page.fill('input[name="Input.Code"]', totp(readFileSync(adminKeyFile, 'utf8').trim()));
+    await page.getByRole('button', { name: 'Verify' }).click();
+  }
+  await page.waitForLoadState('load');
+  await expect(page).not.toHaveURL(/\/account\//i);
+}
+
+/** One setting as `GET /api/v1/configuration/settings` lists it: `storedValue` is null while the agency uses the default. */
+export interface AgencySetting {
+  key: string;
+  storedValue: string | null;
+  effectiveValue: string | null;
+}
+
+/** The headers an unsafe /api/v1 request needs: the antiforgery token for the signed-in user. */
+async function antiforgery(page: Page): Promise<Record<string, string>> {
+  const token = (await (await page.request.get('/api/v1/auth/antiforgery')).json()) as {
+    headerName: string;
+    requestToken: string;
+  };
+  return { [token.headerName]: token.requestToken };
+}
+
+/**
+ * One of the agency's settings, through the settings API (roadmap 1.26) rather than the Agency Settings page, whose
+ * layout changes. Needs a user with config.read, such as the administrator.
+ */
+export async function agencySetting(page: Page, key: string): Promise<AgencySetting> {
+  const response = await page.request.get('/api/v1/configuration/settings');
+  expect(response.status(), await response.text()).toBe(200);
+  const body = (await response.json()) as { areas: { settings: AgencySetting[] }[] };
+  const setting = body.areas.flatMap((a) => a.settings).find((s) => s.key === key);
+  if (!setting) throw new Error(`The settings API lists no setting ${key}.`);
+  return setting;
+}
+
+/** Changes one of the agency's settings through the settings API, as its administrator (admin.config). */
+export async function setAgencySetting(page: Page, key: string, value: string): Promise<void> {
+  const response = await page.request.put(`/api/v1/configuration/settings/${encodeURIComponent(key)}`, {
+    headers: await antiforgery(page),
+    data: { value },
+  });
+  expect(response.status(), await response.text()).toBe(204);
+}
+
+/** Puts one of the agency's settings back to its default (removes the stored value), as its administrator. */
+export async function resetAgencySetting(page: Page, key: string): Promise<void> {
+  const response = await page.request.delete(`/api/v1/configuration/settings/${encodeURIComponent(key)}`, {
+    headers: await antiforgery(page),
+  });
+  expect(response.status(), await response.text()).toBe(204);
+}
+
+/** Puts a setting back as `agencySetting` read it: the stored value, or the default when none was stored. */
+export async function restoreAgencySetting(page: Page, setting: AgencySetting): Promise<void> {
+  if (setting.storedValue === null) await resetAgencySetting(page, setting.key);
+  else await setAgencySetting(page, setting.key, setting.storedValue);
 }

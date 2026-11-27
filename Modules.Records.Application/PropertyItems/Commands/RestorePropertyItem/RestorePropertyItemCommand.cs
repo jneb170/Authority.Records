@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -11,17 +12,20 @@ namespace Modules.Records.Application.PropertyItems.Commands.RestorePropertyItem
 /// item may have been entered again, and restoring it makes the pair live.
 /// </summary>
 [RequiresPermission(Permissions.PropertyDelete)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.PropertyItem, SubjectKey = nameof(PropertyItemId))]
 public sealed record RestorePropertyItemCommand(Guid PropertyItemId) : IRequest<IReadOnlyList<PropertyMatchCandidateDto>>;
 
 public sealed class RestorePropertyItemHandler : IRequestHandler<RestorePropertyItemCommand, IReadOnlyList<PropertyMatchCandidateDto>>
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly ICaseAssigneeDirectory _directory;
 
-    public RestorePropertyItemHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider)
+    public RestorePropertyItemHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICaseAssigneeDirectory directory)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
+        _directory = directory;
     }
 
     public async Task<IReadOnlyList<PropertyMatchCandidateDto>> Handle(RestorePropertyItemCommand request, CancellationToken cancellationToken)
@@ -39,6 +43,8 @@ public sealed class RestorePropertyItemHandler : IRequestHandler<RestoreProperty
 
         var scored = await new PropertyMatchFinder(_dbContext).FindAsync(
             jurisdictionId, PropertyMatchFinder.ProfileOf(item), item.Id, cancellationToken);
-        return scored.Take(PropertyMatchFinder.MaxCandidatesReturned).Select(PropertyMatchFinder.ToDto).ToList();
+        return await PropertyStolenNotices.WithNoticesAsync(_dbContext, _directory,
+            scored.Take(PropertyMatchFinder.MaxCandidatesReturned).Select(PropertyMatchFinder.ToDto),
+            _tenantProvider.GetAgencyId(), cancellationToken);
     }
 }

@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -12,6 +13,8 @@ namespace Modules.Records.Application.PropertyItems.Queries.GetPropertyCrossRefe
 /// when the item is not visible to the caller.
 /// </summary>
 [RequiresPermission(Permissions.PropertyRead)]
+// A search by the item's numbers under another name: it names every item it showed (roadmap 1.4).
+[Audited(AuditKind.Search, Subject = AuditSubjects.PropertyItem, SubjectKey = nameof(PropertyItemId))]
 public sealed record GetPropertyCrossReferencesQuery(Guid PropertyItemId) : IRequest<IReadOnlyList<PropertyMatchCandidateDto>?>;
 
 public sealed class GetPropertyCrossReferencesHandler
@@ -19,11 +22,13 @@ public sealed class GetPropertyCrossReferencesHandler
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly ICaseAssigneeDirectory _directory;
 
-    public GetPropertyCrossReferencesHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider)
+    public GetPropertyCrossReferencesHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICaseAssigneeDirectory directory)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
+        _directory = directory;
     }
 
     public async Task<IReadOnlyList<PropertyMatchCandidateDto>?> Handle(
@@ -38,6 +43,8 @@ public sealed class GetPropertyCrossReferencesHandler
 
         var scored = await new PropertyMatchFinder(_dbContext).FindAsync(
             jurisdictionId, PropertyMatchFinder.ProfileOf(item), item.Id, cancellationToken);
-        return scored.Take(PropertyMatchFinder.MaxCandidatesReturned).Select(PropertyMatchFinder.ToDto).ToList();
+        return await PropertyStolenNotices.WithNoticesAsync(_dbContext, _directory,
+            scored.Take(PropertyMatchFinder.MaxCandidatesReturned).Select(PropertyMatchFinder.ToDto),
+            _tenantProvider.GetAgencyId(), cancellationToken);
     }
 }

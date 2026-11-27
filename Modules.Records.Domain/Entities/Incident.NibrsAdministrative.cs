@@ -16,6 +16,16 @@ public sealed partial class Incident
 {
     public const int ClearanceReasonMaxLength = 500;
 
+    /// <summary>
+    /// The administrative segment's columns: saved by their own commands (the NIBRS section, an exceptional
+    /// clearance), not by the incident's save, so they do not move its content version (1.25 PR 5).
+    /// </summary>
+    private static readonly HashSet<string> NibrsAdministrativeColumns =
+        [nameof(CargoTheft), nameof(ExceptionalClearance), nameof(ExceptionalClearanceDate)];
+
+    /// <inheritdoc />
+    public override bool IsSavedSeparately(string column) => NibrsAdministrativeColumns.Contains(column);
+
     /// <summary>DE 2A: whether the incident involved a cargo theft. Null until answered.</summary>
     public bool? CargoTheft { get; private set; }
 

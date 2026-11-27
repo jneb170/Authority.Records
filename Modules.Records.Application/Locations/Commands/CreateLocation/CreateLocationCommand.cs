@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Abstractions;
@@ -5,10 +6,11 @@ using Modules.Records.Application.Abstractions;
 namespace Modules.Records.Application.Locations.Commands.CreateLocation;
 
 [RequiresPermission(Permissions.LocationWrite)]
+[Audited(AuditKind.Change)]
 public sealed record CreateLocationCommand(
-    string StreetAddress,
+    [property: AuditRedact(AuditMask.Omit)] string StreetAddress,
     string City,
-    string? StreetNumber = null,
+    [property: AuditRedact(AuditMask.Omit)] string? StreetNumber = null,
     Guid? PreDirectionId = null,
     Guid? StreetTypeId = null,
     Guid? PostDirectionId = null,
@@ -19,4 +21,4 @@ public sealed record CreateLocationCommand(
     string? Coordinates = null,
     string? CommonPlaceName = null,
     string? Comments = null,
-    string? Address = null) : IRequest<long>, IRateLimitedCommand;
+    [property: AuditRedact(AuditMask.Omit)] string? Address = null) : IRequest<long>, IRateLimitedCommand;

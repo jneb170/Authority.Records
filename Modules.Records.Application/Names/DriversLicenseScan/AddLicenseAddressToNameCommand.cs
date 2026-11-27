@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
@@ -15,10 +16,11 @@ namespace Modules.Records.Application.Names.DriversLicenseScan;
 /// they live now. Like any change to a name's detail, it needs the name's lock.
 /// </summary>
 [RequiresPermission(Permissions.NameWrite)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.Name, SubjectKey = nameof(NameId))]
 public sealed record AddLicenseAddressToNameCommand(
     Guid NameId,
-    string Street1,
-    string? Street2,
+    [property: AuditRedact(AuditMask.Omit)] string Street1,
+    [property: AuditRedact(AuditMask.Omit)] string? Street2,
     string City,
     Guid? StateId,
     string? PostalCode,

@@ -15,19 +15,21 @@ Keep this list current. A restarted session picks up from the first unchecked li
 
 - [x] **PR 1. This specification** (#251, merged 2026-11-26). Attacked by a fresh agent
   on 2026-11-26; its 12 findings are folded in.
-- [ ] **PR 2. Search and profile (read)** (#260). On `master` after #241: the name routes are
+- [x] **PR 2. Search and profile (read)** (#260, merged 2026-11-26). The name routes are
   typed, and stored picklist values are labelled through `GET /picklist-items`.
-- [ ] **PR 3. Edit under the lock**, with delete, the lock holder's name (#262) and untouched
-  fields sent as the newest read has them (the Locations screen's rule). Modify, Save and Release on the profile; the SSN
-  "replace" field; Person/Business switch; the possible-duplicate review on save
-  (409 `name.possible-duplicate` and `name.duplicate-blocked`); delete once
-  `DELETE /api/v1/names/{id}` is on `master` (API slice A, #241).
-- [ ] **PR 4. Create with search before create** (built; waits for
-  `CreateNameResponse` in the OpenAPI document, gap 10). `/app/names/new`: the live
-  possible-matches panel (`POST /api/v1/names/matches`), the duplicate review on submit,
-  the "linked to an existing record" answer; "New name" from a search carries the search
-  into the form. Needs `CreateNameResponse` in the OpenAPI document (see
-  [API gaps](#what-the-api-cannot-do-yet)).
+- [x] **PR 3. Edit under the lock** (#272, merged 2026-11-26), with delete, the lock
+  holder's name (#262) and untouched fields sent as the newest read has them (the Locations
+  screen's rule). Modify, Save and Release on the profile; the SSN "replace" field;
+  Person/Business switch; the possible-duplicate review on save (409
+  `name.possible-duplicate` and `name.duplicate-blocked`); unsaved changes kept and guarded
+  through a lapsed, lost or failed re-lock.
+- [ ] **PR 4. Create with search before create**. `/app/names/new`: the live
+  possible-matches panel (`POST /api/v1/names/matches`, results shown only for what is
+  typed now), the duplicate review on submit, the "linked to an existing record" answer
+  (also for a role that may create but not read names); "New name" from a search carries
+  the search into the form (a "Last, First" search seeds the last name; never an
+  identifier). The profile's created or linked notice is said once and takes focus. The
+  editor takes a lock over through the shared `LockBanner` (#265).
 - [ ] **Item finished**: `ARCHITECTURE.md`, the conventions skill if a pattern changed,
   the roadmap's status line, report to the conductor.
 
@@ -159,11 +161,12 @@ Everything the Blazor details page shows that `/api/v1` returns, read-only in PR
 
 ### Edit under the lock (PR 3)
 
-- **Modify** (`name.write`, not merged away, not held by someone else) acquires the lock
+- **Modify** (`name.write`, not merged away) acquires the lock
   through `useRecordLock` and turns the cards into fields in place, as `IncidentScreen`
-  does. Renew on input, Release with a discard confirm, unsaved-changes blocker, the
+  does. On a name someone else holds, the server refuses, and the banner names the holder
+  and offers take-over where the agency allows it (PR #265). Renew on input, Release with a discard confirm, unsaved-changes blocker, the
   agency's Modify, Save, Release hotkeys, `LockBanner`. A 409 lock conflict keeps the
-  edits; takeover links to the classic page until slice A's takeover route merges.
+  edits; lock take-over is `LockBanner`'s own (PR #265; frontend-conventions, "Record locks").
 - **Fields and their client checks**, each mirroring the server (comment names the
   source, `CreateNameCommandValidator` and `UpdateNameDetailsCommandValidator` in
   `Modules.Records.Application/Names/Validators/`): last or business name required;
@@ -282,8 +285,8 @@ classic page for each until the endpoint is on `master`.
     `web/src/features/names/DuplicateReview.tsx` from `ApiProblems.PossibleDuplicate`, as the
     lock fields are in `web/src/api/problems.ts`.
 11. **Lock takeover, by record number, delete, restore, inactive picklist labels**: in the
-    API since slice A (#241). Delete and inactive labels are used here; takeover waits on
-    the shared `LockBanner` (another session), and restore has no button (see Decisions).
+    API since slice A (#241). Delete and inactive labels are used here; takeover comes with
+    the shared `LockBanner` (#265), and restore has no button (see Decisions).
 12. **Choosing a primary or secondary address**: a location picker over `GET /locations`
     is possible today but belongs with the Locations track's React screens; until then the
     two ids are kept as loaded and changed in the classic view.

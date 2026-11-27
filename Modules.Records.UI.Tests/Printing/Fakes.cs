@@ -84,6 +84,11 @@ internal sealed class FakeAgencyConfigurationService : IAgencyConfigurationServi
     public Task DeleteAsync(string key) => throw new NotImplementedException();
     public Task<Modules.Records.Application.Configurations.Queries.GetAgencySettings.AgencySettingsView> GetSettingsAsync() => throw new NotImplementedException();
     public Task ResetAsync(string key) => throw new NotImplementedException();
+    public Task<Modules.Records.Application.Configurations.Transfer.AgencyConfigurationDocument> ExportAsync() => throw new NotImplementedException();
+    public Task<Modules.Records.Application.Configurations.Transfer.ConfigurationImportPreview> PreviewImportAsync(
+        Modules.Records.Application.Configurations.Transfer.AgencyConfigurationDocument document, bool changeStateAndTimeZone) => throw new NotImplementedException();
+    public Task<Modules.Records.Application.Configurations.Transfer.ConfigurationImportResult> ImportAsync(
+        Modules.Records.Application.Configurations.Transfer.AgencyConfigurationDocument document, string baseFingerprint, bool changeStateAndTimeZone) => throw new NotImplementedException();
     public Task<string> GenerateIncidentNumAsync() => throw new NotImplementedException();
     public Task<string> GenerateArrestNumAsync() => throw new NotImplementedException();
     public Task<string> GenerateCitationNumAsync() => throw new NotImplementedException();
@@ -102,7 +107,7 @@ internal sealed class FakeLocationService : ILocationService
         Modules.Records.Application.Locations.Queries.GetLocationsPage.GetLocationsPageQuery query) => throw new NotImplementedException();
     public Task<IReadOnlyList<LocationDto>> SearchAsync(string? addressContains = null, string? city = null, Guid? stateId = null, string? zip = null, string? commonPlaceName = null) => throw new NotImplementedException();
     public Task<long> CreateAsync(string streetAddress, string city, string? streetNumber = null, Guid? preDirectionId = null, Guid? streetTypeId = null, Guid? postDirectionId = null, Guid? stateId = null, Guid? countryId = null, string? zip = null, string? aptSuite = null, string? coordinates = null, string? commonPlaceName = null, string? comments = null, string? address = null) => throw new NotImplementedException();
-    public Task UpdateDetailsAsync(Guid locationId, string streetAddress, string city, string? streetNumber = null, Guid? preDirectionId = null, Guid? streetTypeId = null, Guid? postDirectionId = null, Guid? stateId = null, Guid? countryId = null, string? zip = null, string? aptSuite = null, string? coordinates = null, string? commonPlaceName = null, string? comments = null, string? address = null) => throw new NotImplementedException();
+    public Task UpdateDetailsAsync(Guid locationId, string streetAddress, string city, string? streetNumber = null, Guid? preDirectionId = null, Guid? streetTypeId = null, Guid? postDirectionId = null, Guid? stateId = null, Guid? countryId = null, string? zip = null, string? aptSuite = null, string? coordinates = null, string? commonPlaceName = null, string? comments = null, string? address = null, Guid? expectedVersion = null) => throw new NotImplementedException();
     public Task AcquireLockAsync(Guid id) => throw new NotImplementedException();
     public Task RenewLockAsync(Guid id) => throw new NotImplementedException();
     public Task ReleaseLockAsync(Guid id) => throw new NotImplementedException();

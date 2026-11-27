@@ -16,11 +16,13 @@ public sealed class GetNameMergePreviewHandler : IRequestHandler<GetNameMergePre
 {
     private readonly IApplicationDbContext _db;
     private readonly ITenantProvider _tenantProvider;
+    private readonly ICurrentUserContext _currentUser;
 
-    public GetNameMergePreviewHandler(IApplicationDbContext db, ITenantProvider tenantProvider)
+    public GetNameMergePreviewHandler(IApplicationDbContext db, ITenantProvider tenantProvider, ICurrentUserContext currentUser)
     {
         _db = db;
         _tenantProvider = tenantProvider;
+        _currentUser = currentUser;
     }
 
     public async Task<NameMergePreviewDto?> Handle(GetNameMergePreviewQuery request, CancellationToken cancellationToken)
@@ -95,6 +97,16 @@ public sealed class GetNameMergePreviewHandler : IRequestHandler<GetNameMergePre
                 .WhereVisibleTo(access, _db)
                 .CountAsync(cancellationToken)
             : null;
+        // Owners of property on reports are report involvements too, and the merge moves them (D11).
+        // The agency filter keeps the count to the reviewer's agency, like the others.
+        // Not counted without property read, nor on a report type the reviewer cannot read: a count of a
+        // record type the user cannot read is not shown.
+        if (involvements is not null && _currentUser.HasPermission(Permissions.PropertyRead))
+        {
+            var readable = access.ReadableReportTypes;
+            involvements += await _db.PropertyInvolvements
+                .CountAsync(p => p.OwnerNameId == name.Id && readable.Contains(p.OwnerType), cancellationToken);
+        }
         int? nibrsSegments = access.CanReadIncidents
             ? await _db.Incidents
                 .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
@@ -105,10 +117,13 @@ public sealed class GetNameMergePreviewHandler : IRequestHandler<GetNameMergePre
         var photos = await _db.MugshotLinks.CountAsync(
             l => l.OwnerType == MugshotOwnerTypes.Name && l.OwnerId == name.Id, cancellationToken);
         var detailRows = NameProfileItemKinds.All.Sum(kind => name.ProfileItems(kind).Count(i => !i.IsRemoved));
+        int? protectionOrders = access.CanReadProtectionOrders
+            ? await _db.ProtectionOrders.WhereVisibleTo(access).CountAsync(o => o.Parties.Any(p => p.NameId == name.Id), cancellationToken)
+            : null;
 
         return new NameMergeSideDto(
             name.Id, name.RecordNumber, name.NameType, DisplayName(name), name.DateOfBirth,
-            arrests, citations, filings, involvements, nibrsSegments, photos, detailRows);
+            arrests, citations, filings, involvements, nibrsSegments, photos, detailRows, protectionOrders);
     }
 
     private async Task<IReadOnlyList<NameMergeFieldDto>> FieldsAsync(Name first, Name second, CancellationToken cancellationToken)

@@ -31,6 +31,7 @@ public interface IApplicationDbContext
     DbSet<Name> Names { get; }
     DbSet<Location> Locations { get; }
     DbSet<PropertyItem> PropertyItems { get; }
+    DbSet<ProtectionOrder> ProtectionOrders { get; }
     DbSet<Mugshot> Mugshots { get; }
     DbSet<MugshotLink> MugshotLinks { get; }
     DbSet<Narrative> Narratives { get; }

@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 
@@ -10,6 +11,7 @@ namespace Modules.Records.Application.Common.Queries.GetDashboardCounts;
 /// count rows by type within the 20-item activity feed, so they always added up to 20 or less.
 /// </summary>
 [RequiresPermission(Permissions.RecordsRead)]
+[Audited(AuditKind.Reference)]
 public sealed record GetDashboardCountsQuery(DateTime SinceUtc) : IRequest<DashboardCountsDto>;
 
 /// <summary>

@@ -40,6 +40,9 @@ public sealed class UpdateNarrativeContentHandler : IRequestHandler<UpdateNarrat
 
         narrative.UpdateContent(request.Title, request.Content, _modificationContext);
 
+        // 1.25 PR 5: a save made against an older version is refused, once the lock has been checked.
+        narrative.EnsureVersion(request.ExpectedVersion, "narrative");
+
         await _dbContext.SaveChangesAsync(cancellationToken);
     }
 }

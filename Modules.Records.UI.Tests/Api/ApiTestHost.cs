@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -176,6 +177,35 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         await db.SaveChangesAsync();
     }
 
+    /// <summary>Test check only: the audit rows written for a user (roadmap 1.4), oldest first.</summary>
+    public async Task<List<Modules.Records.Application.ReadModels.AuditLogReadModel>> AuditRowsForAsync(Guid userId)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var db = new global::Shared.Infrastructure.Persistence.AppDbContext(
+            new Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<global::Shared.Infrastructure.Persistence.AppDbContext>()
+                .UseSqlite(connection).Options,
+            new FixedTenant(JurisdictionId, AgencyA),
+            new NoDispatch());
+        return await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.ToListAsync(
+            db.AuditLogReadModels.Where(a => a.UserId == userId).OrderBy(a => a.OccurredOnUtc));
+    }
+
+    /// <summary>Test check only: every sign-in row (roadmap 1.4), any agency or none, oldest first.</summary>
+    public async Task<List<Modules.Records.Application.ReadModels.AuditLogReadModel>> AuthenticationRowsAsync()
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var db = new global::Shared.Infrastructure.Persistence.AppDbContext(
+            new Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<global::Shared.Infrastructure.Persistence.AppDbContext>()
+                .UseSqlite(connection).Options,
+            new FixedTenant(JurisdictionId, AgencyA),
+            new NoDispatch());
+        return await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.ToListAsync(
+            Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.IgnoreQueryFilters(db.AuditLogReadModels)
+                .Where(a => a.Category == AuditCategories.Authentication).OrderBy(a => a.OccurredOnUtc));
+    }
+
     /// <summary>
     /// Test arrangement only: sets an agency setting, as the settings page would. The two test agencies start with
     /// <c>ReportApprovalRequired</c> = <c>None</c> (roadmap 1.1), so tests that open incident reports through the API
@@ -294,6 +324,67 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         return await command.ExecuteScalarAsync() as string;
     }
 
+    /// <summary>Test arrangement only: adds an active Texas charge to an agency's catalogue; its id.</summary>
+    public async Task<Guid> AddChargeAsync(Guid agencyId, string description = "Test charge")
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var db = new global::Shared.Infrastructure.Persistence.AppDbContext(
+            new Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<global::Shared.Infrastructure.Persistence.AppDbContext>()
+                .UseSqlite(connection).Options,
+            new FixedTenant(JurisdictionId, agencyId),
+            new NoDispatch());
+        var charge = new Modules.Records.Domain.Entities.Charge(JurisdictionId, agencyId, Modules.Records.Domain.Common.UsStates.Texas,
+            description, "Cat", "Group", "Person", $"{Random.Shared.Next(100, 999)}", Modules.Records.Domain.Common.OffenseLevel.MisdemeanorUnspecified, false);
+        db.Charges.Add(charge);
+        await db.SaveChangesAsync();
+        return charge.Id;
+    }
+
+    /// <summary>
+    /// Runs the read-model rebuild the maintenance coordinator runs for a jurisdiction, directly, as it does (it is
+    /// system maintenance, not a user's request).
+    /// </summary>
+    public async Task RebuildReadModelsAsync(Guid agencyId)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        var tenant = new FixedTenant(JurisdictionId, agencyId);
+        await using var db = new global::Shared.Infrastructure.Persistence.AppDbContext(
+            new Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<global::Shared.Infrastructure.Persistence.AppDbContext>()
+                .UseSqlite(connection).Options,
+            tenant,
+            new NoDispatch());
+        await new Modules.Records.Application.Admin.Commands.RebuildReadModels.RebuildReadModelsHandler(db, tenant)
+            .Handle(new Modules.Records.Application.Admin.Commands.RebuildReadModels.RebuildReadModelsCommand(), CancellationToken.None);
+    }
+
+    /// <summary>
+    /// Replays every domain event stored in the outbox through the app's outbox processor, as after a restart that
+    /// finds them unprocessed: the projections run again over what they already applied.
+    /// </summary>
+    /// <returns>How many stored events the processor handled again.</returns>
+    public async Task<long> ReplayOutboxAsync()
+    {
+        await using (var connection = new SqliteConnection(AppConnection))
+        {
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = "UPDATE OutboxMessages SET ProcessedOnUtc = NULL, Error = NULL";
+            await command.ExecuteNonQueryAsync();
+        }
+
+        using (var scope = Services.CreateScope())
+            await scope.ServiceProvider.GetRequiredService<global::Shared.Infrastructure.Outbox.OutboxProcessor>()
+                .ProcessOutboxMessages(CancellationToken.None);
+
+        await using var counter = new SqliteConnection(AppConnection);
+        await counter.OpenAsync();
+        await using var count = counter.CreateCommand();
+        count.CommandText = "SELECT COUNT(*) FROM OutboxMessages WHERE ProcessedOnUtc IS NOT NULL";
+        return (long)(await count.ExecuteScalarAsync())!;
+    }
+
     /// <summary>The output log rows (1.7) an agency holds, of one output type.</summary>
     public async Task<long> RecordOutputCountAsync(Guid agencyId, string outputType, string outcome = "Completed")
     {
@@ -305,6 +396,32 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         command.Parameters.AddWithValue("$type", outputType);
         command.Parameters.AddWithValue("$outcome", outcome);
         return (long)(await command.ExecuteScalarAsync())!;
+    }
+
+    /// <summary>How many lock entries (acquired, released, taken over, expired) a record's audit trail has.</summary>
+    public async Task<long> LockAuditCountAsync(Guid recordId)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT COUNT(*) FROM AuditTrailEntries WHERE upper(AggregateId) = upper($id) AND ActionType LIKE 'Lock%'";
+        command.Parameters.AddWithValue("$id", recordId.ToString());
+        return (long)(await command.ExecuteScalarAsync())!;
+    }
+
+    /// <summary>
+    /// Test arrangement only: moves a record's lock back to the year 2000, so it has lapsed under any agency's lock
+    /// timeout while still naming its holder, as a lock left behind by a closed browser does.
+    /// </summary>
+    public async Task ExpireLockAsync(string table, Guid recordId)
+    {
+        Assert.Contains(table, new[] { "Incidents", "Arrests", "Citations", "Names", "Locations", "Narratives" });
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"UPDATE {table} SET LockedAtUtc = '2000-01-01 00:00:00' WHERE upper(Id) = upper($id) AND LockedByUserId IS NOT NULL";
+        command.Parameters.AddWithValue("$id", recordId.ToString());
+        Assert.Equal(1, await command.ExecuteNonQueryAsync());
     }
 
     /// <summary>Test arrangement only: soft-deletes a location in the table, as the delete command would.</summary>

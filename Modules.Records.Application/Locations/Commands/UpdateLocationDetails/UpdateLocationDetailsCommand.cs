@@ -1,14 +1,16 @@
+using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Locations.Commands.UpdateLocationDetails;
 
 [RequiresPermission(Permissions.LocationWrite)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.Location, SubjectKey = nameof(LocationId))]
 public sealed record UpdateLocationDetailsCommand(
     Guid LocationId,
-    string StreetAddress,
+    [property: AuditRedact(AuditMask.Omit)] string StreetAddress,
     string City,
-    string? StreetNumber = null,
+    [property: AuditRedact(AuditMask.Omit)] string? StreetNumber = null,
     Guid? PreDirectionId = null,
     Guid? StreetTypeId = null,
     Guid? PostDirectionId = null,
@@ -19,4 +21,6 @@ public sealed record UpdateLocationDetailsCommand(
     string? Coordinates = null,
     string? CommonPlaceName = null,
     string? Comments = null,
-    string? Address = null) : IRequest;
+    [property: AuditRedact(AuditMask.Omit)] string? Address = null,
+    // 1.25 PR 5: the version of the location the screen read; a save over a newer one is refused. Null: not checked.
+    Guid? ExpectedVersion = null) : IRequest;

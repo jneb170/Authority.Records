@@ -112,7 +112,7 @@ public sealed class NameMerge : AggregateRoot, IMultiTenant
         if (DomainEvents.OfType<NameMergedDomainEvent>().Any())
             return;
 
-        var indexChanges = _entries.Count(e => !NameMergeEntryKinds.IsReportLink(e.Kind));
+        var indexChanges = _entries.Count(e => !NameMergeEntryKinds.IsReportLink(e.Kind) && NameMergeEntryKinds.IsCounted(e.Kind));
         AddDomainEvent(new NameMergedDomainEvent(
             Id, JurisdictionId, SurvivorNameId, RetiredNameId, DuplicateCandidateId,
             Reason, EvidenceCodes, indexChanges + linksMovedByAgency.GetValueOrDefault(actorAgencyId), MergedByUserId));
@@ -227,6 +227,9 @@ public static class NameMergeEntryKinds
     public const string CaseFiling = "CaseFiling";
     public const string Involvement = "Involvement";
 
+    /// <summary>The owner on a property involvement (roadmap 1.10, D11).</summary>
+    public const string PropertyOwner = "PropertyOwner";
+
     /// <summary>An incident's NIBRS victim moved to the survivor. Detail holds the incident's id.</summary>
     public const string IncidentVictim = "IncidentVictim";
 
@@ -239,10 +242,19 @@ public static class NameMergeEntryKinds
     /// <summary>Another name's employer row that pointed at the retired business.</summary>
     public const string EmployerReference = "EmployerReference";
 
+    /// <summary>
+    /// A protection order party moved to the survivor (roadmap 1.18, D28). Detail holds the order's id. Left out of every
+    /// count a user sees: the order may be another agency's, or of a type the user cannot read.
+    /// </summary>
+    public const string ProtectionOrderParty = "ProtectionOrderParty";
+
+    /// <summary>The kinds counted where a user sees how many changes a merge recorded.</summary>
+    public static bool IsCounted(string kind) => kind != ProtectionOrderParty;
+
     public static readonly IReadOnlyList<string> All =
     [
         Field, ProfileItem, AddedAlias, AddedDateOfBirth, RemovedDateOfBirth,
-        Arrest, Citation, CaseFiling, Involvement, IncidentVictim, IncidentOffender, Mugshot, EmployerReference
+        Arrest, Citation, CaseFiling, Involvement, PropertyOwner, IncidentVictim, IncidentOffender, Mugshot, EmployerReference, ProtectionOrderParty
     ];
 
     public static bool IsSupported(string? kind) => kind is not null && All.Contains(kind);

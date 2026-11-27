@@ -29,6 +29,16 @@ public static class ApiRecords
         return location.GetProperty("id").GetGuid();
     }
 
+    /// <summary>A computer (NIBRS 07) in the property index, with no serial; its id.</summary>
+    public static async Task<Guid> CreatePropertyItemAsync(ApiClient client)
+    {
+        var item = await JsonAsync(await client.PostAsync("/api/v1/property", new
+        {
+            details = new { propertyDescriptionCode = "07", isIdentifiable = true, serialNumberState = "None", description = $"Laptop {Guid.NewGuid():N}" },
+        }), HttpStatusCode.Created);
+        return item.GetProperty("id").GetGuid();
+    }
+
     /// <summary>A person in the name index, unique per call; its id.</summary>
     public static async Task<Guid> CreatePersonAsync(ApiClient client, string? lastName = null)
     {

@@ -155,7 +155,7 @@ else if (_citation is not null)
             <div class="alert alert-secondary py-2 mb-2 d-flex flex-wrap align-items-center gap-2">
                 <span><i class="bi bi-lock-fill me-1"></i>Record is locked by @(_lockedByName ?? "another user") — read only</span>
                 @* A supervisor can free a record left open by someone who has gone off shift (#127). *@
-                <LockTakeoverButton Record="LockableRecord.Citation" RecordId="@_citationId" HolderName="@_lockedByName"
+                <LockTakeoverButton Record="LockableRecord.Citation" RecordId="@_citationId" HolderName="@_lockedByName" HolderUserId="@(_citation?.LockedByUserId)"
                                     OnTakenOver="ModifyAfterTakeoverAsync" OnLockFreed="LockFreedAsync" />
             </div>
         }

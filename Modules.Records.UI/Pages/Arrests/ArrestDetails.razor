@@ -62,6 +62,8 @@ else if (_arrest is not null)
             </div>
         </div>
         <div class="d-flex gap-2 record-header-meta">
+            <PrintReportButton ReadPolicy="@Modules.Records.Application.Abstractions.Permissions.ArrestRead" Title="arrest report" Sections="@PrintSections.Arrest"
+                               Command="@((sections, recipient) => new Modules.Records.Application.Printing.Reports.PrintArrestReportCommand(_arrest.Id, null, sections, recipient))" />
             <div class="record-header-thumb" title="Primary mugshot">
                 <MugshotThumbnail ImageUrl="@_arrest.PrimaryMugshotUrl"
                                   Alt="@($"Primary mugshot for arrest record {RecordNumber}")"
@@ -71,6 +73,8 @@ else if (_arrest is not null)
             <LockBadge IsLocked="@_arrest.IsLocked" LockedByName="@_lockedByName" />
         </div>
     </div>
+
+    <PrintUseReportNotice RecordName="arrest" />
 
     <RecordDetailsTabs DetailsUrl="@DetailsTabUrl"
                        RelationshipsUrl="@RelationshipsTabUrl"
@@ -98,7 +102,7 @@ else if (_arrest is not null)
             <div class="alert alert-secondary py-2 mb-2 d-flex flex-wrap align-items-center gap-2">
                 <span><i class="bi bi-lock-fill me-1"></i>Record is locked by @(_lockedByName ?? "another user") — read only</span>
                 @* A supervisor can free a record left open by someone who has gone off shift (#127). *@
-                <LockTakeoverButton Record="LockableRecord.Arrest" RecordId="@_arrestId" HolderName="@_lockedByName"
+                <LockTakeoverButton Record="LockableRecord.Arrest" RecordId="@_arrestId" HolderName="@_lockedByName" HolderUserId="@(_arrest?.LockedByUserId)"
                                     OnTakenOver="ModifyAfterTakeoverAsync" OnLockFreed="LockFreedAsync" />
             </div>
         }
@@ -123,12 +127,17 @@ else if (_arrest is not null)
                 {
                     <button class="btn btn-success btn-sm" @onclick="() => RequestTransition(ArrestTransition.Open)">Open</button>
                 }
-                @if (_arrest.Status == "Open")
+                @* Finalize on an open or closed arrest not yet final; Archive only once it is (1.25 PR 6: an archived
+                   arrest cannot be finalized, and its incidents close only once it is final). *@
+                @if (_arrest.Status is "Open" or "Closed" && !_arrest.IsFinalized)
                 {
                     <button class="btn btn-info btn-sm" @onclick="() => RequestTransition(ArrestTransition.Finalize)">Finalize</button>
+                }
+                @if (_arrest.Status == "Open")
+                {
                     <button class="btn btn-warning btn-sm" @onclick="() => RequestTransition(ArrestTransition.Close)">Close</button>
                 }
-                @if (_arrest.Status is "Closed")
+                @if (_arrest.Status is "Closed" && _arrest.IsFinalized)
                 {
                     <button class="btn btn-secondary btn-sm" @onclick="() => RequestTransition(ArrestTransition.Archive)">Archive</button>
                 }
@@ -139,6 +148,26 @@ else if (_arrest is not null)
                 </button>
             </DeleteActions>
         </RecordActionBar>
+    }
+    else if (_arrest.Status == "Closed")
+    {
+        @* A closed arrest cannot be locked, so it is never in modify mode once its closer's lock is gone: its last
+           steps, Finalize and then Archive, are offered without it to those who edit arrests (1.25 PR 6). The
+           commands refuse them while another user holds a live lock. *@
+        <AuthorizeView Policy="@Permissions.ArrestWrite" Context="closedAuth">
+            <RecordActionBar StatusLabel="Arrest status" ShowStatusActions="true" ShowDeleteActions="false">
+                <StatusActions>
+                    @if (!_arrest.IsFinalized)
+                    {
+                        <button class="btn btn-info btn-sm" @onclick="() => RequestTransition(ArrestTransition.Finalize)">Finalize</button>
+                    }
+                    else
+                    {
+                        <button class="btn btn-secondary btn-sm" @onclick="() => RequestTransition(ArrestTransition.Archive)">Archive</button>
+                    }
+                </StatusActions>
+            </RecordActionBar>
+        </AuthorizeView>
     }
 
     <ConfirmDialog Visible="_showDeleteConfirm"
@@ -772,6 +801,9 @@ else if (_arrest is not null)
 
     private Guid _arrestId;
     private ArrestDto? _arrest;
+    // 1.25 PR 5: the version the form was filled from, sent with Save. Taken when the form is filled and after this
+    // page's own changes, never after a refused save, so a retry is refused too until the user reloads.
+    private Guid? _editVersion;
     private IReadOnlyList<IncidentArrestLinkDto>? _linkedIncidents;
     private IReadOnlyList<RecordChargeDto>? _charges;
     private IReadOnlyList<IncidentDto>? _allIncidents;
@@ -916,6 +948,7 @@ else if (_arrest is not null)
         {
             EnsureAgencySelectionLock();
             _modifyMode = true;
+            _editVersion = _arrest?.Version;
             _editNameId                   = _arrest.NameId;
             _editNameDisplay              = _arrest.SuspectName;
             _editNameRecordNumber         = _arrest.NameRecordNumber;
@@ -1016,6 +1049,7 @@ else if (_arrest is not null)
         {
             await action();
             await LoadAsync();
+            _editVersion = _arrest?.Version;
             _saveSuccessMessage = successMessage;
         }
         catch (Exception ex)
@@ -1055,6 +1089,7 @@ else if (_arrest is not null)
             await LoadAsync();
             EnsureAgencySelectionLock();
             _modifyMode = true;
+            _editVersion = _arrest?.Version;
             _editNameId                    = _arrest?.NameId;
             _editNameDisplay               = _arrest?.SuspectName;
             _editNameRecordNumber          = _arrest?.NameRecordNumber;
@@ -1281,8 +1316,11 @@ else if (_arrest is not null)
                 // #134: the zone the arrest time input is labelled with, which this circuit's clock may still hold
                 // after an admin changes the agency's zone; a time entered is read in it.
                 AgencyTimeZone.IanaId(Clock.TimeZone),
-                ArrestedAtEntered is { } enteredTime ? Clock.EntryChoice(enteredTime, _arrestedAtChoice) : null);
+                ArrestedAtEntered is { } enteredTime ? Clock.EntryChoice(enteredTime, _arrestedAtChoice) : null,
+                // 1.25 PR 5: refused if someone saved the arrest after this page loaded it.
+                _editVersion);
             await LoadAsync();
+            _editVersion = _arrest?.Version;
             _editSnapshot = ComputeEditSnapshot();
             ClearPendingChanges();
             _saveSuccessMessage = "Record saved successfully.";
