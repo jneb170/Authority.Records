@@ -261,6 +261,13 @@ public sealed class UpdateReleaseRequestHandler(IApplicationDbContext db, ITenan
         found.EnsureVersion(request.ExpectedVersion);
         var settings = await ReleaseSettings.ReadAsync(db, agencyId, cancellationToken);
         var links = await RequestRules.IncidentLinksAsync(db, request.IncidentIds, cancellationToken);
+
+        // A clerk sees only the linked incidents they can read (the view withholds the rest), so the list they send
+        // back cannot speak for the others: those links are kept as they are.
+        var linked = found.RecordLinks.Where(l => l.RecordType == ReleaseCopies.IncidentRecord).Select(l => l.RecordId).ToList();
+        var visible = linked.Count == 0 ? [] : await db.Incidents.AsNoTracking().WhereVisibleTo(db.Access)
+            .Where(i => linked.Contains(i.Id)).Select(i => i.Id).ToListAsync(cancellationToken);
+        links = [.. links, .. linked.Except(visible).Select(id => (ReleaseCopies.IncidentRecord, id))];
         var now = DateTime.UtcNow;
 
         found.Correct(

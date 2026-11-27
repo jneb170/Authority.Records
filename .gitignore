@@ -26,11 +26,14 @@ mono_crash.*
 # Build results
 [Dd]ebug/
 [Dd]ebugPublic/
-[Rr]elease/
-[Rr]eleases/
-# Source folders named Release (records release, roadmap 1.19) are code, not build output.
-!Modules.Records.Application/Release/
-!Infrastructure.IntegrationTests/Release/
+# Release builds go to bin/Release and obj/Release, which [Bb]in/ and [Oo]bj/ below already cover, and publish
+# goes outside the repository (Dockerfile: /app/publish). The template's bare [Rr]elease/ also ignored any source
+# folder named Release or release, such as roadmap 1.19's records release code and screens, so it is anchored to
+# build output here.
+**/[Bb]in/[Rr]elease/
+**/[Oo]bj/[Rr]elease/
+**/[Bb]in/[Rr]eleases/
+**/[Oo]bj/[Rr]eleases/
 x64/
 x86/
 [Ww][Ii][Nn]32/

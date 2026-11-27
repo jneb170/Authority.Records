@@ -1,3 +1,4 @@
+using Authority.Records.Testing;
 using Infrastructure.IntegrationTests.MasterIndices;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -51,6 +52,10 @@ public sealed class ReleaseRequestFlowTests : MasterIndexHarness
         await using var db = CreateDb();
         var audit = await db.AuditLogReadModels.IgnoreQueryFilters().ToListAsync();
         Assert.Contains(audit, a => a.Message.Contains(logged.Number));
+        string[] requester = [RequesterName, RequesterContact, "Example Gazette", "Elm Street"];
+        IdentifierLeakAssert.NotInJson(System.Text.Json.JsonSerializer.Serialize(
+            await db.OutboxMessages.IgnoreQueryFilters().Select(o => o.Content).ToListAsync()), requester);
+        IdentifierLeakAssert.NotInJson(System.Text.Json.JsonSerializer.Serialize(audit), requester);
         Assert.All(audit, a =>
         {
             Assert.DoesNotContain(RequesterName, a.Message + a.Payload);
@@ -97,6 +102,20 @@ public sealed class ReleaseRequestFlowTests : MasterIndexHarness
         ActAs(UserB, AgencyB);
         await Assert.ThrowsAsync<InvalidOperationException>(() => LogAsync(incidents: [incidentId]));
         ActAs(UserA, AgencyA);
+    }
+
+    [Fact]
+    public async Task Correcting_a_request_keeps_the_links_to_incidents_the_clerk_cannot_see()
+    {
+        var incidentId = await CreateIncidentAsync(number: "26-REL002");
+        var logged = await LogAsync(incidents: [incidentId]);
+
+        ActWith(new HashSet<string>(Clerk.Except([Permissions.IncidentRead])));
+        await Send(new UpdateReleaseRequestCommand(logged.Id, null, RequesterName, null, RequesterContact, ReleaseRequests.Media,
+            ReleaseRequests.Email, "The offense report.", MondayBeforeVeteransDay, IncidentIds: []));
+
+        ActWith(Clerk);
+        Assert.Equal([incidentId], (await Send(new GetReleaseRequestQuery(logged.Id)))!.IncidentIds);
     }
 
     [Fact]
