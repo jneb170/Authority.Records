@@ -1,3 +1,5 @@
+using Modules.Records.Application.Abstractions.Audit;
+
 namespace Modules.Records.Application.Common.Queries.GetMapMarkers;
 
 /// <summary>
@@ -14,4 +16,7 @@ public sealed record MapMarkerDto(
     string    Url,
     double    Lat,
     double    Lng,
-    DateTime  OccurredAt);
+    DateTime  OccurredAt) : IAuditSubject
+{
+    public AuditSubject GetAuditSubject() => new(AuditSubjects.FromOwnerType(RecordType), RecordId, RecordNumber);
+}
