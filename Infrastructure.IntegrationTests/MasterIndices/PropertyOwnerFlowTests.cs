@@ -165,7 +165,7 @@ public sealed class PropertyOwnerFlowTests : MasterIndexHarness
     {
         await SetNoticeAsync(AgencyA, PropertyStolenNoticeModes.AgencyName);
         ActAs(UserA, AgencyA);
-        var bike = await ItemAsync(Laptop() with { PropertyDescriptionCode = "05", Make = "Trek", SerialNumber = "WTU123456" });
+        var bike = await ItemAsync(Laptop() with { PropertyDescriptionCode = "04", Make = "Trek", SerialNumber = "WTU123456" });
         var laptop = await ItemAsync(Laptop());
 
         // Found and recovered first, reported stolen (with the earlier theft date) the next day.

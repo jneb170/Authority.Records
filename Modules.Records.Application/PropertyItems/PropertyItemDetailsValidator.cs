@@ -75,6 +75,29 @@ public sealed class PropertyItemDetailsValidator : AbstractValidator<PropertyIte
             .When(x => x.BarrelLength is not null)
             .WithMessage($"The barrel length must be over 0 and no more than {PropertyItem.BarrelLengthMax} inches.");
 
+        // One fact, one place (roadmap 1.9 D24): an item that names a vehicle record is that vehicle, whose record holds
+        // its VIN, owner-applied number, make and model. Each refusal is on the field the user would have to clear.
+        When(x => x.VehicleId is not null, () =>
+        {
+            RuleFor(x => x.VehicleId).NotEqual(Guid.Empty).WithMessage("Choose the vehicle record.");
+            RuleFor(x => x.PropertyDescriptionCode)
+                .Must(c => NibrsCodes.MotorVehicleDescriptions.Contains(c?.Trim() ?? string.Empty))
+                .When(x => !string.IsNullOrWhiteSpace(x.PropertyDescriptionCode))
+                .WithMessage("Only an item described as a vehicle (03, 05, 24, 28 or 37) can name a vehicle record.");
+            RuleFor(x => x.SerialNumberState)
+                .Must(s => s?.Trim() != PropertySerialStates.Known)
+                .WithMessage("An item that names a vehicle record takes its VIN from the vehicle: give its serial number as none or unknown.");
+            RuleFor(x => x.OwnerAppliedNumber)
+                .Empty()
+                .WithMessage("An item that names a vehicle record takes its owner-applied number from the vehicle.");
+            RuleFor(x => x.Make)
+                .Empty()
+                .WithMessage("An item that names a vehicle record takes its make from the vehicle.");
+            RuleFor(x => x.Model)
+                .Empty()
+                .WithMessage("An item that names a vehicle record takes its model from the vehicle.");
+        });
+
         RuleFor(x => x)
             .Must(x => x.PropertyDescriptionCode?.Trim() == NibrsCodes.PropertyFirearms)
             .When(HasFirearmFields)

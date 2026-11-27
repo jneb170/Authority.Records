@@ -11243,6 +11243,13 @@
               "null",
               "string"
             ]
+          },
+          "vehicleId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "type": "object"
@@ -11414,6 +11421,27 @@
               "string"
             ]
           },
+          "vehicle": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PropertyVehicleSummaryDto"
+              }
+            ]
+          },
+          "vehicleId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "vehicleWithheld": {
+            "default": false,
+            "type": "boolean"
+          },
           "version": {
             "format": "uuid",
             "type": "string"
@@ -11506,6 +11534,27 @@
           },
           "serialNumberState": {
             "type": "string"
+          },
+          "vehicle": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PropertyVehicleSummaryDto"
+              }
+            ]
+          },
+          "vehicleId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "vehicleWithheld": {
+            "default": false,
+            "type": "boolean"
           }
         },
         "required": [
@@ -11617,6 +11666,52 @@
         },
         "required": [
           "fragment"
+        ],
+        "type": "object"
+      },
+      "PropertyVehicleSummaryDto": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "makeCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "makeLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "model": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "modelYear": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "recordNumber",
+          "modelYear",
+          "makeCode",
+          "makeLabel",
+          "model"
         ],
         "type": "object"
       },
@@ -14227,6 +14322,10 @@
               "null",
               "string"
             ]
+          },
+          "vehicleWithheld": {
+            "default": false,
+            "type": "boolean"
           }
         },
         "required": [
@@ -25407,7 +25506,7 @@
         ]
       },
       "post": {
-        "description": "A strong match with an existing item is a 409 (property.possible-duplicate) listing the candidates, under the agency's PropertyDuplicateMatch setting; send again naming every candidate in reviewedMatchItemIds, and with notDuplicateReason when reasonRequired. A role that may add property but not read the index gets the record number only, and a 409 with no candidates: someone who may read the index reviews the matches.",
+        "description": "A strong match with an existing item is a 409 (property.possible-duplicate) listing the candidates, under the agency's PropertyDuplicateMatch setting; send again naming every candidate in reviewedMatchItemIds, and with notDuplicateReason when reasonRequired. A role that may add property but not read the index gets the record number only, and a 409 with no candidates: someone who may read the index reviews the matches. details.vehicleId names the vehicle record a vehicle-coded item (03, 05, 24, 28, 37) is; it needs vehicle.read (403), a vehicle out of reach is a 422, and the item then takes no VIN, owner-applied number, make or model (400 on those fields). A vehicle-coded item that names no vehicle takes no serial (400 on details.serialNumberState).",
         "requestBody": {
           "content": {
             "application/json": {
@@ -25526,7 +25625,7 @@
         ]
       },
       "get": {
-        "description": "Who entered the item and when is given to the entering agency only. reportedStolenBy names the agencies that tell their neighbours they reported the item stolen.",
+        "description": "Who entered the item and when is given to the entering agency only. reportedStolenBy names the agencies that tell their neighbours they reported the item stolen. vehicleId and vehicle (record number, year, make, model) name the vehicle record the item is, only when you may read the vehicle index and can see that vehicle; null otherwise.",
         "operationId": "api.v1.property.get",
         "parameters": [
           {
@@ -25557,7 +25656,7 @@
         ]
       },
       "put": {
-        "description": "Replaces every field in details; a field left out is cleared. A match never refuses a save: when the serial, owner-applied number, make or description changed, the item's candidates come back as crossReferences. isIdentifiable is required. A role that may edit property but not read the index gets a 204.",
+        "description": "Replaces every field in details; a field left out is cleared. A match never refuses a save: when the serial, owner-applied number, make or description changed, the item's candidates come back as crossReferences. isIdentifiable is required. A role that may edit property but not read the index gets a 204. details.vehicleId as on the create; a vehicle link you cannot read stays when you leave it out. A vehicle-coded item keeps a serial it already has, but cannot take a new one without naming its vehicle (422 property.serial).",
         "parameters": [
           {
             "in": "path",

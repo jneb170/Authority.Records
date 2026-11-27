@@ -1404,6 +1404,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                     b.Property<DateTime>("UpdatedAtUtc")
                         .HasColumnType("datetime2");
 
+                    b.Property<Guid?>("VehicleId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.HasKey("Id");
 
                     b.HasIndex("RecordNumber");
@@ -6084,6 +6087,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                     b.Property<int>("Status")
                         .HasColumnType("int");
 
+                    b.Property<Guid?>("VehicleId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<long>("Version")
                         .HasColumnType("bigint");
 
@@ -6091,6 +6097,8 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
 
                     b.HasIndex("RecordNumber")
                         .IsUnique();
+
+                    b.HasIndex("VehicleId");
 
                     b.HasIndex("JurisdictionId", "AgencyId");
 
@@ -8488,6 +8496,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                             b1.Property<long>("SourceRecordNumber")
                                 .HasColumnType("bigint");
 
+                            b1.Property<bool>("TakenFromVehicle")
+                                .HasColumnType("bit");
+
                             b1.HasKey("PropertyInvolvementId");
 
                             b1.ToTable("PropertyInvolvements");
@@ -8506,6 +8517,14 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                         .HasForeignKey("PropertyInvolvementId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.PropertyItem", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.Vehicle", null)
+                        .WithMany()
+                        .HasForeignKey("VehicleId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.PropertyReportItemNumber", b =>
