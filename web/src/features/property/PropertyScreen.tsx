@@ -121,7 +121,12 @@ function PropertyEditor({
   // A fresh read (after a save, on focus, after Modify) replaces every value the user has not edited and keeps the
   // edits, so a change another user saved while this user's lock had lapsed shows up and is not sent back as this
   // screen first loaded it (components/formRefresh.ts; toDetailsInput does the same for the save itself).
-  useRefreshFromRead(form, defaults);
+  // The screen's own "a save is under way", set before the first await and cleared once the save and its re-read are
+  // done: no second Save and no Release go out while the first still waits for its answer, and reads arriving meanwhile
+  // are held (`paused`) so they cannot reset the form mid-save; the save resets it itself when it is done.
+  const [saving, setSaving] = useState(false);
+  const savingNow = useRef(false);
+  useRefreshFromRead(form, defaults, { paused: saving });
   // The version the edits on screen began from (#278), sent with the save: refused with `concurrency` if someone saved
   // the item meanwhile (after a lapse or a take-over), rather than undoing their work.
   const baseVersion = useEditBaseVersion(item.version, formState.isDirty);
@@ -176,12 +181,6 @@ function PropertyEditor({
   const holder = item.isLocked
     ? { isYou: item.lockedByUserId === user.userId, name: holderName, userId: item.lockedByUserId }
     : undefined;
-
-  // The screen's own "a save is under way", set before the first await and cleared once the save and its re-read are
-  // done. react-hook-form's isSubmitting can turn false mid-save when a refreshed read resets the form, and a second
-  // Save (or a Release) must not go out while the first still waits for its answer.
-  const [saving, setSaving] = useState(false);
-  const savingNow = useRef(false);
 
   const submitForm = handleSubmit(
     async (values) => {

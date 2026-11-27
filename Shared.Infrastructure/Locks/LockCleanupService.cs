@@ -58,11 +58,12 @@ public sealed class LockCleanupService
         var expiredLocations = (await CollectHeldLocationLocksAsync(db, ct)).Where(IsExpired).ToList();
         var expiredNarratives = (await CollectHeldNarrativeLocksAsync(db, ct)).Where(IsNarrativeExpired).ToList();
         var expiredPropertyItems = (await CollectHeldPropertyItemLocksAsync(db, ct)).Where(IsExpired).ToList();
+        var expiredVehicles = (await CollectHeldVehicleLocksAsync(db, ct)).Where(IsExpired).ToList();
         var expiredProtectionOrders = (await CollectHeldProtectionOrderLocksAsync(db, ct)).Where(IsExpired).ToList();
 
         var total = expiredNames.Count + expiredIncidents.Count + expiredArrests.Count
             + expiredCitations.Count + expiredLocations.Count + expiredNarratives.Count + expiredPropertyItems.Count
-            + expiredProtectionOrders.Count;
+            + expiredVehicles.Count + expiredProtectionOrders.Count;
         if (total == 0)
             return;
 
@@ -74,6 +75,7 @@ public sealed class LockCleanupService
         await ReleaseEntityLocksAsync(db, expiredLocations.Select(x => x.Id).ToList(), "Locations", ct);
         await ReleaseEntityLocksAsync(db, expiredNarratives.Select(x => x.Id).ToList(), "Narratives", ct);
         await ReleaseEntityLocksAsync(db, expiredPropertyItems.Select(x => x.Id).ToList(), "PropertyItems", ct);
+        await ReleaseEntityLocksAsync(db, expiredVehicles.Select(x => x.Id).ToList(), "Vehicles", ct);
         await ReleaseEntityLocksAsync(db, expiredProtectionOrders.Select(x => x.Id).ToList(), "ProtectionOrders", ct);
         await ReleaseReadModelLocksAsync(
             db,
@@ -101,6 +103,15 @@ public sealed class LockCleanupService
                     .SetProperty(r => r.IsLocked, false)
                     .SetProperty(r => r.LockedByUserId, (Guid?)null), ct);
 
+        var vehicleIds = expiredVehicles.Select(x => x.Id).ToList();
+        if (vehicleIds.Count > 0)
+            await db.VehicleReadModels
+                .IgnoreQueryFilters()
+                .Where(r => vehicleIds.Contains(r.Id))
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(r => r.IsLocked, false)
+                    .SetProperty(r => r.LockedByUserId, (Guid?)null), ct);
+
         // Write one audit entry per released lock.
         var auditEntries = BuildAuditEntries(expiredNames, "Name", now)
             .Concat(BuildAuditEntries(expiredIncidents, "Incident", now))
@@ -109,15 +120,16 @@ public sealed class LockCleanupService
             .Concat(BuildAuditEntries(expiredLocations, "Location", now))
             .Concat(BuildAuditEntries(expiredNarratives, "Narrative", now))
             .Concat(BuildAuditEntries(expiredPropertyItems, "PropertyItem", now))
+            .Concat(BuildAuditEntries(expiredVehicles, "Vehicle", now))
             .Concat(BuildAuditEntries(expiredProtectionOrders, "ProtectionOrder", now));
 
         db.AuditLogReadModels.AddRange(auditEntries);
         await db.SaveChangesAsync(ct);
 
         _logger.LogInformation(
-            "Released {Count} expired lock(s): {Names} name(s), {Incidents} incident(s), {Arrests} arrest(s), {Citations} citation(s), {Locations} location(s), {Narratives} narrative(s), {PropertyItems} property item(s), {ProtectionOrders} protection order(s).",
+            "Released {Count} expired lock(s): {Names} name(s), {Incidents} incident(s), {Arrests} arrest(s), {Citations} citation(s), {Locations} location(s), {Narratives} narrative(s), {PropertyItems} property item(s), {Vehicles} vehicle(s), {ProtectionOrders} protection order(s).",
             total, expiredNames.Count, expiredIncidents.Count, expiredArrests.Count, expiredCitations.Count, expiredLocations.Count, expiredNarratives.Count, expiredPropertyItems.Count,
-            expiredProtectionOrders.Count);
+            expiredVehicles.Count, expiredProtectionOrders.Count);
     }
 
     // -----------------------------------------------------------------------
@@ -220,6 +232,20 @@ public sealed class LockCleanupService
             .Select(l => new ExpiredLockRecord(l.Id, l.LockedByAgencyId ?? Guid.Empty, l.JurisdictionId, l.LockedByUserId!.Value, l.LockedAtUtc!.Value, l.Version))
             .ToListAsync(ct);
 
+    // Vehicles are a shared index like property items: the lock's agency (LockedByAgencyId) sets the timeout.
+    private static async Task<List<ExpiredLockRecord>> CollectHeldVehicleLocksAsync(
+        AppDbContext db, CancellationToken ct) =>
+        await db.Vehicles
+            .IgnoreQueryFilters()
+            .Where(v => v.LockedAtUtc != null)
+            .Select(v => new ExpiredLockRecord(v.Id, v.LockedByAgencyId ?? Guid.Empty, v.JurisdictionId, v.LockedByUserId!.Value, v.LockedAtUtc!.Value, v.Version)
+            {
+                // An unidentified vehicle is its agency's only (roadmap 1.9, D1), and so is the record that its
+                // lock expired.
+                AuditAgencyId = v.IsIdentified ? null : v.AgencyId
+            })
+            .ToListAsync(ct);
+
     // Property items are a shared index like Location: the lock's agency (LockedByAgencyId) sets the timeout.
     private static async Task<List<ExpiredLockRecord>> CollectHeldPropertyItemLocksAsync(
         AppDbContext db, CancellationToken ct) =>
@@ -290,6 +316,14 @@ public sealed class LockCleanupService
                         .SetProperty(l => l.LockedByUserId, (Guid?)null)
                         .SetProperty(l => l.LockedAtUtc, (DateTime?)null)
                         .SetProperty(l => l.LockedByAgencyId, (Guid?)null), ct);
+                break;
+            case "Vehicles":
+                await db.Vehicles.IgnoreQueryFilters()
+                    .Where(v => ids.Contains(v.Id))
+                    .ExecuteUpdateAsync(s => s
+                        .SetProperty(v => v.LockedByUserId, (Guid?)null)
+                        .SetProperty(v => v.LockedAtUtc, (DateTime?)null)
+                        .SetProperty(v => v.LockedByAgencyId, (Guid?)null), ct);
                 break;
             case "PropertyItems":
                 await db.PropertyItems.IgnoreQueryFilters()

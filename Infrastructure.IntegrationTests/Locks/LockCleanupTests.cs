@@ -380,6 +380,70 @@ public sealed class LockCleanupTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task ReleaseExpiredLocks_Vehicles_AuditAnUnidentifiedVehicleInItsAgencysTrail()
+    {
+        // A shared vehicle's expiry is the jurisdiction's history; an unidentified vehicle is its agency's only
+        // (roadmap 1.9, D1), so the expiry row must not reach other agencies.
+        var agency = Guid.NewGuid();
+        var userId = Guid.NewGuid();
+        var lockedAt = DateTime.UtcNow.AddHours(-2); // past the 600s default
+        Guid sharedId, hiddenId;
+
+        using (var scope = _provider.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var shared = new Vehicle(_jurisdictionId, agency, new VehicleDetails
+            {
+                VinState = VehicleVinStates.Known, Vin = "1HGCM82633A004352"
+            });
+            var hidden = new Vehicle(_jurisdictionId, agency, new VehicleDetails { PrimaryColorCode = "RED" });
+            db.Vehicles.AddRange(shared, hidden);
+            await db.SaveChangesAsync();
+            sharedId = shared.Id;
+            hiddenId = hidden.Id;
+
+            // The read model as a lock event would have left it.
+            db.VehicleReadModels.AddRange(VehicleReadModel.From(shared), VehicleReadModel.From(hidden));
+            await db.SaveChangesAsync();
+            await db.VehicleReadModels.IgnoreQueryFilters()
+                .Where(r => r.Id == sharedId || r.Id == hiddenId)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(r => r.IsLocked, true)
+                    .SetProperty(r => r.LockedByUserId, (Guid?)userId));
+
+            await db.Vehicles.IgnoreQueryFilters()
+                .Where(v => v.Id == sharedId || v.Id == hiddenId)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(v => v.LockedByUserId, userId)
+                    .SetProperty(v => v.LockedAtUtc, lockedAt)
+                    .SetProperty(v => v.LockedByAgencyId, agency));
+        }
+
+        await _provider.GetRequiredService<LockCleanupService>()
+            .ReleaseExpiredLocksAsync(CancellationToken.None);
+
+        using (var scope = _provider.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            foreach (var id in new[] { sharedId, hiddenId })
+            {
+                var vehicle = await db.Vehicles.IgnoreQueryFilters().SingleAsync(v => v.Id == id);
+                Assert.Null(vehicle.LockedByUserId);
+                Assert.Null(vehicle.LockedByAgencyId);
+                var row = await db.VehicleReadModels.IgnoreQueryFilters().SingleAsync(r => r.Id == id);
+                Assert.False(row.IsLocked);
+                Assert.Null(row.LockedByUserId);
+            }
+
+            var rows = await db.AuditLogReadModels.IgnoreQueryFilters()
+                .Where(a => a.RecordType == "Vehicle" && a.EventType == "SystemLockExpired")
+                .ToListAsync();
+            Assert.Null(rows.Single(a => a.AggregateId == sharedId).AgencyId);
+            Assert.Equal(agency, rows.Single(a => a.AggregateId == hiddenId).AgencyId);
+        }
+    }
+
     private static async Task BackdateNarrativeLockAsync(
         AppDbContext db, Guid userId, DateTime lockedAtUtc, params (Guid Id, Guid AgencyId)[] locks)
     {

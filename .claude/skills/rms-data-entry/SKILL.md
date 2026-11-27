@@ -74,6 +74,7 @@ Check the current state before assuming; the project is growing. At the time of 
 | Incident report | `Incident` aggregate, lifecycle Draft, Open, Closed, Archived; page-level saves via `SaveIncidentPage` |
 | Persons on reports | `NameInvolvement` (role, sequence number, `ReportPersonSnapshot` copy of the person, statement taken, estimated age, description at the time); persons section on the incident page, which also lists linked arrests' and citations' people live |
 | Arrest | `Arrest` aggregate with `ArrestNameSnapshot` (the as-of-arrest copy of the person) and `ArrestChargeLink` |
+| Master Vehicle Index | `Vehicle` aggregate (roadmap 1.9, `Documents/specs/1.9-vehicle-index.md`): VIN normalised with check-digit and length warnings the user overrides with a reason, NCIC make, style and colour codes (NIEM table when the agency has loaded none), fixed vehicle types, plates as dated children with state or "unknown", vehicles with no VIN, plate or owner-applied number kept to their agency. Matching, owners, status history, vehicles on reports and the citation link come in the item's later pull requests. No screen yet (React) |
 | Citation | `Citation` aggregate with `CitationNameSnapshot`, `CitationVehicle`, `CitationOffenseDetails`, `CitationTexasDetails`, `CitationViolationFlag` |
 | Charges and offense codes | `Charge` reference aggregate, seeded from `Documents/charges.tx.json` |
 | Code tables | Agency-scoped picklists: `PicklistTypes` and `PicklistDefaults` in `Modules.Records.Domain/Common`, `PicklistItem` (value, label, sort order, active, system default) |
@@ -84,8 +85,8 @@ Check the current state before assuming; the project is growing. At the time of 
 
 Things the national standard expects that you should look for before building on them,
 because they may not exist yet: victim-specific data on incidents (injuries, offenses
-suffered); victim-to-offender relationships; evidence custody (the property index itself exists, 1.10); a master vehicle index
-(vehicles currently exist only inside citations); report approval by a supervisor; case
+suffered); victim-to-offender relationships; evidence custody (the property index itself exists, 1.10); vehicle matching,
+owners, status and vehicles on reports (roadmap 1.9, in progress); report approval by a supervisor; case
 assignment and clearance; warrants; booking; field interviews. When a task depends on one
 of these, say so and propose it as its own module using
 `Documents/records-module-blueprint.md` and `Documents/feature-template.md`, instead of

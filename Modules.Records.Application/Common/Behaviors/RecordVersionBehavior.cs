@@ -27,6 +27,7 @@ public sealed class RecordVersionBehavior<TRequest, TResponse>(IServiceProvider 
         typeof(LocationDto), typeof(IReadOnlyList<LocationDto>), typeof(PagedResult<LocationDto>),
         typeof(NarrativeDto), typeof(IReadOnlyList<NarrativeDto>),
         typeof(PropertyItemDto),
+        typeof(VehicleDto), typeof(IReadOnlyList<VehicleDto>),
     ];
 
     /// <summary>
@@ -75,6 +76,8 @@ public sealed class RecordVersionBehavior<TRequest, TResponse>(IServiceProvider 
             NarrativeDto one => (await StampAsync(db.Narratives, [one], n => n.Id, (n, v) => n with { Version = v }, cancellationToken))[0],
             IReadOnlyList<NarrativeDto> many => await StampAsync(db.Narratives, many, n => n.Id, (n, v) => n with { Version = v }, cancellationToken),
 
+            VehicleDto one => (await StampAsync(db.Vehicles, [one], v => v.Id, (v, version) => v with { Version = version }, cancellationToken))[0],
+            IReadOnlyList<VehicleDto> many => await StampAsync(db.Vehicles, many, v => v.Id, (v, version) => v with { Version = version }, cancellationToken),
             _ => null,
         };
 
