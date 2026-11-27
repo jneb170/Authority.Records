@@ -447,3 +447,29 @@ test("a narrative is added to the arrest in Modify, edited under the narrative's
   await expect(section.getByText(/No narratives on this arrest yet\./)).toBeVisible();
   noErrors();
 });
+
+test('a person not in the name index is created from the new-arrest form, searched first, and becomes the arrestee', async ({
+  page,
+}) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  await page.goto('/app/arrests/new');
+  await expect(page.getByRole('heading', { level: 1, name: 'New arrest' })).toBeVisible();
+  // Letters only, so the search never holds the term back as an identifier.
+  const last = `Arrestee${`${Date.now()}`.replace(/\d/g, (d) => 'abcdefghij'[Number(d)] ?? 'z')}`;
+  const arrestee = page.getByRole('combobox', { name: /^Arrestee/ });
+  await arrestee.focus();
+  await page.keyboard.type(`${last}, Pat`);
+  // The list says no one matches; Escape closes it (the rest of the page is hidden from assistive tech while it is open).
+  await expect(page.getByRole('option', { name: /No/ })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'New name…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'New name' });
+  await expect(dialog.getByRole('textbox', { name: /^Last name/ })).toHaveValue(last);
+  await expect(dialog.getByRole('textbox', { name: 'First name' })).toHaveValue('Pat');
+  await dialog.getByRole('button', { name: 'Find or create the name' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText(new RegExp(`${last}, Pat`)).first()).toBeVisible();
+  await expect(page.getByText(/Details are copied from the name record/)).toBeVisible();
+  noErrors();
+});
