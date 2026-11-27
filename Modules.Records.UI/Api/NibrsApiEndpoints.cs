@@ -220,7 +220,7 @@ public sealed record SetTexasFamilyViolenceRequest(bool? Override);
 /// <param name="ExpectedFingerprint">The report's <c>currentFingerprint</c> as you were shown it.</param>
 /// <param name="AcceptedOn">The date the state accepted it (<c>2026-11-20</c>), not after today.</param>
 /// <param name="Reference">The state's confirmation number, optional, at most 50 characters.</param>
-public sealed record RecordNibrsAcceptanceRequest(string? ExpectedFingerprint, DateOnly? AcceptedOn, string? Reference)
+public sealed record RecordNibrsAcceptanceRequest(string? ExpectedFingerprint, DateOnly? AcceptedOn, string? Reference = null)
 {
     /// <summary>Never prints the confirmation number, which the audit trail scrubs as typed text (#369).</summary>
     public override string ToString() =>

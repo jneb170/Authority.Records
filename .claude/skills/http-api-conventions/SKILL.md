@@ -167,6 +167,7 @@ in the remarks on `ApiProblems`:
 | 401 | `unauthenticated` | Not signed in |
 | 403 | `forbidden`, `module-switched-off`, `mfa-required` | `AuthorizationBehavior` (and a lock takeover the agency's `LockTakeoverRoles` does not allow); the request's module is switched off for the agency (403, not 404: the route and records exist, and the refusal is the agency's configuration, which its users may know); a session without a second factor |
 | 404 | `not-found` | `ApiProblems.NotFound("incident")` (scope "agency"), `NotFound("name", "jurisdiction")` for the shared indices, or a handler's "Name record not found.", whose first word (or "Property item", "Protection order") gives the record and the scope |
+| 404 | `nibrs.texas.unavailable` | The Texas DPS NIBRS segments (`/incidents/{id}/nibrs/texas/...`) for an agency whose state has no addendum (`TexasNibrsAvailability.UnavailableCode`, roadmap 1.2): they do not exist for it |
 | 409 | the domain's `record.lock*` code | A lock refusal, with `lockedBy` and `canTakeOver` when another user holds it, and `takenOver` when the caller's own lock was taken over |
 | 409 | `record.lock.takeover.conflict` | A lock takeover that lost a race with another takeover or a save |
 | 409 | `concurrency` | `DbUpdateConcurrencyException` |
@@ -379,6 +380,24 @@ tighten or loosen that.
   instant, with a Z).
 - **The lock's expiry:** `lockExpiresAtUtc` says when a live lock lapses unless renewed, by
   the reader's agency timeout; null when no live lock is held.
+
+## NIBRS (roadmap 1.2 PR 6a)
+
+- **Routes under the incident** (`NibrsApiEndpoints`): `GET /incidents/{id}/nibrs`, `PUT .../cargo-theft`,
+  `PUT .../clearance` and `POST .../clearance/removal`, `PUT .../texas/family-violence`, `POST`, `PUT`, `DELETE
+  .../texas/sexual-assault[/{lineId}]` (the body is the line as the view answers it, so a client puts back what it read),
+  `POST .../acceptance` and `POST .../deletion`; and `GET /nibrs/queue`. The arrest and citation routes are PR 6b.
+- **Locks:** the segment answers follow the NIBRS segments' rules (`Incident.EnsureCanEditNibrs`: free on a draft
+  nobody holds, the caller's lock after); the clearance takes no lock but is refused while another user holds it
+  (`record.locked`); acceptance and deletion write the report's state, not the incident, and take none. Every lock
+  refusal is the incident's lock conflict (`IncidentApiEndpoints.Locked`).
+- **What the view gives:** the query's gates, unchanged: an arrestee's details only for a reader who may open its
+  arrests and citations, `currentFingerprint` only for a holder of `nibrs.report` who may open every arrestee.
+- **The confirmation number** (`reference`) travels in the acceptance's body only: the acceptance answers 204 and echoes
+  nothing, the request and command records do not print it, and the audit trail scrubs it as typed text (#369). The
+  incident's view returns it as the record keeps it.
+- **Enumerations** are strings over HTTP (`NibrsApiEndpoints.AddJsonConverters`), but `NibrsMappingKind`, which reached
+  the API earlier as a number.
 
 ## Record versions (optimistic concurrency)
 
