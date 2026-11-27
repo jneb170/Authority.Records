@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
-import { ApiProblem } from '../../api/problems';
+import { ApiProblem } from '../api/problems';
 import { DuplicateReviewPanel, duplicateProblem, type DuplicateProblem } from './DuplicateReview';
 
 const candidate = {

@@ -1,6 +1,6 @@
 // Narratives on the incident editor (Documents/specs/web-incidents.md, PR 4): added at once, edited under the
 // narrative's own lock, deleted after a confirmation.
-import { expect, test } from '@playwright/test';
+import { expect, test } from './test';
 import { signInAsVisitor, watchForErrors } from './helpers';
 
 test('a narrative is added, edited under its own lock, and deleted', async ({ page }) => {

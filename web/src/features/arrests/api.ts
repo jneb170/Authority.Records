@@ -12,7 +12,6 @@ export type NameSnapshot = components['schemas']['NameSnapshotDto'];
 export type NameSnapshotRequest = components['schemas']['NameSnapshotRequest'];
 export type RecordCharge = components['schemas']['RecordChargeDto'];
 export type ArrestIncidentLink = components['schemas']['IncidentArrestLinkDto'];
-export type Narrative = components['schemas']['NarrativeDto'];
 
 /** The list's filters, sort and page, as they appear in the URL (see listSearch.ts). */
 export interface ArrestListParams {
@@ -133,6 +132,10 @@ export const arrestNarrativesQuery = (id: string) =>
     queryFn: ({ signal }) =>
       unwrap(() => api.GET('/api/v1/arrests/{id}/narratives', { signal, params: { path: { id } } })),
   });
+
+/** Adds a narrative to the arrest, saved at once (arrest.write with records.write, while it could be edited). */
+export const addArrestNarrative = (id: string, title: string, content: string) =>
+  unwrap(() => api.POST('/api/v1/arrests/{id}/narratives', { params: { path: { id } }, body: { title, content } }));
 
 /** The save under the lock. 200 with the arrest, or 204 for a role that may save but not read it. */
 export const saveArrest = (id: string, body: UpdateArrestRequest) =>

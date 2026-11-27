@@ -18,6 +18,7 @@ import { LockBadge } from '../../components/LockBadge';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
+import { claimFocus } from '../../layout/focusHeading';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import { LockBanner } from '../../locks/LockBanner';
 import { useRecordLock } from '../../locks/useRecordLock';
@@ -29,11 +30,14 @@ import {
   nameLockRoutes,
   nameQuery,
   NamePicklists,
+  markNameDeleted,
+  readName,
   saveName,
+  unlessDeleted,
   type Name,
 } from './api';
 import './notice';
-import { DuplicateReviewPanel, duplicateProblem, type DuplicateProblem } from './DuplicateReview';
+import { DuplicateReviewPanel, duplicateProblem, type DuplicateProblem } from '../../components/DuplicateReview';
 import { ageOn, calendarDate, displayName, formatDate, formatHeight, todayIn } from './nameDisplay';
 import { Addresses, Card, Fact, Facts, NameFields, phone, type LabelOf } from './nameCards';
 import { formId } from './nameFields';
@@ -48,18 +52,30 @@ import {
 } from './nameForm';
 import { lastNameSearch } from './listSearch';
 import { usePicklistLabels } from './picklists';
+import { nameProfileSections } from './profileSections';
 import styles from './names.module.css';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function NameScreen({ id }: { id: string }) {
   const valid = uuid.test(id);
-  const { data: name, error } = useQuery({ ...nameQuery(id), refetchOnWindowFocus: true, enabled: valid });
+  const queryClient = useQueryClient();
+  // Never read again once deleted here: the deleted name answers 404.
+  const readable = unlessDeleted(queryClient, id);
+  const { data: name, error } = useQuery({
+    ...nameQuery(id),
+    refetchOnWindowFocus: true,
+    enabled: valid ? readable : false,
+  });
   // The agency's settings decide "today" (for ages), the zone and clock of the record's times and the lock timeout:
   // never guessed.
   const { data: settings, error: settingsError } = useAgencySettings();
-  if (!valid || isProblem(error, ProblemCodes.notFound)) return <NameNotFound />;
-  if (error) return <ProblemMessage error={error} action="Could not load the name" />;
+  // Deleted here (a visit after leaving it): gone, with nothing read.
+  if (!valid || isProblem(error, ProblemCodes.notFound) || (!name && !readable())) return <NameNotFound />;
+  // A failed read again (offline, a server error, on focus) keeps the name on screen, with any unsaved edits; a first
+  // load shows the error, and so does a refusal (401, 403): the server decides who may see the record.
+  const refused = error instanceof ApiProblem && (error.status === 401 || error.status === 403);
+  if (error && (!name || refused)) return <ProblemMessage error={error} action="Could not load the name" />;
   if (settingsError) return <ProblemMessage error={settingsError} action="Could not load your agency's settings" />;
   if (!name || !settings) return <p aria-busy="true">Loading the name…</p>;
   // Keyed on the record, so nothing of one name's screen (its notice, its form) carries over to another.
@@ -107,10 +123,17 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
   });
   const { control, handleSubmit, reset, formState, watch } = form;
 
-  // A fresh read of the record (after a save, on focus) replaces the values unless the user has unsaved edits.
+  // A fresh read of the record (after a save, on focus) replaces every value the user has not changed; what they
+  // changed stays. `keepDirtyValues` asks the form's own state when the read lands, not the last render's: a read
+  // landing just as the user types (another window opened, focus came back) must not drop the keystrokes.
+  // `keepDirty` too: without it React Hook Form keeps the changed fields but says the form is clean, and the leave
+  // guard, the version the edit began with and the unsaved-changes notices all follow `isDirty`; `keepErrors`, so the
+  // errors the user is fixing stay. Not while a save is out (`sending`): a reset ends React Hook Form's
+  // `isSubmitting`, which would offer Save again before the save's own answer resets the form.
+  const [sending, setSending] = useState(false);
   useEffect(() => {
-    if (!formState.isDirty) reset(defaults);
-  }, [defaults, formState.isDirty, reset]);
+    if (!sending) reset(defaults, { keepDirtyValues: true, keepDirty: true, keepErrors: true });
+  }, [defaults, reset, sending]);
 
   // Renew the lock on input, as the Blazor page does on activity.
   useEffect(() => {
@@ -135,10 +158,24 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
   useEffect(() => {
     if (noticeInState !== undefined)
       void navigate({ to: '/names/$nameId', params: { nameId: name.id }, state: {}, replace: true }).then(() =>
-        noticeRef.current?.focus(),
+        claimFocus(noticeRef.current),
       );
   }, [noticeInState, navigate, name.id]);
   const [deleteError, setDeleteError] = useState<unknown>();
+  // Someone saved a newer version after this edit began (409 `concurrency`, #278): shown as a lost lock. The changes
+  // stay on screen read only, no Save or Modify is offered, and "Show the newest version" starts again from theirs.
+  const [stale, setStale] = useState(false);
+  const staleRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (stale) staleRef.current?.focus();
+  }, [stale]);
+  const [newestError, setNewestError] = useState<unknown>();
+  // Said once the newest version replaced the refused edits, and focused: the button that asked for it has gone.
+  const [showingNewest, setShowingNewest] = useState(false);
+  const showingNewestRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (showingNewest) showingNewestRef.current?.focus();
+  }, [showingNewest]);
   const canDelete = hasPermission(user, Permissions.nameDelete);
 
   // A new editing session starts clean: no "Saved." from the last one, no review of a save it did not send.
@@ -148,26 +185,32 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
     if (editing) {
       setSaved(false);
       setDuplicate(undefined);
+      setShowingNewest(false);
     }
   }
 
   // Delete, as on the Blazor page: offered while editing, confirmed first. The server refuses it under another user's
-  // live lock (409), which shows as the error.
+  // live lock (409), which the lock banner shows.
   const remove = async () => {
     setConfirmDelete(false);
     setDeleteError(undefined);
     try {
       await deleteName(name.id);
-      // The delete released the lock on the server: end it here without a release call or a read of the deleted
-      // record, leave, then drop the record from the cache.
+      // The delete released the lock on the server: end it here without a release call, and leave. The deleted
+      // record is never read again (it answers 404): it is marked deleted first, which `unlessDeleted` reads whenever
+      // a fetch is decided, so its query can be dropped even while something still watches it, and a later visit
+      // says "Name not found". The lists are read again.
+      markNameDeleted(queryClient, name.id);
       deleted.current = true;
       lock.markReleased();
       reset(defaults);
+      await queryClient.cancelQueries({ queryKey: nameKeys.detail(name.id) });
       await navigate({ to: '/names', search: lastNameSearch(user.userId), state: { nameDeleted: name.recordNumber } });
-      queryClient.removeQueries({ queryKey: nameKeys.detail(name.id) });
+      queryClient.removeQueries({ queryKey: nameKeys.detail(name.id), exact: true });
       await queryClient.invalidateQueries({ queryKey: nameKeys.all });
     } catch (e) {
-      setDeleteError(e);
+      // A lock refusal is the banner's to show, as on save.
+      if (!(e instanceof ApiProblem && e.isLockConflict)) setDeleteError(e);
     }
   };
 
@@ -198,11 +241,12 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
     setSaveError(undefined);
     setUnplaced([]);
     setSaved(false);
+    setSending(true);
     try {
-      const updated = await saveName(
-        name.id,
-        toUpdateRequest(values, name, review, (f) => Boolean(formState.dirtyFields[f])),
-      );
+      const updated = await saveName(name.id, {
+        ...toUpdateRequest(values, name, review, (f) => Boolean(formState.dirtyFields[f])),
+        expectedVersion: baseVersion.current ?? null,
+      });
       setDuplicate(undefined);
       if (updated) queryClient.setQueryData(nameKeys.detail(name.id), updated);
       await queryClient.invalidateQueries({ queryKey: nameKeys.all });
@@ -222,16 +266,39 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
       if (handled) {
         setUnplaced(rest);
         setFailedSubmits((n) => n + 1);
+      } else if (isProblem(e, ProblemCodes.concurrency)) {
+        // As a lost lock: editing ends (the lock is let go; saving again would be refused the same way), the record is
+        // read again for "Show the newest version", and the message takes focus, since Save has gone.
+        // With nothing changed there is nothing to keep: the refusal says why, and the newer read shows.
+        if (formState.isDirty) setStale(true);
+        else setSaveError(e);
+        await lock.stopEditing().catch(() => undefined);
+        void queryClient.invalidateQueries({ queryKey: nameKeys.all });
       } else if (!(e instanceof ApiProblem && e.isLockConflict)) {
         // A lock refusal is the banner's to show: it says who took the lock, when and why, and keeps the edits.
         setSaveError(e);
       }
+    } finally {
+      setSending(false);
     }
   };
   const submit = handleSubmit(
     (values) => send(values),
     () => setFailedSubmits((n) => n + 1),
   );
+
+  // Leaves the changes refused as stale for the record as it is now, read again rather than taken from the cache, and
+  // outside the cached query: a failed read leaves the edits and the message on screen, with why. Once the form is
+  // clean, the next edit's version follows this read (`baseVersion`).
+  const showNewest = async () => {
+    const fresh = await readName(name.id);
+    queryClient.setQueryData(nameKeys.detail(name.id), fresh);
+    reset(valuesOf(fresh));
+    setDuplicate(undefined);
+    setStale(false);
+    setNewestError(undefined);
+    setShowingNewest(true);
+  };
 
   // A failed release call only leaves the lock to lapse on the server; the screen has stopped editing either way.
   const release = async () => {
@@ -241,14 +308,21 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
 
   const bindings = useShortcuts({
     // Also on a record someone else holds: the refusal names them and says whether this user may take over.
-    modify: canEdit && !editing && !lock.takenOver ? () => void lock.startEditing() : undefined,
-    save: editing && !formState.isSubmitting ? () => void submit() : undefined,
+    modify: canEdit && !editing && !lock.takenOver && !stale ? () => void lock.startEditing() : undefined,
+    save: editing && !formState.isSubmitting && !sending ? () => void submit() : undefined,
     release: editing ? () => void release() : undefined,
   });
 
   // Unsaved edits stay on screen and leaving asks first, whatever happened to the lock: lapsed, lost, or not got back
   // (Modify again failed). Not once the name is deleted.
   const unsaved = formState.isDirty;
+  // The version the edits on screen began from (#278): while nothing is changed it follows each read, which the form
+  // then shows; from the first change it stays, so a save over a version someone saved meanwhile (after a lapse, or
+  // a save made while nobody held the lock) is refused with `concurrency` rather than undoing their change.
+  const baseVersion = useRef(name.version);
+  useEffect(() => {
+    if (!unsaved) baseVersion.current = name.version;
+  });
   const blocker = useBlocker({
     shouldBlockFn: () => unsaved && !deleted.current,
     enableBeforeUnload: () => unsaved && !deleted.current,
@@ -368,8 +442,34 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
         <StatusMessage kind="info">You can read this name but not change it.</StatusMessage>
       )}
 
+      {stale && (
+        <div ref={staleRef} tabIndex={-1}>
+          <StatusMessage
+            kind="error"
+            title="Someone saved a newer version of this name"
+            actions={<Button onPress={() => setConfirmRelease(true)}>Show the newest version</Button>}
+          >
+            Your changes are not saved: the name changed after you began, and saving them would undo that change. They
+            stay on screen, read only, so you can copy them.
+          </StatusMessage>
+        </div>
+      )}
+      {newestError !== undefined && (
+        <ProblemMessage
+          error={newestError}
+          action="Could not read the newest version"
+          onDismiss={() => setNewestError(undefined)}
+        />
+      )}
+      {showingNewest && (
+        <div ref={showingNewestRef} tabIndex={-1}>
+          <StatusMessage kind="info" dismissible onDismiss={() => setShowingNewest(false)}>
+            The newest version of this name is shown.
+          </StatusMessage>
+        </div>
+      )}
       {/* Modify again failed (someone else took the lock): the lock banner says why; the changes stay until discarded. */}
-      {unsaved && !editing && lock.mode !== 'lapsed' && lock.mode !== 'lost' && (
+      {unsaved && lock.mode === 'view' && !stale && (
         <StatusMessage
           kind="warning"
           title="Your changes are not saved"
@@ -384,8 +484,8 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
           form={formId}
           lock={lock}
           holder={holder}
-          canEdit={canEdit}
-          isSaving={formState.isSubmitting}
+          canEdit={canEdit && !stale}
+          isSaving={formState.isSubmitting || sending}
           onRelease={() => void release()}
           shortcuts={{
             modify: showBinding(bindings?.modify),
@@ -408,11 +508,16 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
         <DuplicateReviewPanel
           problem={duplicate}
           mode="save"
-          isSending={formState.isSubmitting}
+          isSending={formState.isSubmitting || sending}
           onOpen={(nameId) => void navigate({ to: '/names/$nameId', params: { nameId } })}
           onConfirm={(review) => void handleSubmit((values) => send(values, review))()}
         />
       )}
+
+      {/* Other areas' sections about this person (profileSections.tsx), each shown only to who may read it. */}
+      {nameProfileSections.map((Section, i) => (
+        <Section key={i} nameId={name.id} />
+      ))}
 
       <div className={styles.layout}>
         {showForm ? (
@@ -421,7 +526,7 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
             label="Name details"
             // Read only (the lock lapsed, was lost or not got back), Enter in a field must not send without the lock.
             onSubmit={(e) => {
-              if (editing) void submit(e);
+              if (editing && !sending) void submit(e);
               else e.preventDefault();
             }}
             className={styles.column}
@@ -513,6 +618,13 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
         onCancel={() => setConfirmRelease(false)}
         onConfirm={() => {
           setConfirmRelease(false);
+          if (stale) {
+            // A take-over that landed meanwhile left the lock lost: end that too.
+            if (lock.mode !== 'view') void lock.stopEditing().catch(() => undefined);
+            // Not read: the changes and the message stay, with why.
+            void showNewest().catch(setNewestError);
+            return;
+          }
           reset(defaults);
           setDuplicate(undefined);
           void lock.stopEditing().catch(() => undefined);

@@ -259,6 +259,12 @@ public static class ConfigurationKeys
     public const string PropertyStolenNotice = "PropertyStolenNotice";
 
     /// <summary>
+    /// What every vehicle record must carry (roadmap 1.9, D9): a comma-separated list of
+    /// <see cref="VehicleRequiredFields"/> codes, or "None" (default).
+    /// </summary>
+    public const string VehicleRequiredFields = "VehicleRequiredFields";
+
+    /// <summary>
     /// How many days before its stated expiry an order in effect is flagged "expiring soon" on lists and name records
     /// (roadmap 1.18, D15). Whole number 0 to 90; 0 switches the flag off. Read through
     /// <c>ProtectionOrderSettings.ExpiringSoonDays</c>.
@@ -445,6 +451,13 @@ public static class ConfigurationKeys
     /// approval until they are fixed. Findings never stop a submission.
     /// </summary>
     public const string ReportApprovalNibrsErrors = "ReportApprovalNibrsErrors";
+
+    /// <summary>
+    /// What a change to an approved report needs (1.1 PR 3). One of <see cref="ReportAmendmentModes"/>: "Audited"
+    /// (default) records the amendment and its reason and keeps the report approved; "RequiresReapproval" sends it back
+    /// for approval on the first change in the amendment.
+    /// </summary>
+    public const string ReportAmendmentMode = "ReportAmendmentMode";
 
     // ---- Prints and exports (1.7) ----
 

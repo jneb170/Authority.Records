@@ -129,7 +129,8 @@ public sealed class ArrestReadModel
         NameId, suspectName, nameRecordNumber, RecordTimeZone.StoredWallClock(ArrestedAt, ArrestedAtUtc, ArrestedAtOffsetMinutes), Status, IsLocked, LockedByUserId,
         CreatedBy, ModifiedBy, CreatedAtUtc, UpdatedAtUtc, ArrestTypeId, ArrestNum, LocationId,
         PrimaryIncidentId, primaryIncidentRecordNumber, primaryIncidentNum, PrimaryMugshotUrl, atTimeOfName,
-        RecordTimes.ZoneLabel(ArrestedAtUtc, ArrestedAtOffsetMinutes, TimeZoneId), ArrestedAtTimeUnknown);
+        RecordTimes.ZoneLabel(ArrestedAtUtc, ArrestedAtOffsetMinutes, TimeZoneId), ArrestedAtTimeUnknown,
+        ArrestedAtUtc: ArrestedAtUtc, ArrestedAtTimeZoneId: TimeZoneId);
 
     public void ApplyDetailsChanged(Guid? nameId, DateTime arrestedAt, Guid? arrestTypeId, string arrestNum, Guid? primaryIncidentId)
     {

@@ -317,6 +317,22 @@ public sealed class RebuildReadModelsHandler
         _db.PropertyItemReadModels.AddRange(propertyItems.Select(PropertyItemReadModel.From));
         await _db.SaveChangesAsync(cancellationToken);
 
+        // ── 12. Rebuild the vehicle index (every agency's vehicles) ──────────
+        // Agency filter off: an unidentified vehicle is its agency's only (roadmap 1.9, D1), and the rebuild
+        // must keep every agency's. Deleted vehicles have no row.
+        await _db.VehicleReadModels
+            .IgnoreQueryFilters([QueryFilterNames.Agency])
+            .Where(r => r.JurisdictionId == jid)
+            .ExecuteDeleteAsync(cancellationToken);
+        var vehicles = await _db.Vehicles
+            .IgnoreQueryFilters([QueryFilterNames.Agency])
+            .AsNoTracking()
+            .Include(v => v.Plates)
+            .Where(v => v.JurisdictionId == jid)
+            .ToListAsync(cancellationToken);
+        _db.VehicleReadModels.AddRange(vehicles.Select(VehicleReadModel.From));
+        await _db.SaveChangesAsync(cancellationToken);
+
         sw.Stop();
         return new RebuildReadModelsResult(
             NamesRebuilt:          nameReadModels.Count,
@@ -331,6 +347,7 @@ public sealed class RebuildReadModelsHandler
             InvolvementsRebuilt:   involvementReadModels.Count,
             NameMatchKeysRebuilt:  nameMatchKeys.Count,
             PropertyItemsRebuilt:  propertyItems.Count,
+            VehiclesRebuilt:       vehicles.Count,
             Elapsed:               sw.Elapsed);
     }
 }
