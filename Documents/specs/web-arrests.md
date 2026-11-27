@@ -46,9 +46,14 @@ with the rule book's changes. After every merge of `master`, re-check `web/opena
   - `/app/arrests/new`, and `?incident=<id>` from an incident.
   - One screen: arrestee, time, number, type, primary and other incidents, location and charges, saved in one press.
   - "Create and start another"; New (button and hotkey) opens it.
-  - Not yet: the name quick-create dialog (PR 4b); until then a person not in the name index is added on the Names
-    screens first.
-- [ ] **PR 5. Lifecycle and narratives.**
+- [ ] **PR 4b. A new name from the new-arrest form.** "New name…" (name.write): last, first, middle, date of birth,
+  sex and race; the index searched first (`POST /names/matches`) with a match to choose instead; the create carries
+  the matches passed over, and the server's duplicate check is the Names screens' review panel.
+- [ ] **PR 5a. Lifecycle.** Open, Finalize, Close, Archive (once final), Delete for a draft, with Undo on the list.
+  Outside edit mode, and only while nobody else holds the lock.
+- [ ] **PR 5b. Narratives**, on the incident screens' narratives section once it moves to `components/` (asked of the
+  conductor, 2026-11-27).
+- [ ] **PR 5. Lifecycle and narratives** (split into 5a and 5b above).
   - Open, finalize, close, archive, delete, with restore offered after a delete.
   - Narratives: list, add, edit under the narrative's own lock, delete.
   - Lock take-over is the shared `LockBanner`'s (#265, on `master` since PR 3): the record passes `holder.userId`, has no
@@ -512,7 +517,7 @@ agency-setting approach of the lock take-over branch, or Vitest with a stubbed u
 | SSN-shaped search terms | Not sent and not put in the URL, in every search box | An identifier must not travel in a URL (the Names API's rule) |
 | Changing the arrestee | The server copies the snapshot on save; the copy is edited in a second save | The API refuses a mask sent with a new name, and the screen must never handle the new number |
 | Charges and type on create | Create, then one save of the Draft built from the 201 body, without the lock (a Draft saves without it, as `Arrest.UpdateDetails` allows and the incident create does) | One step for the officer; the contract lacks both (gap below); a failed second step opens the arrest in Modify with them staged and the server's answer shown |
-| Close | Only while editing; then Archive or Release | A Closed arrest cannot be locked, and Archive needs the lock |
+| Lifecycle actions | Outside edit mode only, and not while someone else holds the lock; Archive only once final | Every handler checks only that nobody else is editing (`RecordLockRules`), none needs this user's lock; a save or release first means no action runs over unsaved edits; Archive refuses a non-final arrest (`arrest.archive.not-final`), so Finalize is offered first |
 | Other lifecycle buttons | The classic page's visibility in one tested function; Open and Finalize also outside edit mode | The API does not say which actions it allows; the server still refuses, and the function goes when it does |
 | Date change on a time-unknown arrest | Requires a time | The server records any changed time as known; a legal record must not gain a midnight nobody entered |
 | Name quick-create | A search-before-create dialog in the form (`/names/matches`, `POST /names`) | The officer types each fact once and stays in one form |
