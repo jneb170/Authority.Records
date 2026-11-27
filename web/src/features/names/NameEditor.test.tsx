@@ -168,6 +168,7 @@ beforeEach(() => {
   saveName.mockReset();
   readName.mockReset();
   readName.mockImplementation(() => Promise.resolve(record));
+  readsOfRecord.mockImplementation(() => Promise.resolve(record));
   deleteName.mockReset();
   navigate.mockReset();
   lock.stopEditing.mockReset();
@@ -457,6 +458,31 @@ describe('the name editor', () => {
     expect(screen.queryByRole('textbox', { name: /Last name/ })).toBeNull();
     expect(blocker.shouldBlock()).toBe(false);
     expect(screen.getByRole('button', { name: /^Modify/ })).toBeInTheDocument();
+  });
+
+  it('does not call the record shown the newest version before the newer one is read', async () => {
+    const u = await open({ ...base, version: 'v1' } as Name);
+    await u.clear(lastName());
+    await u.type(lastName(), 'Cartwright');
+    let refuse: (e: unknown) => void = () => undefined;
+    saveName.mockImplementationOnce(() => new Promise((_, reject) => (refuse = reject)));
+    let deliver: (n: Name) => void = () => undefined;
+    readsOfRecord.mockImplementation(() => new Promise<Name>((resolve) => (deliver = resolve)));
+    await u.click(screen.getByRole('button', { name: /^Save/ }));
+    await waitFor(() => expect(saveName).toHaveBeenCalledTimes(1));
+    // The edit typed back to the record as shown while the save is out: the refusal finds nothing changed on screen,
+    // but the newer version has not been read yet.
+    await u.clear(lastName());
+    await u.type(lastName(), 'Carter');
+    await act(async () =>
+      refuse(new ApiProblem(409, { code: 'concurrency', title: 'Changed', detail: 'Someone saved a newer.' } as never)),
+    );
+    expect(screen.queryByText('The newest version of this name is shown.')).toBeNull();
+    // Once it is, it is shown and said.
+    await act(async () => deliver({ ...base, lastOrBusinessName: 'Carver', version: 'v2' } as Name));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Carver, Marcus' })).toBeInTheDocument();
+    expect(await screen.findByText('The newest version of this name is shown.')).toBeInTheDocument();
+    expect(screen.queryByText('Someone saved a newer version of this name')).toBeNull();
   });
 
   it('sends the version the edit began with, and shows a newer one saved meanwhile as a lost lock', async () => {

@@ -160,6 +160,8 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
   // Someone saved a newer version after this edit began (409 `concurrency`, #278): shown as a lost lock. The changes
   // stay on screen read only, no Save or Modify is offered, and "Show the newest version" starts again from theirs.
   const [stale, setStale] = useState(false);
+  // The version on screen when the save was refused: the newer one has been read once the record shows another.
+  const [staleOn, setStaleOn] = useState<string>();
   const staleRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (stale) staleRef.current?.focus();
@@ -265,8 +267,10 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
         // As a lost lock: editing ends (the lock is let go; saving again would be refused the same way), the record is
         // read again for "Show the newest version", and the message takes focus, since Save has gone.
         // With nothing changed there is nothing to keep: the refusal says why, and the newer read shows.
-        if (formState.isDirty) setStale(true);
-        else setSaveError(e);
+        if (formState.isDirty) {
+          setStale(true);
+          setStaleOn(name.version);
+        } else setSaveError(e);
         await lock.stopEditing().catch(() => undefined);
         void queryClient.invalidateQueries({ queryKey: nameKeys.all });
       } else if (!(e instanceof ApiProblem && e.isLockConflict)) {
@@ -311,10 +315,13 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
   // Unsaved edits stay on screen and leaving asks first, whatever happened to the lock: lapsed, lost, or not got back
   // (Modify again failed). Not once the name is deleted.
   const unsaved = formState.isDirty;
-  // The newer version holds exactly the refused edits (the refresh then resets the form fully): nothing is left to copy,
-  // so the stale message gives way to the newest version, said and focused as "Show the newest version" would.
-  if (stale && !unsaved) {
+  // The newer version, once read, holds exactly the refused edits (the refresh then resets the form fully): nothing is
+  // left to copy, so the stale message, and the "Discard your changes?" it may have opened, give way to the newest
+  // version, said and focused as "Show the newest version" would. Not before that read lands: edits typed back to the
+  // record as shown are not the newest version.
+  if (stale && !unsaved && name.version !== staleOn) {
     setStale(false);
+    setConfirmRelease(false);
     setShowingNewest(true);
   }
   // The version the edits on screen began from (#278): while nothing is changed it follows each read, which the form
