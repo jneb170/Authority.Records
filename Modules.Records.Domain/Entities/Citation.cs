@@ -167,10 +167,10 @@ namespace Modules.Records.Domain.Entities
         /// </summary>
         public void Issue(IModificationContext context, CitationIssueFacts facts, CitationIssuePolicy policy)
         {
+            // Issuing cannot be undone: only the user editing the citation, holding its lock, issues it, as on the page
+            // (1.25 slice C). Another user's lock is record.lock.ownership; none is record.lock.required.
             EnsureCanModify(context);
-
-            if (Status != RecordStatus.Draft)
-                EnsureUserOwnsLock(context.UserId);
+            EnsureUserOwnsLock(context.UserId);
 
             if (IsIssued)
                 throw new DomainException("citation.issue.already_issued", $"Citation {CitationNum} has already been issued.");
@@ -211,7 +211,9 @@ namespace Modules.Records.Domain.Entities
         {
             EnsureCanModify(context);
 
-            if (Status != RecordStatus.Draft)
+            // An issued citation is the charging document the defendant holds: it is corrected only under the editor's
+            // own lock, though it stays a draft (1.25 slice C).
+            if (Status != RecordStatus.Draft || IsIssued)
                 EnsureUserOwnsLock(context.UserId);
 
             if (enteredTime is { } entered)
@@ -343,7 +345,9 @@ namespace Modules.Records.Domain.Entities
         {
             EnsureCanModify(context);
 
-            if (Status != RecordStatus.Draft)
+            // An issued citation is the charging document the defendant holds: it is corrected only under the editor's
+            // own lock, though it stays a draft (1.25 slice C).
+            if (Status != RecordStatus.Draft || IsIssued)
                 EnsureUserOwnsLock(context.UserId);
 
             LocationId = locationId;
@@ -435,8 +439,23 @@ namespace Modules.Records.Domain.Entities
         // -------------------------------------------------------
         // Soft delete overrides
         // -------------------------------------------------------
+        /// <summary>
+        /// Only a draft citation that has not been issued can be deleted, as only a draft incident can (the owner's rule,
+        /// 2026-11-26; fixed, not a setting). A citation stays a draft once issued, and an issued citation is the charging
+        /// document the defendant holds. A restore is not limited, so one deleted before the rule can be brought back.
+        /// </summary>
         public override void SoftDelete(Guid userId)
         {
+            if (IsDeleted)
+                return;
+
+            if (Status != RecordStatus.Draft || IsIssued)
+            {
+                throw new DomainException(
+                    "citation.delete.not-draft",
+                    "Only a draft citation that has not been issued can be deleted. An issued citation is the charging document the defendant holds.");
+            }
+
             base.SoftDelete(userId);
             AddDomainEvent(new CitationSoftDeletedDomainEvent(Id, userId));
         }

@@ -65,6 +65,14 @@ public static class Permissions
     /// <summary>Delete and restore property items. Supervisory: an item may be on another agency's report.</summary>
     public const string PropertyDelete = "property.delete";
 
+    // Master vehicle index (roadmap 1.9). What a vehicle did on a report (suspect vehicle, towed) is the
+    // report's and needs records.write; a stolen or recovered vehicle is property (1.9, D24).
+    public const string VehicleRead = "vehicle.read";
+    public const string VehicleWrite = "vehicle.write";
+    /// <summary>Delete and restore vehicles. Supervisory: a vehicle may be on another agency's report.</summary>
+    public const string VehicleDelete = "vehicle.delete";
+    /// <summary>Record or remove a vehicle status the agency marks as supervised (default: released), roadmap 1.9 D8.</summary>
+    public const string VehicleSupervise = "vehicle.supervise";
     // Protection orders (roadmap 1.18). An agency record whose parties link to the shared name index. Officers read
     // orders and record service; entering an order from the court's document is a records task. The protected
     // person's contact details and the protected places' descriptions are confidential and need their own permission.
@@ -94,6 +102,21 @@ public static class Permissions
     public const string RecordsPrint = "records.print";
     /// <summary>Export a records list to a file (1.7), recorded in the output log. The list's read permission is needed as well.</summary>
     public const string RecordsExport = "records.export";
+    /// <summary>
+    /// Record or withdraw a victim's pseudonym on an incident (roadmap 1.19; Texas: Code of Criminal Procedure ch. 58).
+    /// A core permission: the pseudonym protects the victim whether or not the agency uses the release module.
+    /// </summary>
+    public const string RecordsPseudonym = "records.pseudonym";
+
+    // Records release (roadmap 1.19): public information requests and release copies.
+    /// <summary>The request log, its requests, release copies and the files issued.</summary>
+    public const string ReleaseRead = "release.read";
+    /// <summary>Log a request and work it: details, steps, status, assignment, closing.</summary>
+    public const string ReleaseWrite = "release.write";
+    /// <summary>Create release copies and decide what each includes and withholds.</summary>
+    public const string ReleasePrepare = "release.prepare";
+    /// <summary>Issue a release copy: the copy leaves the agency and cannot be recalled.</summary>
+    public const string ReleaseIssue = "release.issue";
 
     // Cases (follow-up investigations)
     public const string CaseRead = "case.read";
@@ -136,8 +159,19 @@ public static class Permissions
     public const string SuperAuditRead = "super.audit-read";
     public const string SuperJurisdictions = "super.jurisdictions";
 
-    /// <summary>True for the jurisdiction-level powers of the Super role, which no agency role can hold.</summary>
-    public static bool IsJurisdictionLevel(string permission) => permission.StartsWith("super.", StringComparison.Ordinal);
+    /// <summary>
+    /// Set up a new agency in the jurisdiction and apply its defaults (roadmap 1.26). Held by a jurisdiction admin (the Admin
+    /// role of a user with no agency of their own, made on the Super pages), never by an agency's roles: see
+    /// <see cref="RolePermissions.IsGrantedInJurisdiction"/>.
+    /// </summary>
+    public const string AgencySetUp = "jurisdiction.agency-setup";
+
+    /// <summary>
+    /// True for the jurisdiction-level powers (the Super role's, and a jurisdiction admin's), which no agency role can hold:
+    /// they are decided by the user's own roles and home agency, never by the agency they are working in.
+    /// </summary>
+    public static bool IsJurisdictionLevel(string permission) =>
+        permission.StartsWith("super.", StringComparison.Ordinal) || permission.StartsWith("jurisdiction.", StringComparison.Ordinal);
 
     /// <summary>Every permission, in catalogue order.</summary>
     public static readonly IReadOnlyList<string> All =
@@ -148,16 +182,18 @@ public static class Permissions
         NameRead, NameWrite, NameDelete, NameMerge,
         LocationRead, LocationWrite, LocationDelete,
         PropertyRead, PropertyWrite, PropertyDelete,
+        VehicleRead, VehicleWrite, VehicleDelete, VehicleSupervise,
         ProtectionOrderRead, ProtectionOrderServe, ProtectionOrderWrite, ProtectionOrderConfidential, ProtectionOrderDelete,
-        RecordsRead, RecordsWrite, RecordsDelete, RecordsPrint, RecordsExport,
+        RecordsRead, RecordsWrite, RecordsDelete, RecordsPrint, RecordsExport, RecordsPseudonym,
+        ReleaseRead, ReleaseWrite, ReleasePrepare, ReleaseIssue,
         CaseRead, CaseWork, CaseSupervise,
         ChargeRead, ChargeSeed, PicklistRead, ConfigRead,
         AdminCharges, AdminPicklists, AdminCodeTables, AdminConfig, AdminNameIndex, AdminMaintenance, AdminUsers, AdminAgencies, AdminRoles, AdminOrg,
         AuditRead,
         DemoTestData,
-        SuperAuditRead, SuperJurisdictions,
+        SuperAuditRead, SuperJurisdictions, AgencySetUp,
     ];
 
-    /// <summary>The permissions an agency may give its roles: every one but the Super role's.</summary>
+    /// <summary>The permissions an agency may give its roles: every one but the jurisdiction-level ones.</summary>
     public static readonly IReadOnlyList<string> Agency = All.Where(p => !IsJurisdictionLevel(p)).ToArray();
 }

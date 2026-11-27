@@ -31,11 +31,11 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
 
 | Path | What |
 |---|---|
-| `web/src/api/` | `client.ts` (the one HTTP client), `lookups.ts` (locations, charges, picklists shared by screens), `problems.ts` (ApiProblem), `agency.ts` (agency settings), `schema.gen.ts` (generated, gitignored) |
+| `web/src/api/` | `client.ts` (the one HTTP client), `lookups.ts` (locations, charges, picklists shared by screens), `names.ts` (create a name and the search before create, for any "New name" form), `problems.ts` (ApiProblem), `agency.ts` (agency settings), `schema.gen.ts` (generated, gitignored) |
 | `web/src/auth/` | Session (`session.ts`), cross-tab session events (`sessionEvents.ts`), the return-path check (`returnPath.ts`), permission names (`permissions.ts`) |
-| `web/src/components/` | Shared components: `Button`, `fields.tsx`, `form.tsx`, `DataTable`, `Pager`, `PageHeader`, `StatusMessage`, `ProblemMessage`, `ConfirmDialog`, `StatusBadge`, `LockBadge`, `SearchComboBox` (search-as-you-type picker over server results), `LocationPicker`, `ChargePicker`, `useDebounced` |
+| `web/src/components/` | Shared components: `Button`, `fields.tsx`, `form.tsx`, `DataTable`, `Pager`, `PageHeader`, `StatusMessage`, `ProblemMessage`, `ConfirmDialog`, `StatusBadge`, `LockBadge`, `SearchComboBox` (search-as-you-type picker over server results), `LocationPicker`, `ChargePicker`, `DuplicateReview.tsx` (possible duplicate names: `MatchList` and `MatchCard`, and the 409 review `DuplicateReviewPanel` with `duplicateProblem`), `useDebounced` |
 | `web/src/locks/` | `useRecordLock.ts`, `LockBanner.tsx`, `TakeOverDialog.tsx`, `takeOverRoutes.ts`, `lockEvents.ts` |
-| `web/src/layout/` | `AppFrame` (skip link, landmarks, drawer), `AppShell` (signed-in layout), `navigation.tsx`, `shortcuts.ts`, `focusHeading.ts` |
+| `web/src/layout/` | `AppFrame` (skip link, landmarks, drawer), `AppShell` (signed-in layout), `navigation.tsx`, `shortcuts.ts`, `focusHeading.ts` and `useFocusOnNavigate.ts` |
 | `web/src/routes/base.tsx`, `web/src/router.tsx` | Root, sign-in and signed-in routes; the route tree |
 | `web/src/theme/` | `tokens.css` (every visual value), `global.css`, `fonts.ts`, `preferences.ts` (theme and density) |
 | `web/src/time/zonedTime.ts` | Instants in an IANA zone, the agency's clock-change rules |
@@ -68,6 +68,10 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
 - **Query options per area** with a key factory (`incidentKeys`, `incidentListQuery`, `incidentQuery` in
   `web/src/features/incidents/api.ts`). A mutation invalidates the keys it changed (`IncidentScreen.tsx`, after a
   save). Lists use `placeholderData: keepPreviousData` so paging does not flash.
+- **A deleted record's sub-reads stay off.** A read the deleted record no longer has (readiness, review, related
+  lists: 404 once deleted) takes `enabled: unlessDeleted(queryClient, <area>Keys.detail(id))` from
+  `web/src/api/deletedRecords.ts`, checked from the cache when a fetch is decided; on delete, `setQueryData` the record
+  as deleted first (`LifecycleBar.tsx`). Not a per-area copy: features do not import each other.
 - **No polling while the user is idle.** Queries refetch on window focus and after the user's own actions
   only, never on reconnect (`web/src/main.tsx`, the QueryClient defaults). A timer that keeps calling the API keeps the session alive and
   defeats the idle sign-out (spec, "No background keep-alive").
@@ -90,9 +94,11 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
 - **Rows link to the record** with `DataTable`'s `rowHref` (full `/app/...` path); links to a Blazor page are plain
   `<a href>` (a full page load with the same cookie), as in `IncidentScreen.tsx`'s "Open in the classic view".
 - **Focus after navigation** moves to the page's `h1` (`web/src/layout/focusHeading.ts`, used by
-  `web/src/routes/base.tsx`); every screen has exactly one `PageHeader` (`web/src/components/PageHeader.tsx`), which
+  `web/src/layout/useFocusOnNavigate.ts`); every screen has exactly one `PageHeader` (`web/src/components/PageHeader.tsx`), which
   takes the focus when it mounts after its data loads. On the first load nothing is focused, so the skip link is the
-  first Tab stop.
+  first Tab stop. Only a new path moves focus: a navigation on the same path (a search in the URL, a replace that
+  clears history state) leaves it where it is, unless the control that had it went away or was disabled (a Clear
+  button shown only while filtering, the pager at its end), and then the heading takes it.
 - `document.title` is "{Page} — Authority Records" (`IncidentScreen.tsx`).
 
 ## Forms
@@ -107,8 +113,7 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
   time to the second (`toUpdateRequest`, `incidentForm.ts`; the next rule).
 - **A save sends untouched fields from the newest read, not from the first load.** A lock can lapse with edits on
   screen while another user saves the record; when this user takes the lock again and saves, every field they did not
-  edit must go back as the newest read has it, or the other user's change is silently reverted (the save request
-  carries no version, so the server cannot refuse it). Refresh the form from each new read with
+  edit must go back as the newest read has it, or the other user's change is silently reverted. Refresh the form from each new read with
   `useRefreshFromRead(form, latest)` (`web/src/components/formRefresh.ts`) and build the body from the dirty fields
   over the newest read (`withLatest` in `web/src/features/incidents/incidentForm.ts`, used in `IncidentScreen.tsx`).
 - **A form refreshed from a read while it has edits resets with both `keepDirtyValues` and `keepDirty`**; never gate
@@ -117,6 +122,23 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
   false, and in that render the leave guard lets go and the record version the edit began from follows the newer read,
   so a stale save is no longer refused. `useRefreshFromRead` does it, and `useEditBaseVersion` keeps the version
   (`formRefresh.test.tsx`).
+- **Not while a save is out, and keep the errors.** A reset ends react-hook-form's `isSubmitting`, so a refresh landing
+  while a save is still being answered (the save's own `setQueryData`, then the invalidation) offers Save again with the
+  old base version, and the second save is refused as stale against the user's own; skip the refresh until the save is
+  answered and gate Save, its shortcut and Enter on it. Pass `keepErrors` so a read does not clear the errors the user
+  is fixing. The hook does both: `useRefreshFromRead(form, latest, { paused: sending })` holds the newest read while the
+  screen's own save is out and applies it once the save is done (`sending` and `sendingRef` in
+  `web/src/features/incidents/IncidentScreen.tsx`); a lifted pause with no newer read changes nothing, so a refused
+  save stays submitted and its errors clear as the user fixes them.
+- **No reset that unregisters the fields.** A `reset` without `keepDirtyValues` or `keepFieldsRef` empties
+  react-hook-form's field registry until the next render, and a keystroke in between is dropped: the old text comes
+  back and the form is clean (Release let a fresh edit go without asking when the lock's read landed as the user began
+  typing). The hook's reset for a read equal to the screen keeps the fields (`formRefresh.race.test.tsx`).
+- **A save sends the version its edit began with** (`expectedVersion`, #278; the "Record versions" rule in
+  `Documents/sprint-2026-11.md`): never a version from a later read, which would never be stale (`useEditBaseVersion`).
+  A 409 `concurrency` keeps the edits on screen: the names screen shows it as a lost lock (editing ends, the edits stay
+  read only and guarded, no Save or Modify, and **Show the newest version** reads the record again once the discard is
+  confirmed).
 - **The server is the authority.** After a 400 `validation`, `applyServerErrors` puts each error on the field it
   names, through one map from the validator's property names (`serverFields` in `IncidentScreen.tsx`); the rest go
   to the summary. Any other problem is a `ProblemMessage`, never a field error.
@@ -176,7 +198,7 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
     from a clean view, so a take-over never starts with stale values and nothing typed is dropped without the user
     choosing.
   - `classicHref` (the classic page, for take-over) is shown only for a record type the API cannot take over yet
-    (citations); a screen may keep passing it.
+    (every record type in the API can today, citations included); a screen may keep passing it.
 - The record decides who may edit: `canEdit` is the permission (`hasPermission`) and the lifecycle state, and the
   server still refuses what it must.
 
@@ -192,8 +214,10 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
   switched off or its read permission missing; `/auth/me` already leaves out a switched-off module's permissions.
   - **Routes:** every route of an area has `beforeLoad: ({ context }) => requireRead(context.user, Permissions.xRead)`
     (`web/src/layout/areas.ts`). The user then gets "Page not found" inside the layout (`NotFoundScreen`), never the
-    screen with a refusal. `web/src/features/incidents/routes.tsx` shows it. Once the API says which modules are
-    switched off, `requireRead` names the module and the page says "{Module} is switched off for this agency".
+    screen with a refusal. `web/src/features/incidents/routes.tsx` shows it. The API says which modules are switched
+    off (`/auth/me`'s `switchedOffModules`, and the 403 `module-switched-off`, which names the module and what it needs),
+    so `requireRead` can name the module and the page say "{Module} is switched off for this agency"; that screen work is
+    the web track's.
   - **Counts, columns, sections and links** of another type show only for its read permission, and not when the API
     withholds the value (null): no header, no empty cell, no zero (the incident list's Arrests column).
   - **Landing:** `/app` lands on the first screen of the menu the user can read (`landingEntry`). "Page not found"
@@ -220,6 +244,9 @@ user typed (`incidentForm.ts`), and `toOffsetIso` for the API. The field's descr
 
 - Skip link first and a focusable `main` (`web/src/layout/AppFrame.tsx`); `nav aria-label="Primary"`.
 - One `h1` per page through `PageHeader`; focus moves to it after in-app navigation.
+- A screen that focuses something itself once a navigation lands (a notice read from history state) calls
+  `claimFocus(element)` (`focusHeading.ts`), never `element.focus()` or a timer, so the heading does not take it back a
+  moment later (`NameListScreen.tsx`).
 - Every control has a bound label; required is spelled out; errors are tied to their control and listed in the
   summary (`fields.tsx`, `form.tsx`).
 - Messages: errors `role="alert"` assertive, the rest `role="status"` polite, dismissible, never auto-hidden
@@ -274,6 +301,10 @@ minimum length, so a choice that clears the text does not leave the page hidden 
   role and accessible name, as a screen reader would (`web/e2e/incidents.spec.ts`). Visitors are Supervisors; for a
   user the agency does not let do something, change the agency's setting as the admin (`signInAsAdmin`,
   `setAgencySetting`) and put it back afterwards (`web/e2e/lock-takeover.spec.ts`).
+  Import `test` and `expect` from `./test`, not from `@playwright/test` (types such as `Page` still come from
+  there): its fixture prints a failure report to the job log when a test fails (the comboboxes and their lists, the
+  focus, scrolls, the last API calls with their answers, and the main region's accessibility tree), because the
+  HTML report is only an artifact most readers cannot open. ESLint refuses the other import under `web/e2e`.
 - **The axe crawl** (`scripts/demo-browser/a11y.js`) checks each `/app/` page at desktop and phone width in light and
   dark; add the new screens to its `/app/` entries.
 - CI: the `Front end` job (`.github/workflows/deploy.yml`) lints, typechecks, tests, audits and builds; the

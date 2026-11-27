@@ -132,13 +132,25 @@ public sealed record SettingDefinition
     public string Canonical(string value) => ToCanonical(value);
 
     /// <summary>The rules that need no agency: null when the value is accepted.</summary>
-    public string? Validate(string value) => Check(Canonical(value));
+    public string? Validate(string value) => Titled(Check(Canonical(value)));
 
     /// <summary>Every rule, the agency's included: null when the value is accepted.</summary>
     public string? Validate(string value, SettingContext context)
     {
         var canonical = Canonical(value);
-        return Check(canonical) ?? NotApplicable(context.State) ?? CheckForAgency?.Invoke(canonical, context);
+        return Titled(Check(canonical) ?? NotApplicable(context.State) ?? CheckForAgency?.Invoke(canonical, context));
+    }
+
+    /// <summary>
+    /// A refusal as a person reads it: one that opens with the key ("AdultCriminalAge must be ...") opens with the
+    /// setting's title instead ("Adult criminal age must be ..."). The key stays the field name of a validation error.
+    /// </summary>
+    private string? Titled(string? message)
+    {
+        if (message is null || !message.StartsWith(Key, StringComparison.Ordinal) || message.Length == Key.Length)
+            return message;
+        var next = message[Key.Length];
+        return next is ' ' or ':' ? Title + message[Key.Length..] : message;
     }
 
     /// <summary>Why the setting cannot be set in the state, or null when it applies there.</summary>
@@ -188,13 +200,15 @@ public static class SettingAreas
     public const string Incidents = "Incidents";
     public const string Names = "Names";
     public const string Property = "Property";
+    public const string Vehicles = "Vehicles";
     public const string ProtectionOrders = "Protection orders";
     public const string Cases = "Cases";
     public const string Citations = "Citations";
     public const string PrintsAndExports = "Prints and exports";
+    public const string RecordsRelease = "Records release";
     public const string Maps = "Maps";
     public const string System = "System";
 
     public static readonly IReadOnlyList<string> All =
-        [AgencyAndState, Time, Numbering, RecordLocks, Incidents, Names, Property, ProtectionOrders, Cases, Citations, PrintsAndExports, Maps, System];
+        [AgencyAndState, Time, Numbering, RecordLocks, Incidents, Names, Property, Vehicles, ProtectionOrders, Cases, Citations, PrintsAndExports, RecordsRelease, Maps, System];
 }

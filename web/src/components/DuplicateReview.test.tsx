@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
-import { ApiProblem } from '../../api/problems';
+import { ApiProblem } from '../api/problems';
 import { DuplicateReviewPanel, duplicateProblem, type DuplicateProblem } from './DuplicateReview';
 
 const candidate = {
@@ -44,6 +44,22 @@ describe('duplicateProblem', () => {
 });
 
 describe('DuplicateReviewPanel', () => {
+  it('offers no "Open this record" while the save it reviews is out', async () => {
+    const onOpen = vi.fn();
+    const { rerender } = render(
+      <DuplicateReviewPanel problem={problem()} mode="create" isSending onOpen={onOpen} onConfirm={vi.fn()} />,
+    );
+    const open = screen.getByRole('button', { name: 'Open this record' });
+    expect(open).toBeDisabled();
+    await userEvent.click(open);
+    expect(onOpen).not.toHaveBeenCalled();
+    rerender(
+      <DuplicateReviewPanel problem={problem()} mode="create" isSending={false} onOpen={onOpen} onConfirm={vi.fn()} />,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Open this record' }));
+    expect(onOpen).toHaveBeenCalledWith(candidate.nameId);
+  });
+
   it('takes focus, says why with words, and sends the reviewed ids once confirmed', async () => {
     const onConfirm = vi.fn();
     const { container } = render(

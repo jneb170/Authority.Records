@@ -35,10 +35,10 @@ public sealed class CitationCourtAppearanceAuditFlowTests : IDisposable
     private readonly Guid _jurisdictionId = Guid.NewGuid();
     private readonly Guid _agencyId = Guid.NewGuid();
     private readonly Guid _userId = Guid.NewGuid();
-    private readonly Guid _courtId = Guid.NewGuid();
-    private readonly Guid _locationId = Guid.NewGuid();
-    private readonly Guid _violationSourceTypeId = Guid.NewGuid();
-    private readonly Guid _courtLocationId = Guid.NewGuid();
+    private readonly Guid _courtId;
+    private readonly Guid _locationId;
+    private readonly Guid _violationSourceTypeId;
+    private readonly Guid _courtLocationId;
 
     public CitationCourtAppearanceAuditFlowTests()
     {
@@ -58,7 +58,9 @@ public sealed class CitationCourtAppearanceAuditFlowTests : IDisposable
         _provider = services.BuildServiceProvider();
 
         using var scope = _provider.CreateScope();
-        scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.EnsureCreated();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        db.Database.EnsureCreated();
+        (_courtId, _violationSourceTypeId, _locationId, _courtLocationId) = TestCitationChoices.Seed(db, _jurisdictionId, _agencyId);
     }
 
     [Fact]

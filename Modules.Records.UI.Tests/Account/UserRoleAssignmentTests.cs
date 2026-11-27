@@ -292,8 +292,36 @@ public sealed class UserRoleAssignmentTests : IDisposable
         Assert.True((await Service(super).ResetPasswordAsync(jurisdictionAdmin.Id, IdentityTestHost.Password + "x")).Succeeded);
     }
 
-    /// <summary>A user with no home agency (<c>AgencyId</c> empty), a member of <paramref name="memberOf"/>.</summary>
-    private async Task<ApplicationUser> HomelessUserAsync(string email, string role, params Guid[] memberOf)
+    [Fact]
+    public async Task A_user_with_no_home_agency_and_no_role_cannot_be_made_a_jurisdiction_admin_by_an_agency_admin()
+    {
+        // The rule keys on the missing home agency, not on the roles held. A user with no home agency who holds no role
+        // passes the takeover check (there is nothing to give), and an agency Admin holds every permission Admin grants
+        // in the agency, so without it the Admin could give them Admin, which with no home agency is a jurisdiction
+        // admin (1.26), able to set up agencies.
+        var pending = await HomelessUserAsync("pending@a.test", role: null, AgencyA);
+        var admin = await UserAsync("admin@a.test", [RoleNames.Admin], AgencyA);
+
+        var result = await Service(admin).UpdateAsync(pending.Id, pending.FirstName, pending.LastName, pending.Email!,
+            isActive: true, Guid.Empty, [RoleNames.Admin], [AgencyA]);
+        Assert.Contains(result.Errors, e => e.Code == UserRoleAssignmentRule.ManagedBySuperOnlyCode);
+        Assert.Contains((await Service(admin).ResetPasswordAsync(pending.Id, IdentityTestHost.Password + "x")).Errors,
+            e => e.Code == UserRoleAssignmentRule.ManagedBySuperOnlyCode);
+        using (var scope = _host.Provider.CreateScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            Assert.Empty(await users.GetRolesAsync((await users.FindByIdAsync(pending.Id))!));
+        }
+
+        // Super gives the role.
+        var super = await HomelessUserAsync("super@a.test", RoleNames.Super);
+        Assert.True((await Service(super).UpdateAsync(pending.Id, pending.FirstName, pending.LastName, pending.Email!,
+            isActive: true, Guid.Empty, [RoleNames.Admin], [AgencyA])).Succeeded);
+    }
+
+    /// <summary>A user with no home agency (<c>AgencyId</c> empty), a member of <paramref name="memberOf"/>, holding
+    /// <paramref name="role"/> when one is given.</summary>
+    private async Task<ApplicationUser> HomelessUserAsync(string email, string? role, params Guid[] memberOf)
     {
         using var scope = _host.Provider.CreateScope();
         var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
@@ -308,7 +336,8 @@ public sealed class UserRoleAssignmentTests : IDisposable
             JurisdictionId = JurisdictionId, AgencyId = Guid.Empty,
         };
         Assert.True((await users.CreateAsync(user, IdentityTestHost.Password)).Succeeded);
-        await users.AddToRoleAsync(user, role);
+        if (role is not null)
+            await users.AddToRoleAsync(user, role);
 
         var auth = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
         auth.UserAgencies.AddRange(memberOf.Select(a => ApplicationUserAgency.Create(user.Id, a)));

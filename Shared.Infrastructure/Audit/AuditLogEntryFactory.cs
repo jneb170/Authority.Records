@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
@@ -221,6 +222,10 @@ internal static class AuditLogEntryFactory
             case IncidentReviewReturnedDomainEvent:
                 return new AuditLogMetadata("Information", "Incident", "ReviewReturned",
                     "Returned to the author with comments.");
+            // Amendments after approval (PR 3): the reason is the one text an amendment carries, as a void's is.
+            case IncidentAmendmentStartedDomainEvent started:
+                return new AuditLogMetadata("Information", "Incident", "AmendmentStarted",
+                    Truncate($"Amendment of the approved report started. Reason: {started.Reason}", AuditMessageMaxLength));
         }
 
         // The court appearance and the earlier-hearing demand live on the offense details, which raise no events of
@@ -233,6 +238,21 @@ internal static class AuditLogEntryFactory
         }
 
         // Settings changes name the key and both values, e.g. TimeZoneId (#125).
+        // Roadmap 1.26: setup lists what it applied, so the new agency's trail starts with it.
+        if (domainEvent is AgencySetUpDomainEvent setUp)
+        {
+            var agency = setUp.AgencyName is null ? "the agency" : $"{setUp.AgencyName} ({setUp.AgencyCode})";
+            var what = setUp.NewAgency
+                ? $"Agency {(setUp.AgencyName is null ? string.Empty : agency + " ")}set up from the defaults; the person who set it up was made a member"
+                : $"Missing defaults applied to {agency}";
+            var settings = setUp.SettingsWritten.Count == 0 ? "none" : string.Join(", ", setUp.SettingsWritten);
+            // A count, not the names: some forty picklists would run past the message's length.
+            return new AuditLogMetadata("Warning", "Configuration", "Created", Truncate(
+                $"{what}: state {setUp.State}, time zone {setUp.TimeZoneId}. Settings stored: {settings}. " +
+                $"{setUp.PicklistsSeeded.Count} picklist(s) given their default items. Every other setting follows its default.",
+                AuditMessageMaxLength));
+        }
+
         if (domainEvent is AgencyConfigurationSetDomainEvent set)
         {
             // Roadmap 1.26: a change made by importing a configuration file says so.
@@ -247,6 +267,25 @@ internal static class AuditLogEntryFactory
         // A print or export of records (1.7): what, how, and the output number printed on the paper.
         if (domainEvent is RecordOutputRecordedDomainEvent output)
             return DescribeOutput(output);
+
+        // Records release (1.19): the request number and dates, never the requester's details or a victim's name.
+        switch (domainEvent)
+        {
+            case ReleaseRequestLoggedDomainEvent logged:
+                return new AuditLogMetadata("Information", "ReleaseRequest", "Logged",
+                    $"Records request {ReleaseRequests.FormatNumber(logged.Year, logged.Number)} logged, received {logged.ReceivedOn:MM/dd/yyyy}" +
+                    (logged.DueOn is { } due ? $", due {due:MM/dd/yyyy}." : "."));
+            case ReleaseRequestChangedDomainEvent changed:
+                return new AuditLogMetadata("Information", "ReleaseRequest", "Changed",
+                    Truncate($"Records request {ReleaseRequests.FormatNumber(changed.Year, changed.Number)}: {changed.What}.", AuditMessageMaxLength));
+            case VictimPseudonymRecordedDomainEvent recorded:
+                return new AuditLogMetadata("Warning", AuditSubjects.VictimPseudonym, "PseudonymRecorded",
+                    $"Victim pseudonym recorded ({VictimPseudonyms.Label(recorded.Basis)}; form received {recorded.FormReceivedOn:MM/dd/yyyy}).");
+            case VictimPseudonymWithdrawnDomainEvent:
+                return new AuditLogMetadata("Warning", AuditSubjects.VictimPseudonym, "PseudonymWithdrawn", "Victim pseudonym withdrawn.");
+            case VictimPseudonymChangedDomainEvent duty:
+                return new AuditLogMetadata("Information", AuditSubjects.VictimPseudonym, "PseudonymDuty", Truncate($"Victim pseudonym: {duty.What}.", AuditMessageMaxLength));
+        }
 
         if (domainEvent is AgencyPrintLogoChangedDomainEvent logo)
         {
@@ -393,6 +432,17 @@ internal static class AuditLogEntryFactory
             };
             var what = nibrs.Segment == IncidentNibrsSegments.Offense ? $"NIBRS offense {nibrs.Label}" : nibrs.Label;
             return new AuditLogMetadata(severity, "Incident", "Nibrs" + nibrs.Segment + nibrs.Change, $"{what} {verb}.");
+        }
+
+        // Vehicle plates (roadmap 1.9): ids only, never the plate (D21), so the message says what happened to "a plate".
+        switch (domainEvent)
+        {
+            case VehiclePlateRecordedDomainEvent:
+                return new AuditLogMetadata("Information", "Vehicle", "PlateRecorded", "Vehicle plate recorded.");
+            case VehiclePlateEndedDomainEvent:
+                return new AuditLogMetadata("Information", "Vehicle", "PlateEnded", "Vehicle plate ended.");
+            case VehiclePlateRemovedDomainEvent:
+                return new AuditLogMetadata("Warning", "Vehicle", "PlateRemoved", "Vehicle plate removed as entered in error.");
         }
 
         // NIBRS arrestee fields (roadmap 1.2): the data elements that changed, never their values, as

@@ -31,6 +31,8 @@ public interface IApplicationDbContext
     DbSet<Name> Names { get; }
     DbSet<Location> Locations { get; }
     DbSet<PropertyItem> PropertyItems { get; }
+    DbSet<Vehicle> Vehicles { get; }
+    DbSet<VehiclePlate> VehiclePlates { get; }
     DbSet<ProtectionOrder> ProtectionOrders { get; }
     DbSet<Mugshot> Mugshots { get; }
     DbSet<MugshotLink> MugshotLinks { get; }
@@ -52,6 +54,10 @@ public interface IApplicationDbContext
     DbSet<RecordOutput> RecordOutputs { get; }
     /// <summary>The image each agency prints at the top of its reports (1.7).</summary>
     DbSet<AgencyPrintLogo> AgencyPrintLogos { get; }
+    /// <summary>Public information requests (1.19).</summary>
+    DbSet<ReleaseRequest> ReleaseRequests { get; }
+    /// <summary>Victim pseudonyms on incidents (1.19, CCP ch. 58).</summary>
+    DbSet<VictimPseudonym> VictimPseudonyms { get; }
     DbSet<NameInvolvement> NameInvolvements { get; }
     DbSet<LocationInvolvement> LocationInvolvements { get; }
     DbSet<PropertyInvolvement> PropertyInvolvements { get; }
@@ -63,6 +69,7 @@ public interface IApplicationDbContext
     DbSet<NameReadModel> NameReadModels { get; }
     DbSet<LocationReadModel> LocationReadModels { get; }
     DbSet<PropertyItemReadModel> PropertyItemReadModels { get; }
+    DbSet<VehicleReadModel> VehicleReadModels { get; }
     DbSet<MugshotReadModel> MugshotReadModels { get; }
     DbSet<MugshotLinkReadModel> MugshotLinkReadModels { get; }
     DbSet<NarrativeReadModel> NarrativeReadModels { get; }

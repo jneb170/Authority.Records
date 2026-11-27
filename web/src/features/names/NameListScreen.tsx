@@ -16,6 +16,7 @@ import { Pager } from '../../components/Pager';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
 import { SelectField, TextField } from '../../components/fields';
+import { claimFocus } from '../../layout/focusHeading';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import { rememberNameSearch, seedLastName, type NameListSearch } from './listSearch';
 import { displayNamesQuery, nameListQuery, NamePicklists, NameSort, type Name, type NameListParams } from './api';
@@ -83,7 +84,7 @@ export function NameListScreen({ params, search }: { params: NameListParams; sea
   useEffect(() => {
     if (deletedInState !== undefined)
       void navigate({ search: (prev: NameListSearch) => prev, state: {}, replace: true }).then(() =>
-        deletedRef.current?.focus(),
+        claimFocus(deletedRef.current),
       );
   }, [deletedInState, navigate]);
   const searched = hasFilters(params);

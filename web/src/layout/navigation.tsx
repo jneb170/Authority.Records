@@ -7,6 +7,7 @@ import type { ReactNode } from 'react';
 import {
   BookOpen,
   Briefcase,
+  Building,
   Building2,
   Database,
   FlaskConical,
@@ -103,6 +104,7 @@ export const navigation: NavSection[] = [
         href: '/admin/read-model-rebuild',
       },
       { label: 'Agencies', icon: icon(Building2), anyOf: [Permissions.adminAgencies], href: '/admin/agencies' },
+      { label: 'Set up an agency', icon: icon(Building), anyOf: [Permissions.agencySetUp], to: '/agencies/setup' },
       { label: 'Users', icon: icon(UserCog), anyOf: [Permissions.adminUsers], href: '/admin/users' },
       { label: 'Roles', icon: icon(ShieldCheck), anyOf: [Permissions.adminRoles], href: '/admin/roles' },
       { label: 'Hotkey settings', icon: icon(KeyRound), anyOf: [Permissions.adminConfig], href: '/admin/hotkeys' },

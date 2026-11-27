@@ -2,11 +2,12 @@
 // Modify again that fails, Enter while read only, and the possible-duplicate round trip. The router, the session and
 // the API are replaced as in NameScreen.test.tsx.
 import type { ReactNode } from 'react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { ApiProblem } from '../../api/problems';
+import type { LockTakenOver } from '../../api/problems';
 import type { LockMode } from '../../locks/useRecordLock';
 import type { Name } from './api';
 
@@ -26,10 +27,16 @@ const blocker: { shouldBlock: () => boolean } = { shouldBlock: () => false };
 let record: Name;
 
 const saveName = vi.fn();
+// Each read of the record through its query.
+const readsOfRecord = vi.fn(() => Promise.resolve(record));
+// "Show the newest version" reads the record outside the cache; by default as the test's record now is.
+const readName = vi.fn();
 const deleteName = vi.fn();
 const navigate = vi.fn();
 const lock = {
   setMode: (() => {}) as (mode: LockMode) => void,
+  // The lock taken over by another user: the hook ends in 'lost' with who, when and why.
+  setTakenOver: (() => {}) as (t: LockTakenOver | undefined) => void,
   // What Modify does: take the lock, or find someone else took it.
   startResult: 'editing' as LockMode,
   stopEditing: vi.fn(),
@@ -54,9 +61,14 @@ vi.mock('../../locks/useRecordLock', async () => {
   return {
     useRecordLock: () => {
       const [mode, setMode] = useState<LockMode>('view');
+      const [takenOver, setTakenOver] = useState<LockTakenOver>();
       lock.setMode = setMode;
+      lock.setTakenOver = setTakenOver;
       return {
         mode,
+        takenOver,
+        takeOver: () => Promise.resolve('acquired'),
+        waitForNewestRead: () => Promise.resolve(),
         secondsLeft: 600,
         expiring: false,
         problem: undefined,
@@ -66,19 +78,23 @@ vi.mock('../../locks/useRecordLock', async () => {
         },
         stopEditing: () => {
           lock.stopEditing();
+          setTakenOver(undefined);
           setMode('view');
           return Promise.resolve();
         },
         noteActivity: () => {},
         keepEditing: () => Promise.resolve(),
-        markReleased: () => setMode('view'),
+        markReleased: () => {
+          setTakenOver(undefined);
+          setMode('view');
+        },
       };
     },
   };
 });
 vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
-  nameQuery: (id: string) => ({ queryKey: ['names', 'detail', id], queryFn: () => Promise.resolve(record) }),
+  nameQuery: (id: string) => ({ queryKey: ['names', 'detail', id], queryFn: () => readsOfRecord() as unknown }),
   picklistQuery: (type: string) => ({ queryKey: ['picklists', type], queryFn: () => Promise.resolve([]) }),
   displayNamesQuery: (ids: string[]) => ({
     queryKey: ['users', 'display-names', ids],
@@ -87,10 +103,12 @@ vi.mock('./api', async (original) => ({
   }),
   picklistLabelsQuery: (ids: string[]) => ({ queryKey: ['labels', ids], queryFn: () => Promise.resolve({}) }),
   saveName: (...args: unknown[]) => saveName(...args) as unknown,
+  readName: (...args: unknown[]) => readName(...args) as unknown,
   deleteName: (...args: unknown[]) => deleteName(...args) as unknown,
 }));
 
 const { NameScreen } = await import('./NameScreen');
+const { markNameDeleted } = await import('./api');
 
 const base = {
   id: '11111111-1111-4111-8111-111111111111',
@@ -124,9 +142,11 @@ const candidate = {
   evidence: [],
 };
 
-async function show() {
-  record = base;
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+let client: QueryClient;
+
+async function show(shown: Name = base) {
+  record = shown;
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
       <NameScreen id={base.id} />
@@ -135,8 +155,8 @@ async function show() {
   await screen.findByRole('heading', { level: 1, name: 'Carter, Marcus' });
 }
 
-async function open() {
-  await show();
+async function open(shown: Name = base) {
+  await show(shown);
   const u = userEvent.setup();
   await u.click(screen.getByRole('button', { name: /^Modify/ }));
   return u;
@@ -146,6 +166,10 @@ const lastName = () => screen.getByRole('textbox', { name: /Last name/ });
 
 beforeEach(() => {
   saveName.mockReset();
+  readName.mockReset();
+  readName.mockImplementation(() => Promise.resolve(record));
+  readsOfRecord.mockReset();
+  readsOfRecord.mockImplementation(() => Promise.resolve(record));
   deleteName.mockReset();
   navigate.mockReset();
   lock.stopEditing.mockReset();
@@ -237,13 +261,27 @@ describe('the name editor', () => {
   });
 
   it('deletes after confirming, and leaves for the list with the record number', async () => {
-    deleteName.mockResolvedValue(undefined);
+    // From the delete on, count the reads of the record; the leave sets off an invalidation in the same chain, while
+    // the screen is still mounted (navigate is a mock), as an invalidation can in the app.
+    deleteName.mockImplementation(() => {
+      readsOfRecord.mockClear();
+      return Promise.resolve(undefined);
+    });
+    navigate.mockImplementationOnce(() => client.invalidateQueries({ queryKey: ['names'] }));
     const u = await open();
     await u.click(screen.getByRole('button', { name: 'Delete name' }));
     await u.click(screen.getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(navigate).toHaveBeenCalled());
     expect(deleteName).toHaveBeenCalledWith(base.id);
     expect(navigate.mock.calls[0]?.[0]).toMatchObject({ to: '/names', state: { nameDeleted: 10000 } });
+    // The deleted name is never read again (it answers 404): not by that invalidation, nor on focus.
+    await act(async () => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    focusManager.setFocused(undefined);
+    expect(readsOfRecord).not.toHaveBeenCalled();
   });
 
   it('moves focus to the SSN field on Replace, and back to Replace on Keep current', async () => {
@@ -312,6 +350,56 @@ describe('the name editor', () => {
       /First name is too long\./,
     );
     expect(screen.getByRole('link', { name: /First name is too long/ })).toBeInTheDocument();
+
+    // A newer read while the user fixes it keeps the errors on their fields.
+    act(() => client.setQueryData(['names', 'detail', base.id], { ...base, version: 'v9' }));
+    await waitFor(() =>
+      expect(screen.getByRole('textbox', { name: /First name/ })).toHaveAccessibleDescription(
+        /First name is too long\./,
+      ),
+    );
+    expect(lastName()).toHaveValue('Carterx');
+  });
+
+  it('offers no second Save while a save is still being answered', async () => {
+    saveName.mockResolvedValue({ ...base, lastOrBusinessName: 'Cartwright', version: 'v2' });
+    const u = await open({ ...base, version: 'v1' } as Name);
+    await u.clear(lastName());
+    await u.type(lastName(), 'Cartwright');
+    // The read after the save gets no answer yet.
+    readsOfRecord.mockImplementation(() => new Promise<Name>(() => {}));
+    await u.click(screen.getByRole('button', { name: /^Save/ }));
+    await waitFor(() => expect(saveName).toHaveBeenCalledTimes(1));
+    expect(await screen.findByRole('button', { name: /Saving/ })).toBeDisabled();
+    await u.keyboard('{Alt>}s{/Alt}');
+    await u.type(lastName(), '{Enter}');
+    expect(saveName).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('Someone saved a newer version of this name')).toBeNull();
+    readsOfRecord.mockImplementation(() => Promise.resolve(record));
+  });
+
+  it('says "Name not found" on a later visit to a name deleted here, and reads nothing', async () => {
+    const fresh = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    markNameDeleted(fresh, base.id);
+    readsOfRecord.mockClear();
+    render(
+      <QueryClientProvider client={fresh}>
+        <NameScreen id={base.id} />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByRole('heading', { level: 1, name: 'Name not found' })).toBeInTheDocument();
+    expect(readsOfRecord).not.toHaveBeenCalled();
+    expect(fresh.getQueryCache().find({ queryKey: ['names', 'deleted', base.id] })?.gcTime).toBe(Infinity);
+  });
+
+  it('shows a refused read again instead of the name it can no longer open', async () => {
+    await show();
+    readsOfRecord.mockImplementationOnce(() =>
+      Promise.reject(new ApiProblem(403, { title: 'Forbidden', detail: 'You may not read names.' } as never)),
+    );
+    await act(() => client.invalidateQueries({ queryKey: ['names', 'detail', base.id] }));
+    expect(await screen.findByText(/Could not load the name/)).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 1, name: 'Carter, Marcus' })).toBeNull();
   });
 
   it('shows a refused delete as a problem and stays on the name', async () => {
@@ -324,5 +412,189 @@ describe('the name editor', () => {
     expect(await screen.findByText(/Could not delete the name/)).toBeInTheDocument();
     expect(navigate).not.toHaveBeenCalled();
     expect(lastName()).toBeInTheDocument();
+  });
+
+  it('after a take-over: says who took the lock, keeps the edits read only and guarded, and offers the newest version', async () => {
+    const u = await open();
+    await u.clear(lastName());
+    await u.type(lastName(), 'Cartwright');
+    act(() => {
+      lock.setTakenOver({
+        userId: 'sup',
+        displayName: 'Sgt. Diaz',
+        takenAt: '2026-11-26T21:00:00Z',
+        reason: 'Off shift',
+      });
+      lock.setMode('lost');
+    });
+    expect(screen.getByRole('alert')).toHaveTextContent(/Sgt\. Diaz took over your lock/);
+    expect(screen.getByText(/Off shift/)).toBeInTheDocument();
+    expect(lastName()).toHaveValue('Cartwright');
+    expect(lastName()).toHaveAttribute('readonly');
+    expect(screen.queryByRole('button', { name: /^Modify/ })).toBeNull();
+    expect(screen.queryByText('Your changes are not saved')).toBeNull();
+    expect(blocker.shouldBlock()).toBe(true);
+
+    await u.click(screen.getByRole('button', { name: 'Show the newest version' }));
+    await u.click(screen.getByRole('button', { name: 'Discard and show the newest version' }));
+    expect(screen.queryByRole('textbox', { name: /Last name/ })).toBeNull();
+    expect(screen.getByRole('heading', { level: 1, name: 'Carter, Marcus' })).toBeInTheDocument();
+    expect(blocker.shouldBlock()).toBe(false);
+  });
+
+  it('shows the newest version when the newer one refused as stale holds exactly the edits', async () => {
+    const u = await open({ ...base, version: 'v1' } as Name);
+    await u.clear(lastName());
+    await u.type(lastName(), 'Cartwright');
+    // Someone else saved the same change: the read after the refusal holds what is on screen.
+    record = { ...base, lastOrBusinessName: 'Cartwright', version: 'v2' } as Name;
+    saveName.mockRejectedValueOnce(
+      new ApiProblem(409, { code: 'concurrency', title: 'Changed', detail: 'Someone saved a newer version.' } as never),
+    );
+    await u.click(screen.getByRole('button', { name: /^Save/ }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Cartwright, Marcus' })).toBeInTheDocument();
+    const shown = await screen.findByText('The newest version of this name is shown.');
+    await waitFor(() => expect(shown.closest('[tabindex="-1"]')).toHaveFocus());
+    expect(screen.queryByText('Someone saved a newer version of this name')).toBeNull();
+    expect(screen.queryByRole('textbox', { name: /Last name/ })).toBeNull();
+    expect(blocker.shouldBlock()).toBe(false);
+    expect(screen.getByRole('button', { name: /^Modify/ })).toBeInTheDocument();
+  });
+
+  it('does not call the record shown the newest version before the newer one is read', async () => {
+    const u = await open({ ...base, version: 'v1' } as Name);
+    await u.clear(lastName());
+    await u.type(lastName(), 'Cartwright');
+    let refuse: (e: unknown) => void = () => undefined;
+    saveName.mockImplementationOnce(() => new Promise((_, reject) => (refuse = reject)));
+    let deliver: (n: Name) => void = () => undefined;
+    readsOfRecord.mockImplementation(() => new Promise<Name>((resolve) => (deliver = resolve)));
+    await u.click(screen.getByRole('button', { name: /^Save/ }));
+    await waitFor(() => expect(saveName).toHaveBeenCalledTimes(1));
+    // The edit typed back to the record as shown while the save is out: the refusal finds nothing changed on screen,
+    // but the newer version has not been read yet.
+    await u.clear(lastName());
+    await u.type(lastName(), 'Carter');
+    await act(async () =>
+      refuse(new ApiProblem(409, { code: 'concurrency', title: 'Changed', detail: 'Someone saved a newer.' } as never)),
+    );
+    expect(screen.queryByText('The newest version of this name is shown.')).toBeNull();
+    // Once it is, it is shown and said.
+    await act(async () => deliver({ ...base, lastOrBusinessName: 'Carver', version: 'v2' } as Name));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Carver, Marcus' })).toBeInTheDocument();
+    expect(await screen.findByText('The newest version of this name is shown.')).toBeInTheDocument();
+    expect(screen.queryByText('Someone saved a newer version of this name')).toBeNull();
+  });
+
+  it('compares the newest read with the version the refused save sent, not the one on screen', async () => {
+    const u = await open({ ...base, version: 'v1' } as Name);
+    await u.clear(lastName());
+    await u.type(lastName(), 'Cartwright');
+    // A newer version read during the edit: the edit keeps its base (v1), the screen now holds v2.
+    record = { ...base, version: 'v2' } as Name;
+    act(() => client.setQueryData(['names', 'detail', base.id], record));
+    let refuse: (e: unknown) => void = () => undefined;
+    saveName.mockImplementationOnce(() => new Promise((_, reject) => (refuse = reject)));
+    await u.click(screen.getByRole('button', { name: /^Save/ }));
+    await waitFor(() => expect(saveName).toHaveBeenCalledTimes(1));
+    expect(saveName.mock.calls[0]?.[1]).toMatchObject({ expectedVersion: 'v1' });
+    // Typed back to v2 as shown while the save is out; v2 is the version the refusal was about.
+    await u.clear(lastName());
+    await u.type(lastName(), 'Carter');
+    await act(async () =>
+      refuse(new ApiProblem(409, { code: 'concurrency', title: 'Changed', detail: 'Someone saved a newer.' } as never)),
+    );
+    expect(await screen.findByText('The newest version of this name is shown.')).toBeInTheDocument();
+    expect(screen.queryByText('Someone saved a newer version of this name')).toBeNull();
+    expect(screen.getByRole('button', { name: /^Modify/ })).toBeInTheDocument();
+  });
+
+  it('sends the version the edit began with, and shows a newer one saved meanwhile as a lost lock', async () => {
+    const u = await open({ ...base, version: 'v1' } as Name);
+    await u.clear(lastName());
+    await u.type(lastName(), 'Cartwright');
+    // A read during the edit (the window regained focus) brings a newer version: the save still sends the first.
+    act(() => client.setQueryData(['names', 'detail', base.id], { ...base, version: 'v2' }));
+    saveName.mockRejectedValueOnce(
+      new ApiProblem(409, { code: 'concurrency', title: 'Changed', detail: 'Someone saved a newer version.' } as never),
+    );
+    await u.click(screen.getByRole('button', { name: /^Save/ }));
+    await waitFor(() => expect(saveName).toHaveBeenCalledTimes(1));
+    expect(saveName.mock.calls[0]?.[1]).toMatchObject({ lastOrBusinessName: 'Cartwright', expectedVersion: 'v1' });
+
+    // As a lost lock: said and focused, the edits read only and guarded, no Save, no Modify.
+    const message = await screen.findByText('Someone saved a newer version of this name');
+    await waitFor(() => expect(message.closest('[tabindex="-1"]')).toHaveFocus());
+    expect(lastName()).toHaveValue('Cartwright');
+    expect(lastName()).toHaveAttribute('readonly');
+    expect(screen.queryByRole('button', { name: /^Save/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Modify/ })).toBeNull();
+    expect(screen.queryByText('Your changes are not saved')).toBeNull();
+    expect(lock.stopEditing).toHaveBeenCalled();
+    expect(blocker.shouldBlock()).toBe(true);
+    // Nor by its shortcut.
+    await u.keyboard('{Alt>}m{/Alt}');
+    expect(lastName()).toHaveAttribute('readonly');
+
+    // A failed read of the newest version keeps the edits and the message, and says why.
+    readName.mockRejectedValueOnce(new ApiProblem(503, { title: 'Unavailable', detail: 'Try again.' } as never));
+    await u.click(screen.getByRole('button', { name: 'Show the newest version' }));
+    await u.click(screen.getByRole('button', { name: 'Discard and show the newest version' }));
+    expect(await screen.findByText(/Could not read the newest version/)).toBeInTheDocument();
+    expect(lastName()).toHaveValue('Cartwright');
+    expect(screen.getByText('Someone saved a newer version of this name')).toBeInTheDocument();
+
+    // The newest version, read again, replaces them once confirmed, is said and focused, and the next edit begins
+    // from it.
+    record = { ...base, lastOrBusinessName: 'Carver', version: 'v3' } as Name;
+    await u.click(screen.getByRole('button', { name: 'Show the newest version' }));
+    await u.click(screen.getByRole('button', { name: 'Discard and show the newest version' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Carver, Marcus' })).toBeInTheDocument();
+    const shown = screen.getByText('The newest version of this name is shown.');
+    await waitFor(() => expect(shown.closest('[tabindex="-1"]')).toHaveFocus());
+    expect(screen.queryByText('Someone saved a newer version of this name')).toBeNull();
+    expect(screen.queryByText(/Could not read the newest version/)).toBeNull();
+    expect(blocker.shouldBlock()).toBe(false);
+
+    saveName.mockResolvedValueOnce({ ...base, firstName: 'Mark', lastOrBusinessName: 'Carver', version: 'v4' });
+    await u.click(screen.getByRole('button', { name: /^Modify/ }));
+    const first = screen.getByRole('textbox', { name: /First name/ });
+    await u.clear(first);
+    await u.type(first, 'Mark');
+    await u.click(screen.getByRole('button', { name: /^Save/ }));
+    await waitFor(() => expect(saveName).toHaveBeenCalledTimes(2));
+    expect(saveName.mock.calls[1]?.[1]).toMatchObject({ lastOrBusinessName: 'Carver', expectedVersion: 'v3' });
+  });
+
+  it('takes a newer read into the fields the user has not changed, and keeps what they typed', async () => {
+    saveName.mockResolvedValue({ ...base, version: 'v3' });
+    const u = await open({ ...base, version: 'v1' } as Name);
+    await u.clear(lastName());
+    await u.type(lastName(), 'Cartwright');
+    act(() => client.setQueryData(['names', 'detail', base.id], { ...base, firstName: 'Mark', version: 'v2' }));
+    const first = screen.getByRole('textbox', { name: /First name/ });
+    await waitFor(() => expect(first).toHaveValue('Mark'));
+    expect(lastName()).toHaveValue('Cartwright');
+    // Still unsaved: leaving asks first.
+    expect(blocker.shouldBlock()).toBe(true);
+    await u.click(screen.getByRole('button', { name: /^Save/ }));
+    await waitFor(() => expect(saveName).toHaveBeenCalledTimes(1));
+    // The version stays the one the edit began with.
+    expect(saveName.mock.calls[0]?.[1]).toMatchObject({
+      lastOrBusinessName: 'Cartwright',
+      firstName: 'Mark',
+      expectedVersion: 'v1',
+    });
+  });
+
+  it('shows a delete the lock refuses only in the banner, not twice', async () => {
+    deleteName.mockRejectedValueOnce(
+      new ApiProblem(409, { code: 'record.lock.taken-over', title: 'Taken over', detail: 'Taken over.' } as never),
+    );
+    const u = await open();
+    await u.click(screen.getByRole('button', { name: 'Delete name' }));
+    await u.click(screen.getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(deleteName).toHaveBeenCalled());
+    expect(screen.queryByText(/Could not delete the name/)).toBeNull();
   });
 });

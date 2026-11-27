@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { render, screen } from '@testing-library/react';
+import { useEffect, useState } from 'react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { axe } from 'vitest-axe';
 import { SearchComboBox } from './SearchComboBox';
@@ -56,6 +56,57 @@ describe('SearchComboBox', () => {
     expect(await screen.findByRole('option', { name: 'New location from “Elm”…' })).toBeInTheDocument();
     await user.keyboard('{ArrowUp}{Enter}');
     expect(action).toHaveBeenCalled();
+  });
+});
+
+// A search that answers only when the test says so, as on a slow connection: until then it is loading and lists
+// nothing for the text typed.
+function SlowPicker({ onChoose, onAction }: { onChoose: (id: string) => void; onAction: () => void }) {
+  const [text, setText] = useState('');
+  const [answeredFor, setAnsweredFor] = useState<string>();
+  useEffect(() => {
+    slow.answer = () => setAnsweredFor(text);
+  }, [text]);
+  const answered = text.length >= 2 && answeredFor === text;
+  return (
+    <SearchComboBox
+      label="Location"
+      inputValue={text}
+      onInputChange={setText}
+      items={answered ? places : []}
+      isLoading={text.length >= 2 && !answered}
+      getKey={(p) => p.id}
+      textValue={(p) => p.name}
+      renderItem={(p) => p.name}
+      onChoose={(p) => onChoose(p.id)}
+      action={text.length >= 2 ? { label: `New location from “${text}”…`, onAction } : undefined}
+    />
+  );
+}
+const slow = { answer: () => {} };
+
+describe('SearchComboBox while the search is on its way', () => {
+  it('offers the action only once the search has answered, so an early Enter takes nothing', async () => {
+    const chosen = vi.fn();
+    const action = vi.fn();
+    render(<SlowPicker onChoose={chosen} onAction={action} />);
+    const user = userEvent.setup();
+    await user.type(screen.getByRole('combobox', { name: 'Location' }), 'Ave');
+    expect(await screen.findByText('Searching…')).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /New location/ })).toBeNull();
+    expect(screen.queryByRole('option', { name: /Main St/ })).toBeNull();
+    await user.keyboard('{ArrowDown}{Enter}');
+    expect(action).not.toHaveBeenCalled();
+    expect(chosen).not.toHaveBeenCalled();
+
+    // That Enter closed the list. Once the answer is in, ArrowDown opens it on the first result, the action last.
+    act(() => slow.answer());
+    await user.keyboard('{ArrowDown}');
+    expect(await screen.findAllByRole('option')).toHaveLength(3);
+    expect(screen.getByRole('option', { name: 'New location from “Ave”…' })).toBeInTheDocument();
+    await user.keyboard('{Enter}');
+    expect(chosen).toHaveBeenCalledWith('1');
+    expect(action).not.toHaveBeenCalled();
   });
 });
 

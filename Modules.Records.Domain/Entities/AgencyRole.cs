@@ -15,7 +15,7 @@ namespace Modules.Records.Domain.Entities;
 /// each name against it, and passes in the role's default so the change can be recorded against the set
 /// that was in force.
 /// </remarks>
-public sealed class AgencyRole : AggregateRoot, IMultiTenant
+public sealed class AgencyRole : AggregateRoot, IMultiTenant, IAgencyAudited
 {
     /// <summary>Separates permission names in <see cref="Permissions"/>. Names never contain it.</summary>
     public const char Separator = ' ';

@@ -10,6 +10,7 @@ using Modules.Records.Application.Cases.Queries.GetCases;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.ModuleAccess.Commands.SetAgencyModule;
 using Modules.Records.Application.ModuleAccess.Queries.GetAgencyModules;
+using Modules.Records.Application.Release.Requests;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.DomainEvents;
@@ -72,6 +73,28 @@ public sealed class AgencyModulesTests : IDisposable
     }
 
     [Fact]
+    public async Task Switching_records_release_off_refuses_the_request_log_but_keeps_recording_pseudonyms()
+    {
+        ActAs(RoleNames.Records, AgencyA);
+        Assert.Empty((await Send(new GetReleaseRequestsQuery())).Items);
+
+        ActAs(RoleNames.Admin, AgencyA);
+        await Send(new SetAgencyModuleCommand(ModuleCatalog.Release, Enabled: false, ExpectedVersion: 0));
+
+        ActAs(RoleNames.Records, AgencyA);
+        // Refused as the agency's choice, naming the module, not as the user's role (roadmap 1.3).
+        var off = await Assert.ThrowsAsync<ModuleSwitchedOffException>(() => Send(new GetReleaseRequestsQuery()));
+        Assert.Equal(ModuleCatalog.Release, off.Module.Key);
+        Assert.False(CurrentUserHas(Permissions.ReleaseRead));
+        Assert.False(CurrentUserHas(Permissions.ReleaseIssue));
+        // A pseudonym protects the victim whether or not the agency uses the request log (D23).
+        Assert.True(CurrentUserHas(Permissions.RecordsPseudonym));
+
+        ActAs(RoleNames.Records, AgencyB);
+        Assert.Empty((await Send(new GetReleaseRequestsQuery())).Items);
+    }
+
+    [Fact]
     public async Task Switching_a_module_off_refuses_its_requests_in_that_agency_only()
     {
         ActAs(RoleNames.Officer, AgencyA);
@@ -83,7 +106,10 @@ public sealed class AgencyModulesTests : IDisposable
         foreach (var role in new[] { RoleNames.Officer, RoleNames.Supervisor, RoleNames.Admin })
         {
             ActAs(role, AgencyA);
-            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new GetArrestByIdQuery(Guid.NewGuid())));
+            // Refused as the agency's choice, naming the module, not as the user's role (roadmap 1.3).
+            var off = await Assert.ThrowsAsync<ModuleSwitchedOffException>(() => Send(new GetArrestByIdQuery(Guid.NewGuid())));
+            Assert.Equal(ModuleCatalog.Arrests, off.Module.Key);
+            Assert.Equal(ModuleCatalog.Arrests, off.Cause.Key);
             Assert.False(CurrentUserHas(Permissions.ArrestWrite));
             Assert.True(CurrentUserHas(Permissions.IncidentRead));
         }
@@ -111,8 +137,12 @@ public sealed class AgencyModulesTests : IDisposable
 
         ActAs(RoleNames.Supervisor, AgencyA);
         Assert.False(CurrentUserHas(Permissions.CaseRead));
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new GetIncidentByIdQuery(Guid.NewGuid())));
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new GetCasesQuery(default(CaseQueue))));
+        var incidents = await Assert.ThrowsAsync<ModuleSwitchedOffException>(() => Send(new GetIncidentByIdQuery(Guid.NewGuid())));
+        Assert.Equal(ModuleCatalog.Incidents, incidents.Cause.Key);
+        var casesOff = await Assert.ThrowsAsync<ModuleSwitchedOffException>(() => Send(new GetCasesQuery(default(CaseQueue))));
+        Assert.Equal(ModuleCatalog.Cases, casesOff.Module.Key);
+        Assert.Equal(ModuleCatalog.Incidents, casesOff.Cause.Key);
+        Assert.Equal("Cases is switched off for this agency, because it needs Incidents, which is switched off.", casesOff.Message);
     }
 
     [Theory]

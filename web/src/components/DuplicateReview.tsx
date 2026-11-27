@@ -1,18 +1,31 @@
-// The duplicate check that stopped a name save or create (issue #128): the 409 `name.possible-duplicate` or
-// `name.duplicate-blocked` from ApiProblems.PossibleDuplicate, with the candidates and what the user may do. Nothing
-// was saved. The candidates carry no SSN or licence number. The user decides: open an existing record, or confirm
-// this is a different person or business (with a reason when the agency's rules ask for one) and send again.
-import { useEffect, useRef, useState } from 'react';
+// Possible duplicate names, for every screen that enters a person or business (the Names screens, other record
+// types' "New name" dialogs):
+// - `MatchCard` and `MatchList`: candidates from the search before create (POST /api/v1/names/matches) or from the
+//   duplicate check, with the evidence for and against as text.
+// - `DuplicateReviewPanel` and `duplicateProblem`: the duplicate check that stopped a name save or create (issue
+//   #128), the 409 `name.possible-duplicate` or `name.duplicate-blocked` from ApiProblems.PossibleDuplicate, with the
+//   candidates and what the user may do. Nothing was saved. The user decides: open an existing record, or confirm
+//   this is a different person or business (with a reason when the agency's rules ask for one) and send again, with
+//   the `DuplicateReview` it answers in the request.
+// The candidates carry no SSN or licence number.
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Check, ExternalLink, X } from 'lucide-react';
-import { ApiProblem } from '../../api/problems';
-import type { components } from '../../api/schema.gen';
-import { Button } from '../../components/Button';
-import { CheckboxField, TextField } from '../../components/fields';
-import { calendarDate, formatDate } from './nameDisplay';
-import { notDuplicateReasonMaxLength, type DuplicateReview as Review } from './nameForm';
-import styles from './names.module.css';
+import { ApiProblem } from '../api/problems';
+import type { components } from '../api/schema.gen';
+import { Button } from './Button';
+import { CheckboxField, TextField } from './fields';
+import styles from './DuplicateReview.module.css';
 
 export type MatchCandidate = components['schemas']['NameMatchCandidateDto'];
+
+/** CreateNameCommand.MaxNotDuplicateReasonLength (the same on a save). */
+export const notDuplicateReasonMaxLength = 500;
+
+/** What the user's review of possible duplicates adds to a name save or create (`reviewedMatchNameIds`, `notDuplicateReason`). */
+export interface DuplicateReview {
+  reviewedMatchNameIds: string[];
+  notDuplicateReason: string | null;
+}
 
 export const DuplicateCodes = {
   possible: 'name.possible-duplicate',
@@ -46,15 +59,29 @@ export function duplicateProblem(error: unknown): DuplicateProblem | undefined {
 const strengths = ['Conflict', 'Supporting', 'Moderate', 'Strong', 'Very strong', 'Definitive'];
 export const strengthLabel = (s: number) => strengths[s] ?? `Strength ${s}`;
 
-/** One candidate: number, name and date of birth, strength and score, and the evidence for and against as text. */
-export function MatchCard({ candidate, actions }: { candidate: MatchCandidate; actions?: React.ReactNode }) {
+/** A stored date of birth ("1994-03-12T00:00:00") as MM/DD/YYYY: a calendar date, never moved by a time zone. */
+function birthDate(value: string | null | undefined): string | undefined {
+  const m = value ? /^(\d{4})-(\d{2})-(\d{2})/.exec(value) : null;
+  return m ? `${m[2]}/${m[3]}/${m[1]}` : undefined;
+}
+
+/** The list the cards go in. */
+export function MatchList({ children }: { children: ReactNode }) {
+  return <ul className={styles.matches}>{children}</ul>;
+}
+
+/**
+ * One candidate, as a list item (in a `MatchList`): number, name and date of birth, strength and score, and the
+ * evidence for and against as text. The record opens in a new tab; `actions` go below (Use this record, Open).
+ */
+export function MatchCard({ candidate, actions }: { candidate: MatchCandidate; actions?: ReactNode }) {
   const name =
     candidate.nameType === 'Business'
       ? candidate.lastOrBusinessName
       : [candidate.lastOrBusinessName, [candidate.firstName, candidate.middleName].filter(Boolean).join(' ')]
           .filter(Boolean)
           .join(', ');
-  const dob = formatDate(calendarDate(candidate.dateOfBirth));
+  const dob = birthDate(candidate.dateOfBirth);
   return (
     <li className={styles.match}>
       <div className={styles.matchHead}>
@@ -63,7 +90,7 @@ export function MatchCard({ candidate, actions }: { candidate: MatchCandidate; a
           <ExternalLink aria-hidden="true" width="0.9em" height="0.9em" />
           <span className="sr-only"> (opens in a new tab)</span>
         </a>
-        <span className={styles.typeBadge}>
+        <span className={styles.strength}>
           {strengthLabel(candidate.strength)} · {candidate.score}
         </span>
       </div>
@@ -100,12 +127,13 @@ export interface DuplicateReviewProps {
   isSending: boolean;
   /** Opens a candidate; absent for a user who cannot read names, who gets no "Open this record". */
   onOpen?: ((nameId: string) => void) | undefined;
-  onConfirm: (review: Review) => void;
+  onConfirm: (review: DuplicateReview) => void;
 }
 
 /** The review panel. It takes focus when it appears, so a screen reader hears why nothing was saved. */
 export function DuplicateReviewPanel({ problem, mode, isSending, onOpen, onConfirm }: DuplicateReviewProps) {
   const heading = useRef<HTMLHeadingElement>(null);
+  const titleId = useId();
   const [checked, setChecked] = useState(false);
   const [reason, setReason] = useState('');
   // What stops the override: the box not ticked, or the reason the agency requires not given.
@@ -147,8 +175,8 @@ export function DuplicateReviewPanel({ problem, mode, isSending, onOpen, onConfi
   };
 
   return (
-    <section ref={section} className={styles.review} aria-labelledby="duplicate-review-title">
-      <h2 id="duplicate-review-title" ref={heading} tabIndex={-1} className={styles.cardTitle}>
+    <section ref={section} className={styles.review} aria-labelledby={titleId}>
+      <h2 id={titleId} ref={heading} tabIndex={-1} className={styles.title}>
         {problem.blocked
           ? 'This one is already in the index'
           : mode === 'save'
@@ -162,15 +190,22 @@ export function DuplicateReviewPanel({ problem, mode, isSending, onOpen, onConfi
               mode === 'save' ? 'person or business' : 'person or business you are entering'
             }.`}
       </p>
-      <ul className={styles.matches}>
+      <MatchList>
         {problem.matches.map((m) => (
           <MatchCard
             key={m.candidate.nameId}
             candidate={m.candidate}
-            actions={onOpen && <Button onPress={() => onOpen(m.candidate.nameId)}>Open this record</Button>}
+            actions={
+              // Not while the save or create is out: it would still land, a duplicate beside the record opened.
+              onOpen && (
+                <Button isDisabled={isSending} onPress={() => onOpen(m.candidate.nameId)}>
+                  Open this record
+                </Button>
+              )
+            }
           />
         ))}
-      </ul>
+      </MatchList>
       {!problem.blocked && (
         <div className={styles.reviewConfirm}>
           <CheckboxField

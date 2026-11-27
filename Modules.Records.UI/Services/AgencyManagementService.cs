@@ -45,27 +45,12 @@ public sealed class AgencyManagementService(
             .ToListAsync();
     }
 
+    // Creating an agency is setup (roadmap 1.26): SetUpAgencyCommand, through IAgencySetupService, applies its defaults first.
+
     public async Task<AgencyEntity?> GetByIdAsync(Guid id)
     {
         await using var accounts = AccountsContextLease.Create(scopes);
         return await accounts.Context.Agencies.AsNoTracking().FirstOrDefaultAsync(a => a.Id == id);
-    }
-
-    public async Task<AgencyEntity> CreateAsync(Guid jurisdictionId, string name, string code)
-    {
-        await using var accounts = AccountsContextLease.Create(scopes);
-        var authDb = accounts.Context;
-        var agency = AgencyEntity.Create(jurisdictionId, name, code);
-        authDb.Agencies.Add(agency);
-
-        // The admin who creates an agency administers it: without membership they could neither
-        // assign users to it nor rename it, since admins only manage their own agencies (#118).
-        var (isSuper, userId) = await GetCallerAsync();
-        if (!isSuper && userId is not null)
-            authDb.UserAgencies.Add(ApplicationUserAgency.Create(userId, agency.Id));
-
-        await authDb.SaveChangesAsync();
-        return agency;
     }
 
     public async Task<bool> UpdateAsync(Guid id, string name, string code)

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './test';
 import { signInAsVisitor, watchForErrors } from './helpers';
 
 test('a signed-out visit goes to sign-in and comes back to the page asked for', async ({ page }) => {

@@ -124,4 +124,46 @@ public sealed class SaveCitationPageCommandValidatorTests
         Assert.False(result.IsValid);
         Assert.Contains(result.Errors, error => error.PropertyName == "OffenseDetails.ViolationSection");
     }
+
+    [Theory]
+    [InlineData("Robot", null, null, 0, "AtTimeOfName.NameType")]
+    [InlineData("Person", -5, null, 0, "AtTimeOfName.HeightInches")]
+    [InlineData("Person", null, "12-345", 0, "AtTimeOfName.SocialSecurityNumber")]
+    [InlineData("Person", null, null, 3, "AtTimeOfName.DateOfBirth")]
+    public async Task Validate_WithASnapshotOutsideTheNamesRules_IsInvalid(string nameType, int? heightInches, string? ssn, int birthDaysAhead, string property)
+    {
+        // 1.25 slice C: the defendant as they were holds what a name holds, as the page's inputs bounded it.
+        var command = new SaveCitationPageCommand(
+            CitationId: Guid.NewGuid(),
+            DefendantNameId: null,
+            Description: "Updated citation",
+            IssueDate: DateTime.UtcNow.AddMinutes(-5),
+            CourtId: null,
+            CitationNum: "CT-100",
+            AtTimeOfName: new NameSnapshotInput(nameType, "Driver", "Jamie",
+                HeightInches: heightInches,
+                SocialSecurityNumber: ssn,
+                DateOfBirth: birthDaysAhead > 0 ? DateTime.UtcNow.Date.AddDays(birthDaysAhead) : null));
+
+        var result = await _validator.ValidateAsync(command);
+
+        Assert.False(result.IsValid);
+        Assert.Contains(result.Errors, error => error.PropertyName == property);
+    }
+
+    [Fact]
+    public async Task Validate_WithOverlongCitationNumber_IsInvalid()
+    {
+        var command = new SaveCitationPageCommand(
+            CitationId: Guid.NewGuid(),
+            DefendantNameId: null,
+            Description: "Updated citation",
+            IssueDate: DateTime.UtcNow.AddMinutes(-5),
+            CourtId: null,
+            CitationNum: new string('9', 51));
+
+        var result = await _validator.ValidateAsync(command);
+
+        Assert.Contains(result.Errors, error => error.PropertyName == nameof(command.CitationNum));
+    }
 }
