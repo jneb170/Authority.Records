@@ -31,9 +31,9 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
 
 | Path | What |
 |---|---|
-| `web/src/api/` | `client.ts` (the one HTTP client), `lookups.ts` (locations, charges, picklists shared by screens), `problems.ts` (ApiProblem), `agency.ts` (agency settings), `schema.gen.ts` (generated, gitignored) |
+| `web/src/api/` | `client.ts` (the one HTTP client), `lookups.ts` (locations, charges, picklists shared by screens), `names.ts` (create a name and the search before create, for any "New name" form), `problems.ts` (ApiProblem), `agency.ts` (agency settings), `schema.gen.ts` (generated, gitignored) |
 | `web/src/auth/` | Session (`session.ts`), cross-tab session events (`sessionEvents.ts`), the return-path check (`returnPath.ts`), permission names (`permissions.ts`) |
-| `web/src/components/` | Shared components: `Button`, `fields.tsx`, `form.tsx`, `DataTable`, `Pager`, `PageHeader`, `StatusMessage`, `ProblemMessage`, `ConfirmDialog`, `StatusBadge`, `LockBadge`, `SearchComboBox` (search-as-you-type picker over server results), `LocationPicker`, `ChargePicker`, `useDebounced` |
+| `web/src/components/` | Shared components: `Button`, `fields.tsx`, `form.tsx`, `DataTable`, `Pager`, `PageHeader`, `StatusMessage`, `ProblemMessage`, `ConfirmDialog`, `StatusBadge`, `LockBadge`, `SearchComboBox` (search-as-you-type picker over server results), `LocationPicker`, `ChargePicker`, `DuplicateReview.tsx` (possible duplicate names: `MatchList` and `MatchCard`, and the 409 review `DuplicateReviewPanel` with `duplicateProblem`), `useDebounced` |
 | `web/src/locks/` | `useRecordLock.ts`, `LockBanner.tsx`, `TakeOverDialog.tsx`, `takeOverRoutes.ts`, `lockEvents.ts` |
 | `web/src/layout/` | `AppFrame` (skip link, landmarks, drawer), `AppShell` (signed-in layout), `navigation.tsx`, `shortcuts.ts`, `focusHeading.ts` |
 | `web/src/routes/base.tsx`, `web/src/router.tsx` | Root, sign-in and signed-in routes; the route tree |

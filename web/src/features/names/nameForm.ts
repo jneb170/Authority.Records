@@ -8,6 +8,7 @@ import type { FieldErrors, Resolver } from 'react-hook-form';
 import type { components } from '../../api/schema.gen';
 import type { Name } from './api';
 import { calendarDate } from './nameDisplay';
+import type { DuplicateReview } from '../../components/DuplicateReview';
 
 export type UpdateNameRequest = components['schemas']['UpdateNameRequest'];
 export type CreateNameRequest = components['schemas']['CreateNameRequest'];
@@ -15,8 +16,6 @@ export type CreateNameRequest = components['schemas']['CreateNameRequest'];
 /** Name.FingerprintClassificationMaxLength and Name.ModusOperandiMaxLength (Modules.Records.Domain/Entities/Name.cs). */
 export const fingerprintMaxLength = 20;
 export const modusOperandiMaxLength = 2000;
-/** CreateNameCommand.MaxNotDuplicateReasonLength. */
-export const notDuplicateReasonMaxLength = 500;
 
 const text = (max: number, label: string) => z.string().max(max, `${label} must not exceed ${max} characters.`);
 const whole = (min: number, max: number, message: string) =>
@@ -308,11 +307,7 @@ function details(values: NameFormValues, storedMaskedSsn: string | null | undefi
   };
 }
 
-/** What the user's review of possible duplicates adds to a save or a create. */
-export interface DuplicateReview {
-  reviewedMatchNameIds: string[];
-  notDuplicateReason: string | null;
-}
+export type { DuplicateReview };
 
 /**
  * The save: every field, because a save replaces them all (UpdateNameRequest: a field left out is cleared).

@@ -34,7 +34,7 @@ import {
   type Name,
 } from './api';
 import './notice';
-import { DuplicateReviewPanel, duplicateProblem, type DuplicateProblem } from './DuplicateReview';
+import { DuplicateReviewPanel, duplicateProblem, type DuplicateProblem } from '../../components/DuplicateReview';
 import { ageOn, calendarDate, displayName, formatDate, formatHeight, todayIn } from './nameDisplay';
 import { Addresses, Card, Fact, Facts, NameFields, phone, type LabelOf } from './nameCards';
 import { formId } from './nameFields';
