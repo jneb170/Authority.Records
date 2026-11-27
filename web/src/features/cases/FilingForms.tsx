@@ -3,20 +3,32 @@
 // certification, disclose what the prosecutor has not received, record the prosecutor's decision and number, discard a
 // draft and refile a returned filing. The server decides each (who may, what the agency's checklist mode requires, the
 // statutory statement printed on the packet) and its refusal is shown as it words it.
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useEffect, useState, type ReactNode } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useBlocker } from '@tanstack/react-router';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useController, useFieldArray, useForm, useWatch, type Control, type FieldPath } from 'react-hook-form';
+import {
+  useController,
+  useFieldArray,
+  useForm,
+  useWatch,
+  type Control,
+  type FieldErrors,
+  type FieldPath,
+  type FieldValues,
+} from 'react-hook-form';
 import { z } from 'zod';
 import { Button } from '../../components/Button';
+import { picklistQuery } from '../../api/lookups';
 import { ChargePicker, chargeSummary } from '../../components/ChargePicker';
+import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { CheckboxField, SelectField } from '../../components/fields';
 import { applyServerErrors, ErrorSummary, fieldId, Form, FormTextField, serverFieldKey } from '../../components/form';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
 import { claimFocus } from '../../layout/focusHeading';
 import { toLocalInput, utcInstant } from '../../time/zonedTime';
-import { activityTypesQuery, caseKeys, filingRoutes, type CaseDetail, type CaseFiling, type CaseFilings } from './api';
+import { filingRoutes, type CaseDetail, type CaseFiling, type CaseFilings } from './api';
 import {
   checklistAnswers,
   custodyStatuses,
@@ -28,7 +40,6 @@ import {
 } from './caseCodes';
 import { afterCaseChange, type StepContext } from './CaseSteps';
 import { addDays } from './performedAt';
-import { useQuery } from '@tanstack/react-query';
 import styles from './caseScreen.module.css';
 
 export type FilingFormKind = 'start' | 'edit' | 'refile' | 'file' | 'disclose' | 'decide' | 'caseNumber';
@@ -100,13 +111,14 @@ export const actSchema = (kind: FilingFormKind) =>
         ctx.addIssue({ code: 'custom', path: ['note'], message: 'Say what the prosecutor asked for.' });
       if (v.decision === 'Accepted' && !v.accepted.some((c) => c.keep))
         ctx.addIssue({ code: 'custom', path: ['accepted'], message: 'Keep at least one charge, as accepted.' });
+      if (v.decision === 'Returned' && v.taskType && !v.taskDue)
+        ctx.addIssue({ code: 'custom', path: ['taskDue'], message: 'Choose when the task is due.' });
     });
 export type ActValues = z.infer<ReturnType<typeof actSchema>>;
 
 /** The validators' property names, on the forms' fields. */
 const detailsFields: Record<string, FieldPath<DetailsValues>> = {
   defendantnameid: 'defendant',
-  arrestid: 'arrest',
   custodystatus: 'custody',
   prosecutorofficeid: 'office',
   charges: 'charges',
@@ -133,9 +145,19 @@ const chargeLabel = (c: {
 
 /** The values a details form opens with: a draft as it is, a refile as the returned filing was, a new one empty. */
 export function detailsValues(data: CaseFilings, filing: CaseFiling | undefined, kind: FilingFormKind): DetailsValues {
-  const likely = data.defendants?.find((d) => d.isLikelyDefendant);
-  if (!filing)
-    return { defendant: likely?.nameId ?? '', arrest: '', custody: '', office: '', charges: [], checklist: [] };
+  if (!filing) {
+    // A new filing starts from the likely defendant and their arrest, with its charges (CaseFilingsSection.StartNew).
+    const likely = data.defendants?.find((d) => d.isLikelyDefendant);
+    const arrest = likely ? data.arrests?.find((a) => a.nameId === likely.nameId) : undefined;
+    return {
+      defendant: likely?.nameId ?? '',
+      arrest: arrest?.arrestId ?? '',
+      custody: arrest ? 'InCustody' : 'AtLargeNoWarrant',
+      office: data.offices.length === 1 ? (data.offices[0]?.id ?? '') : '',
+      charges: (arrest?.charges ?? []).map((c) => ({ chargeId: c.chargeId, label: chargeLabel(c), counts: '1' })),
+      checklist: [],
+    };
+  }
   return {
     defendant: filing.defendantNameId,
     arrest: filing.arrestId ?? '',
@@ -214,14 +236,26 @@ function DetailsForm({ kind, caseId, detail, data, filing, ctx, onCancel, onDone
   const [sending, setSending] = useState(false);
   useFocusFirst(formId, 'defendant');
   const chosen = useWatch({ control, name: 'charges' });
+  const defendant = useWatch({ control, name: 'defendant' });
+  const arrestId = useWatch({ control, name: 'arrest' });
+  const guard = useUnsavedGuard(formState.isDirty && !sending);
+  // The arrests of the chosen defendant, and those of no one on the list (CaseFilingsSection.DetailsForm).
+  const arrests = data.arrests?.filter((a) => !a.nameId || !defendant || a.nameId === defendant);
 
-  const chooseArrest = (arrestId: string) => {
-    setValue('arrest', arrestId, { shouldDirty: true });
-    // Choosing an arrest names its arrestee and starts from its charges (the classic form).
-    const arrest = data.arrests?.find((a) => a.arrestId === arrestId);
+  const chooseDefendant = (nameId: string) => {
+    setValue('defendant', nameId, { shouldDirty: true, shouldValidate: formState.isSubmitted });
+    // An arrest of someone else no longer fits (CaseFilingsSection.DefendantChanged).
+    const arrest = data.arrests?.find((a) => a.arrestId === form.getValues('arrest'));
+    if (arrest?.nameId && arrest.nameId !== nameId) setValue('arrest', '', { shouldDirty: true });
+  };
+  const chooseArrest = (id: string) => {
+    setValue('arrest', id, { shouldDirty: true });
+    // Choosing an arrest names its arrestee and, when no charge is listed yet, starts from its charges.
+    const arrest = data.arrests?.find((a) => a.arrestId === id);
     if (!arrest) return;
-    if (arrest.nameId) setValue('defendant', arrest.nameId, { shouldDirty: true });
-    if (arrest.charges.length > 0)
+    if (arrest.nameId)
+      setValue('defendant', arrest.nameId, { shouldDirty: true, shouldValidate: formState.isSubmitted });
+    if (form.getValues('charges').length === 0 && arrest.charges.length > 0)
       setValue(
         'charges',
         arrest.charges.map((c) => ({ chargeId: c.chargeId, label: chargeLabel(c), counts: '1' })),
@@ -272,8 +306,15 @@ function DetailsForm({ kind, caseId, detail, data, filing, ctx, onCancel, onDone
     >
       <ErrorSummary
         formId={formId}
-        errors={formState.errors}
-        labels={{ defendant: 'Defendant', custody: 'Custody now', office: "Prosecutor's office", charges: 'Charges' }}
+        errors={flatErrors(formState.errors)}
+        labels={{
+          defendant: 'Defendant',
+          custody: 'Custody now',
+          office: "Prosecutor's office",
+          charges: 'Charges',
+          ...Object.fromEntries(chosen.map((c, i) => [`charges.${i}.counts`, `Counts, ${shortName(c.label)}`])),
+          ...Object.fromEntries(checklist.fields.map((c, i) => [`checklist.${i}.note`, `Note, ${c.label}`])),
+        }}
         other={unplaced}
         submitCount={formState.submitCount}
       />
@@ -284,26 +325,32 @@ function DetailsForm({ kind, caseId, detail, data, filing, ctx, onCancel, onDone
           name="defendant"
           label="Defendant"
           isRequired
+          onChoose={chooseDefendant}
           options={(data.defendants ?? []).map((d) => ({
             id: d.nameId,
             label: `${d.name}${d.dateOfBirth ? ` (${d.dateOfBirth})` : ''} – ${d.roles}`,
           }))}
+          description={
+            data.defendants?.length === 0
+              ? "Add the suspect to the incident's people, or link the arrest, to name the defendant."
+              : undefined
+          }
         />
         {/* Null for a reader who cannot read arrests: no field, never an empty one. */}
-        {data.arrests && (
+        {arrests && (
           <SelectField
             id={fieldId(formId, 'arrest')}
             label="Arrest (optional)"
             options={[
               { id: '', label: 'None' },
-              ...data.arrests.map((a) => ({
+              ...arrests.map((a) => ({
                 id: a.arrestId,
                 label: `${a.arrestNum || `#${a.recordNumber}`}${a.name ? ` – ${a.name}` : ''}`,
               })),
             ]}
-            selectedKey={form.getValues('arrest')}
+            selectedKey={arrestId}
             onSelectionChange={chooseArrest}
-            description="Choosing one names its arrestee and starts from its charges."
+            description="Choosing one names its arrestee and, with no charge listed yet, starts from its charges."
           />
         )}
         <Choice
@@ -335,10 +382,10 @@ function DetailsForm({ kind, caseId, detail, data, filing, ctx, onCancel, onDone
                     formId={formId}
                     control={control}
                     name={`charges.${i}.counts`}
-                    label={`Counts, ${c.label.split(' · ')[0]}`}
+                    label={`Counts, ${shortName(c.label)}`}
                     maxLength={2}
                   />
-                  <Button aria-label={`Remove ${c.label.split(' · ')[0]}`} onPress={() => charges.remove(i)}>
+                  <Button aria-label={`Remove ${shortName(c.label)}`} onPress={() => charges.remove(i)}>
                     Remove
                   </Button>
                 </li>
@@ -398,11 +445,37 @@ function DetailsForm({ kind, caseId, detail, data, filing, ctx, onCancel, onDone
           </Button>
         </div>
       </Form>
+      <UnsavedDialog guard={guard} />
     </FormFrame>
   );
 }
 
-function ActForm({ kind, caseId, detail, data, filing, onCancel, onDone }: FilingFormProps) {
+function ActForm(props: FilingFormProps) {
+  // The decision's task type defaults to one of the agency's own (CaseFilingsSection.StartDecision): wait for them.
+  const types = useQuery({ ...picklistQuery('CaseActivityType'), enabled: props.kind === 'decide' });
+  if (props.kind === 'decide' && !types.data && !types.error)
+    return (
+      <p className={styles.muted} aria-busy="true">
+        Loading…
+      </p>
+    );
+  const list = types.data ?? [];
+  const taskType = list.find((t) => t.value === 'ProsecutorConference')?.value ?? list[0]?.value ?? '';
+  return <ActFormBody {...props} types={list} taskType={taskType} />;
+}
+
+function ActFormBody({
+  kind,
+  caseId,
+  detail,
+  data,
+  filing,
+  ctx,
+  onCancel,
+  onDone,
+  types,
+  taskType,
+}: FilingFormProps & { types: { value: string; label: string }[]; taskType: string }) {
   const formId = `case-filing-${kind}-${filing?.id ?? ''}`;
   const queryClient = useQueryClient();
   const form = useForm<ActValues>({
@@ -419,7 +492,7 @@ function ActForm({ kind, caseId, detail, data, filing, onCancel, onDone }: Filin
         counts: c.counts,
         keep: true,
       })),
-      taskType: 'ProsecutorConference',
+      taskType,
       taskDue: addDays(detail.today, 7),
     },
     resolver: zodResolver(actSchema(kind)),
@@ -430,7 +503,7 @@ function ActForm({ kind, caseId, detail, data, filing, onCancel, onDone }: Filin
   const [problem, setProblem] = useState<unknown>();
   const [unplaced, setUnplaced] = useState<string[]>([]);
   const [sending, setSending] = useState(false);
-  const types = useQuery({ ...activityTypesQuery, enabled: kind === 'decide' });
+  const guard = useUnsavedGuard(formState.isDirty && !sending);
   useFocusFirst(
     formId,
     kind === 'file' ? 'method' : kind === 'decide' ? 'decision' : kind === 'caseNumber' ? 'caseNumber' : 'certified',
@@ -462,11 +535,9 @@ function ActForm({ kind, caseId, detail, data, filing, onCancel, onDone }: Filin
           declineReason: v.decision === 'Declined' ? v.declineReason : null,
           note: v.note.trim() || null,
           prosecutorCaseNumber: v.decision === 'Accepted' ? v.caseNumber.trim() || null : null,
-          // All charges kept is the filing accepted as filed: sent as none, as the classic form does.
+          // The charges as accepted, as the classic form sends them: those kept and any added.
           acceptedCharges:
-            v.decision === 'Accepted' && kept.length !== v.accepted.length
-              ? kept.map((c) => ({ chargeId: c.chargeId, counts: c.counts }))
-              : null,
+            v.decision === 'Accepted' ? kept.map((c) => ({ chargeId: c.chargeId, counts: c.counts })) : null,
           taskTypeCode: v.decision === 'Returned' && v.taskType ? v.taskType : null,
           taskDueOn: v.decision === 'Returned' && v.taskType ? v.taskDue : null,
         });
@@ -517,6 +588,7 @@ function ActForm({ kind, caseId, detail, data, filing, onCancel, onDone }: Filin
           declineReason: 'Why declined',
           note: 'Note',
           accepted: 'Charges as accepted',
+          taskType: 'Task',
           taskDue: 'Task due by',
         }}
         other={unplaced}
@@ -570,7 +642,9 @@ function ActForm({ kind, caseId, detail, data, filing, onCancel, onDone }: Filin
                 options={filingDeclineReasons.map(toOption)}
               />
             )}
-            {decision === 'Accepted' && <AcceptedCharges control={control} formId={formId} />}
+            {decision === 'Accepted' && (
+              <AcceptedCharges control={control} formId={formId} effectiveOn={offenseDate(detail, ctx.zone)} />
+            )}
             {decision && (
               <FormTextField
                 formId={formId}
@@ -590,10 +664,7 @@ function ActForm({ kind, caseId, detail, data, filing, onCancel, onDone }: Filin
                   control={control}
                   name="taskType"
                   label="Make it a task for the investigator (optional)"
-                  options={[
-                    { id: '', label: 'No task' },
-                    ...(types.data ?? []).map((t) => ({ id: t.value, label: t.label })),
-                  ]}
+                  options={[{ id: '', label: 'No task' }, ...types.map((t) => ({ id: t.value, label: t.label }))]}
                 />
                 <FormTextField formId={formId} control={control} name="taskDue" type="date" label="Task due by" />
               </>
@@ -611,14 +682,59 @@ function ActForm({ kind, caseId, detail, data, filing, onCancel, onDone }: Filin
           </Button>
         </div>
       </Form>
+      <UnsavedDialog guard={guard} />
     </FormFrame>
   );
 }
 
-/** After a filing changes: its list, and the case (its status, the To file queue, the counts). */
-async function afterFilingChange(queryClient: ReturnType<typeof useQueryClient>, caseId: string) {
-  await queryClient.invalidateQueries({ queryKey: caseKeys.filings(caseId) });
+/** After a filing changes: the case with its filings (afterCaseChange), the To file queue and the counts. */
+export async function afterFilingChange(queryClient: ReturnType<typeof useQueryClient>, caseId: string) {
   await afterCaseChange(queryClient, caseId, true);
+}
+
+/** "Burglary of a habitation", from a charge's label. */
+const shortName = (label: string) => label.split(' · ')[0] ?? label;
+
+/**
+ * The form's errors with those inside its lists (a charge's counts, a checklist note) brought up by their paths, so
+ * the error summary lists and links them too: it lists only the errors at the top level.
+ */
+export function flatErrors<T extends FieldValues>(errors: FieldErrors<T>): FieldErrors<T> {
+  const flat: Record<string, { message: string }> = {};
+  const walk = (value: unknown, path: string) => {
+    if (!value || typeof value !== 'object') return;
+    const e = value as { message?: unknown; root?: { message?: unknown } };
+    if (typeof e.message === 'string' && e.message) {
+      flat[path] = { message: e.message };
+      return;
+    }
+    if (typeof e.root?.message === 'string' && e.root.message) flat[path] = { message: e.root.message };
+    for (const [key, child] of Object.entries(value))
+      if (key !== 'root' && key !== 'ref') walk(child, `${path}.${key}`);
+  };
+  for (const [key, value] of Object.entries(errors)) walk(value, key);
+  return flat as FieldErrors<T>;
+}
+
+/** Leaving with something typed asks first (frontend-conventions, "Unsaved changes"). */
+function useUnsavedGuard(unsaved: boolean) {
+  return useBlocker({ shouldBlockFn: () => unsaved, enableBeforeUnload: () => unsaved, withResolver: true });
+}
+
+function UnsavedDialog({ guard }: { guard: ReturnType<typeof useUnsavedGuard> }) {
+  if (guard.status !== 'blocked') return null;
+  return (
+    <ConfirmDialog
+      isOpen
+      title="Leave without saving?"
+      confirmLabel="Leave"
+      cancelLabel="Stay"
+      onConfirm={() => guard.proceed()}
+      onCancel={() => guard.reset()}
+    >
+      What you entered in the filing form has not been sent.
+    </ConfirmDialog>
+  );
 }
 
 const toOption = (c: CodeLabel) => ({ id: c.code, label: c.label });
@@ -630,6 +746,8 @@ function Choice<T extends Record<string, unknown>>({
   label,
   isRequired,
   options,
+  onChoose,
+  description,
 }: {
   formId: string;
   control: Control<T>;
@@ -637,6 +755,9 @@ function Choice<T extends Record<string, unknown>>({
   label: string;
   isRequired?: boolean;
   options: { id: string; label: string }[];
+  /** In place of setting the field alone, when choosing changes other fields too. */
+  onChoose?: (key: string) => void;
+  description?: string | undefined;
 }) {
   const { field, fieldState } = useController({ name, control });
   return (
@@ -646,20 +767,19 @@ function Choice<T extends Record<string, unknown>>({
       isRequired={isRequired}
       options={options}
       selectedKey={field.value as string}
-      onSelectionChange={(key) => field.onChange(key)}
+      onSelectionChange={(key) => (onChoose ? onChoose(key) : field.onChange(key))}
       error={fieldState.error?.message}
+      description={description}
     />
   );
 }
 
 function Certification({ formId, control }: { formId: string; control: Control<ActValues> }) {
   const { field, fieldState } = useController({ name: 'certified', control });
-  const ref = useRef<HTMLLabelElement>(null);
   return (
     <div className={styles.certification}>
       <CheckboxField
         id={fieldId(formId, 'certified')}
-        inputRef={ref}
         isSelected={field.value}
         onChange={field.onChange}
         isRequired
@@ -671,20 +791,68 @@ function Certification({ formId, control }: { formId: string; control: Control<A
   );
 }
 
-function AcceptedCharges({ control, formId }: { control: Control<ActValues>; formId: string }) {
-  const { fields, update } = useFieldArray({ control, name: 'accepted' });
+function AcceptedCharges({
+  control,
+  formId,
+  effectiveOn,
+}: {
+  control: Control<ActValues>;
+  formId: string;
+  effectiveOn: string | undefined;
+}) {
+  const { fields, append } = useFieldArray({ control, name: 'accepted' });
   const values = useWatch({ control, name: 'accepted' });
+  const { fieldState } = useController({ control, name: 'accepted' });
+  const error = fieldState.error?.message ?? fieldState.error?.root?.message;
   return (
-    <fieldset className={styles.chargeFieldset} id={fieldId(formId, 'accepted')}>
+    <fieldset className={styles.chargeFieldset} aria-describedby={error ? `${formId}-accepted-error` : undefined}>
       <legend>Charges as accepted</legend>
       {fields.map((c, i) => (
-        <CheckboxField
-          key={c.id}
-          isSelected={values[i]?.keep ?? true}
-          onChange={(keep: boolean) => update(i, { ...c, keep })}
-          label={`${c.label}${c.counts === 1 ? '' : ` (${c.counts} counts)`}`}
-        />
+        <AcceptedCharge key={c.id} control={control} index={i} label={c.label} counts={c.counts} />
       ))}
+      {/* A prosecutor may accept a lesser or other charge (CaseFilingsSection, "Add accepted charge"). */}
+      <ChargePicker
+        id={fieldId(formId, 'accepted')}
+        label="Add an accepted charge"
+        effectiveOn={effectiveOn}
+        isChosen={(id) => values.some((c) => c.chargeId === id)}
+        onChoose={(c) => {
+          if (values.some((x) => x.chargeId === c.id)) return;
+          append({
+            chargeId: c.id,
+            label: [c.offenseName, chargeSummary(c)].filter(Boolean).join(' · '),
+            counts: 1,
+            keep: true,
+          });
+        }}
+      />
+      {error && (
+        <p id={`${formId}-accepted-error`} className={styles.warn}>
+          {error}
+        </p>
+      )}
     </fieldset>
+  );
+}
+
+/** One charge as accepted: its own field, so ticking it keeps the row (and the keyboard focus) in place. */
+function AcceptedCharge({
+  control,
+  index,
+  label,
+  counts,
+}: {
+  control: Control<ActValues>;
+  index: number;
+  label: string;
+  counts: number;
+}) {
+  const { field } = useController({ control, name: `accepted.${index}.keep` });
+  return (
+    <CheckboxField
+      isSelected={field.value}
+      onChange={field.onChange}
+      label={`${label}${counts === 1 ? '' : ` (${counts} counts)`}`}
+    />
   );
 }

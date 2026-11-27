@@ -1,7 +1,7 @@
 // The filing forms' rules without the screen: what each refuses before sending (the validators they mirror), what a
 // form opens with, and the offense date the charge picker searches on.
 import type { CaseFiling, CaseFilings } from './api';
-import { actSchema, detailsSchema, detailsValues, offenseDate } from './FilingForms';
+import { actSchema, detailsSchema, detailsValues, flatErrors, offenseDate } from './FilingForms';
 import { caseDetail, filings } from './fixtures';
 
 const assault = { chargeId: 'c1', label: 'Assault', counts: 1, keep: true };
@@ -45,6 +45,13 @@ describe("the prosecutor's decision", () => {
     ]);
     expect(decide({ decision: 'Accepted' })).toEqual([]);
   });
+
+  it('asks when a task made of a return is due', () => {
+    expect(
+      decide({ decision: 'Returned', note: 'Get the video.', taskType: 'ProsecutorConference', taskDue: '' }),
+    ).toEqual(['Choose when the task is due.']);
+    expect(decide({ decision: 'Returned', note: 'Get the video.', taskType: '', taskDue: '' })).toEqual([]);
+  });
 });
 
 describe('the details of a filing', () => {
@@ -69,7 +76,13 @@ describe('the details of a filing', () => {
         { nameId: 'n1', name: 'Doyle', dateOfBirth: null, roles: 'Arrestee 1', isLikelyDefendant: true },
       ],
     } as Partial<CaseFilings>);
-    expect(detailsValues(data, undefined, 'start').defendant).toBe('n1');
+    expect(detailsValues(data, undefined, 'start')).toMatchObject({
+      defendant: 'n1',
+      arrest: '',
+      custody: 'AtLargeNoWarrant',
+      office: '',
+      charges: [],
+    });
     const returned = {
       defendantNameId: 'n0',
       arrestId: null,
@@ -92,6 +105,44 @@ describe('the details of a filing', () => {
     expect(refile).toMatchObject({ defendant: 'n0', custody: 'InCustody', office: 'o2', checklist: [] });
     expect(refile.charges).toEqual([{ chargeId: 'c9', label: 'Theft · PC 31.03', counts: '2' }]);
     expect(detailsValues(data, returned, 'edit').checklist).toHaveLength(1);
+  });
+});
+
+describe('a new filing from the likely defendant’s arrest', () => {
+  it('starts from the arrest and its charges, in custody, with the only office', () => {
+    const data = filings({
+      defendants: [{ nameId: 'n1', name: 'Doyle', dateOfBirth: null, roles: 'Arrestee 1', isLikelyDefendant: true }],
+      arrests: [
+        {
+          arrestId: 'a1',
+          nameId: 'n1',
+          charges: [{ chargeId: 'c1', offenseName: 'Assault', statute: 'PC 22.01', level: null, dpsOffenseCode: null }],
+        },
+      ],
+      offices: [{ id: 'o1', label: 'County Attorney' }],
+    } as unknown as Partial<CaseFilings>);
+    expect(detailsValues(data, undefined, 'start')).toMatchObject({
+      defendant: 'n1',
+      arrest: 'a1',
+      custody: 'InCustody',
+      office: 'o1',
+      charges: [{ chargeId: 'c1', label: 'Assault · PC 22.01', counts: '1' }],
+    });
+  });
+});
+
+describe('the errors the summary lists', () => {
+  it('brings up those inside the lists by their paths', () => {
+    const errors = {
+      office: { type: 'custom', message: "Choose the prosecutor's office." },
+      charges: [undefined, { counts: { type: 'custom', message: 'Counts from 1 to 99.' } }],
+      checklist: { root: { type: 'custom', message: 'Answer it.' } },
+    };
+    expect(flatErrors(errors as never)).toEqual({
+      office: { message: "Choose the prosecutor's office." },
+      'charges.1.counts': { message: 'Counts from 1 to 99.' },
+      checklist: { message: 'Answer it.' },
+    });
   });
 });
 

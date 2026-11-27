@@ -307,10 +307,12 @@ the unsaved-changes guard while a form has input.
 
 - **Start a filing** (supervisor or primary; `canStartFiling`; at least one office, else the classic
   message pointing to the Prosecutor Office picklist): defendant (from `defendants`, the likely one
-  first), arrest (only when `arrests` is not null; choosing one sets the defendant and its charges),
-  custody now, prosecutor's office, charges (`ChargePicker` with `effectiveOn` = the offense's date in the
-  incident's zone, `occurredOnTimeZoneId`, else the agency's, never the UTC date, as the classic page
-  converts it; counts 1 to `CaseFiling.MaxCounts`). **Edit** a draft adds the checklist (answer and note per item).
+  first, with their arrest and its charges, in custody, and the office when there is only one), arrest
+  (only when `arrests` is not null, and only the chosen defendant's or no one's; choosing one sets the
+  defendant, and its charges when none is listed yet; choosing another defendant clears an arrest of
+  someone else), custody now, prosecutor's office, charges (`ChargePicker` with `effectiveOn` = the
+  offense's date in the agency's zone, never the UTC date, as the server resolves the charges and the
+  classic page converts it; counts 1 to `CaseFiling.MaxCounts`). **Edit** a draft adds the checklist (answer and note per item).
 - **File, Disclose and the packet** are offered only with `case.read`, `name.read`, `location.read` and
   `records.read` besides `case.work`, which building the packet needs.
 - **File with prosecutor:** sent by (method), the prosecutor's intake number (optional), the

@@ -68,15 +68,26 @@ async function newCase(
     }),
   );
   if (options.arrest) {
-    // A seeded person arrested on the test's incident: the defendant a filing can name.
-    const names = (await ok(await page.request.get('/api/v1/names?NameType=Person&PageSize=1'))) as {
-      items: { id: string }[];
-    };
+    // An adult of the test's own, arrested on its incident: the defendant a filing can name. Not a seeded person, who
+    // could be a juvenile or restricted and change what the filing offers.
+    const person = (await ok(
+      await page.request.post('/api/v1/names', {
+        headers: h,
+        data: {
+          nameType: 'Person',
+          lastOrBusinessName: `Filer${Date.now()}`,
+          firstName: 'Casey',
+          dateOfBirth: '1990-04-12',
+          notDuplicateReason: 'A person made by the case steps e2e test.',
+        },
+      }),
+    )) as { name: { id: string } | null };
+    expect(person.name?.id, 'the new person').toBeTruthy();
     await ok(
       await page.request.post('/api/v1/arrests', {
         headers: h,
         data: {
-          nameId: names.items[0]?.id,
+          nameId: person.name?.id,
           arrestedAt: '2026-11-20T14:30:00',
           incidentRecordNumbers: [created.recordNumber],
           primaryIncidentId: created.id,
@@ -282,9 +293,16 @@ test('a filing: started from the arrest, filed with the certification, and accep
   const filing = page.getByRole('region', { name: 'Prosecutor filing' });
   await filing.getByRole('button', { name: 'Start a filing' }).click();
   const start = page.getByRole('form', { name: 'Start a filing' });
-  await choose(page, /Arrest \(optional\)/, / – /);
+  // The likely defendant's arrest is chosen already (the classic form's start), shown in the arrest field.
+  await expect(start.getByRole('button', { name: /Arrest \(optional\)/ })).toContainText(/ – .*Filer/);
+  await expect(start.getByRole('button', { name: /Defendant/ })).toContainText('Filer');
+  await choose(page, /Arrest \(optional\)/, 'None');
+  await expect(start.getByRole('button', { name: /Arrest \(optional\)/ })).toContainText('None');
+  await choose(page, /Arrest \(optional\)/, / – .*Filer/);
+  await expect(start.getByRole('button', { name: /Arrest \(optional\)/ })).toContainText(/ – .*Filer/);
   await choose(page, /Custody now/, 'Released on bond');
-  await choose(page, /Prosecutor's office/, 'County Attorney');
+  if (!(await start.getByRole('button', { name: /Prosecutor's office/ }).textContent())?.includes('County Attorney'))
+    await choose(page, /Prosecutor's office/, 'County Attorney');
   const charges = start.getByRole('combobox', { name: 'Add a charge' });
   await charges.fill('assault');
   await page
