@@ -2,6 +2,7 @@ using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Incidents;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Domain.Abstractions;
@@ -28,9 +29,10 @@ public sealed class GetCaseByIncidentHandler(
         if (row is null)
             return null;
 
-        // History lives on the aggregate (append-only child tables); the agency filter applies here too.
+        // History lives on the aggregate (append-only child tables); the agency filter applies here too. A case on a
+        // deleted incident follows it (roadmap 1.3, D30).
         var source = await db.Cases.AsNoTracking().FirstOrDefaultAsync(c => c.Id == row.Id, cancellationToken);
-        if (source is null)
+        if (source is null || await CaseVisibility.IsHiddenAsDeletedAsync(db, source.IncidentId, cancellationToken))
             return null;
 
         var activities = await db.CaseActivities.AsNoTracking()
@@ -140,11 +142,12 @@ public sealed class GetCaseByIncidentHandler(
                 a.AssessedByUserId, names.GetValueOrDefault(a.AssessedByUserId))));
         }
 
-        // Only what the reader can read (roadmap 1.3): an arrest of a switched-off module is not mentioned.
+        // Only what the reader can read (roadmap 1.3): an arrest of a switched-off module is not mentioned, and a deleted
+        // arrest or citation is not one the case can be cleared by (D30).
         var access = db.Access;
-        var hasArrest = access.CanReadArrests && await db.IncidentArrestLinks.AsNoTracking()
+        var hasArrest = access.CanReadArrests && await LiveIncidentLinks.Arrests(db)
             .AnyAsync(l => l.IncidentId == source.IncidentId, cancellationToken);
-        var hasCitation = access.CanReadCitations && await db.IncidentCitationLinks.AsNoTracking()
+        var hasCitation = access.CanReadCitations && await LiveIncidentLinks.Citations(db)
             .AnyAsync(l => l.IncidentId == source.IncidentId, cancellationToken);
 
         var typeLabels = await CaseTaskQueries.TypeLabelsAsync(

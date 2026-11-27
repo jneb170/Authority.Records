@@ -183,6 +183,19 @@ public sealed class OrgUnitCommandsTests : OrganizationHarness
     }
 
     [Fact]
+    public async Task A_move_of_a_unit_from_the_top_says_where_it_came_from()
+    {
+        var investigations = await CreateUnitAsync("Investigations", kind: OrgUnitKind.Division);
+        var records = await CreateUnitAsync("Records");
+
+        await Send(new UpdateOrgUnitCommand(records, "Records", null, OrgUnitKind.Unit, null, investigations, (await UnitAsync(records)).Version));
+
+        await using var db = CreateDb();
+        var audit = await db.AuditLogReadModels.AsNoTracking().Where(a => a.RecordType == "Unit" && a.ActionType == OrgUnitChanges.Moved).SingleAsync();
+        Assert.Equal("Unit moved: Records moved under Investigations, from the top of the structure.", audit.Message);
+    }
+
+    [Fact]
     public async Task An_administrator_moves_units_within_the_tree_they_work_in_but_not_a_unit_into_it()
     {
         // One top-level unit and no divisions: its whole subtree is the division of everyone in it (D27, DivisionOf).

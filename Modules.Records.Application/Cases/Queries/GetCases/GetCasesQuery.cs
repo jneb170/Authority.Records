@@ -64,6 +64,7 @@ public sealed class GetCasesHandler(
 
     public async Task<IReadOnlyList<CaseListItemDto>> Handle(GetCasesQuery request, CancellationToken cancellationToken)
     {
+        CaseCommandSupport.EnsureCanReadCases(db.Access);
         var clock = await CaseCommandSupport.GetClockAsync(db, tenantProvider.GetAgencyId(), DateTime.UtcNow, cancellationToken);
         var screening = await CaseCommandSupport.GetScreeningSettingsAsync(db, tenantProvider.GetAgencyId(), cancellationToken);
 
@@ -168,6 +169,7 @@ public sealed class GetCaseQueueCountsHandler(IApplicationDbContext db, ITenantP
 {
     public async Task<CaseQueueCountsDto> Handle(GetCaseQueueCountsQuery request, CancellationToken cancellationToken)
     {
+        CaseCommandSupport.EnsureCanReadCases(db.Access);
         var userId = tenantProvider.GetUserId();
         var clock = await CaseCommandSupport.GetClockAsync(db, tenantProvider.GetAgencyId(), DateTime.UtcNow, cancellationToken);
         var screening = await CaseCommandSupport.GetScreeningSettingsAsync(db, tenantProvider.GetAgencyId(), cancellationToken);

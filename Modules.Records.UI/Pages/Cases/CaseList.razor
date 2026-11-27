@@ -1,5 +1,8 @@
 @page "/cases"
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Modules.Records.Application.Abstractions.Permissions.CaseRead)]
+@* A case is the follow-up of an incident and shows it, so reading one needs incident.read too (RecordAccess.CanReadCases,
+   roadmap 1.3). Both policies apply, and PageRefusal answers a role without incident.read as not found. *@
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Modules.Records.Application.Abstractions.Permissions.IncidentRead)]
 @using Modules.Records.Application.Cases.Queries.GetCases
 @inject ICaseService CaseService
 @inject IAgencyClock Clock
