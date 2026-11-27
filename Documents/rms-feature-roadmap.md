@@ -764,7 +764,7 @@ searchable from the name index. Keep the data separable for intelligence retenti
 
 ### 1.18 Protection orders
 
-Effort M · Value 3 · Status: specified in `Documents/specs/1.18-protection-orders.md`; the order, its parties, status, confidential details and name merges built in the application layer (PR 2); history, HTTP API and React screens to come in the 2026-11 sprint · Depends on: none
+Effort M · Value 3 · Status: specified in `Documents/specs/1.18-protection-orders.md`; the order, its parties, status, confidential details and name merges (PR 2, #303) and its history (service, modifications, expiry changes, custody notices, terminations, related orders, demo data; PR 3) built in the application layer; HTTP API and React screens to come in the 2026-11 sprint · Depends on: none
 
 Protective orders and Texas magistrate's orders for emergency protection: protected and
 restrained persons, conditions, issuing court, dates, service, and expiry. Shown on both
