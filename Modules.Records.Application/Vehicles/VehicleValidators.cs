@@ -160,7 +160,7 @@ internal static class VehicleReasonRules
 
     /// <summary>
     /// The fewest letters and digits a plate or owner-applied number must have to be looked for in a reason. Shorter ones
-    /// identify little.
+    /// collide with ordinary words and figures ("CAR", "is a"), the more so once folded; the plate search needs as many.
     /// </summary>
     internal const int MinimumNumberLength = 4;
 
