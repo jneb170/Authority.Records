@@ -70,6 +70,24 @@ public static class UserRoleAssignmentRule
     }
 
     /// <summary>
+    /// The restricted-access permissions (<see cref="RolePermissions.RestrictedAccess"/>) that <paramref name="grants"/> give
+    /// and the assigner does not hold: allowed under D27's default mode, Warn, and logged by the caller.
+    /// </summary>
+    public static IReadOnlyList<string> RestrictedAccessGiven(
+        IAgencyRolePermissions roles,
+        Func<string, bool> assignerIsInRole,
+        IEnumerable<(string Role, Guid AgencyId)> grants)
+    {
+        var given = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var (role, agencyId) in grants.Distinct())
+        {
+            var assignerHolds = roles.GrantedBy(agencyId, assignerIsInRole);
+            given.UnionWith(roles.For(agencyId, role).Where(p => RolePermissions.RestrictedAccess.Contains(p) && !assignerHolds.Contains(p)));
+        }
+        return given.ToList();
+    }
+
+    /// <summary>
     /// Whether resetting the sign-in of a user who holds <paramref name="targetRoles"/> in <paramref name="targetAgencies"/>
     /// (their password, their authenticator app, or the email a reset goes to) is refused: it would let the caller act as
     /// them, so it is a grant of everything their roles grant (D37). Refused unless the caller belongs to each of the
@@ -109,7 +127,13 @@ public static class UserRoleAssignmentRule
             if (!held.TryGetValue(agencyId, out var assignerHolds))
                 held[agencyId] = assignerHolds = roles.GrantedBy(agencyId, assignerIsInRole);
 
-            foreach (var permission in roles.For(agencyId, role).Where(p => !assignerHolds.Contains(p)))
+            // A restricted-access permission (D27) the assigner lacks does not stop the grant: user administration and
+            // restricted access are separate duties, so the administrator who gives a records clerk their role need not
+            // hold what the role opens. D27's mode decides (Off, Warn, Enforce; default Warn): until 1.3 PR 7 adds the
+            // setting, Warn applies, and the service logs the grant. Never for the assigner's own roles (D27, refused
+            // before this) nor outside the assigner's agencies (above).
+            foreach (var permission in roles.For(agencyId, role)
+                         .Where(p => !assignerHolds.Contains(p) && !RolePermissions.RestrictedAccess.Contains(p)))
             {
                 if (!unheld.TryGetValue(role, out var missing))
                     unheld[role] = missing = new SortedSet<string>(StringComparer.Ordinal);

@@ -136,6 +136,14 @@ public sealed class UserManagementService(
         using var scope = serviceScopeFactory.CreateScope();
         var rolePermissions = scope.ServiceProvider.GetRequiredService<IAgencyRolePermissions>();
         var refusal = UserRoleAssignmentRule.Refusal(rolePermissions, callerRoles.Contains, callerAgencies, list);
+        if (refusal is null
+            && UserRoleAssignmentRule.RestrictedAccessGiven(rolePermissions, callerRoles.Contains, list) is { Count: > 0 } restricted)
+        {
+            // D27's default mode, Warn: user administration and restricted access are separate duties, so the grant stands.
+            logger.LogWarning(
+                "Restricted access given by an administrator who does not hold it: {Permissions}, through {Roles}, by {AdminId}.",
+                string.Join(", ", restricted), string.Join(", ", list.Select(g => g.Role).Distinct()), await GetCallerIdAsync());
+        }
         return refusal is null
             ? null
             : IdentityResult.Failed(new IdentityError { Code = UserRoleAssignmentRule.RoleNotHeldCode, Description = refusal });

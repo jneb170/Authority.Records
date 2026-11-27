@@ -215,6 +215,26 @@ public sealed class UserRoleAssignmentTests : IDisposable
     }
 
     [Fact]
+    public async Task An_administrator_gives_a_role_that_opens_restricted_access_they_do_not_hold_under_Ds27_default()
+    {
+        // Records holds protection-order.confidential, which Admin never does by default (restricted access, D27): user
+        // administration and restricted access are separate duties, so under D27's default mode (Warn) the grant stands.
+        Assert.Contains(Permissions.ProtectionOrderConfidential, RolePermissions.For(RoleNames.Records));
+        Assert.DoesNotContain(Permissions.ProtectionOrderConfidential, RolePermissions.For(RoleNames.Admin));
+        var admin = await UserAsync("admin@a.test", [RoleNames.Admin], AgencyA);
+        var clerk = await UserAsync("clerk@a.test", [RoleNames.Officer], AgencyA);
+
+        var given = await UpdateAsync(admin, clerk, [RoleNames.Records]);
+
+        Assert.True(given.Succeeded, string.Join(" ", given.Errors.Select(e => e.Description)));
+        Assert.Equal([RoleNames.Records], await RolesOfAsync(clerk));
+
+        // Still never to themselves (D27), whatever the role opens.
+        Assert.Contains((await UpdateAsync(admin, admin, [RoleNames.Admin, RoleNames.Records])).Errors,
+            e => e.Code == UserRoleAssignmentRule.OwnRolesCode);
+    }
+
+    [Fact]
     public async Task A_user_with_no_home_agency_is_managed_by_Super_users_only()
     {
         // A jurisdiction admin (1.26) belongs to each agency they set up, so that agency's first Admin shares an agency
