@@ -12,7 +12,7 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261127044816_AddPropertyItemVehicle")]
+    [Migration("20261127054508_AddPropertyItemVehicle")]
     partial class AddPropertyItemVehicle
     {
         /// <inheritdoc />
@@ -6386,7 +6386,6 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("RecordNumber"), 50000L);
 
                     b.Property<byte[]>("RowVersion")
-                        .IsConcurrencyToken()
                         .IsRequired()
                         .HasColumnType("varbinary(max)");
 

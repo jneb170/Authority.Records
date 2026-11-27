@@ -147,11 +147,11 @@ public class AppDbContext : DbContext, IApplicationDbContext
     /// <inheritdoc />
     public void TouchConcurrencyToken(AggregateRoot entity)
     {
-        // RowVersion alone is not enough: on SQL Server it is a store-generated rowversion that EF never writes, so a
-        // row whose only change is RowVersion sends no UPDATE at all. The event counter (Version) is an ordinary column,
-        // written back unchanged, so every provider sends one UPDATE ... WHERE RowVersion = @original: SQL Server bumps
-        // its rowversion, and SQLite and PostgreSQL write the new value UpdateRowVersions gives it. Both are concurrency
-        // columns, so the content version, "modified by" (AuditInterceptor.IsConcurrencyOnlyChange) and events stay.
+        // The event counter (Version), an ordinary column written back unchanged, is marked too, so the row always takes
+        // part in the save, whatever a provider does with a RowVersion-only change. On SQLite and PostgreSQL RowVersion is
+        // an application-filled token (UseApplicationRowVersions), so the save is one UPDATE ... WHERE RowVersion =
+        // @original carrying the new value UpdateRowVersions gives it. Both are concurrency columns, so the content
+        // version, "modified by" (AuditInterceptor.IsConcurrencyOnlyChange) and events stay.
         var entry = Entry(entity);
         entry.Property(nameof(AggregateRoot.Version)).IsModified = true;
         entry.Property(nameof(AggregateRoot.RowVersion)).IsModified = true;

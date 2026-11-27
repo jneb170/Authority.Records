@@ -17,14 +17,6 @@ internal sealed class VehicleConfiguration : IEntityTypeConfiguration<Vehicle>
                .UseIdentityColumn(seed: 50000, increment: 1);
         builder.HasIndex(x => x.RecordNumber).IsUnique();
 
-        // A concurrency token the application fills (AppDbContext.UpdateRowVersions) on every provider, as on a case.
-        // SQLite and PostgreSQL make every RowVersion one; on SQL Server it is set here, so a property item's hold on the
-        // vehicle (roadmap 1.9 D24, IApplicationDbContext.TouchConcurrencyToken) and the vehicle's own saves are checked
-        // there too. No column changes: it was already varbinary(max).
-        builder.Property(x => x.RowVersion)
-               .IsConcurrencyToken()
-               .ValueGeneratedNever();
-
         builder.Property(x => x.CreatedFromOwnerType).HasMaxLength(20);
         builder.Property(x => x.VinState).HasMaxLength(10).IsRequired();
         builder.Property(x => x.Vin).HasMaxLength(VehicleNumbers.VinMaxLength);

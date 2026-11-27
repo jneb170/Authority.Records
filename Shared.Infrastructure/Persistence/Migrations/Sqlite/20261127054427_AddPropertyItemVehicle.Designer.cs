@@ -12,7 +12,7 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261127044732_AddPropertyItemVehicle")]
+    [Migration("20261127054427_AddPropertyItemVehicle")]
     partial class AddPropertyItemVehicle
     {
         /// <inheritdoc />

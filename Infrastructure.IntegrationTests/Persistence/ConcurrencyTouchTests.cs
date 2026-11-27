@@ -14,19 +14,18 @@ namespace Infrastructure.IntegrationTests.Persistence;
 
 /// <summary>
 /// <c>IApplicationDbContext.TouchConcurrencyToken</c> (roadmap 1.9 D24: a property item naming a vehicle holds that
-/// vehicle as it was read) must make every provider send one UPDATE of the row guarded by its original RowVersion. On
-/// SQL Server RowVersion is a store-generated rowversion that EF never writes, so a touch of RowVersion alone sends
-/// nothing there; the touch also writes the event counter, an ordinary column. No server is needed: the commands a save
-/// would send are built and inspected.
+/// vehicle as it was read) must send one UPDATE of the row guarded by its original RowVersion. It does on SQLite and
+/// PostgreSQL, where <c>AppDbContext.UseApplicationRowVersions</c> makes RowVersion an application-filled token; the
+/// SQL Server provider, which is being retired (roadmap 1.6D), is not claimed. The touch also writes the event counter,
+/// an ordinary column, so the row is never dropped from the save. No server is needed: the commands a save would send
+/// are built and inspected.
 /// </summary>
 public sealed class ConcurrencyTouchTests
 {
-    [Theory]
-    [InlineData(DatabaseProvider.Sqlite)]
-    [InlineData(DatabaseProvider.SqlServer)]
-    public void ATouch_SendsOneUpdateOfTheRow_GuardedByItsRowVersion(DatabaseProvider provider)
+    [Fact]
+    public void ATouch_SendsOneUpdateOfTheRow_GuardedByItsRowVersion()
     {
-        using var app = Context(provider);
+        using var app = Context();
         var vehicle = new Vehicle(Guid.NewGuid(), Guid.NewGuid(), new VehicleDetails { VinState = VehicleVinStates.Unknown, MakeCode = "HOND" });
         vehicle.ClearDomainEvents();
         app.Vehicles.Attach(vehicle);
@@ -43,12 +42,10 @@ public sealed class ConcurrencyTouchTests
         Assert.All(written, c => Assert.Contains(c, new[] { "Version", "RowVersion" }));
     }
 
-    [Theory]
-    [InlineData(DatabaseProvider.Sqlite)]
-    [InlineData(DatabaseProvider.SqlServer)]
-    public void AnUntouchedRow_SendsNothing(DatabaseProvider provider)
+    [Fact]
+    public void AnUntouchedRow_SendsNothing()
     {
-        using var app = Context(provider);
+        using var app = Context();
         var vehicle = new Vehicle(Guid.NewGuid(), Guid.NewGuid(), new VehicleDetails { VinState = VehicleVinStates.Unknown, MakeCode = "HOND" });
         app.Vehicles.Attach(vehicle);
 
@@ -64,15 +61,14 @@ public sealed class ConcurrencyTouchTests
             .ToList();
     }
 
-    private static AppDbContext Context(DatabaseProvider provider)
+    private static AppDbContext Context()
     {
         var options = new DbContextOptionsBuilder<AppDbContext>();
-        DependencyInjection.ConfigureProvider(options, provider, isAuth: false, new ConfigurationBuilder()
+        DependencyInjection.ConfigureProvider(options, DatabaseProvider.Sqlite, isAuth: false, new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
-                [$"ConnectionStrings:{DatabaseProviderResolver.SqliteAppConnectionStringName}"] = "Data Source=:memory:",
                 // Never opened.
-                [$"ConnectionStrings:{DatabaseProviderResolver.SqlServerConnectionStringName}"] = "Server=unused;Database=unused;Integrated Security=true;TrustServerCertificate=true",
+                [$"ConnectionStrings:{DatabaseProviderResolver.SqliteAppConnectionStringName}"] = "Data Source=:memory:",
             })
             .Build());
         return new AppDbContext(options.Options, new TestTenantProvider(Guid.NewGuid(), Guid.NewGuid()), new TestDomainEventDispatcher());
