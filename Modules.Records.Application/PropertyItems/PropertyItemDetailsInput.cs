@@ -14,7 +14,11 @@ public sealed record PropertyItemDetailsInput
 {
     /// <summary>NIBRS DE 15 code. Required.</summary>
     public string PropertyDescriptionCode { get; init; } = string.Empty;
-    public bool IsIdentifiable { get; init; } = true;
+    /// <summary>
+    /// Whether the item can be told apart from others like it. Required: left out, an item only its agency should
+    /// see (cash, loose drugs) would be shared with every agency in the jurisdiction.
+    /// </summary>
+    public bool? IsIdentifiable { get; init; }
 
     /// <summary>NCIC article type (TYP), as loaded into the agency's picklist.</summary>
     public string? ArticleTypeCode { get; init; }
@@ -45,7 +49,7 @@ public sealed record PropertyItemDetailsInput
     public PropertyItemDetails ToDetails() => new()
     {
         PropertyDescriptionCode = PropertyDescriptionCode,
-        IsIdentifiable = IsIdentifiable,
+        IsIdentifiable = IsIdentifiable ?? true, // the validator requires it
         ArticleTypeCode = ArticleTypeCode,
         Make = Make,
         Model = Model,

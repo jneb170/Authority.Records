@@ -220,6 +220,7 @@ public sealed class AuditBehaviorTests
         // Handlers in this assembly say "X not found." (the convention ApiProblems maps to 404).
         Assert.Equal(AuditOutcomes.NotFound, RequestExceptionClassifier.Classify(NotFoundFromOurCode()));
         Assert.True(RequestExceptionClassifier.IsNotFound("Incident record not found."));
+        Assert.Equal("property item", RequestExceptionClassifier.NotFoundRecordType("Property item not found."));
         Assert.False(RequestExceptionClassifier.IsNotFound("One or more charges were not found."));
     }
 

@@ -18,6 +18,7 @@ public sealed class DeleteUnderLockApiTests(ApiTestHost host) : IClassFixture<Ap
     [InlineData("names")]
     [InlineData("locations")]
     [InlineData("narratives")]
+    [InlineData("property")]
     public async Task ARecordDeletedUnderItsHoldersLock_IsRestoredUnlocked(string area)
     {
         var agency = Guid.NewGuid();
@@ -29,6 +30,7 @@ public sealed class DeleteUnderLockApiTests(ApiTestHost host) : IClassFixture<Ap
             "arrests" => await CreateArrestAsync(holder),
             "names" => await CreatePersonAsync(holder),
             "locations" => await CreateLocationAsync(holder),
+            "property" => await CreatePropertyItemAsync(holder),
             _ => await CreateNarrativeAsync(holder),
         };
         var path = $"/api/v1/{area}/{id}";

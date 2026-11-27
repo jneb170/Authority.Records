@@ -44,6 +44,10 @@ public sealed class PropertyItemDetailsValidator : AbstractValidator<PropertyIte
             .WithMessage($"An owner-applied number cannot have more than {PropertyItem.SerialNumberMaxLength} letters and digits.");
 
         RuleFor(x => x.IsIdentifiable)
+            .NotNull()
+            .WithMessage("Say whether the item can be told apart from others like it.");
+
+        RuleFor(x => x.IsIdentifiable)
             .Equal(true)
             .When(x => (x.SerialNumberState == PropertySerialStates.Known && !string.IsNullOrWhiteSpace(x.SerialNumber))
                        || !string.IsNullOrWhiteSpace(x.OwnerAppliedNumber))
