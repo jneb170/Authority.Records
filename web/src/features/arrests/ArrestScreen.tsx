@@ -35,6 +35,7 @@ import {
   arrestLockRoutes,
   arrestQuery,
   unlessDeleted,
+  clearArrestDeleted,
   displayNamesQuery,
   picklistSettingQuery,
   saveArrest,
@@ -87,6 +88,8 @@ const editableStatuses = ['Draft', 'Open'];
 
 export function ArrestScreen({ id, modify }: { id: string; modify?: boolean | undefined }) {
   const queryClient = useQueryClient();
+  // Renders again once "Try again" clears the deleted mark (nothing observes the mark itself).
+  const [, setRetried] = useState(0);
   const { data: arrest, error } = useQuery({
     ...arrestQuery(id),
     refetchOnWindowFocus: true,
@@ -97,7 +100,16 @@ export function ArrestScreen({ id, modify }: { id: string; modify?: boolean | un
   const notFound = error instanceof ApiProblem && error.code === ProblemCodes.notFound;
   // Deleted in this tab (ArrestActions): its reads are off, so the mark answers as the server's 404 would, even with
   // the record still cached.
-  if (uuid.test(id) && !unlessDeleted(queryClient, id)()) return <ArrestNotFound />;
+  if (uuid.test(id) && !unlessDeleted(queryClient, id)())
+    return (
+      <ArrestNotFound
+        // Restored elsewhere (another tab or user) meanwhile: the mark goes and the arrest is read again.
+        onRetry={() => {
+          clearArrestDeleted(queryClient, id);
+          setRetried((n) => n + 1);
+        }}
+      />
+    );
   // Once the arrest is on screen, a failed re-read (on focus, after a lock step) must not unmount the editor and lose
   // unsaved edits on a weak connection: it is shown above the form instead.
   if (arrest && settings)
@@ -1031,7 +1043,7 @@ function ChoiceField({ control }: { control: Control<ArrestFormValues> }) {
 }
 
 /** As the Blazor RecordNotFound: say so, and lead back to the list. */
-function ArrestNotFound() {
+function ArrestNotFound({ onRetry }: { onRetry?: () => void }) {
   useEffect(() => {
     document.title = 'Arrest not found — Authority Records';
   }, []);
@@ -1040,11 +1052,18 @@ function ArrestNotFound() {
       <PageHeader
         eyebrow="Arrests"
         title="Arrest not found"
-        meta="There is no arrest at this address, or it is not in your agency."
+        meta={
+          onRetry
+            ? 'This arrest was deleted here. If it has been restored since, try again.'
+            : 'There is no arrest at this address, or it is not in your agency.'
+        }
       />
-      <Link to="/arrests" search={{}}>
-        Back to arrests
-      </Link>
+      <div className={styles.linkRow}>
+        {onRetry && <Button onPress={onRetry}>Try again</Button>}
+        <Link to="/arrests" search={{}}>
+          Back to arrests
+        </Link>
+      </div>
     </>
   );
 }

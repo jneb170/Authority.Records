@@ -492,6 +492,9 @@ describe('the arrest record', () => {
     });
     expect(await screen.findByRole('heading', { level: 1, name: /not found/i })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Modify/ })).toBeNull();
+    // Restored elsewhere since: Try again clears the mark and reads the arrest.
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('button', { name: /^Modify/ })).toBeInTheDocument();
   });
 
   it('keeps the version the edit began from while only links or charges are staged', async () => {
