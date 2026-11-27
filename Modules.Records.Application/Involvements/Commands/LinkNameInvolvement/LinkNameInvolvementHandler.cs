@@ -25,6 +25,11 @@ public sealed class LinkNameInvolvementHandler : IRequestHandler<LinkNameInvolve
         var agencyId = await InvolvementRules.ResolveWritableOwnerAgencyAsync(
             _dbContext, request.OwnerType, request.OwnerId, cancellationToken);
 
+        // The report copies the name record's details (roadmap 1.3, 1.25 slice F): a reader of names only, as the page's
+        // name picker is, and refused as the name not being there, as a new link to an arrest is.
+        if (!_dbContext.Access.CanReadNames)
+            throw new InvalidOperationException("Name record not found.");
+
         // A retired name resolves to the record it was merged into.
         var name = await ActiveNames.FindAsync(_dbContext, request.NameId, _tenantProvider.GetJurisdictionId(), cancellationToken)
             ?? throw new InvalidOperationException("Name record not found.");
