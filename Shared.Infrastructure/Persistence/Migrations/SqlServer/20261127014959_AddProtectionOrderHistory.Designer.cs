@@ -12,7 +12,7 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261127005609_AddProtectionOrderHistory")]
+    [Migration("20261127014959_AddProtectionOrderHistory")]
     partial class AddProtectionOrderHistory
     {
         /// <inheritdoc />
@@ -1783,6 +1783,42 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                     b.Property<Guid?>("NameId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("NibrsAge")
+                        .HasMaxLength(4)
+                        .HasColumnType("nvarchar(4)");
+
+                    b.Property<string>("NibrsArmedWith")
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<string>("NibrsArrestOffenseCode")
+                        .HasMaxLength(3)
+                        .HasColumnType("nvarchar(3)");
+
+                    b.Property<string>("NibrsEthnicity")
+                        .HasMaxLength(1)
+                        .HasColumnType("nvarchar(1)");
+
+                    b.Property<string>("NibrsJuvenileDisposition")
+                        .HasMaxLength(1)
+                        .HasColumnType("nvarchar(1)");
+
+                    b.Property<string>("NibrsRace")
+                        .HasMaxLength(1)
+                        .HasColumnType("nvarchar(1)");
+
+                    b.Property<string>("NibrsResidentStatus")
+                        .HasMaxLength(1)
+                        .HasColumnType("nvarchar(1)");
+
+                    b.Property<string>("NibrsSex")
+                        .HasMaxLength(1)
+                        .HasColumnType("nvarchar(1)");
+
+                    b.Property<string>("NibrsTypeOfArrest")
+                        .HasMaxLength(1)
+                        .HasColumnType("nvarchar(1)");
+
                     b.Property<Guid?>("OwningUnitId")
                         .HasColumnType("uniqueidentifier");
 
@@ -2806,6 +2842,38 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                     b.Property<Guid?>("ModifiedBy")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("NibrsAge")
+                        .HasMaxLength(4)
+                        .HasColumnType("nvarchar(4)");
+
+                    b.Property<string>("NibrsArmedWith")
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<string>("NibrsArrestOffenseCode")
+                        .HasMaxLength(3)
+                        .HasColumnType("nvarchar(3)");
+
+                    b.Property<string>("NibrsEthnicity")
+                        .HasMaxLength(1)
+                        .HasColumnType("nvarchar(1)");
+
+                    b.Property<string>("NibrsJuvenileDisposition")
+                        .HasMaxLength(1)
+                        .HasColumnType("nvarchar(1)");
+
+                    b.Property<string>("NibrsRace")
+                        .HasMaxLength(1)
+                        .HasColumnType("nvarchar(1)");
+
+                    b.Property<string>("NibrsResidentStatus")
+                        .HasMaxLength(1)
+                        .HasColumnType("nvarchar(1)");
+
+                    b.Property<string>("NibrsSex")
+                        .HasMaxLength(1)
+                        .HasColumnType("nvarchar(1)");
+
                     b.Property<Guid?>("OwningUnitId")
                         .HasColumnType("uniqueidentifier");
 
@@ -3504,6 +3572,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                     b.Property<Guid?>("ModifiedBy")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<bool>("ReportAsArrestee")
+                        .HasColumnType("bit");
+
                     b.Property<byte[]>("RowVersion")
                         .IsRequired()
                         .HasColumnType("varbinary(max)");
@@ -3613,6 +3684,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
 
                     b.Property<Guid?>("ModifiedBy")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("ReportAsArrestee")
+                        .HasColumnType("bit");
 
                     b.Property<byte[]>("RowVersion")
                         .IsRequired()
