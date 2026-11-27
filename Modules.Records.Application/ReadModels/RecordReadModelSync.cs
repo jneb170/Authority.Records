@@ -37,17 +37,26 @@ internal static class RecordReadModelSync
                 // Also saves what the caller staged before it (a link handler's link row).
                 await db.SaveChangesAsync(cancellationToken);
             }
-            catch (DbUpdateException) when (row is not null && attempt < MaxAttempts)
+            catch (DbUpdateException ex) when (row is not null && attempt < MaxAttempts
+                                                && ex.Entries.Any(entry => ReferenceEquals(entry.Entity, row)))
             {
-                // Another sync added or removed the row in between: forget ours and read the row as it is now.
+                // Another sync added or removed the row in between: forget ours and read the row as it is now. Only a
+                // failure of this row is retried; one of a row the caller staged (a link) is the caller's to handle.
                 db.Detach(row);
                 continue;
             }
 
-            if (version is null || attempt >= MaxAttempts)
+            if (version is null)
                 return;
             if (await currentVersion(cancellationToken) == version)
                 return;
+            if (attempt >= MaxAttempts)
+            {
+                // Still moving after the last attempt: fail, so the event is left to the outbox, whose later delivery
+                // writes the record as it stands then, rather than leave this row behind it.
+                throw new InvalidOperationException(
+                    $"The record changed during each of {MaxAttempts} read-model syncs; its event is left to the outbox.");
+            }
             // The record moved on while this sync wrote it: read the row afresh and write the record's newer state.
             if (row is not null)
                 db.Detach(row);
