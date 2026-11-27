@@ -62,7 +62,8 @@ import { hasLinkChanges, noLinks, reconcileLinks, type StagedLinks } from './lin
 import { ArrestActions } from './ArrestActions';
 import { ArrestCharges } from './ArrestCharges';
 import { ArrestLocation } from './ArrestLocation';
-import { NarrativesSection } from './RelatedSections';
+import { NarrativesSection } from '../../components/NarrativesSection';
+import { arrestNarrativeOwner } from './arrestNarratives';
 import { SnapshotSection } from './SnapshotSection';
 import { formatWallClock, formatWallDate, wallClockParts } from './wallClock';
 import styles from './arrests.module.css';
@@ -921,7 +922,24 @@ function ArrestEditor({
               refusal={linkRefusal}
             />
           )}
-          {can.narratives && <NarrativesSection arrest={arrest} classicHref={classic} time={time} />}
+          {/* Outside the arrest's form: a narrative is saved by itself, under its own lock. */}
+          {can.narratives && (
+            <section className={styles.card} aria-labelledby="arrest-sec-narratives">
+              <h2 id="arrest-sec-narratives" tabIndex={-1} className={styles.cardTitle}>
+                Narratives
+              </h2>
+              <NarrativesSection
+                owner={arrestNarrativeOwner(arrest.id, user, {
+                  isEditing: editing && editableStatuses.includes(arrest.status),
+                  onActivity: lock.noteActivity,
+                })}
+                user={user}
+                settings={settings}
+                addTitleId="arrest-narrative-add-title"
+                headingId="arrest-sec-narratives"
+              />
+            </section>
+          )}
         </div>
 
         <aside className={styles.card} aria-labelledby="arrest-facts-title">

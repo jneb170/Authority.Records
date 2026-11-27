@@ -652,6 +652,19 @@ describe('the arrest record', () => {
     expect(screen.queryByText(/The incident links were not saved/)).toBeNull();
   });
 
+  it("offers the shared narratives card's Add form only while the arrest is being edited", async () => {
+    user = { userId: 'me', permissions: ['arrest.read', 'arrest.write', 'records.read', 'records.write'] };
+    mount();
+    const card = await screen.findByRole('region', { name: 'Narratives' });
+    expect(
+      await within(card).findByText(/No narratives on this arrest yet\. Press Modify to add one\./),
+    ).toBeInTheDocument();
+    expect(within(card).queryByRole('form', { name: 'Add a narrative' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    expect(await within(card).findByRole('form', { name: 'Add a narrative' })).toBeInTheDocument();
+  });
+
   it('does not offer a Voided incident to link', async () => {
     mount();
     await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
