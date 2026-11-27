@@ -18,8 +18,8 @@ Keep this list current. A restarted session picks up from the first unchecked li
 with the rule book's changes. After every merge of `master`, re-check `web/openapi/v1.json` and the shared pieces
 listed under [Build on what exists](#build-on-what-exists).
 
-- [ ] **PR 1. This specification**, by itself, no code. Attacked by a fresh agent before it merges; its findings are
-      folded in (see [Review of this specification](#review-of-this-specification)).
+- [ ] **PR 1. This specification** (#351), by itself, no code. Attacked by a fresh agent on 2026-11-27; its 15
+      findings are folded in (see [Review of this specification](#review-of-this-specification)).
 - [ ] **PR 2. List and record, read only.**
   - `/app/citations`: filters, sort and page in the URL (the description search kept out of it), the lock holder,
     "Issued" and "Needs correction".
@@ -27,10 +27,11 @@ listed under [Build on what exists](#build-on-what-exists).
     read only, including the issue checklist.
   - Navigation entry moves to `to`, the router line, permission names, route guards, Vitest, Playwright and axe
     crawl entries.
-- [ ] **PR 3. Editing the citation under the lock: details, defendant and snapshot.**
-  - Citation number, description, issue date and time, court, location (the shared `LocationPicker`).
-  - The defendant (name search; a new name through `DuplicateReview`) and the snapshot ("At time of citation").
-  - Modify, Save and Release with the shared `LockBanner`, record versions, the shared form refresh.
+- [ ] **PR 3a. Editing the citation's own details under the lock.** Modify, Save and Release with the shared
+      `LockBanner`, record versions and the shared form refresh; citation number, description, issue date and time
+      (the repeated hour, a zone other than the agency's), court, location (the shared `LocationPicker`).
+- [ ] **PR 3b. The defendant and the snapshot, under the lock.** The defendant (name search; a new name through
+      `DuplicateReview`), the snapshot ("Defendant at the time of the citation") with the SSN keep-or-replace.
 - [ ] **PR 4. The rest of the form, under the lock:** officer, vehicle, offense and court appearance, the
       state's form fields, violation flags.
 - [ ] **PR 5. Charges and incidents, under the lock**, staged and sent in the one save.
@@ -38,7 +39,9 @@ listed under [Build on what exists](#build-on-what-exists).
 - [ ] **PR 7. Issue and delete.** The issue checklist before Issue, Issue under the lock, delete for a draft with
       Undo on the list.
 - [ ] **PR 8. Narratives, print and export.** The shared `NarrativesSection`; the state's printed citation (a link
-      to the classic PDF route); the list's CSV export.
+      to the classic print page); the list's CSV export. The incident screen's citation links move to
+      `/app/citations/by-number/…` (with the Incidents (web) session), and the location screen's own `unlessDeleted`
+      moves to `web/src/api/deletedRecords.ts`.
 - [ ] **Item finished.** `ARCHITECTURE.md` and the conventions skill if a pattern changed; report to the conductor
       with the API gaps below.
 
@@ -58,13 +61,16 @@ From `Documents/personas.md`, the `rms-data-entry` skill (`references/arrest-boo
   - Before issuing, the screen says what the citation still lacks, in the server's words, and why.
 - **Patrol sergeant.** Reads the citation and its state at a glance, sees what an issued citation lacks ("Needs
   correction"), and reads who changed it.
-- **Records or court clerk.** Dense, sortable lists; finds a citation by number, date or description; exports the
-  list; prints the state's form.
+- **Records or court clerk.** Dense, sortable lists; finds a citation by date or description, or sorts by
+  citation number (the list has no number filter; see [API gaps](#api-gaps)); exports the list; prints the state's
+  form.
 
 A citation is a charging instrument. The defendant snapshot is the person as they were when cited, not the name
 index record, and the screen never blurs the two. Once issued it is the document the defendant holds: the screen
-never lets it slide back to a draft, and says plainly that an edit after issue does not change the copy the
-defendant was given.
+never lets it slide back to a draft. The `rms-data-entry` skill says an issued citation is locked and corrected
+through the court or a formal amendment, not an edit; the server today allows an edit under the lock. The screen
+offers that edit only as an explicit correction, says that it does not change the defendant's copy, and the owner
+decides the rule (see [Decisions taken](#decisions-taken)).
 
 ## What the Blazor pages do today
 
@@ -105,8 +111,8 @@ From #296. Paths are under `/api/v1`. Reads need `citation.read`; create, save, 
 | Narratives | `GET` and `POST /citations/{id}/narratives`, then `/narratives/{id}` | The shared narrative routes |
 | Print notices | `GET /citations/print-notices` | The state's notices; null outside Texas |
 | Export | `POST /citations/export` | CSV of the filtered list, `records.export` |
-| Print | `GET /citations/{n}/texas-pdf` (classic, not `/api/v1`) | See [Print and export](#print-and-export-pr-8) |
-| Pickers | `GET /names`, `POST /names/matches`, `POST /names`; `GET /locations`; `GET /charges` (`q`, `effectiveOn`); `GET /incidents/search` | Through the shared pickers and `web/src/api/names.ts` |
+| Print | `/citations/{n}/texas-print?size=…` (classic page, not `/api/v1`), which loads `/citations/{n}/texas-pdf` once | See [Print and export](#print-and-export-pr-8) |
+| Pickers | `GET /names`, `POST /names/matches`, `POST /names`; `GET /locations`; `GET /charges` (`q`, `effectiveOn`); `GET /incidents/search` | Through the shared pickers and `web/src/api/names.ts`. The name and incident searches still send the typed text in a URL; API PR 15 moves search text out of URLs, and the shared pickers follow it (see [API gaps](#api-gaps)) |
 | Picklists | `GET /picklists/{type}`, `/picklists/{type}/setting` (whether Court is required), `GET /picklist-items` | Court, ViolationSourceType, ViolationGroup, SpeedBand, the state and plate-state lists |
 
 Rules from the API the screens depend on:
@@ -117,8 +123,14 @@ Rules from the API the screens depend on:
   `issuedAtZone` beside it. The court appearance is a wall-clock time too, with `courtAppearanceZone`.
 - **The snapshot's SSN** comes back masked; the mask sent back with the same defendant keeps the stored number.
 - **The server refuses** a save on an issued citation without the caller's lock, an issue without it, any write
-  under another user's live lock, an issue date in the future (`citation.date.invalid`), a change to incident links
-  by a caller without `incident.read`, and a new defendant by a caller without `name.read`.
+  under another user's live lock, an issue time in the future (400 validation, "Issue time cannot be in the
+  future."), a blank number on an issued citation ("An issued citation keeps its citation number."), a change to
+  incident links by a caller without `incident.read`, and a new defendant by a caller without `name.read`.
+- **The court requirement is checked on the save, not on the create**: a court is required only when the agency's
+  Court picklist setting says so (`SaveCitationPageCommandValidator`), so a create can succeed and the save after it
+  fail on that rule (see [New citation](#new-citation-appcitationsnew-pr-6)).
+- **A save replaces `texasDetails`** too: a save that leaves it out clears the docket and page number, so the body
+  always carries it as read. `violationFlags` sent as `null` keeps the flags.
 - **Incident links** change only through the save. An incident waiting for review refuses the link change with
   `incident.review.pending`. The citation save does not yet refuse a link to a voided or archived incident, as the
   arrest save does since #317 (`incident.link.voided`, `incident.link.archived`, with `incidentId` and
@@ -143,10 +155,14 @@ default.
   Enter, at most 200 characters, and the SSN rule of the other lists applies (a term shaped like one is not sent).
 - **Filters:** in a `role="search"` form, open by default. Issued is a select: Any, Issued, Pending, "Issued, needs
   correction" (`isIssued=true&needsCorrection=true`). Clear, and the count of filters applied.
-- **Columns:** record #; citation # (or "—"); defendant, from `defendantName` (not rendered without `name.read`);
-  description (truncated, the full text in its title); issue date as it came, in the agency's 12- or 24-hour format,
-  with `issuedAtZone`, or the date and "time unknown"; Issued or Pending (`StatusBadge`, with "Needs correction"
-  when the filter says so); lock (`LockBadge`, with the holder's name from `/users/display-names`).
+- **Columns:** record #; citation # (or "—"); defendant, from the snapshot (`atTimeOfName`: last or business name,
+  first), the person as cited, never `defendantName`, which is the name record as it is now; description
+  (truncated, the full text in its title); issue date as it came, in the agency's 12- or 24-hour format, with
+  `issuedAtZone`, or the date and "time unknown"; Issued or Pending (`StatusBadge`); lock (`LockBadge`, with the
+  holder's name from `/users/display-names`).
+- **"Needs correction"** is a filter, not a badge: the DTO does not say which issued citations lack an element (see
+  [API gaps](#api-gaps)), so under Any an issued citation reads "Issued", and the filter's description says "Issued
+  citations that lack something a citation must carry". With the filter on, each row carries "Needs correction".
 - **Sort:** num, citation #, description, issue date, issued. Rows link to `/app/citations/{id}`.
 - **"New citation"** shows for `citation.write`, as does the New hotkey (from PR 6; before that it links to the
   classic create page).
@@ -174,15 +190,20 @@ The sections, in the paper citation's order:
   - It is read again after every save, so it is always the server's current answer. The screen never works out a
     requirement itself: the requirements are the state's and the agency's (`CitationIssueRequiredFields`,
     `CitationMinimumDaysToAppearance`), and only the server knows them.
-- **Citation:** citation number (at most 50; blank on a saved citation asks first, as arrests: a number is assigned
-  only on create), issue date and time (see [Times](#times)), description (at most 500), court (the Court picklist;
+- **Citation:** citation number (at most 50; on a pending citation, clearing a saved number asks first, as arrests:
+  a number is assigned only on create; on an issued one it cannot be cleared, "An issued citation keeps its citation
+  number."), issue date and time (see [Times](#times)), description (at most 500), court (the Court picklist;
   required when `/picklists/Court/setting` says so; a retired item or another agency's is kept, as `PicklistField`
   does), issued (read only).
 - **Defendant at the time of the citation** (the snapshot), with a link to the name record. Its description:
   "As recorded on this citation. Changes here do not change the name record." Fields as the classic card: name type,
   last or business name, first, middle, date of birth, sex, race, driver licence number and state, height, weight,
   SSN, primary address. Person-only fields are hidden for a business. Limits from `NameSnapshotInputValidator`,
-  named in each Zod rule.
+  named in each Zod rule. The SSN comes masked and goes back unchanged with the same defendant (the stored number is
+  kept); a replacement is typed in full; a mask is never sent with a new defendant. "Copy current name" (the
+  classic page's refresh of the snapshot from the name record) waits for `refreshAtTimeOfName` on the save (see
+  [API gaps](#api-gaps)); a copy made in the browser cannot carry the SSN, which the names API masks, so until then
+  it is a classic link.
 - **Vehicle:** plate number (20), plate state, plate year, model year, make, style, colour (50 each), commercial
   vehicle, hazardous material.
 - **Violation:** violation source (ViolationSourceType), section (50), violation group (ViolationGroup), primary
@@ -191,26 +212,33 @@ The sections, in the paper citation's order:
   the catalogue's groups once the API gives their labels and groups; until then they are listed read only and
   edited on the classic page, and the save leaves them out, which keeps them (see [API gaps](#api-gaps)).
 - **Place:** the location (shared `LocationPicker`; read mode shows the address, linked to its record).
-- **Court appearance:** date and time (wall clock, with `courtAppearanceZone`), appearance location
+- **Court appearance:** date and time (wall clock, labelled with `courtAppearanceZone`; see [Times](#times)),
+  appearance location
   (`LocationPicker`), "Defendant demanded an earlier hearing" (only where the state's law lets the demand waive the
   minimum days; see [API gaps](#api-gaps)).
 - **Officer or complainant:** officer name (required once any officer field is filled, 250), title (100), badge or
   ID (50), unit (50), optionally taken from a name record (`sourceNameId`).
-- **Acknowledgement and bond:** affidavit signed date, complainant signature (150), defendant signature (150; the
-  word "refused" is what the issue requirement accepts), receipt number (50), accepted bond notes (500).
+- **Acknowledgement and bond:** affidavit signed date, complainant signature (150), defendant signature (150),
+  receipt number (50), accepted bond notes (500). The fields carry the server's labels and no hint of what to type:
+  what a refusal to sign means is the law's (in Texas, Transportation Code 543.002(a) sends the person before a
+  magistrate), not a value this form suggests.
 - **The state's form fields:** docket number (50) and page number (25), only where the state has its own printed
   form (see [API gaps](#api-gaps)), or when the record already holds them.
-- **Charges** (`charge.read`): offense, the server's labels (level, statute, DPS code, NIBRS), "Citation
+- **Charges** (`charge.read`): offense, the server's labels (`levelLabel`, `statuteLabel`, `nibrsLabel`, and the
+  state code only where the server gives one, so an agency outside Texas never sees a DPS code), "Citation
   eligible", "Inactive" (dimmed, with the word), date linked. In Modify (PR 5): add with the charge picker,
-  citation-eligible charges only, in effect on the issue date; remove staged with Undo; a staged or linked charge not
-  in effect on a changed issue date is marked "Not in effect on {date}" (a warning).
+  citation-eligible charges only, searched as in effect on the issue date (`effectiveOn`); remove staged with Undo.
+  The screen does not judge whether a linked charge is in effect on a changed issue date: `RecordChargeDto` has no
+  effective dates and the rule is the server's, which the citation save does not yet apply (see
+  [API gaps](#api-gaps)).
 - **Incidents** (`incident.read`): incident # and record #, linked, date linked. In Modify (PR 5): link with the
   incident search (a voided incident not offered), unlink staged with Undo.
 - **Narratives** (PR 8, `records.read`).
 - **Record:** record #, created and updated, each at a time and by a person ("you" for the user).
 - **A record type the user cannot read is not rendered at all**, never as an empty section or "None": without
   `incident.read` no Incidents section; without `name.read` no name link and no defendant column; without
-  `location.read` no location or appearance-location link (the address text the citation holds is still its own);
+  `location.read` no location or appearance location at all (the citation holds only their ids; its own
+  "occurred at" text is still shown);
   without `charge.read` no Charges section; without `records.read` no Narratives. The snapshot, vehicle, violation
   and officer sections are the citation's own record and are always shown.
 
@@ -218,10 +246,13 @@ The sections, in the paper citation's order:
 
 - Modify, Save and Release with `useRecordLock` and `LockBanner` (`holder` with `userId`, take-over from the
   banner); renewal on input; Save keeps editing; Release with unsaved changes asks; `useBlocker` guards leaving.
-- **Modify is offered** for `citation.write`, on a pending citation and on an issued one. The server allows editing
-  an issued citation under the lock, and the screen does not hide what the server allows. On an issued citation
-  Modify first says: "This citation has been issued. The defendant holds the copy issued to them; a change here does
-  not change that copy. Correct it as your agency's procedure says." (Continue / Cancel.)
+- **Modify** is offered for `citation.write` on a pending citation. On an issued one the action is "Correct issued
+  citation…", a separate button, never the plain Modify or its hotkey, and it asks first: "This citation has been
+  issued. The defendant holds the copy issued to them, and a change here does not change it. Correct it here only
+  as your agency's procedure allows." (Continue / Cancel.) The server allows the edit under the lock, so the screen
+  offers it; the domain skill says corrections after issue go through the court or a formal amendment, so it is an
+  explicit step, and the owner decides the rule (see [Decisions taken](#decisions-taken) and
+  [API gaps](#api-gaps): a correction reason and the roles that may correct).
 - **Renew before any other write**, as arrests: while editing, Issue, Delete and a narrative change first renew
   the lock and are not sent if the renew fails.
 - **The save body** (`toUpdateCitationRequest`, typed `satisfies Required<UpdateCitationRequest>`) is built from
@@ -242,31 +273,53 @@ As on the arrest record (`Documents/specs/web-arrests.md`, Times), for the issue
 entered in the agency's zone, the zone named in the description; an untouched field sent back exactly as read, with
 no choice; a changed one checked with `resolveLocal` against the agency's `nonexistentLocalTime` and
 `ambiguousLocalTime` ("Which 1:30?"); "Now" for the issue date; a citation whose issue time is unknown reads "Date
-only; time of day unknown", and changing its date asks for a time too. The court appearance has no choice field in
-the contract, so a changed appearance time in the repeated hour is sent as typed and the server applies the agency's
-setting (see [API gaps](#api-gaps)). The issue date may not be in the future: the form says so before the server
+only; time of day unknown", and changing its date asks for a time too.
+
+The court appearance is different: the server stores it as a time on the clock with a zone and resolves nothing
+(`Citation.cs`, the appearance and its zone). So it is shown as it came, labelled with `courtAppearanceZone`, and a
+changed one is sent as typed; its zone becomes the save's entry zone (the agency's), and the field's description
+says so. No "Which 1:30?" for it: there is no instant to choose. A citation whose zone differs from the agency's
+shows both labels, never one converted into the other. The issue date may not be in the future: the form says so before the server
 does, using the agency's clock, and the server still decides. The charge search date is the date part of the issue
 date.
 
 ### New citation, `/app/citations/new` (PR 6)
 
-One screen, saved in one press, in the paper order: issue date and time (defaults to now; "time unknown"), citation
-number (blank: assigned by the agency's format), description, defendant (name search, or "New name…" with the
-search-before-create dialog and `DuplicateReview`), location, court, the primary incident and others
-(`?incident=<id>` preselects one), charges (citation-eligible, in effect on the issue date).
+One screen, saved in one press, in the paper order: issue date and time (defaults to now), citation number (blank:
+assigned by the agency's format), description, defendant (name search, or "New name…" with the
+search-before-create dialog and `DuplicateReview`), location, court, incidents (`?incident=<id>` preselects one;
+citations have no primary incident), charges (citation-eligible, searched as in effect on the issue date).
 
-The create takes only the issue date, number, description, time unknown and incident record numbers, so the screen
-creates, then saves the rest (defendant, location, court, charges) as one save of the new draft built from the 201
-answer, without the lock (a draft nobody holds saves without it). If the second step fails, the citation opens in
-Modify with those values staged and the server's answer shown; nothing typed is lost. "Create and start another"
-keeps the issue date, court and location. The New hotkey opens the screen.
+- **"Time unknown"** is a checkbox under the time, not prominent, and says: "The date and time of the offence is
+  something a citation must carry. Use this only when the time is truly unknown." The issue check does not yet count
+  an unknown time as missing (see [API gaps](#api-gaps)).
+- **The route** needs `citation.write`, as the classic create does, not `citation.read`: a role that may create but
+  not read reaches it (its own guard, `requireWrite`-shaped, in `routes.tsx`).
+- **`?incident=<id>`** is read with `GET /incidents/{id}` (needs `incident.read`) to get its record number, which the
+  create takes; without `incident.read`, or when it cannot be read, the incident is not preselected and the form
+  says so.
+- **Before anything is sent**, the whole form, including what the second step saves, passes its Zod rules, among
+  them the court where `/picklists/Court/setting` requires it, so a citation is not created only for the save after
+  it to be refused on a rule the form could have checked.
+- **The create takes** only the issue date, number, description, time unknown and incident record numbers, so the
+  screen creates, then saves the rest (defendant, location, court, charges) as one save of the new draft built from
+  the 201 answer, without the lock (a draft nobody holds saves without it).
+- **If the 201 carries only `{ recordNumber }`** (a role that may create but not read), there is no id to save to:
+  the screen says "Citation #n created. Your role cannot open it." and sends nothing more; the rest typed is listed
+  as not saved. The defendant, location, court and charges fields are therefore disabled for a role without
+  `citation.read`, with that reason.
+- **If the second step fails** (a refusal, a 429 `demo-limit`, no connection), the citation opens in Modify with
+  those values staged and the server's answer shown; nothing typed is lost.
+- "Create and start another" keeps the issue date, court and location. The New hotkey opens the screen.
 
 ### Issue and delete (PR 7)
 
 - **Issue** is offered for `citation.write` on a pending citation, in Modify (the server needs the caller's lock).
-  - With unsaved changes it saves first, as the classic page does.
-  - It asks: "Issue citation {number}? An issued citation is the document the defendant holds, and it cannot be
-    set back to pending." with the checklist's current problems listed when there are any.
+  - With unsaved changes it saves first, as the classic page does. A failed save sends no Issue: the save's error
+    is shown and the edit stays.
+  - Then it reads `issue-check` again and asks: "Issue citation {number}? An issued citation is the document the
+    defendant holds, and it cannot be set back to pending." with that fresh check's problems listed when there are
+    any, never the ones from before the save.
   - The server decides: 422 `citation.issue.incomplete` shows its `problems` in the checklist, in its words, and
     focus moves there. Nothing is issued until the server says so.
   - After it: "Issued.", the checklist and the record read again, and the lock released.
@@ -279,9 +332,10 @@ keeps the issue date, court and location. The New hotkey opens the screen.
 ### Print and export (PR 8)
 
 - **Print**: where the agency's state has a printed citation form, the header's Print offers the form in two sizes
-  (letter and 4-inch), as links to the classic PDF route `/citations/{recordNumber}/texas-pdf?size=…`, which opens
-  in a new tab. That route logs every print before it serves the file and refuses outside Texas, so the screen only
-  links to it. It is shown for `citation.read` and only where the state has the form (see [API gaps](#api-gaps)).
+  (letter and 4-inch), as links to the classic print page `/citations/{recordNumber}/texas-print?size=…`, which
+  opens in a new tab, as the classic header does. Not to `/texas-pdf` itself: every load of the PDF is a logged
+  print, and the print page loads it once, when it is interactive. The PDF route refuses outside Texas, so the
+  screen only links. It is shown for `citation.read` and only where the state has the form (see [API gaps](#api-gaps)).
   The screen prints nothing itself and never assembles a citation's legal text.
 - **Export**: the shared `ExportCsvButton` (`records.export` and `citation.read`) sends the list's filters and sort
   to `POST /citations/export`.
@@ -316,13 +370,13 @@ form, at desktop and phone width, light and dark; dialogs are checked with axe i
 ## Permissions
 
 `web/src/auth/permissions.ts` gains `citationWrite` and `citationDelete` (the others exist). Permissions only hide
-what the server refuses, and every call still handles a 403. Every citation route answers "Page not found" to a
-user without `citation.read` (`requireRead`), and, once the API says which modules are switched off, "Citations is
+what the server refuses, and every call still handles a 403. The list and the record answer "Page not found" to a
+user without `citation.read` (`requireRead`); New needs `citation.write` only, as the classic create does. And, once the API says which modules are switched off, "Citations is
 switched off for this agency" when the agency has switched the module off.
 
 | Element | Shown for |
 |---|---|
-| Modify, Save, Release, New, Issue | `citation.write` |
+| Modify, Save, Release, New, Issue, "Correct issued citation…" | `citation.write` |
 | Delete, Undo after delete | `citation.delete` (and `citation.write` for the lock Delete is offered under) |
 | Charges section, charge picker | `charge.read` |
 | Defendant picker | `name.read`; "New name…" also `name.write` |
@@ -336,11 +390,12 @@ switched off for this agency" when the agency has switched the module off.
 | Question | Decision | Why |
 |---|---|---|
 | Description search in the URL | Kept out; in history state, sent by POST | The API keeps typed text out of addresses (API PR 15); Back still restores it |
-| Modify on an issued citation | Offered, with a warning first | The server allows it under the lock; the screen must not hide what the server allows, and must not imply the defendant's copy changes |
+| Editing an issued citation | A separate "Correct issued citation…" action with a warning, never the plain Modify; **on the owner's list** | The server allows it under the lock and the screen must not hide what the server allows, but the domain skill says an issued citation is corrected through the court or a formal amendment; the owner decides, and a correction reason and the roles that may correct are asked of the API |
+| Defendant in the list | The snapshot's name | `defendantName` is the name record as it is now; the citation is about the person as cited |
 | Issue requirements | Shown only from `issue-check` and the 422's `problems` | They are the state's and the agency's; the client must not restate or loosen them |
 | Issue with unsaved changes | Saves first, then issues | As the classic page; an issue over unsaved edits would issue what the officer did not mean |
 | Delete | Pending only, offered outside other users' locks | Draft-only delete is the owner's rule and the server's (`citation.delete.not-draft`) |
-| Print | Links to the classic PDF route | It logs every print and gates on the state; no `/api/v1` print route yet |
+| Print | Links to the classic print page (`/texas-print`) | It loads the logged PDF once and gates on the state; no `/api/v1` print route yet |
 | State-specific fields | Shown only where the API says the state has them | `StateProfile` decides, never a check for "TX" on the client |
 | Charges and defendant on create | Create, then one save of the new draft | The create contract lacks them; one press for the officer |
 | Void | Not built | The domain has no void; voids need a reason and supervisor approval (`rms-data-entry`), which is a roadmap item, not a screen |
@@ -364,13 +419,28 @@ delete and restore; 7 waits on the Permissions track's deleted-records filter, t
 3. **A print route under `/api/v1`**, or confirmation that linking to `/citations/{n}/texas-pdf` is the intended
    way for the React app.
 4. **Create with the defendant, location, court and charges**, so a new citation is one call (as arrests' API PR 7).
-5. **A choice field for a court appearance in the repeated hour**, as `issueDateChoice`.
+5. **The court appearance's time model.** It is stored as a time on the clock with a zone, resolved to no instant
+   (`Citation.cs`), so a choice field like `issueDateChoice` has nothing to choose. Asked: is that the intended
+   model? If the appearance should become an instant, a `courtAppearanceChoice` follows; if not, none is needed.
 6. **Allowed actions with refusal reasons** (API PR 10): then the client stops deciding when Issue and Delete are
    offered.
 7. **A deleted-citations list**, so a delete can be restored after the Undo notice is gone.
 8. **The citation save does not apply `IncidentLinkRules`**: a link to a voided or archived incident is accepted,
    where the arrest save refuses it (#317, the conductor's ruling of 2026-11-27). The incident picker does not offer
    a voided incident meanwhile.
+9. **Correcting an issued citation:** a required correction reason, kept in the record's history and the audit, and
+   an agency setting for the roles that may correct an issued citation, with a default the owner sets. Until the
+   owner rules, the screen's explicit step is the only guard, and the server's `citation.write` and lock rules
+   still decide.
+10. **`refreshAtTimeOfName` on the citation save**, as the arrest save has, for "Copy current name".
+11. **`needsCorrection` on `CitationDto`**, so the list and record can mark an issued citation that lacks an
+    element without the filter.
+12. **The citation save does not check that a charge is in effect on the issue date** (`SaveArrestPageHandler`
+    does, `ChargeEffectivePeriods`).
+13. **The issue check does not count an unknown issue time as missing** the date and time of the offence, an
+    element every citation must carry (`CitationIssueRequirements`, the offence date and time).
+14. **Search text out of URLs** (API PR 15): the name and incident searches the shared pickers use.
+15. **A citation-number filter on the list**, so a clerk can find a citation by its number.
 
 ## Testing
 
@@ -379,11 +449,21 @@ delete and restore; 7 waits on the Permissions track's deleted-records filter, t
   issue checklist (pending, issued, warnings); Modify on an issued citation warns first; Issue saves first, shows
   `problems` from a 422; delete hidden on an issued citation, `citation.delete.not-draft` shown as worded; a
   hidden record type renders no section; the form refresh (a newer read during an edit keeps the edit and the
-  base version); axe on each screen and dialog.
+  base version); axe on each screen and dialog. And:
+  - the SSN mask goes back unchanged with the same defendant, is never sent with a new one, and Zod accepts
+    `***-**-1234`;
+  - `texasDetails` always goes back as read (leaving it out clears the docket and page);
+  - `violationFlags` is sent as `null` (keeps them) while the catalogue is not served;
+  - the court is required when the picklist setting says so, on the record and on New before anything is sent;
+  - an issue time in the repeated hour, and a citation whose zone differs from the agency's;
+  - a create answered with only `{ recordNumber }` sends no save and says so;
+  - a failed save before Issue sends no Issue, and the confirm lists the fresh check's problems;
+  - "Correct issued citation…" is the only way into editing an issued citation, and it asks first;
+  - the list's defendant column comes from the snapshot.
 - **Playwright** (`web/e2e/citations.spec.ts`, importing from `./test`): the list in the URL with Back; Modify,
   Save and Release under the lock; a second visitor sees the holder and the take-over; a newer read during an edit;
   a new citation from the keyboard; Issue refused with the checklist, then issued once complete; delete a pending
-  citation and Undo; the needs-correction filter.
+  citation and Undo; the needs-correction filter; the SSN round trip (masked, kept, replaced).
 - **Axe crawl:** the routes above in `scripts/demo-browser/a11y.js`.
 
 ## Not in this item
@@ -395,4 +475,24 @@ delete and restore; 7 waits on the Permissions track's deleted-records filter, t
 
 ## Review of this specification
 
-To be filled in by the fresh agent's attack before PR 1 merges.
+A fresh agent attacked this specification on 2026-11-27 against #296 at 151545a0, master and the skills. All 15
+findings held when checked and are folded in:
+
+1. Editing an issued citation conflicts with the domain skill: now a separate, explicit "Correct issued
+   citation…" step, on the owner's list, with API gap 9.
+2. Create then save: the whole form is validated first (the court rule included), a `{ recordNumber }`-only 201
+   sends nothing more, New is guarded by `citation.write`, a 429 on the second step is handled.
+3. "Copy current name" is missing: API gap 10, a classic link meanwhile.
+4. The list's defendant came from the name record: now the snapshot.
+5. "Needs correction" can only follow the filter: API gap 11.
+6. "Not in effect" was judged on the client without the dates or the rule: dropped, API gap 12.
+7. The court appearance is a wall-clock time with a zone and nothing resolves it: Times rewritten, gap 5 reworded.
+8. A hint that "refused" satisfies the signature was wrong and legally risky: removed.
+9. "Time unknown" on a charging instrument: kept out of the way, with a warning, and API gap 13.
+10. Citations have no primary incident; `?incident=` needs its record number: fixed.
+11. Issue must save first, stop if the save fails, then re-check: fixed.
+12. The print link goes to the print page, not the logged PDF: fixed.
+13. Typed names in URLs: API gap 14 (API PR 15).
+14. Smaller statements: an issued citation keeps its number; the citation holds no address text; a future issue
+    time is a 400; the state's offence code only where the server gives one; no number filter (API gap 15).
+15. PR 3 split into 3a and 3b; the incident screen's links to the record; the missing tests added.
