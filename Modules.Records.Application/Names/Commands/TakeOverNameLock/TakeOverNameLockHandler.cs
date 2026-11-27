@@ -19,6 +19,7 @@ public sealed class TakeOverNameLockHandler(
 {
     public async Task Handle(TakeOverNameLockCommand request, CancellationToken cancellationToken)
     {
+        LockTakeover.EnsureMayTakeOver(currentUser);
         var record = await LockTakeover.FindAsync(dbContext.Names, request.NameId, tenantProvider, cancellationToken)
             ?? throw new InvalidOperationException("Name record not found.");
 
