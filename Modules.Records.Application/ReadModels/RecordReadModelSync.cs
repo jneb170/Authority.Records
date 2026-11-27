@@ -1,0 +1,56 @@
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+
+namespace Modules.Records.Application.ReadModels;
+
+/// <summary>
+/// Runs a record's read-model sync until the row it wrote is the record's latest state. A sync reads the record, then
+/// writes its row; another save of the record can commit in between, and its own sync can write first, so the slower
+/// sync would leave the older state in the row. Nothing would correct that until the record's next event, because a
+/// delivered event is not delivered again. So after writing, the record's <c>Version</c> (persisted, one more for every
+/// event) is read again: if it has moved since the sync read the record, the sync runs again. A row another sync added
+/// first (two first deliveries of one record at once) is detached and the sync runs again, as a refresh of that row.
+/// </summary>
+internal static class RecordReadModelSync
+{
+    /// <summary>How many times a sync runs before it leaves the record to its next event.</summary>
+    public const int MaxAttempts = 3;
+
+    /// <param name="db">The projection's context.</param>
+    /// <param name="stage">
+    /// Reads the record and stages its row (added, refreshed or removed), without saving. Returns the record's
+    /// <c>Version</c> it read (null when the record is not visible, and nothing was staged) and the row it staged, if any.
+    /// </param>
+    /// <param name="currentVersion">The record's <c>Version</c> now (null when it is not visible).</param>
+    /// <param name="cancellationToken">The projection's token.</param>
+    public static async Task RunAsync(
+        IApplicationDbContext db,
+        Func<CancellationToken, Task<(long? Version, object? Row)>> stage,
+        Func<CancellationToken, Task<long?>> currentVersion,
+        CancellationToken cancellationToken)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            var (version, row) = await stage(cancellationToken);
+            try
+            {
+                // Also saves what the caller staged before it (a link handler's link row).
+                await db.SaveChangesAsync(cancellationToken);
+            }
+            catch (DbUpdateException) when (row is not null && attempt < MaxAttempts)
+            {
+                // Another sync added or removed the row in between: forget ours and read the row as it is now.
+                db.Detach(row);
+                continue;
+            }
+
+            if (version is null || attempt >= MaxAttempts)
+                return;
+            if (await currentVersion(cancellationToken) == version)
+                return;
+            // The record moved on while this sync wrote it: read the row afresh and write the record's newer state.
+            if (row is not null)
+                db.Detach(row);
+        }
+    }
+}

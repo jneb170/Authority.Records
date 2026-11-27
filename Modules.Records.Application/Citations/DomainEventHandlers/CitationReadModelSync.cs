@@ -13,35 +13,43 @@ namespace Modules.Records.Application.Citations.DomainEventHandlers;
 /// </summary>
 internal static class CitationReadModelSync
 {
-    public static async Task SyncAsync(IApplicationDbContext db, Guid citationId, CancellationToken cancellationToken)
-    {
-        // Deleted citations included, so that their row is removed, and whatever the reader's agency: the row follows
-        // the citation. The jurisdiction filter stays on.
-        var citation = await db.Citations
-            .IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Agency])
-            .AsNoTracking()
-            .FirstOrDefaultAsync(c => c.Id == citationId, cancellationToken);
-
-        // A citation this context cannot see is no evidence that it was deleted (citations are never removed): its
-        // row, if any, is left as it is.
-        if (citation is not null)
+    public static Task SyncAsync(IApplicationDbContext db, Guid citationId, CancellationToken cancellationToken) =>
+        RecordReadModelSync.RunAsync(db, async ct =>
         {
-            var readModel = await db.CitationReadModels.FirstOrDefaultAsync(r => r.Id == citationId, cancellationToken);
+            // Deleted ones included, so that their row is removed. The jurisdiction filter stays on.
+            var citation = await db.Citations
+                .IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Agency])
+                .AsNoTracking()
+                .FirstOrDefaultAsync(x => x.Id == citationId, ct);
+
+            // One this context cannot see is no evidence that it was deleted (records are never removed): its row, if
+            // any, is left as it is.
+            if (citation is null)
+                return (null, null);
+
+            var readModel = await db.CitationReadModels.FirstOrDefaultAsync(r => r.Id == citationId, ct);
             if (citation.IsDeleted)
             {
                 if (readModel is not null)
                     db.CitationReadModels.Remove(readModel);
+                return (citation.Version, readModel);
             }
-            else if (readModel is null)
+
+            if (readModel is null)
             {
-                db.CitationReadModels.Add(CitationReadModel.From(citation));
+                readModel = CitationReadModel.From(citation);
+                db.CitationReadModels.Add(readModel);
             }
             else
             {
                 readModel.Refresh(citation);
             }
-        }
-
-        await db.SaveChangesAsync(cancellationToken);
-    }
+            return (citation.Version, readModel);
+        },
+        ct => db.Citations
+            .IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Agency])
+            .Where(x => x.Id == citationId)
+            .Select(x => (long?)x.Version)
+            .FirstOrDefaultAsync(ct),
+        cancellationToken);
 }

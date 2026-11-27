@@ -15,34 +15,43 @@ namespace Modules.Records.Application.Names.DomainEventHandlers;
 /// </summary>
 internal static class NameReadModelSync
 {
-    public static async Task SyncAsync(IApplicationDbContext db, Guid nameId, CancellationToken cancellationToken)
-    {
-        // Deleted names included, so that their row is removed. The jurisdiction filter stays on.
-        var name = await db.Names
-            .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
-            .AsNoTracking()
-            .FirstOrDefaultAsync(n => n.Id == nameId, cancellationToken);
-
-        // A name this context cannot see is no evidence that it was deleted (names are never removed): its row, if
-        // any, is left as it is.
-        if (name is not null)
+    public static Task SyncAsync(IApplicationDbContext db, Guid nameId, CancellationToken cancellationToken) =>
+        RecordReadModelSync.RunAsync(db, async ct =>
         {
-            var readModel = await db.NameReadModels.FirstOrDefaultAsync(r => r.Id == nameId, cancellationToken);
+            // Deleted ones included, so that their row is removed. The jurisdiction filter stays on.
+            var name = await db.Names
+                .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                .AsNoTracking()
+                .FirstOrDefaultAsync(x => x.Id == nameId, ct);
+
+            // One this context cannot see is no evidence that it was deleted (records are never removed): its row, if
+            // any, is left as it is.
+            if (name is null)
+                return (null, null);
+
+            var readModel = await db.NameReadModels.FirstOrDefaultAsync(r => r.Id == nameId, ct);
             if (name.IsDeleted)
             {
                 if (readModel is not null)
                     db.NameReadModels.Remove(readModel);
+                return (name.Version, readModel);
+            }
+            var primaryMugshotUrl = await MugshotPreviews.PrimaryUrlAsync(db, MugshotOwnerTypes.Name, nameId, ct);
+            if (readModel is null)
+            {
+                readModel = NameReadModel.From(name, primaryMugshotUrl);
+                db.NameReadModels.Add(readModel);
             }
             else
             {
-                var primaryMugshotUrl = await MugshotPreviews.PrimaryUrlAsync(db, MugshotOwnerTypes.Name, nameId, cancellationToken);
-                if (readModel is null)
-                    db.NameReadModels.Add(NameReadModel.From(name, primaryMugshotUrl));
-                else
-                    readModel.Refresh(name, primaryMugshotUrl);
+                readModel.Refresh(name, primaryMugshotUrl);
             }
-        }
-
-        await db.SaveChangesAsync(cancellationToken);
-    }
+            return (name.Version, readModel);
+        },
+        ct => db.Names
+            .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+            .Where(x => x.Id == nameId)
+            .Select(x => (long?)x.Version)
+            .FirstOrDefaultAsync(ct),
+        cancellationToken);
 }

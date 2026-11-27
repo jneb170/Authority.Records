@@ -17,17 +17,21 @@ internal static class NarrativeReadModelSync
     /// <returns>The narrative as it stands, or null when this context cannot see it.</returns>
     public static async Task<Narrative?> SyncAsync(IApplicationDbContext db, Guid narrativeId, CancellationToken cancellationToken)
     {
-        // Deleted narratives included, so that their row is removed. The jurisdiction filter stays on.
-        var narrative = await db.Narratives
-            .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
-            .AsNoTracking()
-            .FirstOrDefaultAsync(n => n.Id == narrativeId, cancellationToken);
-
-        // A narrative this context cannot see is no evidence that it was deleted (narratives are never removed): its
-        // row, if any, is left as it is.
-        if (narrative is not null)
+        Narrative? narrative = null;
+        await RecordReadModelSync.RunAsync(db, async ct =>
         {
-            var readModel = await db.NarrativeReadModels.FirstOrDefaultAsync(r => r.Id == narrativeId, cancellationToken);
+            // Deleted narratives included, so that their row is removed. The jurisdiction filter stays on.
+            narrative = await db.Narratives
+                .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                .AsNoTracking()
+                .FirstOrDefaultAsync(n => n.Id == narrativeId, ct);
+
+            // A narrative this context cannot see is no evidence that it was deleted (narratives are never removed):
+            // its row, if any, is left as it is.
+            if (narrative is null)
+                return (null, null);
+
+            var readModel = await db.NarrativeReadModels.FirstOrDefaultAsync(r => r.Id == narrativeId, ct);
             if (narrative.IsDeleted)
             {
                 if (readModel is not null)
@@ -35,15 +39,22 @@ internal static class NarrativeReadModelSync
             }
             else if (readModel is null)
             {
-                db.NarrativeReadModels.Add(NarrativeReadModel.From(narrative));
+                readModel = NarrativeReadModel.From(narrative);
+                db.NarrativeReadModels.Add(readModel);
             }
             else
             {
                 readModel.Refresh(narrative);
             }
-        }
-
-        await db.SaveChangesAsync(cancellationToken);
+            return (narrative.Version, readModel);
+        },
+        ct => db.Narratives
+            .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+            .Where(n => n.Id == narrativeId)
+            .Select(n => (long?)n.Version)
+            .FirstOrDefaultAsync(ct),
+        cancellationToken);
         return narrative;
     }
 }
+

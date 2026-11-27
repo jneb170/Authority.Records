@@ -15,35 +15,43 @@ namespace Modules.Records.Application.Arrests.DomainEventHandlers;
 /// </summary>
 internal static class ArrestReadModelSync
 {
-    public static async Task SyncAsync(IApplicationDbContext db, Guid arrestId, CancellationToken cancellationToken)
-    {
-        // Deleted arrests included, so that their row is removed, and whatever the reader's agency: the row follows
-        // the arrest. The jurisdiction filter stays on.
-        var arrest = await db.Arrests
-            .IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Agency])
-            .AsNoTracking()
-            .FirstOrDefaultAsync(a => a.Id == arrestId, cancellationToken);
-
-        // An arrest this context cannot see is no evidence that it was deleted (arrests are never removed): its row,
-        // if any, is left as it is.
-        if (arrest is not null)
+    public static Task SyncAsync(IApplicationDbContext db, Guid arrestId, CancellationToken cancellationToken) =>
+        RecordReadModelSync.RunAsync(db, async ct =>
         {
-            var readModel = await db.ArrestReadModels.FirstOrDefaultAsync(r => r.Id == arrestId, cancellationToken);
+            // Deleted ones included, so that their row is removed. The jurisdiction filter stays on.
+            var arrest = await db.Arrests
+                .IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Agency])
+                .AsNoTracking()
+                .FirstOrDefaultAsync(x => x.Id == arrestId, ct);
+
+            // One this context cannot see is no evidence that it was deleted (records are never removed): its row, if
+            // any, is left as it is.
+            if (arrest is null)
+                return (null, null);
+
+            var readModel = await db.ArrestReadModels.FirstOrDefaultAsync(r => r.Id == arrestId, ct);
             if (arrest.IsDeleted)
             {
                 if (readModel is not null)
                     db.ArrestReadModels.Remove(readModel);
+                return (arrest.Version, readModel);
+            }
+            var primaryMugshotUrl = await MugshotPreviews.PrimaryUrlAsync(db, MugshotOwnerTypes.Arrest, arrestId, ct);
+            if (readModel is null)
+            {
+                readModel = ArrestReadModel.From(arrest, primaryMugshotUrl);
+                db.ArrestReadModels.Add(readModel);
             }
             else
             {
-                var primaryMugshotUrl = await MugshotPreviews.PrimaryUrlAsync(db, MugshotOwnerTypes.Arrest, arrestId, cancellationToken);
-                if (readModel is null)
-                    db.ArrestReadModels.Add(ArrestReadModel.From(arrest, primaryMugshotUrl));
-                else
-                    readModel.Refresh(arrest, primaryMugshotUrl);
+                readModel.Refresh(arrest, primaryMugshotUrl);
             }
-        }
-
-        await db.SaveChangesAsync(cancellationToken);
-    }
+            return (arrest.Version, readModel);
+        },
+        ct => db.Arrests
+            .IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Agency])
+            .Where(x => x.Id == arrestId)
+            .Select(x => (long?)x.Version)
+            .FirstOrDefaultAsync(ct),
+        cancellationToken);
 }

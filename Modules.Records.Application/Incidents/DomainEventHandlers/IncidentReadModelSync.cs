@@ -13,31 +13,41 @@ namespace Modules.Records.Application.Incidents.DomainEventHandlers;
 /// </summary>
 internal static class IncidentReadModelSync
 {
-    public static async Task SyncAsync(IApplicationDbContext db, Guid incidentId, CancellationToken cancellationToken)
-    {
-        // Deleted incidents included (their row stays, flagged), and whatever the reader's agency: the row follows
-        // the incident. The jurisdiction filter stays on.
-        var incident = await db.Incidents
-            .IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Agency])
-            .AsNoTracking()
-            .FirstOrDefaultAsync(i => i.Id == incidentId, cancellationToken);
-
-        // An incident this context cannot see is no evidence of anything (incidents are never removed): its row, if
-        // any, is left as it is.
-        if (incident is not null)
+    public static Task SyncAsync(IApplicationDbContext db, Guid incidentId, CancellationToken cancellationToken) =>
+        RecordReadModelSync.RunAsync(db, async ct =>
         {
+            // Deleted incidents included (their row stays, flagged), and whatever the reader's agency: the row follows
+            // the incident. The jurisdiction filter stays on.
+            var incident = await db.Incidents
+                .IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Agency])
+                .AsNoTracking()
+                .FirstOrDefaultAsync(i => i.Id == incidentId, ct);
+
+            // An incident this context cannot see is no evidence of anything (incidents are never removed): its row, if
+            // any, is left as it is.
+            if (incident is null)
+                return (null, null);
+
             // The counts are the links as they stand, as the rebuild counts them, never a running increment.
-            var arrestCount = await db.IncidentArrestLinks.CountAsync(l => l.IncidentId == incidentId, cancellationToken);
-            var citationCount = await db.IncidentCitationLinks.CountAsync(l => l.IncidentId == incidentId, cancellationToken);
+            var arrestCount = await db.IncidentArrestLinks.CountAsync(l => l.IncidentId == incidentId, ct);
+            var citationCount = await db.IncidentCitationLinks.CountAsync(l => l.IncidentId == incidentId, ct);
 
-            var readModel = await db.IncidentReadModels.FirstOrDefaultAsync(r => r.Id == incidentId, cancellationToken);
+            var readModel = await db.IncidentReadModels.FirstOrDefaultAsync(r => r.Id == incidentId, ct);
             if (readModel is null)
-                db.IncidentReadModels.Add(IncidentReadModel.From(incident, arrestCount, citationCount));
+            {
+                readModel = IncidentReadModel.From(incident, arrestCount, citationCount);
+                db.IncidentReadModels.Add(readModel);
+            }
             else
+            {
                 readModel.Refresh(incident, arrestCount, citationCount);
-        }
-
-        // Also saves what the caller staged before it (a link handler's link row).
-        await db.SaveChangesAsync(cancellationToken);
-    }
+            }
+            return (incident.Version, readModel);
+        },
+        ct => db.Incidents
+            .IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Agency])
+            .Where(i => i.Id == incidentId)
+            .Select(i => (long?)i.Version)
+            .FirstOrDefaultAsync(ct),
+        cancellationToken);
 }

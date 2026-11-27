@@ -13,34 +13,43 @@ namespace Modules.Records.Application.Locations.DomainEventHandlers;
 /// </summary>
 internal static class LocationReadModelSync
 {
-    public static async Task SyncAsync(IApplicationDbContext db, Guid locationId, CancellationToken cancellationToken)
-    {
-        // Deleted locations included, so that their row is removed. The jurisdiction filter stays on.
-        var location = await db.Locations
-            .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
-            .AsNoTracking()
-            .FirstOrDefaultAsync(l => l.Id == locationId, cancellationToken);
-
-        // A location this context cannot see is no evidence that it was deleted (locations are never removed): its
-        // row, if any, is left as it is.
-        if (location is not null)
+    public static Task SyncAsync(IApplicationDbContext db, Guid locationId, CancellationToken cancellationToken) =>
+        RecordReadModelSync.RunAsync(db, async ct =>
         {
-            var readModel = await db.LocationReadModels.FirstOrDefaultAsync(r => r.Id == locationId, cancellationToken);
+            // Deleted ones included, so that their row is removed. The jurisdiction filter stays on.
+            var location = await db.Locations
+                .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                .AsNoTracking()
+                .FirstOrDefaultAsync(x => x.Id == locationId, ct);
+
+            // One this context cannot see is no evidence that it was deleted (records are never removed): its row, if
+            // any, is left as it is.
+            if (location is null)
+                return (null, null);
+
+            var readModel = await db.LocationReadModels.FirstOrDefaultAsync(r => r.Id == locationId, ct);
             if (location.IsDeleted)
             {
                 if (readModel is not null)
                     db.LocationReadModels.Remove(readModel);
+                return (location.Version, readModel);
             }
-            else if (readModel is null)
+
+            if (readModel is null)
             {
-                db.LocationReadModels.Add(LocationReadModel.From(location));
+                readModel = LocationReadModel.From(location);
+                db.LocationReadModels.Add(readModel);
             }
             else
             {
                 readModel.Refresh(location);
             }
-        }
-
-        await db.SaveChangesAsync(cancellationToken);
-    }
+            return (location.Version, readModel);
+        },
+        ct => db.Locations
+            .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+            .Where(x => x.Id == locationId)
+            .Select(x => (long?)x.Version)
+            .FirstOrDefaultAsync(ct),
+        cancellationToken);
 }

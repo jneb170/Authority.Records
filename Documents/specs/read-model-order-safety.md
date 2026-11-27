@@ -22,7 +22,6 @@ The conductor's split (2026-11-27 01:50 UTC): PR A changes no model; PR B carrie
     stamps the row's version, and the aggregate's only where the row has `Guid.Empty` (a row from before the
     migration). Columns saved separately (`IsSavedSeparately`) do not move it. Agreed with the API track
     (2026-11-27 02:16 UTC), which drops "Record versions from the read models" from the 1.25 list.
-  - `SourceVersion` with a concurrency check, so of two syncs racing on one record the older state never wins.
   - Check citations: #296 and `CitationDtoMapper` are not stamped today.
   - Tell the Incidents (web) track: the narrative editor takes its base version from the list, so a lagging list row
     will get 409 `concurrency`, which its screen should word as "someone saved meanwhile".
@@ -54,15 +53,16 @@ Cases, property items and involvements already re-read the aggregate on every ev
 
 **A row is a copy of its record, taken at a known version.**
 
-- Each record read model (names, incidents, arrests, citations, locations, narratives) gains `SourceVersion` (the
-  aggregate's persisted `Version` the row was copied at) and `ContentVersion` (the aggregate's `ContentVersion` at the
-  same moment). Additive columns; existing rows start at 0 and empty, and the next event or rebuild fills them.
+- (PR B) Each record read model (names, incidents, arrests, citations, locations, narratives) gains `ContentVersion`
+  (the aggregate's `ContentVersion` its content was copied with). An additive column; existing rows start empty, and
+  the next event or rebuild fills them.
 - Every projection handler for the record type calls one `SyncAsync(recordId)`: it reads the aggregate as it stands
   (soft-deleted ones included), and writes the whole row from it through the mapping the rebuild uses, so the two can
   never drift. A deleted record's row is removed or flagged as that type does today.
-- **Never backwards:** the write happens only if the aggregate's `Version` is at least the row's `SourceVersion`, and
-  `SourceVersion` is a concurrency token, so of two projections racing on one record the one holding older state loses
-  its update and drops it.
+- **Never left behind by a race** (PR A, no column): `RecordReadModelSync.RunAsync` runs each sync, then reads the
+  record's persisted `Version` again; if another save of the record committed after the sync read it, the sync runs
+  again and writes the newer state, up to three times. A row another sync added first (two first deliveries of one
+  record at once) is detached and refreshed instead of failing the dispatch.
 - An event's payload is used only to find the record. Replays, late deliveries, out-of-order deliveries and rebuilds
   all converge on the record's current state.
 - **The version travels with its content.** A DTO built from a row carries the row's `ContentVersion`;
@@ -70,8 +70,11 @@ Cases, property items and involvements already re-read the aggregate on every ev
   A row left behind therefore hands out an old version, and a save made from it is refused 409 `concurrency` instead of
   overwriting the newer save.
 
-**The outbox is unchanged:** at-least-once, every event delivered again. With order-safe projections that redelivery is
-harmless and keeps healing rows.
+**The outbox stays at-least-once**, but with PR A's (c) an event the immediate dispatch delivered is marked processed
+and not delivered again. Redelivery used to heal a row a slower, racing sync wrote from older state; the sync's
+re-check of the record's `Version` now does that at once. What it does not cover: a row that also depends on other
+records (an incident's arrest and citation counts, a name's or an arrest's photo) changing in a race without the
+record's own `Version` moving; the next event of that record or a rebuild corrects it.
 
 ## Tests
 

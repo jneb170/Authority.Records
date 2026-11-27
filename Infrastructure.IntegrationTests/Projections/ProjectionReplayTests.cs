@@ -2,6 +2,7 @@ using Infrastructure.IntegrationTests.TestInfrastructure;
 using MediatR;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -39,6 +40,7 @@ public sealed class ProjectionReplayTests : IDisposable
     private static readonly DateTime IssuedAt = new(2026, 11, 1, 15, 0, 0, DateTimeKind.Unspecified);
 
     private readonly SqliteConnection _connection;
+    private readonly BeforeReadModelWrite _beforeReadModelWrite = new();
     private readonly ServiceProvider _provider;
     private readonly Guid _jurisdictionId = Guid.NewGuid();
     private readonly Guid _agencyId = Guid.NewGuid();
@@ -54,7 +56,8 @@ public sealed class ProjectionReplayTests : IDisposable
         // Transient, as in production, and with the audit interceptor AddInfrastructure registers, so the records'
         // CreatedAt and ModifiedAt are stamped as in production: the projections copy them.
         services.AddDbContext<AppDbContext, SqliteTestAppDbContext>(
-            (sp, o) => o.UseSqlite(_connection).AddInterceptors(new AuditInterceptor(sp.GetRequiredService<IModificationContext>())),
+            (sp, o) => o.UseSqlite(_connection).AddInterceptors(
+                new AuditInterceptor(sp.GetRequiredService<IModificationContext>()), _beforeReadModelWrite),
             ServiceLifetime.Transient);
         services.AddTransient<IApplicationDbContext>(sp => sp.GetRequiredService<AppDbContext>());
         services.AddScoped<ITenantProvider>(_ => new FixedTenant(_jurisdictionId, _agencyId, _userId));
@@ -334,6 +337,58 @@ public sealed class ProjectionReplayTests : IDisposable
         Details = Details(description),
     });
 
+    [Fact]
+    public async Task A_sync_that_read_the_record_before_a_newer_save_writes_the_newer_state_in_the_end()
+    {
+        var incident = NewIncident("First");
+        await SaveAsync(db => db.Incidents.Add(incident));
+
+        // The save of "Older" projects; just before its sync writes the row, a save of "Newer" commits and its own sync
+        // writes first. The slower sync then writes the "Older" it read, and nothing delivers either event again.
+        _beforeReadModelWrite.Arm(
+            context => context.ChangeTracker.Entries<IncidentReadModel>().Any(e => e.State == EntityState.Modified),
+            () => SaveAsync(async db => (await db.Incidents.SingleAsync(i => i.Id == incident.Id))
+                .UpdateDetails(Details("Newer"), null, Context)));
+        await SaveAsync(async db => (await db.Incidents.SingleAsync(i => i.Id == incident.Id))
+            .UpdateDetails(Details("Older"), null, Context));
+
+        Assert.True(_beforeReadModelWrite.Fired, "the newer save ran while the older one's sync was writing");
+        Assert.Equal("Newer", await IncidentReadModelDescriptionAsync(incident.Id));
+    }
+
+    [Fact]
+    public async Task Two_first_deliveries_of_one_record_at_once_leave_one_row_and_the_rest_of_the_save_projected()
+    {
+        var first = NewIncident("First of the save");
+        var second = new IncidentFactory().Create(new CreateIncidentRequest
+        {
+            JurisdictionId = _jurisdictionId,
+            AgencyId = _agencyId,
+            Details = new IncidentDetails { IncidentNum = "INC-REPLAY-2", LocalNum = "", Description = "Second of the save" },
+        });
+
+        // The first incident's row is about to be added when another delivery of its creation adds it first.
+        _beforeReadModelWrite.Arm(
+            context => context.ChangeTracker.Entries<IncidentReadModel>()
+                .Any(e => e.State == EntityState.Added && e.Entity.Id == first.Id),
+            async () =>
+            {
+                using var scope = _provider.CreateScope();
+                await scope.ServiceProvider.GetRequiredService<IPublisher>()
+                    .Publish(new IncidentCreatedDomainEvent(first.Id, _userId));
+            });
+        await SaveAsync(db =>
+        {
+            db.Incidents.Add(first);
+            db.Incidents.Add(second);
+        });
+
+        Assert.True(_beforeReadModelWrite.Fired, "the other delivery added the row first");
+        Assert.Equal("First of the save", await IncidentReadModelDescriptionAsync(first.Id));
+        // The losing insert did not fail the dispatch, so the event after it was projected too.
+        Assert.Equal("Second of the save", await IncidentReadModelDescriptionAsync(second.Id));
+    }
+
     private static IncidentDetails Details(string description) =>
         new() { IncidentNum = "INC-REPLAY", LocalNum = "", Description = description };
 
@@ -409,6 +464,32 @@ public sealed class ProjectionReplayTests : IDisposable
     {
         _provider.Dispose();
         _connection.Dispose();
+    }
+
+    /// <summary>
+    /// Runs another save once, just before the first projection save that <c>when</c> picks, as a concurrent request
+    /// would commit in the window between a sync's read and its write.
+    /// </summary>
+    private sealed class BeforeReadModelWrite : SaveChangesInterceptor
+    {
+        private Func<DbContext, bool>? _when;
+        private Func<Task>? _then;
+
+        public bool Fired { get; private set; }
+
+        public void Arm(Func<DbContext, bool> when, Func<Task> then) => (_when, _then) = (when, then);
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (_when is { } when && _then is { } then && eventData.Context is { } context && when(context))
+            {
+                (_when, _then) = (null, null);
+                Fired = true;
+                await then();
+            }
+            return await base.SavingChangesAsync(eventData, result, cancellationToken);
+        }
     }
 
     private sealed class FixedTenant(Guid jurisdiction, Guid agency, Guid user) : ITenantProvider
