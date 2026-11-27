@@ -103,8 +103,9 @@ public sealed class ProjectionReplayTests : IDisposable
     }
 
     /// <summary>
-    /// Runs the outbox processor over one stored event only (the <paramref name="nth"/> event of its type for the
-    /// aggregate, oldest first), as its pass reaches it after newer saves were projected.
+    /// Has the outbox processor deliver one stored event again (the <paramref name="nth"/> event of its type for the
+    /// aggregate, oldest first) after newer saves were projected: what a process that stopped between a commit and
+    /// marking its events delivered leaves, and what the processor did for every event before it skipped delivered ones.
     /// </summary>
     private async Task RedeliverAsync<TEvent>(Guid aggregateId, int nth)
     {
@@ -112,10 +113,9 @@ public sealed class ProjectionReplayTests : IDisposable
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var type = typeof(TEvent).Name;
-            var messages = await db.OutboxMessages.Where(m => m.ProcessedOnUtc == null).OrderBy(m => m.OccurredOnUtc).ToListAsync();
-            var target = messages.Where(m => m.AggregateId == aggregateId && m.Type.Contains(type)).ElementAt(nth);
-            foreach (var other in messages.Where(m => m.Id != target.Id))
-                other.MarkProcessed();
+            var target = (await db.OutboxMessages.Where(m => m.AggregateId == aggregateId).OrderBy(m => m.OccurredOnUtc).ToListAsync())
+                .Where(m => m.Type.Contains(type)).ElementAt(nth);
+            db.Entry(target).Property(m => m.ProcessedOnUtc).CurrentValue = null;
             await db.SaveChangesAsync();
         }
 
