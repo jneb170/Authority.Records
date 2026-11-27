@@ -296,6 +296,7 @@ public static partial class PicklistDefaults
                 ("FarmEquipment",         "Farm Equipment"),
                 ("Aircraft",              "Aircraft"),
                 ("Boat",                  "Boat"),
+                ("Other",                 "Other"),
             ],
             PicklistTypes.VehicleStatus =>
             [

@@ -65,6 +65,15 @@ public static class Permissions
     /// <summary>Delete and restore property items. Supervisory: an item may be on another agency's report.</summary>
     public const string PropertyDelete = "property.delete";
 
+    // Master vehicle index (roadmap 1.9). What a vehicle did on a report (suspect vehicle, towed) is the
+    // report's and needs records.write; a stolen or recovered vehicle is property (1.9, D24).
+    public const string VehicleRead = "vehicle.read";
+    public const string VehicleWrite = "vehicle.write";
+    /// <summary>Delete and restore vehicles. Supervisory: a vehicle may be on another agency's report.</summary>
+    public const string VehicleDelete = "vehicle.delete";
+    /// <summary>Record or remove a vehicle status the agency marks as supervised (default: released), roadmap 1.9 D8.</summary>
+    public const string VehicleSupervise = "vehicle.supervise";
+
     // What hangs off any record: narratives, people on reports, mugshots, related records, and the
     // dashboard, map and activity feed built from them. A later stage checks the owning record too.
     public const string RecordsRead = "records.read";
@@ -132,6 +141,7 @@ public static class Permissions
         NameRead, NameWrite, NameDelete, NameMerge,
         LocationRead, LocationWrite, LocationDelete,
         PropertyRead, PropertyWrite, PropertyDelete,
+        VehicleRead, VehicleWrite, VehicleDelete, VehicleSupervise,
         RecordsRead, RecordsWrite, RecordsDelete, RecordsPrint, RecordsExport,
         CaseRead, CaseWork, CaseSupervise,
         ChargeRead, ChargeSeed, PicklistRead, ConfigRead,

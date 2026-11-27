@@ -1,0 +1,295 @@
+using FluentValidation;
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common;
+using Modules.Records.Application.Common.Paging;
+using Modules.Records.Application.DTOs;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
+
+namespace Modules.Records.Application.Vehicles.Queries;
+
+/// <summary>One vehicle, or null when it is not visible to the caller (roadmap 1.9).</summary>
+[RequiresPermission(Permissions.VehicleRead)]
+[Audited(AuditKind.View, Subject = AuditSubjects.Vehicle, SubjectKey = nameof(VehicleId))]
+public sealed record GetVehicleByIdQuery(Guid VehicleId) : IRequest<VehicleDto?>;
+
+/// <summary>One vehicle by its record number, or null when it is not visible to the caller.</summary>
+[RequiresPermission(Permissions.VehicleRead)]
+[Audited(AuditKind.View, Subject = AuditSubjects.Vehicle, SubjectKey = nameof(RecordNumber))]
+public sealed record GetVehicleByRecordNumberQuery(long RecordNumber) : IRequest<VehicleDto?>;
+
+public sealed class GetVehicleHandlers :
+    IRequestHandler<GetVehicleByIdQuery, VehicleDto?>,
+    IRequestHandler<GetVehicleByRecordNumberQuery, VehicleDto?>
+{
+    private readonly IApplicationDbContext _db;
+    private readonly ITenantProvider _tenantProvider;
+
+    public GetVehicleHandlers(IApplicationDbContext db, ITenantProvider tenantProvider)
+    {
+        _db = db;
+        _tenantProvider = tenantProvider;
+    }
+
+    public Task<VehicleDto?> Handle(GetVehicleByIdQuery request, CancellationToken cancellationToken) =>
+        LoadAsync(v => v.Id == request.VehicleId, cancellationToken);
+
+    public Task<VehicleDto?> Handle(GetVehicleByRecordNumberQuery request, CancellationToken cancellationToken) =>
+        LoadAsync(v => v.RecordNumber == request.RecordNumber, cancellationToken);
+
+    private async Task<VehicleDto?> LoadAsync(
+        System.Linq.Expressions.Expression<Func<Vehicle, bool>> match, CancellationToken cancellationToken)
+    {
+        var jurisdictionId = _tenantProvider.GetJurisdictionId();
+        var vehicle = await _db.Vehicles
+            .AsNoTracking()
+            .Include(v => v.Plates)
+            .Where(v => v.JurisdictionId == jurisdictionId)
+            .FirstOrDefaultAsync(match, cancellationToken);
+        if (vehicle is null)
+            return null;
+
+        var agencyId = _tenantProvider.GetAgencyId();
+        // A shared vehicle's lock is judged by the holder's agency's timeout, as the lock commands judge it, so
+        // the page shows a lock exactly when Modify would be refused.
+        var lockTimeout = await LockTimeoutResolver.ResolveAsync(_db, vehicle.LockedByAgencyId ?? agencyId, cancellationToken);
+        return await VehicleDtoMapper.ToDtoAsync(_db, _tenantProvider, vehicle, vehicle.GetActiveLockHolder(lockTimeout), cancellationToken);
+    }
+}
+
+/// <summary>
+/// A page of the jurisdiction's vehicles, through the query filters (another agency's unidentified vehicles are
+/// never listed). VINs and plates are not filters here: they are searched by POST (D21).
+/// </summary>
+[RequiresPermission(Permissions.VehicleRead)]
+[Audited(AuditKind.List)]
+public sealed record GetVehiclesPageQuery(
+    int PageNumber = 1,
+    int PageSize = ListPaging.DefaultPageSize,
+    string? MakeCode = null,
+    string? Model = null,
+    string? StyleCode = null,
+    string? ColorCode = null,
+    string? VehicleTypeCode = null,
+    int? ModelYearFrom = null,
+    int? ModelYearTo = null,
+    bool IdentifiedOnly = true,
+    string? SortBy = null,
+    bool SortDescending = true) : IRequest<PagedResult<VehicleListItemDto>>;
+
+public static class VehicleListSorts
+{
+    public const string RecordNumber = "RecordNumber";
+    public const string Make = "Make";
+    public const string ModelYear = "ModelYear";
+    public const string Updated = "Updated";
+
+    public static readonly IReadOnlyList<string> All = [RecordNumber, Make, ModelYear, Updated];
+}
+
+public sealed class GetVehiclesPageQueryValidator : AbstractValidator<GetVehiclesPageQuery>
+{
+    public GetVehiclesPageQueryValidator()
+    {
+        RuleFor(x => x.PageNumber).GreaterThanOrEqualTo(1);
+        RuleFor(x => x.PageSize).InclusiveBetween(1, ListPaging.MaxPageSize);
+        RuleFor(x => x.MakeCode).MaximumLength(Vehicle.CodeMaxLength);
+        RuleFor(x => x.Model).MaximumLength(Vehicle.ModelMaxLength);
+        RuleFor(x => x.StyleCode).MaximumLength(Vehicle.CodeMaxLength);
+        RuleFor(x => x.ColorCode).MaximumLength(Vehicle.CodeMaxLength);
+        RuleFor(x => x.VehicleTypeCode)
+            .Must(t => string.IsNullOrWhiteSpace(t) || VehicleTypes.Find(t) is not null)
+            .WithMessage($"The vehicle type must be one of: {string.Join(", ", VehicleTypes.All)}.");
+        RuleFor(x => x.ModelYearTo).GreaterThanOrEqualTo(x => x.ModelYearFrom)
+            .When(x => x.ModelYearFrom.HasValue && x.ModelYearTo.HasValue);
+        RuleFor(x => x.SortBy)
+            .Must(s => string.IsNullOrWhiteSpace(s) || VehicleListSorts.All.Contains(s))
+            .WithMessage($"Sort by one of: {string.Join(", ", VehicleListSorts.All)}.");
+    }
+}
+
+public sealed class GetVehiclesPageHandler : IRequestHandler<GetVehiclesPageQuery, PagedResult<VehicleListItemDto>>
+{
+    private readonly IApplicationDbContext _db;
+    private readonly ITenantProvider _tenantProvider;
+
+    public GetVehiclesPageHandler(IApplicationDbContext db, ITenantProvider tenantProvider)
+    {
+        _db = db;
+        _tenantProvider = tenantProvider;
+    }
+
+    public async Task<PagedResult<VehicleListItemDto>> Handle(GetVehiclesPageQuery request, CancellationToken cancellationToken)
+    {
+        var jurisdictionId = _tenantProvider.GetJurisdictionId();
+        var query = _db.VehicleReadModels.AsNoTracking().Where(v => v.JurisdictionId == jurisdictionId);
+
+        if (request.IdentifiedOnly)
+            query = query.Where(v => v.IsIdentified);
+        if (Code(request.MakeCode) is { } make)
+            query = query.Where(v => v.MakeCode == make);
+        if (Code(request.StyleCode) is { } style)
+            query = query.Where(v => v.StyleCode == style);
+        if (Code(request.ColorCode) is { } color)
+            query = query.Where(v => v.PrimaryColorCode == color || v.SecondaryColorCode == color);
+        if (VehicleTypes.Find(request.VehicleTypeCode) is { } type)
+            query = query.Where(v => v.VehicleTypeCode == type);
+        if (request.ModelYearFrom is { } from)
+            query = query.Where(v => v.ModelYear >= from);
+        if (request.ModelYearTo is { } to)
+            query = query.Where(v => v.ModelYear <= to);
+        if (!string.IsNullOrWhiteSpace(request.Model))
+        {
+            // Case-insensitive on every provider: both sides lower-cased (PostgreSQL rule).
+            var model = request.Model.Trim().ToLower();
+            query = query.Where(v => v.Model != null && v.Model.ToLower().Contains(model));
+        }
+
+        query = (request.SortBy, request.SortDescending) switch
+        {
+            (VehicleListSorts.Make, false) => query.OrderBy(v => v.MakeCode).ThenBy(v => v.RecordNumber),
+            (VehicleListSorts.Make, true) => query.OrderByDescending(v => v.MakeCode).ThenByDescending(v => v.RecordNumber),
+            (VehicleListSorts.ModelYear, false) => query.OrderBy(v => v.ModelYear).ThenBy(v => v.RecordNumber),
+            (VehicleListSorts.ModelYear, true) => query.OrderByDescending(v => v.ModelYear).ThenByDescending(v => v.RecordNumber),
+            (VehicleListSorts.Updated, false) => query.OrderBy(v => v.UpdatedAtUtc).ThenBy(v => v.RecordNumber),
+            (VehicleListSorts.Updated, true) => query.OrderByDescending(v => v.UpdatedAtUtc).ThenByDescending(v => v.RecordNumber),
+            (_, false) => query.OrderBy(v => v.RecordNumber),
+            _ => query.OrderByDescending(v => v.RecordNumber),
+        };
+
+        var total = await query.CountAsync(cancellationToken);
+        var rows = await query
+            .Skip((request.PageNumber - 1) * request.PageSize)
+            .Take(request.PageSize)
+            .ToListAsync(cancellationToken);
+
+        var labels = await VehicleRules.LabelsAsync(_db, _tenantProvider,
+            rows.SelectMany(r => new (string, string?)[]
+            {
+                (PicklistTypes.VehicleMake, r.MakeCode), (PicklistTypes.VehicleColor, r.PrimaryColorCode)
+            }),
+            cancellationToken);
+
+        var items = rows.Select(r => new VehicleListItemDto(
+            r.Id,
+            r.RecordNumber,
+            r.VinState,
+            r.Vin,
+            !string.IsNullOrEmpty(r.VinWarnings),
+            r.IsIdentified,
+            r.ModelYear,
+            r.MakeCode,
+            labels(PicklistTypes.VehicleMake, r.MakeCode),
+            r.Model,
+            r.StyleCode,
+            r.PrimaryColorCode,
+            labels(PicklistTypes.VehicleColor, r.PrimaryColorCode),
+            r.SecondaryColorCode,
+            r.VehicleTypeCode,
+            r.CurrentPlateNumber,
+            r.CurrentPlateStateCode,
+            r.IsLocked,
+            r.LockedByUserId,
+            r.UpdatedAtUtc)).ToList();
+
+        return new PagedResult<VehicleListItemDto>(items, total, request.PageNumber, request.PageSize);
+    }
+
+    private static string? Code(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim().ToUpperInvariant();
+}
+
+/// <summary>The vehicle as a reader may see it (D20).</summary>
+internal static class VehicleDtoMapper
+{
+    public static async Task<VehicleDto> ToDtoAsync(
+        IApplicationDbContext db, ITenantProvider tenantProvider, Vehicle vehicle, Guid? lockHolder, CancellationToken cancellationToken)
+    {
+        var agencyId = tenantProvider.GetAgencyId();
+        var own = vehicle.AgencyId == agencyId;
+
+        // A removed plate is its recording agency's only.
+        var plates = vehicle.Plates
+            .Where(p => !p.IsRemoved || p.RecordedByAgencyId == agencyId)
+            .OrderByDescending(p => p.IsCurrent)
+            .ThenByDescending(p => p.FromDate ?? p.RecordedAtUtc.Date)
+            .ThenByDescending(p => p.RecordedAtUtc)
+            .ToList();
+
+        var labels = await VehicleRules.LabelsAsync(db, tenantProvider,
+            new (string, string?)[]
+            {
+                (PicklistTypes.VehicleMake, vehicle.MakeCode), (PicklistTypes.VehicleStyle, vehicle.StyleCode),
+                (PicklistTypes.VehicleColor, vehicle.PrimaryColorCode), (PicklistTypes.VehicleColor, vehicle.SecondaryColorCode),
+                (PicklistTypes.VehicleType, vehicle.VehicleTypeCode)
+            }
+            .Concat(plates.SelectMany(p => new (string, string?)[] { (PicklistTypes.State, p.StateCode), (PicklistTypes.PlateType, p.PlateTypeCode) })),
+            cancellationToken);
+
+        var visibleSources = new HashSet<Guid>();
+        foreach (var plate in plates.Where(p => p.RecordedByAgencyId == agencyId && p.Source is not null))
+        {
+            if (await AgencyRecordAccess.CanAccessOwnerAsync(db, plate.SourceOwnerType!, plate.SourceOwnerId!.Value, cancellationToken))
+                visibleSources.Add(plate.Id);
+        }
+
+        var createdFromVisible = own && vehicle.CreatedFromOwnerType is { } fromType && vehicle.CreatedFromOwnerId is { } fromId
+            && await AgencyRecordAccess.CanAccessOwnerAsync(db, fromType, fromId, cancellationToken);
+
+        return new VehicleDto(
+            vehicle.Id,
+            vehicle.RecordNumber,
+            vehicle.VinState,
+            vehicle.Vin,
+            vehicle.GetVinWarnings(),
+            vehicle.IsIdentified,
+            vehicle.ModelYear,
+            vehicle.MakeCode,
+            labels(PicklistTypes.VehicleMake, vehicle.MakeCode),
+            vehicle.ModelCode,
+            vehicle.Model,
+            vehicle.StyleCode,
+            labels(PicklistTypes.VehicleStyle, vehicle.StyleCode),
+            vehicle.PrimaryColorCode,
+            labels(PicklistTypes.VehicleColor, vehicle.PrimaryColorCode),
+            vehicle.SecondaryColorCode,
+            labels(PicklistTypes.VehicleColor, vehicle.SecondaryColorCode),
+            vehicle.VehicleTypeCode,
+            labels(PicklistTypes.VehicleType, vehicle.VehicleTypeCode),
+            vehicle.OwnerAppliedNumberAsMarked,
+            vehicle.Features,
+            plates.Select(p =>
+            {
+                var ownPlate = p.RecordedByAgencyId == agencyId;
+                var sourceVisible = visibleSources.Contains(p.Id);
+                return new VehiclePlateDto(
+                    p.Id,
+                    p.Number,
+                    p.StateCode,
+                    labels(PicklistTypes.State, p.StateCode),
+                    p.ExpiryYear,
+                    p.IsNonExpiring,
+                    p.PlateTypeCode,
+                    labels(PicklistTypes.PlateType, p.PlateTypeCode),
+                    p.FromDate,
+                    p.ToDate,
+                    p.IsCurrent,
+                    p.IsRemoved,
+                    ownPlate,
+                    ownPlate ? p.RecordedByUserId : null,
+                    ownPlate ? p.RecordedAtUtc : null,
+                    sourceVisible ? p.SourceOwnerType : null,
+                    sourceVisible ? p.SourceOwnerId : null);
+            }).ToList(),
+            lockHolder.HasValue,
+            lockHolder,
+            own,
+            own ? vehicle.CreatedBy : null,
+            own ? vehicle.CreatedAt : null,
+            createdFromVisible ? vehicle.CreatedFromOwnerType : null,
+            createdFromVisible ? vehicle.CreatedFromOwnerId : null);
+    }
+}

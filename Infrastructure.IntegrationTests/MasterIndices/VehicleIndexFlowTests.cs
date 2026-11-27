@@ -1,0 +1,409 @@
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Admin.Commands.RebuildReadModels;
+using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Vehicles.Commands;
+using Modules.Records.Application.Vehicles.Queries;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Entities;
+using Shared.Infrastructure.Persistence;
+
+namespace Infrastructure.IntegrationTests.MasterIndices;
+
+/// <summary>
+/// The vehicle record (roadmap 1.9, PR 2a) through the real pipeline: what another agency of the jurisdiction
+/// sees, unidentified vehicles kept to their agency, the last-identifier rule, NCIC codes with the NIEM fallback,
+/// VIN warnings and their audited override, the required-fields setting, plates, locks, delete and restore, the
+/// rebuild, and no VIN or plate in an event or audit row.
+/// </summary>
+public sealed class VehicleIndexFlowTests : MasterIndexHarness
+{
+    private const string Vin = "1HGCM82633A004352";
+    private const string BadCheckDigitVin = "1HGCM82643A004352";
+
+    private static VehicleDetailsInput Accord(string? vin = Vin) => new()
+    {
+        VinState = vin is null ? VehicleVinStates.Unknown : VehicleVinStates.Known,
+        Vin = vin,
+        ModelYear = 2003,
+        MakeCode = "HOND",
+        Model = "Accord",
+        StyleCode = "4D",
+        PrimaryColorCode = "SIL",
+        VehicleTypeCode = VehicleTypes.Automobile
+    };
+
+    private static VehiclePlateInput Plate(string number = "ABC1234", string? state = "TX", string? sourceType = null, Guid? sourceId = null) =>
+        new(number, state, state is null, 2027, false, null, null, null, sourceType, sourceId);
+
+    private async Task AddPicklistCodeAsync(Guid agencyId, string type, string code, string label)
+    {
+        await using var db = CreateDb();
+        db.PicklistItems.Add(new PicklistItem(JurisdictionId, agencyId, type, code, label, 1));
+        await db.SaveChangesAsync();
+    }
+
+    private async Task AddStatesAsync()
+    {
+        foreach (var agency in new[] { AgencyA, AgencyB })
+            await AddPicklistCodeAsync(agency, PicklistTypes.State, "TX", "Texas");
+    }
+
+    private async Task SetAsync(Guid agencyId, string key, string value)
+    {
+        await using var db = CreateDb();
+        db.AgencyConfigurations.Add(new AgencyConfiguration(JurisdictionId, agencyId, key, value));
+        await db.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task AnotherAgency_SeesTheVehicleAndItsPlates_ButNotWhoEnteredIt()
+    {
+        await AddStatesAsync();
+        ActAs(UserA, AgencyA);
+        var created = await Send(new CreateVehicleCommand(Accord(), Plate()));
+        var own = await Send(new GetVehicleByIdQuery(created.Id));
+        Assert.True(own!.EnteredByYourAgency);
+        Assert.Equal(UserA, own.CreatedBy);
+        Assert.Equal(UserA, Assert.Single(own.Plates).RecordedByUserId);
+        Assert.Contains("HONDA", own.MakeLabel); // the NIEM table's label when the agency has loaded none
+
+        ActAs(UserB, AgencyB);
+        var seen = await Send(new GetVehicleByIdQuery(created.Id));
+        Assert.NotNull(seen);
+        Assert.Equal(Vin, seen.Vin);
+        Assert.False(seen.EnteredByYourAgency);
+        Assert.Null(seen.CreatedBy);
+        Assert.Null(seen.CreatedAtUtc);
+        var plate = Assert.Single(seen.Plates);
+        Assert.Equal("ABC1234", plate.Number);
+        Assert.False(plate.RecordedByYourAgency);
+        Assert.Null(plate.RecordedByUserId);
+        Assert.Equal(1, (await Send(new GetVehiclesPageQuery())).TotalCount);
+        Assert.Equal(created.RecordNumber, (await Send(new GetVehicleByRecordNumberQuery(created.RecordNumber)))!.RecordNumber);
+    }
+
+    [Fact]
+    public async Task UnidentifiedVehicle_IsItsAgencysOnly()
+    {
+        ActAs(UserA, AgencyA);
+        var created = await Send(new CreateVehicleCommand(Accord(vin: null) with { PrimaryColorCode = "RED" }));
+
+        Assert.False((await Send(new GetVehicleByIdQuery(created.Id)))!.IsIdentified);
+        Assert.Equal(1, (await Send(new GetVehiclesPageQuery(IdentifiedOnly: false))).TotalCount);
+
+        ActAs(UserB, AgencyB);
+        Assert.Null(await Send(new GetVehicleByIdQuery(created.Id)));
+        Assert.Equal(0, (await Send(new GetVehiclesPageQuery(IdentifiedOnly: false))).TotalCount);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new AcquireVehicleLockCommand(created.Id)));
+    }
+
+    [Fact]
+    public async Task OnlyTheEnteringAgency_MayRemoveTheLastIdentifier_AndNotOnceAnotherAgencyHasRecordedOnIt()
+    {
+        await AddStatesAsync();
+        ActAs(UserA, AgencyA);
+        var created = await Send(new CreateVehicleCommand(Accord()));
+
+        ActAs(UserB, AgencyB);
+        await Assert.ThrowsAsync<DomainException>(() => Send(new UpdateVehicleDetailsCommand(created.Id, Accord(vin: null))));
+
+        var plateId = await Send(new RecordVehiclePlateCommand(created.Id, Plate("XYZ987")));
+        ActAs(UserA, AgencyA);
+        await Send(new UpdateVehicleDetailsCommand(created.Id, Accord(vin: null))); // still identified by B's plate
+        await Assert.ThrowsAsync<DomainException>(() => Send(new RemoveVehiclePlateCommand(created.Id, plateId)));
+
+        Assert.True((await Send(new GetVehicleByIdQuery(created.Id)))!.IsIdentified);
+    }
+
+    [Fact]
+    public async Task TheEnteringAgency_MayMakeItsOwnVehicleUnidentified()
+    {
+        ActAs(UserA, AgencyA);
+        var created = await Send(new CreateVehicleCommand(Accord()));
+
+        await Send(new UpdateVehicleDetailsCommand(created.Id, Accord(vin: null)));
+
+        ActAs(UserB, AgencyB);
+        Assert.Null(await Send(new GetVehicleByIdQuery(created.Id)));
+    }
+
+    [Fact]
+    public async Task Codes_ComeFromTheAgencyTable_OrTheNiemTableWhenNoneIsLoaded()
+    {
+        ActAs(UserA, AgencyA);
+        // No make table loaded: a NIEM code is accepted and an invented one refused.
+        await Send(new CreateVehicleCommand(Accord()));
+        await Assert.ThrowsAsync<DomainException>(() => Send(new CreateVehicleCommand(Accord("1M8GDM9AXKP042788") with { MakeCode = "ZZZZ" })));
+
+        // Agency B loaded its own table: only its codes count.
+        await AddPicklistCodeAsync(AgencyB, PicklistTypes.VehicleMake, "TOYT", "Toyota");
+        ActAs(UserB, AgencyB);
+        await Assert.ThrowsAsync<DomainException>(() => Send(new CreateVehicleCommand(Accord("1M8GDM9AXKP042788"))));
+        var toyota = await Send(new CreateVehicleCommand(Accord("1M8GDM9AXKP042788") with { MakeCode = "toyt" }));
+        Assert.Equal("Toyota", (await Send(new GetVehicleByIdQuery(toyota.Id)))!.MakeLabel);
+    }
+
+    [Fact]
+    public async Task AVinThatFailsItsCheckDigit_NeedsAReason_WhichIsAuditedWithoutTheVin()
+    {
+        ActAs(UserA, AgencyA);
+        var refused = await Assert.ThrowsAsync<VinWarningsException>(() => Send(new CreateVehicleCommand(Accord(BadCheckDigitVin))));
+        Assert.Equal([VinWarningCodes.CheckDigit], refused.Warnings);
+        Assert.DoesNotContain(BadCheckDigitVin, refused.Message);
+
+        var created = await Send(new CreateVehicleCommand(Accord(BadCheckDigitVin), VinOverrideReason: "Read twice from the dash plate"));
+
+        Assert.Equal([VinWarningCodes.CheckDigit], (await Send(new GetVehicleByIdQuery(created.Id)))!.VinWarnings);
+        await using var db = CreateDb();
+        var audit = await db.AuditLogReadModels.SingleAsync(a => a.EventType == VehicleVinOverrideAudit.EventType);
+        Assert.Equal(created.Id, audit.AggregateId);
+        Assert.Contains(VinWarningCodes.CheckDigit, audit.Payload);
+        Assert.DoesNotContain(BadCheckDigitVin, audit.Payload);
+        Assert.Null(audit.AgencyId);
+
+        // Keeping that VIN on a later save needs no new reason and writes no new override row.
+        await Send(new UpdateVehicleDetailsCommand(created.Id, Accord(BadCheckDigitVin) with { Model = "Accord EX" }));
+        Assert.Equal(1, await db.AuditLogReadModels.CountAsync(a => a.EventType == VehicleVinOverrideAudit.EventType));
+    }
+
+    [Fact]
+    public async Task RequiredFields_ApplyOnCreate_AndOnUpdateOnlyToWhatTheSaveClears()
+    {
+        await SetAsync(AgencyB, ConfigurationKeys.VehicleRequiredFields, "Make,Plate");
+        ActAs(UserA, AgencyA);
+        var created = await Send(new CreateVehicleCommand(Accord() with { MakeCode = null }));
+
+        ActAs(UserB, AgencyB);
+        await Assert.ThrowsAsync<DomainException>(() => Send(new CreateVehicleCommand(Accord("1M8GDM9AXKP042788"))));
+        // A's vehicle has no make or plate: B may still correct its colour.
+        await Send(new UpdateVehicleDetailsCommand(created.Id, Accord() with { MakeCode = null, PrimaryColorCode = "BLK" }));
+
+        ActAs(UserA, AgencyA);
+        await Send(new UpdateVehicleDetailsCommand(created.Id, Accord() with { PrimaryColorCode = "BLK" }));
+        ActAs(UserB, AgencyB);
+        await Assert.ThrowsAsync<DomainException>(
+            () => Send(new UpdateVehicleDetailsCommand(created.Id, Accord() with { MakeCode = null, PrimaryColorCode = "BLK" })));
+    }
+
+    [Fact]
+    public async Task AVehicleWithNothingToDescribeIt_IsRefused()
+    {
+        ActAs(UserA, AgencyA);
+        await Assert.ThrowsAsync<DomainException>(() => Send(new CreateVehicleCommand(new VehicleDetailsInput())));
+    }
+
+    [Fact]
+    public async Task Plates_RecordEndAndRemove_AndARemovedPlateIsTheRecordingAgencysOnly()
+    {
+        await AddStatesAsync();
+        ActAs(UserA, AgencyA);
+        var created = await Send(new CreateVehicleCommand(Accord(), Plate("OLD123")));
+        var oldPlate = Assert.Single((await Send(new GetVehicleByIdQuery(created.Id)))!.Plates);
+
+        await Send(new EndVehiclePlateCommand(created.Id, oldPlate.Id, DateTime.UtcNow.Date.AddDays(-1)));
+        var newPlate = await Send(new RecordVehiclePlateCommand(created.Id, Plate("new-456")));
+        var wrong = await Send(new RecordVehiclePlateCommand(created.Id, Plate("TYPO99")));
+        await Send(new RemoveVehiclePlateCommand(created.Id, wrong));
+
+        var own = (await Send(new GetVehicleByIdQuery(created.Id)))!;
+        Assert.Equal(3, own.Plates.Count);
+        Assert.True(own.Plates.Single(p => p.Id == wrong).IsRemoved);
+        Assert.True(own.Plates.Single(p => p.Id == newPlate).IsCurrent);
+        Assert.False(own.Plates.Single(p => p.Id == oldPlate.Id).IsCurrent);
+
+        await using (var db = CreateDb())
+        {
+            var row = await db.VehicleReadModels.SingleAsync(r => r.Id == created.Id);
+            Assert.Equal("NEW456", row.CurrentPlateNumber);
+        }
+
+        ActAs(UserB, AgencyB);
+        var seen = (await Send(new GetVehicleByIdQuery(created.Id)))!;
+        Assert.Equal(2, seen.Plates.Count);
+        Assert.DoesNotContain(seen.Plates, p => p.Id == wrong);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new EndVehiclePlateCommand(created.Id, wrong, DateTime.UtcNow.Date)));
+    }
+
+    [Fact]
+    public async Task APlate_NeedsAStateFromTheAgencyList_OrSaysItIsUnknown()
+    {
+        ActAs(UserA, AgencyA);
+        await Assert.ThrowsAsync<DomainException>(() => Send(new CreateVehicleCommand(Accord(), Plate())));
+
+        var unknown = await Send(new CreateVehicleCommand(Accord(), Plate(state: null)));
+        Assert.Null(Assert.Single((await Send(new GetVehicleByIdQuery(unknown.Id)))!.Plates).StateCode);
+
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(
+            () => Send(new RecordVehiclePlateCommand(unknown.Id, Plate() with { StateCode = null, StateUnknown = false })));
+    }
+
+    [Fact]
+    public async Task APlatesSourceReport_MustBeTheUsersAgencys_AndIsShownOnlyToIt()
+    {
+        await AddStatesAsync();
+        ActAs(UserB, AgencyB);
+        var otherIncident = await CreateIncidentAsync();
+        ActAs(UserA, AgencyA);
+        var incident = await CreateIncidentAsync();
+        var created = await Send(new CreateVehicleCommand(Accord()));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new RecordVehiclePlateCommand(created.Id,
+            Plate(sourceType: InvolvementOwnerTypes.Incident, sourceId: otherIncident))));
+        await Send(new RecordVehiclePlateCommand(created.Id, Plate(sourceType: InvolvementOwnerTypes.Incident, sourceId: incident)));
+
+        var own = Assert.Single((await Send(new GetVehicleByIdQuery(created.Id)))!.Plates);
+        Assert.Equal(InvolvementOwnerTypes.Incident, own.SourceOwnerType);
+        Assert.Equal(incident, own.SourceOwnerId);
+
+        ActAs(UserB, AgencyB);
+        var seen = Assert.Single((await Send(new GetVehicleByIdQuery(created.Id)))!.Plates);
+        Assert.Null(seen.SourceOwnerType); // not even the type (D20)
+        Assert.Null(seen.SourceOwnerId);
+    }
+
+    [Fact]
+    public async Task LockedByAnotherAgencysUser_RefusesTheSaveAndTheDelete()
+    {
+        ActAs(UserA, AgencyA);
+        var created = await Send(new CreateVehicleCommand(Accord()));
+        await Send(new AcquireVehicleLockCommand(created.Id));
+        Assert.True((await Send(new GetVehicleByIdQuery(created.Id)))!.IsLocked);
+        Assert.True(Assert.Single((await Send(new GetVehiclesPageQuery())).Items).IsLocked);
+
+        ActAs(UserB, AgencyB);
+        await Assert.ThrowsAsync<DomainException>(() => Send(new UpdateVehicleDetailsCommand(created.Id, Accord() with { Model = "Civic" })));
+        await Assert.ThrowsAsync<DomainException>(() => Send(new SoftDeleteVehicleCommand(created.Id)));
+
+        ActAs(UserA, AgencyA);
+        await Send(new ReleaseVehicleLockCommand(created.Id));
+        await using var db = CreateDb();
+        Assert.False((await db.VehicleReadModels.SingleAsync(r => r.Id == created.Id)).IsLocked);
+    }
+
+    [Fact]
+    public async Task ASaveOverANewerVersion_IsRefused()
+    {
+        ActAs(UserA, AgencyA);
+        var created = await Send(new CreateVehicleCommand(Accord()));
+        var read = (await Send(new GetVehicleByIdQuery(created.Id)))!;
+        Assert.NotEqual(Guid.Empty, read.Version);
+
+        ActAs(UserB, AgencyB);
+        await Send(new UpdateVehicleDetailsCommand(created.Id, Accord() with { Model = "Civic" }, ExpectedVersion: read.Version));
+
+        ActAs(UserA, AgencyA);
+        await Assert.ThrowsAsync<Modules.Records.Domain.Common.Exceptions.RecordVersionConflictException>(
+            () => Send(new UpdateVehicleDetailsCommand(created.Id, Accord() with { Model = "Accord EX" }, ExpectedVersion: read.Version)));
+        Assert.Equal("Civic", (await Send(new GetVehicleByIdQuery(created.Id)))!.Model);
+    }
+
+    [Fact]
+    public async Task DeleteAndRestore_HideAndShowTheVehicle()
+    {
+        ActAs(UserA, AgencyA);
+        var created = await Send(new CreateVehicleCommand(Accord()));
+        await Send(new AcquireVehicleLockCommand(created.Id));
+
+        await Send(new SoftDeleteVehicleCommand(created.Id));
+        Assert.Null(await Send(new GetVehicleByIdQuery(created.Id)));
+        Assert.Equal(0, (await Send(new GetVehiclesPageQuery())).TotalCount);
+
+        await Send(new RestoreVehicleCommand(created.Id));
+        var restored = await Send(new GetVehicleByIdQuery(created.Id));
+        Assert.NotNull(restored);
+        Assert.False(restored.IsLocked);
+        Assert.Equal(1, (await Send(new GetVehiclesPageQuery())).TotalCount);
+    }
+
+    [Fact]
+    public async Task Rebuild_KeepsEveryAgencysVehicles()
+    {
+        await AddStatesAsync();
+        ActAs(UserB, AgencyB);
+        var unidentified = await Send(new CreateVehicleCommand(Accord(vin: null)));
+        ActAs(UserA, AgencyA);
+        var accord = await Send(new CreateVehicleCommand(Accord(), Plate()));
+        var deleted = await Send(new CreateVehicleCommand(Accord("1M8GDM9AXKP042788")));
+        await Send(new SoftDeleteVehicleCommand(deleted.Id));
+
+        await using (var lost = CreateDb())
+            await lost.VehicleReadModels.IgnoreQueryFilters().ExecuteDeleteAsync();
+
+        var result = await Send(new RebuildReadModelsCommand());
+
+        Assert.Equal(2, result.VehiclesRebuilt);
+        await using var db = CreateDb();
+        var ids = await db.VehicleReadModels.IgnoreQueryFilters().Select(r => r.Id).ToListAsync();
+        Assert.Contains(unidentified.Id, ids);
+        Assert.Contains(accord.Id, ids);
+        Assert.DoesNotContain(deleted.Id, ids);
+        var row = await db.VehicleReadModels.SingleAsync(r => r.Id == accord.Id);
+        Assert.Equal(Vin, row.Vin);
+        Assert.Equal("ABC1234", row.CurrentPlateNumber);
+    }
+
+    [Fact]
+    public async Task AReplayedCreateAfterDelete_DoesNotBringTheRowBack()
+    {
+        ActAs(UserA, AgencyA);
+        var created = await Send(new CreateVehicleCommand(Accord()));
+        await Send(new SoftDeleteVehicleCommand(created.Id));
+
+        await Publish(new Modules.Records.Domain.DomainEvents.VehicleCreatedDomainEvent(created.Id, JurisdictionId));
+
+        await using var db = CreateDb();
+        Assert.False(await db.VehicleReadModels.IgnoreQueryFilters().AnyAsync(r => r.Id == created.Id));
+    }
+
+    [Fact]
+    public async Task NoVinPlateOrOwnerAppliedNumber_ReachesTheOutboxOrTheAuditLog()
+    {
+        await AddStatesAsync();
+        ActAs(UserA, AgencyA);
+        var created = await Send(new CreateVehicleCommand(Accord() with { OwnerAppliedNumber = "TXDL12345678" }, Plate("ZZZ999")));
+        var plate = await Send(new RecordVehiclePlateCommand(created.Id, Plate("QQQ111")));
+        await Send(new RemoveVehiclePlateCommand(created.Id, plate));
+        await Send(new UpdateVehicleDetailsCommand(created.Id, Accord("1M8GDM9AXKP042788") with { OwnerAppliedNumber = "TXDL12345678" }));
+
+        await using var db = CreateDb();
+        var payloads = string.Join("\n",
+            (await db.OutboxMessages.Select(o => o.Content).ToListAsync())
+                .Concat(await db.AuditLogReadModels.IgnoreQueryFilters().Select(a => a.Payload + " " + a.Message).ToListAsync()));
+        foreach (var secret in new[] { Vin, "1M8GDM9AXKP042788", "ZZZ999", "QQQ111", "TXDL12345678" })
+            Assert.DoesNotContain(secret, payloads, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task PlateChanges_AreAuditedAsTheVehicles()
+    {
+        await AddStatesAsync();
+        ActAs(UserA, AgencyA);
+        var created = await Send(new CreateVehicleCommand(Accord()));
+        var plate = await Send(new RecordVehiclePlateCommand(created.Id, Plate("QQQ111")));
+        await Send(new EndVehiclePlateCommand(created.Id, plate, DateTime.UtcNow.Date.AddDays(-1)));
+        await Send(new RemoveVehiclePlateCommand(created.Id, plate));
+
+        await using var db = CreateDb();
+        var actions = await db.AuditLogReadModels.IgnoreQueryFilters()
+            .Where(a => a.AggregateId == created.Id && a.RecordType == "Vehicle")
+            .Select(a => a.ActionType)
+            .ToListAsync();
+        Assert.Contains("PlateRecorded", actions);
+        Assert.Contains("PlateEnded", actions);
+        Assert.Contains("PlateRemoved", actions);
+    }
+
+    [Fact]
+    public async Task UnidentifiedVehicleAudit_StaysInItsAgency()
+    {
+        ActAs(UserA, AgencyA);
+        var created = await Send(new CreateVehicleCommand(Accord(vin: null)));
+
+        await using var db = CreateDb();
+        var rows = await db.AuditLogReadModels.IgnoreQueryFilters().Where(a => a.AggregateId == created.Id).ToListAsync();
+        Assert.NotEmpty(rows);
+        Assert.All(rows, r => Assert.Equal(AgencyA, r.AgencyId));
+    }
+}

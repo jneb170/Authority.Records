@@ -217,6 +217,15 @@ internal static class AuditLogQueryExecutor
             ids,
             cancellationToken);
 
+        // Vehicles (roadmap 1.9), from the aggregate so a deleted vehicle's history (its delete included) is still
+        // found; a deleted vehicle has no read-model row. Only the soft-delete filter is lifted: the agency filter
+        // still keeps another agency's unidentified vehicles out.
+        await AddAggregateIdsAsync(
+            db.Vehicles.IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                .Where(x => x.RecordNumber == recordNumber).Select(x => x.Id),
+            ids,
+            cancellationToken);
+
         return ids;
     }
 

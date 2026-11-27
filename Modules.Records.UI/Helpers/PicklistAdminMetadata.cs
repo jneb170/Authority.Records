@@ -73,7 +73,7 @@ public static class PicklistAdminMetadata
         PicklistTypes.VehicleMake => "NCIC vehicle make codes (VMA). Load them from the NCIC code table on the list's page.",
         PicklistTypes.VehicleStyle => "NCIC vehicle style codes (VST). Load them from the NCIC code table on the list's page.",
         PicklistTypes.PlateType => "NCIC licence plate type codes (LIT). Load them from the NCIC code table on the list's page.",
-        PicklistTypes.VehicleType => "Kinds of vehicle: automobile, truck, motorcycle, trailer, boat and so on.",
+        PicklistTypes.VehicleType => "Labels for the vehicle index's fixed kinds of vehicle (automobile, truck, motorcycle, trailer, boat and so on). The values are fixed because vehicles are shared across agencies; a new value here is not offered.",
         PicklistTypes.VehicleStatus => "Vehicle status history values: stolen, recovered, towed, impounded, evidence, released.",
         PicklistTypes.VehiclePersonRole => "How a person is linked to a vehicle: registered owner, lienholder, driver, passenger.",
         PicklistTypes.PropertyDescription => "NIBRS property description codes (data element 15).",

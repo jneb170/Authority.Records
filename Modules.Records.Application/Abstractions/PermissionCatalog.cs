@@ -41,6 +41,10 @@ public static class PermissionCatalog
         new(Permissions.PropertyRead, "Property", "View the property index"),
         new(Permissions.PropertyWrite, "Property", "Add and edit property items"),
         new(Permissions.PropertyDelete, "Property", "Delete and restore property items"),
+        new(Permissions.VehicleRead, "Vehicles", "View the vehicle index"),
+        new(Permissions.VehicleWrite, "Vehicles", "Add and edit vehicles, their plates, owners and statuses"),
+        new(Permissions.VehicleDelete, "Vehicles", "Delete and restore vehicles"),
+        new(Permissions.VehicleSupervise, "Vehicles", "Record or remove a supervised vehicle status, such as released"),
 
         new(Permissions.RecordsRead, "On every record", "View narratives, people on reports, mugshots, related records, the dashboard and map"),
         new(Permissions.RecordsWrite, "On every record", "Add and edit narratives, people on reports, mugshots and related records"),

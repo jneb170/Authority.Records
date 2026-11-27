@@ -251,6 +251,12 @@ public static class ConfigurationKeys
     public const string PropertyStolenNotice = "PropertyStolenNotice";
 
     /// <summary>
+    /// What every vehicle record must carry (roadmap 1.9, D9): a comma-separated list of
+    /// <see cref="VehicleRequiredFields"/> codes, or "None" (default).
+    /// </summary>
+    public const string VehicleRequiredFields = "VehicleRequiredFields";
+
+    /// <summary>
     /// How close in time, in minutes, an existing incident at the same location has to have occurred
     /// for a new one to be flagged as a possible duplicate report of the same call (roadmap 2.7). The
     /// warning never stops the report. A whole number from 0 to 1440, where 0 checks only the CFS
