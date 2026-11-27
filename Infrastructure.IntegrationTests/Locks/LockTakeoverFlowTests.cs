@@ -28,6 +28,7 @@ using Modules.Records.Application.Names.Commands.TakeOverNameLock;
 using Modules.Records.Application.Narratives.Commands.AcquireNarrativeLock;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Application.Narratives.Commands.TakeOverNarrativeLock;
+using Modules.Records.Application.ProtectionOrders.Commands;
 using Modules.Records.Application.PropertyItems.Commands.PropertyItemLocks;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -36,6 +37,7 @@ using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Factories;
+using Modules.Records.Domain.ProtectionOrders;
 using Modules.Records.Domain.ValueObjects;
 using Shared.Infrastructure.DomainEvents;
 using Shared.Infrastructure.Persistence;
@@ -307,7 +309,7 @@ public sealed class LockTakeoverFlowTests : IDisposable
         Assert.Equal("record.lock.takeover.free", ex.Code);
     }
 
-    public static TheoryData<string> OtherRecordTypes => ["arrest", "citation", "name", "location", "narrative", "property"];
+    public static TheoryData<string> OtherRecordTypes => ["arrest", "citation", "name", "location", "narrative", "property", "protection-order"];
 
     [Theory]
     [MemberData(nameof(OtherRecordTypes))]
@@ -388,6 +390,7 @@ public sealed class LockTakeoverFlowTests : IDisposable
         "location" => LockableRecord.Location,
         "narrative" => LockableRecord.Narrative,
         "property" => LockableRecord.PropertyItem,
+        "protection-order" => LockableRecord.ProtectionOrder,
         _ => LockableRecord.Incident,
     };
 
@@ -499,6 +502,23 @@ public sealed class LockTakeoverFlowTests : IDisposable
                 db.PropertyItems.Add(item);
                 id = item.Id;
                 break;
+            case "protection-order":
+                var issued = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-2);
+                var order = new ProtectionOrderFactory().Create(_jurisdictionId, _agencyId, new ProtectionOrderDetails
+                {
+                    TypeId = Guid.NewGuid(),
+                    IssuingCourtName = "County Court at Law No. 2",
+                    IssuedOn = issued,
+                    ReceivedOn = issued,
+                    Parties =
+                    [
+                        new(null, ProtectionOrderPartyRole.Restrained, Guid.NewGuid()),
+                        new(null, ProtectionOrderPartyRole.Protected, Guid.NewGuid()),
+                    ],
+                }, new ProtectionOrderExpiry(ProtectionOrderExpiryKind.Date, issued.AddDays(60)), issued.AddDays(2), _officer);
+                db.ProtectionOrders.Add(order);
+                id = order.Id;
+                break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(type), type, null);
         }
@@ -515,6 +535,7 @@ public sealed class LockTakeoverFlowTests : IDisposable
         "location" => Send(new AcquireLocationLockCommand(id)),
         "narrative" => Send(new AcquireNarrativeLockCommand(id)),
         "property" => Send(new AcquirePropertyItemLockCommand(id)),
+        "protection-order" => Send(new AcquireProtectionOrderLockCommand(id)),
         _ => throw new ArgumentOutOfRangeException(nameof(type), type, null),
     };
 
@@ -526,6 +547,7 @@ public sealed class LockTakeoverFlowTests : IDisposable
         "location" => Send(new TakeOverLocationLockCommand(id, Reason)),
         "narrative" => Send(new TakeOverNarrativeLockCommand(id, Reason)),
         "property" => Send(new TakeOverPropertyItemLockCommand(id, Reason)),
+        "protection-order" => Send(new TakeOverProtectionOrderLockCommand(id, Reason)),
         _ => throw new ArgumentOutOfRangeException(nameof(type), type, null),
     };
 
@@ -537,6 +559,7 @@ public sealed class LockTakeoverFlowTests : IDisposable
         "location" => await db.Locations.Where(r => r.Id == id).Select(r => r.LockedByUserId).SingleAsync(),
         "narrative" => await db.Narratives.Where(r => r.Id == id).Select(r => r.LockedByUserId).SingleAsync(),
         "property" => await db.PropertyItems.Where(r => r.Id == id).Select(r => r.LockedByUserId).SingleAsync(),
+        "protection-order" => await db.ProtectionOrders.Where(r => r.Id == id).Select(r => r.LockedByUserId).SingleAsync(),
         _ => throw new ArgumentOutOfRangeException(nameof(type), type, null),
     };
 

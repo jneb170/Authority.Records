@@ -302,7 +302,7 @@ public static class ApiProblems
         return NotFound(what, what is "name" or "location" or "property item" ? "jurisdiction" : "agency");
     }
 
-    /// <summary>"Incident not found.", "Incident record not found.", "Property item not found.": the record is gone or out of reach.</summary>
+    /// <summary>"Incident not found.", "Incident record not found.", "Property item not found.", "Protection order not found.": the record is gone or out of reach.</summary>
     /// <remarks>Not "One or more charges were not found.", which is about the request, not the record addressed.</remarks>
     private static bool IsNotFound(Exception exception) => RequestExceptionClassifier.IsNotFound(exception.Message);
 }

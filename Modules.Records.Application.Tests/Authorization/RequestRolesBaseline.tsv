@@ -348,6 +348,10 @@ Modules.Records.Application.ProtectionOrders.Queries.GetProtectionOrderOptionsQu
 Modules.Records.Application.ProtectionOrders.Queries.GetProtectionOrdersForNameQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	protection-orders
 Modules.Records.Application.ProtectionOrders.Queries.GetProtectionOrdersPageQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	protection-orders
 Modules.Records.Application.Relationships.Queries.GetRecordRelationships.GetRecordRelationshipsQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	records
+Modules.Records.Application.Release.Copies.CreateReleaseCopyCommand	Records	release
+Modules.Records.Application.Release.Copies.DiscardReleaseCopyCommand	Records	release
+Modules.Records.Application.Release.Copies.GetReleaseCopyQuery	Admin,Command,Records,Supervisor	release
+Modules.Records.Application.Release.Copies.SetReleaseCopyDecisionsCommand	Records	release
 Modules.Records.Application.Release.Pseudonyms.GetIncidentPseudonymsQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	records
 Modules.Records.Application.Release.Pseudonyms.RecordPseudonymDutyCommand	Admin,Investigator,Records,Supervisor	records
 Modules.Records.Application.Release.Pseudonyms.RecordVictimPseudonymCommand	Admin,Investigator,Records,Supervisor	records

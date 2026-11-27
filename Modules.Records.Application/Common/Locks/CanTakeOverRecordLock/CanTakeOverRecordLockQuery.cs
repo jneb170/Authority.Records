@@ -8,7 +8,10 @@ using Modules.Records.Application.Incidents.Commands.TakeOverIncidentLock;
 using Modules.Records.Application.Locations.Commands.TakeOverLocationLock;
 using Modules.Records.Application.Names.Commands.TakeOverNameLock;
 using Modules.Records.Application.Narratives.Commands.TakeOverNarrativeLock;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.PropertyItems.Commands.PropertyItemLocks;
+using Modules.Records.Application.ProtectionOrders.Commands;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Primitives;
@@ -44,6 +47,7 @@ public sealed class CanTakeOverRecordLockHandler(
         LockableRecord.Location => typeof(TakeOverLocationLockCommand),
         LockableRecord.Narrative => typeof(TakeOverNarrativeLockCommand),
         LockableRecord.PropertyItem => typeof(TakeOverPropertyItemLockCommand),
+        LockableRecord.ProtectionOrder => typeof(TakeOverProtectionOrderLockCommand),
         _ => throw new ArgumentOutOfRangeException(nameof(record), record, null),
     };
 
@@ -66,6 +70,9 @@ public sealed class CanTakeOverRecordLockHandler(
                 LockableRecord.Location => await AllowedAsync(await LockTakeover.FindAsync(db.Locations, id, tenant, cancellationToken)),
                 LockableRecord.Narrative => await AllowedAsync(await LockTakeover.FindAsync(db.Narratives, id, tenant, cancellationToken)),
                 LockableRecord.PropertyItem => await AllowedAsync(await LockTakeover.FindAsync(db.PropertyItems, id, tenant, cancellationToken)),
+                // As the takeover finds it (ProtectionOrderRules.FindAsync): the caller's agency's, visible to them.
+                LockableRecord.ProtectionOrder => await AllowedAsync(
+                    await db.ProtectionOrders.WhereVisibleTo(db.Access).FirstOrDefaultAsync(o => o.Id == id, cancellationToken)),
                 _ => false,
             };
         }
