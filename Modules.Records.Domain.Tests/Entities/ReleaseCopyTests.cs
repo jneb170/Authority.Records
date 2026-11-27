@@ -74,7 +74,7 @@ public sealed class ReleaseCopyTests
         var decision = Assert.Single(copy.Decisions, d => d.ElementKey == "incident.description");
         Assert.True(decision.Reviewed);
         Assert.Equal([new ReleaseClerkSpan(2, 3, ReleaseReasons.TexasLawEnforcementInterference), new ReleaseClerkSpan(20, 5, ReleaseReasons.Privacy)],
-            decision.ClerkSpans);
+            decision.ClerkSpans());
     }
 
     [Fact]
@@ -185,5 +185,25 @@ public sealed class ReleaseCopyTests
 
         copy.Decide([new ReleaseDecisionInput("incident.description", ReleaseCopies.Included, null, "Health and Safety Code 81.046", true, [span])],
             [], Elements, Texas, Clerk, Now);
+    }
+
+    [Fact]
+    public void A_part_the_preparer_cannot_read_cannot_be_decided_by_them_and_keeps_another_preparers_decision()
+    {
+        var copy = Copy();
+        copy.Decide([Include("incident.number")], [], Elements, Texas, Clerk, Now);
+
+        // Another preparer who cannot read the number, and is not given the persons at all.
+        var theirs = new Dictionary<string, ReleaseElementFacts>
+        {
+            ["incident.number"] = new("incident.number", ReleaseProtection.Unreadable, false, 0, "", null),
+            ["persons"] = new("persons", ReleaseProtection.Unreadable, false, 0, "", null),
+        };
+        Assert.Equal("release.unreadable", Assert.Throws<DomainException>(() =>
+            copy.Decide([Withhold("incident.number")], [], theirs, Texas, Supervisor, Now)).Code);
+        copy.Decide([], [], theirs, Texas, Supervisor, Now);
+
+        Assert.True(Assert.Single(copy.Decisions, d => d.ElementKey == "incident.number").IsIncluded);
+        Assert.Contains(copy.Decisions, d => d.ElementKey == "person.1.name"); // the child, withheld from the start
     }
 }

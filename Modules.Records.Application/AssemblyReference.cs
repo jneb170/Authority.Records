@@ -83,6 +83,9 @@ namespace Modules.Records.Application
             services.TryAddScoped<Domain.Abstractions.ILocalTimeEntryPolicyProvider, LocalTimeEntryPolicyProvider>();
             services.TryAddScoped<IAgencyWallClock, AgencyWallClock>();
 
+            // Release copies (roadmap 1.19): an incident's releasable elements and the protections read to decide.
+            services.TryAddScoped<Release.Copies.IncidentReleaseBuilder>();
+
             return services;
         }
     }

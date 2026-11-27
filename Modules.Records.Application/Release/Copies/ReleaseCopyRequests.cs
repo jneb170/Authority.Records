@@ -1,0 +1,371 @@
+using FluentValidation;
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.Configurations;
+using Modules.Records.Application.Release.Requests;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Entities;
+
+namespace Modules.Records.Application.Release.Copies;
+
+/// <summary>
+/// Starts a release copy of an incident the request names (roadmap 1.19, D11): <c>BasicInformation</c> with its basic
+/// elements included except the complainant's name and the description, <c>Report</c> with everything undecided, or
+/// from an issued copy of the same incident (<paramref name="FromCopyId"/>), whose changed content starts undecided.
+/// Refused while a juvenile is in an offender role, arrested or cited (D12(a)).
+/// </summary>
+[RequiresPermission(Permissions.ReleasePrepare)]
+[Audited(AuditKind.Change)]
+public sealed record CreateReleaseCopyCommand(Guid RequestId, Guid IncidentId, string Kind, Guid? FromCopyId = null) : IRequest<Guid>;
+
+/// <summary>A part of a free text the clerk withholds: its start and length in the text as shown, and the reason.</summary>
+public sealed record ReleaseSpanInput(int Start, int Length, string ReasonCode);
+
+/// <summary>The clerk's decision on one element (D10, D15).</summary>
+/// <param name="Reviewed">For free text: "I have read this text and withheld what the law requires".</param>
+public sealed record ReleaseDecisionEntry(
+    string Key, string Decision, string? ReasonCode, string? Note, bool Reviewed, IReadOnlyList<ReleaseSpanInput>? Spans);
+
+/// <summary>A confirmation the clerk makes: <c>Age</c> for a person (<c>person.{id}</c>, <c>arrest.{id}</c>, <c>citation.{id}</c>) or <c>Location</c>.</summary>
+public sealed record ReleaseConfirmationEntry(string Kind, string Key);
+
+/// <summary>Records the clerk's decisions and confirmations on a draft copy; returns its new version.</summary>
+[RequiresPermission(Permissions.ReleasePrepare)]
+[Audited(AuditKind.Change)]
+public sealed record SetReleaseCopyDecisionsCommand(
+    Guid Id, Guid? ExpectedVersion, IReadOnlyList<ReleaseDecisionEntry> Decisions, IReadOnlyList<ReleaseConfirmationEntry>? Confirmations = null)
+    : IRequest<string>;
+
+/// <summary>Discards a draft copy with a reason. An issued copy is never discarded.</summary>
+[RequiresPermission(Permissions.ReleasePrepare)]
+[Audited(AuditKind.Change)]
+public sealed record DiscardReleaseCopyCommand(Guid Id, Guid? ExpectedVersion, [property: AuditRedact(AuditMask.Omit)] string Reason) : IRequest;
+
+/// <summary>
+/// The workbench (D10 to D17): a copy's elements as they stand today, read through the section queries with the caller's
+/// permissions, each with its protection and the clerk's decision. A value the law protects is never returned.
+/// </summary>
+[RequiresPermission(Permissions.ReleaseRead)]
+[Audited(AuditKind.View, Subject = AuditSubjects.ReleaseCopy, SubjectKey = nameof(Id))]
+public sealed record GetReleaseCopyQuery(Guid Id) : IRequest<ReleaseCopyDto?>;
+
+public sealed record ReleaseMandatorySpanDto(int Start, int Length, string ReasonCode, string? Replacement);
+
+public sealed record ReleaseClerkSpanDto(int Start, int Length, string ReasonCode);
+
+/// <param name="Value">The value as it would be included; null where the law withholds it or the caller cannot read it.</param>
+/// <param name="Protection"><c>None</c>, <c>Withheld</c>, <c>Pseudonym</c>, <c>NeedsAgeConfirmation</c>, <c>NeedsLocationConfirmation</c> or <c>Unreadable</c>.</param>
+/// <param name="Decision"><c>Included</c>, <c>Withheld</c>, or null while undecided.</param>
+/// <param name="ChangedSinceDecided">Included, and the content is no longer what was decided: it will be undecided again.</param>
+public sealed record ReleaseCopyElementDto(
+    string Key,
+    string Label,
+    string? Value,
+    bool IsFreeText,
+    bool IsBasic,
+    string Protection,
+    string? ProtectionNote,
+    string? ConfirmationKey,
+    bool Confirmed,
+    string? Decision,
+    string? ReasonCode,
+    string? ReasonLabel,
+    string? Note,
+    bool Reviewed,
+    IReadOnlyList<ReleaseClerkSpanDto> ClerkSpans,
+    IReadOnlyList<ReleaseMandatorySpanDto> MandatorySpans,
+    bool ChangedSinceDecided);
+
+public sealed record ReleaseCopySectionDto(string Title, IReadOnlyList<ReleaseCopyElementDto> Elements);
+
+public sealed record ReleaseReasonDto(string Code, string Label, string PrintedCitation, bool NeedsRuling, bool NeedsNote);
+
+public sealed record ReleaseRequiredConfirmationDto(string Key, string Label, bool Confirmed);
+
+/// <param name="Refusal">Why no copy of this incident can be issued (<c>release.juvenile</c>), or null.</param>
+/// <param name="Undecided">How many elements still wait for a decision; issue needs none.</param>
+/// <param name="Warnings">Notes for the clerk, such as Texas's 552.108(c-1) where a person on the report is deceased.</param>
+public sealed record ReleaseCopyDto(
+    Guid Id,
+    Guid RequestId,
+    string RequestNumber,
+    int Sequence,
+    string Kind,
+    string Status,
+    Guid IncidentId,
+    long RecordNumber,
+    string IncidentNumber,
+    string? Refusal,
+    IReadOnlyList<ReleaseCopySectionDto> Sections,
+    IReadOnlyList<ReleaseRequiredConfirmationDto> RequiredConfirmations,
+    IReadOnlyList<ReleaseReasonDto> Reasons,
+    int Undecided,
+    IReadOnlyList<string> Warnings,
+    IReadOnlyList<string> PreparedBy,
+    DateTime CreatedAtUtc,
+    DateTime? IssuedAtUtc,
+    DateTime? DiscardedAtUtc,
+    string Version) : IAuditSubjects
+{
+    /// <summary>The workbench shows the incident's content: the audit names it beside the copy.</summary>
+    public IEnumerable<AuditSubject> GetAuditSubjects() => [AuditSubject.ById(AuditSubjects.Incident, IncidentId)];
+}
+
+/// <summary>A copy as the request page lists it.</summary>
+public sealed record ReleaseCopySummaryDto(
+    Guid Id, int Sequence, string Kind, string Status, Guid IncidentId, long RecordNumber, DateTime CreatedAtUtc, DateTime? IssuedAtUtc);
+
+public sealed class CreateReleaseCopyValidator : AbstractValidator<CreateReleaseCopyCommand>
+{
+    public CreateReleaseCopyValidator()
+    {
+        RuleFor(x => x.RequestId).NotEmpty();
+        RuleFor(x => x.IncidentId).NotEmpty();
+        RuleFor(x => x.Kind).Must(k => ReleaseCopies.Kinds.Contains(k)).WithMessage($"Use one of: {string.Join(", ", ReleaseCopies.Kinds)}.");
+        RuleFor(x => x.FromCopyId).NotEqual(Guid.Empty);
+    }
+}
+
+public sealed class SetReleaseCopyDecisionsValidator : AbstractValidator<SetReleaseCopyDecisionsCommand>
+{
+    /// <summary>More than a report's elements, fewer than would let one request do real harm.</summary>
+    public const int MaxDecisions = 2000;
+
+    public SetReleaseCopyDecisionsValidator()
+    {
+        RuleFor(x => x.Id).NotEmpty();
+        RuleFor(x => x.Decisions).NotNull().Must(d => d.Count <= MaxDecisions).WithMessage($"At most {MaxDecisions} decisions at once.");
+        RuleForEach(x => x.Decisions).ChildRules(d =>
+        {
+            d.RuleFor(x => x.Key).NotEmpty().MaximumLength(ReleaseCopies.ElementKeyMaxLength);
+            d.RuleFor(x => x.Decision).Must(v => v is ReleaseCopies.Included or ReleaseCopies.Withheld)
+                .WithMessage($"Use {ReleaseCopies.Included} or {ReleaseCopies.Withheld}.");
+            d.RuleFor(x => x.ReasonCode).MaximumLength(40);
+            d.RuleFor(x => x.Note).MaximumLength(ReleaseCopies.NoteMaxLength);
+            d.RuleFor(x => x.Spans).Must(s => s is null || s.Count <= ReleaseCopies.MaxSpansPerElement)
+                .WithMessage($"At most {ReleaseCopies.MaxSpansPerElement} withheld parts in one item.");
+        });
+        RuleFor(x => x.Confirmations).Must(c => c is null || c.Count <= MaxDecisions);
+        RuleForEach(x => x.Confirmations).ChildRules(c =>
+        {
+            c.RuleFor(x => x.Kind).Must(k => k is ReleaseCopies.AgeConfirmation or ReleaseCopies.LocationConfirmation)
+                .WithMessage($"Use {ReleaseCopies.AgeConfirmation} or {ReleaseCopies.LocationConfirmation}.");
+            c.RuleFor(x => x.Key).NotEmpty().MaximumLength(ReleaseCopies.ElementKeyMaxLength);
+        });
+    }
+}
+
+public sealed class DiscardReleaseCopyValidator : AbstractValidator<DiscardReleaseCopyCommand>
+{
+    public DiscardReleaseCopyValidator()
+    {
+        RuleFor(x => x.Id).NotEmpty();
+        RuleFor(x => x.Reason).NotEmpty().MaximumLength(ReleaseCopies.NoteMaxLength);
+    }
+}
+
+public sealed class GetReleaseCopyValidator : AbstractValidator<GetReleaseCopyQuery>
+{
+    public GetReleaseCopyValidator() => RuleFor(x => x.Id).NotEmpty();
+}
+
+internal static class CopyRules
+{
+    public const string NotFound = "Copy record not found.";
+
+    /// <summary>A copy is the incident's content: every read and write of one needs <c>incident.read</c> (D23).</summary>
+    public static void RequireIncidentRead(ICurrentUserContext currentUser)
+    {
+        if (!currentUser.HasPermission(Permissions.IncidentRead))
+            throw new UnauthorizedAccessException("A release copy needs permission to read incidents.");
+    }
+
+    /// <summary>The caller's agency's copies of incidents they can see.</summary>
+    public static IQueryable<ReleaseCopy> Visible(IApplicationDbContext db)
+    {
+        var access = db.Access;
+        var incidents = db.Incidents.WhereVisibleTo(access).Select(i => i.Id);
+        return db.ReleaseCopies.WhereVisibleTo(access).Where(c => incidents.Contains(c.RecordId));
+    }
+
+    public static async Task<ReleaseCopy> FindAsync(IApplicationDbContext db, Guid id, CancellationToken cancellationToken) =>
+        await Visible(db).FirstOrDefaultAsync(c => c.Id == id, cancellationToken) ?? throw new InvalidOperationException(NotFound);
+
+    /// <summary>
+    /// The age confirmations the caller sees and may make: a person on the report's only with <c>records.read</c>, a
+    /// linked arrest's or citation's only with that record type's read permission, so nobody attests to the age of a
+    /// person they cannot see (D22). Without it the copy still needs the confirmation (issue checks it), but the caller
+    /// is told only that a person they cannot read needs one, never which.
+    /// </summary>
+    public static IReadOnlyList<ReleaseAgeConfirmation> ConfirmationsShown(ReleaseBuild build, ICurrentUserContext currentUser) =>
+        build.RequiredAgeConfirmations.Where(c =>
+                (!c.Key.StartsWith("person.", StringComparison.Ordinal) || currentUser.HasPermission(Permissions.RecordsRead))
+                && (!c.Key.StartsWith("arrest.", StringComparison.Ordinal) || currentUser.HasPermission(Permissions.ArrestRead))
+                && (!c.Key.StartsWith("citation.", StringComparison.Ordinal) || currentUser.HasPermission(Permissions.CitationRead)))
+            .ToList();
+
+    /// <summary>D12(a): a law enforcement record concerning a child is not disclosed to the public (Texas: Family Code 58.008(b)).</summary>
+    public static void EnsureReleasable(ReleaseBuild build)
+    {
+        if (build.Refusal is { } code)
+            throw new DomainException(code,
+                "This report concerns a juvenile in an offender role, arrested or cited, and cannot be released to the public.");
+    }
+}
+
+public sealed class CreateReleaseCopyHandler(
+    IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser, IncidentReleaseBuilder builder)
+    : IRequestHandler<CreateReleaseCopyCommand, Guid>
+{
+    public async Task<Guid> Handle(CreateReleaseCopyCommand request, CancellationToken cancellationToken)
+    {
+        var agencyId = RequestRules.RequireAgency(tenant);
+        CopyRules.RequireIncidentRead(currentUser);
+        var found = await RequestRules.FindAsync(db, request.RequestId, cancellationToken);
+        if (found.RecordLinks.All(l => l.RecordType != ReleaseCopies.IncidentRecord || l.RecordId != request.IncidentId))
+            throw new InvalidOperationException("The request does not name that incident. Add it to the request first.");
+
+        var build = await builder.BuildAsync(request.IncidentId, cancellationToken);
+        CopyRules.EnsureReleasable(build);
+        var state = (await AgencyStateSettings.GetAsync(db, agencyId, cancellationToken)).State;
+
+        IReadOnlyCollection<(string Key, ReleaseReason? Reason, string? Fingerprint, bool Included)> initial;
+        if (request.FromCopyId is { } fromId)
+        {
+            var from = await CopyRules.Visible(db).AsNoTracking()
+                .FirstOrDefaultAsync(c => c.Id == fromId && c.RecordId == request.IncidentId && c.Status == ReleaseCopies.Issued, cancellationToken)
+                ?? throw new InvalidOperationException(CopyRules.NotFound);
+            initial = from.Decisions
+                .Select(d => (d.ElementKey, ReleaseReasons.Find(state, d.ReasonCode), d.Fingerprint, d.IsIncluded))
+                .ToList();
+        }
+        else if (request.Kind == ReleaseCopies.BasicInformation)
+            initial = build.For(request.Kind)
+                .Where(e => !e.StartsUndecidedInBasic && !e.IsFreeText && e.Protection == ReleaseProtection.None)
+                .Select(e => (e.Key, (ReleaseReason?)null, (string?)null, true))
+                .ToList();
+        else
+            initial = [];
+
+        var sequence = (await db.ReleaseCopies.Where(c => c.RequestId == found.Id).MaxAsync(c => (int?)c.Sequence, cancellationToken) ?? 0) + 1;
+        var copy = ReleaseCopy.Create(found, sequence, request.Kind, build.IncidentId, build.RecordNumber, initial,
+            build.FactsFor(request.Kind), state, tenant.GetUserId(), DateTime.UtcNow);
+        db.ReleaseCopies.Add(copy);
+        await db.SaveChangesAsync(cancellationToken);
+        return copy.Id;
+    }
+}
+
+public sealed class SetReleaseCopyDecisionsHandler(
+    IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser, IncidentReleaseBuilder builder)
+    : IRequestHandler<SetReleaseCopyDecisionsCommand, string>
+{
+    public async Task<string> Handle(SetReleaseCopyDecisionsCommand request, CancellationToken cancellationToken)
+    {
+        var agencyId = RequestRules.RequireAgency(tenant);
+        CopyRules.RequireIncidentRead(currentUser);
+        var copy = await CopyRules.FindAsync(db, request.Id, cancellationToken);
+        copy.EnsureVersion(request.ExpectedVersion);
+
+        // The elements as they stand now, with this preparer's permissions; protections read to decide.
+        var build = await builder.BuildAsync(copy.RecordId, cancellationToken);
+        CopyRules.EnsureReleasable(build);
+        var state = (await AgencyStateSettings.GetAsync(db, agencyId, cancellationToken)).State;
+
+        copy.Decide(
+            request.Decisions.Select(d => new ReleaseDecisionInput(d.Key, d.Decision, d.ReasonCode, d.Note, d.Reviewed,
+                d.Spans?.Select(s => new ReleaseClerkSpan(s.Start, s.Length, s.ReasonCode)).ToList())).ToList(),
+            (request.Confirmations ?? []).Select(c => (c.Kind, c.Key)).ToList(),
+            build.FactsFor(copy.Kind), state, tenant.GetUserId(), DateTime.UtcNow,
+            CopyRules.ConfirmationsShown(build, currentUser).Select(c => c.Key).ToList());
+        await db.SaveChangesAsync(cancellationToken);
+        return copy.ContentVersion.ToString();
+    }
+}
+
+public sealed class DiscardReleaseCopyHandler(IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser)
+    : IRequestHandler<DiscardReleaseCopyCommand>
+{
+    public async Task Handle(DiscardReleaseCopyCommand request, CancellationToken cancellationToken)
+    {
+        RequestRules.RequireAgency(tenant);
+        CopyRules.RequireIncidentRead(currentUser);
+        var copy = await CopyRules.FindAsync(db, request.Id, cancellationToken);
+        copy.EnsureVersion(request.ExpectedVersion);
+        copy.Discard(request.Reason, tenant.GetUserId(), DateTime.UtcNow);
+        await db.SaveChangesAsync(cancellationToken);
+    }
+}
+
+public sealed class GetReleaseCopyHandler(
+    IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser, IUserLookupService users, IncidentReleaseBuilder builder)
+    : IRequestHandler<GetReleaseCopyQuery, ReleaseCopyDto?>
+{
+    private static readonly string[] SectionOrder =
+        [IncidentReleaseBuilder.OffenseReport, IncidentReleaseBuilder.Persons, IncidentReleaseBuilder.Arrests, IncidentReleaseBuilder.Narratives];
+
+    public async Task<ReleaseCopyDto?> Handle(GetReleaseCopyQuery request, CancellationToken cancellationToken)
+    {
+        var agencyId = RequestRules.RequireAgency(tenant);
+        CopyRules.RequireIncidentRead(currentUser);
+        var copy = await CopyRules.Visible(db).AsNoTracking().FirstOrDefaultAsync(c => c.Id == request.Id, cancellationToken);
+        if (copy is null)
+            return null;
+        var number = await db.ReleaseRequests.AsNoTracking().WhereVisibleTo(db.Access)
+            .Where(r => r.Id == copy.RequestId).Select(r => new { r.Year, r.Number }).FirstOrDefaultAsync(cancellationToken);
+        if (number is null)
+            return null;
+
+        var build = await builder.BuildAsync(copy.RecordId, cancellationToken);
+        var state = (await AgencyStateSettings.GetAsync(db, agencyId, cancellationToken)).State;
+        var decisions = copy.Decisions.ToDictionary(d => d.ElementKey);
+        var elements = build.For(copy.Kind);
+
+        ReleaseCopyElementDto ToDto(ReleaseElement e)
+        {
+            var decision = decisions.GetValueOrDefault(e.Key);
+            var facts = e.Facts;
+            return new ReleaseCopyElementDto(
+                e.Key, e.Label,
+                e.Protection is ReleaseProtection.Withheld or ReleaseProtection.Unreadable ? null : e.Value,
+                e.IsFreeText, e.IsBasic, e.Protection.ToString(), e.ProtectionNote, e.ConfirmationKey, copy.IsConfirmed(facts),
+                decision?.Decision, decision?.ReasonCode, decision?.ReasonLabel, decision?.Note, decision?.Reviewed ?? false,
+                decision?.ClerkSpans().Select(s => new ReleaseClerkSpanDto(s.Start, s.Length, s.ReasonCode)).ToList() ?? [],
+                e.MandatorySpans.Select(s => new ReleaseMandatorySpanDto(s.Start, s.Length, s.ReasonCode, s.Replacement)).ToList(),
+                decision is { IsIncluded: true } && e.Protection != ReleaseProtection.Unreadable && decision.Fingerprint != e.Fingerprint);
+        }
+
+        var sections = elements.GroupBy(e => e.Section)
+            .OrderBy(g => Array.IndexOf(SectionOrder, g.Key))
+            .Select(g => new ReleaseCopySectionDto(g.Key, g.Select(ToDto).ToList()))
+            .ToList();
+
+        var warnings = new List<string>();
+        if (build.HasDeceasedPerson && state.HasPublicInformationAct && currentUser.HasPermission(Permissions.RecordsRead))
+            warnings.Add("A person on this report is deceased: the exception in Gov't Code 552.108(a)(2) does not apply to information " +
+                         "that describes or depicts a deceased or incapacitated person other than a peace officer (552.108(c-1)).");
+
+        var shown = CopyRules.ConfirmationsShown(build, currentUser);
+        var confirmations = shown.Select(c => new ReleaseRequiredConfirmationDto(
+            c.Key, c.Label, copy.Confirmations.Any(x => x.Kind == ReleaseCopies.AgeConfirmation && x.Key == c.Key))).ToList();
+        if (shown.Count < build.RequiredAgeConfirmations.Count)
+            confirmations.Add(new ReleaseRequiredConfirmationDto("unreadable", "A person you cannot read about", false));
+        var preparers = await users.GetDisplayNamesAsync(copy.Preparers.Select(p => p.UserId), cancellationToken);
+
+        return new ReleaseCopyDto(
+            copy.Id, copy.RequestId, ReleaseRequests.FormatNumber(number.Year, number.Number), copy.Sequence, copy.Kind, copy.Status,
+            build.IncidentId, build.RecordNumber, build.IncidentNumber, build.Refusal, sections, confirmations,
+            ReleaseReasons.For(state).Where(r => !r.IsSystem)
+                .Select(r => new ReleaseReasonDto(r.Code, r.Label, r.PrintedCitation, r.NeedsRuling, r.NeedsNote)).ToList(),
+            elements.Count(e => !decisions.ContainsKey(e.Key) || (decisions[e.Key].IsIncluded && e.Protection != ReleaseProtection.Unreadable
+                && decisions[e.Key].Fingerprint != e.Fingerprint)),
+            warnings,
+            copy.Preparers.Select(p => preparers.GetValueOrDefault(p.UserId, "Unknown user")).ToList(),
+            copy.CreatedAtUtc, copy.IssuedAtUtc, copy.DiscardedAtUtc, copy.ContentVersion.ToString());
+    }
+}

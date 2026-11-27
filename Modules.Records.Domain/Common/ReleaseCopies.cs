@@ -38,6 +38,9 @@ public static class ReleaseCopies
     public const string LocationConfirmation = "Location";
 
     public const int NoteMaxLength = 500;
+
+    /// <summary>An element key ("person.{id}.contact") and a confirmation key ("arrest.{id}") fit in this.</summary>
+    public const int ElementKeyMaxLength = 100;
     public const int MaxSpansPerElement = 200;
 
     /// <summary>The copy's number as printed: the request's number and the copy's sequence, e.g. <c>R-2026-000012-2</c>.</summary>

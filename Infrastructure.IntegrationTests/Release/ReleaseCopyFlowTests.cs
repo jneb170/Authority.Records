@@ -1,0 +1,492 @@
+using System.Text.Json;
+using Authority.Records.Testing;
+using Infrastructure.IntegrationTests.MasterIndices;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Admin.Commands.RebuildReadModels;
+using Modules.Records.Application.Arrests.Commands.CreateArrest;
+using Modules.Records.Application.ModuleAccess.Commands.SetAgencyModule;
+using Modules.Records.Application.Names.Merging.Commands.MergeNames;
+using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
+using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
+using Modules.Records.Application.Narratives.Commands.CreateNarrative;
+using Modules.Records.Application.Release.Copies;
+using Modules.Records.Application.Release.Pseudonyms;
+using Modules.Records.Application.Release.Requests;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Common.Implementations;
+
+namespace Infrastructure.IntegrationTests.Release;
+
+/// <summary>
+/// Release copies (roadmap 1.19, PR 3a) through the real pipeline on SQLite: the element catalog read through the 1.7
+/// section queries, the protections read to decide (juveniles, children, pseudonyms, ages and locations), free text and
+/// its automatic withholding, the preparer's permissions, and the audit trail.
+/// </summary>
+public sealed class ReleaseCopyFlowTests : MasterIndexHarness
+{
+    private static readonly IReadOnlySet<string> Clerk = new HashSet<string>(Permissions.Agency);
+    private static readonly DateTime Adult = new(1980, 6, 1);
+    private static DateTime YearsAgo(int years) => DateTime.UtcNow.Date.AddYears(-years);
+
+    public ReleaseCopyFlowTests() => ActWith(Clerk);
+
+    private sealed record Report(Guid IncidentId, Guid RequestId, IReadOnlyList<Guid> People);
+
+    /// <summary>Sets when the incident occurred (the harness's incidents have none, and ages are judged at that date).</summary>
+    private async Task OccurredAsync(Guid incidentId, DateTime? occurredUtc)
+    {
+        await using var db = CreateDb();
+        var incident = await db.Incidents.SingleAsync(i => i.Id == incidentId);
+        db.Entry(incident).Property(nameof(Incident.OccurredOn)).CurrentValue = occurredUtc;
+        await db.SaveChangesAsync();
+    }
+
+    private async Task<Report> ReportAsync(params (string Last, string First, DateTime? Dob, string Role)[] people)
+    {
+        var incidentId = await CreateIncidentAsync(number: $"26-REL{Random.Shared.Next(10000, 99999)}");
+        await OccurredAsync(incidentId, DateTime.UtcNow.AddDays(-5));
+        var involvements = new List<Guid>();
+        foreach (var (last, first, dob, role) in people)
+        {
+            var nameId = await CreateNameAsync(last, first, dob);
+            involvements.Add(await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, nameId,
+                await RoleAsync(PicklistTypes.NameInvolvementRole, role))));
+        }
+        var request = await Send(new LogReleaseRequestCommand("Quentin Requesterly", null, null, ReleaseRequests.Media,
+            ReleaseRequests.Email, "The offense report.", DateTime.UtcNow.AddMinutes(-5), IncidentIds: [incidentId]));
+        return new Report(incidentId, request.Id, involvements);
+    }
+
+    private Task<Guid> CopyAsync(Report report, string kind = ReleaseCopies.Report) =>
+        Send(new CreateReleaseCopyCommand(report.RequestId, report.IncidentId, kind));
+
+    private async Task<ReleaseCopyDto> WorkbenchAsync(Guid id) => (await Send(new GetReleaseCopyQuery(id)))!;
+
+    private static ReleaseCopyElementDto Element(ReleaseCopyDto copy, string key) =>
+        copy.Sections.SelectMany(s => s.Elements).Single(e => e.Key == key);
+
+    private static ReleaseDecisionEntry Include(string key, bool reviewed = false) => new(key, ReleaseCopies.Included, null, null, reviewed, null);
+
+    private Task<string> DecideAsync(Guid copyId, IReadOnlyList<ReleaseDecisionEntry> decisions, IReadOnlyList<ReleaseConfirmationEntry>? confirmations = null) =>
+        Send(new SetReleaseCopyDecisionsCommand(copyId, null, decisions, confirmations));
+
+    [Fact]
+    public async Task A_basic_information_copy_starts_with_its_basic_elements_included_but_the_complainants_name_and_the_description()
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"), ("Suspectson", "Dale", Adult, "Suspect"));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, report.IncidentId, "Report", "Officers responded."));
+
+        var copy = await WorkbenchAsync(await CopyAsync(report, ReleaseCopies.BasicInformation));
+
+        Assert.Equal(ReleaseCopies.Included, Element(copy, "incident.number").Decision);
+        Assert.Equal(ReleaseCopies.Included, Element(copy, "incident.offenses").Decision);
+        Assert.Null(Element(copy, "incident.description").Decision);
+        var complainant = $"person.{report.People[0]}";
+        Assert.Equal("Complainant", Element(copy, $"{complainant}.role").Value);
+        Assert.Equal(ReleaseCopies.Included, Element(copy, $"{complainant}.role").Decision);
+        Assert.Null(Element(copy, $"{complainant}.name").Decision);
+        // Not basic information: the suspect, the narratives, anyone's date of birth or address.
+        var keys = copy.Sections.SelectMany(s => s.Elements).Select(e => e.Key).ToList();
+        Assert.DoesNotContain(keys, k => k.StartsWith($"person.{report.People[1]}", StringComparison.Ordinal));
+        Assert.DoesNotContain(keys, k => k.StartsWith("narrative.", StringComparison.Ordinal));
+        Assert.DoesNotContain(keys, k => k.EndsWith(".dob", StringComparison.Ordinal));
+        Assert.Equal(ReleaseCopies.Draft, copy.Status);
+        Assert.Equal(2, copy.Undecided);
+    }
+
+    [Theory]
+    [InlineData("Suspect")]
+    [InlineData("Involved")]
+    public async Task A_report_concerning_a_juvenile_in_an_offender_role_cannot_be_prepared(string role)
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"), ("Younger", "Kit", YearsAgo(15), role));
+
+        var error = await Assert.ThrowsAsync<DomainException>(() => CopyAsync(report));
+
+        Assert.Equal("release.juvenile", error.Code);
+        await using var db = CreateDb();
+        Assert.False(await db.ReleaseCopies.AnyAsync(c => c.RecordId == report.IncidentId));
+    }
+
+    private async Task ArrestAsync(Report report, DateTime? dob, string number)
+    {
+        long recordNumber;
+        await using (var db = CreateDb())
+            recordNumber = await db.Incidents.Where(i => i.Id == report.IncidentId).Select(i => i.RecordNumber).SingleAsync();
+        var nameId = await CreateNameAsync("Arrestedson", "Lee", dob);
+        await Send(new CreateArrestCommand(nameId, DateTime.UtcNow.Date.AddDays(-2).AddHours(10), [recordNumber], number));
+    }
+
+    [Fact]
+    public async Task A_report_with_a_juvenile_arrested_on_a_linked_arrest_cannot_be_prepared()
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"));
+        await ArrestAsync(report, YearsAgo(16), "AR-26-REL1");
+
+        Assert.Equal("release.juvenile", (await Assert.ThrowsAsync<DomainException>(() => CopyAsync(report))).Code);
+    }
+
+    [Fact]
+    public async Task A_linked_arrest_gives_its_elements_unless_the_preparer_cannot_read_arrests_or_the_module_is_off()
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"));
+        await ArrestAsync(report, Adult, "AR-26-REL2");
+        var copyId = await CopyAsync(report);
+
+        var arrests = (await WorkbenchAsync(copyId)).Sections.Single(s => s.Title == IncidentReleaseBuilder.Arrests).Elements;
+        Assert.Equal(["Arrest 1, person", "Arrest 1, age, sex and race", "Arrest 1, arrested", "Arrest 1, charges"], arrests.Select(e => e.Label));
+        Assert.Equal("Arrestedson, Lee", arrests[0].Value);
+
+        ActWith(new HashSet<string>(Clerk.Except([Permissions.ArrestRead])));
+        var unread = Element(await WorkbenchAsync(copyId), "arrests");
+        Assert.Equal(nameof(ReleaseProtection.Unreadable), unread.Protection);
+
+        // Switched off, the module's records are not in the catalog at all (D22).
+        ActWith(Clerk);
+        await Send(new SetAgencyModuleCommand(ModuleCatalog.Arrests, Enabled: false, ExpectedVersion: 0));
+        Assert.DoesNotContain((await WorkbenchAsync(copyId)).Sections, s => s.Title == IncidentReleaseBuilder.Arrests);
+    }
+
+    [Fact]
+    public async Task A_cited_person_of_unknown_age_needs_the_clerks_confirmation_which_only_a_citation_reader_sees()
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"));
+        var cited = await CreateNameAsync("Citedson", "Ray"); // no date of birth
+        Guid citationId;
+        await using (var db = CreateDb())
+        {
+            var citation = new Citation(JurisdictionId, AgencyA, "Speeding", DateTime.UtcNow.Date.AddDays(-3), "CT-26-REL1");
+            citation.UpdateDetails("Speeding", DateTime.UtcNow.Date.AddDays(-3), null, "CT-26-REL1", cited, new UserModificationContext(UserA));
+            db.Citations.Add(citation);
+            db.IncidentCitationLinks.Add(new IncidentCitationLink(JurisdictionId, report.IncidentId, citation.Id, UserA));
+            await db.SaveChangesAsync();
+            citationId = citation.Id;
+        }
+        var copyId = await CopyAsync(report);
+
+        var needed = Assert.Single((await WorkbenchAsync(copyId)).RequiredConfirmations);
+        Assert.Equal(($"citation.{citationId}", false), (needed.Key, needed.Confirmed));
+        await DecideAsync(copyId, [], [new(ReleaseCopies.AgeConfirmation, $"citation.{citationId}")]);
+        Assert.True(Assert.Single((await WorkbenchAsync(copyId)).RequiredConfirmations).Confirmed);
+
+        // Without citation.read the clerk learns only that a linked record they cannot read needs one.
+        ActWith(new HashSet<string>(Clerk.Except([Permissions.CitationRead])));
+        var hidden = Assert.Single((await WorkbenchAsync(copyId)).RequiredConfirmations);
+        Assert.Equal("unreadable", hidden.Key);
+        Assert.DoesNotContain(citationId.ToString(), JsonSerializer.Serialize(await WorkbenchAsync(copyId)));
+    }
+
+    [Fact]
+    public async Task A_child_victim_stays_protected_as_an_arrestee_and_in_another_role_on_the_same_report()
+    {
+        // 17 in Texas: an adult for criminal purposes (not refused), but under the child-victim age of 18.
+        var dob = YearsAgo(17).AddDays(-30);
+        var incidentId = await CreateIncidentAsync(number: $"26-REL{Random.Shared.Next(10000, 99999)}");
+        await OccurredAsync(incidentId, DateTime.UtcNow.AddDays(-5));
+        var teen = await CreateNameAsync("Teenvictim", "Robin", dob);
+        var victim = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, teen,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
+        var suspect = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, teen,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Suspect")));
+        long recordNumber;
+        await using (var db = CreateDb())
+            recordNumber = await db.Incidents.Where(i => i.Id == incidentId).Select(i => i.RecordNumber).SingleAsync();
+        await Send(new CreateArrestCommand(teen, DateTime.UtcNow.Date.AddDays(-2).AddHours(10), [recordNumber], "AR-26-REL3"));
+        var request = await Send(new LogReleaseRequestCommand("Quentin Requesterly", null, null, ReleaseRequests.Media,
+            ReleaseRequests.Email, "The offense report.", DateTime.UtcNow.AddMinutes(-5), IncidentIds: [incidentId]));
+
+        var copy = await WorkbenchAsync(await Send(new CreateReleaseCopyCommand(request.Id, incidentId, ReleaseCopies.BasicInformation)));
+
+        var arrest = copy.Sections.Single(s => s.Title == IncidentReleaseBuilder.Arrests).Elements;
+        Assert.All(arrest.Where(e => e.Label.EndsWith("person") || e.Label.Contains("age")), e =>
+        {
+            Assert.Equal(nameof(ReleaseProtection.Withheld), e.Protection);
+            Assert.Null(e.Value);
+            Assert.NotEqual(ReleaseCopies.Included, e.Decision);
+        });
+        Assert.Null(Element(copy, $"person.{victim}.name").Value);
+        IdentifierLeakAssert.NotInJson(JsonSerializer.Serialize(copy), ["Teenvictim", "Robin"]);
+
+        var full = await WorkbenchAsync(await Send(new CreateReleaseCopyCommand(request.Id, incidentId, ReleaseCopies.Report)));
+        Assert.Equal(nameof(ReleaseProtection.Withheld), Element(full, $"person.{suspect}.name").Protection);
+        Assert.Null(Element(full, $"person.{suspect}.dob").Value);
+    }
+
+    [Fact]
+    public async Task Without_an_occurred_date_an_age_is_unknown_and_needs_the_clerks_confirmation()
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"), ("Suspectson", "Dale", YearsAgo(17).AddDays(2), "Suspect"));
+        await OccurredAsync(report.IncidentId, null);
+
+        var copy = await WorkbenchAsync(await CopyAsync(report));
+
+        Assert.Contains(copy.RequiredConfirmations, c => c.Key == $"person.{report.People[1]}" && !c.Confirmed);
+        Assert.Equal(nameof(ReleaseProtection.NeedsAgeConfirmation), Element(copy, $"person.{report.People[1]}.name").Protection);
+        Assert.Equal(nameof(ReleaseProtection.NeedsAgeConfirmation), Element(copy, $"person.{report.People[0]}.name").Protection);
+    }
+
+    [Fact]
+    public async Task Only_a_reader_of_the_people_on_a_report_sees_or_makes_their_age_confirmation()
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"), ("Suspectson", "Dale", null, "Suspect"));
+        var copyId = await CopyAsync(report);
+        var key = $"person.{report.People[1]}";
+
+        ActWith(new HashSet<string>(Clerk.Except([Permissions.RecordsRead])));
+        var copy = await WorkbenchAsync(copyId);
+        Assert.Equal("unreadable", Assert.Single(copy.RequiredConfirmations).Key);
+        Assert.DoesNotContain(report.People[1].ToString(), JsonSerializer.Serialize(copy));
+        Assert.Equal("release.confirmation", (await Assert.ThrowsAsync<DomainException>(() =>
+            DecideAsync(copyId, [], [new(ReleaseCopies.AgeConfirmation, key)]))).Code);
+
+        ActWith(Clerk);
+        await DecideAsync(copyId, [], [new(ReleaseCopies.AgeConfirmation, key)]);
+        Assert.True(Assert.Single((await WorkbenchAsync(copyId)).RequiredConfirmations).Confirmed);
+    }
+
+    [Fact]
+    public async Task A_protected_persons_other_recorded_address_and_a_cited_plate_are_withheld_from_free_text()
+    {
+        var report = await ReportAsync(("Littlewren", "Juniper", YearsAgo(10), "Victim"));
+        var home = await CreateLocationAsync("Quillon Way", "Austin");
+        await using (var db = CreateDb())
+        {
+            var name = await db.Names.SingleAsync(n => n.LastOrBusinessName == "Littlewren" && n.FirstName == "Juniper");
+            db.Entry(name).Property(nameof(Name.SecondaryLocationId)).CurrentValue = home;
+            var citation = new Citation(JurisdictionId, AgencyA, "Speeding", DateTime.UtcNow.Date.AddDays(-3), "CT-26-REL2");
+            citation.UpdateDetails("Speeding", DateTime.UtcNow.Date.AddDays(-3), null, "CT-26-REL2",
+                await CreateNameAsync("Driverson", "Pat", Adult), new UserModificationContext(UserA));
+            db.Citations.Add(citation);
+            db.IncidentCitationLinks.Add(new IncidentCitationLink(JurisdictionId, report.IncidentId, citation.Id, UserA));
+            await db.SaveChangesAsync();
+            db.CitationVehicles.Add(new CitationVehicle(JurisdictionId, AgencyA, citation.Id, "QXZ4821", null, null, null, null, null, null, false, false));
+            await db.SaveChangesAsync();
+        }
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, report.IncidentId, "Report",
+            "The child lives at 100 Quillon Way. The car, plate QXZ-4821, left north."));
+
+        var narrative = (await WorkbenchAsync(await CopyAsync(report))).Sections.Single(s => s.Title == IncidentReleaseBuilder.Narratives).Elements.Single();
+
+        var withheld = narrative.MandatorySpans.Select(s => narrative.Value!.Substring(s.Start, s.Length)).ToList();
+        Assert.Contains(withheld, w => w.StartsWith("100 Quillon Way", StringComparison.Ordinal));
+        Assert.Contains("QXZ-4821", withheld);
+    }
+
+    [Fact]
+    public async Task A_child_victims_identifying_details_are_withheld_from_the_start_and_never_returned()
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"), ("Littlewren", "Juniper", YearsAgo(10), "Victim"));
+        var copyId = await CopyAsync(report);
+        var copy = await WorkbenchAsync(copyId);
+        var child = $"person.{report.People[1]}";
+
+        foreach (var part in new[] { "name", "details", "dob", "contact" })
+        {
+            var element = Element(copy, $"{child}.{part}");
+            Assert.Equal(nameof(ReleaseProtection.Withheld), element.Protection);
+            Assert.Null(element.Value);
+            Assert.Equal(ReleaseCopies.Withheld, element.Decision);
+            Assert.Equal(ReleaseReasons.TexasProtected, element.ReasonCode);
+        }
+        Assert.Equal("Victim", Element(copy, $"{child}.role").Value);
+        IdentifierLeakAssert.NotInJson(JsonSerializer.Serialize(copy), ["Littlewren", "Juniper"]);
+
+        var error = await Assert.ThrowsAsync<DomainException>(() => DecideAsync(copyId, [Include($"{child}.name")]));
+        Assert.Equal("release.protected", error.Code);
+    }
+
+    [Fact]
+    public async Task A_pseudonym_replaces_the_victims_name_on_the_copy_and_in_its_free_text()
+    {
+        var report = await ReportAsync(("Pseudovictim", "Alma", Adult, "Victim"));
+        await Send(new RecordVictimPseudonymCommand(report.People[0], "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, report.IncidentId, "Report",
+            "Officers spoke to Alma Pseudovictim at the scene. Pseudovictim said the man left on foot."));
+
+        var copyId = await CopyAsync(report);
+        var copy = await WorkbenchAsync(copyId);
+        var victim = $"person.{report.People[0]}";
+
+        var name = Element(copy, $"{victim}.name");
+        Assert.Equal(nameof(ReleaseProtection.Pseudonym), name.Protection);
+        Assert.Equal("A.B.", name.Value);
+        Assert.Null(Element(copy, $"{victim}.dob").Value);
+
+        var narrative = copy.Sections.Single(s => s.Title == IncidentReleaseBuilder.Narratives).Elements.Single();
+        Assert.Equal("Narrative 1", narrative.Label);
+        Assert.True(narrative.IsFreeText);
+        var withheld = narrative.MandatorySpans.Select(s => narrative.Value!.Substring(s.Start, s.Length)).ToList();
+        Assert.Contains("Alma Pseudovictim", withheld);
+        Assert.Contains("Pseudovictim", withheld);
+        Assert.All(narrative.MandatorySpans, s => Assert.Equal("A.B.", s.Replacement));
+
+        // The pseudonym itself may be included.
+        await DecideAsync(copyId, [Include($"{victim}.name")]);
+        Assert.Equal(ReleaseCopies.Included, Element(await WorkbenchAsync(copyId), $"{victim}.name").Decision);
+    }
+
+    [Fact]
+    public async Task A_pseudonym_follows_the_victim_through_a_merge_of_their_two_names()
+    {
+        // The same victim entered twice on the report, the pseudonym recorded on one, then the names merged.
+        var report = await ReportAsync(("Pseudovictim", "Alma", Adult, "Victim"), ("Pseudovictim", "Alma M.", Adult, "Victim"));
+        await Send(new RecordVictimPseudonymCommand(report.People[1], "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
+        Guid survivor, retired;
+        await using (var db = CreateDb())
+        {
+            survivor = await db.NameInvolvements.Where(x => x.Id == report.People[0]).Select(x => x.NameId).SingleAsync();
+            retired = await db.NameInvolvements.Where(x => x.Id == report.People[1]).Select(x => x.NameId).SingleAsync();
+        }
+        await Send(new MergeNamesCommand(survivor, retired, [], "Same person"));
+
+        var copy = await WorkbenchAsync(await CopyAsync(report));
+
+        foreach (var person in copy.Sections.Single(s => s.Title == IncidentReleaseBuilder.Persons).Elements.Where(e => e.Key.EndsWith(".name")))
+        {
+            Assert.Equal(nameof(ReleaseProtection.Pseudonym), person.Protection);
+            Assert.Equal("A.B.", person.Value);
+        }
+        IdentifierLeakAssert.NotInJson(JsonSerializer.Serialize(copy), ["Pseudovictim"]);
+    }
+
+    [Fact]
+    public async Task Free_text_needs_the_review_and_a_location_on_a_report_with_a_protected_person_needs_the_confirmation()
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"), ("Littlewren", "Juniper", YearsAgo(10), "Victim"));
+        var locationId = await CreateLocationAsync("Larkspur Ln", "Austin");
+        await using (var db = CreateDb())
+        {
+            var incident = await db.Incidents.SingleAsync(i => i.Id == report.IncidentId);
+            db.Entry(incident).Property(nameof(Incident.LocationId)).CurrentValue = locationId;
+            await db.SaveChangesAsync();
+        }
+        await Send(new RebuildReadModelsCommand()); // the incident query reads its projection
+        var copyId = await CopyAsync(report);
+
+        Assert.Equal("release.review", (await Assert.ThrowsAsync<DomainException>(() =>
+            DecideAsync(copyId, [Include("incident.description")]))).Code);
+        await DecideAsync(copyId, [Include("incident.description", reviewed: true)]);
+
+        var location = Element(await WorkbenchAsync(copyId), "incident.location");
+        Assert.Equal(nameof(ReleaseProtection.NeedsLocationConfirmation), location.Protection);
+        Assert.Equal("release.confirmation-needed", (await Assert.ThrowsAsync<DomainException>(() =>
+            DecideAsync(copyId, [Include("incident.location")]))).Code);
+        Assert.StartsWith("incident.location.", location.ConfirmationKey);
+
+        await DecideAsync(copyId, [Include("incident.location")], [new(ReleaseCopies.LocationConfirmation, location.ConfirmationKey!)]);
+        var confirmed = Element(await WorkbenchAsync(copyId), "incident.location");
+        Assert.True(confirmed.Confirmed);
+        Assert.Equal(ReleaseCopies.Included, confirmed.Decision);
+        Assert.StartsWith("100 Larkspur Ln", confirmed.Value);
+
+        // Another protected person added to the report: the clerk confirmed about a different set, so is asked again.
+        var nameId = await CreateNameAsync("Secondchild", "Ivy", YearsAgo(8));
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, report.IncidentId, nameId,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness")));
+        var again = Element(await WorkbenchAsync(copyId), "incident.location");
+        Assert.NotEqual(location.ConfirmationKey, again.ConfirmationKey);
+        Assert.False(again.Confirmed);
+        await DecideAsync(copyId, []);
+        Assert.Null(Element(await WorkbenchAsync(copyId), "incident.location").Decision);
+    }
+
+    [Fact]
+    public async Task A_recorded_social_security_number_is_withheld_from_free_text_under_its_own_section()
+    {
+        var incidentId = await CreateIncidentAsync();
+        await OccurredAsync(incidentId, DateTime.UtcNow.AddDays(-5));
+        var nameId = await CreateNameAsync("Complainanta", "Rhea", Adult, ssn: "123-45-6789");
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, nameId,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "ReportingParty")));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incidentId, "Report", "She gave her number as 123 45 6789."));
+        var request = await Send(new LogReleaseRequestCommand("Quentin Requesterly", null, null, ReleaseRequests.Media,
+            ReleaseRequests.Email, "The offense report.", DateTime.UtcNow.AddMinutes(-5), IncidentIds: [incidentId]));
+
+        var copy = await WorkbenchAsync(await Send(new CreateReleaseCopyCommand(request.Id, incidentId, ReleaseCopies.Report)));
+
+        var narrative = copy.Sections.Single(s => s.Title == IncidentReleaseBuilder.Narratives).Elements.Single();
+        var span = Assert.Single(narrative.MandatorySpans);
+        Assert.Equal("123 45 6789", narrative.Value!.Substring(span.Start, span.Length));
+        Assert.Equal(ReleaseReasons.TexasSocialSecurity, span.ReasonCode);
+    }
+
+    [Fact]
+    public async Task A_preparer_who_cannot_read_the_people_on_a_report_gets_one_part_they_cannot_decide()
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, report.IncidentId, "Report", "Officers responded."));
+        var copyId = await CopyAsync(report);
+
+        ActWith(new HashSet<string>(Clerk.Except([Permissions.RecordsRead])));
+        var copy = await WorkbenchAsync(copyId);
+
+        var persons = Element(copy, "persons");
+        Assert.Equal(nameof(ReleaseProtection.Unreadable), persons.Protection);
+        Assert.Null(persons.Value);
+        Assert.Equal(nameof(ReleaseProtection.Unreadable), Element(copy, "narratives").Protection);
+        IdentifierLeakAssert.NotInJson(JsonSerializer.Serialize(copy), ["Complainanta", "Officers responded"]);
+        Assert.Equal("release.unreadable", (await Assert.ThrowsAsync<DomainException>(() =>
+            DecideAsync(copyId, [new("persons", ReleaseCopies.Withheld, ReleaseReasons.Privacy, null, false, null)]))).Code);
+    }
+
+    [Fact]
+    public async Task Preparing_needs_its_permission_and_incident_read_and_another_agencys_copy_is_not_found()
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"));
+        var copyId = await CopyAsync(report);
+
+        ActWith(new HashSet<string>(Clerk.Except([Permissions.ReleasePrepare])));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => CopyAsync(report));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => DecideAsync(copyId, [Include("incident.number")]));
+
+        ActWith(new HashSet<string>(Clerk.Except([Permissions.IncidentRead])));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new GetReleaseCopyQuery(copyId)));
+
+        ActWith(Clerk);
+        ActAs(Guid.NewGuid(), AgencyB);
+        Assert.Null(await Send(new GetReleaseCopyQuery(copyId)));
+        Assert.Equal("Copy record not found.", (await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            DecideAsync(copyId, [Include("incident.number")]))).Message);
+    }
+
+    [Fact]
+    public async Task A_copy_is_listed_on_its_request_audited_at_each_step_and_takes_nothing_once_discarded()
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"));
+        var copyId = await CopyAsync(report);
+        var version = (await WorkbenchAsync(copyId)).Version;
+
+        var listed = Assert.Single((await Send(new GetReleaseRequestQuery(report.RequestId)))!.Copies!);
+        Assert.Equal((copyId, 1, ReleaseCopies.Report, ReleaseCopies.Draft), (listed.Id, listed.Sequence, listed.Kind, listed.Status));
+
+        var decided = await DecideAsync(copyId, [Include("incident.number")]);
+        await Assert.ThrowsAsync<RecordVersionConflictException>(() =>
+            Send(new SetReleaseCopyDecisionsCommand(copyId, Guid.Parse(version), [Include("incident.status")])));
+        await Send(new DiscardReleaseCopyCommand(copyId, Guid.Parse(decided), "Started under the wrong request."));
+        await Assert.ThrowsAsync<DomainException>(() => DecideAsync(copyId, [Include("incident.status")]));
+
+        await using var db = CreateDb();
+        var audit = await db.AuditLogReadModels.IgnoreQueryFilters().Where(a => a.AggregateId == copyId).OrderBy(a => a.OccurredOnUtc).ToListAsync();
+        Assert.Contains(audit, a => a.ActionType == "View"); // the workbench read above
+        Assert.Equal(["Prepared", "Decided", "Discarded"], audit.Where(a => a.ActionType != "View").Select(a => a.ActionType));
+        Assert.All(audit, a => Assert.Equal(AuditSubjects.ReleaseCopy, a.RecordType));
+        IdentifierLeakAssert.NotInJson(JsonSerializer.Serialize(audit), ["Complainanta", "Rhea", "Quentin"]);
+    }
+
+    [Fact]
+    public async Task Outside_texas_a_copy_offers_no_texas_reason_and_cites_no_texas_statute()
+    {
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.AgencyState, "OK"));
+        var report = await ReportAsync(("Littlewren", "Juniper", YearsAgo(10), "Victim"));
+
+        var copy = await WorkbenchAsync(await CopyAsync(report));
+
+        Assert.DoesNotContain(copy.Reasons, r => r.Code.StartsWith("TX-", StringComparison.Ordinal) || r.PrintedCitation.Contains("552"));
+        Assert.Equal(ReleaseReasons.Protected, Element(copy, $"person.{report.People[0]}.name").ReasonCode);
+        Assert.DoesNotContain(JsonSerializer.Serialize(copy), "Gov't Code");
+    }
+}
