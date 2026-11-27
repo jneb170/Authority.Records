@@ -1,18 +1,38 @@
 // A record form kept up to date with the newest read while the user edits it, and the record version the edits began
 // from (#278). Shared by every record screen that edits under a lock.
 import { useEffect, useRef } from 'react';
-import type { FieldValues, UseFormReset } from 'react-hook-form';
+import type { FieldValues, UseFormGetValues, UseFormReset } from 'react-hook-form';
+
+/** Two plain form values (strings, numbers, booleans, null, arrays and objects of them) hold the same data. */
+function sameValues(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  for (const key of keys) {
+    if (!sameValues((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key])) return false;
+  }
+  return true;
+}
 
 /**
  * Replaces every value the user has not edited with the newest read (after a save, on focus, after Modify), and keeps
  * the edits: a change another user saved while this user's lock had lapsed shows up, and is not sent back as the
  * screen first loaded it. Both options: with `keepDirtyValues` alone, react-hook-form 7.66 renders once with
  * `isDirty` false before it computes it again, and that render lets go of the edit's base version and the leave guard.
+ * `keepDirty` keeps the dirty state as it was, so a read that now holds exactly what is on screen (the save's answer
+ * was lost, or the same edit was saved in another tab) resets fully: nothing is left unsaved, and the base version
+ * follows that read.
  */
-export function useRefreshFromRead<T extends FieldValues>(reset: UseFormReset<T>, defaults: T) {
+export function useRefreshFromRead<T extends FieldValues>(
+  form: { reset: UseFormReset<T>; getValues: UseFormGetValues<T> },
+  defaults: T,
+) {
+  const { reset, getValues } = form;
   useEffect(() => {
     reset(defaults, { keepDirtyValues: true, keepDirty: true });
-  }, [defaults, reset]);
+    if (sameValues(getValues(), defaults)) reset(defaults);
+  }, [defaults, reset, getValues]);
 }
 
 /**

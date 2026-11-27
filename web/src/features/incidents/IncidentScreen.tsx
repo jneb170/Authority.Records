@@ -160,7 +160,7 @@ function IncidentEditor({
 
   // A fresh read of the record replaces every value the user has not edited, and keeps the edits and the dirty state
   // (components/formRefresh.ts; withLatest does the same for the save itself).
-  useRefreshFromRead(reset, defaults);
+  useRefreshFromRead(form, defaults);
 
   // Renew the lock on input, as the Blazor page does on activity.
   useEffect(() => {

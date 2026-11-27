@@ -11,7 +11,7 @@ interface Values {
 
 function useRecordForm({ defaults, version }: { defaults: Values; version: string }, seen: boolean[]) {
   const form = useForm<Values>({ defaultValues: defaults });
-  useRefreshFromRead(form.reset, defaults);
+  useRefreshFromRead(form, defaults);
   const pending = form.formState.isDirty;
   seen.push(pending);
   const base = useEditBaseVersion(version, pending);
@@ -42,4 +42,27 @@ it('follows each read while nothing is changed', () => {
   rerender({ defaults: { description: 'Saved elsewhere', cfsNum: '2' }, version: 'v2' });
   expect(result.current.form.getValues().description).toBe('Saved elsewhere');
   expect(result.current.base.current).toBe('v2');
+});
+
+it('lets go of the edit when a newer read holds exactly what is on screen', () => {
+  // The save went through but its answer was lost, or the same edit was saved in another tab.
+  const seen: boolean[] = [];
+  const { result, rerender } = renderHook((props) => useRecordForm(props, seen), {
+    initialProps: { defaults: { description: 'As loaded', cfsNum: '1' }, version: 'v1' },
+  });
+  act(() => result.current.form.setValue('description', 'Typed', { shouldDirty: true }));
+  rerender({ defaults: { description: 'Typed', cfsNum: '1' }, version: 'v2' });
+  expect(result.current.form.formState.isDirty).toBe(false);
+  expect(result.current.base.current).toBe('v2');
+});
+
+it('is no longer dirty once the user undoes the edit after a newer read', () => {
+  const seen: boolean[] = [];
+  const { result, rerender } = renderHook((props) => useRecordForm(props, seen), {
+    initialProps: { defaults: { description: 'As loaded', cfsNum: '1' }, version: 'v1' },
+  });
+  act(() => result.current.form.setValue('description', 'Typed', { shouldDirty: true }));
+  rerender({ defaults: { description: 'As loaded', cfsNum: '2' }, version: 'v2' });
+  act(() => result.current.form.setValue('description', 'As loaded', { shouldDirty: true }));
+  expect(result.current.form.formState.isDirty).toBe(false);
 });
