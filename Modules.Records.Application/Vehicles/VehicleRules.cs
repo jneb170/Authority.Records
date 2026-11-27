@@ -126,7 +126,8 @@ internal static class VehicleRules
     /// <summary>
     /// Refuses a change that would leave a shared vehicle with no identifier (D1) unless the user is of the agency
     /// that entered it and everything recorded on it is that agency's: otherwise the vehicle would vanish from the
-    /// agencies that relied on it. Later items add involvements, status entries and citation links to the check.
+    /// agencies that relied on it, or from the shared property items that name it (D24). Later items add involvements,
+    /// status entries and citation links to the check.
     /// </summary>
     public static async Task EnsureMayLoseIdentityAsync(
         IApplicationDbContext db, ITenantProvider tenantProvider, Vehicle vehicle, bool wasIdentified, CancellationToken cancellationToken)
@@ -142,7 +143,13 @@ internal static class VehicleRules
             throw new DomainException("vehicle.identity",
                 "This vehicle's VIN, plate or owner-applied number cannot all be removed while other agencies have recorded on it.");
 
-        await Task.CompletedTask;
+        // Roadmap 1.9 D24: a property item naming the vehicle. A shared item (any agency's) would name a vehicle the
+        // other agencies can no longer see, and another agency's own item would name one its agency cannot see. Checked
+        // ignoring the agency filter, and the refusal names no item and no agency.
+        if (await db.PropertyItems.IgnoreQueryFilters([QueryFilterNames.Agency])
+                .AnyAsync(p => p.VehicleId == vehicle.Id && (p.IsIdentifiable || p.AgencyId != vehicle.AgencyId), cancellationToken))
+            throw new DomainException("vehicle.identity",
+                "This vehicle's VIN, plate or owner-applied number cannot all be removed while a shared property item names it.");
     }
 
     /// <summary>

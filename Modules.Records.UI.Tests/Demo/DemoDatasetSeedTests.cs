@@ -54,6 +54,22 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
     }
 
     [Fact]
+    public async Task The_stolen_pickup_names_its_vehicle_record_which_holds_its_VIN()
+    {
+        using var scope = _host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var truck = await db.PropertyItems.IgnoreQueryFilters().AsNoTracking().SingleAsync(p => p.PropertyDescriptionCode == "37");
+
+        // Roadmap 1.9 D24: the VIN, make and model are the vehicle's, recorded once.
+        Assert.NotNull(truck.VehicleId);
+        Assert.Null(truck.SerialNumber);
+        Assert.Null(truck.Make);
+        var vehicle = await db.Vehicles.IgnoreQueryFilters().AsNoTracking().SingleAsync(v => v.Id == truck.VehicleId);
+        Assert.Equal("1FTEW1E56KFA12345", vehicle.Vin);
+        Assert.Null(vehicle.VinWarnings);
+    }
+
+    [Fact]
     public async Task Six_protection_orders_are_seeded_one_of_each_kind_a_reader_meets()
     {
         using var scope = _host.Services.CreateScope();

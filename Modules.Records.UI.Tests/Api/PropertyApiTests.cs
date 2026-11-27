@@ -608,6 +608,93 @@ public sealed class PropertyApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         Assert.Equal("Edge", (await JsonAsync(await officer.GetAsync($"/api/v1/property/{existing}"))).GetProperty("model").GetString());
     }
 
+    [Fact]
+    public async Task AVehicleCodedItem_NamesItsVehicle_AndTheContractCarriesTheLinkAndASummary()
+    {
+        using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, ApiTestHost.AgencyA));
+        var vehicle = await host.AddVehicleAsync(ApiTestHost.AgencyA, "1HGCM82633A004352");
+        var marker = Unique("Driveway");
+
+        var created = await JsonAsync(await client.PostAsync("/api/v1/property", new
+        {
+            details = new { propertyDescriptionCode = "03", isIdentifiable = true, serialNumberState = "Unknown", description = marker, vehicleId = vehicle },
+        }), HttpStatusCode.Created);
+        var id = created.GetProperty("id").GetGuid();
+
+        var read = await JsonAsync(await client.GetAsync($"/api/v1/property/{id}"));
+        Assert.Equal(vehicle, read.GetProperty("vehicleId").GetGuid());
+        var summary = read.GetProperty("vehicle");
+        Assert.Equal(vehicle, summary.GetProperty("id").GetGuid());
+        Assert.True(summary.GetProperty("recordNumber").GetInt64() > 0);
+        Assert.Equal(2003, summary.GetProperty("modelYear").GetInt32());
+        Assert.Equal("HOND", summary.GetProperty("makeCode").GetString());
+        Assert.Equal("Accord", summary.GetProperty("model").GetString());
+        Assert.DoesNotContain("1HGCM82633A004352", read.GetRawText());
+
+        var row = Assert.Single((await JsonAsync(await client.GetAsync("/api/v1/property?descriptionContains=" + Uri.EscapeDataString(marker))))
+            .GetProperty("items").EnumerateArray());
+        Assert.Equal(vehicle, row.GetProperty("vehicleId").GetGuid());
+        Assert.Equal("Accord", row.GetProperty("vehicle").GetProperty("model").GetString());
+
+        // A non-vehicle item reads with both null.
+        var laptop = await JsonAsync(await client.GetAsync($"/api/v1/property/{await CreateItemAsync(client, Unique("Asus"), Serial())}"));
+        Assert.Equal(JsonValueKind.Null, laptop.GetProperty("vehicleId").ValueKind);
+        Assert.Equal(JsonValueKind.Null, laptop.GetProperty("vehicle").ValueKind);
+    }
+
+    [Fact]
+    public async Task AVehicleOutOfReach_Is422_AndTheVehiclesFactsOnTheItem_Are400OnTheirFields()
+    {
+        using var clientA = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, ApiTestHost.AgencyA));
+        using var clientB = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, ApiTestHost.AgencyB));
+        var unidentified = await host.AddVehicleAsync(ApiTestHost.AgencyA, vin: null);
+        var vehicle = await host.AddVehicleAsync(ApiTestHost.AgencyA, "1G1ZT53826F109149");
+        object Car(Guid? vehicleId, bool identifiable = true, string? make = null, string? serial = null) => new
+        {
+            details = new
+            {
+                propertyDescriptionCode = "37",
+                isIdentifiable = identifiable,
+                serialNumberState = serial is null ? "Unknown" : "Known",
+                serialNumber = serial,
+                make,
+                vehicleId,
+            },
+        };
+
+        // Another agency's vehicle with no identifier, and one that is not there: the body's fault, never the route's.
+        var item = (await JsonAsync(await clientB.PostAsync("/api/v1/property", Car(null)), HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        foreach (var response in new[]
+        {
+            await clientB.PostAsync("/api/v1/property", Car(unidentified, identifiable: false)),
+            await clientB.PostAsync("/api/v1/property", Car(Guid.NewGuid())),
+            await clientB.PutAsync($"/api/v1/property/{item}", Car(unidentified, identifiable: false)),
+            await clientB.PutAsync($"/api/v1/property/{item}", Car(Guid.NewGuid())),
+        })
+        {
+            var problem = await Problem.ReadAsync(response, HttpStatusCode.UnprocessableEntity);
+            Assert.Equal("refused", Problem.Code(problem));
+            Assert.Contains("Vehicle record not found.", problem.GetProperty("detail").GetString());
+        }
+        Assert.Equal(HttpStatusCode.OK, (await clientB.GetAsync($"/api/v1/property/{item}")).StatusCode);
+
+        // One fact, one place: the item that names a vehicle takes no make or VIN of its own.
+        var facts = await Problem.ReadAsync(await clientA.PostAsync("/api/v1/property", Car(vehicle, make: "Chevrolet", serial: "1G1ZT53826F109149")),
+            HttpStatusCode.BadRequest);
+        Assert.True(facts.GetProperty("errors").TryGetProperty("Details.Make", out _), facts.GetRawText());
+        Assert.True(facts.GetProperty("errors").TryGetProperty("Details.SerialNumberState", out _), facts.GetRawText());
+        Assert.DoesNotContain("1G1ZT53826F109149", facts.GetRawText());
+
+        // A new vehicle-coded item that names no vehicle takes no serial.
+        var vin = await Problem.ReadAsync(await clientA.PostAsync("/api/v1/property", Car(null, serial: "HULL12345")), HttpStatusCode.BadRequest);
+        Assert.True(vin.GetProperty("errors").TryGetProperty("Details.SerialNumberState", out _), vin.GetRawText());
+        Assert.DoesNotContain("HULL12345", vin.GetRawText());
+
+        // A shared item cannot name a vehicle only its agency can see.
+        var shared = await Problem.ReadAsync(await clientA.PostAsync("/api/v1/property", Car(unidentified)), HttpStatusCode.UnprocessableEntity);
+        Assert.Equal("refused", Problem.Code(shared));
+    }
+
     private static string Unique(string text) => $"{text} {Guid.NewGuid():N}"[..(text.Length + 9)];
 
     /// <summary>A serial number unique to the test: letters and digits, 14 of them.</summary>

@@ -1398,6 +1398,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                     b.Property<DateTime>("UpdatedAtUtc")
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid?>("VehicleId")
+                        .HasColumnType("TEXT");
+
                     b.HasKey("Id");
 
                     b.HasIndex("RecordNumber");
@@ -5971,6 +5974,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                     b.Property<int>("Status")
                         .HasColumnType("INTEGER");
 
+                    b.Property<Guid?>("VehicleId")
+                        .HasColumnType("TEXT");
+
                     b.Property<long>("Version")
                         .HasColumnType("INTEGER");
 
@@ -5978,6 +5984,8 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
 
                     b.HasIndex("RecordNumber")
                         .IsUnique();
+
+                    b.HasIndex("VehicleId");
 
                     b.HasIndex("JurisdictionId", "AgencyId");
 
@@ -7795,6 +7803,14 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                         .HasForeignKey("PropertyInvolvementId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.PropertyItem", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.Vehicle", null)
+                        .WithMany()
+                        .HasForeignKey("VehicleId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.PropertyReportItemNumber", b =>

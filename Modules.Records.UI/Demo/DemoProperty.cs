@@ -6,6 +6,8 @@ using Modules.Records.Application.Involvements.Commands.LinkPropertyInvolvement;
 using Modules.Records.Application.Involvements.ReportProperty;
 using Modules.Records.Application.Picklists.Commands.SeedDefaultPicklistItems;
 using Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
+using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Vehicles.Commands;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Shared.Infrastructure.Persistence;
@@ -17,7 +19,7 @@ namespace Modules.Records.UI.Demo;
 /// property list have something to show, each item from the story the incident tells:
 /// <list type="bullet">
 /// <item>the laptop taken in the car break-in, with its serial number and its owner;</item>
-/// <item>the pickup truck taken from the storage lot, with its VIN and its owner;</item>
+/// <item>the pickup truck taken from the storage lot, its VIN on the vehicle record it names, and its owner;</item>
 /// <item>the cash taken in the 7-Eleven robbery, stolen and then recovered from the suspect;</item>
 /// <item>the marijuana seized in Haggard Park, with its NIBRS drug line;</item>
 /// <item>the duffel bag from the burglary footage, kept as evidence.</item>
@@ -84,17 +86,27 @@ internal static class DemoProperty
                 var stolen = await RoleAsync("7", incident);
                 var owner = await PicklistIdAsync(PicklistTypes.PropertyValueSource, "Owner", incident.AgencyId);
                 var kim = await NameAsync("Kim", "Jason");
-                // A pickup is a truck in NIBRS (37), not an automobile.
+                // A pickup is a truck in NIBRS (37), not an automobile. Its VIN, make and model are on its vehicle record,
+                // which the property item names (roadmap 1.9 D24): a stolen vehicle is recorded once.
+                var pickup = (await sender.Send(new CreateVehicleCommand(new VehicleDetailsInput
+                {
+                    VinState = VehicleVinStates.Known,
+                    Vin = "1FTEW1E56KFA12345",
+                    ModelYear = 2019,
+                    MakeCode = "FORD",
+                    Model = "F-150",
+                    StyleCode = "PK",
+                    PrimaryColorCode = "WHI",
+                    VehicleTypeCode = VehicleTypes.Truck,
+                    Features = "XLT crew cab"
+                }, CreatedFromOwnerType: InvolvementOwnerTypes.Incident, CreatedFromOwnerId: incident.Id))).Id;
                 var truck = await CreateAsync(new PropertyItemDetailsInput
                 {
                     PropertyDescriptionCode = "37",
                     IsIdentifiable = true,
-                    Make = "Ford",
-                    Model = "F-150",
-                    SerialNumberState = PropertySerialStates.Known,
-                    SerialNumber = "1FTEW1E50KFA12345",
-                    Color = "WHI",
-                    Description = "2019 Ford F-150 XLT crew cab pickup, white."
+                    SerialNumberState = PropertySerialStates.Unknown,
+                    Description = "2019 Ford F-150 XLT crew cab pickup, white.",
+                    VehicleId = pickup
                 });
                 await LinkAsync(incident, truck, stolen, null, new()
                 {

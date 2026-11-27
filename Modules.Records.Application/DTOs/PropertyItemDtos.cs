@@ -41,12 +41,27 @@ public sealed record PropertyItemDto(
     bool EnteredByYourAgency,
     Guid? CreatedBy,
     DateTime? CreatedAtUtc,
-    IReadOnlyList<string>? ReportedStolenBy = null) : IAuditSubject
+    IReadOnlyList<string>? ReportedStolenBy = null,
+    Guid? VehicleId = null,
+    PropertyVehicleSummaryDto? Vehicle = null) : IAuditSubject
 {
     public AuditSubject GetAuditSubject() => new(AuditSubjects.PropertyItem, Id, RecordNumber);
 }
 
-/// <summary>A row of the property list. The same visibility as <see cref="PropertyItemDto"/>.</summary>
+/// <summary>
+/// The vehicle index record a vehicle-coded item names (roadmap 1.9 D24), as much as a property screen shows of it.
+/// Given only to a caller who may read the vehicle index and can see the vehicle; otherwise the item's
+/// <c>VehicleId</c> and this are null. Carries no VIN or plate: those are the vehicle's page's.
+/// </summary>
+public sealed record PropertyVehicleSummaryDto(
+    Guid Id,
+    long RecordNumber,
+    int? ModelYear,
+    string? MakeCode,
+    string? MakeLabel,
+    string? Model);
+
+/// <summary>A row of the property list. The same visibility as <see cref="PropertyItemDto"/>, the vehicle's included.</summary>
 public sealed record PropertyItemListItemDto(
     Guid Id,
     long RecordNumber,
@@ -59,7 +74,9 @@ public sealed record PropertyItemListItemDto(
     string SerialNumberState,
     string? SerialNumber,
     string? Color,
-    bool IsLocked) : IAuditSubject
+    bool IsLocked,
+    Guid? VehicleId = null,
+    PropertyVehicleSummaryDto? Vehicle = null) : IAuditSubject
 {
     public AuditSubject GetAuditSubject() => new(AuditSubjects.PropertyItem, Id, RecordNumber);
 }

@@ -20,12 +20,15 @@ public sealed class GetPropertyItemByIdHandler : IRequestHandler<GetPropertyItem
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
     private readonly ICaseAssigneeDirectory _directory;
+    private readonly ICurrentUserContext _currentUser;
 
-    public GetPropertyItemByIdHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICaseAssigneeDirectory directory)
+    public GetPropertyItemByIdHandler(
+        IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICaseAssigneeDirectory directory, ICurrentUserContext currentUser)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
         _directory = directory;
+        _currentUser = currentUser;
     }
 
     public async Task<PropertyItemDto?> Handle(GetPropertyItemByIdQuery request, CancellationToken cancellationToken)
@@ -48,9 +51,14 @@ public sealed class GetPropertyItemByIdHandler : IRequestHandler<GetPropertyItem
             cancellationToken);
 
         var notices = await PropertyStolenNotices.ForItemsAsync(_dbContext, _directory, [item.Id], agencyId, cancellationToken);
+        // D24: the vehicle only for a reader who may read it and can see it; otherwise no vehicle at all.
+        var vehicles = await PropertyVehicleSummaries.ForAsync(_dbContext, _tenantProvider, _currentUser, [item.VehicleId], cancellationToken);
+        var vehicle = item.VehicleId is { } vehicleId ? vehicles.GetValueOrDefault(vehicleId) : null;
         return ToDto(item, agencyId, item.GetActiveLockHolder(lockTimeout), labels) with
         {
-            ReportedStolenBy = notices.GetValueOrDefault(item.Id) ?? []
+            ReportedStolenBy = notices.GetValueOrDefault(item.Id) ?? [],
+            VehicleId = vehicle?.Id,
+            Vehicle = vehicle
         };
     }
 

@@ -16,12 +16,15 @@ public sealed class CreatePropertyItemHandler : IRequestHandler<CreatePropertyIt
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
     private readonly ICaseAssigneeDirectory _directory;
+    private readonly ICurrentUserContext _currentUser;
 
-    public CreatePropertyItemHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICaseAssigneeDirectory directory)
+    public CreatePropertyItemHandler(
+        IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICaseAssigneeDirectory directory, ICurrentUserContext currentUser)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
         _directory = directory;
+        _currentUser = currentUser;
     }
 
     public async Task<CreatePropertyItemResult> Handle(CreatePropertyItemCommand request, CancellationToken cancellationToken)
@@ -31,13 +34,13 @@ public sealed class CreatePropertyItemHandler : IRequestHandler<CreatePropertyIt
 
         var details = request.Details.ToDetails();
         await PropertyItemRules.EnsureNcicCodesAsync(_dbContext, _tenantProvider, details, existing: null, cancellationToken);
+        details = await PropertyItemRules.ResolveVehicleAsync(_dbContext, _tenantProvider, _currentUser, details, existing: null, cancellationToken);
 
         // The aggregate normalises and checks the entry; build it before matching so the probe is
         // exactly what would be stored. It is not added to the context until the check passes.
         var item = new PropertyItem(jurisdictionId, agencyId, details);
 
-        var scored = await new PropertyMatchFinder(_dbContext)
-            .FindAsync(jurisdictionId, PropertyMatchFinder.ProfileOf(item), excludeItemId: null, cancellationToken);
+        var scored = await new PropertyMatchFinder(_dbContext).FindForItemAsync(item, excludeItemId: null, cancellationToken);
         var overridden = await CheckForDuplicatesAsync(request, scored, agencyId, cancellationToken);
 
         _dbContext.PropertyItems.Add(item);

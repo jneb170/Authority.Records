@@ -1,3 +1,5 @@
+using Modules.Records.Domain.Common;
+
 namespace Modules.Records.Domain.Entities;
 
 /// <summary>
@@ -35,10 +37,16 @@ public sealed class ReportPropertySnapshot
 
     private ReportPropertySnapshot() { } // EF Core
 
-    public static ReportPropertySnapshot Of(PropertyItem item, Guid userId)
+    /// <summary>
+    /// The copy of <paramref name="item"/> as it is now. An item that names a vehicle record (roadmap 1.9 D24) holds no
+    /// VIN, owner-applied number, make or model of its own: the copy takes them, and the colour, from
+    /// <paramref name="vehicle"/> as the copier sees it (the make and colour as their NCIC codes). A vehicle the copier
+    /// cannot see (null) gives nothing, and the serial is then unknown.
+    /// </summary>
+    public static ReportPropertySnapshot Of(PropertyItem item, Guid userId, Vehicle? vehicle = null)
     {
         ArgumentNullException.ThrowIfNull(item);
-        return new ReportPropertySnapshot
+        var snapshot = new ReportPropertySnapshot
         {
             PropertyDescriptionCode = item.PropertyDescriptionCode,
             IsIdentifiable = item.IsIdentifiable,
@@ -61,6 +69,24 @@ public sealed class ReportPropertySnapshot
             CopiedAtUtc = DateTime.UtcNow,
             CopiedByUserId = userId
         };
+
+        if (item.VehicleId is { } vehicleId)
+            snapshot.TakeVehicle(vehicle?.Id == vehicleId ? vehicle : null);
+        return snapshot;
+    }
+
+    private void TakeVehicle(Vehicle? vehicle)
+    {
+        var vin = vehicle?.VinState == VehicleVinStates.Known ? vehicle.Vin : null;
+        SerialNumberState = vin is null ? PropertySerialStates.Unknown : PropertySerialStates.Known;
+        SerialNumber = vin;
+        SerialNumberAsMarked = vin;
+        OwnerAppliedNumber = vehicle?.OwnerAppliedNumber;
+        OwnerAppliedNumberAsMarked = vehicle?.OwnerAppliedNumberAsMarked;
+        Make = vehicle?.MakeCode;
+        Model = vehicle is null ? null : vehicle.Model ?? vehicle.ModelCode;
+        if (vehicle is not null)
+            Color = vehicle.SecondaryColorCode is { } second ? $"{vehicle.PrimaryColorCode}/{second}" : vehicle.PrimaryColorCode;
     }
 
     public ReportPropertySnapshot Copy() => (ReportPropertySnapshot)MemberwiseClone();

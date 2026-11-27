@@ -41,8 +41,7 @@ public sealed class RestorePropertyItemHandler : IRequestHandler<RestoreProperty
         item.Restore(_tenantProvider.GetUserId());
         await _dbContext.SaveChangesAsync(cancellationToken);
 
-        var scored = await new PropertyMatchFinder(_dbContext).FindAsync(
-            jurisdictionId, PropertyMatchFinder.ProfileOf(item), item.Id, cancellationToken);
+        var scored = await new PropertyMatchFinder(_dbContext).FindForItemAsync(item, item.Id, cancellationToken);
         return await PropertyStolenNotices.WithNoticesAsync(_dbContext, _directory,
             scored.Take(PropertyMatchFinder.MaxCandidatesReturned).Select(PropertyMatchFinder.ToDto),
             _tenantProvider.GetAgencyId(), cancellationToken);

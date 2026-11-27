@@ -184,6 +184,44 @@ public sealed class PropertyInvolvementTests
         Assert.Throws<DomainException>(() => involvement.RefreshSnapshot(Item(), User));
     }
 
+    [Fact]
+    public void TheReportsCopy_OfAnItemNamingAVehicle_TakesTheVehiclesIdentity()
+    {
+        var vehicle = new Vehicle(Jurisdiction, Agency, new VehicleDetails
+        {
+            VinState = VehicleVinStates.Known,
+            Vin = "1ftew1e56kfa12345",
+            ModelYear = 2019,
+            MakeCode = "FORD",
+            Model = "F-150",
+            PrimaryColorCode = "WHI",
+            SecondaryColorCode = "BLK",
+            OwnerAppliedNumber = "TX-44"
+        });
+        var item = new PropertyItem(Jurisdiction, Agency, new PropertyItemDetails
+        {
+            PropertyDescriptionCode = "37", SerialNumberState = PropertySerialStates.Unknown, Description = "Pickup", VehicleId = vehicle.Id
+        });
+
+        var involvement = new PropertyInvolvement(Jurisdiction, Agency, InvolvementOwnerTypes.Incident, Guid.NewGuid(), item,
+            Guid.NewGuid(), null, 1, 1, User, vehicle);
+
+        var copy = involvement.Snapshot!;
+        Assert.Equal(PropertySerialStates.Known, copy.SerialNumberState);
+        Assert.Equal("1FTEW1E56KFA12345", copy.SerialNumber);
+        Assert.Equal("FORD", copy.Make);
+        Assert.Equal("F-150", copy.Model);
+        Assert.Equal("WHI/BLK", copy.Color);
+        Assert.Equal("TX44", copy.OwnerAppliedNumber);
+        Assert.Equal("Pickup", copy.Description);
+
+        // A vehicle the copier cannot see gives nothing; the serial is then unknown.
+        involvement.RefreshSnapshot(item, User, vehicle: null);
+        Assert.Equal(PropertySerialStates.Unknown, involvement.Snapshot!.SerialNumberState);
+        Assert.Null(involvement.Snapshot.SerialNumber);
+        Assert.Null(involvement.Snapshot.Make);
+    }
+
     [Theory]
     [InlineData("7", true)]
     [InlineData("2", true)]

@@ -290,6 +290,32 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         return item.Id;
     }
 
+    /// <summary>
+    /// Test arrangement only: adds a vehicle to the vehicle index as entered by <paramref name="agencyId"/> (the vehicle
+    /// API comes with roadmap 1.9 PR 5); its id. With no VIN it is the agency's only (1.9 D1).
+    /// </summary>
+    public async Task<Guid> AddVehicleAsync(Guid agencyId, string? vin, int? modelYear = 2003, string? makeCode = "HOND", string? model = "Accord")
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var db = new global::Shared.Infrastructure.Persistence.AppDbContext(
+            new Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<global::Shared.Infrastructure.Persistence.AppDbContext>()
+                .UseSqlite(connection).Options,
+            new FixedTenant(JurisdictionId, agencyId),
+            new NoDispatch());
+        var vehicle = new Modules.Records.Domain.Entities.Vehicle(JurisdictionId, agencyId, new Modules.Records.Domain.Entities.VehicleDetails
+        {
+            VinState = vin is null ? Modules.Records.Domain.Common.VehicleVinStates.Unknown : Modules.Records.Domain.Common.VehicleVinStates.Known,
+            Vin = vin,
+            ModelYear = modelYear,
+            MakeCode = makeCode,
+            Model = model
+        });
+        db.Vehicles.Add(vehicle);
+        await db.SaveChangesAsync();
+        return vehicle.Id;
+    }
+
     /// <summary>Test arrangement only: makes one of an agency's picklists required on the record pages, as its admin page does.</summary>
     public async Task SetPicklistRequiredAsync(Guid agencyId, string picklistType)
     {
