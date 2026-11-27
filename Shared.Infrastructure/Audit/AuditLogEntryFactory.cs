@@ -235,7 +235,10 @@ internal static class AuditLogEntryFactory
         // Roadmap 1.26: setup lists what it applied, so the new agency's trail starts with it.
         if (domainEvent is AgencySetUpDomainEvent setUp)
         {
-            var what = setUp.NewAgency ? "Agency set up from the defaults" : "Missing defaults applied to the agency";
+            var agency = setUp.AgencyName is null ? "the agency" : $"{setUp.AgencyName} ({setUp.AgencyCode})";
+            var what = setUp.NewAgency
+                ? $"Agency {(setUp.AgencyName is null ? string.Empty : agency + " ")}set up from the defaults; the person who set it up was made a member"
+                : $"Missing defaults applied to {agency}";
             var settings = setUp.SettingsWritten.Count == 0 ? "none" : string.Join(", ", setUp.SettingsWritten);
             // A count, not the names: some forty picklists would run past the message's length.
             return new AuditLogMetadata("Warning", "Configuration", "Created", Truncate(

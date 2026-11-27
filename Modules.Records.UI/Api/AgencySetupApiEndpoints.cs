@@ -31,9 +31,11 @@ public static class AgencySetupApiEndpoints
         agencies.MapPost("/{id:guid}/apply-defaults", ApplyDefaultsAsync)
             .Produces<AgencyDefaultsResult>()
             .WithSummary("Apply the defaults an existing agency of the jurisdiction is missing")
-            .WithDescription("Writes only what is missing (a setting reset to its default counts as present, and a picklist with any item is "
-                + "left as it is), so running it again, or after the agency changed something, changes nothing; a stored state or time zone wins "
-                + "over the one sent. The response lists what was written, empty when nothing was. A 404 for an agency of another jurisdiction.");
+            .WithDescription("For an agency created before setup existed. Writes only what is missing, and only what the agency already runs "
+                + "on: a missing state or time zone at its default (what an unset one means), and the default items of each picklist with none. "
+                + "No body. A setting reset to its default counts as present and a picklist with any item is left as it is, so it never changes "
+                + "how the agency behaves and running it again changes nothing. The response lists what was written, empty when nothing was. "
+                + "A 404 for an agency of another jurisdiction.");
 
         return agencies;
     }
@@ -44,10 +46,9 @@ public static class AgencySetupApiEndpoints
         return TypedResults.Created((string?)null, result);
     }
 
-    private static async Task<IResult> ApplyDefaultsAsync(Guid id, ApplyAgencyDefaultsRequest request, ISender sender, CancellationToken ct)
+    private static async Task<IResult> ApplyDefaultsAsync(Guid id, ISender sender, CancellationToken ct)
     {
-        var result = await sender.Send(new ApplyAgencyDefaultsCommand(
-            id, request.State, request.TimeZoneId, request.TimeDisplayFormat, request.IncidentFormat, request.ArrestFormat, request.CitationFormat), ct);
+        var result = await sender.Send(new ApplyAgencyDefaultsCommand(id), ct);
         return result is null ? ApiProblems.NotFound("agency", "jurisdiction") : TypedResults.Ok(result);
     }
 }

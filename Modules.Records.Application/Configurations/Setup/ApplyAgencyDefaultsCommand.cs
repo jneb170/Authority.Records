@@ -8,24 +8,15 @@ namespace Modules.Records.Application.Configurations.Setup;
 
 /// <summary>
 /// Applies the defaults an agency of the caller's jurisdiction is missing (roadmap 1.26): for an agency created before
-/// setup existed, or one whose setup stopped part way. Writes only missing rows (<see cref="AgencyDefaults"/>), so
-/// running it again, or after the agency changed a setting, changes nothing. A stored state or time zone wins over the
-/// chosen one. Null for an agency the caller cannot manage, which the endpoint answers as not found.
+/// setup existed. Writes only missing rows (<see cref="AgencyDefaults"/>), and only what the agency already runs on: a
+/// missing state or time zone is stored at its default, which is what the agency uses while it is unset, and no optional
+/// setting is written. So it never changes how an agency behaves, and running it again changes nothing; a different
+/// state or zone is chosen on the agency's settings page, under its own checks. Null for an agency of another
+/// jurisdiction, which the endpoint answers as not found.
 /// </summary>
 [RequiresPermission(Permissions.AgencySetUp)]
 [Audited(AuditKind.Admin)]
-public sealed record ApplyAgencyDefaultsCommand(
-    Guid AgencyId,
-    string State,
-    string TimeZoneId,
-    string? TimeDisplayFormat = null,
-    string? IncidentFormat = null,
-    string? ArrestFormat = null,
-    string? CitationFormat = null)
-    : IRequest<AgencyDefaultsResult?>
-{
-    public AgencySetupChoices Choices => new(State, TimeZoneId, TimeDisplayFormat, IncidentFormat, ArrestFormat, CitationFormat);
-}
+public sealed record ApplyAgencyDefaultsCommand(Guid AgencyId) : IRequest<AgencyDefaultsResult?>;
 
 public sealed class ApplyAgencyDefaultsCommandValidator : AbstractValidator<ApplyAgencyDefaultsCommand>
 {
@@ -38,8 +29,7 @@ public sealed class ApplyAgencyDefaultsCommandValidator : AbstractValidator<Appl
 public sealed class ApplyAgencyDefaultsHandler(
     IApplicationDbContext dbContext,
     ITenantProvider tenantProvider,
-    IAgencyDirectory agencies,
-    IAgencyRolePermissions agencyRoles) : IRequestHandler<ApplyAgencyDefaultsCommand, AgencyDefaultsResult?>
+    IAgencyDirectory agencies) : IRequestHandler<ApplyAgencyDefaultsCommand, AgencyDefaultsResult?>
 {
     public async Task<AgencyDefaultsResult?> Handle(ApplyAgencyDefaultsCommand request, CancellationToken cancellationToken)
     {
@@ -49,10 +39,7 @@ public sealed class ApplyAgencyDefaultsHandler(
         if (agency is null || agency.JurisdictionId != jurisdictionId)
             return null;
 
-        var failures = AgencyDefaults.Check(request.Choices, agency.Id, agencyRoles);
-        if (failures.Count > 0)
-            throw new ValidationException(failures);
-
-        return await AgencyDefaults.ApplyAsync(dbContext, jurisdictionId, agency.Id, request.Choices, newAgency: false, cancellationToken);
+        return await AgencyDefaults.ApplyAsync(dbContext, jurisdictionId, agency.Id, AgencyDefaults.Unchanged, newAgency: false,
+            cancellationToken, agency.Name, agency.Code);
     }
 }

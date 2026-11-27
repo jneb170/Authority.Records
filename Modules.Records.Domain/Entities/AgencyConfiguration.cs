@@ -55,8 +55,11 @@ public sealed class AgencyConfiguration : AggregateRoot, IMultiTenant, IAgencyAu
     /// Records on this setting, the agency's state, that setup applied the agency's defaults (roadmap 1.26):
     /// <see cref="AgencySetUpDomainEvent"/>, listing what was written.
     /// </summary>
-    public void RecordSetUp(string timeZoneId, IReadOnlyList<string> settingsWritten, IReadOnlyList<string> picklistsSeeded, bool newAgency)
-        => AddDomainEvent(new AgencySetUpDomainEvent(Id, JurisdictionId, AgencyId, Value, timeZoneId, settingsWritten, picklistsSeeded, newAgency));
+    public void RecordSetUp(
+        string timeZoneId, IReadOnlyList<string> settingsWritten, IReadOnlyList<string> picklistsSeeded, bool newAgency,
+        string? agencyName = null, string? agencyCode = null)
+        => AddDomainEvent(new AgencySetUpDomainEvent(
+            Id, JurisdictionId, AgencyId, Value, timeZoneId, settingsWritten, picklistsSeeded, newAgency, agencyName, agencyCode));
 
     /// <summary>
     /// Applies a value from an imported configuration file (roadmap 1.26): set, restored after a reset, or reset to the

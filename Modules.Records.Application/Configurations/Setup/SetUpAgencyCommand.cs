@@ -34,6 +34,7 @@ public sealed record SetUpAgencyCommand(
     public const int MaxNameLength = 200;
     public const int MaxCodeLength = 20;
 
+    [System.Text.Json.Serialization.JsonIgnore]
     public AgencySetupChoices Choices => new(State, TimeZoneId, TimeDisplayFormat, IncidentFormat, ArrestFormat, CitationFormat);
 }
 
@@ -71,7 +72,7 @@ public sealed class SetUpAgencyHandler(
         if (failures.Count > 0)
             throw new ValidationException(failures);
 
-        var defaults = await AgencyDefaults.ApplyAsync(dbContext, jurisdictionId, agencyId, request.Choices, newAgency: true, cancellationToken);
+        var defaults = await AgencyDefaults.ApplyAsync(dbContext, jurisdictionId, agencyId, request.Choices, newAgency: true, cancellationToken, name, code);
         await agencies.CreateAsync(agencyId, jurisdictionId, name, code, tenantProvider.GetUserId().ToString(), cancellationToken);
         return new AgencySetUpResult(agencyId, name, code, defaults);
     }

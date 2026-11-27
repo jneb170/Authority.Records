@@ -414,7 +414,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
     {
         IAgencyOwned owned => owned.AgencyId,
         // An agency's settings, picklists and roles: its own trail, even when a jurisdiction admin changed them (1.26).
-        IAgencyAudited audited => audited.AgencyId,
+        IAgencyAudited { AgencyId: var agencyId } when agencyId != Guid.Empty => agencyId,
         // An item that cannot be told apart is its agency's only (roadmap 1.10, D6), and so is its history.
         PropertyItem { IsIdentifiable: false } item => item.AgencyId,
         Name or Location or PropertyItem => null,

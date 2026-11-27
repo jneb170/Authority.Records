@@ -192,6 +192,10 @@ public sealed class UserManagementService(
         var callerAgencies = await GetCallerAgencyIdsAsync();
         if (callerAgencies is not null)
         {
+            // A jurisdiction admin (no home agency) is managed by Super users only (roadmap 1.26).
+            if (user.AgencyId == Guid.Empty)
+                return Refused();
+
             var targetAgencies = await AgencyMembership.GetAgencyIdsAsync(authDb, userId);
             if (!targetAgencies.Overlaps(callerAgencies))
                 return Refused();
@@ -343,9 +347,17 @@ public sealed class UserManagementService(
         if (callerAgencies is null)
             return true;
 
+        // A user with no home agency (a jurisdiction admin, roadmap 1.26) is managed by Super users only: an agency's
+        // administrator who shares an agency with them must not reset, take over or remove a jurisdiction-wide account.
+        if (await IsJurisdictionWideAsync(userId))
+            return false;
+
         var targetAgencies = await AgencyMembership.GetAgencyIdsAsync(authDb, userId);
         return targetAgencies.Overlaps(callerAgencies);
     }
+
+    private Task<bool> IsJurisdictionWideAsync(string userId)
+        => userManager.Users.AnyAsync(u => u.Id == userId && u.AgencyId == Guid.Empty);
 
     public async Task<List<string>> GetAvailableRolesAsync()
     {

@@ -59,8 +59,7 @@ public sealed class AgencySetupApiTests(ApiTestHost host) : IClassFixture<ApiTes
         Assert.Equal("Open", (await JsonAsync(await officer.GetAsync($"/api/v1/incidents/{id}"))).GetProperty("status").GetString());
 
         // Applying the defaults again writes nothing.
-        var again = await JsonAsync(await jurisdictionAdmin.PostAsync($"/api/v1/agencies/{agencyId}/apply-defaults",
-            new { state = "OK", timeZoneId = "America/Denver" }));
+        var again = await JsonAsync(await jurisdictionAdmin.PostAsync($"/api/v1/agencies/{agencyId}/apply-defaults"));
         Assert.Empty(again.GetProperty("settingsWritten").EnumerateArray());
         Assert.Empty(again.GetProperty("picklistsSeeded").EnumerateArray());
     }
@@ -76,7 +75,7 @@ public sealed class AgencySetupApiTests(ApiTestHost host) : IClassFixture<ApiTes
         Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/v1/agencies/setup-defaults")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsync("/api/v1/agencies", NewAgency(Code()))).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden,
-            (await client.PostAsync($"/api/v1/agencies/{ApiTestHost.AgencyA}/apply-defaults", new { state = "TX", timeZoneId = "America/Chicago" })).StatusCode);
+            (await client.PostAsync($"/api/v1/agencies/{ApiTestHost.AgencyA}/apply-defaults")).StatusCode);
     }
 
     [Fact]
@@ -105,8 +104,7 @@ public sealed class AgencySetupApiTests(ApiTestHost host) : IClassFixture<ApiTes
         var agencyId = (await JsonAsync(await client.PostAsync("/api/v1/agencies", NewAgency(Code())), HttpStatusCode.Created))
             .GetProperty("agencyId").GetGuid();
 
-        var problem = await Problem.ReadAsync(await elsewhere.PostAsync($"/api/v1/agencies/{agencyId}/apply-defaults",
-            new { state = "TX", timeZoneId = "America/Chicago" }), HttpStatusCode.NotFound);
+        var problem = await Problem.ReadAsync(await elsewhere.PostAsync($"/api/v1/agencies/{agencyId}/apply-defaults"), HttpStatusCode.NotFound);
         Assert.Equal("not-found", Problem.Code(problem));
     }
 

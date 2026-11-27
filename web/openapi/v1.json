@@ -330,45 +330,6 @@
         ],
         "type": "object"
       },
-      "AgencySetupChoices": {
-        "properties": {
-          "arrestFormat": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "citationFormat": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "incidentFormat": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "state": {
-            "type": "string"
-          },
-          "timeDisplayFormat": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "timeZoneId": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "state",
-          "timeZoneId"
-        ],
-        "type": "object"
-      },
       "AgencySetupDefaults": {
         "properties": {
           "applies": {
@@ -464,45 +425,6 @@
         "required": [
           "headerName",
           "requestToken"
-        ],
-        "type": "object"
-      },
-      "ApplyAgencyDefaultsRequest": {
-        "properties": {
-          "arrestFormat": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "citationFormat": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "incidentFormat": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "state": {
-            "type": "string"
-          },
-          "timeDisplayFormat": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "timeZoneId": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "state",
-          "timeZoneId"
         ],
         "type": "object"
       },
@@ -4858,9 +4780,6 @@
               "string"
             ]
           },
-          "choices": {
-            "$ref": "#/components/schemas/AgencySetupChoices"
-          },
           "citationFormat": {
             "type": [
               "null",
@@ -5912,7 +5831,7 @@
     },
     "/api/v1/agencies/{id}/apply-defaults": {
       "post": {
-        "description": "Writes only what is missing (a setting reset to its default counts as present, and a picklist with any item is left as it is), so running it again, or after the agency changed something, changes nothing; a stored state or time zone wins over the one sent. The response lists what was written, empty when nothing was. A 404 for an agency of another jurisdiction.",
+        "description": "For an agency created before setup existed. Writes only what is missing, and only what the agency already runs on: a missing state or time zone at its default (what an unset one means), and the default items of each picklist with none. No body. A setting reset to its default counts as present and a picklist with any item is left as it is, so it never changes how the agency behaves and running it again changes nothing. The response lists what was written, empty when nothing was. A 404 for an agency of another jurisdiction.",
         "parameters": [
           {
             "in": "path",
@@ -5924,16 +5843,6 @@
             }
           }
         ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ApplyAgencyDefaultsRequest"
-              }
-            }
-          },
-          "required": true
-        },
         "responses": {
           "200": {
             "content": {

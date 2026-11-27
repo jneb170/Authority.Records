@@ -33,9 +33,20 @@ public sealed class AgencyDirectory(AuthDbContext authDb) : IAgencyDirectory
     public async Task CreateAsync(
         Guid agencyId, Guid jurisdictionId, string name, string code, string? memberUserId, CancellationToken cancellationToken = default)
     {
-        authDb.Agencies.Add(Agency.CreateWithId(agencyId, jurisdictionId, name, code));
-        if (memberUserId is not null)
-            authDb.UserAgencies.Add(ApplicationUserAgency.Create(memberUserId, agencyId));
-        await authDb.SaveChangesAsync(cancellationToken);
+        var agency = authDb.Agencies.Add(Agency.CreateWithId(agencyId, jurisdictionId, name, code));
+        var membership = memberUserId is null ? null : authDb.UserAgencies.Add(ApplicationUserAgency.Create(memberUserId, agencyId));
+        try
+        {
+            await authDb.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex)
+        {
+            // The context lives as long as the circuit: forget the failed rows, or the next save would try them again.
+            agency.State = EntityState.Detached;
+            if (membership is not null)
+                membership.State = EntityState.Detached;
+            throw new Modules.Records.Domain.Common.Exceptions.DomainException("agency.setup.failed",
+                "The agency could not be created. Nothing was set up; try again.", ex);
+        }
     }
 }

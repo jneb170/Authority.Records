@@ -62,6 +62,9 @@ public sealed record AgencyDefaultsResult(Guid AgencyId, IReadOnlyList<string> S
 /// </summary>
 public static class AgencyDefaults
 {
+    /// <summary>The choices that change nothing: the state and time zone an agency uses while they are unset.</summary>
+    public static readonly AgencySetupChoices Unchanged = new(ConfigurationKeys.DefaultAgencyState, ConfigurationKeys.DefaultTimeZoneId);
+
     /// <summary>The refusals of <paramref name="choices"/> under the catalog's rules for the chosen state, keyed by setting.</summary>
     public static List<ValidationFailure> Check(AgencySetupChoices choices, Guid agencyId, IAgencyRolePermissions roles)
     {
@@ -99,7 +102,7 @@ public static class AgencyDefaults
     /// </summary>
     public static async Task<AgencyDefaultsResult> ApplyAsync(
         IApplicationDbContext db, Guid jurisdictionId, Guid agencyId, AgencySetupChoices choices, bool newAgency,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, string? agencyName = null, string? agencyCode = null)
     {
         var stored = await db.AgencyConfigurations
             .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
@@ -134,7 +137,10 @@ public static class AgencyDefaults
         // The agency's own trail starts with what setup applied, on its first setting.
         var timeZone = stored.FirstOrDefault(c => c.Key == ConfigurationKeys.TimeZoneId && !c.IsDeleted)?.Value
             ?? SettingsCatalog.Get(ConfigurationKeys.TimeZoneId).Canonical(choices.TimeZoneId.Trim());
-        stateRow!.RecordSetUp(timeZone, written, seeded, newAgency);
+        stateRow!.RecordSetUp(timeZone, written, seeded, newAgency, agencyName, agencyCode);
+        // A state already stored is unchanged in this save, and only changed rows' events are collected.
+        if (!written.Contains(ConfigurationKeys.AgencyState))
+            db.AgencyConfigurations.Update(stateRow);
 
         try
         {

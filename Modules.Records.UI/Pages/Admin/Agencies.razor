@@ -240,6 +240,8 @@ else
 
     private async Task SetUpAsync()
     {
+        if (_busy)
+            return;
         _setupErrors = [];
         _busy = true;
         try

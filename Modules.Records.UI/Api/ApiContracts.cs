@@ -623,12 +623,3 @@ public sealed record ImportConfigurationRequest(
     public ImportAgencyConfigurationCommand ToCommand() =>
         new(Document!, Sections ?? Document?.Sections ?? [], BaseFingerprint ?? string.Empty, ChangeStateAndTimeZone);
 }
-
-/// <summary>The values to apply an agency's missing defaults with (roadmap 1.26); the agency is in the route.</summary>
-public sealed record ApplyAgencyDefaultsRequest(
-    string State,
-    string TimeZoneId,
-    string? TimeDisplayFormat = null,
-    string? IncidentFormat = null,
-    string? ArrestFormat = null,
-    string? CitationFormat = null);

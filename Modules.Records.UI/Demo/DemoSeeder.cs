@@ -127,7 +127,9 @@ public static class DemoSeeder
     /// <summary>
     /// Applies the defaults (roadmap 1.26) to each active agency of the demo jurisdiction, other than the demo agency,
     /// that has no state stored: the jurisdiction's state and the default time zone. Writes only what is missing.
-    /// Runs as the demo admin, whom <see cref="DemoDataset.SeedAsync"/> made the scope's user.
+    /// Runs as the demo admin, whom <see cref="DemoDataset.SeedAsync"/> made the scope's user, so the change rows in those
+    /// agencies' trails name the demo admin; it calls <see cref="AgencyDefaults"/> directly, outside the request pipeline,
+    /// as the rest of the seeder does, because the demo admin does not hold the jurisdiction admin's setup permission.
     /// </summary>
     private static async Task ApplyMissingAgencyDefaultsAsync(
         IServiceProvider sp, AuthDbContext authDb, Jurisdiction jurisdiction, Guid demoAgencyId, ILogger logger)
@@ -139,8 +141,7 @@ public static class DemoSeeder
         if (agencyIds.Count == 0)
             return;
 
-        var db = sp.GetRequiredService<AppDbContext>();
-        var withState = await db.AgencyConfigurations
+        var withState = await sp.GetRequiredService<AppDbContext>().AgencyConfigurations
             .IgnoreQueryFilters()
             .Where(c => c.JurisdictionId == jurisdiction.Id && c.Key == ConfigurationKeys.AgencyState)
             .Select(c => c.AgencyId)
@@ -148,10 +149,18 @@ public static class DemoSeeder
         var state = UsStates.Normalize(jurisdiction.State) ?? ConfigurationKeys.DefaultAgencyState;
         foreach (var agencyId in agencyIds.Except(withState))
         {
-            var applied = await AgencyDefaults.ApplyAsync(db, jurisdiction.Id, agencyId,
-                new AgencySetupChoices(state, ConfigurationKeys.DefaultTimeZoneId), newAgency: false, CancellationToken.None);
-            logger.LogInformation("Demo: applied the defaults of agency {AgencyId} ({Settings} settings, {Picklists} picklists).",
-                agencyId, applied.SettingsWritten.Count, applied.PicklistsSeeded.Count);
+            // A context of its own each (AppDbContext is transient), so one agency's failure leaves the others' to run.
+            try
+            {
+                var applied = await AgencyDefaults.ApplyAsync(sp.GetRequiredService<AppDbContext>(), jurisdiction.Id, agencyId,
+                    new AgencySetupChoices(state, ConfigurationKeys.DefaultTimeZoneId), newAgency: false, CancellationToken.None);
+                logger.LogInformation("Demo: applied the defaults of agency {AgencyId} ({Settings} settings, {Picklists} picklists).",
+                    agencyId, applied.SettingsWritten.Count, applied.PicklistsSeeded.Count);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Demo: the defaults of agency {AgencyId} could not be applied.", agencyId);
+            }
         }
     }
 

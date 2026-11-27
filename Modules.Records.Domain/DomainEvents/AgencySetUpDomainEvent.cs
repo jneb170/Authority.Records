@@ -7,6 +7,7 @@ namespace Modules.Records.Domain.DomainEvents;
 /// <param name="SettingsWritten">The keys setup stored; every other setting follows its default.</param>
 /// <param name="PicklistsSeeded">The picklists given their default items.</param>
 /// <param name="NewAgency">True for a new agency; false when the defaults were applied to an existing one.</param>
+/// <param name="AgencyName">The agency's name and code, as the identity store holds them.</param>
 public sealed record AgencySetUpDomainEvent(
     Guid AgencyConfigurationId,
     Guid JurisdictionId,
@@ -15,5 +16,7 @@ public sealed record AgencySetUpDomainEvent(
     string TimeZoneId,
     IReadOnlyList<string> SettingsWritten,
     IReadOnlyList<string> PicklistsSeeded,
-    bool NewAgency)
+    bool NewAgency,
+    string? AgencyName = null,
+    string? AgencyCode = null)
     : DomainEvent;
