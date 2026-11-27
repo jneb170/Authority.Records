@@ -500,9 +500,22 @@ describe('the arrest record', () => {
     readFails = false;
     await userEvent.clear(number);
     await userEvent.type(number, 'AR-10');
+    // A later read (a refetch on focus) brings the version this user's own save made: the edit still began from the
+    // unknown version, not from that one, and not from the one before the save.
+    record = { ...base, arrestNum: 'AR-9', version: 'version-2' };
+    client.setQueryData(['arrests', 'detail', id], record);
     await userEvent.click(firstSave());
     await waitFor(() => expect(saved).toHaveLength(2));
     expect(saved[1]).toMatchObject({ arrestNum: 'AR-10', expectedVersion: null });
+  });
+
+  it('says nothing of Modify on the narratives card of an arrest that cannot be modified', async () => {
+    user = { userId: 'me', permissions: ['arrest.read', 'arrest.write', 'records.read', 'records.write'] };
+    record = { ...base, status: 'Closed' };
+    mount();
+    const card = await screen.findByRole('region', { name: 'Narratives' });
+    expect(await within(card).findByText(/No narratives on this arrest yet\./)).toBeInTheDocument();
+    expect(within(card).queryByText(/Press Modify/)).toBeNull();
   });
 
   it('keeps an unsent narrative when the arrest is closed after Release', async () => {

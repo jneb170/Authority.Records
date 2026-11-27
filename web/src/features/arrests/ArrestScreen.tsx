@@ -174,6 +174,10 @@ function ArrestEditor({
     () => queryClient.invalidateQueries({ queryKey: arrestKeys.all }),
   );
   const editing = lock.mode === 'editing';
+  // This user has been in Modify on this visit: text they typed into a narrative then stays, even once the arrest
+  // can no longer be modified (closed after Release).
+  const [hasEdited, setHasEdited] = useState(false);
+  if (editing && !hasEdited) setHasEdited(true);
 
   const typeSetting = useQuery(picklistSettingQuery(ArrestPicklists.arrestType));
   const arrestTypeRequired = typeSetting.data?.isRequired ?? false;
@@ -245,7 +249,12 @@ function ArrestEditor({
   // The version the edit began from (record versions, #278): it follows each read until the first change, typed or
   // staged (an arrestee, primary, link or charge), so a save over someone else's (made while this user's lock had
   // lapsed) is refused with a 409 `concurrency` rather than putting these values over theirs.
-  const editBase = useEditBaseVersion(arrest.version ?? undefined, formState.isDirty || hasLinkChanges(links));
+  // While this screen's own reset stands (a 204 whose read failed), the version is the one that reset gave, not the
+  // read's, which its own save has replaced; from the first change it stays, whatever read comes after.
+  const editBase = useEditBaseVersion(
+    resetStands ? (resetTo.version ?? undefined) : (arrest.version ?? undefined),
+    formState.isDirty || hasLinkChanges(links),
+  );
   // The arrestee follows each read only while nothing is typed: a snapshot edited for one person never lands on
   // another.
   useEffect(() => {
@@ -256,9 +265,11 @@ function ArrestEditor({
     (values: ArrestFormValues, version: string | null) => {
       resetForm(values);
       editBase.current = version ?? undefined;
-      setResetTo({ values, version, over: arrest });
+      // Over the read in the cache now (a 200's answer is already there), not the one this render was given.
+      const over = queryClient.getQueryData<Arrest>(arrestKeys.detail(arrest.id));
+      if (over) setResetTo({ values, version, over });
     },
-    [resetForm, editBase, arrest],
+    [resetForm, editBase, queryClient, arrest.id],
   );
 
   // Renew the lock on input, as the Blazor page does on activity. A typed time drops the choice made for the time
@@ -387,7 +398,7 @@ function ArrestEditor({
       (f) => Boolean(formState.dirtyFields[f]),
       { zone, modes },
       reconciled,
-      resetStands ? resetTo.version : (editBase.current ?? null),
+      editBase.current ?? null,
     );
     if (built.kind === 'arrestee-changed') {
       setBlocked('arrestee-changed');
@@ -939,6 +950,7 @@ function ArrestEditor({
               </h2>
               <NarrativesSection
                 owner={arrestNarrativeOwner(arrest.id, user, queryClient, {
+                  mayChange: mayModify || hasEdited,
                   isEditing: editing && editableStatuses.includes(arrest.status),
                   onActivity: lock.noteActivity,
                 })}
