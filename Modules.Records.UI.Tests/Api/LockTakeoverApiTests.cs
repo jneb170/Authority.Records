@@ -369,9 +369,16 @@ public sealed class LockTakeoverApiTests(ApiTestHost host) : IClassFixture<ApiTe
         else
             NamesNoOneAndOffersNothing(await JsonAsync(lockRead));
 
-        Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(
-            await supervisor.PostAsync($"{path}/lock/take-over", new { reason = "Officer is off shift" }), HttpStatusCode.Forbidden)));
+        var refusedTakeover = await Problem.ReadAsync(
+            await supervisor.PostAsync($"{path}/lock/take-over", new { reason = "Officer is off shift" }), HttpStatusCode.Forbidden);
+        Assert.Equal("forbidden", Problem.Code(refusedTakeover));
         Assert.Equal(holderAccount.UserId, (await JsonAsync(await holder.GetAsync($"{path}/lock"))).GetProperty("lockedBy").GetProperty("userId").GetGuid());
+
+        // The control: the agency's administrator, a takeover role that keeps records.read, is offered it and takes it.
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
+        Assert.True((await Problem.ReadAsync(await admin.PostAsync($"{path}/lock"), HttpStatusCode.Conflict)).GetProperty("canTakeOver").GetBoolean());
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await admin.PostAsync($"{path}/lock/take-over", new { reason = "Officer is off shift" })).StatusCode);
     }
 
     private static async Task<Guid> CreateInAsync(string area, ApiClient client) => area switch

@@ -29,6 +29,19 @@ internal sealed record LockTakeoverServices(
 /// </summary>
 internal static class LockTakeover
 {
+    /// <summary>
+    /// A takeover acts on a lock holder the caller was shown, so it needs what lets them see who holds locks:
+    /// <c>records.read</c>, beside the record's write permission the command's pipeline checks (agreed with the Permissions
+    /// track after #314's review). The lock-refusal advice needs it too, so the two agree for every role an agency builds.
+    /// Each take-over handler asks it before it looks the record up, so a role without it learns nothing of the record;
+    /// <see cref="AuthorizeAsync"/> and <see cref="EnsureAllowedAsync{T}"/> ask it again, for any path that skips that.
+    /// </summary>
+    public static void EnsureMayTakeOver(ICurrentUserContext currentUser)
+    {
+        if (!currentUser.HasPermission(Permissions.RecordsRead))
+            throw new UnauthorizedAccessException("Taking over a lock needs the records.read permission, which shows who holds locks.");
+    }
+
     /// <summary>The record a takeover is for: by id, in the caller's jurisdiction, as the query filters let them see it.</summary>
     public static Task<T?> FindAsync<T>(IQueryable<T> records, Guid id, ITenantProvider tenant, CancellationToken cancellationToken)
         where T : LockableAggregateRoot<T>, IMultiTenant
@@ -53,13 +66,7 @@ internal static class LockTakeover
         where T : LockableAggregateRoot<T>
     {
         var (db, tenant, _, currentUser, users) = services;
-
-        // A takeover acts on a lock holder the caller was shown, so it needs what lets them see who holds locks:
-        // records.read, beside the record's write permission the command's pipeline checks (agreed with the
-        // Permissions track after #314's review). The lock-refusal advice needs it too, so the two agree for every
-        // role an agency builds. Checked first, so a role without it learns nothing of the record.
-        if (!currentUser.HasPermission(Permissions.RecordsRead))
-            throw new UnauthorizedAccessException("Taking over a lock needs the records.read permission, which shows who holds locks.");
+        EnsureMayTakeOver(currentUser);
 
         if (record is Narrative narrative)
         {
@@ -114,6 +121,8 @@ internal static class LockTakeover
         Guid agencyId,
         CancellationToken cancellationToken)
     {
+        // Every takeover reaches here, the property item's too, whichever way its handler is written.
+        EnsureMayTakeOver(currentUser);
         if (!await LockTakeoverRoles.IsPermittedAsync(db, currentUser, agencyId, cancellationToken))
             throw new UnauthorizedAccessException(
                 "Your agency does not let your role take over another user's lock.");
