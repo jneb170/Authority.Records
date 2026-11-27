@@ -252,7 +252,8 @@ describe('useRecordLock', () => {
       await act(async () => {
         void result.current.takeOver?.('Off shift', 'u2').then(() => (done = true));
       });
-      expect(r.takeOver).toHaveBeenCalledWith('Off shift');
+      // With the holder the user confirmed, so the server refuses if someone else holds the lock by then.
+      expect(r.takeOver).toHaveBeenCalledWith('Off shift', 'u2');
       expect(result.current.mode).toBe('view');
       expect(done).toBe(false);
       await act(async () => reread());

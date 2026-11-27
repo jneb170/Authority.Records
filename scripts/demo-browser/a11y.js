@@ -93,6 +93,14 @@ const DEFAULT_PAGES = [
     { route: '/app/names', clicks: ['[role="row"][data-href]'], as: 'name profile', dark },
     { route: '/app/names', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'name editing', dark },
     { route: '/app/names/new', dark },
+    // The property index (roadmap 1.10): the list, an item, an item in Modify, the new-item form, and the Property
+    // section of a seeded incident with its link form open (DemoProperty.cs puts the laptop on 26-004583).
+    { route: '/app/property', dark },
+    { route: '/app/property', clicks: [APP_FREE_ROW], as: 'property item', dark },
+    { route: '/app/property', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'property item editing', dark },
+    { route: '/app/property/new', dark },
+    { route: '/app/incidents?q=26-004583', clicks: ['[role="row"][data-href]'], waitFor: 'h3:has-text("Item 1")', as: 'incident property', dark },
+    { route: '/app/incidents?q=26-004583', clicks: ['[role="row"][data-href]', 'button:has-text("Add property")'], as: 'incident property link', dark },
   ]),
 ];
 

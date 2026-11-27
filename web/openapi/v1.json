@@ -6396,6 +6396,10 @@
               "null",
               "string"
             ]
+          },
+          "version": {
+            "format": "uuid",
+            "type": "string"
           }
         },
         "required": [
@@ -10677,6 +10681,13 @@
               {
                 "$ref": "#/components/schemas/PropertyItemDetailsInput"
               }
+            ]
+          },
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
             ]
           }
         },
