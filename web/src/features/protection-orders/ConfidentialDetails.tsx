@@ -5,7 +5,7 @@
 // read after a save. They are saved apart from the correction, with their own Save, under the same lock (D11, D22):
 // PUT .../confidential replaces them all and takes no version, so editing always starts from the newest read, and
 // typing left after the lock was lost is never sent; it can only be discarded.
-import { useEffect, useImperativeHandle, useState, type ReactNode, type Ref } from 'react';
+import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react';
 import { useForm, type FieldPath, type UseFormReturn } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -94,7 +94,10 @@ export function ConfidentialDetails({
   // read only, to copy or discard, and is never sent.
   if (!editing && editMode && !dirty) setEditMode(false);
 
+  // Each Hide ends any read still on its way: a late answer is dropped, never put back on screen or in the form.
+  const hidden = useRef(0);
   const hide = () => {
+    hidden.current += 1;
     setShown(false);
     setSaved(false);
     queryClient.removeQueries({ queryKey: protectionOrderConfidentialKey(order.id) });
@@ -106,8 +109,13 @@ export function ConfidentialDetails({
     setStarting(true);
     setProblem(undefined);
     setSaved(false);
+    const asked = hidden.current;
     try {
       const fresh = await queryClient.fetchQuery({ ...protectionOrderConfidentialQuery(order.id), staleTime: 0 });
+      if (hidden.current !== asked) {
+        queryClient.removeQueries({ queryKey: protectionOrderConfidentialKey(order.id) });
+        return;
+      }
       form.reset(confidentialValues(order, fresh));
       setEditMode(true);
     } catch (e) {
@@ -251,7 +259,7 @@ export function ConfidentialDetails({
                     Edit confidential details
                   </Button>
                 )}
-                <Button variant="quiet" onPress={hide}>
+                <Button variant="quiet" onPress={hide} isDisabled={starting}>
                   <EyeOff aria-hidden="true" />
                   Hide confidential details
                 </Button>

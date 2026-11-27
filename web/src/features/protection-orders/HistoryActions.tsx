@@ -192,7 +192,8 @@ function check(kind: ActionKind, v: Values): Values {
   };
   const number = (name: string, what: string, required: boolean) => {
     if (required && !blank(v[name])) e[name] = `${what} is required.`;
-    else if (blank(v[name]) && !/^\d{1,18}$/.test(v[name]?.trim() ?? '')) e[name] = 'Enter a record number.';
+    // Fifteen digits at most: every such number is exact in JavaScript, so the record looked up is the one typed.
+    else if (blank(v[name]) && !/^\d{1,15}$/.test(v[name]?.trim() ?? '')) e[name] = 'Enter a record number.';
   };
   switch (kind) {
     case 'service':
@@ -262,6 +263,7 @@ async function idOf(
   what: string,
 ) {
   const recordNumber = Number(n.trim());
+  if (!Number.isSafeInteger(recordNumber)) throw new NotFound(field, 'Enter a record number.');
   const key = `${type}:${recordNumber}`;
   const known = found.get(key);
   if (known) return known;
@@ -517,7 +519,7 @@ function EntryDialog({
                 />
                 {v.byMe !== 'true' && text('servedByText', 'Served by', { maxLength: 150 })}
                 {text('place', 'Where', {
-                  maxLength: 300,
+                  maxLength: 200,
                   description: "A protected person's address here is withheld from every other reader of the order.",
                 })}
                 {order.history.modifications.some((m) => !m.withdrawal) &&
@@ -539,8 +541,8 @@ function EntryDialog({
               <>
                 {date('modifiedOn', 'Modified on')}
                 {received}
-                {text('summary', 'What changed', { maxLength: 500 })}
-                {text('courtText', "The court's text", { multiline: true, maxLength: 4000 })}
+                {text('summary', 'What changed', { maxLength: 1000 })}
+                {text('courtText', "The court's text", { maxLength: 200 })}
               </>
             )}
             {kind === 'expiry' && (
@@ -602,14 +604,14 @@ function EntryDialog({
                   {date('effectiveOn', 'Effective on')}
                 </div>
                 {received}
-                {text('superseding', 'Superseded by protection order # (optional)', { mono: true, maxLength: 18 })}
-                {text('courtText', "The court's text", { multiline: true, maxLength: 4000 })}
+                {text('superseding', 'Superseded by protection order # (optional)', { mono: true, maxLength: 15 })}
+                {text('courtText', "The court's text", { maxLength: 200 })}
                 {text('note', 'Note', { multiline: true, maxLength: 1000 })}
               </>
             )}
             {kind === 'related' && (
               <>
-                {text('other', 'The other protection order #', { mono: true, maxLength: 18 })}
+                {text('other', 'The other protection order #', { mono: true, maxLength: 15 })}
                 {select(
                   'relation',
                   'This order',
@@ -637,8 +639,8 @@ function EntryDialog({
               <>
                 <p className={styles.note}>Leave a number blank to remove that link.</p>
                 <div className={styles.grid}>
-                  {text('incident', 'Incident #', { mono: true, maxLength: 18 })}
-                  {text('arrest', 'Arrest #', { mono: true, maxLength: 18 })}
+                  {text('incident', 'Incident #', { mono: true, maxLength: 15 })}
+                  {text('arrest', 'Arrest #', { mono: true, maxLength: 15 })}
                 </div>
               </>
             )}

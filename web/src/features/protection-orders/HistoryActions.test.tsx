@@ -121,4 +121,19 @@ describe('adding to the history', () => {
     );
     expect(await screen.findByText('Entry withdrawn.')).toBeInTheDocument();
   });
+
+  it('refuses a record number too long to look up exactly, before reading anything', async () => {
+    show(['protection-order.read', 'protection-order.write']);
+    const u = userEvent.setup();
+    await u.click(screen.getByRole('button', { name: 'Link a related order' }));
+    await screen.findByRole('dialog', { name: 'Link a related order' });
+    // The field holds 15 digits; a pasted 16th is cut off, and 15 are always exact.
+    await u.type(screen.getByRole('textbox', { name: /^The other protection order #/ }), '1234567890123456');
+    expect(screen.getByRole('textbox', { name: /^The other protection order #/ })).toHaveValue('123456789012345');
+    await u.clear(screen.getByRole('textbox', { name: /^The other protection order #/ }));
+    await u.type(screen.getByRole('textbox', { name: /^The other protection order #/ }), '12a');
+    await u.click(screen.getAllByRole('button', { name: 'Link a related order' }).at(-1) as HTMLElement);
+    expect(await screen.findByText('Enter a record number.')).toBeInTheDocument();
+    expect(calls.related).not.toHaveBeenCalled();
+  });
 });
