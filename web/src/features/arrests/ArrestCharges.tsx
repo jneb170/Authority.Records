@@ -3,13 +3,13 @@
 // (ArrestScreen decides); what a row says comes from the server's catalogue, never a state's code list of our own.
 // As with the incidents, each staging button replaces itself, so focus moves to the row it acted on, or to the search
 // when the row is gone, and a polite status says what changed.
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Trash2, Undo2 } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { ChargePicker, chargeSummary } from '../../components/ChargePicker';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
-import { arrestChargesQuery, type Arrest } from './api';
+import { arrestChargesQuery, unlessDeleted, type Arrest } from './api';
 import {
   chargeInEffectOn,
   chargeOnArrest,
@@ -59,7 +59,11 @@ interface Row {
 }
 
 export function ArrestCharges({ arrest, time, editing, staged, onStage, arrestedOn, onActivity }: ArrestChargesProps) {
-  const { data, error, isPending } = useQuery(arrestChargesQuery(arrest.id));
+  const queryClient = useQueryClient();
+  const { data, error, isPending } = useQuery({
+    ...arrestChargesQuery(arrest.id),
+    enabled: unlessDeleted(queryClient, arrest.id),
+  });
   const [announcement, say] = useAnnouncement();
   const linked = data ?? [];
   const linkedIds = linked.map((c) => c.chargeId);
