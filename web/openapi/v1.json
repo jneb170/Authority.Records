@@ -22275,6 +22275,54 @@
         ]
       }
     },
+    "/api/v1/filings/{filingId}/packet/pdf": {
+      "post": {
+        "description": "Optional body: `disclosureNumber`, the disclosure whose packet to print, as it was stored when sent; without it, on a draft, a preview built from the record now and stamped as not sent. Needs case.work as the case's primary investigator or a supervisor, and, for a preview, the reads the packet carries (case, names, locations, records). Each print is logged on the filing, as the JSON export is.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "filingId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/FilingPacketRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "$ref": "#/components/schemas/IFormFile"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Print the filing packet (PDF): what a disclosure sent the prosecutor, or a draft's preview",
+        "tags": [
+          "Prints and exports"
+        ]
+      }
+    },
     "/api/v1/incidents": {
       "get": {
         "parameters": [

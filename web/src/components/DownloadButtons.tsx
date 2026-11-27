@@ -26,9 +26,11 @@ interface DownloadButtonProps {
   fallbackName: string;
   /** Said with the download, as a reminder of what the file holds. */
   note?: string;
+  /** In running content (a list item), not a page header's toolbar: the button and its outcome start at the left. */
+  inline?: boolean;
 }
 
-function DownloadButton({ label, icon, busyLabel, failure, send, fallbackName, note }: DownloadButtonProps) {
+function DownloadButton({ label, icon, busyLabel, failure, send, fallbackName, note, inline }: DownloadButtonProps) {
   const [busy, setBusy] = useState(false);
   // What came of the last download, as said when it finished: the note belongs to that file, not to later edits.
   const [done, setDone] = useState<{ file: DownloadedFile; note: string | undefined }>();
@@ -49,7 +51,7 @@ function DownloadButton({ label, icon, busyLabel, failure, send, fallbackName, n
     }
   };
   return (
-    <div className={styles.download}>
+    <div className={inline ? `${styles.download} ${styles.inline}` : styles.download}>
       <Button ref={buttonRef} onPress={() => void download()} isPending={busy}>
         {icon}
         {busy ? busyLabel : label}
@@ -106,6 +108,36 @@ export function PrintReportButton({
       send={print}
       fallbackName={fallbackName}
       note={hasUnsavedChanges ? 'It shows the saved record, without the changes not saved yet.' : undefined}
+    />
+  );
+}
+
+export interface DownloadPdfButtonProps {
+  /** What the button says: "Preview packet (PDF)". */
+  label: string;
+  busyLabel: string;
+  failure: string;
+  /** The file's route, e.g. `() => api.POST('/api/v1/filings/{filingId}/packet/pdf', { ..., parseAs: 'blob' })`. */
+  send: Send;
+  fallbackName: string;
+  /** In running content rather than a page header (see DownloadButton). */
+  inline?: boolean;
+}
+
+/**
+ * Downloads another file the server prints (the case filing packet): the caller decides who sees it, as the server
+ * does, and the server still refuses as it words it.
+ */
+export function DownloadPdfButton({ label, busyLabel, failure, send, fallbackName, inline }: DownloadPdfButtonProps) {
+  return (
+    <DownloadButton
+      inline={inline}
+      label={label}
+      icon={<Printer aria-hidden="true" />}
+      busyLabel={busyLabel}
+      failure={failure}
+      send={send}
+      fallbackName={fallbackName}
     />
   );
 }

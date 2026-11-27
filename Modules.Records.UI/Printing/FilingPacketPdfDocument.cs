@@ -31,6 +31,17 @@ public sealed class FilingPacketPdfDocument : IDocument
 
     public FilingPacketPdfDocument(FilingPacket packet) => _p = packet;
 
+    /// <summary>
+    /// The file name a packet is handed out under, by the classic page and the API alike: the case number, the filing,
+    /// and the disclosure or "draft-preview".
+    /// </summary>
+    public static string FileNameOf(FilingPacket packet)
+    {
+        var suffix = packet.DisclosureNumber is { } n ? $"-disclosure-{n}" : "-draft-preview";
+        var cleaned = string.Join("_", packet.CaseNumber.Split(Path.GetInvalidFileNameChars(), StringSplitOptions.RemoveEmptyEntries));
+        return $"{(string.IsNullOrWhiteSpace(cleaned) ? "case" : cleaned)}-filing-{packet.FilingNumber}{suffix}.pdf";
+    }
+
     public DocumentMetadata GetMetadata() => new()
     {
         Title = $"{_p.CaseNumber} {_p.Title}",
