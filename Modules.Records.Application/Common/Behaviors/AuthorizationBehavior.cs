@@ -33,26 +33,22 @@ public sealed class AuthorizationBehavior<TRequest, TResponse>(
         if (demoOnly && !demoMode.Value.Enabled)
             throw new UnauthorizedAccessException("Test data can only be generated in the demo.");
 
+        // A module the agency switched off is the agency's choice, not the user's role (roadmap 1.3): the refusal says so.
         if (required is not null && !currentUser.HasPermission(required.Permission))
-        {
-            // A module the agency switched off is the agency's choice, not the user's role (roadmap 1.3): say so.
-            if (ModuleCatalog.ForPermission(required.Permission) is { Switchable: true } module
-                && modules.CauseOf(ActiveAgency(), module) is { } cause)
-                throw new ModuleSwitchedOffException(module, cause);
-            throw new UnauthorizedAccessException("You don't have permission to do this.");
-        }
+            throw PermissionRefusal.For(modules, ActiveAgency(), required.Permission);
 
         return next();
     }
 
-    // No agency (Super, or a request before one is chosen): no module is switched off for it.
+    // No agency (Super, a request before one is chosen, or a claim that cannot be read): no module is switched off for
+    // it, and the refusal is the role message.
     private Guid ActiveAgency()
     {
         try
         {
             return tenant.GetAgencyId();
         }
-        catch (InvalidOperationException)
+        catch (Exception)
         {
             return Guid.Empty;
         }

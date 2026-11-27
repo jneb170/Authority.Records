@@ -83,7 +83,8 @@ Wiring is in `Modules.Records.UI/Api/RecordsApi.cs`: `AddRecordsApi` (services, 
   from everyone it does not cover. Its pages answer as not found, with "{Module} is switched
   off for this agency" (the rule book). Its API routes answer 403 `module-switched-off` when
   the agency switched the module off (above), and 403 `forbidden` when it is limited to units
-  the user is not in (`ModuleApiTests`). Its records leave every other list and related-record
+  the user is not in (`ModuleApiTests`, `OrganizationApiTests`). A handler that checks a further
+  permission itself refuses through `PermissionRefusal.For`, so it says the same. Its records leave every other list and related-record
   view, and a count of them is `null` (withheld), never 0 ("Withheld counts" in the sprint
   rules). A client reads which modules are off from `GET /api/v1/auth/me`
   (`switchedOffModules`) and what the user holds from its permissions, and hides what it

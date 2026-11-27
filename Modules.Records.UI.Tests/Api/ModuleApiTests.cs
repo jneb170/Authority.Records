@@ -57,6 +57,11 @@ public sealed class ModuleApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
             var create = await Problem.ReadAsync(await clientB.PostAsync("/api/v1/incidents", new { description = "x" }), HttpStatusCode.Forbidden);
             Assert.Equal("module-switched-off", Problem.Code(create));
             Assert.Equal(HttpStatusCode.OK, (await clientA.GetAsync("/api/v1/incidents")).StatusCode);
+            // A handler that checks incident.read itself (an arrest's incidents) says the same as the request guard.
+            var linked = await Problem.ReadAsync(
+                await clientB.GetAsync($"/api/v1/arrests/{Guid.NewGuid()}/incidents"), HttpStatusCode.Forbidden);
+            Assert.Equal("module-switched-off", Problem.Code(linked));
+            Assert.Equal(ModuleCatalog.Incidents, linked.GetProperty("module").GetString());
 
             // /auth/me says which modules are off, and why: cases is off because it needs incidents.
             var me = await (await clientB.GetAsync("/api/v1/auth/me")).Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);

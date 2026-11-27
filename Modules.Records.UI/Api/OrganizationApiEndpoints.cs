@@ -147,9 +147,14 @@ public static class OrganizationApiEndpoints
     private static T Required<T>(T? value, string field) where T : struct =>
         value ?? throw new ValidationException([new ValidationFailure(field, $"Give {field}.")]);
 
-    private static readonly string[] TimeFormats = ["HH:mm", "HH:mm:ss"];
+    // H accepts one or two digits (7:00 and 07:00); the fraction is what the API itself writes for a TimeOnly, so a shift
+    // read with GET can be sent back unchanged.
+    private static readonly string[] TimeFormats = ["H:mm", "H:mm:ss", "H:mm:ss.FFFFFFF"];
 
-    /// <summary>A time of day from <c>HH:mm</c> or <c>HH:mm:ss</c>; anything else is a 400 on its field, not a bad body.</summary>
+    /// <summary>
+    /// A time of day from <c>HH:mm</c> or <c>HH:mm:ss</c> (with or without a fraction, the hour in one digit or two);
+    /// anything else is a 400 on its field, not a bad body.
+    /// </summary>
     private static TimeOnly TimeOfDay(string? value, string field) =>
         string.IsNullOrWhiteSpace(value)
             ? throw new ValidationException([new ValidationFailure(field, $"Give {field}.")])

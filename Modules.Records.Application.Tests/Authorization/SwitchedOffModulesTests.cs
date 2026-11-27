@@ -54,4 +54,35 @@ public sealed class SwitchedOffModulesTests
         Assert.Equal("Cases is switched off for this agency, because it needs Incidents, which is switched off.", cases.Message);
         Assert.IsAssignableFrom<UnauthorizedAccessException>(cases);
     }
+
+    [Fact]
+    public void A_handlers_refusal_names_the_module_when_it_is_off_and_keeps_its_own_message_otherwise()
+    {
+        var off = Assert.IsType<ModuleSwitchedOffException>(
+            PermissionRefusal.For(new Switches(ModuleCatalog.Incidents), Agency, Permissions.IncidentRead));
+        Assert.Equal(ModuleCatalog.Incidents, off.Module.Key);
+
+        var role = PermissionRefusal.For(new Switches(), Agency, Permissions.IncidentWrite, "You need incident.write to move this.");
+        Assert.Equal(typeof(UnauthorizedAccessException), role.GetType());
+        Assert.Equal("You need incident.write to move this.", role.Message);
+        Assert.Equal(PermissionRefusal.RoleMessage, PermissionRefusal.For(new Switches(), Agency, Permissions.IncidentRead).Message);
+    }
+
+    [Fact]
+    public void A_refusal_stays_a_refusal_when_the_agencys_modules_cannot_be_read()
+    {
+        var refusal = PermissionRefusal.For(new Unreadable(), Agency, Permissions.IncidentRead);
+        Assert.Equal(typeof(UnauthorizedAccessException), refusal.GetType());
+        Assert.Equal(PermissionRefusal.RoleMessage, refusal.Message);
+    }
+
+    private sealed class Unreadable : IAgencyModules
+    {
+        public bool IsSwitchedOn(Guid agencyId, string moduleKey) => throw new InvalidOperationException("The database is unavailable.");
+        public bool IsEnabled(Guid agencyId, string moduleKey) => throw new InvalidOperationException("The database is unavailable.");
+        public bool Allows(Guid agencyId, string permission) => false;
+        public bool Allows(Guid agencyId, Guid userId, string permission) => false;
+        public IReadOnlySet<Guid>? LimitedTo(Guid agencyId, string moduleKey) => null;
+        public void Invalidate(Guid agencyId) { }
+    }
 }

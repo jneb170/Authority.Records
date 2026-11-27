@@ -186,8 +186,10 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
   switched off or its read permission missing; `/auth/me` already leaves out a switched-off module's permissions.
   - **Routes:** every route of an area has `beforeLoad: ({ context }) => requireRead(context.user, Permissions.xRead)`
     (`web/src/layout/areas.ts`). The user then gets "Page not found" inside the layout (`NotFoundScreen`), never the
-    screen with a refusal. `web/src/features/incidents/routes.tsx` shows it. Once the API says which modules are
-    switched off, `requireRead` names the module and the page says "{Module} is switched off for this agency".
+    screen with a refusal. `web/src/features/incidents/routes.tsx` shows it. The API says which modules are switched
+    off (`/auth/me`'s `switchedOffModules`, and the 403 `module-switched-off`, which names the module and what it needs),
+    so `requireRead` can name the module and the page say "{Module} is switched off for this agency"; that screen work is
+    the web track's.
   - **Counts, columns, sections and links** of another type show only for its read permission, and not when the API
     withholds the value (null): no header, no empty cell, no zero (the incident list's Arrests column).
   - **Landing:** `/app` lands on the first screen of the menu the user can read (`landingEntry`). "Page not found"

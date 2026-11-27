@@ -44,3 +44,35 @@ public static class SwitchedOffModules
             .Select(x => (x.Module, x.Cause!))
             .ToList();
 }
+
+/// <summary>
+/// The refusal for a permission the caller does not hold (roadmap 1.3): <see cref="ModuleSwitchedOffException"/> when the
+/// permission's module is switched off in <paramref name="agencyId"/>, the caller's active agency, or else the role
+/// message. Used by the request guard and by a handler that checks a further permission itself, so both say the same.
+/// </summary>
+public static class PermissionRefusal
+{
+    public const string RoleMessage = "You don't have permission to do this.";
+
+    /// <param name="modules">The agency's modules.</param>
+    /// <param name="agencyId">The caller's active agency; <see cref="Guid.Empty"/> when there is none.</param>
+    /// <param name="permission">The permission the caller lacks.</param>
+    /// <param name="roleMessage">The message when the module is not the cause; <see cref="RoleMessage"/> by default.</param>
+    public static UnauthorizedAccessException For(
+        IAgencyModules modules, Guid agencyId, string permission, string? roleMessage = null)
+    {
+        try
+        {
+            if (ModuleCatalog.ForPermission(permission) is { Switchable: true } module
+                && modules.CauseOf(agencyId, module) is { } cause)
+                return new ModuleSwitchedOffException(module, cause);
+        }
+        catch (Exception)
+        {
+            // Saying why is best effort: if the agency's modules cannot be read, the refusal stands as a refusal (403),
+            // never a server error.
+        }
+
+        return new UnauthorizedAccessException(roleMessage ?? RoleMessage);
+    }
+}
