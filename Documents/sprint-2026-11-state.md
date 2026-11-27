@@ -904,3 +904,25 @@ what other decisions are needed: none block the sprint (theme pick, required che
   investigates whether a request's cancellation reaches the post-commit dispatch and
   leaves a read model stale; reports within 30 minutes whether the hypothesis holds.
 - #292: re-run green, then one more round for a real conflict with #303; in CI.
+- 00:50 to 01:01 **`arrests.spec.ts:189`: cause still unknown.** Arrests (web) first said
+  the search's substring match and cap of ten hid the Draft (commit 28febb44 on #311),
+  then withdrew it at 00:58: the search orders by RecordNumber descending, so the Draft
+  was first; 28febb44 is a hardening only. I had passed the first explanation to the
+  owner, API-1, #300, #304 and #292 as the cause and corrected all of them at 01:00.
+  The dispatch-cancel session reported at 00:53 that the cancelled-dispatch hypothesis is
+  NOT the cause (no failed dispatch in two of three failing logs; the test's POST is never
+  aborted); the mechanism is real but bounded (outbox redelivers within about 5 s).
+  Now: Arrests (web) pushes a diagnostic commit on #311 (capture of the search, create and
+  `/auth/me` responses; bounded poll), covering `incident-create.spec.ts:34` too; the
+  dispatch-cancel session owns finding the cause and reports by 01:45; **02:30 decision on
+  landing #300 stands.** Blocked PRs re-run once, then take the diagnostic commit.
+- 00:50 QA reproduced the jurisdiction-admin takeover on master end to end (signed in as
+  the taken-over account). #300's head 462d552f targets it.
+- 00:52 NIBRS #275: one more round (migration after #303's AddProtectionOrders). Told 1.9
+  and 1.18 to keep migration PRs behind it; go regardless at 01:45. NIBRS found the
+  charge-in-effect rule refused DPS list-20 rows before 2025-09-01 (first import stamps the
+  list's date); fixed in #275 (`ChargeEffectivePeriods`). Same misreading in
+  `CaseFilingSupport` (NIBRS fixes in PR 3b) and the React `OffensesSection` warning
+  (Incidents web switches to a server field NIBRS will add).
+- 00:55 Names (web) closing PR is **#315** (delete flow, `DuplicateReview` to components,
+  `createName`/`findMatches` to `web/src/api/names.ts`); merges within the hour.
