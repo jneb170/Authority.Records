@@ -1,7 +1,8 @@
 // The property index (roadmap 1.10, PR 5): create with search before create and the duplicate check, edit under the
 // lock, search by serial without the number reaching the address, and property on an incident. The demo seeds five
-// items on its incidents (Modules.Records.UI/Demo/DemoProperty.cs): the laptop (serial 7HXQ2T3) on 26-004583 and the
-// pickup truck (VIN 1FTEW1E50KFA12345) on 26-004595 among them.
+// items on its incidents (Modules.Records.UI/Demo/DemoProperty.cs), the laptop (serial 7HXQ2T3) on 26-004583 among
+// them. The pickup truck on 26-004595 names its vehicle record (1.9 D24) and so holds no serial of its own: the tests
+// that find an item by its number add one of their own.
 import type { Page } from '@playwright/test';
 import { expect, test } from './test';
 import { signInAsVisitor, watchForErrors } from './helpers';
@@ -130,23 +131,32 @@ test('search by part of a serial: the number stays out of the address', async ({
   expect(page.url()).not.toMatch(/1FTEW/i);
   await page.getByRole('searchbox', { name: 'Description contains' }).fill('');
 
+  // An item of this run's own, found by part of its serial typed loosely.
+  const digits = `${Date.now()}`;
+  const model = `Marlin ${digits.slice(-6)}`;
+  await addItem(page, {
+    propertyDescriptionCode: '04',
+    isIdentifiable: true,
+    make: 'Trek',
+    model,
+    serialNumberState: 'Known',
+    serialNumber: `KX${digits}`,
+  });
+  const part = digits.slice(0, 8);
+  const inAddress = new RegExp(`kx|${part}`, 'i');
   const box = page.getByRole('searchbox', { name: /Serial or owner-applied number contains/ });
-  await box.fill('1fte w1e5');
+  await box.fill(`kx ${part}`);
   await page.keyboard.press('Enter');
   const results = page.getByRole('grid', { name: 'Items found by number' });
-  await expect(results.getByRole('rowheader', { name: /Ford F-150/ })).toBeVisible();
-  expect(page.url()).not.toMatch(/1fte|w1e5/i);
+  await expect(results.getByRole('rowheader', { name: new RegExp(model) })).toBeVisible();
+  expect(page.url()).not.toMatch(inAddress);
 
-  await results.getByRole('row', { name: /Ford F-150/ }).click();
-  await expect(page.getByRole('heading', { level: 1, name: /Ford F-150/ })).toBeVisible();
-  expect(page.url()).not.toMatch(/1fte|w1e5/i);
-  // The item's agency reports: the seeded theft.
-  await expect(
-    page.getByRole('region', { name: /Your agency’s reports/ }).getByRole('link', { name: /26-004595/ }),
-  ).toBeVisible();
+  await results.getByRole('row', { name: new RegExp(model) }).click();
+  await expect(page.getByRole('heading', { level: 1, name: new RegExp(`Trek ${model}`) })).toBeVisible();
+  expect(page.url()).not.toMatch(inAddress);
   await page.goBack();
   await expect(page.getByRole('heading', { level: 1, name: 'Property' })).toBeVisible();
-  expect(page.url()).not.toMatch(/1fte|w1e5/i);
+  expect(page.url()).not.toMatch(inAddress);
   noErrors();
 });
 
@@ -155,6 +165,17 @@ test('property on an incident: link an item in a role with its facts, edit the f
 }) => {
   const noErrors = watchForErrors(page);
   await signInAsVisitor(page);
+  const digits = `${Date.now()}`;
+  const model = `Marlin ${digits.slice(-6)}`;
+  const item = new RegExp(`Trek ${model}`);
+  await addItem(page, {
+    propertyDescriptionCode: '04',
+    isIdentifiable: true,
+    make: 'Trek',
+    model,
+    serialNumberState: 'Known',
+    serialNumber: `KX${digits}`,
+  });
   await page.goto('/app/incidents/new');
   await page.getByRole('textbox', { name: 'Description' }).fill(`Property ${Date.now()}`);
   await page.getByRole('button', { name: /Create report/ }).click();
@@ -166,15 +187,15 @@ test('property on an incident: link an item in a role with its facts, edit the f
   const add = section.getByRole('region', { name: 'Add property to the report' });
   await expect(add.getByRole('heading', { name: 'Add property to the report' })).toBeFocused();
 
-  // Found by part of the VIN: a POST, never a query string.
-  await pick(page, add.getByRole('combobox', { name: /Item in the property index/ }), '1FTEW1E5', /Ford F-150/);
-  await expect(add.getByText(/Item: Ford F-150/)).toBeVisible();
+  // Found by part of the serial: a POST, never a query string.
+  await pick(page, add.getByRole('combobox', { name: /Item in the property index/ }), `KX${digits.slice(0, 8)}`, item);
+  await expect(add.getByText(new RegExp(`Item: Trek ${model}`))).toBeVisible();
   await choose(page, /Role on this report/, 'Stolen');
   await add.getByRole('textbox', { name: /Total value/ }).fill('31500');
   await add.getByRole('button', { name: 'Put on the report' }).click();
 
-  await expect(section.getByText(/Ford F-150 .* put on the report\./)).toBeVisible();
-  const entry = section.getByRole('listitem', { name: /Item 1: Ford F-150/ });
+  await expect(section.getByText(new RegExp(`Trek ${model} .* put on the report\\.`))).toBeVisible();
+  const entry = section.getByRole('listitem', { name: new RegExp(`Item 1: Trek ${model}`) });
   await expect(entry).toContainText('Stolen');
   await expect(entry).toContainText('$31,500');
 
@@ -189,7 +210,7 @@ test('property on an incident: link an item in a role with its facts, edit the f
 
   // The same item in the same role again: the entry is there already, and the facts sent are not applied.
   await section.getByRole('button', { name: 'Add property' }).click();
-  await pick(page, add.getByRole('combobox', { name: /Item in the property index/ }), '1FTEW1E5', /Ford F-150/);
+  await pick(page, add.getByRole('combobox', { name: /Item in the property index/ }), `KX${digits.slice(0, 8)}`, item);
   await choose(page, /Role on this report/, 'Stolen');
   await add.getByRole('textbox', { name: /Total value/ }).fill('1');
   await add.getByRole('button', { name: 'Put on the report' }).click();

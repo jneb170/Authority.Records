@@ -3,6 +3,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Involvements.ReportProperty;
+using Modules.Records.Application.PropertyItems;
 using Modules.Records.Domain.Abstractions;
 
 namespace Modules.Records.Application.Involvements.Commands.RefreshReportProperty;
@@ -43,7 +44,9 @@ public sealed class RefreshReportPropertyHandler : IRequestHandler<RefreshReport
             .FirstOrDefaultAsync(p => p.Id == involvement.PropertyItemId, cancellationToken)
             ?? throw new InvalidOperationException("Property item not found.");
 
-        involvement.RefreshSnapshot(item, _tenantProvider.GetUserId());
+        // An item that names a vehicle takes the vehicle's identity, as the report's agency sees it (roadmap 1.9 D24).
+        var vehicle = await PropertyItemRules.VehicleForCopyAsync(_dbContext, item, cancellationToken);
+        involvement.RefreshSnapshot(item, _tenantProvider.GetUserId(), vehicle);
         await _dbContext.SaveChangesAsync(cancellationToken);
     }
 }

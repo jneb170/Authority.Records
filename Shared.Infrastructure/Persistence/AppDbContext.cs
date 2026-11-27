@@ -150,6 +150,19 @@ public class AppDbContext : DbContext, IApplicationDbContext
     public void Detach<TEntity>(TEntity entity) where TEntity : class
         => Entry(entity).State = EntityState.Detached;
 
+    /// <inheritdoc />
+    public void TouchConcurrencyToken(AggregateRoot entity)
+    {
+        // The event counter (Version), an ordinary column written back unchanged, is marked too, so the row always takes
+        // part in the save, whatever a provider does with a RowVersion-only change. On SQLite and PostgreSQL RowVersion is
+        // an application-filled token (UseApplicationRowVersions), so the save is one UPDATE ... WHERE RowVersion =
+        // @original carrying the new value UpdateRowVersions gives it. Both are concurrency columns, so the content
+        // version, "modified by" (AuditInterceptor.IsConcurrencyOnlyChange) and events stay.
+        var entry = Entry(entity);
+        entry.Property(nameof(AggregateRoot.Version)).IsModified = true;
+        entry.Property(nameof(AggregateRoot.RowVersion)).IsModified = true;
+    }
+
     public AppDbContext(
         DbContextOptions<AppDbContext> options, 
         ITenantProvider tenantProvider, 

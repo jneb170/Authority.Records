@@ -120,5 +120,13 @@ public interface IApplicationDbContext
     /// </summary>
     void ExemptNextSaveFromReviewFreeze(string exemption) { }
 
+    /// <summary>
+    /// Moves a tracked aggregate's concurrency token in the next save without changing anything else of it (no content
+    /// version, no "modified by", no event), so another save of that aggregate based on what was read before conflicts
+    /// (409). For a write whose rule depends on another record staying as it was read, such as a property item naming a
+    /// vehicle that must keep an identifier (roadmap 1.9 D24).
+    /// </summary>
+    void TouchConcurrencyToken(Modules.Records.Domain.Common.Primitives.AggregateRoot entity) { }
+
     Task<int> SaveChangesAsync(CancellationToken cancellationToken);
 }
