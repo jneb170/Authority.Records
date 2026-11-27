@@ -807,7 +807,9 @@ public static class SettingsCatalog
         Area = SettingAreas.Numbering,
         Title = title,
         Description = "How new numbers are written: yyyy or yy is the year, mm the month, dd the day, and one run of x the sequence, " +
-                      "zero-padded to its length. The year is required because the sequence restarts every year. Existing numbers never change.",
+                      "zero-padded to its length. The year is required because the sequence restarts every year. Existing numbers never change. " +
+                      "Keep a prefix or a separator such as a dash: a number of nine or ten bare digits looks like a social security or " +
+                      "telephone number, so the audit trail masks it wherever someone searches for it.",
         Kind = SettingKind.NumberFormat,
         DefaultFor = _ => defaultFormat,
         // Surrounding spaces would be written into every number (" 2026-000001").
