@@ -21,6 +21,7 @@ import {
   Package,
   ScrollText,
   Settings,
+  ShieldAlert,
   ShieldCheck,
   SlidersHorizontal,
   Tags,
@@ -70,6 +71,12 @@ export const navigation: NavSection[] = [
       { label: 'Locations', icon: icon(MapPin), anyOf: [Permissions.locationRead], to: '/locations' },
       // A new module: React screens only, no Blazor page (roadmap 1.10).
       { label: 'Property', icon: icon(Package), anyOf: [Permissions.propertyRead], to: '/property' },
+      {
+        label: 'Protection orders',
+        icon: icon(ShieldAlert),
+        anyOf: [Permissions.protectionOrderRead],
+        to: '/protection-orders',
+      },
     ],
   },
   {

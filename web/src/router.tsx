@@ -12,6 +12,7 @@ import { citationRoutes } from './features/citations/routes';
 import { incidentRoutes } from './features/incidents/routes';
 import { locationRoutes } from './features/locations/routes';
 import { nameRoutes } from './features/names/routes';
+import { protectionOrderRoutes } from './features/protection-orders/routes';
 import { propertyRoutes } from './features/property/routes';
 import { rootRoute, signInRoute, signedInRoute } from './routes/base';
 
@@ -38,6 +39,7 @@ const routeTree = rootRoute.addChildren([
     ...propertyRoutes,
     ...agencyRoutes,
     ...caseRoutes,
+    ...protectionOrderRoutes,
     // Each area's routes go here, one line each.
   ]),
 ]);

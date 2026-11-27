@@ -7,7 +7,16 @@ describe('take-over routes', () => {
   it('finds the record and its take-over route from the lock route', () => {
     expect(recordPathOf('/api/v1/incidents/a1/lock')).toBe('/api/v1/incidents/a1');
     expect(recordPathOf('/api/v1/incidents/a1')).toBeUndefined();
-    for (const area of ['incidents', 'arrests', 'citations', 'names', 'locations', 'narratives', 'property'])
+    for (const area of [
+      'incidents',
+      'arrests',
+      'citations',
+      'names',
+      'locations',
+      'narratives',
+      'property',
+      'protection-orders',
+    ])
       expect(takeOverRouteFor(`/api/v1/${area}/a1/lock`), area).toBeTypeOf('function');
     expect(takeOverRouteFor('/api/v1/cases/a1/lock')).toBeUndefined();
     expect(takeOverRouteFor('/somewhere/else')).toBeUndefined();

@@ -26084,7 +26084,7 @@
     },
     "/api/v1/protection-orders": {
       "get": {
-        "description": "Every filter is optional. status may be given more than once (any of them), worked out on today's date in the agency's calendar. search matches the record number or the court's case number, ignoring case. nameId lists the orders naming that person on either side. sort is expires (the default), issued, received or num. pageSize defaults to 50; over 200 is a 400.",
+        "description": "Every filter is optional. status may be given more than once (any of them), worked out on today's date in the agency's calendar. search matches the record number or the court's case number, ignoring case. nameId lists the orders naming that person on either side. served=false lists the orders not served as they now stand. sort is expires (the default), issued, received or num. pageSize defaults to 50; over 200 is a 400.",
         "parameters": [
           {
             "in": "query",
@@ -26186,6 +26186,13 @@
             "schema": {
               "format": "int32",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Served",
+            "schema": {
+              "type": "boolean"
             }
           }
         ],
