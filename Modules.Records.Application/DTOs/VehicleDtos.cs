@@ -155,3 +155,27 @@ public sealed record VehiclePlateInput(
     DateTime? ToDate,
     string? SourceOwnerType,
     Guid? SourceOwnerId);
+
+/// <summary>
+/// A vehicle that may be the one described (roadmap 1.9, D11), for search before create and cross-references. It
+/// carries no VIN, plate or owner-applied number: the evidence says what matched, and opening the vehicle shows the
+/// rest to a reader allowed to see it.
+/// </summary>
+public sealed record VehicleMatchCandidateDto(
+    Guid VehicleId,
+    long RecordNumber,
+    int? ModelYear,
+    string? MakeCode,
+    string? MakeLabel,
+    string? Model,
+    string? StyleCode,
+    string? PrimaryColorCode,
+    string? PrimaryColorLabel,
+    string? VehicleTypeCode,
+    int Score,
+    Modules.Records.Domain.Matching.MatchStrength Strength,
+    bool HasConflicts,
+    IReadOnlyList<MatchEvidenceDto> Evidence) : IAuditSubject
+{
+    public AuditSubject GetAuditSubject() => new(AuditSubjects.Vehicle, VehicleId, RecordNumber);
+}

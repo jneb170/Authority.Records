@@ -5,6 +5,7 @@ using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Exceptions;
 using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
+using Modules.Records.Application.Vehicles;
 using Modules.Records.Domain.Common.Exceptions;
 
 namespace Modules.Records.Application.Common.Audit;
@@ -22,6 +23,7 @@ public static partial class RequestExceptionClassifier
         OperationCanceledException => AuditOutcomes.Cancelled,
         DbUpdateConcurrencyException => AuditOutcomes.Conflict,
         ValidationException or DomainException or PossibleDuplicateNameException or PossibleDuplicatePropertyException
+            or PossibleDuplicateVehicleException
             or DemoLimitExceededException => AuditOutcomes.Rejected,
         InvalidOperationException invalid when IsOurs(invalid) && IsNotFound(invalid.Message) => AuditOutcomes.NotFound,
         InvalidOperationException invalid when IsOurs(invalid) => AuditOutcomes.Rejected,

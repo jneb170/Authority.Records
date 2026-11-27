@@ -168,14 +168,31 @@ public sealed class GetVehiclesPageHandler : IRequestHandler<GetVehiclesPageQuer
             .Take(request.PageSize)
             .ToListAsync(cancellationToken);
 
-        var labels = await VehicleRules.LabelsAsync(_db, _tenantProvider,
+        var items = await VehicleListItems.ToDtosAsync(_db, _tenantProvider, rows, cancellationToken);
+
+        return new PagedResult<VehicleListItemDto>(items, total, request.PageNumber, request.PageSize);
+    }
+
+    private static string? Code(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim().ToUpperInvariant();
+}
+
+/// <summary>List rows from read model rows, with the viewer's labels: the list, and the plate and VIN searches.</summary>
+internal static class VehicleListItems
+{
+    public static async Task<IReadOnlyList<VehicleListItemDto>> ToDtosAsync(
+        IApplicationDbContext db,
+        ITenantProvider tenantProvider,
+        IReadOnlyList<Modules.Records.Application.ReadModels.VehicleReadModel> rows,
+        CancellationToken cancellationToken)
+    {
+        var labels = await VehicleRules.LabelsAsync(db, tenantProvider,
             rows.SelectMany(r => new (string, string?)[]
             {
                 (PicklistTypes.VehicleMake, r.MakeCode), (PicklistTypes.VehicleColor, r.PrimaryColorCode)
             }),
             cancellationToken);
 
-        var items = rows.Select(r => new VehicleListItemDto(
+        return rows.Select(r => new VehicleListItemDto(
             r.Id,
             r.RecordNumber,
             r.VinState,
@@ -196,11 +213,7 @@ public sealed class GetVehiclesPageHandler : IRequestHandler<GetVehiclesPageQuer
             r.IsLocked,
             r.LockedByUserId,
             r.UpdatedAtUtc)).ToList();
-
-        return new PagedResult<VehicleListItemDto>(items, total, request.PageNumber, request.PageSize);
     }
-
-    private static string? Code(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim().ToUpperInvariant();
 }
 
 /// <summary>The vehicle as a reader may see it (D20).</summary>

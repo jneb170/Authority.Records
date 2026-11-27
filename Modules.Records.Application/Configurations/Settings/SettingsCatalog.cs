@@ -480,6 +480,38 @@ public static class SettingsCatalog
             Check = v => VehicleRequiredFields.TryParse(v, out _, out var error) ? null : $"VehicleRequiredFields: {error}",
             ResolveWith = (stored, _state) => JoinOrNone(VehicleRequiredFields.FromSetting(stored), VehicleRequiredFields.None),
         },
+        new()
+        {
+            Key = ConfigurationKeys.VehicleDuplicateMatch,
+            Area = SettingAreas.Vehicles,
+            Title = "New vehicle matching an existing one",
+            Description = "What creating a vehicle, or saving a new VIN on one, does when an existing vehicle in the jurisdiction is a strong " +
+                          "match on VIN, plate or owner-applied number. Advise saves it and lists the matches; Confirm saves once the user " +
+                          "has reviewed them; RequireReason also asks why. Saving past a match is audited.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((VehicleDuplicateMatchModes.Advise, "Save and list the matches"),
+                                    (VehicleDuplicateMatchModes.Confirm, "Save once the matches are reviewed"),
+                                    (VehicleDuplicateMatchModes.RequireReason, "Review the matches and give a reason")),
+            DefaultFor = _ => VehicleDuplicateMatchModes.Default,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.VehicleDuplicateMatch, VehicleDuplicateMatchModes.All),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.VehicleDuplicateVinMatch,
+            Area = SettingAreas.Vehicles,
+            Title = "New vehicle with a VIN already indexed",
+            Description = "What creating a vehicle, or saving a new VIN on one, does when the VIN passes the check digit and another vehicle " +
+                          "in the jurisdiction already has it. Block refuses and offers the existing vehicle, unless its make or model year " +
+                          "contradicts the match (a cloned VIN, a keying error), which needs a reason; RequireReason always allows it with " +
+                          "a reason. The reason is audited.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((VehicleDuplicateVinMatchModes.Block, "Refuse and offer the existing vehicle"),
+                                    (VehicleDuplicateVinMatchModes.RequireReason, "Allow it with a reason")),
+            DefaultFor = _ => VehicleDuplicateVinMatchModes.Default,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.VehicleDuplicateVinMatch, VehicleDuplicateVinMatchModes.All),
+        },
 
         // ---- Cases ----
         new()

@@ -18,7 +18,11 @@ namespace Modules.Records.Application.Vehicles.Commands;
 /// <summary>
 /// Creates a vehicle in the jurisdiction's vehicle index (roadmap 1.9), with its first plate when one is
 /// given. A VIN that raises warnings needs <see cref="VinOverrideReason"/> (D2). <see cref="CreatedFromOwnerType"/>
-/// names the report the user was working on, if any (D19).
+/// names the report the user was working on, if any (D19). The vehicle is matched against the index first (D10):
+/// under the agency's duplicate settings a strong candidate stops the create with a
+/// <see cref="PossibleDuplicateVehicleException"/> until <see cref="ReviewedMatchVehicleIds"/> names every candidate
+/// the user reviewed (and <see cref="NotDuplicateReason"/> gives a reason where one is needed), and a VIN already on
+/// another vehicle may refuse it outright. Creating past a match is audited.
 /// </summary>
 [RequiresPermission(Permissions.VehicleWrite)]
 [Audited(AuditKind.Change)]
@@ -28,14 +32,24 @@ public sealed record CreateVehicleCommand(
     [property: AuditRedact(AuditMask.Omit)] VehiclePlateInput? Plate = null,
     string? VinOverrideReason = null,
     string? CreatedFromOwnerType = null,
-    Guid? CreatedFromOwnerId = null) : IRequest<CreateVehicleResult>, IRateLimitedCommand
+    Guid? CreatedFromOwnerId = null,
+    IReadOnlyList<Guid>? ReviewedMatchVehicleIds = null,
+    string? NotDuplicateReason = null) : IRequest<CreateVehicleResult>, IRateLimitedCommand
 {
     // The VIN, plate and owner-applied number stay out of logs (D21).
-    public override string ToString() => nameof(CreateVehicleCommand);
+    public override string ToString() =>
+        $"{nameof(CreateVehicleCommand)} {{ Reviewed = {ReviewedMatchVehicleIds?.Count ?? 0} }}";
 }
 
-// The audit trail records a successful create through its change rows, so the result names no record of its own.
-public sealed record CreateVehicleResult(Guid Id, long RecordNumber);
+/// <summary>The new vehicle and the vehicles it may be (every candidate, strong or not).</summary>
+public sealed record CreateVehicleResult(
+    Guid Id,
+    long RecordNumber,
+    IReadOnlyList<VehicleMatchCandidateDto> CrossReferences) : IAuditSubjects
+{
+    /// <summary>The other vehicles the save showed, for its audit row (roadmap 1.4); not the vehicle created.</summary>
+    public IEnumerable<AuditSubject> GetAuditSubjects() => CrossReferences.Select(c => c.GetAuditSubject());
+}
 
 public sealed class CreateVehicleCommandValidator : AbstractValidator<CreateVehicleCommand>
 {
@@ -45,6 +59,10 @@ public sealed class CreateVehicleCommandValidator : AbstractValidator<CreateVehi
         RuleFor(x => x.Plate!).SetValidator(new VehiclePlateInputValidator()).When(x => x.Plate is not null);
         RuleFor(x => x.VinOverrideReason).MaximumLength(VehicleVinOverrideAudit.ReasonMaxLength);
         VehicleReasonRules.KeepVinOut(this, x => x.VinOverrideReason, x => x.Details);
+        RuleFor(x => x.NotDuplicateReason).MaximumLength(VehicleDuplicateOverrideAudit.ReasonMaxLength);
+        RuleFor(x => x.ReviewedMatchVehicleIds!.Count).LessThanOrEqualTo(VehicleCommandSupport.MaxReviewedMatches)
+            .When(x => x.ReviewedMatchVehicleIds is not null);
+        VehicleReasonRules.KeepVinOut(this, x => x.NotDuplicateReason, x => x.Details);
         VehicleSourceRules.Apply(this, x => x.CreatedFromOwnerType, x => x.CreatedFromOwnerId);
     }
 }
@@ -86,18 +104,30 @@ public sealed class CreateVehicleHandler : IRequestHandler<CreateVehicleCommand,
         var settings = await VehicleSettings.GetAsync(_db, agencyId, cancellationToken);
         VehicleRules.EnsureRequiredFields(settings.RequiredFields, vehicle, presentBefore: null);
 
+        // The aggregate normalised the entry, so the probe is exactly what would be stored. It is not added to the
+        // context until the duplicate check passes (D10).
+        var scored = await new VehicleMatchFinder(_db)
+            .FindAsync(jurisdictionId, VehicleMatchFinder.ProfileOf(vehicle), excludeVehicleId: null, cancellationToken);
+        var overridden = await VehicleDuplicateCheck.CheckAsync(
+            _db, _tenantProvider, settings, scored, request.ReviewedMatchVehicleIds, request.NotDuplicateReason, cancellationToken);
+
         _db.Vehicles.Add(vehicle);
         VehicleVinOverrideAudit.AddIfOverridden(_db, _tenantProvider, vehicle, vehicle.GetVinWarnings(), request.VinOverrideReason);
+        VehicleDuplicateOverrideAudit.Add(_db, _tenantProvider, vehicle, VehicleDuplicateOverrideAudit.Actions.Created,
+            overridden, request.NotDuplicateReason);
         await _db.SaveChangesAsync(cancellationToken);
 
-        return new CreateVehicleResult(vehicle.Id, vehicle.RecordNumber);
+        return new CreateVehicleResult(vehicle.Id, vehicle.RecordNumber,
+            await VehicleMatchFinder.ToDtosAsync(_db, _tenantProvider, scored, cancellationToken));
     }
 }
 
 /// <summary>
 /// Saves a vehicle's details: a correction. A save replaces every field, so a field left out is cleared. Needs
 /// the lock while someone else may hold it, as names and locations do. A new VIN that raises warnings needs a
-/// reason (D2); the agency's required fields apply only to what the save would clear (D9).
+/// reason (D2); the agency's required fields apply only to what the save would clear (D9). A save that sets or
+/// changes the VIN is matched as a create is (D10), with <see cref="ReviewedMatchVehicleIds"/> and
+/// <see cref="NotDuplicateReason"/>.
 /// </summary>
 [RequiresPermission(Permissions.VehicleWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Vehicle, SubjectKey = nameof(VehicleId))]
@@ -106,13 +136,23 @@ public sealed record UpdateVehicleDetailsCommand(
     VehicleDetailsInput Details,
     string? VinOverrideReason = null,
     // 1.25 PR 5: the version of the vehicle the screen read; a save over a newer one is refused. Null: not checked.
-    Guid? ExpectedVersion = null)
+    Guid? ExpectedVersion = null,
+    IReadOnlyList<Guid>? ReviewedMatchVehicleIds = null,
+    string? NotDuplicateReason = null)
     : IRequest<UpdateVehicleDetailsResult>
 {
-    public override string ToString() => $"{nameof(UpdateVehicleDetailsCommand)} {{ VehicleId = {VehicleId} }}";
+    public override string ToString() =>
+        $"{nameof(UpdateVehicleDetailsCommand)} {{ VehicleId = {VehicleId}, Reviewed = {ReviewedMatchVehicleIds?.Count ?? 0} }}";
 }
 
-public sealed record UpdateVehicleDetailsResult(IReadOnlyList<string> ChangedFields);
+/// <summary>What the save changed, and the vehicles this one may now be (worked out after any change).</summary>
+public sealed record UpdateVehicleDetailsResult(
+    IReadOnlyList<string> ChangedFields,
+    IReadOnlyList<VehicleMatchCandidateDto> CrossReferences) : IAuditSubjects
+{
+    /// <summary>The other vehicles the save showed, for its audit row (roadmap 1.4).</summary>
+    public IEnumerable<AuditSubject> GetAuditSubjects() => CrossReferences.Select(c => c.GetAuditSubject());
+}
 
 public sealed class UpdateVehicleDetailsCommandValidator : AbstractValidator<UpdateVehicleDetailsCommand>
 {
@@ -122,6 +162,10 @@ public sealed class UpdateVehicleDetailsCommandValidator : AbstractValidator<Upd
         RuleFor(x => x.Details).NotNull().SetValidator(new VehicleDetailsValidator());
         RuleFor(x => x.VinOverrideReason).MaximumLength(VehicleVinOverrideAudit.ReasonMaxLength);
         VehicleReasonRules.KeepVinOut(this, x => x.VinOverrideReason, x => x.Details);
+        RuleFor(x => x.NotDuplicateReason).MaximumLength(VehicleDuplicateOverrideAudit.ReasonMaxLength);
+        RuleFor(x => x.ReviewedMatchVehicleIds!.Count).LessThanOrEqualTo(VehicleCommandSupport.MaxReviewedMatches)
+            .When(x => x.ReviewedMatchVehicleIds is not null);
+        VehicleReasonRules.KeepVinOut(this, x => x.NotDuplicateReason, x => x.Details);
     }
 }
 
@@ -146,16 +190,24 @@ public sealed class UpdateVehicleDetailsHandler : IRequestHandler<UpdateVehicleD
         vehicle.EnsureCanEdit(_modificationContext);
         vehicle.EnsureVersion(request.ExpectedVersion, "vehicle");
         VehicleReasonRules.EnsureOldVinLeftOut(request.VinOverrideReason, vehicle);
+        VehicleReasonRules.EnsureOldVinLeftOut(request.NotDuplicateReason, vehicle);
         var details = request.Details.ToDetails();
         await VehicleRules.EnsureCodesAsync(_db, _tenantProvider, details, vehicle, cancellationToken);
 
         var presentBefore = VehicleRequiredFields.Present(vehicle, hasPlate: vehicle.GetCurrentPlates().Count > 0);
         var wasIdentified = vehicle.IsIdentified;
+        var vinBefore = vehicle.VinState == VehicleVinStates.Known ? vehicle.Vin : null;
         var newWarnings = vehicle.NewVinWarnings(details);
 
         var changed = vehicle.UpdateDetails(details, _modificationContext, request.VinOverrideReason);
         if (changed.Count == 0)
-            return new UpdateVehicleDetailsResult(changed);
+        {
+            // Nothing saved, but the result still lists what the vehicle matches, as every save's result does.
+            var unchanged = await new VehicleMatchFinder(_db)
+                .FindAsync(vehicle.JurisdictionId, VehicleMatchFinder.ProfileOf(vehicle), vehicle.Id, cancellationToken);
+            return new UpdateVehicleDetailsResult(changed,
+                await VehicleMatchFinder.ToDtosAsync(_db, _tenantProvider, unchanged, cancellationToken));
+        }
 
         // Any plate not removed describes the vehicle (D9's floor), an ended one included, as on create.
         VehicleRequiredFields.EnsureDescribed(vehicle, hasPlate: vehicle.Plates.Any(p => !p.IsRemoved));
@@ -163,20 +215,43 @@ public sealed class UpdateVehicleDetailsHandler : IRequestHandler<UpdateVehicleD
         VehicleRules.EnsureRequiredFields(settings.RequiredFields, vehicle, presentBefore);
         await VehicleRules.EnsureMayLoseIdentityAsync(_db, _tenantProvider, vehicle, wasIdentified, cancellationToken);
 
+        var scored = await new VehicleMatchFinder(_db)
+            .FindAsync(vehicle.JurisdictionId, VehicleMatchFinder.ProfileOf(vehicle), vehicle.Id, cancellationToken);
+        // D10 applies when the save sets or changes the VIN, not to every correction of a vehicle already indexed.
+        var vinAfter = vehicle.VinState == VehicleVinStates.Known ? vehicle.Vin : null;
+        var vinChanged = vinAfter is not null && !string.Equals(vinAfter, vinBefore, StringComparison.Ordinal);
+        var overridden = vinChanged
+            ? await VehicleDuplicateCheck.CheckAsync(
+                _db, _tenantProvider, settings, scored, request.ReviewedMatchVehicleIds, request.NotDuplicateReason, cancellationToken)
+            : [];
+
         VehicleVinOverrideAudit.AddIfOverridden(_db, _tenantProvider, vehicle, newWarnings, request.VinOverrideReason);
+        VehicleDuplicateOverrideAudit.Add(_db, _tenantProvider, vehicle, VehicleDuplicateOverrideAudit.Actions.VinChanged,
+            overridden, request.NotDuplicateReason);
         await _db.SaveChangesAsync(cancellationToken);
-        return new UpdateVehicleDetailsResult(changed);
+        return new UpdateVehicleDetailsResult(changed,
+            await VehicleMatchFinder.ToDtosAsync(_db, _tenantProvider, scored, cancellationToken));
     }
 }
 
-/// <summary>Records a plate seen on a vehicle (D4). A plate current on another vehicle is accepted.</summary>
+/// <summary>
+/// Records a plate seen on a vehicle (D4). A plate current on another vehicle is accepted, and the result lists the
+/// other vehicles that plate matches (its cross-references), so the user sees at once where else it is.
+/// </summary>
 [RequiresPermission(Permissions.VehicleWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Vehicle, SubjectKey = nameof(VehicleId))]
 public sealed record RecordVehiclePlateCommand(
     Guid VehicleId,
-    [property: AuditRedact(AuditMask.Omit)] VehiclePlateInput Plate) : IRequest<Guid>, IRateLimitedCommand
+    [property: AuditRedact(AuditMask.Omit)] VehiclePlateInput Plate) : IRequest<RecordVehiclePlateResult>, IRateLimitedCommand
 {
     public override string ToString() => $"{nameof(RecordVehiclePlateCommand)} {{ VehicleId = {VehicleId} }}";
+}
+
+/// <summary>The plate recorded, and the other vehicles in the jurisdiction with that plate.</summary>
+public sealed record RecordVehiclePlateResult(Guid PlateId, IReadOnlyList<VehicleMatchCandidateDto> CrossReferences) : IAuditSubjects
+{
+    /// <summary>The other vehicles the save showed, for its audit row (roadmap 1.4).</summary>
+    public IEnumerable<AuditSubject> GetAuditSubjects() => CrossReferences.Select(c => c.GetAuditSubject());
 }
 
 public sealed class RecordVehiclePlateCommandValidator : AbstractValidator<RecordVehiclePlateCommand>
@@ -218,7 +293,7 @@ public sealed class RemoveVehiclePlateCommandValidator : AbstractValidator<Remov
 }
 
 public sealed class VehiclePlateHandlers :
-    IRequestHandler<RecordVehiclePlateCommand, Guid>,
+    IRequestHandler<RecordVehiclePlateCommand, RecordVehiclePlateResult>,
     IRequestHandler<EndVehiclePlateCommand>,
     IRequestHandler<RemoveVehiclePlateCommand>
 {
@@ -233,7 +308,7 @@ public sealed class VehiclePlateHandlers :
         _modificationContext = modificationContext;
     }
 
-    public async Task<Guid> Handle(RecordVehiclePlateCommand request, CancellationToken cancellationToken)
+    public async Task<RecordVehiclePlateResult> Handle(RecordVehiclePlateCommand request, CancellationToken cancellationToken)
     {
         var vehicle = await VehicleRules.FindAsync(_db, _tenantProvider, request.VehicleId, cancellationToken);
         var plate = VehicleCommandSupport.ToDetails(request.Plate);
@@ -244,7 +319,18 @@ public sealed class VehiclePlateHandlers :
         var recorded = vehicle.RecordPlate(plate, _modificationContext, agencyId,
             await VehicleRules.AgencyTodayAsync(_db, agencyId, cancellationToken));
         await _db.SaveChangesAsync(cancellationToken);
-        return recorded.Id;
+
+        // The plate's cross-references: other vehicles with this plate, and the make or year that set them apart.
+        // The VIN is left out of the probe so that only the plate narrows the search.
+        var probe = new Modules.Records.Domain.Matching.VehicleMatchProfile
+        {
+            MakeCode = vehicle.MakeCode,
+            ModelYear = vehicle.ModelYear,
+            Plates = [new(recorded.Number, recorded.StateCode, recorded.IsCurrent, recorded.PlateTypeCode)]
+        };
+        var scored = await new VehicleMatchFinder(_db).FindAsync(vehicle.JurisdictionId, probe, vehicle.Id, cancellationToken);
+        return new RecordVehiclePlateResult(recorded.Id,
+            await VehicleMatchFinder.ToDtosAsync(_db, _tenantProvider, scored, cancellationToken));
     }
 
     public async Task Handle(EndVehiclePlateCommand request, CancellationToken cancellationToken)
@@ -344,6 +430,9 @@ public sealed class VehicleDeleteHandlers : IRequestHandler<SoftDeleteVehicleCom
 
 internal static class VehicleCommandSupport
 {
+    /// <summary>The most candidate ids a save may name as reviewed; far more than a save ever shows.</summary>
+    public const int MaxReviewedMatches = 50;
+
     public static SourceReport? Source(string? ownerType, Guid? ownerId) =>
         !string.IsNullOrWhiteSpace(ownerType) && ownerId is { } id && id != Guid.Empty
             ? new SourceReport(ownerType.Trim(), id)

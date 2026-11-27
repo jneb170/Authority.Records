@@ -1,0 +1,271 @@
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Vehicles;
+using Modules.Records.Application.Vehicles.Commands;
+using Modules.Records.Application.Vehicles.Queries;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Matching;
+
+namespace Infrastructure.IntegrationTests.MasterIndices;
+
+/// <summary>
+/// Vehicle matching and search (roadmap 1.9, PR 2b) through the real pipeline: search before create, the two
+/// duplicate settings on create and on a VIN change (D10), cross-references, the plate pattern and VIN searches, and
+/// what another agency, a removed plate and a deleted vehicle never show.
+/// </summary>
+public sealed class VehicleMatchingFlowTests : MasterIndexHarness
+{
+    private const string Vin = "1HGCM82633A004352";
+    private const string OtherVin = "1M8GDM9AXKP042788";
+
+    private static VehicleDetailsInput Accord(string? vin = Vin, string make = "HOND", int year = 2003) => new()
+    {
+        VinState = vin is null ? VehicleVinStates.Unknown : VehicleVinStates.Known,
+        Vin = vin,
+        ModelYear = year,
+        MakeCode = make,
+        Model = "Accord",
+        PrimaryColorCode = "SIL",
+        VehicleTypeCode = VehicleTypes.Automobile
+    };
+
+    private static VehiclePlateInput Plate(string number = "ABC1234", string? state = "TX", bool current = true) =>
+        new(number, state, state is null, 2027, false, null, null, current ? null : DateTime.UtcNow.Date.AddDays(-30), null, null);
+
+    private async Task SetAsync(Guid agencyId, string key, string value)
+    {
+        await using var db = CreateDb();
+        db.AgencyConfigurations.Add(new AgencyConfiguration(JurisdictionId, agencyId, key, value));
+        await db.SaveChangesAsync();
+    }
+
+    private async Task<IReadOnlyList<string>> OverrideAuditActionsAsync()
+    {
+        await using var db = CreateDb();
+        var rows = await db.AuditLogReadModels
+            .Where(a => a.EventType == VehicleDuplicateOverrideAudit.EventType)
+            .Select(a => a.Payload)
+            .ToListAsync();
+        return rows.Select(p => JsonDocument.Parse(p!).RootElement.GetProperty("Action").GetString()!).ToList();
+    }
+
+    [Fact]
+    public async Task ASecondVehicleWithAnIndexedVin_IsRefused_AndTheExistingOneOffered()
+    {
+        ActAs(UserA, AgencyA);
+        var existing = await Send(new CreateVehicleCommand(Accord()));
+
+        ActAs(UserB, AgencyB);
+        var refused = await Assert.ThrowsAsync<PossibleDuplicateVehicleException>(() => Send(new CreateVehicleCommand(Accord())));
+        Assert.True(refused.Blocked);
+        Assert.Equal(existing.Id, Assert.Single(refused.Matches).VehicleId);
+        Assert.DoesNotContain(Vin, refused.Message);
+
+        // Under Block no review or reason gets past it.
+        await Assert.ThrowsAsync<PossibleDuplicateVehicleException>(() => Send(new CreateVehicleCommand(
+            Accord(), ReviewedMatchVehicleIds: [existing.Id], NotDuplicateReason: "A different car")));
+    }
+
+    [Fact]
+    public async Task AnIndexedVin_WithADifferentMake_NeedsAReviewAndAReason_EvenUnderBlock()
+    {
+        ActAs(UserA, AgencyA);
+        var existing = await Send(new CreateVehicleCommand(Accord()));
+
+        var unreviewed = await Assert.ThrowsAsync<PossibleDuplicateVehicleException>(
+            () => Send(new CreateVehicleCommand(Accord(make: "TOYT"))));
+        Assert.False(unreviewed.Blocked);
+        Assert.True(unreviewed.ReasonRequired);
+        Assert.True(Assert.Single(unreviewed.Matches).HasConflicts);
+
+        var noReason = await Assert.ThrowsAsync<PossibleDuplicateVehicleException>(
+            () => Send(new CreateVehicleCommand(Accord(make: "TOYT"), ReviewedMatchVehicleIds: [existing.Id])));
+        Assert.True(noReason.ReasonMissing);
+
+        var created = await Send(new CreateVehicleCommand(Accord(make: "TOYT"),
+            ReviewedMatchVehicleIds: [existing.Id], NotDuplicateReason: "Cloned VIN on a stolen car"));
+        Assert.Equal(existing.Id, Assert.Single(created.CrossReferences).VehicleId);
+        Assert.Equal([VehicleDuplicateOverrideAudit.Actions.Created], await OverrideAuditActionsAsync());
+    }
+
+    [Fact]
+    public async Task UnderRequireReason_AnIndexedVin_IsAllowedWithAReason()
+    {
+        await SetAsync(AgencyB, ConfigurationKeys.VehicleDuplicateVinMatch, VehicleDuplicateVinMatchModes.RequireReason);
+        ActAs(UserA, AgencyA);
+        var existing = await Send(new CreateVehicleCommand(Accord()));
+
+        ActAs(UserB, AgencyB);
+        var refused = await Assert.ThrowsAsync<PossibleDuplicateVehicleException>(() => Send(new CreateVehicleCommand(Accord())));
+        Assert.False(refused.Blocked);
+        Assert.True(refused.VinIndexed);
+
+        await Send(new CreateVehicleCommand(Accord(), ReviewedMatchVehicleIds: [existing.Id], NotDuplicateReason: "Title shows a rebuilt vehicle"));
+        await using var db = CreateDb();
+        var payload = await db.AuditLogReadModels.Where(a => a.EventType == VehicleDuplicateOverrideAudit.EventType).Select(a => a.Payload).SingleAsync();
+        Assert.Contains("\"VIN\"", payload);
+        Assert.Contains("rebuilt", payload);
+        Assert.DoesNotContain(Vin, payload);
+    }
+
+    [Fact]
+    public async Task ACurrentPlateMatch_StopsTheCreateUntilReviewed_UnderConfirm_AndNotUnderAdvise()
+    {
+        ActAs(UserA, AgencyA);
+        var existing = await Send(new CreateVehicleCommand(Accord(null), Plate()));
+
+        var refused = await Assert.ThrowsAsync<PossibleDuplicateVehicleException>(
+            () => Send(new CreateVehicleCommand(Accord(OtherVin, make: "FORD", year: 2019) with { Model = "F150" }, Plate())));
+        Assert.False(refused.ReasonRequired);
+        var match = Assert.Single(refused.Matches);
+        Assert.Equal(MatchStrength.Strong, match.Strength);
+        Assert.Contains(match.Evidence, e => e.Code == VehicleMatchEvidence.SamePlateCurrent.Code);
+
+        await Send(new CreateVehicleCommand(Accord(OtherVin, make: "FORD", year: 2019), Plate(),
+            ReviewedMatchVehicleIds: [existing.Id]));
+
+        await SetAsync(AgencyB, ConfigurationKeys.VehicleDuplicateMatch, VehicleDuplicateMatchModes.Advise);
+        ActAs(UserB, AgencyB);
+        var advised = await Send(new CreateVehicleCommand(Accord(null, make: "CHEV", year: 2012), Plate()));
+        Assert.Equal(2, advised.CrossReferences.Count);
+        Assert.Equal(2, (await OverrideAuditActionsAsync()).Count);
+    }
+
+    [Fact]
+    public async Task UnderRequireReason_AStrongMatch_NeedsAReason_WhichMayNotRepeatTheVin()
+    {
+        await SetAsync(AgencyA, ConfigurationKeys.VehicleDuplicateMatch, VehicleDuplicateMatchModes.RequireReason);
+        ActAs(UserA, AgencyA);
+        var existing = await Send(new CreateVehicleCommand(Accord(null), Plate()));
+
+        var noReason = await Assert.ThrowsAsync<PossibleDuplicateVehicleException>(() => Send(new CreateVehicleCommand(
+            Accord(OtherVin, make: "FORD"), Plate(), ReviewedMatchVehicleIds: [existing.Id])));
+        Assert.True(noReason.ReasonMissing);
+
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => Send(new CreateVehicleCommand(
+            Accord(OtherVin, make: "FORD"), Plate(), ReviewedMatchVehicleIds: [existing.Id], NotDuplicateReason: $"VIN {OtherVin} differs")));
+        await Send(new CreateVehicleCommand(Accord(OtherVin, make: "FORD"), Plate(),
+            ReviewedMatchVehicleIds: [existing.Id], NotDuplicateReason: "Plate transferred to the new truck"));
+    }
+
+    [Fact]
+    public async Task ASaveThatSetsAnIndexedVin_IsRefused_AndOtherSavesAreNotMatched()
+    {
+        ActAs(UserA, AgencyA);
+        var first = await Send(new CreateVehicleCommand(Accord(), Plate()));
+        var second = await Send(new CreateVehicleCommand(Accord(null, make: "FORD"), Plate("XYZ987")));
+
+        var refused = await Assert.ThrowsAsync<PossibleDuplicateVehicleException>(
+            () => Send(new UpdateVehicleDetailsCommand(second.Id, Accord(make: "HOND"))));
+        Assert.True(refused.Blocked);
+        Assert.Equal(first.Id, Assert.Single(refused.Matches).VehicleId);
+
+        // A save that leaves the VIN alone is never stopped by a match, but still lists what it matches.
+        await Send(new RecordVehiclePlateCommand(second.Id, Plate("ABC1234") with { StateUnknown = false }));
+        var saved = await Send(new UpdateVehicleDetailsCommand(second.Id, Accord(null, make: "FORD") with { Model = "F150" }));
+        Assert.Contains(saved.CrossReferences, c => c.VehicleId == first.Id);
+    }
+
+    [Fact]
+    public async Task FindMatches_ShowsOnlyWhatTheCallerMaySee()
+    {
+        ActAs(UserA, AgencyA);
+        var shared = await Send(new CreateVehicleCommand(Accord(), Plate()));
+        var deleted = await Send(new CreateVehicleCommand(Accord(OtherVin, make: "FORD"), Plate("XYZ987")));
+        await Send(new SoftDeleteVehicleCommand(deleted.Id));
+        var removed = await Send(new CreateVehicleCommand(Accord(null, make: "CHEV"), Plate("RMV555")));
+        var removedPlate = Assert.Single((await Send(new GetVehicleByIdQuery(removed.Id)))!.Plates);
+        await Send(new RemoveVehiclePlateCommand(removed.Id, removedPlate.Id)); // A's only now (D1)
+
+        ActAs(UserB, AgencyB);
+        Assert.Equal(shared.Id, Assert.Single(await Send(new FindVehicleMatchesQuery(Vin: Vin))).VehicleId);
+        Assert.Equal(shared.Id, Assert.Single(await Send(new FindVehicleMatchesQuery(PlateNumber: "abc-1234", PlateStateCode: "TX"))).VehicleId);
+        Assert.Empty(await Send(new FindVehicleMatchesQuery(Vin: OtherVin)));
+        Assert.Empty(await Send(new FindVehicleMatchesQuery(PlateNumber: "XYZ987")));
+        Assert.Empty(await Send(new FindVehicleMatchesQuery(PlateNumber: "RMV555")));
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => Send(new FindVehicleMatchesQuery(PlateNumber: "AB")));
+
+        Assert.Null(await Send(new GetVehicleCrossReferencesQuery(deleted.Id)));
+        Assert.Null(await Send(new GetVehicleCrossReferencesQuery(removed.Id)));
+    }
+
+    [Fact]
+    public async Task CrossReferences_AndAPlateRecord_ListTheOtherVehiclesWithThatPlate()
+    {
+        ActAs(UserA, AgencyA);
+        var first = await Send(new CreateVehicleCommand(Accord(), Plate()));
+        var second = await Send(new CreateVehicleCommand(Accord(OtherVin, make: "FORD", year: 2019)));
+
+        var recorded = await Send(new RecordVehiclePlateCommand(second.Id, Plate()));
+        var reference = Assert.Single(recorded.CrossReferences);
+        Assert.Equal(first.Id, reference.VehicleId);
+        Assert.True(reference.HasConflicts); // a different make and year: the plate moved, or one entry is wrong
+
+        // As the same vehicle, though, they are not candidates: two different conforming VINs are two vehicles.
+        Assert.Empty((await Send(new GetVehicleCrossReferencesQuery(first.Id)))!);
+    }
+
+    [Fact]
+    public async Task PlateSearch_TakesAPattern_CurrentAndPastPlates_ButNeverRemovedOnesOrDeletedVehicles()
+    {
+        ActAs(UserA, AgencyA);
+        var current = await Send(new CreateVehicleCommand(Accord(), Plate("ABC1234")));
+        var past = await Send(new CreateVehicleCommand(Accord(OtherVin, make: "FORD"), Plate("ABX1299", current: false)));
+        var other = await Send(new CreateVehicleCommand(Accord(null, make: "CHEV"), Plate("ABC1234", state: "OK") with { StateUnknown = false }));
+        var deleted = await Send(new CreateVehicleCommand(Accord(null, make: "DODG"), Plate("ABZ1200")));
+        await Send(new SoftDeleteVehicleCommand(deleted.Id));
+        var withRemoved = await Send(new CreateVehicleCommand(Accord("2T1BURHE8JC123456", make: "TOYT"), Plate("ABQ1211")));
+        await Send(new RemoveVehiclePlateCommand(withRemoved.Id, Assert.Single((await Send(new GetVehicleByIdQuery(withRemoved.Id)))!.Plates).Id));
+
+        ActAs(UserB, AgencyB);
+        var found = await Send(new SearchVehiclesByPlateQuery("ab?12*"));
+        Assert.Equal(new[] { other.Id, past.Id, current.Id }.OrderBy(i => i), found.Items.Select(i => i.Id).OrderBy(i => i));
+        Assert.Equal(3, found.TotalCount);
+
+        Assert.Equal(current.Id, Assert.Single((await Send(new SearchVehiclesByPlateQuery("ABC 1234", "TX"))).Items).Id);
+
+        // A plate whose state was not known still fits a search by state: it may be that state's.
+        ActAs(UserA, AgencyA);
+        var unknownState = await Send(new CreateVehicleCommand(Accord(null, make: "BUIC"), Plate("ABK1255", state: null)));
+        ActAs(UserB, AgencyB);
+        Assert.Contains(unknownState.Id, (await Send(new SearchVehiclesByPlateQuery("ABK1255", "TX"))).Items.Select(i => i.Id));
+        Assert.Empty((await Send(new SearchVehiclesByPlateQuery("ABZ1200"))).Items);
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => Send(new SearchVehiclesByPlateQuery("A?C*")));
+    }
+
+    [Fact]
+    public async Task VinSearch_TakesTheWholeVinOrItsLastCharacters()
+    {
+        ActAs(UserA, AgencyA);
+        var accord = await Send(new CreateVehicleCommand(Accord()));
+        await Send(new CreateVehicleCommand(Accord(OtherVin, make: "FORD")));
+        var deleted = await Send(new CreateVehicleCommand(Accord("2T1BURHE4JC004352", make: "TOYT")));
+        await Send(new SoftDeleteVehicleCommand(deleted.Id));
+
+        ActAs(UserB, AgencyB);
+        Assert.Equal(accord.Id, Assert.Single((await Send(new SearchVehiclesByVinQuery(Vin.ToLowerInvariant()))).Items).Id);
+        Assert.Equal(accord.Id, Assert.Single((await Send(new SearchVehiclesByVinQuery("004352"))).Items).Id);
+        Assert.Empty((await Send(new SearchVehiclesByVinQuery("A004352X"))).Items);
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => Send(new SearchVehiclesByVinQuery("4352")));
+    }
+
+    [Fact]
+    public async Task NoVinOrPlate_ReachesTheOverrideAuditOrARefusal()
+    {
+        ActAs(UserA, AgencyA);
+        var existing = await Send(new CreateVehicleCommand(Accord(null), Plate()));
+        var refused = await Assert.ThrowsAsync<PossibleDuplicateVehicleException>(
+            () => Send(new CreateVehicleCommand(Accord(OtherVin, make: "FORD"), Plate())));
+        await Send(new CreateVehicleCommand(Accord(OtherVin, make: "FORD"), Plate(), ReviewedMatchVehicleIds: [existing.Id]));
+
+        await using var db = CreateDb();
+        var audit = string.Join("\n", await db.AuditLogReadModels.Select(a => a.Payload + " " + a.Message).ToListAsync());
+        foreach (var secret in new[] { OtherVin, "ABC1234" })
+        {
+            Assert.DoesNotContain(secret, refused.Message);
+            Assert.DoesNotContain(secret, audit);
+        }
+    }
+}
