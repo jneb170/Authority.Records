@@ -28,6 +28,7 @@ public sealed class PropertyOwnerFlowTests : MasterIndexHarness
     private static PropertyItemDetailsInput Laptop(string serial = "C02XK1234") => new()
     {
         PropertyDescriptionCode = "07",
+        IsIdentifiable = true,
         Make = "Apple",
         SerialNumberState = PropertySerialStates.Known,
         SerialNumber = serial

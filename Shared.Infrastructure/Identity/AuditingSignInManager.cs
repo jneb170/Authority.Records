@@ -1,0 +1,302 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using Modules.Records.Application.Abstractions.Audit;
+
+namespace Shared.Infrastructure.Identity;
+
+/// <summary>
+/// The application's <see cref="SignInManager{TUser}"/>: Identity's own, with every sign-in outcome written to the audit
+/// trail (roadmap 1.4, D13, CJIS AU-2 c (1)) and every new session given its own id, the <c>sid</c> claim (D16).
+/// </summary>
+/// <remarks>
+/// <para>
+/// Each Identity path, the sign-in page's, the second-factor page's, the demo's and <c>/api/v1/auth</c>'s, reaches the
+/// same few methods, so each outcome is recorded once: a refused password in <see cref="CheckPasswordSignInAsync"/>, a
+/// user name no account has in <see cref="PasswordSignInAsync(string, string, bool, bool)"/>, a password that needs a
+/// second factor in <see cref="PasswordSignInAsync(ApplicationUser, string, bool, bool)"/>, a refused second factor in the
+/// <c>TwoFactor…SignInAsync</c> methods, every session issued in <see cref="SignInWithClaimsAsync"/>, and every sign-out
+/// in <see cref="SignOutAsync"/>. A sign-out forced by the security-stamp check is recorded as a revoked session.
+/// </para>
+/// <para>
+/// A session is issued only once its row is written (see <see cref="SignInAuditRecorder"/>).
+/// </para>
+/// </remarks>
+public sealed class AuditingSignInManager(
+    UserManager<ApplicationUser> userManager,
+    IHttpContextAccessor contextAccessor,
+    IUserClaimsPrincipalFactory<ApplicationUser> claimsFactory,
+    IOptions<IdentityOptions> optionsAccessor,
+    ILogger<SignInManager<ApplicationUser>> logger,
+    IAuthenticationSchemeProvider schemes,
+    IUserConfirmation<ApplicationUser> confirmation,
+    SignInAuditRecorder audit)
+    : SignInManager<ApplicationUser>(userManager, contextAccessor, claimsFactory, optionsAccessor, logger, schemes, confirmation)
+{
+    /// <summary>The credentials the sign-in in progress presented, so the session it issues says how it began.</summary>
+    private static readonly AsyncLocal<string?> CredentialStep = new();
+
+    /// <summary>The principal the security-stamp check is rejecting, while it signs it out.</summary>
+    private static readonly AsyncLocal<ClaimsPrincipal?> Revoking = new();
+
+    /// <summary>
+    /// The authentication method the demo's passwordless sign-in names, so its session is recorded as a new one even in a
+    /// browser already signed in to the shared demo account.
+    /// </summary>
+    public const string DemoAuthenticationMethod = "demo";
+
+    /// <summary>
+    /// The sessions already recorded as revoked, so a stale cookie sent again and again (a client that ignores the
+    /// deletion) writes one row, not one per request. Kept for the cookie's lifetime, in this process.
+    /// </summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTime> RevokedSessions = new();
+    private static readonly TimeSpan RevokedSessionMemory = TimeSpan.FromHours(9);
+    private const int MaxRevokedSessions = 10_000;
+
+    private const string Password = "a password";
+    private const string Authenticator = "a password and an authenticator code";
+    private const string RecoveryCode = "a password and a recovery code";
+    private const string SecondFactor = "a password and a second factor";
+
+    /// <summary>
+    /// True while a sign-in call is in progress. The account-change audit skips what the sign-in rows already cover:
+    /// the failed-attempt count, the lockout end and the stamps a sign-in moves.
+    /// </summary>
+    public static bool IsSigningIn => CredentialStep.Value is not null;
+
+    /// <summary>Why the server, not the user, is ending the current session, while it signs it out.</summary>
+    private static readonly AsyncLocal<string?> EndedBecause = new();
+
+    /// <summary>Marks the sign-out <paramref name="principal"/>'s rejected security-stamp check is about to make.</summary>
+    internal static IDisposable RevokingSession(ClaimsPrincipal? principal)
+    {
+        var previous = Revoking.Value;
+        Revoking.Value = principal;
+        return new Restore(() => Revoking.Value = previous);
+    }
+
+    /// <summary>
+    /// Marks the sign-out the caller is about to make as the server ending the session, for <paramref name="reason"/>
+    /// ("the second factor was not presented in this session"), so its row is not read as the user signing out.
+    /// </summary>
+    public static IDisposable EndingSession(string reason)
+    {
+        var previous = EndedBecause.Value;
+        EndedBecause.Value = reason;
+        return new Restore(() => EndedBecause.Value = previous);
+    }
+
+    public override async Task<SignInResult> PasswordSignInAsync(
+        string userName, string password, bool isPersistent, bool lockoutOnFailure)
+    {
+        // Identity's own steps, with the unknown user recorded: its base method returns Failed without a word.
+        var user = await UserManager.FindByNameAsync(userName);
+        if (user is null)
+        {
+            await audit.RecordAnonymousAsync(AuthenticationActions.SignInFailed, "PasswordSignIn",
+                "Sign-in refused: no account has that user name.", attemptedName: userName);
+            return SignInResult.Failed;
+        }
+
+        return await PasswordSignInAsync(user, password, isPersistent, lockoutOnFailure);
+    }
+
+    public override async Task<SignInResult> PasswordSignInAsync(
+        ApplicationUser user, string password, bool isPersistent, bool lockoutOnFailure)
+    {
+        CredentialStep.Value = Password;
+        var result = await base.PasswordSignInAsync(user, password, isPersistent, lockoutOnFailure);
+        if (result.RequiresTwoFactor)
+        {
+            await audit.RecordAsync(AuthenticationActions.SecondFactorRequired, "PasswordSignIn", user,
+                "Password accepted; a second factor is required.");
+        }
+        return result;
+    }
+
+    public override async Task<SignInResult> CheckPasswordSignInAsync(ApplicationUser user, string password, bool lockoutOnFailure)
+    {
+        // Called by PasswordSignInAsync, and by itself where a caller only checks the password (the API's enrolment check).
+        CredentialStep.Value ??= Password;
+        var wasLockedOut = UserManager.SupportsUserLockout && await UserManager.IsLockedOutAsync(user);
+        var result = await base.CheckPasswordSignInAsync(user, password, lockoutOnFailure);
+        if (!result.Succeeded)
+            await RecordRefusalAsync(user, result, wasLockedOut, "CheckPasswordSignIn", "wrong password");
+        return result;
+    }
+
+    public override async Task<SignInResult> TwoFactorAuthenticatorSignInAsync(string code, bool isPersistent, bool rememberClient)
+    {
+        CredentialStep.Value = Authenticator;
+        return await SecondStepAsync("TwoFactorAuthenticatorSignIn", "the authenticator code was wrong",
+            () => base.TwoFactorAuthenticatorSignInAsync(code, isPersistent, rememberClient));
+    }
+
+    public override async Task<SignInResult> TwoFactorRecoveryCodeSignInAsync(string recoveryCode)
+    {
+        CredentialStep.Value = RecoveryCode;
+        // Read first: the second step's cookie may be gone by the time the session's row fails.
+        var user = await GetTwoFactorAuthenticationUserAsync();
+        try
+        {
+            return await SecondStepAsync("TwoFactorRecoveryCodeSignIn", "the recovery code was wrong",
+                () => base.TwoFactorRecoveryCodeSignInAsync(recoveryCode));
+        }
+        catch (AuditUnavailableException) when (user is not null)
+        {
+            // Identity redeems the code before it issues the session, and no session was issued: give the code back, or
+            // a user on their last code could not sign in until an administrator reset their authenticator.
+            try
+            {
+                await RestoreRecoveryCodeAsync(user, recoveryCode);
+            }
+            catch (Exception exception)
+            {
+                // The sign-in is still refused for its audit row (503 on the API), not for this.
+                Logger.LogError(exception, "A recovery code could not be given back after its sign-in was refused.");
+            }
+            throw;
+        }
+    }
+
+    /// <summary>Puts a recovery code back among the account's unused ones (Identity keeps them as one token).</summary>
+    private async Task RestoreRecoveryCodeAsync(ApplicationUser user, string recoveryCode)
+    {
+        const string store = "[AspNetUserStore]", codes = "RecoveryCodes";
+        var unused = await UserManager.GetAuthenticationTokenAsync(user, store, codes) ?? string.Empty;
+        var list = unused.Split(';', StringSplitOptions.RemoveEmptyEntries).ToList();
+        if (list.Contains(recoveryCode, StringComparer.Ordinal))
+            return;
+        list.Add(recoveryCode);
+        var result = await UserManager.SetAuthenticationTokenAsync(user, store, codes, string.Join(';', list));
+        if (!result.Succeeded)
+            throw new InvalidOperationException(string.Join("; ", result.Errors.Select(e => e.Code)));
+    }
+
+    public override async Task<SignInResult> TwoFactorSignInAsync(string provider, string code, bool isPersistent, bool rememberClient)
+    {
+        CredentialStep.Value = SecondFactor;
+        return await SecondStepAsync("TwoFactorSignIn", "the second factor was wrong",
+            () => base.TwoFactorSignInAsync(provider, code, isPersistent, rememberClient));
+    }
+
+    /// <summary>
+    /// Every session Identity issues comes through here. A new one gets a new <c>sid</c>; the same user's cookie issued
+    /// again outside a sign-in (a second factor enrolled or reset) keeps the one it has (D16).
+    /// </summary>
+    public override async Task SignInWithClaimsAsync(
+        ApplicationUser user, AuthenticationProperties? authenticationProperties, IEnumerable<Claim> additionalClaims)
+    {
+        additionalClaims = additionalClaims.ToList();
+        var current = Context.User;
+        var demo = additionalClaims.Any(c => c.Type == ClaimTypes.AuthenticationMethod && c.Value == DemoAuthenticationMethod);
+        var sameUser = CredentialStep.Value is null && !demo
+            && current.Identity?.IsAuthenticated == true
+            && string.Equals(UserManager.GetUserId(current), user.Id, StringComparison.Ordinal);
+        var sessionId = (sameUser ? current.FindFirstValue(AuditClaims.SessionId) : null) ?? SignInAuditRecorder.NewSessionId();
+
+        if (sameUser)
+        {
+            // Issued again after a second factor was enrolled (the session gains one) or reset (it loses it).
+            var hadSecondFactor = SignInSecurityOptions.IsMultiFactorSession(current);
+            var hasSecondFactor = additionalClaims.Any(c =>
+                c.Type == SignInSecurityOptions.AmrClaimType && c.Value == SignInSecurityOptions.MfaAmrValue);
+            var message = (hadSecondFactor, hasSecondFactor) switch
+            {
+                (false, true) => "Session issued again for the same sign-in, now with a second factor.",
+                (true, false) => "Session issued again for the same sign-in, now without a second factor.",
+                _ => "Session issued again for the same sign-in.",
+            };
+            await audit.RecordAsync(AuthenticationActions.SessionReissued, "SignInWithClaims", user, message, sessionId, issuesSession: true);
+        }
+        else
+        {
+            var how = CredentialStep.Value is { } step ? $"Signed in with {step}."
+                : demo ? "Signed in to the demo without a password."
+                : "Signed in without a password.";
+            await audit.RecordAsync(AuthenticationActions.SignIn, "SignInWithClaims", user, how, sessionId, issuesSession: true);
+        }
+
+        var claims = additionalClaims.Where(c => c.Type != AuditClaims.SessionId).Append(new Claim(AuditClaims.SessionId, sessionId));
+        await base.SignInWithClaimsAsync(user, authenticationProperties, claims);
+    }
+
+    public override async Task SignOutAsync()
+    {
+        var revoked = Revoking.Value;
+        var principal = revoked ?? Context.User;
+        if (principal.Identity?.IsAuthenticated == true)
+        {
+            if (revoked is null && EndedBecause.Value is { } reason)
+                await audit.RecordAsync(AuthenticationActions.SessionRevoked, "SignOut", principal, $"Session ended by the server: {reason}.");
+            else if (revoked is null)
+                await audit.RecordAsync(AuthenticationActions.SignOut, "SignOut", principal, "Signed out.");
+            else if (FirstRevocation(principal))
+                await audit.RecordAsync(AuthenticationActions.SessionRevoked, "SecurityStampValidation", principal,
+                    "Session ended by the server: the account changed, or can no longer sign in.");
+        }
+
+        await base.SignOutAsync();
+    }
+
+    /// <summary>True the first time this session (or, with no session id, this user's sessions) is revoked here.</summary>
+    private static bool FirstRevocation(ClaimsPrincipal principal)
+    {
+        var key = principal.FindFirstValue(AuditClaims.SessionId) is { } sid
+            ? $"sid:{sid}"
+            : $"user:{principal.FindFirstValue(ClaimTypes.NameIdentifier)}";
+        var now = DateTime.UtcNow;
+        if (RevokedSessions.Count >= MaxRevokedSessions)
+        {
+            foreach (var old in RevokedSessions.Where(e => now - e.Value > RevokedSessionMemory).Select(e => e.Key).ToList())
+                RevokedSessions.TryRemove(old, out _);
+        }
+
+        // Atomic: of two requests with the same stale cookie at once, only one writes the row.
+        if (RevokedSessions.TryAdd(key, now))
+            return true;
+        return RevokedSessions.TryGetValue(key, out var at) && now - at > RevokedSessionMemory
+            && RevokedSessions.TryUpdate(key, now, at);
+    }
+
+    private async Task<SignInResult> SecondStepAsync(string step, string wrong, Func<Task<SignInResult>> signIn)
+    {
+        var user = await GetTwoFactorAuthenticationUserAsync();
+        var wasLockedOut = user is not null && UserManager.SupportsUserLockout && await UserManager.IsLockedOutAsync(user);
+        var result = await signIn();
+        if (result.Succeeded)
+            return result;
+
+        if (user is null)
+        {
+            await audit.RecordAnonymousAsync(AuthenticationActions.SecondFactorFailed, step,
+                "Sign-in refused: the second step came after the first had expired.");
+        }
+        else
+        {
+            await RecordRefusalAsync(user, result, wasLockedOut, step, wrong);
+        }
+        return result;
+    }
+
+    private Task RecordRefusalAsync(ApplicationUser user, SignInResult result, bool wasLockedOut, string step, string wrong)
+    {
+        var secondStep = step != "CheckPasswordSignIn";
+        var (action, message) = result switch
+        {
+            { IsLockedOut: true } when wasLockedOut => (AuthenticationActions.LockedOut, "Sign-in refused: the account is locked out."),
+            { IsLockedOut: true } => (AuthenticationActions.LockedOut, $"Sign-in refused: {wrong}, and the account is now locked out."),
+            { IsNotAllowed: true } => (AuthenticationActions.NotAllowed, "Sign-in refused: the account may not sign in (deactivated)."),
+            _ => (secondStep ? AuthenticationActions.SecondFactorFailed : AuthenticationActions.SignInFailed, $"Sign-in refused: {wrong}."),
+        };
+        return audit.RecordAsync(action, step, user, message);
+    }
+
+    private sealed class Restore(Action restore) : IDisposable
+    {
+        public void Dispose() => restore();
+    }
+}

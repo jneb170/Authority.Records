@@ -22,7 +22,7 @@ namespace Modules.Records.Application.Citations.Queries.GetCitationsPage;
 [RequiresPermission(Permissions.CitationRead)]
 [Audited(AuditKind.List)]
 public sealed record GetCitationsPageQuery(
-    string? DescriptionContains = null,
+    [property: AuditRedact(AuditMask.FreeText)] string? DescriptionContains = null,
     DateTime? IssuedFrom = null,
     DateTime? IssuedTo = null,
     bool? IsIssued = null,

@@ -30,7 +30,7 @@ namespace Modules.Records.Application.Incidents.Queries.SearchIncidents;
 /// has.
 /// </param>
 public sealed record SearchIncidentsQuery(
-    string? Term,
+    [property: AuditRedact(AuditMask.FreeText)] string? Term,
     int PageNumber = 1,
     int PageSize = ListPaging.DefaultPageSize,
     bool ExcludeVoidedAndArchived = false)

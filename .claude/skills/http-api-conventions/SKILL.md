@@ -135,8 +135,9 @@ Wiring is in `Modules.Records.UI/Api/RecordsApi.cs`: `AddRecordsApi` (services, 
   jurisdiction. Do not add an `agencyId` parameter. A multi-agency user acts in their
   primary agency through the API.
 - The EF Core query filters do the scoping. Incidents, arrests and citations belong to
-  one agency; names and locations are shared by the jurisdiction's agencies (issue
-  #118). A record outside the caller's scope does not exist for the query, so it is a
+  one agency; names, locations and identifiable property items are shared by the
+  jurisdiction's agencies (issue #118), and a property item that cannot be told apart is its
+  entering agency's only (1.10, D6). A record outside the caller's scope does not exist for the query, so it is a
   404, never a 403: the API cannot tell "missing" from "not yours" and must not try.
   When a list query would answer an empty list for a parent the caller cannot see, read
   the parent first and answer 404 (`IncidentApiEndpoints.ListNarrativesAsync`).
@@ -156,12 +157,13 @@ in the remarks on `ApiProblems`:
 | 400 | `bad-request`, `antiforgery` | A body that is not valid JSON or does not bind; a missing or bad token |
 | 401 | `unauthenticated` | Not signed in |
 | 403 | `forbidden`, `mfa-required` | `AuthorizationBehavior` (and a lock takeover the agency's `LockTakeoverRoles` does not allow); a session without a second factor |
-| 404 | `not-found` | `ApiProblems.NotFound("incident")` (scope "agency"), `NotFound("name", "jurisdiction")` for the shared indices, or a handler's "Name record not found.", whose first word gives the record and the scope |
+| 404 | `not-found` | `ApiProblems.NotFound("incident")` (scope "agency"), `NotFound("name", "jurisdiction")` for the shared indices, or a handler's "Name record not found.", whose first word (or "Property item") gives the record and the scope |
 | 409 | the domain's `record.lock*` code | A lock refusal, with `lockedBy` and `canTakeOver` when another user holds it, and `takenOver` when the caller's own lock was taken over |
 | 409 | `record.lock.takeover.conflict` | A lock takeover that lost a race with another takeover or a save |
 | 409 | `concurrency` | `DbUpdateConcurrencyException` |
 | 409 | `configuration-changed` | A configuration import whose agency changed after its preview (`ImportAgencyConfigurationCommand.ConfigurationChangedCode`) |
 | 409 | `name.possible-duplicate`, `name.duplicate-blocked` | The name duplicate check (issue #128), with `matches`, `blocked`, `reasonRequired`, `reasonMissing` |
+| 409 | `property.possible-duplicate` | The property item duplicate check (1.10, D9), with `matches`, `reasonRequired`, `reasonMissing` |
 | 413 | `too-large` | A body over the route's `RequestSizeLimit`, which Kestrel applies (the configuration import's 1 MB); the test server does not, so test the endpoint's metadata |
 | 422 | the domain's code, or `refused` | Any other `DomainException`; an `InvalidOperationException` a handler wrote for the user |
 | 429 | `demo-limit`, `rate-limited` | The demo quota; the sign-in limit |
@@ -330,7 +332,7 @@ between (1.25 PR 5).
 - **Soft delete is `DELETE /{id}`** (204), restore `POST /{id}/restore`, under the type's
   delete permission. A deleted incident still reads, with `isDeleted` set, because the
   incident page shows it read-only and its read model keeps it; a deleted arrest, name,
-  location or narrative is a 404 on every route but restore until restored. A deleted list is offered only through a paged
+  location, property item or narrative is a 404 on every route but restore until restored. A deleted list is offered only through a paged
   query (`GET /incidents/deleted`).
 - **Read by record number** is `GET /{type}/by-number/{recordNumber:long}`, because the
   pages' addresses use record numbers and a client router will too.
@@ -340,7 +342,13 @@ between (1.25 PR 5).
   request before exposing it, and say in the PR which ones were fixed.
 - **Route on the command's own key.** The route carries the id the command is keyed on, so
   neither the body nor an ignored parent id chooses the record. A command keyed by a child
-  id gets the child's own route.
+  id gets the child's own route. Where the specification nests the child under its parent
+  instead (an entry of the property on an incident,
+  `/incidents/{id}/property/{involvementId}`), the endpoint reads the parent's list first and
+  answers 404 for a child that is not on the parent the route names
+  (`PropertyApiEndpoints.NotOnIncidentAsync`), so the parent id is never ignored. Once the
+  route's records are known to be there, a handler's "Location record not found." is about an
+  id in the body, not the route: `ApiProblems.ForReferencedRecord` answers it as a 422.
 
 ## Contracts
 

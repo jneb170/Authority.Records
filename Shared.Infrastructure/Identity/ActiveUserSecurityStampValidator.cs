@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -30,6 +31,16 @@ public sealed class ActiveUserSecurityStampValidator : SecurityStampValidator<Ap
         ILoggerFactory logger)
         : base(options, signInManager, logger)
     {
+    }
+
+    /// <summary>
+    /// A rejected principal is signed out by the base check; marking it first lets <see cref="AuditingSignInManager"/>
+    /// record that sign-out as a revoked session, not as the user's own (roadmap 1.4).
+    /// </summary>
+    public override async Task ValidateAsync(CookieValidatePrincipalContext context)
+    {
+        using (AuditingSignInManager.RevokingSession(context.Principal))
+            await base.ValidateAsync(context);
     }
 
     protected override async Task<ApplicationUser?> VerifySecurityStamp(ClaimsPrincipal? principal)

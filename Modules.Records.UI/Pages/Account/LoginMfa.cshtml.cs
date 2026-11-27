@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
@@ -19,8 +20,11 @@ public class LoginMfaModel : PageModel
     private readonly SignInManager<ApplicationUser> _signInManager;
     private readonly ILogger<LoginMfaModel> _logger;
 
-    public LoginMfaModel(SignInManager<ApplicationUser> signInManager, ILogger<LoginMfaModel> logger)
+    private readonly SignInAuditRecorder _signInAudit;
+
+    public LoginMfaModel(SignInManager<ApplicationUser> signInManager, ILogger<LoginMfaModel> logger, SignInAuditRecorder signInAudit)
     {
+        _signInAudit = signInAudit;
         _signInManager = signInManager;
         _logger = logger;
     }
@@ -48,12 +52,21 @@ public class LoginMfaModel : PageModel
     {
         ReturnUrl = returnUrl ?? Url.Content("~/");
 
-        if (!ModelState.IsValid)
-            return Page();
-
+        // Refusals decided here are attempts all the same (roadmap 1.4): the sign-in manager never sees them.
         var user = await _signInManager.GetTwoFactorAuthenticationUserAsync();
         if (user is null)
+        {
+            await _signInAudit.RecordAnonymousAsync(AuthenticationActions.SecondFactorFailed, "SecondFactorPage",
+                "Sign-in refused: the second step came without the first, or after it had expired.");
             return RedirectToPage("./Login", new { returnUrl = ReturnUrl });
+        }
+
+        if (!ModelState.IsValid)
+        {
+            await _signInAudit.RecordAsync(AuthenticationActions.SecondFactorFailed, "SecondFactorPage", user,
+                "Sign-in refused: the code was blank or not valid.");
+            return Page();
+        }
 
         var result = UseRecoveryCode
             ? await _signInManager.TwoFactorRecoveryCodeSignInAsync(NormalizeRecoveryCode(Input.Code))
