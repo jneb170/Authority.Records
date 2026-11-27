@@ -25,6 +25,12 @@ public sealed record PropertyInvolvementFacts
     /// <summary>Where it was recovered, found or seized: a location in the jurisdiction.</summary>
     public Guid? LocationId { get; init; }
 
+    /// <summary>
+    /// The owner this report records (D11): a name in the jurisdiction. A name link, so a merge, an
+    /// unmerge or a relink moves it. The shared item holds no owner.
+    /// </summary>
+    public Guid? OwnerNameId { get; init; }
+
     /// <summary>Damage, how it was found. Free text, so never put in an event.</summary>
     public string? Remarks { get; init; }
 
@@ -129,6 +135,9 @@ public sealed class PropertyInvolvement : InvolvementLink
     public bool IsValueUnknown { get; private set; }
     public Guid? ValueSourceId { get; private set; }
     public Guid? LocationId { get; private set; }
+
+    /// <summary>The owner this report records (D11); moved by <see cref="MoveOwnerLink"/>.</summary>
+    public Guid? OwnerNameId { get; private set; }
     public string? Remarks { get; private set; }
 
     public IReadOnlyList<PropertyInvolvementDrug> DrugLines => _drugLines;
@@ -181,6 +190,7 @@ public sealed class PropertyInvolvement : InvolvementLink
         if (facts.Value != Value || facts.IsValueUnknown != IsValueUnknown) changed.Add(nameof(Value));
         if (facts.ValueSourceId != ValueSourceId) changed.Add(nameof(ValueSourceId));
         if (facts.LocationId != LocationId) changed.Add(nameof(LocationId));
+        if (facts.OwnerNameId != OwnerNameId) changed.Add(nameof(OwnerNameId));
         if (!string.Equals(remarks, Remarks, StringComparison.Ordinal)) changed.Add(nameof(Remarks));
         if (!_drugLines.Select(d => d.ToLine()).SequenceEqual(lines)) changed.Add(nameof(DrugLines));
         if (changed.Count == 0)
@@ -191,6 +201,7 @@ public sealed class PropertyInvolvement : InvolvementLink
         IsValueUnknown = facts.IsValueUnknown;
         ValueSourceId = facts.ValueSourceId;
         LocationId = facts.LocationId;
+        OwnerNameId = facts.OwnerNameId;
         Remarks = remarks;
         if (changed.Contains(nameof(DrugLines)))
         {
@@ -201,6 +212,19 @@ public sealed class PropertyInvolvement : InvolvementLink
 
         AddDomainEvent(new PropertyInvolvementDetailsUpdatedDomainEvent(Id, PropertyItemId, OwnerType, OwnerId, changed, userId));
         return changed;
+    }
+
+    /// <summary>
+    /// Moves the owner link from one name to another, for a merge, an unmerge or a reviewer's
+    /// relink (D11). Refused when the link no longer points at <paramref name="fromNameId"/>.
+    /// </summary>
+    public void MoveOwnerLink(Guid fromNameId, Guid toNameId, Guid? mergeId, string? reason, Guid userId)
+    {
+        EnsureStillLinked();
+        NameLinkRules.EnsureMove(OwnerNameId, fromNameId, toNameId, "owner on this report");
+
+        OwnerNameId = toNameId;
+        AddDomainEvent(new NameLinkMovedDomainEvent(NameLinkRecordTypes.PropertyOwner, Id, fromNameId, toNameId, mergeId, reason, userId));
     }
 
     /// <summary>
@@ -299,6 +323,7 @@ public sealed class PropertyInvolvement : InvolvementLink
         IsValueUnknown = source.IsValueUnknown;
         ValueSourceId = source.ValueSourceId;
         LocationId = source.LocationId;
+        OwnerNameId = source.OwnerNameId;
         Remarks = source.Remarks;
         foreach (var line in source._drugLines)
             _drugLines.Add(new PropertyInvolvementDrug(Id, line.LineNumber, line.ToLine()));

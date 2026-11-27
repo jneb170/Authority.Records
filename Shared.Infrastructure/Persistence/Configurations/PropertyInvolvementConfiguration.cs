@@ -18,6 +18,13 @@ internal sealed class PropertyInvolvementConfiguration : IEntityTypeConfiguratio
 
         builder.Property(x => x.Remarks).HasMaxLength(PropertyInvolvement.RemarksMaxLength);
 
+        // D11: the owner this report records, a name link that merges move. Searched by owner.
+        builder.HasOne<Name>()
+               .WithMany()
+               .HasForeignKey(x => x.OwnerNameId)
+               .OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(x => x.OwnerNameId);
+
         // One item number per item per report; looked up when an item gets another role.
         builder.HasIndex(x => new { x.OwnerType, x.OwnerId, x.PropertyItemId });
 
