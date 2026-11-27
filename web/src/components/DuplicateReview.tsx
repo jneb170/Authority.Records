@@ -195,7 +195,14 @@ export function DuplicateReviewPanel({ problem, mode, isSending, onOpen, onConfi
           <MatchCard
             key={m.candidate.nameId}
             candidate={m.candidate}
-            actions={onOpen && <Button onPress={() => onOpen(m.candidate.nameId)}>Open this record</Button>}
+            actions={
+              // Not while the save or create is out: it would still land, a duplicate beside the record opened.
+              onOpen && (
+                <Button isDisabled={isSending} onPress={() => onOpen(m.candidate.nameId)}>
+                  Open this record
+                </Button>
+              )
+            }
           />
         ))}
       </MatchList>

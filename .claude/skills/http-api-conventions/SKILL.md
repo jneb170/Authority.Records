@@ -69,20 +69,26 @@ Wiring is in `Modules.Records.UI/Api/RecordsApi.cs`: `AddRecordsApi` (services, 
 
 - Every MediatR request carries `[RequiresPermission(...)]`, enforced by
   `Modules.Records.Application/Common/Behaviors/AuthorizationBehavior.cs` before the
-  handler runs. Its `UnauthorizedAccessException` becomes 403 `forbidden`. The endpoint
+  handler runs. Its `UnauthorizedAccessException` becomes 403 `forbidden`; when the
+  refused permission belongs to a module the agency switched off (or one whose module
+  depends on a switched-off one), it throws `ModuleSwitchedOffException` instead, which
+  becomes 403 `module-switched-off` naming the module (`module`, `moduleName`, and
+  `dependsOn`, `dependsOnName` when that is the cause). `/auth/me`'s `switchedOffModules`
+  lists the same, so a screen says "Arrests is switched off for this agency", not that the
+  user's role lacks it. A module limited to units the user is not in is not switched off:
+  that stays `forbidden`. The endpoint
   adds no role or permission check of its own, and no `[Authorize(Roles = ...)]`: a
   second check drifts from the first the day an agency edits its roles.
 - **A switched-off module, or one limited to units** (1.3, #284), takes its permissions away
   from everyone it does not cover. Its pages answer as not found, with "{Module} is switched
-  off for this agency" (the rule book). Its API routes answer 403 `forbidden` today, as for a
-  missing permission (`ModuleApiTests`), which a screen cannot tell from a role without the
-  permission (QA's report). **This is about to change:** the Permissions track is giving
-  them a problem code of their own that names the module, and listing the modules not
-  enabled on `/auth/me`. Its PR updates `ApiProblems`, `ModuleApiTests` and this note
-  together. Until then a client reads the enabled modules from `/auth/me`'s permissions. Its records leave
-  every other list and related-record view, and a count of them is `null` (withheld), never
-  0 ("Withheld counts" in the sprint rules). A client reads which modules are on from
-  `GET /api/v1/auth/me` (the permissions) and hides what it cannot use.
+  off for this agency" (the rule book). Its API routes answer 403 `module-switched-off` when
+  the agency switched the module off (above), and 403 `forbidden` when it is limited to units
+  the user is not in (`ModuleApiTests`, `OrganizationApiTests`). A handler that checks a further
+  permission itself refuses through `PermissionRefusal.For`, so it says the same. Its records leave every other list and related-record
+  view, and a count of them is `null` (withheld), never 0 ("Withheld counts" in the sprint
+  rules). A client reads which modules are off from `GET /api/v1/auth/me`
+  (`switchedOffModules`) and what the user holds from its permissions, and hides what it
+  cannot use.
 - Agencies edit what their roles hold (roadmap 1.3R), so a role may write a record but
   not read it. After a write, read the record back with `ApiRecordWrites.ReadBackAsync`
   and answer success without the body (201 with `CreatedRecordResponse`, or 204) rather
@@ -139,7 +145,7 @@ in the remarks on `ApiProblems`:
 | 400 | `validation` | FluentValidation, with `errors` keyed by the validator's property names (`Details.Description`, `LastOrBusinessName`), exactly as the UI receives them |
 | 400 | `bad-request`, `antiforgery` | A body that is not valid JSON or does not bind; a missing or bad token |
 | 401 | `unauthenticated` | Not signed in |
-| 403 | `forbidden`, `mfa-required` | `AuthorizationBehavior` (and a lock takeover the agency's `LockTakeoverRoles` does not allow); a session without a second factor |
+| 403 | `forbidden`, `module-switched-off`, `mfa-required` | `AuthorizationBehavior` (and a lock takeover the agency's `LockTakeoverRoles` does not allow); the request's module is switched off for the agency (403, not 404: the route and records exist, and the refusal is the agency's configuration, which its users may know); a session without a second factor |
 | 404 | `not-found` | `ApiProblems.NotFound("incident")` (scope "agency"), `NotFound("name", "jurisdiction")` for the shared indices, or a handler's "Name record not found.", whose first word (or "Property item") gives the record and the scope |
 | 409 | the domain's `record.lock*` code | A lock refusal, with `lockedBy` and `canTakeOver` when another user holds it, and `takenOver` when the caller's own lock was taken over |
 | 409 | `record.lock.takeover.conflict` | A lock takeover that lost a race with another takeover or a save |
