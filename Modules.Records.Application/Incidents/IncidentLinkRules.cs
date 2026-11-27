@@ -11,8 +11,9 @@ namespace Modules.Records.Application.Incidents;
 /// permanent record. The incident's own modify rule refuses both for the rest of what it says
 /// (<c>DefaultAuthorizationPolicy.EnsureCanModify</c>: its offenses, victims, offenders and charge links), with the same
 /// codes, <c>record.voided</c> and <c>record.archived</c>. Every path that adds or removes an
-/// <see cref="Domain.Entities.IncidentArrestLink"/> or <see cref="Domain.Entities.IncidentCitationLink"/> asks it, from
-/// either end, for only the links it actually adds or removes.
+/// <see cref="Domain.Entities.IncidentArrestLink"/> asks it (the arrest create and save, which the pages and the API
+/// send, and the link and unlink commands, which nothing sends today), for only the links it actually adds or removes.
+/// The citation paths (<see cref="Domain.Entities.IncidentCitationLink"/>) are the citations session's to add.
 /// </summary>
 internal static class IncidentLinkRules
 {
