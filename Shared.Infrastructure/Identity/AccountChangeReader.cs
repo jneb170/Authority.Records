@@ -282,7 +282,7 @@ internal sealed class AccountChangeReader(
             }
 
             case IdentityUserClaim<string> claim:
-                return new Change(AccountActions.ClaimChanged, $"Claim {claim.ClaimType} {verb}.", [UserSubject(claim.UserId)],
+                return new Change(AccountActions.ClaimChanged, $"Claim {Text(claim.ClaimType)} {verb}.", [UserSubject(claim.UserId)],
                     TargetKind.User, claim.UserId, Serialize([("ClaimType", claim.ClaimType), ("ClaimValue", claim.ClaimValue)]));
 
             case IdentityUserToken<string> token:
@@ -311,7 +311,7 @@ internal sealed class AccountChangeReader(
 
             case ApplicationUserAgency membership:
             {
-                var code = agencies.TryGetValue(membership.AgencyId, out var agency) ? agency.Code : membership.AgencyId.ToString();
+                var code = agencies.TryGetValue(membership.AgencyId, out var agency) ? Text(agency.Code) : membership.AgencyId.ToString();
                 return new Change(AccountActions.AgencyMembershipChanged,
                     entry.State == EntityState.Deleted ? $"Removed from agency {code}." : $"Added to agency {code}.",
                     [UserSubject(membership.UserId), AuditSubject.ById(AuditSubjects.Agency, membership.AgencyId)],
@@ -319,11 +319,11 @@ internal sealed class AccountChangeReader(
             }
 
             case Agency agency:
-                return await DescribeRecordAsync(entry, AccountActions.AgencyChanged, $"Agency {agency.Code}",
+                return await DescribeRecordAsync(entry, AccountActions.AgencyChanged, $"Agency {Text(agency.Code)}",
                     AuditSubject.ById(AuditSubjects.Agency, agency.Id), TargetKind.Agency, agency.Id.ToString(), cancellationToken);
 
             case Jurisdiction jurisdiction:
-                return await DescribeRecordAsync(entry, AccountActions.JurisdictionChanged, $"Jurisdiction {jurisdiction.Code}",
+                return await DescribeRecordAsync(entry, AccountActions.JurisdictionChanged, $"Jurisdiction {Text(jurisdiction.Code)}",
                     AuditSubject.ById(AuditSubjects.Jurisdiction, jurisdiction.Id), TargetKind.Jurisdiction, jurisdiction.Id.ToString(), cancellationToken);
 
             case IdentityRole role:
@@ -332,7 +332,7 @@ internal sealed class AccountChangeReader(
 
             case IdentityRoleClaim<string> roleClaim:
                 return new Change(AccountActions.RoleChanged,
-                    $"Role {roleNames.GetValueOrDefault(roleClaim.RoleId, roleClaim.RoleId)}: claim {roleClaim.ClaimType} {verb}.",
+                    $"Role {roleNames.GetValueOrDefault(roleClaim.RoleId, roleClaim.RoleId)}: claim {Text(roleClaim.ClaimType)} {verb}.",
                     [], TargetKind.None, null, Serialize([("ClaimType", roleClaim.ClaimType), ("ClaimValue", roleClaim.ClaimValue)]));
 
             default:
@@ -419,6 +419,9 @@ internal sealed class AccountChangeReader(
             : value;
 
     private string Serialize(IEnumerable<(string Name, object? Value)> values) => AuditCriteria.SerializeArguments(values, tokenizer);
+
+    /// <summary>Typed text quoted in a message (an agency's code, a claim's type), scrubbed as the payload's text is.</summary>
+    private string Text(string? value) => string.IsNullOrEmpty(value) ? string.Empty : AuditCriteria.ScrubFreeText(value, tokenizer);
 
     private static AuditSubject UserSubject(string userId) =>
         Guid.TryParse(userId, out var id) ? AuditSubject.ById(AuditSubjects.User, id) : new AuditSubject(AuditSubjects.User, null, null);
