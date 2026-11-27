@@ -88,6 +88,7 @@ UI service or /api endpoint → MediatR command/query → domain aggregate(s) vi
   - names
   - locations
   - property
+  - protection orders
   - picklists
   - charges
   - agency settings (1.26) and the settings and user names the React screens read
