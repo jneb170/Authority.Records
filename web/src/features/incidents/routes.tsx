@@ -13,7 +13,7 @@ import { IncidentScreen } from './IncidentScreen';
 import { listSearch, withDefaults } from './listSearch';
 
 const readable = ({ context }: { context: { user: Parameters<typeof requireRead>[0] } }) =>
-  requireRead(context.user, Permissions.incidentRead);
+  requireRead(context.user, Permissions.incidentRead, 'incidents');
 
 const list = createRoute({
   getParentRoute: () => signedInRoute,
