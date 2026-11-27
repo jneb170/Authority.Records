@@ -13,9 +13,6 @@ export interface OffenseRow {
   nibrsLabel: string | null | undefined;
   isActive: boolean;
   state: 'linked' | 'adding' | 'removing';
-  /** Only for a charge from the catalogue search (the linked list carries no dates). */
-  effectiveFrom?: string | null | undefined;
-  effectiveTo?: string | null | undefined;
 }
 
 export interface StagedCharges {
@@ -46,8 +43,6 @@ export function offenseRows(linked: readonly RecordCharge[], staged: StagedCharg
       nibrsLabel: c.nibrsLabel,
       isActive: c.isActive,
       state: 'adding',
-      effectiveFrom: c.effectiveFrom,
-      effectiveTo: c.effectiveTo,
     });
   return rows;
 }
@@ -83,20 +78,6 @@ export const toChargeChanges = (staged: StagedCharges): ChargeChanges => ({
 });
 
 export const hasStagedCharges = (staged: StagedCharges) => staged.add.length > 0 || staged.remove.length > 0;
-
-/**
- * Whether a charge from the catalogue was in effect on the date (yyyy-mm-dd, in the report's zone). The save does not
- * check effective dates (SaveIncidentPageHandler), so the screen warns; it never blocks. Unknown when either is missing.
- */
-export function inEffectOn(
-  row: Pick<OffenseRow, 'effectiveFrom' | 'effectiveTo'>,
-  date: string | undefined,
-): boolean | undefined {
-  if (!date || (row.effectiveFrom === undefined && row.effectiveTo === undefined)) return undefined;
-  if (row.effectiveFrom && date < row.effectiveFrom) return false;
-  if (row.effectiveTo && date > row.effectiveTo) return false;
-  return true;
-}
 
 /** The occurred-on field's date part: the charge search's effectiveOn. The field is already in the report's zone. */
 export const occurredOnDate = (occurredOnLocal: string) =>

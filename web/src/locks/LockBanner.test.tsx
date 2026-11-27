@@ -254,7 +254,10 @@ describe('LockBanner take-over', () => {
       canEdit: true,
       classicHref: '/incidents/10000/case',
     });
-    expect(screen.getByRole('link', { name: /classic view to take over/ })).toHaveAttribute('href', '/incidents/10000/case');
+    expect(screen.getByRole('link', { name: /classic view to take over/ })).toHaveAttribute(
+      'href',
+      '/incidents/10000/case',
+    );
     view.unmount();
 
     renderBanner({ routes: routes(), holder: { isYou: false }, canEdit: true, classicHref: '/incidents/10000' });

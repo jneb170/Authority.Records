@@ -21,10 +21,14 @@ public static class LockTakeoverRoles
     /// </summary>
     public static readonly IReadOnlyList<string> Eligible = RoleNames.Agency;
 
-    /// <summary>The roles among <paramref name="roles"/> that do not edit records in the agency.</summary>
+    /// <summary>
+    /// The roles among <paramref name="roles"/> that do not edit records in the agency, or do not see who holds a lock
+    /// (<see cref="Permissions.RecordsRead"/>, which a takeover needs: <c>LockTakeover.EnsureMayTakeOver</c>).
+    /// </summary>
     public static IReadOnlyList<string> NotEditingRecords(
         IEnumerable<string> roles, IAgencyRolePermissions agencyRoles, Guid agencyId)
-        => roles.Where(r => !agencyRoles.For(agencyId, r).Contains(Permissions.RecordsWrite)).ToList();
+        => roles.Where(r => agencyRoles.For(agencyId, r) is var held && !(held.Contains(Permissions.RecordsWrite) && held.Contains(Permissions.RecordsRead)))
+            .ToList();
 
     /// <summary>Who may take over when the agency has not chosen: supervisors and administrators.</summary>
     public static readonly IReadOnlyList<string> Default = [RoleNames.Supervisor, RoleNames.Admin];
