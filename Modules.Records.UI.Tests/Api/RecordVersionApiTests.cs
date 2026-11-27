@@ -13,7 +13,7 @@ namespace Modules.Records.UI.Tests.Api;
 /// </summary>
 public sealed class RecordVersionApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
 {
-    public static TheoryData<string> Areas => new() { "incidents", "arrests", "names", "locations", "narratives" };
+    public static TheoryData<string> Areas => new() { "incidents", "arrests", "citations", "names", "locations", "narratives" };
 
     [Theory]
     [MemberData(nameof(Areas))]
@@ -183,9 +183,9 @@ public sealed class RecordVersionApiTests(ApiTestHost host) : IClassFixture<ApiT
         using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
         var schemas = (await JsonAsync(await client.GetAsync("/api/v1/openapi.json"))).GetProperty("components").GetProperty("schemas");
 
-        foreach (var dto in new[] { "IncidentDto", "ArrestDto", "NameDto", "LocationDto", "NarrativeDto" })
+        foreach (var dto in new[] { "IncidentDto", "ArrestDto", "CitationDto", "NameDto", "LocationDto", "NarrativeDto" })
             Assert.True(schemas.GetProperty(dto).GetProperty("properties").TryGetProperty("version", out _), dto);
-        foreach (var request in new[] { "UpdateIncidentRequest", "UpdateArrestRequest", "UpdateNameRequest", "UpdateLocationRequest", "UpdateNarrativeRequest" })
+        foreach (var request in new[] { "UpdateIncidentRequest", "UpdateArrestRequest", "UpdateCitationRequest", "UpdateNameRequest", "UpdateLocationRequest", "UpdateNarrativeRequest" })
             Assert.True(schemas.GetProperty(request).GetProperty("properties").TryGetProperty("expectedVersion", out _), request);
     }
 
@@ -210,6 +210,12 @@ public sealed class RecordVersionApiTests(ApiTestHost host) : IClassFixture<ApiT
                 var nameId = await CreatePersonAsync(client);
                 var id = await CreateArrestAsync(client, nameId);
                 return new(id, (text, version) => new { nameId, arrestedAt = "2026-11-20T14:30:00", arrestNum = text[..Math.Min(text.Length, 20)], expectedVersion = version });
+            }
+            case "citations":
+            {
+                var id = await CreateCitationAsync(client);
+                var citationNum = (await JsonAsync(await client.GetAsync($"/api/v1/citations/{id}"))).GetProperty("citationNum").GetString();
+                return new(id, (text, version) => new { description = text, issueDate = "2026-11-20T14:30:00", citationNum, expectedVersion = version });
             }
             case "names":
             {
@@ -239,6 +245,7 @@ public sealed class RecordVersionApiTests(ApiTestHost host) : IClassFixture<ApiT
         {
             "incidents" => ("/api/v1/incidents?pageSize=200", (Func<JsonElement, JsonElement>)(body => body.GetProperty("page").GetProperty("items"))),
             "arrests" => ("/api/v1/arrests?pageSize=200", body => body.GetProperty("items")),
+            "citations" => ("/api/v1/citations?pageSize=200", body => body.GetProperty("items")),
             "names" => ($"/api/v1/names?nameContains={record.Marker}", body => body.GetProperty("items")),
             "locations" => ("/api/v1/locations?pageSize=200", body => body.GetProperty("items")),
             _ => ($"/api/v1/incidents/{record.IncidentId}/narratives", body => body),

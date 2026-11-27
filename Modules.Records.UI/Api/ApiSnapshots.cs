@@ -14,6 +14,8 @@ internal static class ApiSnapshots
 
     public static ArrestDto Mask(ArrestDto arrest) => arrest with { AtTimeOfName = Mask(arrest.AtTimeOfName) };
 
+    public static CitationDto Mask(CitationDto citation) => citation with { AtTimeOfName = Mask(citation.AtTimeOfName) };
+
     public static NameSnapshotDto? Mask(NameSnapshotDto? snapshot) => snapshot is null
         ? null
         : snapshot with
