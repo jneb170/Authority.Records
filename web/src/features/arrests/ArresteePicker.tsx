@@ -100,6 +100,7 @@ export function NameSearch({
   label = 'Change the arrestee',
   id = searchId,
   fieldError,
+  onTyped,
 }: {
   onChoose: (name: { id: string; label: string }) => void;
   onActivity?: (() => void) | undefined;
@@ -107,6 +108,8 @@ export function NameSearch({
   id?: string;
   /** A validation error for the arrestee, shown on the search. */
   fieldError?: string | undefined;
+  /** What is typed, when it is a name term (never an identifier): the new-name dialog starts from it. */
+  onTyped?: ((term: string) => void) | undefined;
 }) {
   const [text, setText] = useState('');
   const blocked = looksLikeIdentifier(text);
@@ -127,6 +130,7 @@ export function NameSearch({
         onInputChange={(value) => {
           setText(value);
           onActivity?.();
+          onTyped?.(safeNameTerm(value) ?? '');
         }}
         items={items}
         getKey={(n) => n.id}

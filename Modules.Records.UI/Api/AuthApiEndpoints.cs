@@ -184,8 +184,8 @@ public static class AuthApiEndpoints
         return TypedResults.NoContent();
     }
 
-    private static IResult GetCurrentUser(ClaimsPrincipal user, ICurrentUserContext currentUser) =>
-        TypedResults.Ok(Describe(user, currentUser));
+    private static IResult GetCurrentUser(ClaimsPrincipal user, ICurrentUserContext currentUser, IAgencyModules modules) =>
+        TypedResults.Ok(Describe(user, currentUser, modules));
 
     /// <summary>The principal the new session cookie carries, described as <c>/me</c> will describe it.</summary>
     private static async Task<CurrentUserResponse> DescribeAsync(
@@ -196,13 +196,15 @@ public static class AuthApiEndpoints
         var agencyId = GuidClaim(principal, "agency") ?? Guid.Empty;
         var userId = Guid.TryParse(user.Id, out var id) ? id : Guid.Empty;
         var permissions = Permissions.All.Where(p => rolePermissions.IsGrantedToUser(agencyId, agencyId, userId, p, principal.IsInRole)).ToArray();
-        return Describe(principal, permissions, DemoUserMatching.IsDemoPrincipal(principal, DemoEmail(configuration)));
+        var modules = signInManager.Context.RequestServices.GetRequiredService<IAgencyModules>();
+        return Describe(principal, permissions, DemoUserMatching.IsDemoPrincipal(principal, DemoEmail(configuration)), modules);
     }
 
-    private static CurrentUserResponse Describe(ClaimsPrincipal user, ICurrentUserContext currentUser) =>
-        Describe(user, Permissions.All.Where(currentUser.HasPermission).ToArray(), currentUser.IsDemoUser);
+    private static CurrentUserResponse Describe(ClaimsPrincipal user, ICurrentUserContext currentUser, IAgencyModules modules) =>
+        Describe(user, Permissions.All.Where(currentUser.HasPermission).ToArray(), currentUser.IsDemoUser, modules);
 
-    private static CurrentUserResponse Describe(ClaimsPrincipal user, IReadOnlyList<string> permissions, bool isDemo) => new(
+    private static CurrentUserResponse Describe(
+        ClaimsPrincipal user, IReadOnlyList<string> permissions, bool isDemo, IAgencyModules modules) => new(
         UserId: GuidClaim(user, ClaimTypes.NameIdentifier) ?? Guid.Empty,
         Email: user.FindFirst(ClaimTypes.Email)?.Value ?? user.FindFirst(ClaimTypes.Name)?.Value,
         DisplayName: user.FindFirst(RecordsUserClaimsPrincipalFactory.FullNameClaimType)?.Value,
@@ -210,7 +212,13 @@ public static class AuthApiEndpoints
         JurisdictionId: GuidClaim(user, "jurisdiction"),
         Roles: user.FindAll(ClaimTypes.Role).Select(c => c.Value).Order(StringComparer.Ordinal).ToArray(),
         Permissions: permissions,
-        IsDemoUser: isDemo);
+        IsDemoUser: isDemo,
+        SwitchedOffModules: SwitchedOffModules.Of(modules, GuidClaim(user, "agency") ?? Guid.Empty)
+            .Select(m => new SwitchedOffModuleResponse(
+                m.Module.Key, m.Module.Name,
+                m.Cause.Key == m.Module.Key ? null : m.Cause.Key,
+                m.Cause.Key == m.Module.Key ? null : m.Cause.Name))
+            .ToArray());
 
     private static Guid? GuidClaim(ClaimsPrincipal user, string type) =>
         Guid.TryParse(user.FindFirst(type)?.Value, out var id) ? id : null;

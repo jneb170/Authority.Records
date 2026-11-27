@@ -244,12 +244,17 @@ function ArrestEditor({
   // A fresh read (after a save, on focus, after Modify) replaces every value the user has not edited and keeps the
   // edits (formRefresh.ts). Only a new read resets; a change in what is staged does not, so a 204's cleared snapshot
   // is not replaced by the read before the save.
-  useRefreshFromRead(form, defaults);
+  // Paused while this screen's own save is out: its answer lands in the cache before it has finished, and a refresh
+  // then would end the form's submitting state and offer Save again (formRefresh.ts). The hook does not gate the
+  // buttons: Save, Release and their keys wait for `saving` as well as `isSubmitting`.
+  const [saving, setSaving] = useState(false);
+  useRefreshFromRead(form, defaults, { paused: saving });
   // The version the edit began from (record versions, #278): it follows each read until the first change, typed or
   // staged (an arrestee, primary, link or charge), so a save over someone else's (made while this user's lock had
   // lapsed) is refused with a 409 `concurrency` rather than putting these values over theirs.
-  // While this screen's own reset stands (a 204 whose read failed), the version is the one that reset gave, not the
-  // read's, which its own save has replaced; from the first change it stays, whatever read comes after.
+  // While this screen's own reset stands, the version is the one that reset gave (unknown after a 204 whose read
+  // failed), not the read's, which its own save may have replaced; from the first change it stays, whatever read
+  // comes after.
   const editBase = useEditBaseVersion(
     resetStands ? (resetTo.version ?? undefined) : (arrest.version ?? undefined),
     formState.isDirty || hasLinkChanges(links),
@@ -347,10 +352,7 @@ function ArrestEditor({
     }
   }, [autoModify, autoStarted, canEdit, heldByOther, lock]);
 
-  // The save's own flag: react-hook-form's isSubmitting turns false whenever the form is reset, and the save's own
-  // answer resets it (useRefreshFromRead) while the save still waits for its re-read, so Save and Release would come
-  // back and a second PUT could go out (answered 409 as if someone else had saved).
-  const [saving, setSaving] = useState(false);
+  // Set at once, so a second save in the same frame (a double press of a confirmation) does not start.
   const savingNow = useRef(false);
   const save = async (values: ArrestFormValues) => {
     if (savingNow.current) return;
@@ -554,7 +556,7 @@ function ArrestEditor({
     // Also while someone else holds the lock: the server's refusal names them and says whether a take-over is offered.
     modify: mayModify && !editing && !lock.takenOver ? () => void lock.startEditing() : undefined,
     save: editing && !formState.isSubmitting && !saving ? () => void submit() : undefined,
-    release: editing && !saving ? () => void release() : undefined,
+    release: editing && !formState.isSubmitting && !saving ? () => void release() : undefined,
   });
 
   // Leaving with unsaved edits asks first, also after the lock lapsed or was lost (the values wait for Modify again).

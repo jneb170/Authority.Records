@@ -23,7 +23,8 @@ public sealed class RecordAccess
         bool cases,
         bool names,
         bool locations,
-        bool protectionOrders)
+        bool protectionOrders,
+        bool release)
     {
         AgencyId = agencyId;
         UserId = userId;
@@ -34,6 +35,7 @@ public sealed class RecordAccess
         CanReadNames = names;
         CanReadLocations = locations;
         CanReadProtectionOrders = protectionOrders;
+        CanReadRelease = release;
     }
 
     /// <summary>The active agency; <see cref="Guid.Empty"/> matches no agency-owned record.</summary>
@@ -52,6 +54,9 @@ public sealed class RecordAccess
     /// <summary>The agency's protection orders (roadmap 1.18): the module switched on and <see cref="Permissions.ProtectionOrderRead"/> held.</summary>
     public bool CanReadProtectionOrders { get; }
 
+    /// <summary>The public information request log and release copies (roadmap 1.19, <see cref="Permissions.ReleaseRead"/>).</summary>
+    public bool CanReadRelease { get; }
+
     /// <summary>Access as the user's permissions give it, asked through <paramref name="hasPermission"/>.</summary>
     public static RecordAccess For(Guid agencyId, Guid userId, Func<string, bool> hasPermission)
     {
@@ -65,14 +70,15 @@ public sealed class RecordAccess
             incidents && hasPermission(Permissions.CaseRead),
             hasPermission(Permissions.NameRead),
             hasPermission(Permissions.LocationRead),
-            hasPermission(Permissions.ProtectionOrderRead));
+            hasPermission(Permissions.ProtectionOrderRead),
+            hasPermission(Permissions.ReleaseRead));
     }
 
     /// <summary>
     /// Every record type of <paramref name="agencyId"/>: what a context with no user-aware access sees (design time,
     /// tests that build a context by hand). The request guard still refuses a user without the permission.
     /// </summary>
-    public static RecordAccess AllOf(Guid agencyId, Guid userId = default) => new(agencyId, userId, true, true, true, true, true, true, true);
+    public static RecordAccess AllOf(Guid agencyId, Guid userId = default) => new(agencyId, userId, true, true, true, true, true, true, true, true);
 
     /// <summary>
     /// True when the user can read records of <paramref name="ownerType"/>, one of the owner types narratives,

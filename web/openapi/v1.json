@@ -4494,6 +4494,12 @@
             },
             "type": "array"
           },
+          "switchedOffModules": {
+            "items": {
+              "$ref": "#/components/schemas/SwitchedOffModuleResponse"
+            },
+            "type": "array"
+          },
           "userId": {
             "format": "uuid",
             "type": "string"
@@ -4507,7 +4513,8 @@
           "jurisdictionId",
           "roles",
           "permissions",
-          "isDemoUser"
+          "isDemoUser",
+          "switchedOffModules"
         ],
         "type": "object"
       },
@@ -9981,7 +9988,6 @@
       "ShiftRequest": {
         "properties": {
           "endsAt": {
-            "format": "time",
             "type": [
               "null",
               "string"
@@ -9994,7 +10000,6 @@
             ]
           },
           "startsAt": {
-            "format": "time",
             "type": [
               "null",
               "string"
@@ -10162,6 +10167,35 @@
         "required": [
           "suspensionReason",
           "reason"
+        ],
+        "type": "object"
+      },
+      "SwitchedOffModuleResponse": {
+        "properties": {
+          "dependsOn": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "dependsOnName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "key": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "dependsOn",
+          "dependsOnName"
         ],
         "type": "object"
       },
@@ -11247,7 +11281,6 @@
       "UpdateShiftRequest": {
         "properties": {
           "endsAt": {
-            "format": "time",
             "type": [
               "null",
               "string"
@@ -11264,7 +11297,6 @@
             ]
           },
           "startsAt": {
-            "format": "time",
             "type": [
               "null",
               "string"

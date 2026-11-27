@@ -56,6 +56,11 @@ public static class PermissionCatalog
         new(Permissions.RecordsDelete, "On every record", "Delete and restore narratives"),
         new(Permissions.RecordsPrint, "On every record", "Print incident, arrest and case reports and the name record; each print is logged"),
         new(Permissions.RecordsExport, "On every record", "Export records lists to CSV; each export is logged"),
+        new(Permissions.RecordsPseudonym, "On every record", "Record or withdraw a victim's pseudonym on an incident, which replaces the name on every copy that leaves"),
+        new(Permissions.ReleaseRead, "Records release", "View the records request log, its release copies and the files issued"),
+        new(Permissions.ReleaseWrite, "Records release", "Log records requests and work them: steps, status, assignment, closing"),
+        new(Permissions.ReleasePrepare, "Records release", "Prepare release copies: decide what each includes and withholds"),
+        new(Permissions.ReleaseIssue, "Records release", "Issue a release copy to the requester; it cannot be recalled"),
 
         new(Permissions.CaseRead, "Cases", "View cases"),
         new(Permissions.CaseWork, "Cases", "Work a case: activity, tasks, closure and suspension requests, prosecutor filings"),
