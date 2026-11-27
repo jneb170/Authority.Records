@@ -22,17 +22,24 @@ function sameValues(a: unknown, b: unknown): boolean {
  * `isDirty` false before it computes it again, and that render lets go of the edit's base version and the leave guard.
  * `keepDirty` keeps the dirty state as it was, so a read that now holds exactly what is on screen (the save's answer
  * was lost, or the same edit was saved in another tab) resets fully: nothing is left unsaved, and the base version
- * follows that read.
+ * follows that read. The errors the user is fixing (a refused save's field errors and summary) stay through a refresh.
+ *
+ * `paused` while the screen's own save is in flight: a save puts its answer in the cache before it has finished, and a
+ * refresh then would end the form's submitting state (`reset` always does), letting Save be pressed again with the
+ * version the save began from, refused as someone else's change. The save resets the form itself when it is done; the
+ * refresh runs again once `paused` is lifted.
  */
 export function useRefreshFromRead<T extends FieldValues>(
   form: { reset: UseFormReset<T>; getValues: UseFormGetValues<T> },
   defaults: T,
+  { paused = false }: { paused?: boolean } = {},
 ) {
   const { reset, getValues } = form;
   useEffect(() => {
-    reset(defaults, { keepDirtyValues: true, keepDirty: true });
-    if (sameValues(getValues(), defaults)) reset(defaults);
-  }, [defaults, reset, getValues]);
+    if (paused) return;
+    reset(defaults, { keepDirtyValues: true, keepDirty: true, keepErrors: true });
+    if (sameValues(getValues(), defaults)) reset(defaults, { keepErrors: true });
+  }, [defaults, reset, getValues, paused]);
 }
 
 /**

@@ -162,7 +162,10 @@ function IncidentEditor({
 
   // A fresh read of the record replaces every value the user has not edited, and keeps the edits and the dirty state
   // (components/formRefresh.ts; withLatest does the same for the save itself).
-  useRefreshFromRead(form, defaults);
+  // From Save to its end (the cache updated, the reads refreshed, the form reset): no refresh, and no second Save.
+  const [sending, setSending] = useState(false);
+  const sendingRef = useRef(false);
+  useRefreshFromRead(form, defaults, { paused: sending });
 
   // Renew the lock on input, as the Blazor page does on activity.
   useEffect(() => {
@@ -229,6 +232,10 @@ function IncidentEditor({
   };
 
   const save = async (values: IncidentFormValues, keepLock = false): Promise<boolean> => {
+    // Enter in a field, the hotkey and the button all come here: one save at a time.
+    if (sendingRef.current) return false;
+    sendingRef.current = true;
+    setSending(true);
     setSaveError(undefined);
     setUnplaced([]);
     setSaved(false);
@@ -258,6 +265,9 @@ function IncidentEditor({
         setSaveError(e);
       }
       return false;
+    } finally {
+      sendingRef.current = false;
+      setSending(false);
     }
   };
   const submit = handleSubmit(
@@ -295,7 +305,7 @@ function IncidentEditor({
     new: hasPermission(user, Permissions.incidentWrite) ? () => void navigate({ to: '/incidents/new' }) : undefined,
     // Also on a record someone else holds: the refusal names them and says whether this user may take over.
     modify: canEdit && !editing && !lock.takenOver ? () => void lock.startEditing() : undefined,
-    save: editing && !formState.isSubmitting ? () => void submit() : undefined,
+    save: editing && !formState.isSubmitting && !sending ? () => void submit() : undefined,
     release: editing ? () => void release() : undefined,
   });
 
@@ -420,7 +430,7 @@ function IncidentEditor({
         lock={lock}
         holder={holder}
         canEdit={canEdit}
-        isSaving={formState.isSubmitting}
+        isSaving={formState.isSubmitting || sending}
         onRelease={() => void release()}
         shortcuts={{
           modify: showBinding(bindings?.modify),

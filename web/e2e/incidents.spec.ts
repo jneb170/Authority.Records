@@ -188,3 +188,37 @@ test('a newer read landing while editing keeps the edit, and the save over it is
   await expect(page.getByText('Someone else changed this record')).toBeVisible();
   noErrors();
 });
+
+test('Save cannot be pressed again while the save is still refreshing the report', async ({ page }) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  await page.goto('/app/incidents/new');
+  await page.getByRole('textbox', { name: 'Description' }).fill(`One save ${Date.now()}`);
+  await page.getByRole('button', { name: /Create report/ }).click();
+  await expect(page.getByText('You are editing')).toBeVisible();
+  const id = new URL(page.url()).pathname.split('/').pop() ?? '';
+
+  // Hold the reads that follow the save, so the save stays in flight after its answer is in the cache.
+  const puts: string[] = [];
+  page.on('request', (r) => {
+    if (r.method() === 'PUT' && r.url().endsWith(`/api/v1/incidents/${id}`)) puts.push(r.url());
+  });
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(`**/api/v1/incidents/${id}`, async (route) => {
+    if (route.request().method() === 'GET' && puts.length > 0) await held;
+    await route.continue();
+  });
+
+  await page.getByRole('textbox', { name: 'Description' }).fill('Saved once.');
+  await page.keyboard.press('Alt+s');
+  await expect.poll(() => puts.length).toBe(1);
+  // The save's answer is in the cache, its re-read is held: another Save does nothing.
+  await page.keyboard.press('Alt+s');
+  await page.getByRole('textbox', { name: 'Description' }).press('Enter');
+  release();
+  await expect(page.getByText('Saved.')).toBeVisible();
+  expect(puts).toHaveLength(1);
+  await expect(page.getByText('Someone else changed this record')).toHaveCount(0);
+  noErrors();
+});
