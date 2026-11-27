@@ -224,9 +224,6 @@ internal static class AuditLogEntryFactory
             case IncidentAmendmentStartedDomainEvent started:
                 return new AuditLogMetadata("Information", "Incident", "AmendmentStarted",
                     Truncate($"Amendment of the approved report started. Reason: {started.Reason}", AuditMessageMaxLength));
-            case IncidentAmendedDomainEvent:
-                return new AuditLogMetadata("Information", "Incident", "Amended",
-                    "Changed in an amendment after approval; it needs approval again before it closes.");
         }
 
         // The court appearance and the earlier-hearing demand live on the offense details, which raise no events of

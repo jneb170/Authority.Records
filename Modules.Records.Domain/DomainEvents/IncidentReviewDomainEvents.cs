@@ -51,13 +51,3 @@ public sealed record IncidentAmendmentStartedDomainEvent(
     Guid UserId,
     string Reason)
     : DomainEvent;
-
-/// <summary>
-/// The first change in an amendment sent the approved report back for approval, where the agency requires
-/// re-approval after an amendment (<see cref="Common.ReviewStatuses.Amended"/>).
-/// </summary>
-public sealed record IncidentAmendedDomainEvent(
-    Guid IncidentId,
-    Guid AmendmentId,
-    Guid UserId)
-    : DomainEvent;

@@ -10,9 +10,8 @@ using Modules.Records.Domain.ValueObjects;
 namespace Modules.Records.Domain.Tests.Entities;
 
 /// <summary>
-/// Roadmap 1.1 PR 3: an approved report is taken for editing only in an amendment that records who, when and why
-/// (Documents/specs/1.1-report-approval.md, "Amendments"). The save-time freeze refuses a change without one; these
-/// tests hold the rules on the aggregate.
+/// Roadmap 1.1 PR 3a: an approved report is taken for editing in an amendment that records who, when and why
+/// (Documents/specs/1.1-report-approval.md, "Amendments"). Not enforced yet: a plain lock still works until PR 3c.
 /// </summary>
 public sealed class IncidentAmendmentTests
 {
@@ -22,15 +21,15 @@ public sealed class IncidentAmendmentTests
     private static readonly TimeSpan LockTimeout = TimeSpan.FromMinutes(10);
 
     [Fact]
-    public void An_approved_report_is_not_locked_without_a_reason()
+    public void Until_it_is_enforced_an_approved_report_is_still_locked_as_before()
     {
         var incident = ApprovedOpen();
 
-        var refused = Assert.Throws<DomainException>(() => incident.AcquireLock(Ctx(Officer), LockTimeout));
+        incident.AcquireLock(Ctx(Officer), LockTimeout);
 
-        Assert.Equal("incident.amendment.required", refused.Code);
-        Assert.False(incident.IsLocked);
+        Assert.Equal(Officer, incident.LockedByUserId);
         Assert.Empty(incident.Amendments);
+        Assert.True(incident.EditingNeedsAmendment);
     }
 
     [Fact]
@@ -111,7 +110,7 @@ public sealed class IncidentAmendmentTests
     }
 
     [Fact]
-    public void Releasing_the_lock_ends_the_amendment_and_the_next_edit_needs_a_reason_again()
+    public void Releasing_the_lock_ends_the_amendment()
     {
         var incident = ApprovedOpen();
         var amendment = incident.StartAmendment(Ctx(Officer), "Correct the address.", LockTimeout);
@@ -120,8 +119,9 @@ public sealed class IncidentAmendmentTests
 
         Assert.NotNull(amendment.EndedAtUtc);
         Assert.Null(incident.OpenAmendmentOf(Officer));
-        Assert.Equal("incident.amendment.required",
-            Assert.Throws<DomainException>(() => incident.AcquireLock(Ctx(Officer), LockTimeout)).Code);
+        // Taking the lock again is a new edit: it is not in the ended amendment.
+        incident.AcquireLock(Ctx(Officer), LockTimeout);
+        Assert.Null(incident.OpenAmendmentOf(Officer));
     }
 
     [Fact]
@@ -142,66 +142,32 @@ public sealed class IncidentAmendmentTests
     }
 
     [Fact]
-    public void A_change_is_noted_once_and_the_report_stays_approved_where_amendments_are_audited()
+    public void A_change_is_noted_once_on_the_open_amendment_and_the_report_stays_approved()
     {
         var incident = ApprovedOpen();
         var amendment = incident.StartAmendment(Ctx(Officer), "Correct the address.", LockTimeout);
         Assert.False(incident.ChangedAfterApproval);
 
-        incident.NoteAmendmentChange(Officer, requiresReapproval: false);
+        incident.NoteAmendmentChange(Officer);
         var first = amendment.FirstChangedAtUtc;
-        incident.NoteAmendmentChange(Officer, requiresReapproval: false);
+        incident.NoteAmendmentChange(Officer);
 
         Assert.NotNull(first);
         Assert.Equal(first, amendment.FirstChangedAtUtc);
         Assert.Equal(ReviewStatuses.Approved, incident.ReviewStatus);
         Assert.True(incident.ChangedAfterApproval);
-        Assert.Empty(incident.DomainEvents.OfType<IncidentAmendedDomainEvent>());
     }
 
     [Fact]
-    public void Where_the_agency_requires_re_approval_the_first_change_sends_the_report_back()
+    public void A_change_without_an_open_amendment_is_not_noted_on_anyone_elses()
     {
         var incident = ApprovedOpen();
-        var amendment = incident.StartAmendment(Ctx(Officer), "Add the second victim.", LockTimeout);
+        incident.NoteAmendmentChange(Officer);
+        Assert.False(incident.ChangedAfterApproval);
 
-        incident.NoteAmendmentChange(Officer, requiresReapproval: true);
-
-        Assert.Equal(ReviewStatuses.Amended, incident.ReviewStatus);
-        var amended = Assert.Single(incident.DomainEvents.OfType<IncidentAmendedDomainEvent>());
-        Assert.Equal((incident.Id, amendment.Id, Officer), (amended.IncidentId, amended.AmendmentId, amended.UserId));
-
-        // It needs approval again before it closes, and is submitted from Amended.
-        Assert.True(incident.CloseNeedsApproval(approvalRequiredNow: true));
-        Assert.True(ReviewStatuses.CanSubmitFrom(incident.ReviewStatus));
-    }
-
-    [Fact]
-    public void A_change_without_an_open_amendment_is_refused()
-    {
-        var incident = ApprovedOpen();
-
-        Assert.Equal("incident.amendment.required",
-            Assert.Throws<DomainException>(() => incident.NoteAmendmentChange(Officer, requiresReapproval: false)).Code);
-
-        incident.StartAmendment(Ctx(Officer), "Correct the address.", LockTimeout);
-        Assert.Equal("incident.amendment.required",
-            Assert.Throws<DomainException>(() => incident.NoteAmendmentChange(Investigator, requiresReapproval: false)).Code);
-    }
-
-    [Fact]
-    public void An_amended_report_submitted_and_withdrawn_is_amended_again_and_its_amendment_has_ended()
-    {
-        var incident = ApprovedOpen();
-        var amendment = incident.StartAmendment(Ctx(Officer), "Add the second victim.", LockTimeout);
-        incident.NoteAmendmentChange(Officer, requiresReapproval: true);
-
-        var review = incident.SubmitForReview(Ctx(Officer), 0, 0, LockTimeout);
-
-        Assert.NotNull(amendment.EndedAtUtc);
-        Assert.False(incident.IsLocked);
-        incident.WithdrawReview(review.Id, Ctx(Officer));
-        Assert.Equal(ReviewStatuses.Amended, incident.ReviewStatus);
+        var amendment = incident.StartAmendment(Ctx(Officer), "Correct the address.", LockTimeout);
+        incident.NoteAmendmentChange(Investigator);
+        Assert.Null(amendment.FirstChangedAtUtc);
     }
 
     [Fact]

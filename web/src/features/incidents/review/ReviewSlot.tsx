@@ -206,13 +206,6 @@ export function ReviewSlot({ incident, hold, zone, clock }: ReviewSlotProps) {
       {review.reviewStatus === 'Approved' && review.approvedAtUtc && (
         <p className={styles.reviewNote}>
           Approved{review.approvedByName ? ` by ${review.approvedByName}` : ''} on {when(review.approvedAtUtc)}.
-          {review.changedAfterApproval && <strong> Changed after approval in an amendment.</strong>} Changing it asks
-          why, and every change is in the audit trail.
-        </p>
-      )}
-      {review.reviewStatus === 'Amended' && (
-        <p className={styles.reviewNote}>
-          Changed in an amendment after approval: your agency approves it again before it closes.
         </p>
       )}
       {review.reviewStatus === 'Returned' && lastReturn && (
@@ -269,22 +262,6 @@ export function ReviewSlot({ incident, hold, zone, clock }: ReviewSlotProps) {
             </Button>
           ))}
         </div>
-      )}
-      {review.amendments.length > 0 && (
-        <details className={styles.reviewHistory}>
-          <summary>Amendments after approval ({review.amendments.length})</summary>
-          <ul className={styles.reviewAmendments}>
-            {review.amendments.map((a) => (
-              <li key={a.amendmentId}>
-                {when(a.startedAtUtc)}
-                {a.userName ? `, ${a.userName}` : ''}: <span className={styles.reviewComments}>{a.reason}</span>{' '}
-                <span className={styles.muted}>
-                  ({a.isOpen ? 'being changed now' : a.firstChangedAtUtc ? 'changed' : 'nothing changed'})
-                </span>
-              </li>
-            ))}
-          </ul>
-        </details>
       )}
       {review.history.length > 0 && (
         <details className={styles.reviewHistory}>

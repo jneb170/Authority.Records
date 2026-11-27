@@ -57,17 +57,6 @@ else if (_review is not null && Shown)
             {
                 <p class="mb-2 small">
                     Approved@(_review.ApprovedByName is null ? "" : $" by {_review.ApprovedByName}") on @Clock.Format(approvedAt, Clock.DateTimePattern, withZone: true)@(_review.ApprovalWasSelf ? ", by its author, as this agency allows" : "").
-                    @if (_review.ChangedAfterApproval)
-                    {
-                        <strong class="incident-review-amended">Changed after approval in an amendment.</strong>
-                    }
-                    Changing it asks why, and every change is in the audit trail.
-                </p>
-            }
-            else if (_review.ReviewStatus == ReviewStatuses.Amended)
-            {
-                <p class="mb-2 small incident-review-amended">
-                    Changed in an amendment after approval: this agency approves it again before it closes. Submit it when it is ready.
                 </p>
             }
             else if (_review.ReviewStatus is ReviewStatuses.NotSubmitted or ReviewStatuses.Reopened or ReviewStatuses.Amended && _review.ApprovalRequired)
@@ -114,25 +103,6 @@ else if (_review is not null && Shown)
                     <span class="small text-muted incident-review-why">@why</span>
                 }
             </div>
-
-            @if (_review.Amendments.Count > 0)
-            {
-                <details class="mt-3 incident-review-amendments">
-                    <summary class="small">Amendments after approval (@_review.Amendments.Count)</summary>
-                    <ul class="list-unstyled small mt-2 mb-0">
-                        @foreach (var amendment in _review.Amendments)
-                        {
-                            <li class="mb-1">
-                                @Clock.Format(amendment.StartedAtUtc, Clock.DateTimePattern, withZone: true), @(amendment.UserName ?? "—"):
-                                <span class="incident-review-amendment-reason">@amendment.Reason</span>
-                                <span class="text-muted">
-                                    (@(amendment.IsOpen ? "being changed now" : amendment.FirstChangedAtUtc is null ? "nothing changed" : "changed"))
-                                </span>
-                            </li>
-                        }
-                    </ul>
-                </details>
-            }
 
             @if (_review.History.Count > 0)
             {

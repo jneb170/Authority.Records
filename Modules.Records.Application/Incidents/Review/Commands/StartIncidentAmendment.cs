@@ -12,11 +12,15 @@ namespace Modules.Records.Application.Incidents.Review.Commands;
 /// Takes an approved incident report for editing (roadmap 1.1 PR 3): acquires its lock and opens an amendment with the
 /// reason, in one save. The reason is recorded on the report and in the audit trail; the save-time freeze then lets
 /// this user change the report while the amendment is open. A report that is not approved is locked as before
-/// (<c>AcquireIncidentLockCommand</c>). Returns the amendment's id.
+/// (<c>AcquireIncidentLockCommand</c>). Returns the amendment's id. Until PR 3c a plain lock on an approved report still
+/// works too: this records why, it does not yet stop a change without it.
 /// </summary>
 [RequiresPermission(Permissions.IncidentWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Incident, SubjectKey = nameof(IncidentId))]
-public sealed record StartIncidentAmendmentCommand(Guid IncidentId, string Reason) : IRequest<Guid>;
+public sealed record StartIncidentAmendmentCommand(
+    Guid IncidentId,
+    // Typed by the user: kept readable in the request's audit entry, with SSN- and phone-shaped runs tokenized.
+    [property: AuditRedact(AuditMask.FreeText)] string Reason) : IRequest<Guid>;
 
 public sealed class StartIncidentAmendmentValidator : AbstractValidator<StartIncidentAmendmentCommand>
 {
