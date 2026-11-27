@@ -8,6 +8,7 @@ using Modules.Records.Application.Incidents.Commands.TakeOverIncidentLock;
 using Modules.Records.Application.Locations.Commands.TakeOverLocationLock;
 using Modules.Records.Application.Names.Commands.TakeOverNameLock;
 using Modules.Records.Application.Narratives.Commands.TakeOverNarrativeLock;
+using Modules.Records.Application.PropertyItems.Commands.PropertyItemLocks;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Primitives;
@@ -42,6 +43,7 @@ public sealed class CanTakeOverRecordLockHandler(
         LockableRecord.Name => typeof(TakeOverNameLockCommand),
         LockableRecord.Location => typeof(TakeOverLocationLockCommand),
         LockableRecord.Narrative => typeof(TakeOverNarrativeLockCommand),
+        LockableRecord.PropertyItem => typeof(TakeOverPropertyItemLockCommand),
         _ => throw new ArgumentOutOfRangeException(nameof(record), record, null),
     };
 
@@ -63,6 +65,7 @@ public sealed class CanTakeOverRecordLockHandler(
                 LockableRecord.Name => await AllowedAsync(await LockTakeover.FindAsync(db.Names, id, tenant, cancellationToken)),
                 LockableRecord.Location => await AllowedAsync(await LockTakeover.FindAsync(db.Locations, id, tenant, cancellationToken)),
                 LockableRecord.Narrative => await AllowedAsync(await LockTakeover.FindAsync(db.Narratives, id, tenant, cancellationToken)),
+                LockableRecord.PropertyItem => await AllowedAsync(await LockTakeover.FindAsync(db.PropertyItems, id, tenant, cancellationToken)),
                 _ => false,
             };
         }
