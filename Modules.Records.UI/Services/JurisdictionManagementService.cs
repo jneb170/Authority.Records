@@ -34,15 +34,15 @@ public sealed class JurisdictionManagementService(IServiceScopeFactory scopes) :
         return jurisdiction;
     }
 
-    public async Task<bool> UpdateAsync(Guid id, string name, string state, string code)
+    public async Task<(bool Success, string? Error)> UpdateAsync(Guid id, string name, string state, string code)
     {
         await using var accounts = AccountsContextLease.Create(scopes);
         var authDb = accounts.Context;
         var jurisdiction = await authDb.Jurisdictions.FindAsync(id);
-        if (jurisdiction is null) return false;
+        if (jurisdiction is null) return (false, "Jurisdiction not found.");
         jurisdiction.Update(name, state, code);
         await authDb.SaveChangesAsync();
-        return true;
+        return (true, null);
     }
 
     public async Task<(bool Success, string? Error)> DeleteAsync(Guid id)

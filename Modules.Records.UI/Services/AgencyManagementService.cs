@@ -53,18 +53,19 @@ public sealed class AgencyManagementService(
         return await accounts.Context.Agencies.AsNoTracking().FirstOrDefaultAsync(a => a.Id == id);
     }
 
-    public async Task<bool> UpdateAsync(Guid id, string name, string code)
+    public async Task<(bool Success, string? Error)> UpdateAsync(Guid id, string name, string code)
     {
         await using var accounts = AccountsContextLease.Create(scopes);
         var authDb = accounts.Context;
+        // The reason, not a bare false: the audit trail records an out-of-agency refusal as one (roadmap 1.4, D15).
         if (!await CallerBelongsToAsync(authDb, id))
-            return false;
+            return (false, UserManagementService.OutsideYourAgencies);
 
         var agency = await authDb.Agencies.FindAsync(id);
-        if (agency is null) return false;
+        if (agency is null) return (false, "Agency not found.");
         agency.Update(name, code);
         await authDb.SaveChangesAsync();
-        return true;
+        return (true, null);
     }
 
     public async Task<(bool Success, string? Error)> DeleteAsync(Guid id)
