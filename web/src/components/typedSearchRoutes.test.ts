@@ -21,7 +21,7 @@ const user = {
   permissions: ['arrest.read', 'name.read', 'name.write', 'location.read'],
 } as unknown as CurrentUser;
 
-async function open(address: string) {
+async function open(address: string, as: CurrentUser = user) {
   const tree = (root.route as ReturnType<typeof createRootRoute>).addChildren([
     ...arrestRoutes,
     ...nameRoutes,
@@ -30,11 +30,16 @@ async function open(address: string) {
   const router = createRouter({
     routeTree: tree,
     history: createMemoryHistory({ initialEntries: [address] }),
-    context: { user } as never,
+    context: { user: as } as never,
   });
   await router.load();
   const match = router.state.matches.at(-1);
-  return { href: router.state.location.href, search: match?.search as Record<string, unknown> };
+  return {
+    href: router.state.location.href,
+    search: match?.search as Record<string, unknown>,
+    // One entry: the address with the text was replaced (the router replaces on a redirect), not left one Back away.
+    entries: router.history.length,
+  };
 }
 
 describe('a list address that carries typed text', () => {
@@ -44,12 +49,22 @@ describe('a list address that carries typed text', () => {
     ['/names/new?last=123-45-6789&dob=1990-01-01&type=Person', '6789', { type: 'Person' }],
     ['/locations?q=15th&city=Plano&zip=75074&place=Hall&sort=city', '15th', { sort: 'city' }],
   ])('%s is replaced by the list without it, and nothing typed is read from it', async (address, text, kept) => {
-    const { href, search } = await open(address);
+    const { href, search, entries } = await open(address);
+    expect(entries).toBe(1);
     expect(href).not.toContain(text);
     expect(href).not.toMatch(/[?&](q|ageMin|dobFrom|last|dob|city|zip|place)=/);
     expect(search).toMatchObject(kept);
     for (const key of ['q', 'ageMin', 'dobFrom', 'last', 'dob', 'city', 'zip', 'place'])
       expect(search[key]).toBeUndefined();
+  });
+
+  it('is cleaned for a user who may not open the list too, before "Page not found"', async () => {
+    const { href, entries } = await open('/names?q=Carter&type=Person', {
+      ...user,
+      permissions: ['arrest.read'],
+    } as CurrentUser);
+    expect(entries).toBe(1);
+    expect(href).not.toContain('Carter');
   });
 
   it('leaves an address with codes, sort and page alone', async () => {

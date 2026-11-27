@@ -19,8 +19,9 @@ const readable = ({ context }: { context: { user: Parameters<typeof requireRead>
 const list = createRoute({
   getParentRoute: () => signedInRoute,
   beforeLoad: (ctx) => {
-    readable(ctx);
+    // First: a page this user may not open still loses the typed text from its address.
     dropTypedFromAddress(ctx.location, arrestTypedKeys);
+    readable(ctx);
   },
   path: '/arrests',
   validateSearch: urlSearchWithout(arrestListSearch, arrestTypedKeys),

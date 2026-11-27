@@ -25,8 +25,9 @@ const list = createRoute({
   getParentRoute: () => signedInRoute,
   path: '/locations',
   beforeLoad: (ctx) => {
-    readable(ctx);
+    // First: a page this user may not open still loses the typed text from its address.
     dropTypedFromAddress(ctx.location, locationTypedKeys);
+    readable(ctx);
   },
   validateSearch: urlSearchWithout(locationListSearch, locationTypedKeys),
   component: function LocationListRoute() {

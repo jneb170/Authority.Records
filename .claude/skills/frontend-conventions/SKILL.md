@@ -92,8 +92,9 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
 - **Typed search text never goes in a URL** (#342): a name, an address, a date of birth, an age, height or weight, or
   a description is sent in the `POST /…/search` body, never a GET's query string, and the list keeps it in its
   history entry's state, never its search parameters, so Back and Forward still restore it but the address bar,
-  browser history and the server's logs never hold it. Codes (status, a picklist id), dates of a record (not of a
-  person), the sort and the page stay in the URL. Use `components/typedSearch.ts`: `useTypedSearch(list)` reads the
+  the URLs in browser history and the server's request logs never hold it (it is in the tab's session history state,
+  which the browser keeps with the tab, as the citation list's description is). Codes (status, a picklist id), dates
+  of a record (not of a person), the sort and the page stay in the URL. Use `components/typedSearch.ts`: `useTypedSearch(list)` reads the
   page's own entry (not the next one while a navigation away is pending), `typedSearchState(list, values)` is the
   `state` for a `navigate` or `Link` (no `values` keeps the search: a sort or page change), and `sameBurst` decides
   whether a typing pause replaces the entry of the burst's first pause (`burstGapMs`, after #365). Check a typed

@@ -26,8 +26,9 @@ const list = createRoute({
   getParentRoute: () => signedInRoute,
   path: '/names',
   beforeLoad: (ctx) => {
-    readable(ctx);
+    // First: a page this user may not open still loses the typed text from its address.
     dropTypedFromAddress(ctx.location, nameTypedKeys);
+    readable(ctx);
   },
   validateSearch: urlSearchWithout(nameListSearch, nameTypedKeys),
   component: function NameListRoute() {
@@ -41,8 +42,9 @@ const create = createRoute({
   getParentRoute: () => signedInRoute,
   path: '/names/new',
   beforeLoad: (ctx) => {
-    creatable(ctx);
+    // First: a page this user may not open still loses the typed text from its address.
     dropTypedFromAddress(ctx.location, newNameTypedKeys);
+    creatable(ctx);
   },
   validateSearch: urlSearchWithout(newNameSearch, newNameTypedKeys),
   component: function NewNameRoute() {
