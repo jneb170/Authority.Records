@@ -31,7 +31,8 @@ export function ProtectionOrderListScreen({ params }: { params: ProtectionOrderL
   const { data: page, error, isFetching } = useQuery(protectionOrderListQuery(params));
   const items = page?.items ?? [];
   const user = useCurrentUser();
-  const canCreate = hasPermission(user, Permissions.protectionOrderWrite);
+  // As the new order's route: write, and name.read for its parties.
+  const canCreate = hasPermission(user, Permissions.protectionOrderWrite) && hasPermission(user, Permissions.nameRead);
   const bindings = useShortcuts({
     new: canCreate ? () => void navigate({ to: '/protection-orders/new' }) : undefined,
   });

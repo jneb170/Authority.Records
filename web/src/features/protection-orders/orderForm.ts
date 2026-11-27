@@ -275,9 +275,15 @@ function partyInput(p: PartyValues, role: Schemas['ProtectionOrderPartyRole']): 
 /**
  * The order's details as the API takes them. Every field is sent (a save replaces every field). The restrained
  * person's address: the order's view withholds it when it is a protected person's (`withheld`); sent as null then, the
- * server keeps the stored one (UpdateProtectionOrderHandler), so a correction from this form never clears it.
+ * server keeps the stored one (UpdateProtectionOrderHandler), so a correction from this form never clears it. Its county
+ * code (`stored`), which the form does not show, goes back as stored while the county is unchanged.
  */
-export function toDetails(v: OrderFormValues, withheld = false): OrderDetails {
+export function toDetails(
+  v: OrderFormValues,
+  withheld = false,
+  stored: Schemas['PostalAddress'] | null | undefined = undefined,
+): OrderDetails {
+  const sameCounty = (stored?.county ?? '').trim().toLowerCase() === v.restrainedCounty.trim().toLowerCase();
   const address =
     withheld ||
     [v.restrainedStreet, v.restrainedCity, v.restrainedState, v.restrainedZip, v.restrainedCounty].every(
@@ -290,7 +296,7 @@ export function toDetails(v: OrderFormValues, withheld = false): OrderDetails {
           state: blank(v.restrainedState)?.toUpperCase() ?? null,
           zip: blank(v.restrainedZip),
           county: blank(v.restrainedCounty),
-          countyCode: null,
+          countyCode: sameCounty ? (stored?.countyCode ?? null) : null,
         };
   return {
     typeId: v.typeId,

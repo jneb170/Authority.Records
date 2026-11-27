@@ -94,8 +94,10 @@ export function OrderEditor({
     return () => subscription.unsubscribe();
   }, [watch, lock]);
 
-  // Mirrors [RequiresPermission(protection-order.write)] on the lock's take-over and the save; the server decides.
-  const canEdit = hasPermission(user, Permissions.protectionOrderWrite) && !outdated;
+  // Mirrors [RequiresPermission(protection-order.write)] on the lock's take-over and the save, and the save's own need
+  // of name.read for the parties (ProtectionOrderRules.ResolveAsync); the server decides.
+  const canEdit =
+    hasPermission(user, Permissions.protectionOrderWrite) && hasPermission(user, Permissions.nameRead) && !outdated;
   const canReadNames = hasPermission(user, Permissions.recordsRead);
   const { data: names } = useQuery({
     ...displayNamesQuery([order.lockedByUserId]),
@@ -121,12 +123,16 @@ export function OrderEditor({
         try {
           const updated = await saveProtectionOrder(
             order.id,
-            toDetails(values, order.restrainedAddressWithheld),
+            toDetails(values, order.restrainedAddressWithheld, order.restrainedAddress),
             baseVersion.current,
           );
-          if (updated && typeof updated === 'object' && 'id' in updated)
-            queryClient.setQueryData(protectionOrderKeys.detail(order.id), updated);
-          await queryClient.invalidateQueries({ queryKey: protectionOrderKeys.all });
+          const readBack = updated && typeof updated === 'object' && 'id' in updated;
+          if (readBack) queryClient.setQueryData(protectionOrderKeys.detail(order.id), updated);
+          // The save's answer is the order read back (one view in the access audit); reading it again would be another.
+          await queryClient.invalidateQueries({
+            queryKey: protectionOrderKeys.all,
+            predicate: (q) => !(readBack && q.queryKey[1] === 'detail' && q.queryKey[2] === order.id),
+          });
           reset(updated && typeof updated === 'object' && 'id' in updated ? orderValues(updated) : values);
           setSaved(true);
           await lock.stopEditing().catch(() => undefined);
