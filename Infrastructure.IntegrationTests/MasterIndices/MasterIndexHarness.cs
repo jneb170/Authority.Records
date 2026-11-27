@@ -72,6 +72,7 @@ public abstract class MasterIndexHarness : IDisposable
         services.AddSingleton<IUserLookupService>(new TestUserNames(UserNames));
         services.AddSingleton<ICaseAssigneeDirectory>(new NoCaseAssignees()); // OpenCaseCommand needs one
         services.AddSingleton<IMugshotStorageService>(StoredFiles); // the record prints read the agency's logo
+        services.AddSingleton<Modules.Records.Application.Release.Copies.IReleaseCopyRenderer>(new Release.TextReleaseCopyRenderer());
 
         Provider = services.BuildServiceProvider();
 
