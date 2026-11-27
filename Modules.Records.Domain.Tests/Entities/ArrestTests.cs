@@ -417,6 +417,12 @@ public sealed class ArrestTests
         Assert.Equal("record.locked", Assert.Throws<DomainException>(() => arrest.Delete(TestUserId, TimeSpan.FromMinutes(10))).Code);
         Assert.False(arrest.IsDeleted);
 
+        // Past Draft the refusal is that, not the lock: the lock lapses, the status does not.
+        var open = CreateArrest();
+        open.Open(CreateContext(), DefaultPolicy());
+        open.AcquireLock(CreateContext(Guid.NewGuid()), TimeSpan.FromMinutes(10));
+        Assert.Equal(Arrest.DeleteNotDraftCode, Assert.Throws<DomainException>(() => open.Delete(TestUserId, TimeSpan.FromMinutes(10))).Code);
+
         var deleted = CreateArrest();
         deleted.Delete(TestUserId, TimeSpan.FromMinutes(10));
         deleted.ClearDomainEvents();

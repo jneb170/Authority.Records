@@ -626,7 +626,7 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
 
     /// <summary>
     /// The owner's rule of 26 Nov 2026 (the conductor, from the Arrests (web) review): only a draft arrest is deleted, as
-    /// an incident (<c>incident.delete.not-draft</c>) and a citation are, by any holder of <c>arrest.delete</c>. A
+    /// an incident is (<c>incident.delete.not-draft</c>), by any holder of <c>arrest.delete</c>. A
     /// refused delete leaves the arrest as it was; a restore is not restricted.
     /// </summary>
     [Fact]
@@ -694,11 +694,14 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         await JsonAsync(await supervisor.PostAsync($"/api/v1/incidents/{linkedThenVoided}/void", new { reason = "Opened for the wrong call" }));
         await JsonAsync(await supervisor.PostAsync($"/api/v1/incidents/{alsoLinkedThenVoided}/void", new { reason = "Duplicate report" }));
 
-        static void Names(JsonElement problem, string code, Guid incidentId)
+        var numbers = new Dictionary<Guid, long>();
+        foreach (var incident in new[] { voided, archived, alsoLinkedThenVoided })
+            numbers[incident] = (await JsonAsync(await officer.GetAsync($"/api/v1/incidents/{incident}"))).GetProperty("recordNumber").GetInt64();
+        void Names(JsonElement problem, string code, Guid incidentId)
         {
             Assert.Equal(code, Problem.Code(problem));
             Assert.Equal(incidentId, problem.GetProperty("incidentId").GetGuid());
-            Assert.True(problem.GetProperty("incidentRecordNumber").GetInt64() > 0, problem.GetRawText());
+            Assert.Equal(numbers[incidentId], problem.GetProperty("incidentRecordNumber").GetInt64());
         }
         async Task RefusedAsync(object body, string code, Guid incidentId) =>
             Names(await Problem.ReadAsync(await officer.PutAsync($"/api/v1/arrests/{id}", body), HttpStatusCode.UnprocessableEntity), code, incidentId);
