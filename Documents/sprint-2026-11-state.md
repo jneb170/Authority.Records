@@ -808,3 +808,19 @@ what other decisions are needed: none block the sprint (theme pick, required che
   `router.tsx`, `navigation.tsx`, `permissions.ts`) does not restart the checks (asked by
   Names (web) for #287).
 - Restart replies still missing at 00:12: API-1, Incidents, Incidents (web).
+- 00:07 to 00:15: Incidents #304 (Blazor review screens) in CI; API-1 #297 merged
+  (4277eda7, defects), PR 7 locks next, then arrests parity, then "PR 15" POST searches;
+  Incidents (web) #302 merged (d9d7210f, narrative take-over), shell PR is **#308**
+  (`web/src/layout/areas.ts`: `requireRead` in each area route's `beforeLoad`,
+  `landingEntry`). **When #308 merges, tell the React tracks to add `requireRead`.**
+  All 17 restarted sessions have reported; none lost work.
+- 00:20 Config: the account takeover of a jurisdiction admin (no home agency) by the first
+  Admin of an agency they created is reachable on `master`, and #300's rule may pass it.
+  Sent to Permissions 00:21: one clause in `UserRoleAssignmentRule` (a user with no home
+  agency is managed by Super only), in #300 if it fits before 02:00, else first in the
+  next PR. QA to reproduce and re-run it.
+- **00:22 flaky required check** (QA, on 4277eda7): `web/e2e/incident-lifecycle.spec.ts:28`
+  fails about 1 run in 3 with a 404 console error; cause `LifecycleBar.tsx` removing the
+  readiness and review queries while their observers are mounted. Incidents (web) fixing
+  it now on #308 (20 local runs first); QA carries it if #308 cannot merge in half an
+  hour. Told all tracks at 00:25: a red crawl check on that test alone gets one re-run.
