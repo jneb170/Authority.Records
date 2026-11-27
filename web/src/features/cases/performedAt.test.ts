@@ -36,3 +36,12 @@ describe('"done on"', () => {
     expect(addDays('2026-11-27', 7)).toBe('2026-12-04');
   });
 });
+
+describe('the future check in a repeated hour', () => {
+  it('tests the occurrence that would be sent', () => {
+    // 01:20 CDT on fall-back day: 01:10 happened once already (CDT) but its standard-time twin is still ahead.
+    const now = Date.UTC(2026, 10, 1, 6, 20);
+    expect(checkPerformed('2026-11-01T01:10', 'earlier', zone, ask, now)).toBeUndefined();
+    expect(checkPerformed('2026-11-01T01:10', 'later', zone, ask, now)?.message).toBe('It cannot be in the future.');
+  });
+});

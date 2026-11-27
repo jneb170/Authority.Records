@@ -203,6 +203,7 @@ test('the work log: activity logged and struck, a task assigned and done, the fa
     .getByRole('form', { name: 'Strike: Neighborhood canvass' })
     .getByRole('button', { name: 'Strike entry' })
     .click();
+  await expect(page.locator(':focus')).toContainText('Entry struck.');
   await expect(log).toContainText('Struck');
   await expect(log).toContainText('Logged on the wrong case.');
 
@@ -227,6 +228,7 @@ test('the work log: activity logged and struck, a task assigned and done, the fa
   // A React Aria checkbox: its label is the hit area, as for a mouse user; Space works on the box from the keyboard.
   const witness = page.getByRole('checkbox', { name: /A witness to the offense/ });
   await expect(witness).toBeFocused();
+  await expect(witness).not.toBeChecked();
   await page.keyboard.press('Space');
   await expect(witness).toBeChecked();
   await page.getByRole('button', { name: 'Save factors' }).click();
@@ -237,8 +239,11 @@ test('the work log: activity logged and struck, a task assigned and done, the fa
   await expect(supplements.getByRole('textbox', { name: /^Title/ })).toHaveValue('Follow-up supplement');
   await supplements.getByRole('textbox', { name: /^Narrative/ }).fill('Bank statements show the card used twice.');
   await supplements.getByRole('button', { name: 'Write supplement' }).click();
-  await expect(page.getByRole('list', { name: 'Narratives' })).toContainText(
-    'Bank statements show the card used twice.',
-  );
+  const written = page
+    .getByRole('list', { name: 'Narratives' })
+    .getByRole('listitem')
+    .filter({ hasText: 'Bank statements show the card used twice.' });
+  await expect(written).toHaveCount(1);
+  await expect(written).toContainText('Supplement');
   noErrors();
 });

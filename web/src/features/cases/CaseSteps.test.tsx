@@ -72,7 +72,17 @@ function mount(detail: CaseDetail, user: CurrentUser) {
       />
     </QueryClientProvider>,
   );
-  return { ...view, client, u: userEvent.setup() };
+  const show = (next: CaseDetail) =>
+    view.rerender(
+      <QueryClientProvider client={client}>
+        <CaseSteps
+          detail={next}
+          user={user}
+          ctx={{ zone: 'America/Chicago', modes: { ambiguousLocalTime: 'Ask', nonexistentLocalTime: 'Reject' } }}
+        />
+      </QueryClientProvider>,
+    );
+  return { ...view, client, show, u: userEvent.setup() };
 }
 
 const active = (primary: string, over: Partial<CaseDetail> = {}) =>
@@ -213,6 +223,50 @@ describe('the case steps', () => {
     await u.click(screen.getByRole('button', { name: 'Suspend' }));
     expect(screen.getByText(/2 open tasks/)).toBeInTheDocument();
     expect(screen.getByText(/1 filing is a draft/)).toBeInTheDocument();
+  });
+});
+
+describe('a step whose subject changes while its form is open', () => {
+  const waitingOn = (r: CaseClosureRequest) =>
+    active('inv', { approval: { pending: r, returned: null, selfApprovalAllowed: false } });
+
+  it('closes an approval when another request is waiting now, and says so, sending nothing', async () => {
+    const { u, show } = mount(waitingOn(pending()), supervisor);
+    await u.click(screen.getByRole('button', { name: 'Approve closure' }));
+    expect(screen.getByRole('form', { name: 'Approve closure' })).toBeInTheDocument();
+    // The investigator withdrew it and asked again; a refetch brings the new one.
+    show(waitingOn(pending({ id: 'r2', dispositionLabel: 'Handled by patrol' })));
+    expect(await screen.findByText(/The request changed while the form was open/)).toBeInTheDocument();
+    expect(screen.queryByRole('form', { name: 'Approve closure' })).toBeNull();
+    expect(sent).toHaveLength(0);
+  });
+
+  it('asks before a form with typed text is dropped for another step', async () => {
+    const { u } = mount(active('inv'), supervisor);
+    await u.click(screen.getByRole('button', { name: 'Return to queue' }));
+    await u.type(screen.getByRole('textbox', { name: /Reason/ }), 'Wrong unit.');
+    await u.click(screen.getByRole('button', { name: 'Change status' }));
+    const dialog = screen.getByRole('alertdialog', { name: 'Discard what you typed?' });
+    await u.click(within(dialog).getByRole('button', { name: 'Keep typing' }));
+    expect(screen.getByRole('textbox', { name: /Reason/ })).toHaveValue('Wrong unit.');
+  });
+});
+
+describe('withdrawing a request', () => {
+  it('asks first, with the safe choice focused, then withdraws', async () => {
+    const { u } = mount(
+      active('me', {
+        approval: { pending: pending({ requestedByUserId: 'me' }), returned: null, selfApprovalAllowed: false },
+      }),
+      investigator,
+    );
+    await u.click(screen.getByRole('button', { name: 'Withdraw request' }));
+    const dialog = screen.getByRole('alertdialog', { name: 'Withdraw the request?' });
+    expect(within(dialog).getByRole('button', { name: 'Keep it' })).toHaveFocus();
+    expect(sent).toHaveLength(0);
+    await u.click(within(dialog).getByRole('button', { name: 'Withdraw request' }));
+    await waitFor(() => expect(sent[0]).toEqual({ route: 'withdraw', caseId: 'c1', body: undefined }));
+    expect(await screen.findByText('Request withdrawn.')).toBeInTheDocument();
   });
 });
 

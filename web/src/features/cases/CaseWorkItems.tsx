@@ -150,6 +150,7 @@ export function TaskActions({
         <StepForm
           key={open}
           formId={`case-task-${task.id}-${open}`}
+          keepDue={task.dueOn}
           spec={taskSpec(open, task)}
           detail={detail}
           user={user}

@@ -207,14 +207,6 @@ export const caseStepRoutes = {
     ),
 };
 
-/** The agency's activity and task types (the CaseActivityType picklist; a task's type is an activity type). */
-export const activityTypesQuery = queryOptions({
-  queryKey: ['picklists', 'CaseActivityType'],
-  queryFn: ({ signal }) =>
-    unwrap(() => api.GET('/api/v1/picklists/{type}', { signal, params: { path: { type: 'CaseActivityType' } } })),
-  staleTime: 10 * 60_000,
-});
-
 /** The report's narratives and supplements (records.read), for the case page and the "supplement it records" choice. */
 export const incidentNarrativesQuery = (incidentId: string) =>
   queryOptions({

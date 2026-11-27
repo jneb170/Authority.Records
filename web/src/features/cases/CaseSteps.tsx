@@ -3,7 +3,7 @@
 // server checks again (the investigator-or-supervisor rules, the agency's approval and screening settings), and its
 // refusal is shown in its words, the form and its values kept. A step answers the case read back, which replaces the
 // one on screen.
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useBlocker } from '@tanstack/react-router';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -19,8 +19,8 @@ import { StatusMessage } from '../../components/StatusMessage';
 import { SelectField } from '../../components/fields';
 import { applyServerErrors, ErrorSummary, fieldId, Form, FormTextField, serverFieldKey } from '../../components/form';
 import { claimFocus } from '../../layout/focusHeading';
+import { picklistQuery } from '../../api/lookups';
 import {
-  activityTypesQuery,
   assigneesQuery,
   caseKeys,
   caseloadQuery,
@@ -76,7 +76,7 @@ export interface StepValues {
   due: string;
 }
 
-/** The agency's zone and clock-change settings, for "done on"; "today" in its calendar, for a due date. */
+/** The agency's zone and clock-change settings, for "done on". */
 export interface StepContext {
   zone: string;
   modes: TimeModes;
@@ -257,12 +257,14 @@ export function stepSpec(step: CaseStep, detail: CaseDetail, mustAsk: boolean): 
 /** CaseActivity.MaxSummaryLength and CaseTask.MaxInstructionsLength (LogCaseActivityValidator, AssignCaseTaskValidator). */
 export const activityMaxLength = 2000;
 export const instructionsMaxLength = 500;
+/** CaseTask.MaxDaysAhead. */
+export const taskMaxDaysAhead = 366;
 
 /**
  * The Zod schema of a step's form: what the validators refuse empty, the lengths (Case.MaxReasonLength unless the step
  * says otherwise), "done on" against the agency's clock, and a due date not before today, as the classic form.
  */
-export function stepSchema(spec: StepSpec, ctx: StepContext, today: string) {
+export function stepSchema(spec: StepSpec, ctx: StepContext, today: string, keepDue?: string) {
   const field = (name: keyof StepValues, max = reasonMaxLength) => {
     const message = spec.required[name];
     const base = z.string().max(max, `At most ${max} characters.`);
@@ -280,7 +282,11 @@ export function stepSchema(spec: StepSpec, ctx: StepContext, today: string) {
       when: z.string(),
       whenChoice: z.enum(['', 'earlier', 'later']),
       narrative: z.string(),
-      due: field('due').refine((v) => !v || v >= today, 'The due date cannot be in the past.'),
+      // CaseTask.EnsureDueOn: not before today nor more than a year ahead, checked only when the date changes, so an
+      // overdue task can be handed to someone else as it is (CaseTask.Change).
+      due: field('due')
+        .refine((v) => !v || v === keepDue || v >= today, 'The due date cannot be in the past.')
+        .refine((v) => !v || v === keepDue || v <= addDays(today, taskMaxDaysAhead), 'At most a year ahead.'),
     })
     .superRefine((v, issues) => {
       if (!spec.fields.includes('when')) return;
@@ -311,7 +317,6 @@ const serverFields: Record<string, keyof StepValues> = {
   dueon: 'due',
 };
 
-/** The values a step's form opens with (CaseDetails.razor, StartAction). */
 /** Every field empty. */
 export const blankValues = (): StepValues => ({
   investigator: '',
@@ -327,6 +332,7 @@ export const blankValues = (): StepValues => ({
   due: '',
 });
 
+/** The values a step's form opens with (CaseDetails.razor, StartAction). */
 export function initialValues(step: CaseStep, detail: CaseDetail, userId: string, ctx: StepContext): StepValues {
   const s = detail.summary;
   const values: StepValues = { ...blankValues(), unit: s.assignedUnitId ?? '' };
@@ -342,7 +348,12 @@ export function initialValues(step: CaseStep, detail: CaseDetail, userId: string
     returned &&
     ((step === 'suspend' && returned.kind === 'Suspend') || (step === 'close' && returned.kind === 'Close'))
   )
-    return { ...values, code: returned.disposition, text: returned.reason };
+    return {
+      ...values,
+      // A code the form no longer offers (an arrest unlinked since, a clearance asked for elsewhere) is not kept.
+      code: codeOptions(step, detail).some((c) => c.code === returned.disposition) ? returned.disposition : '',
+      text: returned.reason,
+    };
   if (step === 'changeStatus') values.status = workingStatuses.find((w) => w !== s.status) ?? '';
   return values;
 }
@@ -354,10 +365,10 @@ export async function sendStep(
   v: StepValues,
   mustAsk: boolean,
   ctx: StepContext,
+  /** For approve and return: the request the form was opened on, as it was then (another one now is a 409). */
+  requestId = '',
 ): Promise<CaseDetail | undefined> {
   const caseId = detail.summary.id;
-  // Approve and return name the request they decide, as shown: another one waiting now is a 409 concurrency.
-  const requestId = detail.approval?.pending?.id ?? '';
   const blank = (x: string) => (x.trim() ? x.trim() : null);
   switch (step) {
     case 'approve':
@@ -468,43 +479,79 @@ export function doneMessage(step: CaseStep, detail: CaseDetail, v: StepValues, m
   }
 }
 
-/** The steps this screen builds (every one the classic toolbar has). */
-const builtSteps: ReadonlySet<CaseStep> = new Set<CaseStep>([
-  'logActivity',
-  'assignTask',
-  'approve',
-  'returnRequest',
-  'withdraw',
-  'screenIn',
-  'screenOut',
-  'assign',
-  'changeStatus',
-  'unassign',
-  'suspend',
-  'close',
-  'reopen',
-]);
-
 export function CaseSteps({ detail, user, ctx }: { detail: CaseDetail; user: CurrentUser; ctx: StepContext }) {
   const roles = caseRoles(user, detail);
-  const steps = caseSteps(user, detail).filter((s) => builtSteps.has(s));
-  const [open, setOpen] = useState<CaseStep>();
+  const steps = caseSteps(user, detail);
+  const queryClient = useQueryClient();
+  // The step open, and for approve and return the request it was opened on: the form decides that one, not whatever
+  // a later read shows (a request withdrawn and asked again while the form was open).
+  const [open, setOpen] = useState<{ step: CaseStep; requestId: string }>();
   const [done, setDone] = useState<string>();
+  const [notice, setNotice] = useState<string>();
+  const [withdrawing, setWithdrawing] = useState(false);
+  const [withdrawProblem, setWithdrawProblem] = useState<unknown>();
+  // What the open form has typed, and the step pressed while it had some: switching asks before it is dropped.
+  const dirty = useRef(false);
+  // The open form is sending: the read its own step brings back (the step gone, the request decided) is not a change
+  // made by someone else.
+  const sending = useRef(false);
+  const [switchTo, setSwitchTo] = useState<CaseStep | null>();
   const buttons = useRef(new Map<CaseStep, HTMLButtonElement | null>());
   const doneRef = useRef<HTMLDivElement>(null);
-  const toolbarId = useId();
 
   // The message takes the focus once it is on the page: the step's button may be gone with the step.
   useEffect(() => {
     if (done) claimFocus(doneRef.current);
   }, [done]);
 
-  const openSpec = open ? stepSpec(open, detail, roles.mustAsk) : undefined;
-  if (steps.length === 0 && !done) return null;
-  const close = (focus?: CaseStep) => {
+  // A read that takes the open step away, or shows another request than the one the form decides, closes it and says so.
+  const pendingId = detail.approval?.pending?.id ?? '';
+  const stale =
+    open !== undefined &&
+    (!steps.includes(open.step) ||
+      ((open.step === 'approve' || open.step === 'returnRequest') && pendingId !== open.requestId));
+  useEffect(() => {
+    if (!stale || sending.current) return;
     setOpen(undefined);
-    if (focus) buttons.current.get(focus)?.focus();
+    dirty.current = false;
+    setNotice(
+      pendingId
+        ? 'The request changed while the form was open: another one is waiting now. Read it before you decide.'
+        : 'The case changed while the form was open, and that step is no longer offered. Nothing was sent.',
+    );
+  }, [stale, pendingId]);
+
+  const start = (step: CaseStep | null) => {
+    setDone(undefined);
+    setNotice(undefined);
+    dirty.current = false;
+    if (step === 'withdraw') {
+      setOpen(undefined);
+      setWithdrawProblem(undefined);
+      setWithdrawing(true);
+    } else setOpen(step ? { step, requestId: pendingId } : undefined);
   };
+  const press = (step: CaseStep) => {
+    const next = open?.step === step ? null : step;
+    if (dirty.current) setSwitchTo(next);
+    else start(next);
+  };
+  const withdraw = async () => {
+    setWithdrawProblem(undefined);
+    try {
+      const answer = await caseStepRoutes.withdraw(detail.summary.id);
+      if (answer) queryClient.setQueryData(caseKeys.detail(detail.summary.id), answer);
+      await afterCaseChange(queryClient, detail.summary.id, !answer);
+      setWithdrawing(false);
+      setDone('Request withdrawn.');
+    } catch (e) {
+      setWithdrawing(false);
+      setWithdrawProblem(e);
+    }
+  };
+
+  const openSpec = open ? stepSpec(open.step, detail, roles.mustAsk) : undefined;
+  if (steps.length === 0 && !done && !notice && withdrawProblem === undefined) return null;
   return (
     <section className={styles.steps} aria-label="Case steps">
       {done && (
@@ -514,24 +561,34 @@ export function CaseSteps({ detail, user, ctx }: { detail: CaseDetail; user: Cur
           </StatusMessage>
         </div>
       )}
+      {notice && (
+        <StatusMessage kind="warning" dismissible onDismiss={() => setNotice(undefined)}>
+          {notice}
+        </StatusMessage>
+      )}
+      {withdrawProblem !== undefined && (
+        <ProblemMessage
+          error={withdrawProblem}
+          action="Could not withdraw the request"
+          onDismiss={() => setWithdrawProblem(undefined)}
+        />
+      )}
       {steps.length > 0 && (
-        <div role="toolbar" aria-label="Case actions" id={toolbarId} className={styles.toolbar}>
+        <div role="toolbar" aria-label="Case actions" className={styles.toolbar}>
           {steps.map((s) => {
             const spec = stepSpec(s, detail, roles.mustAsk);
             if (!spec) return null;
+            const isOpen = open?.step === s;
             return (
               <Button
                 key={s}
                 ref={(el: HTMLButtonElement | null) => {
                   buttons.current.set(s, el);
                 }}
-                variant={open === s ? 'primary' : 'secondary'}
-                aria-expanded={open === s}
-                aria-controls={open === s ? `case-step-${s}` : undefined}
-                onPress={() => {
-                  setDone(undefined);
-                  setOpen(open === s ? undefined : s);
-                }}
+                variant={isOpen ? 'primary' : 'secondary'}
+                aria-expanded={s === 'withdraw' ? undefined : isOpen}
+                aria-controls={isOpen ? `case-step-${s}` : undefined}
+                onPress={() => press(s)}
               >
                 {spec.label}
               </Button>
@@ -541,24 +598,62 @@ export function CaseSteps({ detail, user, ctx }: { detail: CaseDetail; user: Cur
       )}
       {openSpec && open && (
         <StepForm
-          key={`${open}-${detail.summary.id}`}
-          formId={`case-step-${open}`}
+          key={`${open.step}-${detail.summary.id}-${open.requestId}`}
+          formId={`case-step-${open.step}`}
           spec={openSpec}
           detail={detail}
           user={user}
           ctx={ctx}
-          initial={initialValues(open, detail, user.userId, ctx)}
-          codes={codeOptions(open, detail)}
-          warnings={<StepWarnings step={open} detail={detail} />}
-          send={(values) => sendStep(open, detail, values, roles.mustAsk, ctx)}
-          done={(values) => doneMessage(open, detail, values, roles.mustAsk, user.userId)}
-          onCancel={() => close(open)}
+          initial={initialValues(open.step, detail, user.userId, ctx)}
+          codes={codeOptions(open.step, detail)}
+          warnings={<StepWarnings step={open.step} detail={detail} />}
+          send={(values) => sendStep(open.step, detail, values, roles.mustAsk, ctx, open.requestId)}
+          done={(values) => doneMessage(open.step, detail, values, roles.mustAsk, user.userId)}
+          onDirtyChange={(d) => {
+            dirty.current = d;
+          }}
+          onSendingChange={(b) => {
+            sending.current = b;
+          }}
+          onCancel={() => {
+            const was = open.step;
+            dirty.current = false;
+            setOpen(undefined);
+            buttons.current.get(was)?.focus();
+          }}
           onDone={(message) => {
+            dirty.current = false;
+            sending.current = false;
             setOpen(undefined);
             setDone(message);
           }}
         />
       )}
+      <ConfirmDialog
+        isOpen={withdrawing}
+        title="Withdraw the request?"
+        confirmLabel="Withdraw request"
+        cancelLabel="Keep it"
+        onCancel={() => setWithdrawing(false)}
+        onConfirm={() => void withdraw()}
+      >
+        The request to {detail.approval?.pending?.kind === 'Suspend' ? 'suspend' : 'close'} the case is withdrawn and
+        the case stays open. You can ask again later.
+      </ConfirmDialog>
+      <ConfirmDialog
+        isOpen={switchTo !== undefined}
+        title="Discard what you typed?"
+        confirmLabel="Discard"
+        cancelLabel="Keep typing"
+        onCancel={() => setSwitchTo(undefined)}
+        onConfirm={() => {
+          const next = switchTo ?? null;
+          setSwitchTo(undefined);
+          start(next);
+        }}
+      >
+        The open form has not been sent.
+      </ConfirmDialog>
     </section>
   );
 }
@@ -580,6 +675,12 @@ export interface StepFormProps {
   done: (values: StepValues) => string;
   /** The form's heading: h2 for a step of the case, h3 for one on an item of a section (a task, an entry). */
   headingLevel?: 2 | 3;
+  /** A due date the form opened with, which may stay as it is even if it has passed (a task's change). */
+  keepDue?: string;
+  /** Told whenever the form gains or loses typed text, so whoever opened it can ask before closing it. */
+  onDirtyChange?: (dirty: boolean) => void;
+  /** Told when a send starts and when it fails (a send that succeeds ends in onDone). */
+  onSendingChange?: (sending: boolean) => void;
   onCancel: () => void;
   onDone: (message: string) => void;
 }
@@ -600,6 +701,9 @@ export function StepForm({
   send,
   done,
   headingLevel = 2,
+  keepDue,
+  onDirtyChange,
+  onSendingChange,
   onCancel,
   onDone,
 }: StepFormProps) {
@@ -607,7 +711,7 @@ export function StepForm({
   const caseId = detail.summary.id;
   const form = useForm<StepValues>({
     defaultValues: initial,
-    resolver: zodResolver(stepSchema(spec, ctx, detail.today)),
+    resolver: zodResolver(stepSchema(spec, ctx, detail.today, keepDue)),
     shouldFocusError: false,
   });
   const { control, handleSubmit, formState } = form;
@@ -617,6 +721,8 @@ export function StepForm({
 
   // Leaving with something typed asks first (frontend-conventions, "Unsaved changes").
   const unsaved = formState.isDirty && !sending;
+  useEffect(() => onDirtyChange?.(formState.isDirty), [formState.isDirty, onDirtyChange]);
+  useEffect(() => onSendingChange?.(sending), [sending, onSendingChange]);
   const blocker = useBlocker({ shouldBlockFn: () => unsaved, enableBeforeUnload: () => unsaved, withResolver: true });
 
   // The form's first field takes the focus when it opens (claimFocus, so the page heading does not take it back).
@@ -807,8 +913,16 @@ export async function afterCaseChange(
   caseId: string,
   rereadCase: boolean,
 ) {
-  const keys = [caseKeys.counts, caseKeys.queues, caseKeys.myTasks, caseKeys.caseload, caseKeys.filings(caseId)];
-  if (rereadCase) keys.push(caseKeys.detail(caseId) as unknown as (typeof keys)[number]);
+  const keys: readonly (readonly unknown[])[] = [
+    caseKeys.counts,
+    caseKeys.queues,
+    caseKeys.myTasks,
+    caseKeys.caseload,
+    caseKeys.filings(caseId),
+    // The case read by its incident's number (the incident screen's case card, the by-incident route).
+    ['cases', 'by-incident'],
+    ...(rereadCase ? [caseKeys.detail(caseId)] : []),
+  ];
   await Promise.all(keys.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
 }
 
@@ -951,7 +1065,7 @@ function UnitField({ user, ...props }: BoundSelectProps & { user: CurrentUser })
 
 /** The agency's activity types (the CaseActivityType picklist), by their value, as the commands take them. */
 function TypeField({ label, ...props }: BoundSelectProps & { label: string }) {
-  const types = useQuery(activityTypesQuery);
+  const types = useQuery(picklistQuery('CaseActivityType'));
   if (types.error) return <ProblemMessage error={types.error} action="Could not load the activity types" />;
   return (
     <BoundSelect

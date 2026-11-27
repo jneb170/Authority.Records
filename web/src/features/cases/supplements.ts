@@ -9,14 +9,23 @@ import { api, unwrap } from '../../api/client';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, type CurrentUser } from '../../auth/session';
 import type { CaseDetail } from './api';
-import { incidentNarrativesQuery } from './api';
-import { caseSteps } from './caseActions';
+import { caseKeys, incidentNarrativesQuery } from './api';
+import { caseRoles } from './caseActions';
 
-/** Whether a supplement may be written now: who logs work on the case, on a report still open or closed. */
+/**
+ * Who works the case for its supplements (IncidentNarrativeGuard.WorksTheCaseAsync): a case.supervise holder, or the
+ * primary investigator with case.work, while the case is not closed.
+ */
+function worksTheCase(user: CurrentUser, detail: CaseDetail): boolean {
+  const { isSupervisor, works, isPrimary } = caseRoles(user, detail);
+  return detail.summary.status !== 'Closed' && (isSupervisor || (works && isPrimary));
+}
+
+/** Whether a supplement may be written now: who works the case, with records.write, on a report open or closed. */
 export function maySupplement(user: CurrentUser, detail: CaseDetail, reportStatus: string | undefined): boolean {
   return (
     hasPermission(user, Permissions.recordsWrite) &&
-    caseSteps(user, detail).includes('logActivity') &&
+    worksTheCase(user, detail) &&
     (reportStatus === 'Open' || reportStatus === 'Closed')
   );
 }
@@ -40,14 +49,16 @@ export function supplementOwner(
       // A supplement is activity on the case: its clock, the queues, and what the prosecutor has not received.
       await onChanged();
     },
-    mayWrite: hasPermission(user, Permissions.recordsWrite) && hasPermission(user, Permissions.caseWork),
+    mayWrite: hasPermission(user, Permissions.recordsWrite) && worksTheCase(user, detail),
+    // An edit changes what the prosecutor has not received (CaseDisclosableItems): the case and its filings are read
+    // again ("detail" is their common prefix).
+    alsoInvalidates: [caseKeys.detail(detail.summary.id)],
     mayDelete: false,
     isEditing: maySupplement(user, detail, reportStatus),
     onActivity: () => undefined,
     noun: 'report',
     canEditItem: (n) =>
-      n.createdBy === user.userId &&
-      (reportStatus === 'Draft' || reportStatus === 'Open' || (reportStatus === 'Closed' && n.isSupplement)),
+      n.createdBy === user.userId && (reportStatus === 'Open' || (reportStatus === 'Closed' && n.isSupplement)),
     addLabel: 'Write supplement',
     defaultTitle: 'Follow-up supplement',
     // The case page has no Modify: supplements are written here directly, so the empty list never says to press it.

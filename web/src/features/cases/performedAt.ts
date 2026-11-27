@@ -34,7 +34,14 @@ export function checkPerformed(
     };
   if (r.kind === 'ambiguous' && (modes.ambiguousLocalTime ?? 'Ask') === 'Ask' && !occurrence)
     return { field: 'whenChoice', message: 'Choose which of the two times you mean.' };
-  const instant = r.kind === 'exact' ? r.instant : r.kind === 'nonexistent' ? r.shifted.instant : r.earlier.instant;
+  // The instant that would be sent: in a repeated hour the occurrence chosen, or the agency's default one.
+  const pick = occurrence || (modes.ambiguousLocalTime === 'AssumeStandard' ? 'later' : 'earlier');
+  const instant =
+    r.kind === 'exact'
+      ? r.instant
+      : r.kind === 'nonexistent'
+        ? r.shifted.instant
+        : (pick === 'later' ? r.later : r.earlier).instant;
   // The field is to the minute: the current minute is not in the future.
   if (instant > Math.floor(now / 60_000) * 60_000 + 59_999)
     return { field: 'when', message: 'It cannot be in the future.' };
