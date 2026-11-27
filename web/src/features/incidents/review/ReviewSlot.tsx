@@ -27,13 +27,14 @@ import styles from '../incidents.module.css';
 export const commentsMax = 2000;
 
 /** Why this user cannot submit from here right now, though the review read would let them. */
-export type SubmitHold = 'editing' | 'heldByOther';
+export type SubmitHold = 'editing' | 'lapsed' | 'heldByOther';
 
 export interface ReviewSlotProps {
   incident: Incident;
   /**
-   * Why submitting waits: the user is editing, taking the lock, or has unsaved values on screen (`editing`), or someone
-   * else holds the record (`heldByOther`). Undefined when nothing holds it back.
+   * Why submitting waits: the user is editing, taking the lock, or has unsaved values handed over (`editing`); the lock
+   * lapsed or was lost with the edit still on screen (`lapsed`); or someone else holds the record (`heldByOther`).
+   * Undefined when nothing holds it back.
    */
   hold?: SubmitHold;
   zone?: string;
@@ -224,7 +225,9 @@ export function ReviewSlot({ incident, hold, zone, clock }: ReviewSlotProps) {
         <p className={styles.reviewNote}>
           {hold === 'heldByOther'
             ? 'Someone else is editing this report. It can be submitted for review once they release it.'
-            : 'Save and release the report to submit it for review.'}
+            : hold === 'lapsed'
+              ? 'Modify again to save your changes, or show the newest version, before submitting it for review.'
+              : 'Save and release the report to submit it for review.'}
         </p>
       )}
       {why && <p className={styles.reviewNote}>{why}</p>}
@@ -377,10 +380,12 @@ function ReturnDialog({
     try {
       await onConfirm(trimmed);
     } catch (e) {
-      if (e instanceof ApiProblem && e.code === ProblemCodes.validation) {
-        setError(commentsError(e) ?? commentsRequired);
+      const onComments = e instanceof ApiProblem && e.code === ProblemCodes.validation ? commentsError(e) : undefined;
+      if (onComments) {
+        setError(onComments);
         field.current?.focus();
       } else {
+        // Any other refusal the dialog cannot fix on the field is shown in it as the server words it.
         setFailure(e); // offline, rate limited, the server failing: keep the comments, so they can be sent again
       }
     }
