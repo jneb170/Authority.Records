@@ -381,8 +381,10 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
         })
             await NameProfileRules.EnsurePicklistItemAsync(_dbContext, _tenantProvider, type, value, kept, field, cancellationToken);
 
-        await EnsureAddressAsync(input.PrimaryAddress, stored?.PrimaryLocationId, stored?.PrimaryLocationRecordNumber, "primary", jurisdictionId, cancellationToken);
-        await EnsureAddressAsync(input.SecondaryAddress, stored?.SecondaryLocationId, stored?.SecondaryLocationRecordNumber, "secondary", jurisdictionId, cancellationToken);
+        // The name's own addresses are copied with it as its picklist values are, so they need no location.read.
+        Guid?[] nameLocations = [name?.PrimaryLocationId, name?.SecondaryLocationId];
+        await EnsureAddressAsync(input.PrimaryAddress, stored?.PrimaryLocationId, stored?.PrimaryLocationRecordNumber, "primary", nameLocations, jurisdictionId, cancellationToken);
+        await EnsureAddressAsync(input.SecondaryAddress, stored?.SecondaryLocationId, stored?.SecondaryLocationRecordNumber, "secondary", nameLocations, jurisdictionId, cancellationToken);
     }
 
     /// <summary>
@@ -390,24 +392,28 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
     /// holds: a location in the jurisdiction with that record number, and no record number without a location.
     /// </summary>
     private async Task EnsureAddressAsync(
-        NameSnapshotAddressDto? address, Guid? storedLocationId, long? storedRecordNumber, string which, Guid jurisdictionId, CancellationToken cancellationToken)
+        NameSnapshotAddressDto? address, Guid? storedLocationId, long? storedRecordNumber, string which, Guid?[] nameLocations,
+        Guid jurisdictionId, CancellationToken cancellationToken)
     {
         if (address is null || (address.LocationId == storedLocationId && address.LocationRecordNumber == storedRecordNumber))
             return;
 
         if (address.LocationId is { } locationId)
-            await EnsureLocationAsync(locationId, address.LocationRecordNumber, jurisdictionId, $"The {which} address's location was not found.", cancellationToken);
+            await EnsureLocationAsync(locationId, address.LocationRecordNumber, jurisdictionId, $"The {which} address's location was not found.", cancellationToken,
+                requireRead: !nameLocations.Contains(locationId));
         else if (address.LocationRecordNumber is not null)
             throw new InvalidOperationException($"The {which} address's location record number was sent without the location.");
     }
 
     /// <summary>
     /// A location in the jurisdiction, with <paramref name="recordNumber"/> when one is given, newly chosen by a user who
-    /// may read locations (the page's location picker asks for that permission).
+    /// may read locations (the page's location picker asks for that permission), unless <paramref name="requireRead"/> is
+    /// false: an address the linked name itself holds, copied with it.
     /// </summary>
-    private async Task EnsureLocationAsync(Guid locationId, long? recordNumber, Guid jurisdictionId, string message, CancellationToken cancellationToken)
+    private async Task EnsureLocationAsync(Guid locationId, long? recordNumber, Guid jurisdictionId, string message, CancellationToken cancellationToken,
+        bool requireRead = true)
     {
-        if (!_dbContext.Access.CanReadLocations || !await _dbContext.Locations.AsNoTracking().AnyAsync(
+        if ((requireRead && !_dbContext.Access.CanReadLocations) || !await _dbContext.Locations.AsNoTracking().AnyAsync(
                 l => l.Id == locationId && l.JurisdictionId == jurisdictionId && (recordNumber == null || l.RecordNumber == recordNumber),
                 cancellationToken))
             throw new InvalidOperationException(message);

@@ -742,6 +742,30 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         Assert.Equal(JsonValueKind.Null, stored.GetProperty("defendantNameId").ValueKind);
         Assert.Equal(JsonValueKind.Null, stored.GetProperty("atTimeOfName").ValueKind);
 
+        // A role that may read names but not locations may still copy a name's own address with it, as the save copies it
+        // when no snapshot is sent.
+        var namesOnly = Guid.NewGuid();
+        await host.SetAgencyRolePermissionsAsync(namesOnly, RoleNames.Officer,
+            RolePermissions.For(RoleNames.Officer).Where(p => p != Permissions.LocationRead).ToArray());
+        using var namesReader = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, namesOnly));
+        var homeNumber = (await JsonAsync(await colleague.GetAsync($"/api/v1/locations/{locationId}"))).GetProperty("recordNumber").GetInt64();
+        var housed = await JsonAsync(await colleague.PostAsync("/api/v1/names", new
+        {
+            nameType = "Person", lastOrBusinessName = $"Housed{Guid.NewGuid():N}", firstName = "Lee", primaryLocationId = locationId,
+        }), HttpStatusCode.Created);
+        var housedId = housed.GetProperty("name").GetProperty("id").GetGuid();
+        var own = await CreateCitationAsync(namesReader);
+        var copied = await JsonAsync(await namesReader.PutAsync($"/api/v1/citations/{own}", Save(new
+        {
+            description = "Speeding", issueDate = "2026-11-20T14:30:00", defendantNameId = housedId,
+            atTimeOfName = new { nameType = "Person", lastOrBusinessName = "Housed", primaryAddress = new { locationId, locationRecordNumber = homeNumber, address = "Home" } },
+        })));
+        Assert.Equal(locationId, copied.GetProperty("atTimeOfName").GetProperty("primaryAddress").GetProperty("locationId").GetGuid());
+        await Problem.ReadAsync(await namesReader.PutAsync($"/api/v1/citations/{own}", Save(new
+        {
+            description = "Speeding", issueDate = "2026-11-20T14:30:00", defendantNameId = housedId, locationId,
+        })), HttpStatusCode.UnprocessableEntity);
+
         // Another agency's charge is not offered by the page's charge search, so it is not linked.
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
         var citation = await CreateCitationAsync(officer);
