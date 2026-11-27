@@ -507,7 +507,6 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         return (long)(await count.ExecuteScalarAsync())!;
     }
 
-    /// <summary>The output log rows (1.7) an agency holds, of one output type.</summary>
     /// <summary>How many times a filing's packet was exported (the classic page, the JSON export and the PDF alike).</summary>
     public async Task<long> FilingExportCountAsync(Guid filingId)
     {
@@ -519,6 +518,7 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         return (long)(await command.ExecuteScalarAsync())!;
     }
 
+    /// <summary>The output log rows (1.7) an agency holds, of one output type.</summary>
     public async Task<long> RecordOutputCountAsync(Guid agencyId, string outputType, string outcome = "Completed")
     {
         await using var connection = new SqliteConnection(AppConnection);

@@ -16,10 +16,12 @@ using QuestPDF.Fluent;
 namespace Modules.Records.UI.Api;
 
 /// <summary>
-/// Prints and exports over HTTP (roadmap 1.7): a record's report as a PDF, and a list as CSV. Each endpoint sends the
-/// print or export command the pages send, so <c>records.print</c> or <c>records.export</c>, the record's or list's
-/// own read permission, each section's permission, the juvenile rules and the agency's row cap are the server's, and
-/// every file handed out is first recorded in the output log under its output number.
+/// Prints and exports over HTTP (roadmap 1.7): a record's report as a PDF, a list as CSV, and a case filing's packet
+/// as a PDF. Each endpoint sends the print or export command the pages send, so the permissions and rules are the
+/// server's: for a report or a list, <c>records.print</c> or <c>records.export</c>, the record's or list's own read
+/// permission, each section's permission, the juvenile rules and the agency's row cap, with every file first recorded
+/// in the output log under its output number; for a packet, <c>case.work</c> as the case's investigator or a
+/// supervisor, with every export recorded on the filing (<c>CaseFilingExport</c>), as the classic page does.
 /// </summary>
 /// <remarks>
 /// Every route is a <c>POST</c> with the antiforgery token: each one writes a log row, so a link from another site

@@ -35,8 +35,14 @@ vi.mock('../../layout/NotFoundScreen', () => ({ NotFoundScreen: () => <h1>Page n
 
 let detail: CaseDetail | Error = caseDetail();
 let theFilings: CaseFilings = filings();
+// Which packet each button would print: (filing, disclosure), recorded as the buttons are drawn.
+let packetCalls: [string, number | undefined][] = [];
 vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
+  printFilingPacket: (filingId: string, disclosureNumber?: number) => {
+    packetCalls.push([filingId, disclosureNumber]);
+    return () => new Promise(() => {});
+  },
   caseQuery: (id: string) => ({
     queryKey: ['cases', 'detail', id],
     queryFn: () => (detail instanceof Error ? Promise.reject(detail) : Promise.resolve(detail)),
@@ -244,15 +250,46 @@ describe('the case page', () => {
       disclosures: [],
       undisclosed: [],
     } as unknown as CaseFilings['filings'][number];
-    theFilings = filings({ filings: [draft] });
+    const filed = {
+      ...draft,
+      id: 'f2',
+      number: 2,
+      status: 'Filed',
+      statusLabel: 'Filed',
+      disclosures: [
+        {
+          number: 1,
+          isSupplemental: false,
+          disclosedAtUtc: '2026-11-23T10:00:00',
+          itemCount: 3,
+          certifiedByName: 'Dana Whitfield',
+        },
+      ],
+    } as unknown as CaseFilings['filings'][number];
+    theFilings = filings({ filings: [draft, filed] });
+
+    // Without the reads building a packet needs.
     permissions = [...reader, 'case.work'];
-    const { unmount } = mount();
+    const first = mount();
     await screen.findByText('Filing 1');
-    expect(screen.queryByRole('button', { name: /Preview packet/ })).not.toBeInTheDocument();
-    unmount();
+    expect(screen.queryByRole('button', { name: /packet/i })).not.toBeInTheDocument();
+    first.unmount();
+
+    // With them, but not the case's investigator nor a supervisor: the server refuses (CaseCommandSupport).
     permissions = [...reader, 'case.work', 'name.read', 'location.read'];
+    const second = mount();
+    await screen.findByText('Filing 1');
+    expect(screen.queryByRole('button', { name: /packet/i })).not.toBeInTheDocument();
+    second.unmount();
+
+    // The case's investigator: the draft's preview and the disclosure sent, each its own packet.
+    detail = caseDetail({}, { primaryInvestigatorUserId: 'me' });
+    packetCalls = [];
     mount();
     expect(await screen.findByRole('button', { name: 'Preview packet (PDF)' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Filing packet (PDF)' })).toBeInTheDocument();
+    expect(packetCalls).toContainEqual(['f1', undefined]);
+    expect(packetCalls).toContainEqual(['f2', 1]);
   });
 
   it('is "Page not found" for a case the user cannot see', async () => {

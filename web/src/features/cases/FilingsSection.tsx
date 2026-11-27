@@ -47,6 +47,7 @@ const sameCharges = (f: CaseFiling) =>
 function PacketButton({ filingId, disclosure, label }: { filingId: string; disclosure?: number; label: string }) {
   return (
     <DownloadPdfButton
+      inline
       label={label}
       busyLabel="Preparing the packet…"
       failure="Could not print the packet"
@@ -78,14 +79,17 @@ export function FilingsSection({
   // The case's investigator or a supervisor, working cases (CaseFilingsSection.razor, CanWork); the server decides.
   const { isSupervisor, isPrimary, works } = caseRoles(user, detail);
   const canWork = works && (isSupervisor || isPrimary);
-  // ExportFilingPacketCommand needs case.work, and building a packet everything it carries (FilingPacketBuilder).
-  const mayOpenPacket = [
-    Permissions.caseWork,
-    Permissions.caseRead,
-    Permissions.nameRead,
-    Permissions.locationRead,
-    Permissions.recordsRead,
-  ].every((p) => hasPermission(user, p));
+  // ExportFilingPacketCommand needs case.work as the case's investigator or a supervisor (CaseCommandSupport), and
+  // building a packet everything it carries (FilingPacketBuilder).
+  const mayOpenPacket =
+    canWork &&
+    [
+      Permissions.caseWork,
+      Permissions.caseRead,
+      Permissions.nameRead,
+      Permissions.locationRead,
+      Permissions.recordsRead,
+    ].every((p) => hasPermission(user, p));
 
   // A queue row for a case to file links here with #filing: once the section is on the page, its heading takes the
   // focus (claimFocus, so the page's h1 does not take it back and scroll the view to the top).

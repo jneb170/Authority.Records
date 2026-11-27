@@ -7,6 +7,16 @@
   max-width: 28rem;
 }
 
+/* In running content (a filing's packet in its list): from the start, as the text around it. */
+.inline {
+  align-items: flex-start;
+  margin-block: var(--space-2);
+}
+
+.inline .outcome {
+  text-align: start;
+}
+
 .outcome {
   margin: 0;
   font-size: var(--font-size-200);

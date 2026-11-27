@@ -248,6 +248,11 @@ public sealed class CaseApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         Assert.Equal(exported + 1, await host.FilingExportCountAsync(filing));
         Assert.Equal("antiforgery", Problem.Code(await Problem.ReadAsync(
             await investigator.SendAsync(HttpMethod.Post, $"{filingUrl}/packet/pdf", null, withToken: false), HttpStatusCode.BadRequest)));
+        // Another investigator may not print this case's packet; a disclosure never sent is refused. Neither is logged.
+        using var otherInvestigator = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Investigator));
+        Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(
+            await otherInvestigator.PostAsync($"{filingUrl}/packet/pdf", new { disclosureNumber = 1 }), HttpStatusCode.Forbidden)));
+        await Problem.ReadAsync(await investigator.PostAsync($"{filingUrl}/packet/pdf", new { disclosureNumber = 99 }), HttpStatusCode.UnprocessableEntity);
         Assert.Equal(exported + 1, await host.FilingExportCountAsync(filing));
         Assert.Equal("District Attorney", sent.GetProperty("prosecutorOffice").GetString());
         Assert.DoesNotContain("socialSecurityNumber", sent.GetRawText(), StringComparison.OrdinalIgnoreCase);
@@ -488,6 +493,7 @@ public sealed class CaseApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         Assert.Equal(JsonValueKind.String, (await JsonAsync(await admin.GetAsync($"{caseUrl}/filings"))).GetProperty("filings")[0]
             .GetProperty("defendantName").ValueKind);
         await Problem.ReadAsync(await namesBlind.PostAsync($"/api/v1/filings/{filingId}/packet", new { }), HttpStatusCode.UnprocessableEntity);
+        await Problem.ReadAsync(await namesBlind.PostAsync($"/api/v1/filings/{filingId}/packet/pdf", new { }), HttpStatusCode.UnprocessableEntity);
         Assert.True((await JsonAsync(await admin.PostAsync($"/api/v1/filings/{filingId}/packet", new { }))).GetProperty("isPreview").GetBoolean());
     }
 
@@ -516,6 +522,7 @@ public sealed class CaseApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         foreach (var response in new[]
         {
             await narrativesBlind.PostAsync($"/api/v1/filings/{filingId}/packet", new { }),
+            await narrativesBlind.PostAsync($"/api/v1/filings/{filingId}/packet/pdf", new { }),
             await narrativesBlind.PostAsync($"/api/v1/filings/{filingId}/file", new { method = CaseFilings.Email, certified = true }),
         })
         {
