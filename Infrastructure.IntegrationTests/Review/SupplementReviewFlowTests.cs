@@ -1,10 +1,12 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Incidents.Commands.ArchiveIncident;
 using Modules.Records.Application.Incidents.Commands.CloseIncident;
 using Modules.Records.Application.Incidents.Review.Queries;
 using Modules.Records.Application.Incidents.Review.Supplements;
 using Modules.Records.Application.Narratives.Commands.AcquireNarrativeLock;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
+using Modules.Records.Application.Narratives.Commands.ReleaseNarrativeLock;
 using Modules.Records.Application.Narratives.Commands.UpdateNarrativeContent;
 using Modules.Records.Application.Narratives.Queries.GetNarrativesByOwner;
 using Modules.Records.Domain.Common;
@@ -47,6 +49,7 @@ public sealed partial class IncidentReviewFlowTests
     {
         await Send(new AcquireNarrativeLockCommand(narrativeId));
         await Send(new UpdateNarrativeContentCommand(narrativeId, "Follow-up", text));
+        await Send(new ReleaseNarrativeLockCommand(narrativeId)); // as the page does on save
     }
 
     [Fact]
@@ -187,5 +190,34 @@ public sealed partial class IncidentReviewFlowTests
         Assert.False(asSubmitter.Actions.CanApprove);
         await Send(new WithdrawSupplementReviewCommand(incident.Id, narrativeId, reviewId));
         Assert.Equal(ReviewStatuses.NotSubmitted, (await SupplementLinkAsync(incident.Id, narrativeId)).ReviewStatus);
+    }
+
+    [Fact]
+    public async Task A_supplement_someone_else_has_open_for_editing_is_not_submitted_under_them()
+    {
+        var (incident, narrativeId) = await ApprovedWithSupplementAsync();
+        ActAsLieutenant();
+        await Send(new AcquireNarrativeLockCommand(narrativeId));
+
+        ActAsSergeant();
+        var locked = await Assert.ThrowsAsync<DomainException>(() => Send(new SubmitSupplementForReviewCommand(incident.Id, narrativeId)));
+        Assert.Equal("record.locked", locked.Code);
+        Assert.Equal(ReviewStatuses.NotSubmitted, (await SupplementLinkAsync(incident.Id, narrativeId)).ReviewStatus);
+    }
+
+    [Fact]
+    public async Task A_pending_supplement_on_a_closed_report_holds_its_archive()
+    {
+        var (incident, narrativeId) = await ApprovedWithSupplementAsync();
+        await Send(new CloseIncidentCommand(incident.Id));
+        var reviewId = await Send(new SubmitSupplementForReviewCommand(incident.Id, narrativeId));
+
+        var refused = await Assert.ThrowsAsync<DomainException>(() => Send(new ArchiveIncidentCommand(incident.Id)));
+        Assert.Equal("incident.supplement.pending", refused.Code);
+
+        ActAsLieutenant();
+        await Send(new ApproveSupplementCommand(incident.Id, narrativeId, reviewId));
+        await Send(new ArchiveIncidentCommand(incident.Id));
+        Assert.Equal(RecordStatus.Archived, await StatusAsync(incident.Id));
     }
 }

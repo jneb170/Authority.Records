@@ -31,6 +31,8 @@
             </div>
         }
 
+        <StatusMessage Kind="success" Message="@_notice" OnDismiss="() => _notice = null" />
+
         @if (Help is not null)
         {
             <p class="small text-muted mb-2">@Help</p>
@@ -179,8 +181,11 @@
     private static bool ReviewHoldsText(NarrativeDto n) =>
         n.IsSupplement && n.SupplementReviewStatus is ReviewStatuses.Pending or ReviewStatuses.Approved;
 
-    private async Task ReviewChangedAsync(string _)
+    private string? _notice;
+
+    private async Task ReviewChangedAsync(string done)
     {
+        _notice = done;
         await LoadAsync();
         await OnChanged.InvokeAsync();
     }

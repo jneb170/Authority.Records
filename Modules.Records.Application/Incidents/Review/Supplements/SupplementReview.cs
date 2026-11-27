@@ -3,6 +3,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Domain.Abstractions;
@@ -19,6 +20,18 @@ namespace Modules.Records.Application.Incidents.Review.Supplements;
 /// <summary>The incident and the supplement's link these requests act on.</summary>
 internal static class SupplementReviewSupport
 {
+    /// <summary>The report doesn't close or archive while one of its supplements waits for review (1.1 PR 6).</summary>
+    public static async Task EnsureNonePendingAsync(IApplicationDbContext db, Guid incidentId, string becoming, CancellationToken cancellationToken)
+    {
+        if (await db.NarrativeLinks.AsNoTracking().AnyAsync(l =>
+                l.OwnerType == NarrativeOwnerTypes.Incident && l.OwnerId == incidentId &&
+                l.IsSupplement && l.ReviewStatus == ReviewStatuses.Pending, cancellationToken))
+        {
+            throw new DomainException("incident.supplement.pending",
+                $"A supplement on this report is waiting for review, so it can't be {becoming} until the supplement is approved, returned or withdrawn.");
+        }
+    }
+
     /// <summary>
     /// The incident (read only; the agency query filter keeps other agencies' out) and the supplement's link to it,
     /// tracked, or not found: a narrative of the report itself is reviewed with the report.
@@ -86,9 +99,17 @@ public sealed class SubmitSupplementForReviewHandler(
             throw new DomainException("supplement.review.submit-denied",
                 "Only the supplement's author, someone who changed it, or a supervisor can submit it for review.");
 
-        var text = await db.Narratives.AsNoTracking().Where(n => n.Id == link.NarrativeId).Select(n => n.Content).FirstOrDefaultAsync(cancellationToken);
-        if (string.IsNullOrWhiteSpace(text))
+        var narrative = await db.Narratives.AsNoTracking().FirstOrDefaultAsync(n => n.Id == link.NarrativeId, cancellationToken)
+            ?? throw new InvalidOperationException("Supplement not found.");
+        if (string.IsNullOrWhiteSpace(narrative.Content))
             throw new DomainException("supplement.review.empty", "Write the supplement before you submit it for review.");
+
+        // As for a report: not while someone else has it open for editing, whose unsaved text would then be refused.
+        var lockTimeout = await LockTimeoutResolver.ResolveAsync(db, narrative.LockedByAgencyId ?? tenantProvider.GetAgencyId(),
+            ConfigurationKeys.NarrativeLockTimeoutSeconds, ConfigurationKeys.DefaultNarrativeLockTimeoutSeconds, cancellationToken);
+        if (narrative.IsLockedByAnother(me, lockTimeout))
+            throw new DomainException("record.locked",
+                "This supplement is being edited by another user. It can't be submitted until they release it.");
 
         var review = link.SubmitSupplementForReview(me);
         await db.SaveChangesAsync(cancellationToken);
@@ -304,7 +325,8 @@ public sealed class GetSupplementReviewHandler(
 
         var actions = new SupplementReviewActionsDto(
             CanSubmit: cannotSubmit is null, CannotSubmitReason: cannotSubmit,
-            CanWithdraw: pending is not null && (me == link.LinkedByUserId || me == pending.SubmittedByUserId),
+            CanWithdraw: pending is not null && currentUser.HasPermission(Permissions.RecordsWrite) &&
+                         (me == link.LinkedByUserId || me == pending.SubmittedByUserId),
             CanApprove: cannotApprove is null, CannotApproveReason: cannotApprove,
             CanReturn: cannotReturn is null, CannotReturnReason: cannotReturn,
             IsAuthor: isAuthor);

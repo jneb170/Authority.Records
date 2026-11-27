@@ -41,6 +41,8 @@ public sealed class ArchiveIncidentHandler : IRequestHandler<ArchiveIncidentComm
                 cancellationToken)
             ?? throw new InvalidOperationException("Incident not found.");
 
+        // A supplement waiting for review is decided or withdrawn first: an archived report's supplements can't be (1.1 PR 6).
+        await Review.Supplements.SupplementReviewSupport.EnsureNonePendingAsync(_dbContext, incident.Id, "archived", cancellationToken);
         incident.Archive(_modificationContext, _lifecyclePolicy);
 
         if (!save)

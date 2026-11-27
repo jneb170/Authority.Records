@@ -62,13 +62,7 @@ public sealed class CloseIncidentHandler : IRequestHandler<CloseIncidentCommand>
         var review = await Review.IncidentReviewSupport.GetPolicyAsync(
             _dbContext, incident.AgencyId, Domain.Common.ReportApprovalTypes.Incident, cancellationToken);
         // A supplement waiting for review holds the close until it is decided or withdrawn (1.1 PR 6); force never skips it.
-        if (await _dbContext.NarrativeLinks.AsNoTracking().AnyAsync(l =>
-                l.OwnerType == Domain.Common.NarrativeOwnerTypes.Incident && l.OwnerId == incident.Id &&
-                l.IsSupplement && l.ReviewStatus == Domain.Common.ReviewStatuses.Pending, cancellationToken))
-        {
-            throw new Domain.Common.Exceptions.DomainException("incident.supplement.pending",
-                "A supplement on this report is waiting for review, so it can't be closed until the supplement is approved, returned or withdrawn.");
-        }
+        await Review.Supplements.SupplementReviewSupport.EnsureNonePendingAsync(_dbContext, incident.Id, "closed", cancellationToken);
 
         var lockTimeout = await LockTimeoutResolver.ResolveAsync(_dbContext, incident.AgencyId, cancellationToken);
         incident.Close(_modificationContext, _lifecyclePolicy, request.Force, lockTimeout, approvalRequiredNow: review.ApprovalRequired);

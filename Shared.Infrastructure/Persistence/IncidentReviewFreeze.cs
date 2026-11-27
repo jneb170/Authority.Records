@@ -294,6 +294,10 @@ internal static class IncidentReviewFreeze
         {
             link.EnsureSupplementTextMayChange();
             link.NoteSupplementWriter(actor, now);
+            // The link takes part in this save, so a submission committing meanwhile (which moves its token) fails this
+            // change, or this change fails it, rather than both landing with the text changed after it was submitted.
+            if (db.Entry(link).State is EntityState.Unchanged or EntityState.Modified)
+                db.TouchConcurrencyToken(link);
         }
     }
 
