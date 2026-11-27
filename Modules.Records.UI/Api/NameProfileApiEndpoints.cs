@@ -163,7 +163,7 @@ internal static class NameProfileApiEndpoints
         {
             await sender.Send(new ResolveNameProposedUpdateCommand(proposalId, applied), ct);
         }
-        catch (InvalidOperationException ex) when (ex.Message == ProposalNotFoundMessage)
+        catch (InvalidOperationException ex) when (ex.Message == ResolveNameProposedUpdateHandler.NotFoundMessage)
         {
             // The route's own record, as a name not found is (the message is two words, which the classifier's
             // "Name record not found." pattern does not read as a record).
@@ -173,8 +173,6 @@ internal static class NameProfileApiEndpoints
         return TypedResults.NoContent();
     }
 
-    /// <summary><c>ResolveNameProposedUpdateHandler</c>'s refusal of a proposal that is not there, or not in the jurisdiction.</summary>
-    private const string ProposalNotFoundMessage = "Proposed update not found.";
 
     /// <summary>A proposal as a response carries it: its SSN masked, as every name answer carries the name's own (issue #121).</summary>
     internal static NameProposedUpdateDto MaskSsn(NameProposedUpdateDto proposal) =>

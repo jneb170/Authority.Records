@@ -181,12 +181,23 @@ public sealed class NameProfileApiTests(ApiTestHost host) : IClassFixture<ApiTes
 
         using var writer = await host.SignedInAsync(await host.CreateUserAsync(role, agency));
 
-        Assert.Equal("refused", Problem.Code(await Problem.ReadAsync(
-            await writer.PostAsync($"/api/v1/names/{nameId}/addresses", new { locationId = work }), HttpStatusCode.UnprocessableEntity)));
-        Assert.Equal("refused", Problem.Code(await Problem.ReadAsync(
-            await writer.PutAsync($"/api/v1/names/{nameId}/addresses/{address}", new { locationId = work }), HttpStatusCode.UnprocessableEntity)));
-        Assert.Equal("refused", Problem.Code(await Problem.ReadAsync(
-            await writer.PostAsync($"/api/v1/names/{nameId}/employers", new { employerName = "Other", employerNameId = business }), HttpStatusCode.UnprocessableEntity)));
+        foreach (var (response, says) in new[]
+                 {
+                     (await writer.PostAsync($"/api/v1/names/{nameId}/addresses", new { locationId = work }), "Location record not found."),
+                     (await writer.PutAsync($"/api/v1/names/{nameId}/addresses/{address}", new { locationId = work }), "Location record not found."),
+                     (await writer.PostAsync($"/api/v1/names/{nameId}/employers", new { employerName = "Other", employerNameId = Guid.NewGuid() }),
+                         "The employer must be a business in the name index."),
+                 })
+        {
+            var refused = await Problem.ReadAsync(response, HttpStatusCode.UnprocessableEntity);
+            Assert.Equal("refused", Problem.Code(refused));
+            Assert.Contains(says, refused.GetProperty("detail").GetString());
+        }
+        // An item that is not on the name is that, whatever the caller may read.
+        await Problem.ReadAsync(await writer.PutAsync($"/api/v1/names/{nameId}/addresses/{Guid.NewGuid()}", new { locationId = work }),
+            HttpStatusCode.NotFound);
+        // A location or business the name already has is not a new link: the writer adds it again under another type.
+        await JsonAsync(await writer.PostAsync($"/api/v1/names/{nameId}/employers", new { employerName = "Acme again", employerNameId = business }));
 
         // The ones already chosen stay: the writer corrects the dates and the occupation around them. Without
         // name.read, the profile is not read back.
@@ -325,10 +336,42 @@ public sealed class NameProfileApiTests(ApiTestHost host) : IClassFixture<ApiTes
         Assert.True(silent.GetProperty("errors").TryGetProperty("Applied", out _), silent.GetRawText());
         Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync(resolve, new { applied = true })).StatusCode);
 
+        // Once resolved, the proposal no longer waits: its number is not taken again.
+        await Problem.ReadAsync(await officer.PutAsync($"/api/v1/names/{nameId}", Save(proposalId, "***-**-9876")), HttpStatusCode.BadRequest);
+
         // Another jurisdiction's user finds no such proposal.
         using var elsewhere = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, Guid.NewGuid()));
         await Problem.ReadAsync(await elsewhere.PostAsync($"/api/v1/name-proposed-updates/{othersProposal}/resolve", new { applied = false }),
             HttpStatusCode.NotFound);
+    }
+
+    /// <summary>
+    /// A state identification number is matched as a create matches it: one another name holds is a 409 with that
+    /// name, and goes through once the candidate is reviewed (with a reason when the agency asks for one).
+    /// </summary>
+    [Fact]
+    public async Task AStateIdAnotherNameHolds_IsAPossibleDuplicate_UntilReviewed()
+    {
+        var agency = Guid.NewGuid();
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var sid = await host.AddPicklistItemAsync(agency, PicklistTypes.NameIdentifierType, "SID", "State identification number");
+        var holder = await CreatePersonAsync(officer);
+        var other = await CreatePersonAsync(officer);
+        var number = $"{Random.Shared.Next(10_000_000, 99_999_999)}";
+        await JsonAsync(await officer.PostAsync($"/api/v1/names/{holder}/identifiers", new { identifierTypeId = sid, value = number }));
+
+        var duplicate = await Problem.ReadAsync(await officer.PostAsync($"/api/v1/names/{other}/identifiers",
+            new { identifierTypeId = sid, value = number }), HttpStatusCode.Conflict);
+        Assert.Equal("name.possible-duplicate", Problem.Code(duplicate));
+        Assert.Contains(duplicate.GetProperty("matches").EnumerateArray(), m => m.GetProperty("candidate").GetProperty("nameId").GetGuid() == holder);
+        Assert.DoesNotContain(number, duplicate.GetProperty("detail").GetString());
+
+        var reviewed = await officer.PostAsync($"/api/v1/names/{other}/identifiers", new
+        {
+            identifierTypeId = sid, value = number, reviewedMatchNameIds = new[] { holder },
+            notDuplicateReason = duplicate.GetProperty("reasonRequired").GetBoolean() ? "Twins, checked against the booking photos" : null,
+        });
+        Assert.Equal(HttpStatusCode.OK, reviewed.StatusCode);
     }
 
     /// <summary>The names list's licence filter, in the POST search body only (the Names (web) list's identifier search).</summary>

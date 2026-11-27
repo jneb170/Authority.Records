@@ -4821,6 +4821,132 @@
         ],
         "type": "object"
       },
+      "NameSearchRequest": {
+        "properties": {
+          "dateOfBirthFrom": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "dateOfBirthTo": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "descending": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "driversLicenseNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "driversLicenseStateId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "eyeColorId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "hairColorId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "heightInchesMax": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "heightInchesMin": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "nameContains": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nameType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "page": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "raceId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sexId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sort": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "weightLbsMax": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "weightLbsMin": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "NameSnapshotAddressDto": {
         "properties": {
           "address": {
@@ -12346,7 +12472,7 @@
     },
     "/api/v1/names/search": {
       "post": {
-        "description": "The same filters, limits and answer as GET /names. A POST so that a person's name and date of birth never travel in a URL, which proxy logs and browser history keep. Nothing is changed.",
+        "description": "The same filters, limits and answer as GET /names, and the licence number and state, which the GET never takes (1.25 PR 12a, the Names list's licence filter). A POST so that a person's name, date of birth and licence never travel in a URL, which proxy logs and browser history keep. Nothing is changed.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -12356,7 +12482,7 @@
                     "type": "null"
                   },
                   {
-                    "$ref": "#/components/schemas/NameListParameters"
+                    "$ref": "#/components/schemas/NameSearchRequest"
                   }
                 ]
               }
@@ -12375,7 +12501,7 @@
             "description": "OK"
           }
         },
-        "summary": "The Names list, with its filters in the body: what to send when a filter holds a name or a date of birth",
+        "summary": "The Names list, with its filters in the body: what to send when a filter holds a name, a date of birth or a licence",
         "tags": [
           "Names"
         ]
