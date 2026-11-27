@@ -51,6 +51,24 @@ export async function openFreeIncident(page: Page, which = 0) {
   await expect(page.getByRole('button', { name: /^Modify/ })).toBeVisible();
 }
 
+/**
+ * Presses Modify on the incident on screen, as a user does: where the report is approved (roadmap 1.1 PR 3), Modify asks
+ * why first, so the reason dialog is answered with `reason`. Whether it asks is the screen's to decide (it asks the
+ * server when Modify is pressed), so this waits for what the screen does: the dialog, editing, or the banner's refusal
+ * (someone else holds the report), and answers the dialog only if it opens.
+ */
+export async function pressModify(page: Page, reason = 'Correcting the report in an end-to-end test.') {
+  const dialog = page.getByRole('dialog', { name: 'Change an approved report?' });
+  const editing = page.getByText('You are editing');
+  const refused = page.getByRole('alert').filter({ hasText: /is editing this|Could not lock|could not be reached/ });
+  await page.getByRole('button', { name: /^Modify/ }).click();
+  await expect(dialog.or(editing).or(refused).first()).toBeVisible();
+  if (!(await dialog.isVisible())) return;
+  await dialog.getByRole('textbox', { name: /Why are you changing it/ }).fill(reason);
+  await dialog.getByRole('button', { name: 'Change the report' }).click();
+  await expect(dialog).toHaveCount(0);
+}
+
 /** The signed-in user's display name, as other users' lock refusals name them. */
 export async function displayNameOf(page: Page): Promise<string> {
   const me = (await (await page.request.get('/api/v1/auth/me')).json()) as { displayName: string };

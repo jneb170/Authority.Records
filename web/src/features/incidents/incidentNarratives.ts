@@ -16,12 +16,16 @@ export interface IncidentNarrativeState {
   isEditing: boolean;
   /** The report lock's noteActivity. */
   onActivity: () => void;
+  /** The list's gate, asked when a fetch is decided: off once the report is deleted (`unlessDeleted`). */
+  enabled?: () => boolean;
+  /** Modify is on offer and would open the narratives: the empty list says to press it. */
+  offersModify: boolean;
 }
 
 export function incidentNarrativeOwner(
   incidentId: string,
   user: CurrentUser,
-  { isEditing, onActivity }: IncidentNarrativeState,
+  { isEditing, onActivity, enabled, offersModify }: IncidentNarrativeState,
 ): NarrativeOwner {
   const writes = hasPermission(user, Permissions.incidentWrite);
   return {
@@ -33,5 +37,7 @@ export function incidentNarrativeOwner(
     isEditing,
     onActivity,
     noun: 'report',
+    enabled,
+    offersModify,
   };
 }

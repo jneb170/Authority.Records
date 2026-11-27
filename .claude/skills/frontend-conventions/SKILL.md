@@ -71,7 +71,9 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
 - **A deleted record's sub-reads stay off.** A read the deleted record no longer has (readiness, review, related
   lists: 404 once deleted) takes `enabled: unlessDeleted(queryClient, <area>Keys.detail(id))` from
   `web/src/api/deletedRecords.ts`, checked from the cache when a fetch is decided; on delete, `setQueryData` the record
-  as deleted first (`LifecycleBar.tsx`). Not a per-area copy: features do not import each other.
+  as deleted first (`LifecycleBar.tsx`). Not a per-area copy: features do not import each other. The shared
+  `NarrativesSection` takes it as its owner's `enabled`, and `offersModify` (true only where the record's Modify is
+  shown and would open its narratives) for the empty list's "Press Modify to add one".
 - **No polling while the user is idle.** Queries refetch on window focus and after the user's own actions
   only, never on reconnect (`web/src/main.tsx`, the QueryClient defaults). A timer that keeps calling the API keeps the session alive and
   defeats the idle sign-out (spec, "No background keep-alive").
@@ -166,7 +168,7 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
   a save's `catch` leaves them to it (`e instanceof ApiProblem && e.isLockConflict`, `IncidentScreen.tsx`) rather
   than show the same refusal twice.
 - **Lock take-over** (issue #127) is the banner's, for every record type the API can take a lock over on
-  (incidents, arrests, names, locations, narratives: `web/src/locks/takeOverRoutes.ts`, found from the area's `releaseUrl`).
+  (incidents, arrests, names, locations, narratives, property items: `web/src/locks/takeOverRoutes.ts`, found from the area's `releaseUrl`).
   A screen gets it by passing what it already passes; nothing else:
   - The banner offers **Modify** also while someone else holds the lock. The server's refusal names the holder and
     says whether this user's roles may take over (`canTakeOver`, the agency's `LockTakeoverRoles`); only then, and
@@ -175,8 +177,8 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
     banner neither names them nor offers to take their lock.
   - The take-over route moves whoever's lock it finds, so the hook asks for the lock first: free, the user simply
     gets it; held by someone other than the user the dialog named, nothing is taken and the new holder is offered.
-    (The lock can still change hands in the moment between that check and the take-over; only an expected-holder
-    parameter on the API would close it.) Editing then starts once the record on screen shows this user holding the
+    The take-over then names that holder (`expectedHolderUserId`), so a lock that changed hands in the moment between
+    the check and the take-over is refused (409 `record.lock.takeover.conflict`), not taken. Editing then starts once the record on screen shows this user holding the
     lock, whatever `onLockChanged` returns; if that read does not come, the lock is let go and the dialog says so.
   - The dialog (`TakeOverDialog.tsx`) names whose lock it is, asks for a required reason (250 characters, the
     domain's limit; it goes in the audit trail), focuses the reason, sends on Enter and cancels on Escape. A refused
