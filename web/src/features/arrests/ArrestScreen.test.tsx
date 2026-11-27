@@ -196,13 +196,13 @@ const inEffectAsked: { on: string; ids: readonly string[] }[] = [];
 let inEffectFails = false;
 vi.mock('../../api/lookups', async (original) => ({
   ...(await original<typeof import('../../api/lookups')>()),
-  // The server's rule, not the raw dates: Theft (c2) was not in effect on Nov 21, 2026 only; Robbery (c1) always was.
+  // The server's rule, not the raw dates: no charge was in effect on Nov 21, 2026; every one was on any other date.
   chargesInEffectQuery: (on: string, ids: readonly string[]) => ({
     queryKey: ['charges', 'in-effect', on, [...ids]],
     queryFn: () => {
       inEffectAsked.push({ on, ids: [...ids] });
       if (inEffectFails) return Promise.reject(new Error('in-effect failed'));
-      return Promise.resolve(ids.map((id) => ({ chargeId: id, inEffect: !(id === 'c2' && on === '2026-11-21') })));
+      return Promise.resolve(ids.map((id) => ({ chargeId: id, inEffect: on !== '2026-11-21' })));
     },
   }),
   chargeSearchQuery: (q: string, effectiveOn: string | undefined) => ({
@@ -286,6 +286,7 @@ function mount(setup?: (c: QueryClient) => void) {
 
 describe('the arrest record', () => {
   beforeEach(() => {
+    inEffectAsked.length = 0;
     saveAnswer = undefined;
     heldRead = undefined;
     holdReadsAfterSave = false;
@@ -1073,7 +1074,7 @@ describe('the arrest record', () => {
     await userEvent.keyboard('{ArrowDown}{Enter}');
     expect(await screen.findByText('To be added on save')).toBeInTheDocument();
     // The server says it was in effect on the arrest date, whatever its raw dates say: no warning.
-    await waitFor(() => expect(inEffectAsked).toContainEqual({ on: '2026-11-20', ids: ['c1', 'c2'] }));
+    await waitFor(() => expect(inEffectAsked).toContainEqual({ on: '2026-11-20', ids: ['c2'] }));
     expect(screen.queryByText(/Not in effect/)).toBeNull();
     // The date changes and the server says it was not in effect then: it is marked, not refused.
     fireEvent.change(screen.getByLabelText(/^Arrested at/), { target: { value: '2026-11-21T10:00' } });
@@ -1085,14 +1086,28 @@ describe('the arrest record', () => {
   });
 
   it('warns about no charge when the in-effect check fails, and says the charges went unchecked', async () => {
+    // On this date the server would call Robbery not in effect: only the failure keeps the warning off.
+    record = { ...base, arrestedAt: '2026-11-21T14:30:00' };
     inEffectFails = true;
     try {
       mount();
       expect(await screen.findByText('Could not check the charges against the arrest date.')).toBeInTheDocument();
+      expect(inEffectAsked).toContainEqual({ on: '2026-11-21', ids: ['c1'] });
       expect(screen.queryByText(/Not in effect/)).toBeNull();
     } finally {
       inEffectFails = false;
     }
+  });
+
+  it('marks a linked charge the server says was not in effect, and not once it is being removed', async () => {
+    record = { ...base, arrestedAt: '2026-11-21T14:30:00' };
+    mount();
+    expect(await screen.findByText(/Not in effect on Nov 21, 2026/)).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    await userEvent.click(await screen.findByRole('button', { name: 'Remove Robbery' }));
+    expect(screen.getByText('To be removed on save')).toBeInTheDocument();
+    expect(screen.queryByText(/Not in effect/)).toBeNull();
   });
 
   it('without charge.read there is no Charges section and the save sends no charge changes', async () => {

@@ -76,10 +76,11 @@ export function ArrestCharges({ arrest, time, editing, staged, onStage, arrested
         isCitationEligible: c.isCitationEligible,
       })),
   ];
-  // The server's answer for every row, linked or staged; none while the date or the answer is unknown.
+  // The server's answer for every row, linked or staged, but not one being removed; none while the date or the answer
+  // is unknown.
   const effect = useChargesInEffect(
     arrestedOn,
-    rows.map((r) => r.chargeId),
+    rows.map((r) => r.chargeId).filter((id) => !staged.removeChargeIds.includes(id)),
   );
 
   const act = (next: StagedLinks, id: string, said: string) => {
@@ -106,7 +107,7 @@ export function ArrestCharges({ arrest, time, editing, staged, onStage, arrested
             {rows.map((row) => {
               const removed = staged.removeChargeIds.includes(row.chargeId);
               const added = row.linkedAtUtc === undefined;
-              const inEffect = effect.inEffect(row.chargeId);
+              const inEffect = removed ? undefined : effect.inEffect(row.chargeId);
               return (
                 <li
                   key={row.chargeId}

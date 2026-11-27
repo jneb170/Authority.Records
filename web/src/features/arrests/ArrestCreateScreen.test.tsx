@@ -152,6 +152,7 @@ async function chooseArrestee() {
 
 describe('a new arrest', () => {
   beforeEach(() => {
+    inEffectAsked.length = 0;
     fromIncidentStatus = 'Open';
     fromIncidentReview = 'None';
     posted.length = 0;
