@@ -629,6 +629,24 @@ describe('the arrest record', () => {
     expect(screen.getByText('To be linked on save')).toBeInTheDocument();
   });
 
+  it("shows record.archived as the save's own error when no incident link was staged (the arrest itself)", async () => {
+    saveAnswer = new ApiProblem(409, {
+      status: 409,
+      code: 'record.archived',
+      title: 'Archived',
+      detail: 'This arrest has been archived.',
+    });
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    const number = screen.getByRole('textbox', { name: 'Arrest number' });
+    await userEvent.clear(number);
+    await userEvent.type(number, 'AR-9');
+    await userEvent.click(firstSave());
+    expect(await screen.findByText(/This arrest has been archived\./)).toBeInTheDocument();
+    expect(screen.queryByText(/The incident links were not saved/)).toBeNull();
+  });
+
   it('does not offer a Voided incident to link', async () => {
     mount();
     await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));

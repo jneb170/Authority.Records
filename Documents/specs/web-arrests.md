@@ -428,30 +428,29 @@ A 429 `demo-limit` is shown as its problem, with the data kept.
 
 ### Lifecycle (PR 5)
 
-The record's actions, in the Record section and the header's action menu, each with a `ConfirmDialog` that says what
-it does, using the classic page's wording:
+The record's actions, in the Record section's **Status** card, each with a `ConfirmDialog` that says what it does,
+using the classic page's wording. All of them are offered outside edit mode only, never while edits wait unsaved
+(after a lapsed or lost lock, or a version conflict) or while Modify is taking the lock, and not while another user's
+lock is recorded (see "Decisions taken"):
 
 | Action | Shown when | Note |
 |---|---|---|
-| Open | status Draft, `arrest.write`, nobody else holds a live lock | "Its status changes from Draft to Open." |
-| Finalize | status Open or Closed, not yet final, `arrest.write`, nobody else holds a live lock | "It is marked final. Closing its incidents requires it." The server is the one that decides |
-| Close | status Open, `arrest.write`, and the user is editing (holds the lock) | "After closing you can archive it, or release it. A closed arrest cannot be edited or locked again." The 422 with the agency's unmet rules is shown as the server words it |
-| Archive | status Closed, and the user still holds the lock | "Archiving cannot be undone." |
-| Delete | status Draft, `arrest.delete`, and the user is editing | The owner decided on 2026-11-26 that only a draft arrest can be deleted (the conductor's note); the server enforces it |
+| Open | status Draft, `arrest.write` | "Its status changes from Draft to Open." |
+| Finalize | status Open or Closed, not yet final, `arrest.write` | "It is marked final. Closing its incidents requires it." The server is the one that decides |
+| Close | status Open, `arrest.write` | "After closing you can archive it. A closed arrest cannot be edited or locked again." The 422 with the agency's unmet rules is shown as the server words it |
+| Archive | status Closed and final, `arrest.write` | "Archiving cannot be undone." A closed arrest that is not final is offered Finalize first |
+| Delete | status Draft, `arrest.delete` | The owner decided on 2026-11-26 that only a draft arrest can be deleted (the conductor's note). The server does not refuse a delete in another status yet (see [API gaps](#api-gaps)) |
 
-- **Close is offered only while editing**, as on the classic page. After Close the screen keeps the lock, makes the
-  fields read only, and offers only Archive and Release. Closing outside edit mode would leave an arrest nobody can
-  archive, because a Closed arrest cannot be locked.
-- **Once that lock is released or lapses**, the arrest cannot be archived from any screen; the Record section says so
-  (see [API gaps](#api-gaps)).
-- **Open and Finalize** are offered outside edit mode as well: their handlers check only that nobody else is editing.
-- **While another user holds a live lock**, the shared `LockBanner` offers Modify (and take-over where the server
-  allows it). The lifecycle actions are not shown, because the server refuses them, and the banner says why.
-- **Unsaved edits** are saved or discarded first (see [Editing](#record-apparrestsarrestid)), and every action renews
-  the lock first while editing.
+- **No action needs this user's lock.** Every handler checks only that nobody else is editing
+  (`RecordLockRules.EnsureNotBeingEditedByAnother`), so Close and Archive are offered outside edit mode, and a closed
+  arrest can be archived once it is final.
+- **While another user holds the lock**, the shared `LockBanner` says who; the lifecycle actions are not shown,
+  because the server refuses them.
+- **After an action**, the result takes focus (the button pressed may be gone), and the arrest and its incidents are
+  read again; after a refusal too, so the buttons and the banner follow the server.
 - **One function.** The table is the classic page's button visibility in one tested function (`arrestActions`), not
   a lifecycle the client enforces. An unknown status offers nothing. Every action still shows the server's refusal as
-  a `ProblemMessage`, and the record is read again after every action. When the API serves the actions it allows, the
+  a `ProblemMessage`, and the record is read again after every action, refused or not. When the API serves the actions it allows, the
   screen uses that instead and deletes the function (see [API gaps](#api-gaps)).
 
 After a delete the screen goes to the list with "Arrest #n deleted." and an "Undo" that restores it
@@ -561,6 +560,12 @@ classic page.
     must take bare digits (the ID, local and CFS numbers), so the start of an SSN typed without separators is sent as
     `Q` at a typing pause; only a full SSN and the start of one typed with separators are held back (PR 3 review,
     round 3).
+14. **Only a draft arrest can be deleted, on the server.** `SoftDeleteArrestHandler` and `Arrest.SoftDelete` check no
+    status, so `DELETE /api/v1/arrests/{id}` deletes an Open, Closed or Archived arrest. The screen offers Delete for
+    a Draft only (PR 5a review); the rule belongs in the handler (told to the conductor, 2026-11-27).
+15. **`record.voided` and `record.archived` on a link.** The save does not yet refuse a link added to or removed from
+    a voided or archived incident; the screen shows those codes on the Incidents section when links were staged, and
+    as the save's own error otherwise (the arrest itself voided or archived).
 
 Not gaps, but other tracks' work: the NIBRS arrestee segment (NIBRS track), arrest report printing (Data track, 1.7),
 booking (not in the sprint). The record screen leaves a place for each: a "NIBRS" section and a "Print" action appear

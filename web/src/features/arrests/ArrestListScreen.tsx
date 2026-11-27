@@ -1,7 +1,7 @@
 // The arrest list: filters, sort and page live in the URL (listSearch.ts), the server filters, sorts and pages
 // (GET /api/v1/arrests, as ArrestList.razor does), and each row opens the arrest
 // (Documents/specs/web-arrests.md, "List").
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
 import { Plus, Search, Undo2, X } from 'lucide-react';
@@ -307,17 +307,27 @@ function Filters({
 
 /**
  * "Arrest #n deleted." with Undo, after the record's Delete (lifecycle.ts: the history entry's state, never the URL).
- * Undo restores it (arrest.delete, which the delete needed too) and opens it again. Until a deleted-arrests list
- * exists, this is the only way back over the API (spec, "Lifecycle").
+ * Shown once: the state is copied here and cleared from the history entry at once, so Back, Forward or a reload does
+ * not say it again, and the notice takes focus so a screen reader reads it. Undo restores the arrest (arrest.delete,
+ * which the delete needed too) and opens it. Until a deleted-arrests list exists, this is the only way back over the
+ * API (spec, "Lifecycle").
  */
 function DeletedNotice() {
-  const deleted = useRouterState({ select: (s) => s.location.state.arrestDeleted });
+  const inState = useRouterState({ select: (s) => s.location.state.arrestDeleted });
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const [dismissed, setDismissed] = useState<string>();
+  const [deleted, setDeleted] = useState(inState);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<unknown>();
-  if (!deleted || dismissed === deleted.id) return null;
+  const noticeRef = useRef<HTMLDivElement>(null);
+  const problemRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (inState !== undefined)
+      void Promise.resolve(navigate({ to: '/arrests', search: true, state: {}, replace: true })).then(() =>
+        noticeRef.current?.focus(),
+      );
+  }, [inState, navigate]);
+  if (!deleted) return null;
   const undo = async () => {
     setBusy(true);
     setProblem(undefined);
@@ -328,27 +338,29 @@ function DeletedNotice() {
         queryClient.invalidateQueries({ queryKey: ['arrests'] }),
         queryClient.invalidateQueries({ queryKey: ['incidents'] }),
       ]);
-      // This list entry forgets the delete first, so Back or a reload does not offer Undo again.
-      await navigate({ to: '/arrests', search: true, state: {}, replace: true });
       await navigate({ to: '/arrests/$arrestId', params: { arrestId: deleted.id } });
     } catch (e) {
       setProblem(e);
+      // The Undo button is disabled while it runs, so focus goes to what went wrong, never to the page body.
+      requestAnimationFrame(() => problemRef.current?.focus());
     } finally {
       setBusy(false);
     }
   };
   return (
-    <>
-      <StatusMessage kind="success" dismissible onDismiss={() => setDismissed(deleted.id)}>
+    <div ref={noticeRef} tabIndex={-1}>
+      <StatusMessage kind="success" dismissible onDismiss={() => setDeleted(undefined)}>
         Arrest #{deleted.recordNumber} deleted.{' '}
         <Button variant="quiet" isDisabled={busy} onPress={() => void undo()}>
           <Undo2 aria-hidden="true" />
           Undo
         </Button>
       </StatusMessage>
-      {problem !== undefined && problem !== null && (
-        <ProblemMessage error={problem} action={`Could not restore arrest #${deleted.recordNumber}`} />
-      )}
-    </>
+      <div ref={problemRef} tabIndex={-1}>
+        {problem !== undefined && problem !== null && (
+          <ProblemMessage error={problem} action={`Could not restore arrest #${deleted.recordNumber}`} />
+        )}
+      </div>
+    </div>
   );
 }

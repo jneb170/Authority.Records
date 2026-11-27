@@ -47,6 +47,8 @@ export function ArrestActions({
       if (a.id === 'delete') {
         // The list says so and offers Undo. Marked before anything can refetch, so no read of it runs again.
         markArrestDeleted(queryClient, arrest.id);
+        // The list is read afresh when it opens, so the deleted row is never shown there to click.
+        queryClient.removeQueries({ queryKey: ['arrests', 'list'] });
         await navigate({
           to: '/arrests',
           search: {},
@@ -54,7 +56,6 @@ export function ArrestActions({
         });
         // Its cached record goes too, so Back to it answers as not found (ArrestScreen) rather than a live Draft.
         queryClient.removeQueries({ queryKey: arrestKeys.detail(arrest.id) });
-        void queryClient.invalidateQueries({ queryKey: ['arrests', 'list'] });
         void queryClient.invalidateQueries({ queryKey: ['incidents'] });
         return;
       }
@@ -66,6 +67,9 @@ export function ArrestActions({
       setResult({ done: a.done });
     } catch (e) {
       setResult({ problem: e, label: a.label });
+      // A refusal often means the arrest changed (another user's lock, a status moved elsewhere): read it again, so
+      // the buttons and the lock banner follow the server.
+      void queryClient.invalidateQueries({ queryKey: arrestKeys.all });
     } finally {
       setBusy(false);
       focusResult();

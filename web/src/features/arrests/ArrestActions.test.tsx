@@ -67,15 +67,18 @@ describe('the arrest lifecycle actions on the record', () => {
       title: 'Not yet',
       detail: 'Link at least one charge before closing.',
     });
-    mount(arrest('Open'));
+    const { spy } = mount(arrest('Open'));
     await userEvent.click(screen.getByRole('button', { name: 'Close' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Close the arrest' }));
     expect(await screen.findByText(/Link at least one charge before closing\./)).toBeInTheDocument();
+    // Read again, so the buttons and the lock banner follow the server after a refusal too.
+    expect(spy).toHaveBeenCalledWith({ queryKey: ['arrests'] });
   });
 
   it('after a delete goes to the list with the arrest to undo, and never reads the arrest again', async () => {
     const { spy } = mount(arrest('Draft'));
     client.setQueryData(['arrests', 'detail', 'a1'], arrest('Draft'));
+    client.setQueryData(['arrests', 'list', {}], { items: [] });
     await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Delete', hidden: false }));
     await waitFor(() => expect(sent).toEqual(['delete']));
@@ -85,7 +88,8 @@ describe('the arrest lifecycle actions on the record', () => {
       state: { arrestDeleted: { id: 'a1', recordNumber: 30001 } },
     });
     expect(spy).not.toHaveBeenCalledWith({ queryKey: ['arrests'] });
-    expect(spy).toHaveBeenCalledWith({ queryKey: ['arrests', 'list'] });
+    // The list is read afresh, so the deleted row is never shown there.
+    expect(client.getQueryCache().findAll({ queryKey: ['arrests', 'list'] })).toHaveLength(0);
     // Marked before the navigation: every read of the arrest is off when a fetch is next decided.
     expect(unlessDeleted(client, 'a1')()).toBe(false);
     expect(unlessDeleted(client, 'other')()).toBe(true);

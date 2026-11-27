@@ -7,7 +7,8 @@
 // arrest.delete) and refuses while someone else is editing (RecordLockRules.EnsureNotBeingEditedByAnother); Finalize
 // needs Open or Closed; Archive needs the arrest final (arrest.archive.not-final); the lifecycle policy decides the
 // status moves and Close's agency rules (a 422 in the server's words). Only a draft arrest can be deleted (the owner,
-// 2026-11-26).
+// 2026-11-26): Delete is offered for a Draft only. The server does not refuse a delete in another status yet
+// (SoftDeleteArrestHandler checks no status), which the API track has been told (spec, "API gaps").
 //
 // The actions are offered outside edit mode: a save or a release comes first, so an action never runs over unsaved
 // edits, and none of them needs this user's lock.

@@ -19,11 +19,12 @@ vi.mock('@tanstack/react-router', () => ({
 }));
 let routerState: object = {};
 const restored: string[] = [];
+let restoreAnswer: unknown;
 vi.mock('./lifecycle', async (original) => ({
   ...(await original<typeof import('./lifecycle')>()),
   restoreArrest: (id: string) => {
     restored.push(id);
-    return Promise.resolve();
+    return restoreAnswer instanceof Error ? Promise.reject(restoreAnswer) : Promise.resolve();
   },
 }));
 vi.mock('../../api/agency', () => ({
@@ -102,6 +103,7 @@ describe('the notice after a delete', () => {
   beforeEach(() => {
     navigate.mockClear();
     restored.length = 0;
+    restoreAnswer = undefined;
     routerState = { arrestDeleted: { id: 'a1', recordNumber: 30001 } };
   });
   afterEach(() => {
@@ -111,11 +113,21 @@ describe('the notice after a delete', () => {
   it('restores with Undo, makes this list entry forget the delete, then opens the arrest', async () => {
     mount();
     expect(screen.getByText(/Arrest #30001 deleted\./)).toBeInTheDocument();
+    // Read out: the notice takes focus once the list entry has forgotten it.
+    await waitFor(() => expect(screen.getByText(/Arrest #30001 deleted\./).closest('[tabindex="-1"]')).toHaveFocus());
     await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(navigate).toHaveBeenCalledTimes(2));
     expect(restored).toEqual(['a1']);
     // First the list entry's state is cleared in place, so Back or a reload does not offer Undo again.
     expect(navigate.mock.calls[0]?.[0]).toMatchObject({ to: '/arrests', state: {}, replace: true });
     expect(navigate.mock.calls[1]?.[0]).toMatchObject({ to: '/arrests/$arrestId', params: { arrestId: 'a1' } });
+  });
+
+  it('keeps focus on what went wrong when Undo fails', async () => {
+    restoreAnswer = new Error('offline');
+    mount();
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    const message = await screen.findByText(/Could not restore arrest #30001/);
+    await waitFor(() => expect(message.closest('[tabindex="-1"]')).toHaveFocus());
   });
 });
