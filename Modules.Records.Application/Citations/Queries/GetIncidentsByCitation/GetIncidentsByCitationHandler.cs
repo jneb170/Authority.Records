@@ -12,9 +12,11 @@ public sealed class GetIncidentsByCitationHandler
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly IAgencyModules _modules;
 
-    public GetIncidentsByCitationHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider)
+    public GetIncidentsByCitationHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, IAgencyModules modules)
     {
+        _modules = modules;
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
     }
@@ -26,7 +28,7 @@ public sealed class GetIncidentsByCitationHandler
         // A reader who cannot read incidents (the module switched off, or the permission missing) is refused rather
         // than told the citation is linked to none (roadmap 1.3): the list is withheld, never shown empty.
         if (!_dbContext.Access.CanReadIncidents)
-            throw new UnauthorizedAccessException("You don't have permission to do this.");
+            throw PermissionRefusal.For(_modules, _dbContext.Access.AgencyId, Permissions.IncidentRead);
 
         var results = await _dbContext.IncidentCitationLinkReadModels
             .AsNoTracking()

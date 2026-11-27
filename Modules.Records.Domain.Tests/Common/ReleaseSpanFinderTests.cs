@@ -1,0 +1,176 @@
+using Modules.Records.Domain.Common;
+
+namespace Modules.Records.Domain.Tests.Common;
+
+/// <summary>The automatic withholding in a release copy's free text (roadmap 1.19, D15).</summary>
+public sealed class ReleaseSpanFinderTests
+{
+    private static readonly StateProfile Texas = StateProfile.Texas;
+    private static string Cite(string code) => ReleaseReasons.Find(Texas, code)!.PrintedCitation;
+
+    private static string Redact(string text, IEnumerable<ProtectedTerm>? terms = null, IEnumerable<(string, ReleaseSpanKind)>? identifiers = null) =>
+        ReleaseSpanFinder.Apply(text, ReleaseSpanFinder.Find(text, Texas, terms ?? [], identifiers ?? []), Cite);
+
+    [Fact]
+    public void A_protected_persons_names_are_withheld_as_whole_words_in_any_case()
+    {
+        var text = "Officers spoke to JORDAN Quillfeather and to Jordana Smith. Quillfeather's bike was taken.";
+        var redacted = Redact(text, [new("Jordan", false, null), new("Quillfeather", false, null), new("Jordan Quillfeather", false, null)]);
+
+        Assert.DoesNotContain("Quillfeather", redacted, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("JORDAN ", redacted);
+        Assert.Contains("Jordana Smith", redacted); // a longer word is another word
+        Assert.Contains("[Withheld: Gov't Code 552.101]", redacted);
+    }
+
+    [Fact]
+    public void A_pseudonym_victims_name_is_replaced_by_the_pseudonym()
+    {
+        var redacted = Redact("The victim, Marisol Ventana, said Ventana knew him.",
+            [new("Marisol Ventana", false, "A.B."), new("Ventana", false, "A.B."), new("Marisol", false, "A.B.")]);
+
+        Assert.Equal("The victim, [A.B.], said [A.B.] knew him.", redacted);
+    }
+
+    [Fact]
+    public void Phones_addresses_and_recorded_numbers_are_found_whatever_their_separators()
+    {
+        var text = "Call her at (512) 555-0147 or 512.555.0147; she lives at 4418  Larkspur Ln. Licence TX 4417 9902, plate ABC-1234.";
+        var redacted = Redact(text,
+            [new("512-555-0147", true, null), new("4418 Larkspur Ln", false, null)],
+            [("44179902", ReleaseSpanKind.LicenceOrPlate), ("ABC1234", ReleaseSpanKind.LicenceOrPlate)]);
+
+        Assert.DoesNotContain("555", redacted);
+        Assert.DoesNotContain("Larkspur", redacted);
+        Assert.DoesNotContain("9902", redacted);
+        Assert.DoesNotContain("ABC", redacted);
+        Assert.Contains("[Withheld: Gov't Code 552.130]", redacted);
+    }
+
+    [Fact]
+    public void Social_security_numbers_e_mail_addresses_and_card_numbers_are_withheld_by_pattern()
+    {
+        var text = "SSN 123-45-6789 and 987654321, e-mail k.lee+tips@example.org, card 4111 1111 1111 1111, case 26-000123, phone 5125550147.";
+        var redacted = Redact(text);
+
+        Assert.DoesNotContain("6789", redacted);
+        Assert.DoesNotContain("987654321", redacted);
+        Assert.DoesNotContain("example.org", redacted);
+        Assert.DoesNotContain("4111", redacted);
+        Assert.Contains("[Withheld: Gov't Code 552.147]", redacted);
+        Assert.Contains("[Withheld: Gov't Code 552.137]", redacted);
+        Assert.Contains("[Withheld: Gov't Code 552.136]", redacted);
+        Assert.Contains("26-000123", redacted); // not a social security number
+        Assert.Contains("5125550147", redacted); // ten digits: not a social security number, not a valid card
+    }
+
+    [Theory]
+    [InlineData("Card 4111 1111 1111 1111 123 used at the store.")] // with its security code
+    [InlineData("Card 4111-1111-1111-1111 0127 used at the store.")] // with its expiry
+    [InlineData("Card 99 4111111111111111 used at the store.")] // after another number
+    public void A_card_number_next_to_other_digits_is_still_withheld(string text)
+    {
+        var redacted = Redact(text);
+
+        Assert.DoesNotContain("4111", redacted);
+        Assert.Contains("[Withheld: Gov't Code 552.136]", redacted);
+    }
+
+    [Fact]
+    public void A_recorded_social_security_number_cites_552_147_not_the_motor_vehicle_section()
+    {
+        var redacted = Redact("Her number is 123 45 6789.", identifiers: [("123-45-6789", ReleaseSpanKind.SocialSecurity)]);
+        Assert.Equal("Her number is [Withheld: Gov't Code 552.147].", redacted);
+    }
+
+    [Fact]
+    public void A_number_that_fails_the_luhn_check_is_not_taken_for_a_card()
+    {
+        Assert.Contains("4111 1111 1111 1112", Redact("Receipt 4111 1111 1111 1112."));
+    }
+
+    [Fact]
+    public void Overlapping_spans_merge_and_keep_the_mandatory_reason()
+    {
+        var merged = ReleaseSpanFinder.Merge([
+            new ReleaseSpan(10, 5, ReleaseReasons.TexasLawEnforcementInterference, null, Mandatory: false),
+            new ReleaseSpan(12, 8, ReleaseReasons.TexasProtected, null, Mandatory: true),
+            new ReleaseSpan(30, 3, ReleaseReasons.Privacy, null, Mandatory: false),
+        ]);
+
+        Assert.Equal(2, merged.Count);
+        Assert.Equal((10, 10, ReleaseReasons.TexasProtected, true), (merged[0].Start, merged[0].Length, merged[0].ReasonCode, merged[0].Mandatory));
+    }
+
+    [Fact]
+    public void Outside_texas_the_neutral_codes_and_no_statute_are_used()
+    {
+        var state = new StateProfile("OK");
+        var text = "SSN 123-45-6789.";
+        var redacted = ReleaseSpanFinder.Apply(text, ReleaseSpanFinder.Find(text, state, [], []),
+            code => ReleaseReasons.Find(state, code)!.PrintedCitation);
+
+        Assert.Equal("SSN [Withheld: Confidential identifier].", redacted);
+        Assert.All(ReleaseReasons.For(state), r => Assert.DoesNotContain("552", r.PrintedCitation + r.Label));
+    }
+
+    [Fact]
+    public void A_recorded_phone_is_found_written_locally_with_a_slash_or_without_its_country_code()
+    {
+        var terms = new ProtectedTerm[] { new("(512) 555-0147", true, null), new("1-713-555-0199", true, null) };
+
+        foreach (var written in new[] { "555-0147", "512/555-0147", "713-555-0199", "(713) 555 0199" })
+            Assert.DoesNotContain(written.Replace(" ", "").Replace("-", "")[^4..], Redact($"Reached at {written} later.", terms));
+    }
+
+    [Fact]
+    public void A_street_line_name_with_an_apostrophe_and_a_hyphenated_name_are_found_in_their_other_written_forms()
+    {
+        var terms = new ProtectedTerm[] { new("4418 Larkspur Ln.", false, null), new("O'Brien", false, null), new("Garcia-Lopez", false, null) };
+        var redacted = Redact("She lives at 4418 Larkspur Ln, near O\u2019Brien's shop. Ms. Garcia arrived with Ms. Lopez.", terms);
+
+        Assert.DoesNotContain("Larkspur", redacted);
+        Assert.DoesNotContain("Brien", redacted);
+        Assert.DoesNotContain("Garcia", redacted);
+        Assert.DoesNotContain("Lopez", redacted);
+    }
+
+    [Fact]
+    public void A_social_security_or_card_number_written_with_dots_or_double_spaces_is_found()
+    {
+        var redacted = Redact("SSN 123.45.6789, card 4111.1111.1111.1111 and 4111  1111  1111  1111.", identifiers: [("123-45-6789", ReleaseSpanKind.SocialSecurity)]);
+
+        Assert.DoesNotContain("6789", redacted);
+        Assert.DoesNotContain("1111", redacted);
+        Assert.Contains("[Withheld: Gov't Code 552.147]", redacted);
+        Assert.Contains("[Withheld: Gov't Code 552.136]", redacted);
+    }
+
+    [Fact]
+    public void Only_the_texas_codes_the_statute_lets_an_agency_use_without_a_ruling_skip_one()
+    {
+        // 552.130(c), 552.136(c), 552.138(c), 552.147(b): "without the necessity of requesting a decision". 552.137 has none.
+        string[] noRuling = [ReleaseReasons.TexasMotorVehicle, ReleaseReasons.TexasCard, ReleaseReasons.TexasShelter, ReleaseReasons.TexasSocialSecurity];
+        foreach (var reason in ReleaseReasons.For(Texas).Where(r => !r.IsSystem))
+            Assert.Equal(!noRuling.Contains(reason.Code), reason.NeedsRuling);
+        Assert.True(ReleaseReasons.Find(Texas, ReleaseReasons.TexasEmail)!.NeedsRuling);
+    }
+
+    [Theory]
+    [InlineData("Ref 10000000. 4111 1111 1111 1111")]
+    [InlineData("Ref 10000000 4111 1111 1111 1111")]
+    [InlineData("Case 260001  4111-1111-1111-1111")]
+    public void A_card_number_after_another_number_is_withheld_whole(string text)
+    {
+        var redacted = Redact(text);
+
+        Assert.DoesNotContain("4111", redacted);
+        Assert.DoesNotContain("1111", redacted);
+    }
+
+    [Fact]
+    public void A_social_security_number_written_with_double_spaces_is_found_by_its_pattern()
+    {
+        Assert.DoesNotContain("6789", Redact("SSN 123  45  6789 on file."));
+    }
+}

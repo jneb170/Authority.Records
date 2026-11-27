@@ -47,6 +47,12 @@ public sealed class AuditBehavior<TRequest, TResponse>(
     /// <summary>The most records one row lists: the largest export an agency may allow, so an export is named whole.</summary>
     public const int MaxSubjects = Modules.Records.Domain.Common.ConfigurationKeys.MaxExportMaxRows;
 
+    /// <summary>
+    /// The most records a List names (D12): every page of a paged list, and the dashboard map or a case queue whole. An
+    /// unbounded picker past it is named in part; <c>ResultCount</c> still says how many it showed.
+    /// </summary>
+    public const int MaxListSubjects = 5_000;
+
     private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
 
     public async Task<TResponse> Handle(TRequest request, RequestHandlerDelegate<TResponse> next, CancellationToken cancellationToken)
@@ -64,7 +70,7 @@ public sealed class AuditBehavior<TRequest, TResponse>(
         var scope = new AuditScope(Guid.NewGuid(), origin.Source, origin.ClientAddress, origin.SessionId);
         // Who acts, read before the handler runs: a principal revalidated away mid-request must not lose the row its
         // agency or user.
-        var actor = Actor();
+        var actor = AuditActor.Of(tenant);
         var occurredOnUtc = TruncateToMilliseconds(DateTime.UtcNow);
         var stopwatch = Stopwatch.StartNew();
 
@@ -90,21 +96,26 @@ public sealed class AuditBehavior<TRequest, TResponse>(
             ? AuditOutcomes.NotFound
             : AuditOutcomes.Succeeded;
 
-        if (!ShouldWriteSuccess(rule, scope, succeeded) && !ShowsRecords(rule, response))
+        // An output this request prepared (1.7's output log) is handed over only with its row, so that row is always
+        // written, never coalesced, and its failure refuses the request whatever its kind.
+        var confirmsOutputs = scope.OutputsToConfirm.Count > 0;
+        if (!ShouldWriteSuccess(rule, scope, succeeded) && !ShowsRecords(rule, response) && !confirmsOutputs)
             return response;
 
         var entry = Build(request, rule, scope, actor, occurredOnUtc, stopwatch.Elapsed, succeeded, response, exception: null);
 
         // A Blazor page load runs its views and lists in prerender and again in the circuit: the second is coalesced
         // (D18). A search, an export, an administrative read and an audit read are acts of the user's, each recorded.
-        var coalesceKey = rule.Kind is AuditKind.View or AuditKind.List ? CoalesceKey(entry, ComparableCriteria(rule, request)) : null;
+        var coalesceKey = rule.Kind is AuditKind.View or AuditKind.List && !confirmsOutputs
+            ? CoalesceKey(entry, ComparableCriteria(rule, request))
+            : null;
         if (coalesceKey is not null && coalescer.IsRecent(coalesceKey))
             return response;
 
         bool written;
         try
         {
-            written = await TryWriteAsync(entry, refuseOnFailure: rule.IsRead);
+            written = await TryWriteAsync(entry, refuseOnFailure: rule.IsRead || confirmsOutputs);
         }
         catch (AuditUnavailableException)
         {
@@ -211,10 +222,13 @@ public sealed class AuditBehavior<TRequest, TResponse>(
         int? resultCount = null;
         if (exception is null && rule.Kind is AuditKind.Search or AuditKind.List or AuditKind.Export or AuditKind.View or AuditKind.AuditRead)
         {
-            // D12: a search or an export names every record it returned or holds (up to the largest export an agency
-            // may allow); a list the records of the page it showed; a view extra records only when its response names
-            // them (IAuditSubjects); an audit read only how many it returned.
-            var cap = rule.Kind == AuditKind.List ? ListPaging.MaxPageSize : MaxSubjects;
+            // D12: a search or an export names every record it returned or holds (up to the largest export an agency may
+            // allow). A list names what it showed: a paged list its page, an unpaged one (the dashboard map, a case queue)
+            // up to MaxListSubjects, with ResultCount saying how many it showed. Unbounded pickers (the incident picker on
+            // the arrest and citation pages) stop there, so a routine page load never writes tens of thousands of rows
+            // under SQLite's single write lock. A view names extra records only when its response names them
+            // (IAuditSubjects); an audit read only how many.
+            var cap = rule.Kind == AuditKind.List ? MaxListSubjects : MaxSubjects;
             var (returned, count) = AuditRequestRule.ResponseSubjects(
                 response, cap, itemsToo: rule.Kind is AuditKind.Search or AuditKind.Export or AuditKind.List);
             if (rule.Kind is AuditKind.Search or AuditKind.List or AuditKind.AuditRead)
@@ -229,6 +243,10 @@ public sealed class AuditBehavior<TRequest, TResponse>(
         // A refused or failed search keeps its criteria too, redacted as on success: what was tried matters as much.
         // Bounded on their own, so a refusal's error codes are never cut away with long criteria.
         var kept = rule.KeepsCriteria ? SafeCriteria(rule, request) : null;
+        // A request that failed or was cancelled after its change was saved: its change rows are committed, so its row
+        // says so, rather than reading as if nothing happened. The outcome stays what the caller got. A request whose
+        // only change row records its own refusal (an over-cap export) saved no change.
+        var changesCommitted = exception is not null && scope.ChangeRowsWritten && !scope.OwnRefusalRecorded;
         string payload;
         if (exception is null)
         {
@@ -237,6 +255,8 @@ public sealed class AuditBehavior<TRequest, TResponse>(
         else
         {
             var described = JsonSerializer.SerializeToNode(RequestExceptionClassifier.Describe(exception))!.AsObject();
+            if (changesCommitted)
+                described["ChangesCommitted"] = true;
             if (kept is not null)
                 described["Criteria"] = JsonNode.Parse(kept);
             payload = described.ToJsonString();
@@ -263,10 +283,13 @@ public sealed class AuditBehavior<TRequest, TResponse>(
             Subjects = subjects,
             ResultCount = resultCount,
             // Records the refusal showed are not what the request was about: "Rejected: change (CreateName). Showed …".
-            Message = shown > 0
-                ? AuditMessages.For(rule.Kind, rule.RequestName, subjects[..^shown], resultCount, outcome) + " " + AuditMessages.Shown(subjects[^shown..])
-                : AuditMessages.For(rule.Kind, rule.RequestName, subjects, resultCount, outcome),
+            Message = (shown > 0
+                    ? AuditMessages.For(rule.Kind, rule.RequestName, subjects[..^shown], resultCount, outcome) + " " + AuditMessages.Shown(subjects[^shown..])
+                    : AuditMessages.For(rule.Kind, rule.RequestName, subjects, resultCount, outcome))
+                + (changesCommitted ? " " + AuditMessages.ChangesCommitted : ""),
             Payload = payload,
+            // Only a request that succeeded handed its outputs over; any other row leaves them Prepared.
+            ConfirmsOutputs = exception is null && outcome == AuditOutcomes.Succeeded ? scope.OutputsToConfirm : [],
         };
     }
 
@@ -313,32 +336,6 @@ public sealed class AuditBehavior<TRequest, TResponse>(
         {
             _logger.LogWarning(exception, "Could not read the audit subjects of {RequestName}.", rule.RequestName);
             return [];
-        }
-    }
-
-    /// <summary>
-    /// The actor's jurisdiction, agency and user (D19). An agency user's row always carries their active agency; a
-    /// caller with no agency (Super, background work) gets neither jurisdiction nor agency, so the row is never shown
-    /// to an agency's administrators as jurisdiction-wide.
-    /// </summary>
-    private (Guid? JurisdictionId, Guid? AgencyId, Guid? UserId) Actor()
-    {
-        var userId = Try(tenant.GetUserId);
-        var agencyId = Try(tenant.GetAgencyId);
-        var jurisdictionId = agencyId is null ? null : Try(tenant.GetJurisdictionId);
-        return (jurisdictionId, agencyId, userId);
-    }
-
-    private static Guid? Try(Func<Guid> read)
-    {
-        try
-        {
-            var value = read();
-            return value == Guid.Empty ? null : value;
-        }
-        catch (Exception)
-        {
-            return null;
         }
     }
 

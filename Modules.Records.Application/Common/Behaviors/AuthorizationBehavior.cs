@@ -3,6 +3,7 @@ using System.Reflection;
 using MediatR;
 using Microsoft.Extensions.Options;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Domain.Abstractions;
 
 namespace Modules.Records.Application.Common.Behaviors;
 
@@ -12,7 +13,9 @@ namespace Modules.Records.Application.Common.Behaviors;
 /// </summary>
 public sealed class AuthorizationBehavior<TRequest, TResponse>(
     ICurrentUserContext currentUser,
-    IOptions<DemoModeOptions> demoMode)
+    IOptions<DemoModeOptions> demoMode,
+    IAgencyModules modules,
+    ITenantProvider tenant)
     : IPipelineBehavior<TRequest, TResponse>
     where TRequest : notnull
 {
@@ -30,9 +33,24 @@ public sealed class AuthorizationBehavior<TRequest, TResponse>(
         if (demoOnly && !demoMode.Value.Enabled)
             throw new UnauthorizedAccessException("Test data can only be generated in the demo.");
 
+        // A module the agency switched off is the agency's choice, not the user's role (roadmap 1.3): the refusal says so.
         if (required is not null && !currentUser.HasPermission(required.Permission))
-            throw new UnauthorizedAccessException("You don't have permission to do this.");
+            throw PermissionRefusal.For(modules, ActiveAgency(), required.Permission);
 
         return next();
+    }
+
+    // No agency (Super, a request before one is chosen, or a claim that cannot be read): no module is switched off for
+    // it, and the refusal is the role message.
+    private Guid ActiveAgency()
+    {
+        try
+        {
+            return tenant.GetAgencyId();
+        }
+        catch (Exception)
+        {
+            return Guid.Empty;
+        }
     }
 }

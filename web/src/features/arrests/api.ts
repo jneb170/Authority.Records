@@ -233,7 +233,9 @@ export const incidentSearchQuery = (term: string) =>
   queryOptions({
     queryKey: ['incidents', 'search', term],
     queryFn: ({ signal }) =>
-      unwrap(() => api.GET('/api/v1/incidents/search', { signal, params: { query: { Q: term, PageSize: 10 } } })),
+      // More than a page of ten: voided and archived incidents are left out after the answer (IncidentLinks.tsx) until the
+      // search can leave them out itself.
+      unwrap(() => api.GET('/api/v1/incidents/search', { signal, params: { query: { Q: term, PageSize: 25 } } })),
     enabled: term.length > 0,
     staleTime: 30_000,
   });

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
@@ -266,6 +267,25 @@ internal static class AuditLogEntryFactory
         // A print or export of records (1.7): what, how, and the output number printed on the paper.
         if (domainEvent is RecordOutputRecordedDomainEvent output)
             return DescribeOutput(output);
+
+        // Records release (1.19): the request number and dates, never the requester's details or a victim's name.
+        switch (domainEvent)
+        {
+            case ReleaseRequestLoggedDomainEvent logged:
+                return new AuditLogMetadata("Information", "ReleaseRequest", "Logged",
+                    $"Records request {ReleaseRequests.FormatNumber(logged.Year, logged.Number)} logged, received {logged.ReceivedOn:MM/dd/yyyy}" +
+                    (logged.DueOn is { } due ? $", due {due:MM/dd/yyyy}." : "."));
+            case ReleaseRequestChangedDomainEvent changed:
+                return new AuditLogMetadata("Information", "ReleaseRequest", "Changed",
+                    Truncate($"Records request {ReleaseRequests.FormatNumber(changed.Year, changed.Number)}: {changed.What}.", AuditMessageMaxLength));
+            case VictimPseudonymRecordedDomainEvent recorded:
+                return new AuditLogMetadata("Warning", AuditSubjects.VictimPseudonym, "PseudonymRecorded",
+                    $"Victim pseudonym recorded ({VictimPseudonyms.Label(recorded.Basis)}; form received {recorded.FormReceivedOn:MM/dd/yyyy}).");
+            case VictimPseudonymWithdrawnDomainEvent:
+                return new AuditLogMetadata("Warning", AuditSubjects.VictimPseudonym, "PseudonymWithdrawn", "Victim pseudonym withdrawn.");
+            case VictimPseudonymChangedDomainEvent duty:
+                return new AuditLogMetadata("Information", AuditSubjects.VictimPseudonym, "PseudonymDuty", Truncate($"Victim pseudonym: {duty.What}.", AuditMessageMaxLength));
+        }
 
         if (domainEvent is AgencyPrintLogoChangedDomainEvent logo)
         {
@@ -746,13 +766,17 @@ internal static class AuditLogEntryFactory
         var format = RecordOutputs.FormatLabel(e.Format);
         var number = RecordOutputs.FormatNumber(e.Year, e.Number);
 
+        // A Prepared output is handed over only with the access row that records the request (roadmap 1.4), which
+        // says it was printed or exported; this row, written with the output, says only that it was prepared.
+        var prepared = e.Outcome == RecordOutputs.Prepared;
         if (e.Kind == RecordOutputs.Print)
         {
             var subject = e.SubjectRecordNumber is { } n ? $" (record {n})" : "";
             var sections = string.IsNullOrEmpty(e.Sections) ? "" : "; " + e.Sections.Replace(",", ", ", StringComparison.Ordinal);
             var recipient = string.IsNullOrEmpty(e.Recipient) ? "" : $" for {e.Recipient}";
             return new AuditLogMetadata("Information", e.SubjectRecordType ?? "Record", "Printed",
-                Truncate($"{label}{subject} printed ({format}{sections}){recipient}. Output {number}.", AuditMessageMaxLength));
+                Truncate($"{label}{subject} {(prepared ? "prepared for printing" : "printed")} ({format}{sections}){recipient}. Output {number}.",
+                    AuditMessageMaxLength));
         }
 
         var filter = string.IsNullOrEmpty(e.FilterDescription) ? "" : "; " + e.FilterDescription;
@@ -764,7 +788,8 @@ internal static class AuditLogEntryFactory
 
         var withheld = e.WithheldCount is > 0 ? $", {e.WithheldCount} juvenile {(e.WithheldCount == 1 ? "row" : "rows")} withheld" : "";
         return new AuditLogMetadata("Information", "Export", "Exported",
-            Truncate($"{label} exported ({format}, {e.RowCount} rows{withheld}{filter}). Output {number}.", AuditMessageMaxLength));
+            Truncate($"{label} {(prepared ? "export prepared" : "exported")} ({format}, {e.RowCount} rows{withheld}{filter}). Output {number}.",
+                AuditMessageMaxLength));
     }
 
     private sealed record AuditLogMetadata(
