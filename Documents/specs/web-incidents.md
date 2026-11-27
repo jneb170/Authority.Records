@@ -19,8 +19,8 @@ with the rule book's changes, and re-checks `web/openapi/v1.json` after every me
       restore, gated by report approval through `GET /incidents/{id}/review`; the readiness checklist; the status and
       review banners; the deleted list; the possible-duplicate warning; `/app/incidents/by-number/{n}`; the shared
       pickers in `components/`.
-- [ ] **PR 4. Narratives** (#294, in review). List, add, edit under the narrative's own lock, delete; supplements
-      are written on the case page, and changed or deleted here only as the classic incident page does. #241's narrative routes merged.
+- [x] **PR 4. Narratives** (#294, merged 2026-11-26). List, add, edit under the narrative's own lock, delete; record
+      versions (#278) on incident and narrative saves. Follow-up (in review): take-over of a narrative's lock.
 - [ ] **PR 5. People, arrests and citations on the report.** Report persons (find or create a name, role, the
       details at the time, refresh, remove); the linked arrests and citations with "Add arrest" and "Add citation".
       Needs 1.25 slices B, C and F; until each lands its section shows the count and links to the classic page.
@@ -238,7 +238,9 @@ In edit mode, for the permissions the server checks (`incident.write` and `recor
   do nothing, so a key pressed while writing never saves or releases the report.
 - **Focus**: Edit focuses the narrative's title; leaving the editor returns the focus to its Edit button; after a delete
   the section heading takes it.
-- **Take-over of a narrative's lock** is not offered here yet: the refusal names the holder; the classic page offers it.
+- **Take-over of a narrative's lock** (#265's `TakeOverDialog` and `useRecordLock.takeOver`): a refused Edit offers
+  "Take over the lock" where the server's refusal allows it (`canTakeOver`), and only before anything is typed; the
+  editor then starts from the newest version and focuses the title.
 - **Record versions (#278)**: a narrative save sends the version the editor's text began from (`expectedVersion`), so
   a save over a version someone else saved meanwhile is refused with `concurrency`; the editor then offers the newest
   version. The incident editor does the same: its base version follows each read while nothing is changed and stays
