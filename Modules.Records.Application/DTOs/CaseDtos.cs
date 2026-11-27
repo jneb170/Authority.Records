@@ -253,7 +253,11 @@ public sealed record CaseloadRowDto(
     int Total,
     int OldestDays,
     int Stalled,
-    int Overdue);
+    int Overdue) : IAuditSubject
+{
+    /// <summary>A caseload row is about the investigator whose cases it counts.</summary>
+    public AuditSubject GetAuditSubject() => AuditSubject.ById(AuditSubjects.User, InvestigatorUserId);
+}
 
 /// <summary>Case counts for queue tabs and the dashboard.</summary>
 /// <param name="Stalled">Assigned, open cases with no activity or supplement in <paramref name="StalledAfterDays"/> days.</param>

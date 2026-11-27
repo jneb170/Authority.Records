@@ -88,10 +88,11 @@ public sealed class RecordOutput : AggregateRoot, IMultiTenant, IAgencyOwned
     /// <summary>Records a print of one record.</summary>
     /// <param name="subjectRecordType">The record printed, e.g. "Incident".</param>
     /// <param name="sections">The section codes printed; empty for a print without sections (the name print, a citation form).</param>
+    /// <param name="prepared">True when the audit row that records the request confirms it (<see cref="RecordOutputs.Prepared"/>).</param>
     public static RecordOutput Print(
         Guid jurisdictionId, Guid agencyId, int year, long number, string outputType, string format,
         string subjectRecordType, Guid subjectId, long? subjectRecordNumber, IReadOnlyCollection<string> sections,
-        string? recipient, Guid byUserId, DateTime atUtc)
+        string? recipient, Guid byUserId, DateTime atUtc, bool prepared = false)
     {
         if (!RecordOutputs.PrintTypes.Contains(outputType))
             throw new ArgumentException($"'{outputType}' is not a print.", nameof(outputType));
@@ -109,8 +110,8 @@ public sealed class RecordOutput : AggregateRoot, IMultiTenant, IAgencyOwned
         if (trimmedRecipient is { Length: > RecordOutputs.RecipientMaxLength })
             throw new ArgumentException($"The recipient is at most {RecordOutputs.RecipientMaxLength} characters.", nameof(recipient));
 
-        var output = new RecordOutput(jurisdictionId, agencyId, year, number, RecordOutputs.Print, RecordOutputs.Completed,
-            outputType, format, byUserId, atUtc)
+        var output = new RecordOutput(jurisdictionId, agencyId, year, number, RecordOutputs.Print,
+            prepared ? RecordOutputs.Prepared : RecordOutputs.Completed, outputType, format, byUserId, atUtc)
         {
             SubjectRecordType = subjectRecordType,
             SubjectId = subjectId,
@@ -123,11 +124,12 @@ public sealed class RecordOutput : AggregateRoot, IMultiTenant, IAgencyOwned
     }
 
     /// <summary>Records an export of a list that was handed to the user.</summary>
+    /// <param name="prepared">True when the audit row that records the request confirms it (<see cref="RecordOutputs.Prepared"/>).</param>
     public static RecordOutput Export(
         Guid jurisdictionId, Guid agencyId, int year, long number, string outputType, string format,
-        string filterDescription, int rowCount, int withheldCount, Guid byUserId, DateTime atUtc)
-        => NewExport(jurisdictionId, agencyId, year, number, RecordOutputs.Completed, outputType, format,
-            filterDescription, rowCount, withheldCount, byUserId, atUtc);
+        string filterDescription, int rowCount, int withheldCount, Guid byUserId, DateTime atUtc, bool prepared = false)
+        => NewExport(jurisdictionId, agencyId, year, number, prepared ? RecordOutputs.Prepared : RecordOutputs.Completed,
+            outputType, format, filterDescription, rowCount, withheldCount, byUserId, atUtc);
 
     /// <summary>Records an export that was asked for and refused; <paramref name="matchedCount"/> is what the filter matched.</summary>
     public static RecordOutput RefusedExport(
@@ -159,6 +161,16 @@ public sealed class RecordOutput : AggregateRoot, IMultiTenant, IAgencyOwned
         };
         output.Raise();
         return output;
+    }
+
+    /// <summary>
+    /// Marks a <see cref="RecordOutputs.Prepared"/> output as handed over, in the same save as the access row that
+    /// records the request (roadmap 1.4). Raises no event: that row is the record of it. Any other outcome is kept.
+    /// </summary>
+    public void ConfirmHandedOver()
+    {
+        if (Outcome == RecordOutputs.Prepared)
+            Outcome = RecordOutputs.Completed;
     }
 
     private void Raise() => AddDomainEvent(new RecordOutputRecordedDomainEvent(
