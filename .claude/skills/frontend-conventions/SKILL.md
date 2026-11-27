@@ -214,12 +214,14 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
   still handles a 403 (`ProblemMessage`), because roles can change mid-session.
 - **A record type the user cannot read is withheld, never shown empty** (rule of 2026-11-26). Its module may be
   switched off or its read permission missing; `/auth/me` already leaves out a switched-off module's permissions.
-  - **Routes:** every route of an area has `beforeLoad: ({ context }) => requireRead(context.user, Permissions.xRead)`
-    (`web/src/layout/areas.ts`). The user then gets "Page not found" inside the layout (`NotFoundScreen`), never the
-    screen with a refusal. `web/src/features/incidents/routes.tsx` shows it. The API says which modules are switched
-    off (`/auth/me`'s `switchedOffModules`, and the 403 `module-switched-off`, which names the module and what it needs),
-    so `requireRead` can name the module and the page say "{Module} is switched off for this agency"; that screen work is
-    the web track's.
+  - **Routes:** every route of an area has
+    `beforeLoad: ({ context }) => requireRead(context.user, Permissions.xRead, '<module key>')` (`web/src/layout/areas.ts`;
+    the key is the area's `ModuleCatalog` key: `incidents`, `arrests`, `citations`, `cases`…). The user then gets "Page
+    not found" inside the layout (`NotFoundScreen`), never the screen with a refusal; where the agency has switched the
+    module off (`/auth/me`'s `switchedOffModules`), the page says "{Module} is switched off for this agency", with the
+    module it needs when that is the cause. `web/src/features/incidents/routes.tsx` shows it. A 403
+    `module-switched-off` from any request shows in `ProblemMessage` as "Switched off for this agency" with the server's
+    detail.
   - **Counts, columns, sections and links** of another type show only for its read permission, and not when the API
     withholds the value (null): no header, no empty cell, no zero (the incident list's Arrests column).
   - **Landing:** `/app` lands on the first screen of the menu the user can read (`landingEntry`). "Page not found"
