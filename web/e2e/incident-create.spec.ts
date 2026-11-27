@@ -1,5 +1,6 @@
 // Start a report and its pickers (Documents/specs/web-incidents.md, PR 2), driven by keyboard and by role and name.
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { expect, test } from './test';
 import { signInAsVisitor, watchForErrors } from './helpers';
 
 /** Opens a draft or open report nobody holds: other tests add reports, so the list's order moves. */

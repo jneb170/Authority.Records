@@ -1,6 +1,7 @@
 // Supervisor review of an incident report (roadmap 1.1) on the React editor: review/ReviewSlot.tsx. The demo agency
 // requires approval and allows self-approval, and every visitor is a Supervisor.
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { expect, test } from './test';
 import { signInAsVisitor, watchForErrors } from './helpers';
 
 // A seeded draft with everything submitting needs (the Blazor review flow, scripts/demo-browser/review-flow.js, uses

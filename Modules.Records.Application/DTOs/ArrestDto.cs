@@ -32,8 +32,13 @@ public sealed record ArrestDto(
     bool ArrestedAtTimeUnknown = false,
     // Whether the arrest is marked final, which closing its incidents requires. Read from the arrest (the read model
     // has no column for it: Finalize raises no event).
-    bool IsFinalized = false) : IAuditSubject
+    bool IsFinalized = false,
+    // 1.25 PR 8: the instant ArrestedAt names, and the IANA zone it was entered in (the label alone is ArrestedAtZone);
+    // null on a row the startup backfill has not reached.
+    DateTime? ArrestedAtUtc = null,
+    string? ArrestedAtTimeZoneId = null) : IAuditSubject
 {
+    /// <summary>The arrest, for the audit row of a search or list that returned it (roadmap 1.4).</summary>
     public AuditSubject GetAuditSubject() => new(AuditSubjects.Arrest, Id, RecordNumber);
 
     /// <summary>
@@ -42,4 +47,10 @@ public sealed record ArrestDto(
     /// the record has it.
     /// </summary>
     public Guid Version { get; init; }
+
+    /// <summary>
+    /// When the live lock lapses unless its holder renews it (1.25 PR 8), by the reader's agency timeout, the one a
+    /// Modify of theirs would use; null when no live lock is held. Worked out at read time with the holder.
+    /// </summary>
+    public DateTime? LockExpiresAtUtc { get; init; }
 }

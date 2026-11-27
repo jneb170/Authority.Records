@@ -164,6 +164,7 @@ Modules.Records.Application.Incidents.Queries.GetIncidentsPage.GetIncidentsPageQ
 Modules.Records.Application.Incidents.Queries.SearchIncidents.SearchIncidentsQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	incidents
 Modules.Records.Application.Incidents.Review.Commands.ApproveIncidentReportCommand	Admin,Supervisor	incidents
 Modules.Records.Application.Incidents.Review.Commands.ReturnIncidentReportCommand	Admin,Supervisor	incidents
+Modules.Records.Application.Incidents.Review.Commands.StartIncidentAmendmentCommand	Admin,Investigator,Officer,Records,Supervisor	incidents
 Modules.Records.Application.Incidents.Review.Commands.SubmitIncidentForReviewCommand	Admin,Investigator,Officer,Records,Supervisor	incidents
 Modules.Records.Application.Incidents.Review.Commands.WithdrawIncidentReviewCommand	Admin,Investigator,Officer,Records,Supervisor	incidents
 Modules.Records.Application.Incidents.Review.Queries.GetIncidentReviewQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	incidents
