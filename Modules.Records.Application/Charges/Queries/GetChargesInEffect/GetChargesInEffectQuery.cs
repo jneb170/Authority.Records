@@ -31,7 +31,7 @@ public sealed class GetChargesInEffectValidator : AbstractValidator<GetChargesIn
 
     public GetChargesInEffectValidator()
     {
-        RuleFor(x => x.ChargeIds).NotNull()
+        RuleFor(x => x.ChargeIds).Cascade(CascadeMode.Stop).NotNull()
             .Must(ids => ids.Count is > 0 and <= MaxCharges).WithMessage($"Ask about 1 to {MaxCharges} charges.");
         RuleForEach(x => x.ChargeIds).NotEmpty();
     }

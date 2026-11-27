@@ -313,6 +313,7 @@ public sealed class IncidentApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
                      await client.GetAsync("/api/v1/incidents"),
                      await client.GetAsync($"/api/v1/incidents/{Guid.NewGuid()}"),
                      await client.GetAsync("/api/v1/charges"),
+                     await client.GetAsync($"/api/v1/charges/in-effect?on=2024-06-15&ids={Guid.NewGuid()}"),
                      await client.GetAsync("/api/v1/auth/me"),
                  })
         {
@@ -441,6 +442,7 @@ public sealed class IncidentApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
                      await client.GetAsync($"/api/v1/incidents/{Guid.NewGuid()}"),
                      await client.GetAsync("/api/v1/picklists"),
                      await client.GetAsync("/api/v1/charges"),
+                     await client.GetAsync($"/api/v1/charges/in-effect?on=2024-06-15&ids={Guid.NewGuid()}"),
                      await client.PostAsync("/api/v1/incidents", new { description = "x" }),
                  })
         {
@@ -484,6 +486,19 @@ public sealed class IncidentApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         Assert.True(answer.GetProperty("inEffect").GetBoolean());
 
         await Problem.ReadAsync(await client.GetAsync("/api/v1/charges/in-effect?on=2024-06-15"), HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task ChargesInEffect_IsForbidden_ToARoleItsAgencyTookChargeReadFrom()
+    {
+        var agency = Guid.NewGuid();
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Officer,
+            RolePermissions.For(RoleNames.Officer).Where(p => p != Permissions.ChargeRead).ToArray());
+        var officer = await host.CreateUserAsync(RoleNames.Officer, agency);
+        using var client = await host.SignedInAsync(officer);
+
+        var response = await client.GetAsync($"/api/v1/charges/in-effect?on=2024-06-15&ids={Guid.NewGuid()}");
+        Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(response, HttpStatusCode.Forbidden)));
     }
 
     [Fact]
