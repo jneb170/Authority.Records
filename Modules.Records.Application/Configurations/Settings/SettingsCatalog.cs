@@ -512,6 +512,39 @@ public static class SettingsCatalog
             ToCanonical = Trim,
             Check = ChoiceCheck(ConfigurationKeys.VehicleDuplicateVinMatch, VehicleDuplicateVinMatchModes.All),
         },
+        new()
+        {
+            Key = ConfigurationKeys.VehicleStatusSupervised,
+            Area = SettingAreas.Vehicles,
+            Title = "Vehicle statuses a supervisor records",
+            Description = "Which statuses on a vehicle's status history only a user with vehicle.supervise may record. Released by default, " +
+                          "because a release ends an impound or an evidence hold and hands the vehicle back. Removing any status entry made " +
+                          "in error always needs vehicle.supervise. A status this agency's list does not have is ignored.",
+            Kind = SettingKind.ChoiceList,
+            AllowedValues = VehicleStatusValues.All.Select(v => new SettingChoice(v, v)).ToList(),
+            DefaultFor = _ => VehicleStatusValues.Join(VehicleStatusValues.SupervisedDefault),
+            ToCanonical = v => VehicleStatusValues.TryParse(v, out var values, out _) ? VehicleStatusValues.Join(values) : v,
+            Check = v => VehicleStatusValues.TryParse(v, out _, out var error) ? null : $"VehicleStatusSupervised: {error}",
+            ResolveWith = (stored, _state) =>
+                VehicleStatusValues.Join(VehicleStatusValues.FromSetting(stored, VehicleStatusValues.SupervisedDefault)),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.VehicleStatusNotice,
+            Area = SettingAreas.Vehicles,
+            Title = "Vehicle statuses other agencies are told of",
+            Description = "Which of this agency's vehicle statuses the other agencies in the jurisdiction see on a vehicle: the status and " +
+                          "this agency's name, while this agency's latest entry on the vehicle has a listed status, and never its date, report " +
+                          "or remarks. None by default. Listing Evidence or Impounded would tell them of an open investigation. The stolen " +
+                          "vehicle check of record stays the NCIC and state files.",
+            Kind = SettingKind.ChoiceList,
+            AllowedValues = VehicleStatusValues.All.Select(v => new SettingChoice(v, v)).ToList(),
+            DefaultFor = _ => VehicleStatusValues.Join(VehicleStatusValues.NoticeDefault),
+            ToCanonical = v => VehicleStatusValues.TryParse(v, out var values, out _) ? VehicleStatusValues.Join(values) : v,
+            Check = v => VehicleStatusValues.TryParse(v, out _, out var error) ? null : $"VehicleStatusNotice: {error}",
+            ResolveWith = (stored, _state) =>
+                VehicleStatusValues.Join(VehicleStatusValues.FromSetting(stored, VehicleStatusValues.NoticeDefault)),
+        },
 
         // ---- Cases ----
         new()

@@ -61,4 +61,23 @@ public sealed class VehicleAuditCriteriaTests
         }
         Assert.Contains("HOND", criteria);
     }
+
+    [Fact]
+    public void StatusRemarksAndRemovalReasons_StayOutOfTheCriteria_AndOutOfToString()
+    {
+        var tokenizer = new NoAuditIdentifierTokenizer();
+        IReadOnlyList<object> requests =
+        [
+            new RecordVehicleStatusCommand(Guid.NewGuid(), Guid.NewGuid(), DateTime.UtcNow.Date, Remarks: "Held for the lab, bay four"),
+            new RemoveVehicleStatusCommand(Guid.NewGuid(), Guid.NewGuid(), "Logged against the wrong case"),
+        ];
+        var criteria = string.Join("\n", requests.Select(r => AuditCriteria.Serialize(r, tokenizer)));
+        var logged = string.Join("\n", requests.Select(r => r.ToString()));
+
+        foreach (var secret in new[] { "bay four", "wrong case" })
+        {
+            Assert.DoesNotContain(secret, criteria, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(secret, logged, StringComparison.OrdinalIgnoreCase);
+        }
+    }
 }

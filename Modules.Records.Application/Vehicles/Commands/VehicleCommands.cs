@@ -367,8 +367,8 @@ public sealed class VehiclePlateHandlers :
 
 /// <summary>
 /// Deletes a vehicle (soft delete; it can be restored). Supervisory, because a vehicle is shared by the
-/// jurisdiction's agencies (D19). Later items refuse it while any agency's report, status entry or citation
-/// link names the vehicle.
+/// jurisdiction's agencies (D19). Refused while any agency's status entry names the vehicle; later items add its
+/// reports and citation links.
 /// </summary>
 [RequiresPermission(Permissions.VehicleDelete)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Vehicle, SubjectKey = nameof(VehicleId))]
@@ -409,6 +409,7 @@ public sealed class VehicleDeleteHandlers : IRequestHandler<SoftDeleteVehicleCom
             _db, vehicle.LockedByAgencyId ?? _tenantProvider.GetAgencyId(), cancellationToken);
         if (vehicle.IsLockedByAnother(_tenantProvider.GetUserId(), timeout))
             throw new DomainException("record.locked", "Someone is editing this vehicle. Try again when they have finished.");
+        await VehicleRules.EnsureMayDeleteAsync(_db, vehicle, cancellationToken);
 
         vehicle.SoftDelete(_tenantProvider.GetUserId());
         await _db.SaveChangesAsync(cancellationToken);
@@ -420,6 +421,7 @@ public sealed class VehicleDeleteHandlers : IRequestHandler<SoftDeleteVehicleCom
         var vehicle = await _db.Vehicles
             .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
             .Include(v => v.Plates)
+            .Include(v => v.PersonLinks)
             .FirstOrDefaultAsync(v => v.Id == request.VehicleId && v.JurisdictionId == jurisdictionId, cancellationToken)
             ?? throw new InvalidOperationException("Vehicle not found.");
 

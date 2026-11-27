@@ -90,7 +90,76 @@ public sealed record VehicleDto(
     /// </summary>
     public Guid Version { get; init; }
 
+    /// <summary>
+    /// The people linked to the vehicle (D5): every agency's, removed ones only to the agency that recorded them. Null,
+    /// withheld rather than empty, when the reader may not read the name index.
+    /// </summary>
+    public IReadOnlyList<VehiclePersonLinkDto>? PersonLinks { get; init; }
+
+    /// <summary>What other agencies let it be known of the vehicle's status (D7); the reader's own is in the status history.</summary>
+    public IReadOnlyList<VehicleStatusNoticeDto> StatusNotices { get; init; } = [];
+
     public AuditSubject GetAuditSubject() => new(AuditSubjects.Vehicle, Id, RecordNumber);
+}
+
+/// <summary>
+/// A person linked to a vehicle (D5) and who the person is in the name index (null when the name is no longer there to
+/// read). Who recorded the link, and the report it came from (its type included), only when the reader's agency
+/// recorded it and may read that report (D20).
+/// </summary>
+public sealed record VehiclePersonLinkDto(
+    Guid Id,
+    Guid NameId,
+    long? NameRecordNumber,
+    string? NameType,
+    string? LastOrBusinessName,
+    string? FirstName,
+    string? MiddleName,
+    string Role,
+    string RoleLabel,
+    string Basis,
+    string BasisLabel,
+    DateTime? FromDate,
+    DateTime? ToDate,
+    bool IsCurrent,
+    bool IsRemoved,
+    bool RecordedByYourAgency,
+    Guid? RecordedByUserId,
+    DateTime? RecordedAtUtc,
+    string? SourceOwnerType,
+    Guid? SourceOwnerId);
+
+/// <summary>Another agency's status on a vehicle, as its notice setting lets it be known (D7): the status and the agency, nothing else.</summary>
+public sealed record VehicleStatusNoticeDto(string Status, string StatusLabel, string AgencyName);
+
+/// <summary>
+/// One of the reader's agency's status entries on a vehicle (D6). The source report only when the reader may read it.
+/// Removed entries stay in the history, shown as removed.
+/// </summary>
+public sealed record VehicleStatusEntryDto(
+    Guid Id,
+    Guid StatusId,
+    string? Status,
+    string? StatusLabel,
+    DateTime EffectiveDate,
+    string? SourceOwnerType,
+    Guid? SourceOwnerId,
+    string? Remarks,
+    Guid RecordedByUserId,
+    DateTime RecordedAtUtc,
+    bool IsRemoved,
+    Guid? RemovedByUserId,
+    DateTime? RemovedAtUtc,
+    string? RemovedReason);
+
+/// <summary>A vehicle's status history as the reader's agency sees it: its own entries, newest first, and other agencies' notices.</summary>
+public sealed record VehicleStatusHistoryDto(
+    Guid VehicleId,
+    long RecordNumber,
+    IReadOnlyList<VehicleStatusEntryDto> Entries,
+    IReadOnlyList<VehicleStatusNoticeDto> Notices) : IAuditSubject
+{
+    public AuditSubject GetAuditSubject() => new(AuditSubjects.Vehicle, VehicleId, RecordNumber);
 }
 
 /// <summary>
@@ -177,5 +246,8 @@ public sealed record VehicleMatchCandidateDto(
     bool HasConflicts,
     IReadOnlyList<MatchEvidenceDto> Evidence) : IAuditSubject
 {
+    /// <summary>What other agencies let it be known of the candidate's status (D7).</summary>
+    public IReadOnlyList<VehicleStatusNoticeDto> StatusNotices { get; init; } = [];
+
     public AuditSubject GetAuditSubject() => new(AuditSubjects.Vehicle, VehicleId, RecordNumber);
 }

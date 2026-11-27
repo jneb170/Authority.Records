@@ -56,11 +56,13 @@ public sealed class FindVehicleMatchesHandler : IRequestHandler<FindVehicleMatch
 {
     private readonly IApplicationDbContext _db;
     private readonly ITenantProvider _tenantProvider;
+    private readonly ICaseAssigneeDirectory _directory;
 
-    public FindVehicleMatchesHandler(IApplicationDbContext db, ITenantProvider tenantProvider)
+    public FindVehicleMatchesHandler(IApplicationDbContext db, ITenantProvider tenantProvider, ICaseAssigneeDirectory directory)
     {
         _db = db;
         _tenantProvider = tenantProvider;
+        _directory = directory;
     }
 
     public async Task<IReadOnlyList<VehicleMatchCandidateDto>> Handle(FindVehicleMatchesQuery request, CancellationToken cancellationToken)
@@ -78,7 +80,8 @@ public sealed class FindVehicleMatchesHandler : IRequestHandler<FindVehicleMatch
 
         var scored = await new VehicleMatchFinder(_db).FindAsync(
             _tenantProvider.GetJurisdictionId(), probe, request.ExcludeVehicleId, cancellationToken);
-        return await VehicleMatchFinder.ToDtosAsync(_db, _tenantProvider, scored, cancellationToken);
+        return await VehicleStatusNotices.WithNoticesAsync(_db, _directory,
+            await VehicleMatchFinder.ToDtosAsync(_db, _tenantProvider, scored, cancellationToken), _tenantProvider.GetAgencyId(), cancellationToken);
     }
 
     private static string? Code(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim().ToUpperInvariant();
@@ -104,11 +107,13 @@ public sealed class GetVehicleCrossReferencesHandler
 {
     private readonly IApplicationDbContext _db;
     private readonly ITenantProvider _tenantProvider;
+    private readonly ICaseAssigneeDirectory _directory;
 
-    public GetVehicleCrossReferencesHandler(IApplicationDbContext db, ITenantProvider tenantProvider)
+    public GetVehicleCrossReferencesHandler(IApplicationDbContext db, ITenantProvider tenantProvider, ICaseAssigneeDirectory directory)
     {
         _db = db;
         _tenantProvider = tenantProvider;
+        _directory = directory;
     }
 
     public async Task<IReadOnlyList<VehicleMatchCandidateDto>?> Handle(
@@ -124,7 +129,8 @@ public sealed class GetVehicleCrossReferencesHandler
 
         var scored = await new VehicleMatchFinder(_db).FindAsync(
             jurisdictionId, VehicleMatchFinder.ProfileOf(vehicle), vehicle.Id, cancellationToken);
-        return await VehicleMatchFinder.ToDtosAsync(_db, _tenantProvider, scored, cancellationToken);
+        return await VehicleStatusNotices.WithNoticesAsync(_db, _directory,
+            await VehicleMatchFinder.ToDtosAsync(_db, _tenantProvider, scored, cancellationToken), _tenantProvider.GetAgencyId(), cancellationToken);
     }
 }
 

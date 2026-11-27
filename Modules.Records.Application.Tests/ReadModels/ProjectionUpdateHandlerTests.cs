@@ -419,6 +419,8 @@ internal sealed class ProjectionUpdateTestDbContext(DbContextOptions<ProjectionU
     public DbSet<PropertyItem> PropertyItems => throw new NotImplementedException();
     public DbSet<Vehicle> Vehicles => throw new NotImplementedException();
     public DbSet<VehiclePlate> VehiclePlates => throw new NotImplementedException();
+    public DbSet<VehiclePersonLink> VehiclePersonLinks => throw new NotImplementedException();
+    public DbSet<VehicleStatusEntry> VehicleStatusEntries => throw new NotImplementedException();
     public DbSet<VehicleReadModel> VehicleReadModels => throw new NotImplementedException();
     public DbSet<ProtectionOrder> ProtectionOrders => throw new NotImplementedException();
     public DbSet<PropertyInvolvement> PropertyInvolvements => throw new NotImplementedException();

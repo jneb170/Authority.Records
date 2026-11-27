@@ -282,6 +282,20 @@ public static class ConfigurationKeys
     public const string VehicleDuplicateVinMatch = "VehicleDuplicateVinMatch";
 
     /// <summary>
+    /// Which vehicle statuses need <c>vehicle.supervise</c> to record (roadmap 1.9, D8): a comma-separated list of
+    /// <see cref="VehicleStatusValues"/>, or "None". Default "Released". Removing any status entry needs it whatever
+    /// this says.
+    /// </summary>
+    public const string VehicleStatusSupervised = "VehicleStatusSupervised";
+
+    /// <summary>
+    /// Which of the agency's vehicle statuses another agency in the jurisdiction learns of (roadmap 1.9, D7): a
+    /// comma-separated list of <see cref="VehicleStatusValues"/>, or "None" (default). They see the status and this
+    /// agency's name while its latest entry on the vehicle has a listed status; never the date, report or remarks.
+    /// </summary>
+    public const string VehicleStatusNotice = "VehicleStatusNotice";
+
+    /// <summary>
     /// How many days before its stated expiry an order in effect is flagged "expiring soon" on lists and name records
     /// (roadmap 1.18, D15). Whole number 0 to 90; 0 switches the flag off. Read through
     /// <c>ProtectionOrderSettings.ExpiringSoonDays</c>.

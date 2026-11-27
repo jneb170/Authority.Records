@@ -28,11 +28,16 @@ public sealed class GetVehicleHandlers :
 {
     private readonly IApplicationDbContext _db;
     private readonly ITenantProvider _tenantProvider;
+    private readonly ICurrentUserContext _currentUser;
+    private readonly ICaseAssigneeDirectory _directory;
 
-    public GetVehicleHandlers(IApplicationDbContext db, ITenantProvider tenantProvider)
+    public GetVehicleHandlers(
+        IApplicationDbContext db, ITenantProvider tenantProvider, ICurrentUserContext currentUser, ICaseAssigneeDirectory directory)
     {
         _db = db;
         _tenantProvider = tenantProvider;
+        _currentUser = currentUser;
+        _directory = directory;
     }
 
     public Task<VehicleDto?> Handle(GetVehicleByIdQuery request, CancellationToken cancellationToken) =>
@@ -48,6 +53,7 @@ public sealed class GetVehicleHandlers :
         var vehicle = await _db.Vehicles
             .AsNoTracking()
             .Include(v => v.Plates)
+            .Include(v => v.PersonLinks)
             .Where(v => v.JurisdictionId == jurisdictionId)
             .FirstOrDefaultAsync(match, cancellationToken);
         if (vehicle is null)
@@ -58,7 +64,16 @@ public sealed class GetVehicleHandlers :
         // the page shows a lock exactly when acquiring it (the Modify button) would be refused. A save sent
         // without acquiring the lock is refused while anyone else's lock is on the row, expired or not.
         var lockTimeout = await LockTimeoutResolver.ResolveAsync(_db, vehicle.LockedByAgencyId ?? agencyId, cancellationToken);
-        return await VehicleDtoMapper.ToDtoAsync(_db, _tenantProvider, vehicle, vehicle.GetActiveLockHolder(lockTimeout), cancellationToken);
+        var dto = await VehicleDtoMapper.ToDtoAsync(_db, _tenantProvider, vehicle, vehicle.GetActiveLockHolder(lockTimeout), cancellationToken);
+        var notices = await VehicleStatusNotices.ForVehiclesAsync(_db, _directory, [vehicle.Id], agencyId, cancellationToken);
+        return dto with
+        {
+            // The person section is the name index's: withheld (null), not empty, without name.read (D5).
+            PersonLinks = _currentUser.HasPermission(Permissions.NameRead)
+                ? await VehicleDtoMapper.PersonLinksAsync(_db, _tenantProvider, vehicle, cancellationToken)
+                : null,
+            StatusNotices = notices.GetValueOrDefault(vehicle.Id) ?? []
+        };
     }
 }
 
@@ -80,7 +95,9 @@ public sealed record GetVehiclesPageQuery(
     int? ModelYearTo = null,
     bool IdentifiedOnly = true,
     string? SortBy = null,
-    bool SortDescending = true) : IRequest<PagedResult<VehicleListItemDto>>;
+    bool SortDescending = true,
+    // A name's vehicles (D5): those the person is linked to now or was, never by a removed link. Needs name.read.
+    Guid? PersonNameId = null) : IRequest<PagedResult<VehicleListItemDto>>;
 
 public static class VehicleListSorts
 {
@@ -117,17 +134,29 @@ public sealed class GetVehiclesPageHandler : IRequestHandler<GetVehiclesPageQuer
 {
     private readonly IApplicationDbContext _db;
     private readonly ITenantProvider _tenantProvider;
+    private readonly ICurrentUserContext _currentUser;
 
-    public GetVehiclesPageHandler(IApplicationDbContext db, ITenantProvider tenantProvider)
+    public GetVehiclesPageHandler(IApplicationDbContext db, ITenantProvider tenantProvider, ICurrentUserContext currentUser)
     {
         _db = db;
         _tenantProvider = tenantProvider;
+        _currentUser = currentUser;
     }
 
     public async Task<PagedResult<VehicleListItemDto>> Handle(GetVehiclesPageQuery request, CancellationToken cancellationToken)
     {
         var jurisdictionId = _tenantProvider.GetJurisdictionId();
         var query = _db.VehicleReadModels.AsNoTracking().Where(v => v.JurisdictionId == jurisdictionId);
+
+        if (request.PersonNameId is { } nameId)
+        {
+            // Who owns or uses a vehicle is the name index's: asking by person needs name.read.
+            VehicleRules.EnsureCanReadNames(_currentUser);
+            var linked = _db.VehiclePersonLinks
+                .Where(l => l.JurisdictionId == jurisdictionId && l.NameId == nameId && l.RemovedAtUtc == null)
+                .Select(l => l.VehicleId);
+            query = query.Where(v => linked.Contains(v.Id));
+        }
 
         if (request.IdentifiedOnly)
             query = query.Where(v => v.IsIdentified);
@@ -219,6 +248,72 @@ internal static class VehicleListItems
 /// <summary>The vehicle as a reader may see it (D20).</summary>
 internal static class VehicleDtoMapper
 {
+    /// <summary>
+    /// The vehicle's person links as the reader may see them (D5, D20): removed ones only to the agency that recorded
+    /// them; who recorded a link, and its source report, only to that agency and only when it may read the report.
+    /// The caller has checked <see cref="Permissions.NameRead"/>.
+    /// </summary>
+    public static async Task<IReadOnlyList<VehiclePersonLinkDto>> PersonLinksAsync(
+        IApplicationDbContext db, ITenantProvider tenantProvider, Vehicle vehicle, CancellationToken cancellationToken)
+    {
+        var agencyId = tenantProvider.GetAgencyId();
+        var links = vehicle.PersonLinks
+            .Where(l => !l.IsRemoved || l.RecordedByAgencyId == agencyId)
+            .OrderByDescending(l => l.IsCurrent)
+            .ThenBy(l => VehiclePersonRoles.All.ToList().IndexOf(l.Role))
+            .ThenByDescending(l => l.FromDate ?? l.RecordedAtUtc.Date)
+            .ThenByDescending(l => l.RecordedAtUtc)
+            .ToList();
+        if (links.Count == 0)
+            return [];
+
+        var nameIds = links.Select(l => l.NameId).Distinct().ToList();
+        var jurisdictionId = vehicle.JurisdictionId;
+        var names = (await db.NameReadModels.AsNoTracking()
+                .Where(n => n.JurisdictionId == jurisdictionId && nameIds.Contains(n.Id))
+                .Select(n => new { n.Id, n.RecordNumber, n.NameType, n.LastOrBusinessName, n.FirstName, n.MiddleName })
+                .ToListAsync(cancellationToken))
+            .ToDictionary(n => n.Id);
+
+        var labels = await VehicleRules.LabelsAsync(db, tenantProvider,
+            links.Select(l => (PicklistTypes.VehiclePersonRole, (string?)l.Role)), cancellationToken);
+
+        var visibleSources = new HashSet<Guid>();
+        foreach (var link in links.Where(l => l.RecordedByAgencyId == agencyId && l.Source is not null))
+        {
+            if (await AgencyRecordAccess.CanAccessOwnerAsync(db, link.SourceOwnerType!, link.SourceOwnerId!.Value, cancellationToken))
+                visibleSources.Add(link.Id);
+        }
+
+        return links.Select(l =>
+        {
+            var name = names.GetValueOrDefault(l.NameId);
+            var own = l.RecordedByAgencyId == agencyId;
+            var sourceVisible = visibleSources.Contains(l.Id);
+            return new VehiclePersonLinkDto(
+                l.Id,
+                l.NameId,
+                name?.RecordNumber,
+                name?.NameType,
+                name?.LastOrBusinessName,
+                name?.FirstName,
+                name?.MiddleName,
+                l.Role,
+                labels(PicklistTypes.VehiclePersonRole, l.Role) ?? VehiclePersonRoles.Label(l.Role),
+                l.Basis,
+                VehiclePersonBases.Label(l.Basis),
+                l.FromDate,
+                l.ToDate,
+                l.IsCurrent,
+                l.IsRemoved,
+                own,
+                own ? l.RecordedByUserId : null,
+                own ? l.RecordedAtUtc : null,
+                sourceVisible ? l.SourceOwnerType : null,
+                sourceVisible ? l.SourceOwnerId : null);
+        }).ToList();
+    }
+
     public static async Task<VehicleDto> ToDtoAsync(
         IApplicationDbContext db, ITenantProvider tenantProvider, Vehicle vehicle, Guid? lockHolder, CancellationToken cancellationToken)
     {

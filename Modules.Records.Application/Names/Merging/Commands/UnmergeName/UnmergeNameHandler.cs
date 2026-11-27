@@ -166,6 +166,32 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
         movedBack += nibrsMovedBack;
         kept += segmentIds.Count - nibrsMovedBack;
 
+        // Vehicle person links (roadmap 1.9, D5) move back unless removed since, moved to someone else, or the retired name
+        // now holds that role on the vehicle again. Left out of the counts the reviewer sees, as the merge left them out.
+        var vehicleLinkIds = Ids(merge, NameMergeEntryKinds.VehiclePerson);
+        if (vehicleLinkIds.Count > 0)
+        {
+            var vehicleIds = merge.EntriesOf(NameMergeEntryKinds.VehiclePerson)
+                .Select(e => Guid.TryParse(e.Detail, out var id) ? id : Guid.Empty)
+                .Where(id => id != Guid.Empty)
+                .Distinct()
+                .ToList();
+            foreach (var vehicle in await _db.Vehicles
+                         .IgnoreQueryFilters([QueryFilterNames.Agency, QueryFilterNames.SoftDelete])
+                         .Include(v => v.PersonLinks)
+                         .Where(v => v.JurisdictionId == jurisdictionId && vehicleIds.Contains(v.Id))
+                         .ToListAsync(cancellationToken))
+            {
+                foreach (var link in vehicle.PersonLinks.Where(l => vehicleLinkIds.Contains(l.Id)).ToList())
+                {
+                    if (link.IsRemoved || link.NameId != survivorId
+                        || (link.IsCurrent && vehicle.HasCurrentPersonLink(retiredId, link.Role, link.Id)))
+                        continue;
+                    vehicle.MovePersonLink(link.Id, survivorId, retiredId, merge.Id, userId);
+                }
+            }
+        }
+
         var photoEntries = merge.EntriesOf(NameMergeEntryKinds.Mugshot).ToDictionary(e => e.ItemId!.Value);
         var photoIds = photoEntries.Keys.ToList();
         var photos = await _db.MugshotLinks

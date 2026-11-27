@@ -36,3 +36,42 @@ public sealed record VehiclePlateRemovedDomainEvent(
     Guid VehicleId,
     Guid PlateId,
     Guid UserId) : DomainEvent;
+
+// Person links (D5): the name is an id, the role a fixed code. The source report is never in an event (D20).
+public sealed record VehiclePersonLinkedDomainEvent(
+    Guid VehicleId,
+    Guid LinkId,
+    Guid NameId,
+    string Role,
+    Guid UserId) : DomainEvent;
+
+public sealed record VehiclePersonLinkEndedDomainEvent(
+    Guid VehicleId,
+    Guid LinkId,
+    Guid UserId) : DomainEvent;
+
+public sealed record VehiclePersonLinkRemovedDomainEvent(
+    Guid VehicleId,
+    Guid LinkId,
+    Guid UserId) : DomainEvent;
+
+/// <summary>A name merge or unmerge moved a person link to another name (D5).</summary>
+public sealed record VehiclePersonLinkMovedDomainEvent(
+    Guid VehicleId,
+    Guid LinkId,
+    Guid FromNameId,
+    Guid ToNameId,
+    Guid? MergeId,
+    Guid UserId) : DomainEvent;
+
+// Status entries (D6) are the recording agency's: ids only, never the remarks, the reason or the source report.
+public sealed record VehicleStatusRecordedDomainEvent(
+    Guid EntryId,
+    Guid VehicleId,
+    Guid StatusId,
+    Guid UserId) : DomainEvent;
+
+public sealed record VehicleStatusRemovedDomainEvent(
+    Guid EntryId,
+    Guid VehicleId,
+    Guid UserId) : DomainEvent;
