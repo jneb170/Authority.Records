@@ -103,6 +103,12 @@ const DEFAULT_PAGES = [
     { route: '/app/property/new', dark },
     { route: '/app/incidents?q=26-004583', clicks: ['[role="row"][data-href]'], waitFor: 'h3:has-text("Item 1")', as: 'incident property', dark },
     { route: '/app/incidents?q=26-004583', clicks: ['[role="row"][data-href]', 'button:has-text("Add property")'], as: 'incident property link', dark },
+    { route: '/app/cases', dark },
+    { route: '/app/cases?queue=screening', as: 'cases to screen', dark },
+    { route: '/app/cases?queue=filing', as: 'cases to file', dark },
+    { route: '/app/cases?queue=tasks', as: 'my case tasks', dark },
+    { route: '/app/cases?queue=open', clicks: ['[role="row"][data-href]'], as: 'case', dark },
+    { route: '/app/cases?queue=approvals', clicks: ['[role="row"][data-href]'], as: 'case awaiting approval', dark },
   ]),
 ];
 

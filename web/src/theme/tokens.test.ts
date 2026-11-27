@@ -48,6 +48,7 @@ const text: [string, string][] = [
   ['--color-success', '--color-surface'],
   ['--color-success', '--color-success-subtle'],
   ['--color-info', '--color-info-subtle'],
+  ['--color-text', '--color-info-subtle'],
   ['--color-accent-text', '--color-canvas'],
   ['--color-accent-text', '--color-surface'],
   ['--color-on-accent', '--color-accent'],

@@ -16,11 +16,11 @@ describe('landingEntry', () => {
   it('is the first screen of this app the user can read, in the menu order', () => {
     expect(landingEntry(user('incident.read', 'name.read'))?.to).toBe('/incidents');
     expect(landingEntry(user('name.read', 'location.read'))?.to).toBe('/names');
-    expect(landingEntry(user('case.read', 'citation.read'))?.to).toBe('/citations');
+    expect(landingEntry(user('case.read', 'citation.read'))?.to).toBe('/cases');
   });
 
   it('skips classic pages and is undefined when no screen here is readable', () => {
-    expect(landingEntry(user('case.read', 'admin.picklists'))).toBeUndefined();
+    expect(landingEntry(user('admin.picklists'))).toBeUndefined();
     expect(landingEntry(user())).toBeUndefined();
     expect(landingEntry(undefined)).toBeUndefined();
   });
