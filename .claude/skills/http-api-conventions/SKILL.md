@@ -239,9 +239,15 @@ tighten or loosen that.
 - **"Copy current Name"** is `refreshAtTimeOfName: true` on the save, which copies the
   arrestee afresh from the linked name; with `atTimeOfName` as well it is a 400.
 - **Incident links:** an arrest is not linked to or unlinked from a voided incident (422
-  `record.voided`) or an archived one (422 `record.archived`): on its create and save, and in
-  the link and unlink commands (`IncidentLinkRules`). A link it already has stays and the rest
-  of the save goes through. Citations get the same rule with the citations slice; until it is
+  `incident.link.voided`) or an archived one (422 `incident.link.archived`): on its create and
+  save, and in the link and unlink commands (`IncidentLinkRules`). The codes are the link's own,
+  not the record's `record.voided`, and the 422 names the incident (`incidentId`,
+  `incidentRecordNumber`), so a screen puts the message on that link. A link it already has
+  stays and the rest of the save goes through.
+- **Delete:** only a draft arrest is deleted (422 `arrest.delete.not-draft`, in `Arrest.Delete`),
+  as only a draft incident is (`incident.delete.not-draft`) and a draft, unissued citation
+  (`citation.delete.not-draft`): the owner's rule, fixed, not a setting. A restore is not
+  restricted. Citations get the same rule with the citations slice; until it is
   on `master`, a citation save still links a voided incident.
 - **Times:** an arrest answers `arrestedAt` (the time on the clock), `arrestedAtZone` (its
   label), `arrestedAtTimeZoneId` (the IANA zone it was entered in) and `arrestedAtUtc` (the

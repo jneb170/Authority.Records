@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Common.Exceptions;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Incidents;
 using Modules.Records.Application.Configurations.Transfer;
 using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
@@ -166,6 +167,10 @@ public static class ApiProblems
         // The agency's configuration changed between an import's preview and the import: preview again.
         DomainException { Code: ConfigurationChangedCode } changed =>
             Problem(StatusCodes.Status409Conflict, changed.Code, "Configuration changed", changed.Message),
+
+        // A link refused because of the incident (1.25 PR 8): which one, so a screen puts the message on that link.
+        IncidentLinkRefusedException link => Problem(StatusCodes.Status422UnprocessableEntity, link.Code, "Refused", link.Message,
+            new Dictionary<string, object?> { ["incidentId"] = link.IncidentId, ["incidentRecordNumber"] = link.IncidentRecordNumber }),
 
         AggregateDomainException many => Problem(StatusCodes.Status422UnprocessableEntity, many.Code, "Refused",
             string.Join(" ", many.Errors.Select(e => e.Message))),
