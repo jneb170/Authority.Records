@@ -152,6 +152,11 @@ describe('incident editability', () => {
     expect(e.sections.details).toBe(true);
     expect(e.sections.narratives).toBe(false);
     expect(incidentEditability(incident({ status: 'Open' }), user()).modifyNeedsReason).toBe(false);
+    // Sent back for approval by an amendment, it is edited without a reason, its narratives still as approved.
+    const amended = incidentEditability(incident({ status: 'Open', reviewStatus: 'Amended' }), user());
+    expect(amended.modifyNeedsReason).toBe(false);
+    expect(amended.sections.details).toBe(true);
+    expect(amended.sections.narratives).toBe(false);
     expect(
       incidentEditability(incident({ status: 'Open', reviewStatus: 'Approved' }), user([])).modifyNeedsReason,
     ).toBe(false);
