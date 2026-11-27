@@ -330,7 +330,7 @@ function DeletedNotice() {
   const idle = useRouterState({ select: (s) => s.status === 'idle' });
   useEffect(() => {
     if (inState !== undefined)
-      void Promise.resolve(navigate({ to: '/arrests', search: true, state: {}, replace: true })).then(() =>
+      void Promise.resolve(navigate({ to: '/arrests', search: true, state: {}, replace: true })).finally(() =>
         setCleared(true),
       );
   }, [inState, navigate]);
