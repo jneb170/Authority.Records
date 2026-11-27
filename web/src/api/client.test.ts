@@ -41,6 +41,20 @@ describe('unwrap', () => {
     expect(sent[0]?.headers.get('RequestVerificationToken')).toBeTruthy();
   });
 
+  it('sends a lock release with keepalive, so the next page load cannot cut it off, and nothing else', async () => {
+    antiforgeryFailures = 0;
+    await unwrap(() => api.DELETE('/api/v1/incidents/{id}/lock', { params: { path: { id: 'a' } } }));
+    await unwrap(() => api.POST('/api/v1/incidents/{id}/lock', { params: { path: { id: 'a' } } }));
+    await unwrap(() => api.DELETE('/api/v1/incidents/{id}', { params: { path: { id: 'a' } } }));
+    expect(sent.map((r) => [r.method, new URL(r.url).pathname, r.keepalive])).toEqual([
+      ['DELETE', '/api/v1/incidents/a/lock', true],
+      ['POST', '/api/v1/incidents/a/lock', false],
+      ['DELETE', '/api/v1/incidents/a', false],
+    ]);
+    // The release keeps its antiforgery token.
+    expect(sent[0]?.headers.get('RequestVerificationToken')).toBeTruthy();
+  });
+
   it('never replays the request when another user signed in meanwhile', async () => {
     me = 'user-2';
     const onSignedOut = vi.fn();
