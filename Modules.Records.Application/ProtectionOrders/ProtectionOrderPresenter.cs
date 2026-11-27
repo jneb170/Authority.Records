@@ -166,7 +166,9 @@ internal sealed class ProtectionOrderPresenter
     private ProtectionOrderHistoryDto HistoryOf(ProtectionOrder order) => new(
         order.ServiceEntries.OrderBy(e => e.ServedOn).ThenBy(e => e.RecordedAtUtc).Select(e => new ProtectionOrderServiceEntryDto(
             e.Id, e.ModificationId, e.Outcome, e.ServedOn, e.ServedAtTime, e.MethodId, e.MethodId is { } m ? Label(m) : null,
-            e.ServedByUserId, e.ServedByText, e.Place, e.Notes, e.RecordedByUserId, e.RecordedAtUtc, WithdrawalOf(e))).ToList(),
+            e.ServedByUserId, e.ServedByText,
+            order.MentionsProtectedAddress(e.Place) ? null : e.Place, order.MentionsProtectedAddress(e.Place),
+            e.Notes, e.RecordedByUserId, e.RecordedAtUtc, WithdrawalOf(e))).ToList(),
         order.Modifications.OrderBy(m => m.ModifiedOn).ThenBy(m => m.RecordedAtUtc).Select(m => new ProtectionOrderModificationDto(
             m.Id, m.ModifiedOn, m.ReceivedOn, m.ReceivedFrom, m.CourtText, m.Summary, m.RecordedByUserId, m.RecordedAtUtc,
             WithdrawalOf(m))).ToList(),
@@ -315,7 +317,7 @@ internal sealed record LinkedRecords(
         var incidents = incidentIds.Count == 0
             ? new Dictionary<Guid, long>()
             : await db.IncidentReadModels.AsNoTracking().WhereVisibleTo(db.Access)
-                .Where(i => incidentIds.Contains(i.Id))
+                .Where(i => !i.IsDeleted && incidentIds.Contains(i.Id)) // the read model has no soft-delete filter
                 .Select(i => new { i.Id, i.RecordNumber })
                 .ToDictionaryAsync(i => i.Id, i => i.RecordNumber, cancellationToken);
 

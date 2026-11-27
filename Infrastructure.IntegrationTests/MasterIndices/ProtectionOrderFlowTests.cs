@@ -711,6 +711,7 @@ public sealed class ProtectionOrderFlowTests : MasterIndexHarness
         ActWith(noIncidents);
         Assert.Null((await Send(new GetProtectionOrderByIdQuery(created.Id)))!.LinkedIncident);
         await Send(new LinkProtectionOrderRecordsCommand(created.Id, null, null));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new LinkProtectionOrderRecordsCommand(created.Id, Guid.NewGuid(), null)));
         ActWith(RecordsClerk);
         Assert.NotNull((await Send(new GetProtectionOrderByIdQuery(created.Id)))!.LinkedIncident);
 
@@ -742,5 +743,23 @@ public sealed class ProtectionOrderFlowTests : MasterIndexHarness
         foreach (var text in rows.Concat(outbox))
             foreach (var secret in new[] { "Ortiz", "Hidden Way", "Victim present", "sister" })
                 Assert.DoesNotContain(secret, text);
+    }
+
+    [Fact]
+    public async Task A_place_of_service_at_the_victims_home_is_read_only_with_the_confidential_details()
+    {
+        var created = await CreateOrderAsync(await CreateNameAsync("Roe", "Kitchen"), await CreateNameAsync("Doe", "Kitchen"));
+        await AddConfidentialDetailsAsync(created.Id);
+        ActWith(Officer);
+        await Send(new RecordProtectionOrderServiceCommand(created.Id, new(null, ProtectionOrderServiceOutcome.Served, AgencyToday(),
+            ServedByUserId: UserA, Place: "Front porch, " + HiddenStreet.ToUpperInvariant())));
+
+        var seen = Assert.Single((await Send(new GetProtectionOrderByIdQuery(created.Id)))!.History.Service);
+        Assert.Null(seen.Place);
+        Assert.True(seen.PlaceWithheld);
+
+        ActWith(RecordsClerk);
+        var confidential = (await Send(new GetProtectionOrderConfidentialDetailsQuery(created.Id)))!;
+        Assert.Contains(HiddenStreet.ToUpperInvariant(), Assert.Single(confidential.ServicePlaces).Place);
     }
 }

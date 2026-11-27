@@ -240,7 +240,27 @@ public sealed class ProtectionOrderHistoryTests
         Assert.False(order.LinkRecords(incident, null, Context));
         Assert.True(order.IsSavedSeparately(nameof(ProtectionOrder.IncidentId)));
         Assert.Equal(incident, order.IncidentId);
+
+        // The trail can say what was linked, and when the links were cleared.
+        var linked = order.DomainEvents.OfType<ProtectionOrderHistoryRecordedDomainEvent>().Last();
+        Assert.Equal(incident, linked.IncidentId);
+        order.LinkRecords(null, null, Context);
+        Assert.Equal(ProtectionOrderHistoryAction.Removed, order.DomainEvents.OfType<ProtectionOrderHistoryRecordedDomainEvent>().Last().Action);
+
+        var other = Guid.NewGuid();
+        var link = order.LinkRelatedOrder(new(other, ProtectionOrderRelationKind.Related), Context);
+        order.UnlinkRelatedOrder(link, Context);
+        Assert.All(order.DomainEvents.OfType<ProtectionOrderHistoryRecordedDomainEvent>().Where(e => e.Kind == ProtectionOrderHistoryKind.RelatedOrder),
+            e => Assert.Equal(other, e.OtherOrderId));
     }
+
+    [Theory]
+    [InlineData("Front porch, 9 HIDDEN WAY.", true)]
+    [InlineData("9 hidden way apt 2", true)]
+    [InlineData("19 Hidden Way", false)]
+    [InlineData("County jail lobby", false)]
+    public void Free_text_that_names_a_protected_street_is_noticed(string text, bool mentions) =>
+        Assert.Equal(mentions, PostalAddress.Mentions(text, new PostalAddress("9 Hidden Way", "Springfield", null, null, null, null)));
 
     private sealed class TestContext(Guid userId) : IModificationContext
     {

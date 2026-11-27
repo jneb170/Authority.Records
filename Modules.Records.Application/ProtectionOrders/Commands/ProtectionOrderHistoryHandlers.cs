@@ -172,7 +172,9 @@ public sealed class LinkProtectionOrderRecordsHandler(IApplicationDbContext db, 
         var access = db.Access;
 
         // A link to a type the caller cannot read is kept, never cleared or replaced by them ("visibility is in the
-        // query": a write that links a record needs that record's read permission).
+        // query": a write that links a record needs that record's read permission), and naming one is refused.
+        if ((!access.CanReadIncidents && request.IncidentId is not null) || (!access.CanReadArrests && request.ArrestId is not null))
+            throw new UnauthorizedAccessException("You don't have permission to do this.");
         var incidentId = access.CanReadIncidents ? request.IncidentId : order.IncidentId;
         if (access.CanReadIncidents && incidentId is { } incident
             && !await db.Incidents.WhereVisibleTo(access).AnyAsync(i => i.Id == incident, cancellationToken))

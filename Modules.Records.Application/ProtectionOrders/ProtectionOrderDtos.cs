@@ -162,7 +162,12 @@ public sealed record ProtectionOrderConfidentialDetailsDto(
     IReadOnlyList<ProtectionOrderAdvisoryDto> Advisories,
     // The restrained person's address as on the order, here too, since the order's own view withholds it when it is a
     // protected person's (RestrainedAddressWithheld).
-    PostalAddress? RestrainedAddress);
+    PostalAddress? RestrainedAddress,
+    // The places of service the order's view withholds because they name a protected person's address (PR 3).
+    IReadOnlyList<ProtectedServicePlaceDto> ServicePlaces);
+
+/// <summary>A place of service withheld from the order's view (D11).</summary>
+public sealed record ProtectedServicePlaceDto(Guid ServiceEntryId, string Place);
 
 public sealed record ProtectedContactDto(
     Guid PartyId,
@@ -207,7 +212,9 @@ public sealed record ProtectionOrderServiceEntryDto(
     string? MethodLabel,
     Guid? ServedByUserId,
     string? ServedByText,
+    // Null and PlaceWithheld when the place names a protected person's address (D11); read with the confidential details.
     string? Place,
+    bool PlaceWithheld,
     string? Notes,
     Guid RecordedByUserId,
     DateTime RecordedAtUtc,

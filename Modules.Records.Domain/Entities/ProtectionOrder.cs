@@ -180,6 +180,14 @@ public sealed partial class ProtectionOrder : LockableAggregateRoot<ProtectionOr
         GetRestrainedAddress() is { Street: not null } restrained
         && _protectedContacts.Any(c => c.GetAddress() is { Street: not null } address && PostalAddress.SamePlace(address, restrained));
 
+    /// <summary>
+    /// True when <paramref name="text"/> names the street address of a protected person (D11): a service place written as
+    /// "100 Elm St" at a shared home. Compared as places (case, punctuation, suffix and direction words ignored).
+    /// </summary>
+    public bool MentionsProtectedAddress(string? text) =>
+        !string.IsNullOrWhiteSpace(text)
+        && _protectedContacts.Any(c => c.GetAddress() is { Street: not null } address && PostalAddress.Mentions(text, address));
+
     /// <summary>True when any confidential detail is recorded, so a reader without the permission can be told it exists.</summary>
     public bool HasConfidentialDetails() =>
         _protectedContacts.Any(c => !c.IsEmpty()) || _places.Any(p => !string.IsNullOrWhiteSpace(p.Description));

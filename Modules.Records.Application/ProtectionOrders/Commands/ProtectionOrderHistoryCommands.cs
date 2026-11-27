@@ -2,6 +2,7 @@ using FluentValidation;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common;
 using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.ProtectionOrders.Commands;
@@ -13,7 +14,7 @@ namespace Modules.Records.Application.ProtectionOrders.Commands;
 /// <summary>Records that the order, or a modification of it, was served, or that service was attempted (D16). Returns the entry's id.</summary>
 [RequiresPermission(Permissions.ProtectionOrderServe)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.ProtectionOrder, SubjectKey = nameof(ProtectionOrderId))]
-public sealed record RecordProtectionOrderServiceCommand(Guid ProtectionOrderId, ProtectionOrderServiceInput Entry) : IRequest<Guid>;
+public sealed record RecordProtectionOrderServiceCommand(Guid ProtectionOrderId, ProtectionOrderServiceInput Entry) : IRequest<Guid>, IRateLimitedCommand;
 
 /// <summary>Withdraws a service entry recorded in error, with a reason. It stays visible.</summary>
 [RequiresPermission(Permissions.ProtectionOrderWrite)]
@@ -23,7 +24,7 @@ public sealed record WithdrawProtectionOrderServiceCommand(Guid ProtectionOrderI
 /// <summary>Records a court modification (D19), before its terms are edited. Returns the modification's id.</summary>
 [RequiresPermission(Permissions.ProtectionOrderWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.ProtectionOrder, SubjectKey = nameof(ProtectionOrderId))]
-public sealed record RecordProtectionOrderModificationCommand(Guid ProtectionOrderId, ProtectionOrderModificationInput Modification) : IRequest<Guid>;
+public sealed record RecordProtectionOrderModificationCommand(Guid ProtectionOrderId, ProtectionOrderModificationInput Modification) : IRequest<Guid>, IRateLimitedCommand;
 
 /// <summary>Withdraws a modification recorded in error, once no service of it stands.</summary>
 [RequiresPermission(Permissions.ProtectionOrderWrite)]
@@ -34,12 +35,12 @@ public sealed record WithdrawProtectionOrderModificationCommand(Guid ProtectionO
 [RequiresPermission(Permissions.ProtectionOrderWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.ProtectionOrder, SubjectKey = nameof(ProtectionOrderId))]
 public sealed record ChangeProtectionOrderExpiryCommand(Guid ProtectionOrderId, ProtectionOrderExpiryChangeInput Change)
-    : IRequest<IReadOnlyList<ProtectionOrderAdvisoryDto>>;
+    : IRequest<IReadOnlyList<ProtectionOrderAdvisoryDto>>, IRateLimitedCommand;
 
 /// <summary>Records that the restrained person was confined or released (D20). Returns the notice's id.</summary>
 [RequiresPermission(Permissions.ProtectionOrderWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.ProtectionOrder, SubjectKey = nameof(ProtectionOrderId))]
-public sealed record RecordProtectionOrderCustodyNoticeCommand(Guid ProtectionOrderId, ProtectionOrderCustodyNoticeInput Notice) : IRequest<Guid>;
+public sealed record RecordProtectionOrderCustodyNoticeCommand(Guid ProtectionOrderId, ProtectionOrderCustodyNoticeInput Notice) : IRequest<Guid>, IRateLimitedCommand;
 
 [RequiresPermission(Permissions.ProtectionOrderWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.ProtectionOrder, SubjectKey = nameof(ProtectionOrderId))]
@@ -48,7 +49,7 @@ public sealed record WithdrawProtectionOrderCustodyNoticeCommand(Guid Protection
 /// <summary>Records that the court ended the order from a date (D17). Returns the termination's id.</summary>
 [RequiresPermission(Permissions.ProtectionOrderWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.ProtectionOrder, SubjectKey = nameof(ProtectionOrderId))]
-public sealed record TerminateProtectionOrderCommand(Guid ProtectionOrderId, ProtectionOrderTerminationInput Termination) : IRequest<Guid>;
+public sealed record TerminateProtectionOrderCommand(Guid ProtectionOrderId, ProtectionOrderTerminationInput Termination) : IRequest<Guid>, IRateLimitedCommand;
 
 [RequiresPermission(Permissions.ProtectionOrderWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.ProtectionOrder, SubjectKey = nameof(ProtectionOrderId))]
@@ -57,7 +58,7 @@ public sealed record WithdrawProtectionOrderTerminationCommand(Guid ProtectionOr
 /// <summary>Links another order of the agency (D18). Returns the link's id.</summary>
 [RequiresPermission(Permissions.ProtectionOrderWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.ProtectionOrder, SubjectKey = nameof(ProtectionOrderId))]
-public sealed record LinkRelatedProtectionOrderCommand(Guid ProtectionOrderId, ProtectionOrderRelatedOrderInput Link) : IRequest<Guid>;
+public sealed record LinkRelatedProtectionOrderCommand(Guid ProtectionOrderId, ProtectionOrderRelatedOrderInput Link) : IRequest<Guid>, IRateLimitedCommand;
 
 [RequiresPermission(Permissions.ProtectionOrderWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.ProtectionOrder, SubjectKey = nameof(ProtectionOrderId))]

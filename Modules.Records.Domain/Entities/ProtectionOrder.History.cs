@@ -255,7 +255,7 @@ public sealed partial class ProtectionOrder
         var link = new ProtectionOrderRelatedOrder(Id, input,
             Clean(input.Note, ProtectionOrderRelatedOrder.NoteMaxLength, "The note"), context.UserId);
         _relatedOrders.Add(link);
-        Raise(ProtectionOrderHistoryKind.RelatedOrder, link.Id, ProtectionOrderHistoryAction.Recorded, context);
+        Raise(ProtectionOrderHistoryKind.RelatedOrder, link.Id, ProtectionOrderHistoryAction.Recorded, context, otherOrderId: link.OtherOrderId);
         return link.Id;
     }
 
@@ -265,7 +265,7 @@ public sealed partial class ProtectionOrder
         var link = _relatedOrders.FirstOrDefault(r => r.Id == linkId)
             ?? throw Invalid("That link is not on this order.");
         _relatedOrders.Remove(link);
-        Raise(ProtectionOrderHistoryKind.RelatedOrder, link.Id, ProtectionOrderHistoryAction.Removed, context);
+        Raise(ProtectionOrderHistoryKind.RelatedOrder, link.Id, ProtectionOrderHistoryAction.Removed, context, otherOrderId: link.OtherOrderId);
     }
 
     /// <summary>
@@ -279,7 +279,8 @@ public sealed partial class ProtectionOrder
             return false;
         IncidentId = incidentId;
         ArrestId = arrestId;
-        Raise(ProtectionOrderHistoryKind.RecordLinks, Id, ProtectionOrderHistoryAction.Recorded, context);
+        var action = incidentId is null && arrestId is null ? ProtectionOrderHistoryAction.Removed : ProtectionOrderHistoryAction.Recorded;
+        Raise(ProtectionOrderHistoryKind.RecordLinks, Id, action, context, incidentId: incidentId, arrestId: arrestId);
         return true;
     }
 
@@ -311,6 +312,7 @@ public sealed partial class ProtectionOrder
         Raise(kind, entry.Id, ProtectionOrderHistoryAction.Withdrawn, context);
     }
 
-    private void Raise(ProtectionOrderHistoryKind kind, Guid entryId, ProtectionOrderHistoryAction action, IModificationContext context) =>
-        AddDomainEvent(new ProtectionOrderHistoryRecordedDomainEvent(Id, kind, entryId, action, context.UserId));
+    private void Raise(ProtectionOrderHistoryKind kind, Guid entryId, ProtectionOrderHistoryAction action, IModificationContext context,
+        Guid? otherOrderId = null, Guid? incidentId = null, Guid? arrestId = null) =>
+        AddDomainEvent(new ProtectionOrderHistoryRecordedDomainEvent(Id, kind, entryId, action, context.UserId, otherOrderId, incidentId, arrestId));
 }

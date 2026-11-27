@@ -41,11 +41,15 @@ public sealed record ProtectionOrderRestoredDomainEvent(Guid ProtectionOrderId, 
 
 /// <summary>
 /// An entry of the order's history was recorded, withdrawn or removed (roadmap 1.18, PR 3): which kind, which entry,
-/// what happened. Never its text or dates, which stay in the order's tables.
+/// what happened, and for a link the record it points at (the other order, or the incident and arrest as now linked), so
+/// the trail can say what was linked when. Never an entry's text or dates, which stay in the order's tables.
 /// </summary>
 public sealed record ProtectionOrderHistoryRecordedDomainEvent(
     Guid ProtectionOrderId,
     ProtectionOrderHistoryKind Kind,
     Guid EntryId,
     ProtectionOrderHistoryAction Action,
-    Guid ChangedByUserId) : DomainEvent;
+    Guid ChangedByUserId,
+    Guid? OtherOrderId = null,
+    Guid? IncidentId = null,
+    Guid? ArrestId = null) : DomainEvent;
