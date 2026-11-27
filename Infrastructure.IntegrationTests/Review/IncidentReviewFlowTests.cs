@@ -569,15 +569,15 @@ public sealed partial class IncidentReviewFlowTests : IDisposable
     // ---- Amendments after approval (PR 3a: recorded, not yet enforced) ----
 
     [Fact]
-    public async Task A_change_to_an_approved_report_is_noted_on_the_amendment_it_was_made_in()
+    public async Task A_charge_is_linked_to_an_approved_report_only_in_an_amendment_which_records_the_change()
     {
         var chargeId = await AddChargeAsync();
-        var otherChargeId = await AddChargeAsync("BURGLARY OF VEHICLE");
         var incident = await ApprovedAsync();
         ActAsOfficer();
 
-        // Until PR 3c a change without an amendment is saved as before, and noted on none.
-        await Send(new Modules.Records.Application.Charges.Commands.LinkChargeToIncident.LinkChargeToIncidentCommand(incident.Id, otherChargeId));
+        var refused = await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new Modules.Records.Application.Charges.Commands.LinkChargeToIncident.LinkChargeToIncidentCommand(incident.Id, chargeId)));
+        Assert.Equal("incident.amendment.required", refused.Code);
 
         var amendmentId = await Send(new StartIncidentAmendmentCommand(incident.Id, "Add the burglary charge the DA asked for."));
         await Send(new Modules.Records.Application.Charges.Commands.LinkChargeToIncident.LinkChargeToIncidentCommand(incident.Id, chargeId));
@@ -591,6 +591,36 @@ public sealed partial class IncidentReviewFlowTests : IDisposable
         Assert.Equal(ReviewStatuses.Approved, stored.ReviewStatus);
         Assert.Contains(await db.AuditLogReadModels.AsNoTracking().Where(a => a.AggregateId == incident.Id).Select(a => a.Message).ToListAsync(),
             m => m.Contains("Amendment of the approved report started. Reason: Add the burglary charge the DA asked for."));
+    }
+
+    [Fact]
+    public async Task Under_re_approval_a_child_change_in_an_amendment_sends_the_report_back_and_the_read_model_follows()
+    {
+        await SetAsync(ConfigurationKeys.ReportAmendmentMode, ReportAmendmentModes.RequiresReapproval);
+        var chargeId = await AddChargeAsync();
+        var incident = await ApprovedAsync();
+        ActAsOfficer();
+        await Send(new StartIncidentAmendmentCommand(incident.Id, "Add the charge."));
+
+        await Send(new Modules.Records.Application.Charges.Commands.LinkChargeToIncident.LinkChargeToIncidentCommand(incident.Id, chargeId));
+
+        await using var db = CreateDb();
+        Assert.Equal(ReviewStatuses.Amended, (await db.Incidents.AsNoTracking().SingleAsync(i => i.Id == incident.Id)).ReviewStatus);
+        Assert.Equal(ReviewStatuses.Amended, (await db.IncidentReadModels.AsNoTracking().SingleAsync(r => r.Id == incident.Id)).ReviewStatus);
+        Assert.Contains(await db.AuditLogReadModels.AsNoTracking().Where(a => a.AggregateId == incident.Id).Select(a => a.Message).ToListAsync(),
+            m => m.Contains("Changed in an amendment after approval"));
+    }
+
+    [Fact]
+    public async Task An_approved_reports_own_narrative_is_not_added_even_in_an_amendment()
+    {
+        var incident = await ApprovedAsync();
+        ActAsOfficer();
+        await Send(new StartIncidentAmendmentCommand(incident.Id, "Add the follow-up."));
+
+        var refused = await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incident.Id, "Follow-up", "Spoke to the witness again.")));
+        Assert.Equal("incident.narrative.approved", refused.Code);
     }
 
     [Fact]

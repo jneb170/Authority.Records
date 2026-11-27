@@ -33,6 +33,7 @@ import { locationQuery } from '../../api/lookups';
 import {
   incidentChargesQuery,
   incidentKeys,
+  amendmentRequiredCode,
   incidentLockRoutes,
   incidentQuery,
   incidentReviewQuery,
@@ -325,8 +326,25 @@ function IncidentEditor({
     } finally {
       askingModify.current = false;
     }
-    if (needsReason) setAskAmendment(true);
-    else void lock.startEditing();
+    if (needsReason) {
+      setAskAmendment(true);
+      return;
+    }
+    // The server may still say a reason is needed (the report was approved meanwhile, or the user's amendment lapsed
+    // since the review was read): its refusal opens the dialog rather than leave the user to press Modify again.
+    let amendmentRequired = false;
+    const editingNow = await lock.startEditing(async () => {
+      try {
+        return await incidentLockRoutes(incident.id).acquire();
+      } catch (error) {
+        amendmentRequired = error instanceof ApiProblem && error.code === amendmentRequiredCode;
+        throw error;
+      }
+    });
+    if (!editingNow && amendmentRequired) {
+      void queryClient.invalidateQueries({ queryKey: incidentKeys.review(incident.id) });
+      setAskAmendment(true);
+    }
   };
   const focusFormAfterAmendment = useRef(false);
   useEffect(() => {
@@ -697,7 +715,7 @@ function IncidentEditor({
             <h2 id="sec-narratives" tabIndex={-1} className={`${styles.cardTitle} ${styles.anchorTarget}`}>
               Narratives
             </h2>
-            {editing && editability.modifyNeedsReason && (
+            {editing && editability.canModify && !editability.sections.narratives && (
               <p className={styles.muted}>
                 This report is approved, so its narratives are fixed. Add a supplement on the case to say more.
               </p>
