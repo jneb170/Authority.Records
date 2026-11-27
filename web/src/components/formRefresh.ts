@@ -44,8 +44,10 @@ export function useRefreshFromRead<T extends FieldValues>(
     applied.current = defaults;
     const kept = { keepIsSubmitted: true, keepSubmitCount: true } as const;
     reset(defaults, { ...kept, keepDirtyValues: true, keepDirty: true, keepErrors: true });
-    // Nothing left unsaved: the errors went with the edits they were about.
-    if (sameValues(getValues(), defaults)) reset(defaults, kept);
+    // Nothing left unsaved: the dirty state and the errors go with the edits they were about. keepFieldsRef keeps the
+    // fields registered: a reset without it empties react-hook-form's field registry until the next render, and a
+    // keystroke meanwhile (the lock's read landing as the user starts typing) is dropped and the old text comes back.
+    if (sameValues(getValues(), defaults)) reset(defaults, { ...kept, keepFieldsRef: true });
   }, [defaults, reset, getValues, paused]);
 }
 
