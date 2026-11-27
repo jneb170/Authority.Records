@@ -152,7 +152,8 @@ describe('a new arrest', () => {
         params: { incidentId: created.primaryIncidentId },
       }),
     );
-    expect(peekHandover(client, created.id)).toMatchObject({ recordNumber: 30009, dropped: [] });
+    // The incident screen does not read a hand-over, so none is left to show on a later visit to the arrest.
+    expect(peekHandover(client, created.id)).toBeUndefined();
     // The arrest exists: the navigation that follows is not held up by the unsaved-changes guard.
     expect(blocker?.shouldBlockFn()).toBe(false);
   });

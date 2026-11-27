@@ -45,7 +45,6 @@ export function ArrestListScreen({ params }: { params: ArrestListParams }) {
     void navigate({ search: (prev: Partial<ArrestListParams>) => ({ ...prev, ...change }), replace });
 
   const bindings = useShortcuts({
-    // Creating moves to React with a later slice; until then New opens the classic page.
     new: canCreate ? () => void navigate({ to: '/arrests/new', search: {} }) : undefined,
   });
 

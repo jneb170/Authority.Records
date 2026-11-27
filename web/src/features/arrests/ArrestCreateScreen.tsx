@@ -46,9 +46,10 @@ import {
 } from './createArrest';
 import { handOver } from './handover';
 import { IncidentSearch } from './IncidentLinks';
-import type { IncidentRef, StagedCharge } from './links';
+import { chargeInEffectOn, type IncidentRef, type StagedCharge } from './links';
 import { PicklistField } from './PicklistField';
 import { useAnnouncement } from './useAnnouncement';
+import { formatWallDate } from './wallClock';
 import styles from './arrests.module.css';
 
 const formId = 'new-arrest';
@@ -56,7 +57,21 @@ const incidentLabel = (i: { incidentNum: string; recordNumber: number }) =>
   i.incidentNum || `Incident ${i.recordNumber}`;
 
 export function ArrestCreateScreen({ incidentId }: { incidentId: string | undefined }) {
+  const user = useCurrentUser();
   const { data: settings, error } = useAgencySettings();
+  // Mirrors [RequiresPermission(arrest.write)] on the create: a role without it is not shown a form it cannot send.
+  if (!hasPermission(user, Permissions.arrestWrite))
+    return (
+      <>
+        <PageHeader eyebrow="Arrests" title="New arrest" />
+        <StatusMessage kind="info">
+          Your role cannot create arrests.{' '}
+          <Link to="/arrests" search={{}}>
+            Back to arrests
+          </Link>
+        </StatusMessage>
+      </>
+    );
   if (error) return <ProblemMessage error={error} action="Could not load the agency settings" />;
   if (!settings) return <p aria-busy="true">Loading…</p>;
   return <ArrestCreateForm settings={settings} incidentId={incidentId} />;
@@ -115,7 +130,12 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
   }, [fromIncident.data]);
 
   const picks: NewArrestPicks = { primary, others, charges: can.charges && can.followUp ? charges : [] };
-  const entered = formState.isDirty || Boolean(arrestee) || others.length > 0 || charges.length > 0;
+  const entered =
+    formState.isDirty ||
+    Boolean(arrestee) ||
+    Boolean(primary && primary.id !== incidentId) ||
+    others.length > 0 ||
+    charges.length > 0;
 
   // Where Cancel and the save lead: back to the incident, or to the list.
   const back = () =>
@@ -130,6 +150,8 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
   const [uncertain, setUncertain] = useState(false);
   const [noId, setNoId] = useState<number>();
   const [unplaced, setUnplaced] = useState<string[]>([]);
+  // After "Create and start another": the arrest just created, and the incidents it did not link.
+  const [createdNote, setCreatedNote] = useState<string>();
   const [failedSubmits, setFailedSubmits] = useState(0);
   const [leaving, setLeavingState] = useState(false);
   // Also a ref: the leave guard is asked during the navigation that follows, before a re-render would show the state.
@@ -160,18 +182,27 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
       }
     }
     await queryClient.invalidateQueries({ queryKey: arrestKeys.all });
-    handOver(queryClient, arrest.id, {
-      recordNumber: arrest.recordNumber,
-      dropped,
-      unsaved:
-        outcome.kind === 'partly-saved'
-          ? { arrestTypeId: form.getValues('arrestTypeId'), charges: picks.charges, problem: outcome.problem }
-          : undefined,
-    });
+    // The record shows the hand-over only when it is opened next; otherwise it would linger and show later.
+    const openRecord = outcome.kind === 'partly-saved' || dropped.length > 0 || !(saveAndNew.current || incidentId);
+    if (openRecord)
+      handOver(queryClient, arrest.id, {
+        recordNumber: arrest.recordNumber,
+        dropped,
+        unsaved:
+          outcome.kind === 'partly-saved'
+            ? { arrestTypeId: form.getValues('arrestTypeId'), charges: picks.charges, problem: outcome.problem }
+            : undefined,
+      });
     setLeaving(true);
-    if (outcome.kind === 'partly-saved') {
-      // The arrest exists: open it editing, with the type and charges staged again and the server's answer shown.
-      void navigate({ to: '/arrests/$arrestId', params: { arrestId: arrest.id }, search: { modify: 1 } });
+    if (outcome.kind === 'partly-saved' || dropped.length > 0) {
+      // The arrest exists: open it, which names the incidents it did not link; editing, with the type and charges
+      // staged again and the server's answer shown, when the second step failed.
+      saveAndNew.current = false;
+      void navigate({
+        to: '/arrests/$arrestId',
+        params: { arrestId: arrest.id },
+        search: outcome.kind === 'partly-saved' ? { modify: 1 } : {},
+      });
     } else if (saveAndNew.current) {
       // Save and new: the incident stays, the rest is cleared.
       saveAndNew.current = false;
@@ -181,6 +212,7 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
       setCharges([]);
       setLeaving(false);
       inFlight.current = false;
+      setCreatedNote(`Arrest #${arrest.recordNumber} created.`);
       say(`Arrest #${arrest.recordNumber} created. Enter the next one.`);
       requestAnimationFrame(() => document.getElementById(fieldId(formId, 'nameId'))?.focus());
     } else if (incidentId) {
@@ -199,6 +231,7 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
       setBusy(true);
       setProblem(undefined);
       setUnplaced([]);
+      setCreatedNote(undefined);
       try {
         const outcome = await createArrest(values, picks, zone, settings, { create: postArrest, save: saveArrest });
         created = true;
@@ -223,7 +256,11 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
       }
     }
   };
-  const submit = (e?: React.BaseSyntheticEvent) => handleSubmit(onValid, () => setFailedSubmits((n) => n + 1))(e);
+  // Which press this is is set on every press, so a failed "Create and start another" does not carry over.
+  const submit = (e?: React.BaseSyntheticEvent, andNew = false) => {
+    if (!inFlight.current) saveAndNew.current = andNew;
+    return handleSubmit(onValid, () => setFailedSubmits((n) => n + 1))(e);
+  };
 
   // Escape with data entered asks first; Escape a picker or a dialog handles is left to it (layout/shortcuts.ts).
   const [confirmCancel, setConfirmCancel] = useState(false);
@@ -288,6 +325,11 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
             Look for it in the arrests list
           </Link>{' '}
           before entering it again.
+        </StatusMessage>
+      )}
+      {createdNote && (
+        <StatusMessage kind="success" dismissible onDismiss={() => setCreatedNote(undefined)}>
+          {createdNote}
         </StatusMessage>
       )}
       {problem !== undefined && problem !== null && (
@@ -359,7 +401,14 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
                 timeUnknown.onChange(on);
                 // A date and time becomes its date, and back; never a midnight nobody entered.
                 const v = form.getValues('arrestedAt');
-                setValue('arrestedAt', on ? v.slice(0, 10) : newArrestDefaults(zone).arrestedAt, { shouldDirty: true });
+                const now = newArrestDefaults(zone).arrestedAt;
+                setValue(
+                  'arrestedAt',
+                  on ? v.slice(0, 10) : /^\d{4}-\d{2}-\d{2}$/.test(v) ? `${v}${now.slice(10)}` : now,
+                  {
+                    shouldDirty: true,
+                  },
+                );
                 setValue('arrestedAtChoice', undefined);
               }}
             />
@@ -474,6 +523,11 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
                     <span className={styles.rowMeta}>
                       {chargeSummary({ ...c, statuteCitation: c.statuteLabel || c.statuteCitation }) || '—'}
                     </span>
+                    {c.foundOn !== arrestedOn && chargeInEffectOn(c, arrestedOn) === false && arrestedOn && (
+                      <span className={styles.rowMeta}>
+                        Not in effect on {formatWallDate(arrestedOn)}. Check the charge.
+                      </span>
+                    )}
                     <span className={styles.linkRow}>
                       <Button
                         variant="quiet"
@@ -513,10 +567,7 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
           <Button
             variant="secondary"
             isDisabled={busy || leaving || uncertain}
-            onPress={() => {
-              saveAndNew.current = true;
-              void submit();
-            }}
+            onPress={() => void submit(undefined, true)}
           >
             Create and start another
           </Button>
