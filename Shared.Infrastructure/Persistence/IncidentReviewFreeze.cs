@@ -109,7 +109,8 @@ internal static class IncidentReviewFreeze
                         // authorship: still frozen while pending (the aggregate refuses it first), but the actor
                         // doesn't become an author who may not approve.
                         links.Add(incident.Id);
-                    else if (!AuditInterceptor.IsLockOnlyChange(db.Entry<AggregateRoot>(incident)))
+                    // Taking the lock, and opening an amendment of the approved report with it, changes nothing it says.
+                    else if (!AuditInterceptor.IsLockOnlyChange(db.Entry<AggregateRoot>(incident), e => e is IncidentAmendmentStartedDomainEvent))
                     {
                         content.Add(incident.Id);
                         if (!IsClearanceOnly(incident))
