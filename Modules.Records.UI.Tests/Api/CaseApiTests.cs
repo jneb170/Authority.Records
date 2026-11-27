@@ -351,6 +351,29 @@ public sealed class CaseApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
             await limited.GetAsync($"/api/v1/cases/{opened.CaseId}"),
             await limited.GetAsync($"/api/v1/cases/{opened.CaseId}/filings"),
             await limited.GetAsync($"/api/v1/incidents/by-number/{opened.IncidentRecordNumber}/case"),
+            // case.work: every step and item an investigator works, refused before any record is looked up (so an id
+            // that names nothing is enough).
+            await limited.PostAsync($"/api/v1/cases/{opened.CaseId}/status", new { status = "PendingLab" }),
+            await limited.PostAsync($"/api/v1/cases/{opened.CaseId}/suspend", new { reason = "x" }),
+            await limited.PostAsync($"/api/v1/cases/{opened.CaseId}/request-suspension", new { reason = "x" }),
+            await limited.PostAsync($"/api/v1/cases/{opened.CaseId}/close", new { }),
+            await limited.PostAsync($"/api/v1/cases/{opened.CaseId}/request-closure", new { }),
+            await limited.PostAsync($"/api/v1/cases/{opened.CaseId}/withdraw-closure-request", new { }),
+            await limited.PostAsync($"/api/v1/cases/{opened.CaseId}/solvability", new { }),
+            await limited.PostAsync($"/api/v1/cases/{opened.CaseId}/activity", new { }),
+            await limited.PostAsync($"/api/v1/cases/{opened.CaseId}/tasks", new { }),
+            await limited.PostAsync($"/api/v1/cases/{opened.CaseId}/filings", new { }),
+            await limited.PutAsync($"/api/v1/case-tasks/{Guid.NewGuid()}", new { }),
+            await limited.PostAsync($"/api/v1/case-tasks/{Guid.NewGuid()}/complete", new { }),
+            await limited.PostAsync($"/api/v1/case-tasks/{Guid.NewGuid()}/cancel", new { }),
+            await limited.PostAsync($"/api/v1/case-activities/{Guid.NewGuid()}/strike", new { }),
+            await limited.PutAsync($"/api/v1/filings/{Guid.NewGuid()}", new { }),
+            await limited.DeleteAsync($"/api/v1/filings/{Guid.NewGuid()}"),
+            await limited.PostAsync($"/api/v1/filings/{Guid.NewGuid()}/file", new { }),
+            await limited.PostAsync($"/api/v1/filings/{Guid.NewGuid()}/disclose", new { }),
+            await limited.PostAsync($"/api/v1/filings/{Guid.NewGuid()}/decision", new { }),
+            await limited.PostAsync($"/api/v1/filings/{Guid.NewGuid()}/case-number", new { }),
+            await limited.PostAsync($"/api/v1/filings/{Guid.NewGuid()}/packet", new { }),
             // case.supervise only: an officer may not open, assign, reopen or read the caseload.
             await officer.PostAsync($"/api/v1/incidents/{opened.IncidentId}/case"),
             await officer.GetAsync("/api/v1/cases/caseload"),
@@ -358,6 +381,9 @@ public sealed class CaseApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
             await officer.PostAsync($"/api/v1/cases/{opened.CaseId}/unassign", new { reason = "x" }),
             await officer.PostAsync($"/api/v1/cases/{opened.CaseId}/approve-closure", new { note = "x" }),
             await officer.PostAsync($"/api/v1/cases/{opened.CaseId}/screen-out", new { declineReason = CaseScreening.NoSolvabilityFactors, explanation = "x" }),
+            await officer.PostAsync($"/api/v1/cases/{opened.CaseId}/screen-in", new { }),
+            await officer.PostAsync($"/api/v1/cases/{opened.CaseId}/reopen", new { }),
+            await officer.PostAsync($"/api/v1/cases/{opened.CaseId}/return-closure", new { }),
             // Working the case is for its investigator or a supervisor.
             await otherInvestigator.PostAsync($"/api/v1/cases/{opened.CaseId}/activity",
                 new { typeCode = await ActivityTypeAsync(ApiTestHost.AgencyA), performedAt = DateTimeOffset.UtcNow, summary = "Not my case" }),
@@ -460,6 +486,33 @@ public sealed class CaseApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         }
 
         Assert.True((await JsonAsync(await admin.PostAsync($"/api/v1/filings/{filingId}/packet", new { }))).GetProperty("isPreview").GetBoolean());
+
+        // Filed by a reader of narratives, then something new to disclose: the disclosure is refused to this one too.
+        await JsonAsync(await admin.PostAsync($"/api/v1/filings/{filingId}/file", new { method = CaseFilings.Email, certified = true }));
+        var type = await ActivityTypeAsync(agency);
+        await JsonAsync(await admin.PostAsync($"/api/v1/cases/{opened.CaseId}/activity",
+            new { typeCode = type, performedAt = DateTimeOffset.UtcNow.AddMinutes(-5), summary = "Lab report received." }), HttpStatusCode.Created);
+        Assert.Contains("narratives", (await Problem.ReadAsync(await narrativesBlind.PostAsync($"/api/v1/filings/{filingId}/disclose",
+            new { certified = true }), HttpStatusCode.UnprocessableEntity)).GetProperty("detail").GetString());
+
+        // Nor may it link a supplement, even one on the case's own incident, to an entry or a completed task.
+        var supplement = (await JsonAsync(await admin.PostAsync($"/api/v1/incidents/{opened.IncidentId}/narratives",
+            new { title = "Supplement", content = "Follow-up." }), HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        var task = (await JsonAsync(await admin.PostAsync($"/api/v1/cases/{opened.CaseId}/tasks", new
+        {
+            typeCode = type, instructions = "Canvass the block.", assigneeUserId = investigatorAccount.UserId,
+            dueOn = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(7),
+        }), HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        foreach (var response in new[]
+        {
+            await narrativesBlind.PostAsync($"/api/v1/cases/{opened.CaseId}/activity",
+                new { typeCode = type, performedAt = DateTimeOffset.UtcNow.AddMinutes(-5), summary = "Wrote it up.", narrativeId = supplement }),
+            await narrativesBlind.PostAsync($"/api/v1/case-tasks/{task}/complete",
+                new { performedAt = DateTimeOffset.UtcNow.AddMinutes(-5), summary = "Done.", narrativeId = supplement }),
+        })
+            await Problem.ReadAsync(response, HttpStatusCode.UnprocessableEntity);
+        await JsonAsync(await narrativesBlind.PostAsync($"/api/v1/case-tasks/{task}/complete",
+            new { performedAt = DateTimeOffset.UtcNow.AddMinutes(-5), summary = "Done." }), HttpStatusCode.Created);
     }
 
     [Fact]

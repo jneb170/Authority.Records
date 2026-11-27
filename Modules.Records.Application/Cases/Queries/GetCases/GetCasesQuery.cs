@@ -109,8 +109,11 @@ internal static class CaseQueueReader
         // A typed term puts the incident whose number it is first, then numbers starting with it, ahead of the queue's
         // own order, so the number a person was given is not pushed off the first page by newer cases that merely
         // contain its digits (the API session's incident search, PR 15). Without a term every case ranks the same.
-        // Ordinal in memory, as the database compares in the queues it pages (round 2's nit).
-        int Rank(CaseReadModel r) => term is null || r.IncidentNum == term ? 0 : r.IncidentNum.StartsWith(term, StringComparison.Ordinal) ? 1 : 2;
+        // Ordinal in memory, as the database compares in the queues it pages (round 2's and 3's nits): one rule for
+        // the rows the queue reads and the rows the Screening queue sorts after mapping.
+        int RankOf(string incidentNum) =>
+            term is null || incidentNum == term ? 0 : incidentNum.StartsWith(term, StringComparison.Ordinal) ? 1 : 2;
+        int Rank(CaseReadModel r) => RankOf(r.IncidentNum);
         IOrderedQueryable<CaseReadModel> Ranked() => term is null
             ? query.OrderBy(_ => 0)
             : query.OrderBy(c => c.IncidentNum == term ? 0 : c.IncidentNum.StartsWith(term) ? 1 : 2);
@@ -152,7 +155,7 @@ internal static class CaseQueueReader
             // The score depends on the agency's weights, so sort after loading; seriousness first,
             // because most agencies assign every felony whatever its leads.
             var mapped = (await MapAsync(await query.ToListAsync(cancellationToken)))
-                .OrderBy(c => term is null || c.IncidentNum == term ? 0 : c.IncidentNum.StartsWith(term) ? 1 : 2)
+                .OrderBy(c => RankOf(c.IncidentNum))
                 .ThenByDescending(c => c.IsFelony)
                 .ThenBy(c => c.SolvabilityScore is null ? 1 : 0)
                 .ThenByDescending(c => c.SolvabilityScore ?? 0)

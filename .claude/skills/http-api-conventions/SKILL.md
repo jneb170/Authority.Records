@@ -250,8 +250,8 @@ tighten or loosen that.
   save, and in the link and unlink commands (`IncidentLinkRules`). The codes are the link's own,
   not the record's `record.voided`, and the 422 names the incident (`incidentId`,
   `incidentRecordNumber`), so a screen puts the message on that link. A link it already has
-  stays and the rest of the save goes through. Citations get the same rule with the citations
-  slice; until it is on `master`, a citation save still links a voided incident.
+  stays and the rest of the save goes through. Citations follow the same rule on their create,
+  save, link and unlink (1.25 slice D's PR).
 - **Delete:** only a draft arrest is deleted (422 `arrest.delete.not-draft`, in `Arrest.Delete`),
   as only a draft incident is (`incident.delete.not-draft`): the owner's rule, fixed, not a
   setting. A restore is not restricted. The citations session adds the same rule for a
