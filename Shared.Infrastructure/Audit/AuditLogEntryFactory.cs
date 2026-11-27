@@ -131,7 +131,7 @@ internal static partial class AuditLogEntryFactory
     /// SSN- or phone-shaped run is replaced as in search text (<see cref="AuditCriteria.ScrubFreeText"/>). A property
     /// of an event is typed text when it holds text and its name ends in one of these.
     /// </summary>
-    [System.Text.RegularExpressions.GeneratedRegex(@"(Reason|Comments?|Notes?|Remarks|Explanation|Justification|Recipient|FilterDescription)$",
+    [System.Text.RegularExpressions.GeneratedRegex(@"(Reason|Comments?|Notes?|Remarks|Explanation|Justification|Recipient|FilterDescription|Reference)$",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
     private static partial System.Text.RegularExpressions.Regex TypedTextName();
 
@@ -499,7 +499,7 @@ internal static partial class AuditLogEntryFactory
         {
             case NibrsReportAcceptedDomainEvent accepted:
             {
-                var reference = accepted.Reference is null ? string.Empty : $", confirmation {accepted.Reference}";
+                var reference = accepted.Reference is null ? string.Empty : $", confirmation {Scrubbed(accepted.Reference)}";
                 var again = accepted.PreviousStatus is null ? string.Empty : $" (was {DescribeNibrsStatus(accepted.PreviousStatus.Value)})";
                 return new AuditLogMetadata("Information", NibrsReportRecordType, "Accepted", Truncate(
                     $"{DescribeNibrsReport(accepted.ReportType, accepted.SourceKind, accepted.SourceRecordNumber)} recorded as accepted by the state on {accepted.AcceptedOn:yyyy-MM-dd}{reference}{again}.",

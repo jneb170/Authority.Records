@@ -44,6 +44,8 @@ public sealed class TypedTextAuditTests
         ];
 
         Assert.All(named, t => Assert.Contains("Reason", AuditLogEntryFactory.TypedTextProperties(t)));
+        // Typed by a records clerk with no format check (1.2), so a pasted SSN or phone number is masked (#369's review).
+        Assert.Contains("Reference", AuditLogEntryFactory.TypedTextProperties(typeof(NibrsReportAcceptedDomainEvent)));
     }
 
     [Theory]
@@ -124,7 +126,7 @@ public sealed class TypedTextAuditTests
         // Any reason the factory puts in a message goes through Scrubbed(...). A new message that interpolates one
         // directly fails here, whichever event it is for.
         var source = File.ReadAllText(Path.Combine(SolutionRoot(), "Shared.Infrastructure", "Audit", "AuditLogEntryFactory.cs"));
-        const string names = "Reason|Comments?|Notes?|Remarks|Explanation|Justification|Recipient|FilterDescription";
+        const string names = "Reason|Comments?|Notes?|Remarks|Explanation|Justification|Recipient|FilterDescription|Reference";
 
         var direct = Regex.Matches(source, @"\{[A-Za-z_][\w.]*\.(" + names + @")\}")
             .Concat(Regex.Matches(source, @"\+\s*[A-Za-z_][\w.]*\.(" + names + @")\b"))

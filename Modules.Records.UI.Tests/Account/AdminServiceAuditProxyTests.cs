@@ -117,6 +117,24 @@ public sealed class AdminServiceAuditProxyTests : IDisposable
     }
 
     [Fact]
+    public async Task An_administrators_refused_reset_is_an_account_row_with_the_callers_actor_and_origin()
+    {
+        // AuditingUserManager writes the refusal, from a scope of its own: it takes the caller's actor and origin too.
+        var user = await _host.CreateUserAsync("officer@example.test");
+        var before = _host.AuditRows.Count;
+
+        Assert.False((await Users(Super()).ResetPasswordAsync(user.Id, "short")).Succeeded);
+
+        var admin = Assert.Single(_rows.Entries);
+        var account = Assert.Single(_host.AuditRows.Skip(before), r => r.Category == AuditCategories.Account);
+        Assert.Equal(AccountActions.PasswordChangeFailed, account.ActionType);
+        Assert.Equal((AdminUser, AuditSources.Web, "203.0.113.4", "session-7"),
+            (account.UserId!.Value, account.Source, account.ClientAddress, account.SessionId));
+        Assert.Equal(admin.CorrelationId, account.CorrelationId);
+        Assert.DoesNotContain("short", account.Payload);
+    }
+
+    [Fact]
     public async Task A_missing_user_is_recorded_as_not_found()
     {
         var missing = Guid.NewGuid().ToString();

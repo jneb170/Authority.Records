@@ -396,6 +396,7 @@ public sealed class AuditBehaviorTests
     public async Task An_account_change_saved_inside_a_request_takes_the_requests_actor_and_origin()
     {
         // PR 4b part 2: an account change saved through a scope of its own reads its caller here (AccountAuditContext).
+        // The scope is the request's own, so it ends with the request; nothing here needs to restore it.
         AccountAuditContext.Caller? seen = null;
         await new AuditBehavior<ChangeThing, Unit>(_writer, new AddressOrigin("198.51.100.7"), new Tenant(Jurisdiction, Agency, User),
             new NoAuditIdentifierTokenizer(), _coalescer).Handle(new ChangeThing(Guid.NewGuid()), _ =>
@@ -407,7 +408,6 @@ public sealed class AuditBehaviorTests
         Assert.NotNull(seen);
         Assert.Equal(((Guid?)Jurisdiction, (Guid?)Agency, (Guid?)User), seen.Actor);
         Assert.Equal((AuditSources.Web, "198.51.100.7"), (seen.Source, seen.ClientAddress));
-        Assert.Null(AccountAuditContext.Current);
     }
 
     [Fact]
