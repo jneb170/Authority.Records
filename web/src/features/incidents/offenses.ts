@@ -84,20 +84,6 @@ export const toChargeChanges = (staged: StagedCharges): ChargeChanges => ({
 
 export const hasStagedCharges = (staged: StagedCharges) => staged.add.length > 0 || staged.remove.length > 0;
 
-/**
- * Whether a charge from the catalogue was in effect on the date (yyyy-mm-dd, in the report's zone). The save does not
- * check effective dates (SaveIncidentPageHandler), so the screen warns; it never blocks. Unknown when either is missing.
- */
-export function inEffectOn(
-  row: Pick<OffenseRow, 'effectiveFrom' | 'effectiveTo'>,
-  date: string | undefined,
-): boolean | undefined {
-  if (!date || (row.effectiveFrom === undefined && row.effectiveTo === undefined)) return undefined;
-  if (row.effectiveFrom && date < row.effectiveFrom) return false;
-  if (row.effectiveTo && date > row.effectiveTo) return false;
-  return true;
-}
-
 /** The occurred-on field's date part: the charge search's effectiveOn. The field is already in the report's zone. */
 export const occurredOnDate = (occurredOnLocal: string) =>
   /^\d{4}-\d{2}-\d{2}/.test(occurredOnLocal) ? occurredOnLocal.slice(0, 10) : undefined;
