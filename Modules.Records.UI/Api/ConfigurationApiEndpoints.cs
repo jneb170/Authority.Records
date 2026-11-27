@@ -2,6 +2,8 @@ using MediatR;
 using Modules.Records.Application.Configurations.Commands.ResetAgencySetting;
 using Modules.Records.Application.Configurations.Queries.GetAgencySettings;
 using Modules.Records.Application.Configurations.Transfer;
+using Modules.Records.Application.Printing.Commands;
+using Modules.Records.Domain.Entities;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Modules.Records.UI.Api;
@@ -12,7 +14,8 @@ namespace Modules.Records.UI.Api;
 /// same requests as the Configurations page, so the catalog's rules, the legal floors, the permission and the audit
 /// apply unchanged. The agency is the caller's own; nothing in the request, the imported file's source included, can
 /// choose another. <c>GET /agency/settings</c> is the read-only view a client needs
-/// to behave as configured; this is the administrator's.
+/// to behave as configured; this is the administrator's. The print logo (1.7) is managed here too, as on the
+/// Configurations page; the configuration file does not carry it.
 /// </summary>
 public static class ConfigurationApiEndpoints
 {
@@ -65,8 +68,34 @@ public static class ConfigurationApiEndpoints
                 + "(preview again); a 400 with the refused rows under errors, keyed by row. Roles are applied first, then settings, then "
                 + "picklists, in one save. Every change is audited.");
 
+        configuration.MapGet("/print-logo", GetPrintLogoAsync)
+            .Produces(StatusCodes.Status200OK, typeof(IFormFile), "image/png", "image/jpeg")
+            .WithSummary("The image printed at the top of the agency's reports")
+            .WithDescription("The PNG or JPEG as stored, with its content type. A 404 when the agency has no print logo. "
+                + "Needs config.read, as the Configurations page does.");
+
+        configuration.MapPut("/print-logo", SetPrintLogoAsync)
+            .Accepts<IFormFile>("image/png", "image/jpeg")
+            .WithMetadata(new RequestSizeLimitAttribute(AgencyPrintLogo.MaxBytes))
+            .Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Set the agency's print logo")
+            .WithDescription("The request body is the image file itself, sent as image/png or image/jpeg (any other "
+                + "Content-Type is a 415). The file's first bytes decide its type: one that is neither PNG nor JPEG is a 400 under "
+                + $"errors.Content. At most {AgencyPrintLogo.MaxBytes / 1024} KB; a larger body is a 413. Replaces any logo the "
+                + "agency had. Needs admin.config; audited. The configuration export file does not carry the logo, so set it "
+                + "again in an agency set up from another's file.");
+
+        configuration.MapDelete("/print-logo", RemovePrintLogoAsync)
+            .Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Remove the agency's print logo")
+            .WithDescription("Reports print without a logo from then on. Removing a logo the agency does not have does "
+                + "nothing. Needs admin.config; audited.");
+
         return configuration;
     }
+
+    /// <summary>The image types the print logo route accepts as the request's Content-Type.</summary>
+    private static readonly string[] PrintLogoContentTypes = ["image/png", "image/jpeg"];
 
     /// <summary>The largest configuration file accepted: every declared setting at its longest fits many times over.</summary>
     public const int MaxDocumentBytes = 1024 * 1024;
@@ -94,6 +123,48 @@ public static class ConfigurationApiEndpoints
     private static async Task<IResult> ResetAsync(string key, ISender sender, CancellationToken ct)
     {
         await sender.Send(new ResetAgencySettingCommand(key), ct);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> GetPrintLogoAsync(ISender sender, CancellationToken ct) =>
+        await sender.Send(new GetAgencyPrintLogoQuery(), ct) is { } logo
+            ? TypedResults.File(logo.Content, logo.ContentType)
+            : ApiProblems.Problem(StatusCodes.Status404NotFound, ApiProblems.NotFoundCode, "Not found",
+                "Your agency has no print logo.");
+
+    private static async Task<IResult> SetPrintLogoAsync(HttpRequest request, ISender sender, CancellationToken ct)
+    {
+        var mediaType = request.ContentType?.Split(';', 2)[0].Trim();
+        if (mediaType is null || !PrintLogoContentTypes.Contains(mediaType, StringComparer.OrdinalIgnoreCase))
+            return ApiProblems.Problem(StatusCodes.Status415UnsupportedMediaType, ApiProblems.UnsupportedMediaTypeCode,
+                "Unsupported media type", "Send the image file itself as the body, as image/png or image/jpeg.");
+
+        // Refused before reading when the client says how much it is sending; otherwise read no more than one byte
+        // past the limit. Kestrel enforces the route's RequestSizeLimit as well; the test server does not.
+        if (request.ContentLength > AgencyPrintLogo.MaxBytes)
+            return TooLargeLogo();
+
+        using var buffer = new MemoryStream();
+        var chunk = new byte[16 * 1024];
+        int read;
+        while ((read = await request.Body.ReadAsync(chunk, ct)) > 0)
+        {
+            buffer.Write(chunk, 0, read);
+            if (buffer.Length > AgencyPrintLogo.MaxBytes)
+                return TooLargeLogo();
+        }
+
+        await sender.Send(new SetAgencyPrintLogoCommand(buffer.ToArray()), ct);
+        return Results.NoContent();
+    }
+
+    private static IResult TooLargeLogo() =>
+        ApiProblems.Problem(StatusCodes.Status413PayloadTooLarge, ApiProblems.TooLargeCode, "Too large",
+            $"The logo can be at most {AgencyPrintLogo.MaxBytes / 1024} KB.");
+
+    private static async Task<IResult> RemovePrintLogoAsync(ISender sender, CancellationToken ct)
+    {
+        await sender.Send(new RemoveAgencyPrintLogoCommand(), ct);
         return Results.NoContent();
     }
 }

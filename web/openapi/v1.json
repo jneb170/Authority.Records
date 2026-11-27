@@ -8624,6 +8624,71 @@
         ]
       }
     },
+    "/api/v1/configuration/print-logo": {
+      "delete": {
+        "description": "Reports print without a logo from then on. Removing a logo the agency does not have does nothing. Needs admin.config; audited.",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Remove the agency's print logo",
+        "tags": [
+          "Configuration"
+        ]
+      },
+      "get": {
+        "description": "The PNG or JPEG as stored, with its content type. A 404 when the agency has no print logo. Needs config.read, as the Configurations page does.",
+        "responses": {
+          "200": {
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "$ref": "#/components/schemas/IFormFile"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "$ref": "#/components/schemas/IFormFile"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The image printed at the top of the agency's reports",
+        "tags": [
+          "Configuration"
+        ]
+      },
+      "put": {
+        "description": "The request body is the image file itself, sent as image/png or image/jpeg (any other Content-Type is a 415). The file's first bytes decide its type: one that is neither PNG nor JPEG is a 400 under errors.Content. At most 256 KB; a larger body is a 413. Replaces any logo the agency had. Needs admin.config; audited. The configuration export file does not carry the logo, so set it again in an agency set up from another's file.",
+        "requestBody": {
+          "content": {
+            "image/jpeg": {
+              "schema": {
+                "$ref": "#/components/schemas/IFormFile"
+              }
+            },
+            "image/png": {
+              "schema": {
+                "$ref": "#/components/schemas/IFormFile"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Set the agency's print logo",
+        "tags": [
+          "Configuration"
+        ]
+      }
+    },
     "/api/v1/configuration/settings": {
       "get": {
         "description": "status is Default (no value stored), Changed, SetToDefault (stored, equal to the default) or Refused (a stored value the rules now refuse; effectiveValue is what is used instead). canChange says whether the caller may change it. unrecognisedKeys lists stored keys that are not settings, for information: the API does not delete them (DELETE /settings/{key} refuses a key that is not a setting); an administrator removes them on the Agency Settings page.",
