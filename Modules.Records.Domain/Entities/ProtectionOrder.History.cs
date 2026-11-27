@@ -263,7 +263,7 @@ public sealed partial class ProtectionOrder
     {
         EnsureHistoryCanChange(context);
         var link = _relatedOrders.FirstOrDefault(r => r.Id == linkId)
-            ?? throw Invalid("That link is not on this order.");
+            ?? throw EntryNotFound("That link is not on this order.");
         _relatedOrders.Remove(link);
         Raise(ProtectionOrderHistoryKind.RelatedOrder, link.Id, ProtectionOrderHistoryAction.Removed, context, otherOrderId: link.OtherOrderId);
     }
@@ -307,7 +307,7 @@ public sealed partial class ProtectionOrder
         var text = Clean(reason, ProtectionOrderHistoryEntry.ReasonMaxLength, "The reason")
             ?? throw Invalid("Say why the entry is withdrawn.");
         var entry = entries.FirstOrDefault(e => e.Id == entryId)
-            ?? throw Invalid("That entry is not on this order.");
+            ?? throw EntryNotFound("That entry is not on this order.");
         entry.Withdraw(context.UserId, text);
         Raise(kind, entry.Id, ProtectionOrderHistoryAction.Withdrawn, context);
     }
