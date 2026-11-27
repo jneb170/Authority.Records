@@ -1315,7 +1315,7 @@ Stopped at 22:00 by the owner and parked as drafts with "Resume here" notes:
 - **#390** NIBRS over HTTP, 6b: arrest and citation `/nibrs` and the segment writes. Review round 1 fixed, round 2 not run.
 - **#391** Home in React. Reviewed; local unit, e2e and axe checks green; CI not read.
 - **#389** Incidents in React PR 5b: the people section, served by #387. Left: CI on its head and one full local e2e run.
-- Report approval PR 6 (supplements) had only just started; nothing was kept.
+- **#393** Report approval PR 6: supplement review (server, API and Blazor; its migration only adds). Reviewed; CI not read. The React half is not started.
 
 Each draft has a "Resume here" note at the top of its body. Resume each on the model its
 track used (Opus 5.5: `xhigh` for NIBRS, `high` for the React screens).
