@@ -17,6 +17,7 @@ internal sealed class ProtectionOrderPresenter
     private readonly IReadOnlyDictionary<Guid, (string Value, string Label)> _picklist;
     private readonly IReadOnlyDictionary<Guid, NameSummary> _names;
     private readonly IReadOnlyDictionary<Guid, Guid> _activeNameOf;
+    private readonly LinkedRecords _links;
     private readonly ProtectionOrderAgency _agency;
     private readonly DateOnly _today;
 
@@ -24,12 +25,14 @@ internal sealed class ProtectionOrderPresenter
         IReadOnlyDictionary<Guid, (string Value, string Label)> picklist,
         IReadOnlyDictionary<Guid, NameSummary> names,
         IReadOnlyDictionary<Guid, Guid> activeNameOf,
+        LinkedRecords links,
         ProtectionOrderAgency agency,
         DateOnly today)
     {
         _picklist = picklist;
         _names = names;
         _activeNameOf = activeNameOf;
+        _links = links;
         _agency = agency;
         _today = today;
     }
@@ -46,6 +49,7 @@ internal sealed class ProtectionOrderPresenter
         var picklistIds = orders.Select(o => o.TypeId)
             .Concat(orders.SelectMany(o => o.Conditions.Select(c => c.ConditionId)))
             .Concat(orders.SelectMany(o => o.Parties.Where(p => p.RelationshipId is not null).Select(p => p.RelationshipId!.Value)))
+            .Concat(orders.SelectMany(o => o.ServiceEntries.Where(e => e.MethodId is not null).Select(e => e.MethodId!.Value)))
             .Distinct()
             .ToList();
         var picklist = picklistIds.Count == 0
@@ -83,7 +87,8 @@ internal sealed class ProtectionOrderPresenter
             pending = merged.Values.Distinct().ToList();
         }
 
-        return new ProtectionOrderPresenter(picklist, names, activeNameOf, agency, agency.Today(nowUtc));
+        var links = await LinkedRecords.LoadAsync(db, orders, cancellationToken);
+        return new ProtectionOrderPresenter(picklist, names, activeNameOf, links, agency, agency.Today(nowUtc));
     }
 
     public string? ValueOf(Guid picklistId) => _picklist.TryGetValue(picklistId, out var item) ? item.Value : null;
@@ -101,7 +106,7 @@ internal sealed class ProtectionOrderPresenter
     {
         var (status, soon) = StatusOf(order);
         return ProtectionOrderRules.StatusSentence(status, order.ExpiryKind, order.ExpiresOn, order.ExpiresAtTime,
-            order.EffectiveOn, _today, soon, RuleFor(order));
+            order.EffectiveOn, _today, soon, RuleFor(order), order.ServiceState(), order.StandingTermination());
     }
 
     public ProtectionOrderDto ToDto(ProtectionOrder order)
@@ -149,8 +154,42 @@ internal sealed class ProtectionOrderPresenter
             order.IsLocked,
             order.LockedByUserId,
             order.CreatedAt,
-            order.ContentVersion);
+            order.ContentVersion,
+            order.ServiceState(),
+            HistoryOf(order),
+            order.IncidentId is { } incidentId && _links.Incidents.TryGetValue(incidentId, out var incidentNumber)
+                ? new ProtectionOrderLinkedRecordDto(incidentId, incidentNumber) : null,
+            order.ArrestId is { } arrestId && _links.Arrests.TryGetValue(arrestId, out var arrestNumber)
+                ? new ProtectionOrderLinkedRecordDto(arrestId, arrestNumber) : null);
     }
+
+    private ProtectionOrderHistoryDto HistoryOf(ProtectionOrder order) => new(
+        order.ServiceEntries.OrderBy(e => e.ServedOn).ThenBy(e => e.RecordedAtUtc).Select(e => new ProtectionOrderServiceEntryDto(
+            e.Id, e.ModificationId, e.Outcome, e.ServedOn, e.ServedAtTime, e.MethodId, e.MethodId is { } m ? Label(m) : null,
+            e.ServedByUserId, e.ServedByText, e.Place, e.Notes, e.RecordedByUserId, e.RecordedAtUtc, WithdrawalOf(e))).ToList(),
+        order.Modifications.OrderBy(m => m.ModifiedOn).ThenBy(m => m.RecordedAtUtc).Select(m => new ProtectionOrderModificationDto(
+            m.Id, m.ModifiedOn, m.ReceivedOn, m.ReceivedFrom, m.CourtText, m.Summary, m.RecordedByUserId, m.RecordedAtUtc,
+            WithdrawalOf(m))).ToList(),
+        order.ExpiryChanges.OrderBy(c => c.RecordedAtUtc).Select(c => new ProtectionOrderExpiryChangeDto(
+            c.Id, c.PreviousKind, c.PreviousExpiresOn, c.PreviousExpiresAtTime, c.NewKind, c.NewExpiresOn, c.NewExpiresAtTime,
+            c.Reason, c.ReceivedOn, c.ReceivedFrom, c.Note, c.RecordedByUserId, c.RecordedAtUtc)).ToList(),
+        order.CustodyNotices.OrderBy(n => n.OccurredOn).ThenBy(n => n.RecordedAtUtc).Select(CustodyOf).ToList(),
+        order.Terminations.OrderBy(t => t.RecordedAtUtc).Select(t => new ProtectionOrderTerminationDto(
+            t.Id, t.Kind, t.EffectiveOn, t.ReceivedOn, t.ReceivedFrom, t.CourtText, t.SupersedingOrderId,
+            t.SupersedingOrderId is { } superseding ? _links.OrderNumber(superseding) : null,
+            t.Note, t.RecordedByUserId, t.RecordedAtUtc, WithdrawalOf(t))).ToList(),
+        [
+            .. order.RelatedOrders.Select(r => new ProtectionOrderRelatedOrderDto(
+                r.Id, r.OtherOrderId, _links.OrderNumber(r.OtherOrderId), r.Kind, Incoming: false, r.Note)),
+            .. _links.IncomingTo(order.Id).Select(r => new ProtectionOrderRelatedOrderDto(
+                r.LinkId, r.FromOrderId, r.FromRecordNumber, r.Kind, Incoming: true, r.Note)),
+        ]);
+
+    private static ProtectionOrderCustodyNoticeDto CustodyOf(ProtectionOrderCustodyNotice n) => new(
+        n.Id, n.Kind, n.OccurredOn, n.ReceivedOn, n.ReceivedFrom, n.Note, n.RecordedByUserId, n.RecordedAtUtc, WithdrawalOf(n));
+
+    private static ProtectionOrderWithdrawalDto? WithdrawalOf(ProtectionOrderHistoryEntry entry) =>
+        entry.WithdrawnAtUtc is { } at ? new(entry.WithdrawnByUserId!.Value, at, entry.WithdrawReason ?? string.Empty) : null;
 
     /// <summary>
     /// D28: a merge leaves an order alone when both names were on it, so two of its parties can now be one person. Its
@@ -184,7 +223,8 @@ internal sealed class ProtectionOrderPresenter
             soon,
             ProtectionOrderStatusRules.IsInForce(status),
             Summary(order.GetRestrainedParty().NameId),
-            order.GetProtectedParties().Select(p => Summary(p.NameId)).ToList());
+            order.GetProtectedParties().Select(p => Summary(p.NameId)).ToList(),
+            order.ServiceState());
     }
 
     public ProtectionOrderOnNameDto ToOnName(ProtectionOrder order, ProtectionOrderPartyRole role, IReadOnlySet<Guid> personNameIds)
@@ -205,7 +245,9 @@ internal sealed class ProtectionOrderPresenter
             order.Parties.Where(p => p.Role != role && !personNameIds.Contains(p.NameId)).Select(p => Summary(p.NameId)).ToList(),
             order.Conditions.Select(c => Label(c.ConditionId) ?? NcicProtectionOrderConditions.NcicCodeFor(ValueOf(c.ConditionId) ?? string.Empty)).ToList(),
             order.Places.Select(ToPlaceDto).ToList(),
-            MergeAdvisories(order).ToList());
+            MergeAdvisories(order).ToList(),
+            order.ServiceState(),
+            order.LatestCustodyNotice() is { } custody ? CustodyOf(custody) : null);
     }
 
     private ProtectionOrderPartyDto ToPartyDto(ProtectionOrderParty party)
@@ -250,3 +292,73 @@ internal sealed class ProtectionOrderPresenter
             : string.IsNullOrWhiteSpace(Middle) ? $"{Last}, {First}" : $"{Last}, {First} {Middle}";
     }
 }
+
+/// <summary>
+/// The records an order's links point at, as the caller may see them (roadmap 1.18, PR 3): an incident or arrest number
+/// only with that type's read permission, another order's number only when it is visible, and the links other visible
+/// orders hold to these ones.
+/// </summary>
+internal sealed record LinkedRecords(
+    IReadOnlyDictionary<Guid, long> Incidents,
+    IReadOnlyDictionary<Guid, long> Arrests,
+    IReadOnlyDictionary<Guid, long> Orders,
+    IReadOnlyList<IncomingOrderLink> Incoming)
+{
+    public long? OrderNumber(Guid orderId) => Orders.TryGetValue(orderId, out var number) ? number : null;
+
+    public IEnumerable<IncomingOrderLink> IncomingTo(Guid orderId) => Incoming.Where(l => l.ToOrderId == orderId);
+
+    public static async Task<LinkedRecords> LoadAsync(
+        IApplicationDbContext db, IReadOnlyCollection<ProtectionOrder> orders, CancellationToken cancellationToken)
+    {
+        var incidentIds = orders.Where(o => o.IncidentId is not null).Select(o => o.IncidentId!.Value).Distinct().ToList();
+        var incidents = incidentIds.Count == 0
+            ? new Dictionary<Guid, long>()
+            : await db.IncidentReadModels.AsNoTracking().WhereVisibleTo(db.Access)
+                .Where(i => incidentIds.Contains(i.Id))
+                .Select(i => new { i.Id, i.RecordNumber })
+                .ToDictionaryAsync(i => i.Id, i => i.RecordNumber, cancellationToken);
+
+        var arrestIds = orders.Where(o => o.ArrestId is not null).Select(o => o.ArrestId!.Value).Distinct().ToList();
+        var arrests = arrestIds.Count == 0
+            ? new Dictionary<Guid, long>()
+            : await db.ArrestReadModels.AsNoTracking().WhereVisibleTo(db.Access)
+                .Where(a => arrestIds.Contains(a.Id))
+                .Select(a => new { a.Id, a.RecordNumber })
+                .ToDictionaryAsync(a => a.Id, a => a.RecordNumber, cancellationToken);
+
+        var orderIds = orders.Select(o => o.Id).ToList();
+        // A collection projection rather than SelectMany, which SQLite cannot translate (no APPLY).
+        var incoming = orderIds.Count == 0
+            ? []
+            : (await db.ProtectionOrders.AsNoTracking().WhereVisibleTo(db.Access)
+                .Where(o => !orderIds.Contains(o.Id) && o.RelatedOrders.Any(r => orderIds.Contains(r.OtherOrderId)))
+                .Select(o => new
+                {
+                    o.Id,
+                    o.RecordNumber,
+                    Links = o.RelatedOrders.Where(r => orderIds.Contains(r.OtherOrderId))
+                        .Select(r => new { r.Id, r.OtherOrderId, r.Kind, r.Note }).ToList(),
+                })
+                .ToListAsync(cancellationToken))
+            .SelectMany(o => o.Links.Select(r => new IncomingOrderLink(r.Id, o.Id, o.RecordNumber, r.OtherOrderId, r.Kind, r.Note)))
+            .ToList();
+
+        var otherIds = orders.SelectMany(o => o.RelatedOrders.Select(r => r.OtherOrderId))
+            .Concat(orders.SelectMany(o => o.Terminations.Where(t => t.SupersedingOrderId is not null).Select(t => t.SupersedingOrderId!.Value)))
+            .Distinct()
+            .ToList();
+        var numbers = otherIds.Count == 0
+            ? new Dictionary<Guid, long>()
+            : await db.ProtectionOrders.AsNoTracking().WhereVisibleTo(db.Access)
+                .Where(o => otherIds.Contains(o.Id))
+                .Select(o => new { o.Id, o.RecordNumber })
+                .ToDictionaryAsync(o => o.Id, o => o.RecordNumber, cancellationToken);
+
+        return new LinkedRecords(incidents, arrests, numbers, incoming);
+    }
+}
+
+/// <summary>A link another order holds to this one (D18).</summary>
+internal sealed record IncomingOrderLink(
+    Guid LinkId, Guid FromOrderId, long FromRecordNumber, Guid ToOrderId, ProtectionOrderRelationKind Kind, string? Note);

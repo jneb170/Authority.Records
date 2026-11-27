@@ -53,6 +53,21 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
         Assert.All(opened, i => Assert.Contains(i.Id, withCase));
     }
 
+    [Fact]
+    public async Task Six_protection_orders_are_seeded_one_of_each_kind_a_reader_meets()
+    {
+        using var scope = _host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var orders = await db.ProtectionOrders.IgnoreQueryFilters().AsNoTracking().ToListAsync();
+
+        Assert.Equal(6, orders.Count);
+        Assert.Single(orders, o => o.StandingTermination() is not null);
+        Assert.Single(orders, o => o.LatestCustodyNotice() is not null);
+        Assert.Single(orders, o => o.ExpiryKind == Modules.Records.Domain.ProtectionOrders.ProtectionOrderExpiryKind.NotStated);
+        Assert.Contains(orders, o => o.ServiceState() == Modules.Records.Domain.ProtectionOrders.ProtectionOrderServiceState.NotServed);
+        Assert.All(orders, o => Assert.False(o.HasConfidentialDetails()));
+    }
+
     /// <summary>The real host with the demo seeder on, capturing warnings.</summary>
     public sealed class SeededHost : ApiTestHost
     {

@@ -1,4 +1,6 @@
-﻿namespace Modules.Records.Domain.DomainEvents;
+﻿using Modules.Records.Domain.ProtectionOrders;
+
+namespace Modules.Records.Domain.DomainEvents;
 
 // Protection order events (roadmap 1.18) carry ids, enum values and changed field names only. Names, addresses,
 // phone numbers, conditions' details and notes can identify or locate a victim, so they stay in the order's tables
@@ -36,3 +38,14 @@ public sealed record ProtectionOrderPartyNameMovedDomainEvent(
 public sealed record ProtectionOrderSoftDeletedDomainEvent(Guid ProtectionOrderId, Guid DeletedByUserId) : DomainEvent;
 
 public sealed record ProtectionOrderRestoredDomainEvent(Guid ProtectionOrderId, Guid RestoredByUserId) : DomainEvent;
+
+/// <summary>
+/// An entry of the order's history was recorded, withdrawn or removed (roadmap 1.18, PR 3): which kind, which entry,
+/// what happened. Never its text or dates, which stay in the order's tables.
+/// </summary>
+public sealed record ProtectionOrderHistoryRecordedDomainEvent(
+    Guid ProtectionOrderId,
+    ProtectionOrderHistoryKind Kind,
+    Guid EntryId,
+    ProtectionOrderHistoryAction Action,
+    Guid ChangedByUserId) : DomainEvent;

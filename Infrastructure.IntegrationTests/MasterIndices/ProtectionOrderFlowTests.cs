@@ -9,6 +9,7 @@ using Modules.Records.Application.ProtectionOrders.Queries;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Factories;
 using Modules.Records.Domain.ProtectionOrders;
@@ -258,8 +259,6 @@ public sealed class ProtectionOrderFlowTests : MasterIndexHarness
             {
                 var (name, effectiveOn, kind, expiresOn, terminatedOn, movable, status) =
                     ((string)row[0], (DateOnly)row[1], (ProtectionOrderExpiryKind)row[2], (DateOnly?)row[3], (DateOnly?)row[4], (bool)row[5], (ProtectionOrderStatus)row[6]);
-                if (terminatedOn is not null)
-                    continue; // terminations come with the order's history (PR 3)
                 var issuedOn = new[] { effectiveOn, today, expiresOn?.AddDays(-1) ?? today }.Min();
                 var order = new ProtectionOrderFactory().Create(JurisdictionId, AgencyA, new ProtectionOrderDetails
                 {
@@ -270,13 +269,21 @@ public sealed class ProtectionOrderFlowTests : MasterIndexHarness
                     ReceivedOn = issuedOn,
                     Parties = [new(null, ProtectionOrderPartyRole.Restrained, restrained), new(null, ProtectionOrderPartyRole.Protected, victim)],
                 }, new ProtectionOrderExpiry(kind, expiresOn), today, UserA);
+                if (terminatedOn is { } terminated)
+                {
+                    // A standing termination, and a withdrawn one before it that must not count.
+                    var context = new UserModificationContext(UserA);
+                    var withdrawn = order.Terminate(new(ProtectionOrderTerminationKind.Dismissed, issuedOn, today, ProtectionOrderSource.CourtOrClerk), context, today);
+                    order.WithdrawTermination(withdrawn, "Notice was for another case", context);
+                    order.Terminate(new(ProtectionOrderTerminationKind.Vacated, terminated, today, ProtectionOrderSource.CourtOrClerk), context, today);
+                }
                 db.ProtectionOrders.Add(order);
-                expected[order.Id] = (status, new ProtectionOrderStatusFacts(effectiveOn, kind, expiresOn, null, movable));
+                expected[order.Id] = (status, new ProtectionOrderStatusFacts(effectiveOn, kind, expiresOn, terminatedOn, movable));
             }
             await db.SaveChangesAsync();
         }
 
-        Assert.True(expected.Count >= 10);
+        Assert.Equal(ProtectionOrderStatusCases.All(today).Count(), expected.Count);
         foreach (var filter in Enum.GetValues<ProtectionOrderStatusFilter>())
         {
             var page = await Send(new GetProtectionOrdersPageQuery(Statuses: [filter], PageSize: ListPaging.MaxPageSize));
@@ -555,5 +562,185 @@ public sealed class ProtectionOrderFlowTests : MasterIndexHarness
         Assert.Equal("record.locked", refused.Code);
         Assert.Contains("another agency", refused.Message);
         Assert.DoesNotContain("order", refused.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    // ---- History (roadmap 1.18, PR 3) ----
+
+    [Fact]
+    public async Task An_officer_records_service_and_the_order_reads_served_on_the_name_record_too()
+    {
+        var victim = await CreateNameAsync("Doe", "Served");
+        var created = await CreateOrderAsync(await CreateNameAsync("Roe", "Served"), victim);
+
+        ActWith(new HashSet<string>(Officer.Where(p => p != Permissions.ProtectionOrderServe)));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new RecordProtectionOrderServiceCommand(created.Id,
+            new(null, ProtectionOrderServiceOutcome.Served, AgencyToday(), ServedByUserId: UserA))));
+
+        ActWith(Officer);
+        var method = (await Send(new GetProtectionOrderOptionsQuery())).ServiceMethods.Single(m => m.Value == "InPerson").Id;
+        await Send(new RecordProtectionOrderServiceCommand(created.Id,
+            new(null, ProtectionOrderServiceOutcome.Served, AgencyToday(), new TimeOnly(14, 5), method, ServedByUserId: UserA, Place: "County jail lobby")));
+
+        var order = (await Send(new GetProtectionOrderByIdQuery(created.Id)))!;
+        Assert.Equal(ProtectionOrderServiceState.Served, order.ServiceState);
+        var entry = Assert.Single(order.History.Service);
+        Assert.Equal("In person", entry.MethodLabel);
+        Assert.Equal(ProtectionOrderServiceState.Served, Assert.Single(await Send(new GetProtectionOrdersForNameQuery(victim))).ServiceState);
+
+        // Another agency's user is not a user of this agency.
+        await Assert.ThrowsAsync<DomainException>(() => Send(new RecordProtectionOrderServiceCommand(created.Id,
+            new(null, ProtectionOrderServiceOutcome.Served, AgencyToday(), ServedByUserId: Guid.NewGuid()))));
+    }
+
+    [Fact]
+    public async Task An_unserved_temporary_ex_parte_order_says_the_law_needs_service()
+    {
+        ActWith(RecordsClerk);
+        var created = await CreateOrderAsync(await CreateNameAsync("Roe", "ExParte"), await CreateNameAsync("Doe", "ExParte"),
+            expiresInDays: 14, typeValue: TexasProtectionOrderTypes.TemporaryExParte);
+
+        var sentence = (await Send(new GetProtectionOrderByIdQuery(created.Id)))!.StatusSentence;
+        Assert.Contains("Penal Code 25.07(a)", sentence);
+
+        await Send(new RecordProtectionOrderServiceCommand(created.Id,
+            new(null, ProtectionOrderServiceOutcome.Served, AgencyToday(), ServedByText: "Constable, Precinct 2")));
+        Assert.DoesNotContain("25.07(a)", (await Send(new GetProtectionOrderByIdQuery(created.Id)))!.StatusSentence);
+    }
+
+    [Fact]
+    public async Task A_termination_ends_the_order_everywhere_and_a_withdrawn_one_brings_it_back()
+    {
+        var victim = await CreateNameAsync("Doe", "Vacated");
+        var created = await CreateOrderAsync(await CreateNameAsync("Roe", "Vacated"), victim);
+        ActWith(RecordsClerk);
+
+        var termination = await Send(new TerminateProtectionOrderCommand(created.Id,
+            new(ProtectionOrderTerminationKind.Vacated, AgencyToday(), AgencyToday(), ProtectionOrderSource.CourtOrClerk, "County Court at Law No. 2")));
+
+        var order = (await Send(new GetProtectionOrderByIdQuery(created.Id)))!;
+        Assert.Equal(ProtectionOrderStatus.Terminated, order.Status);
+        Assert.False(order.InForce);
+        Assert.Contains("vacated from", order.StatusSentence);
+        Assert.Contains((await Send(new GetProtectionOrdersPageQuery(Statuses: [ProtectionOrderStatusFilter.Terminated]))).Items, i => i.Id == created.Id);
+        Assert.DoesNotContain((await Send(new GetProtectionOrdersPageQuery(Statuses: [ProtectionOrderStatusFilter.InForce]))).Items, i => i.Id == created.Id);
+        Assert.False(Assert.Single(await Send(new GetProtectionOrdersForNameQuery(victim))).InForce);
+
+        await Send(new WithdrawProtectionOrderTerminationCommand(created.Id, termination, "The notice was for another case"));
+        order = (await Send(new GetProtectionOrderByIdQuery(created.Id)))!;
+        Assert.Equal(ProtectionOrderStatus.InEffect, order.Status);
+        Assert.NotNull(Assert.Single(order.History.Terminations).Withdrawal);
+    }
+
+    [Fact]
+    public async Task An_expiry_change_keeps_the_old_expiry_and_does_not_move_the_edit_version()
+    {
+        var created = await CreateOrderAsync(await CreateNameAsync("Roe", "Extended"), await CreateNameAsync("Doe", "Extended"));
+        ActWith(RecordsClerk);
+        var before = (await Send(new GetProtectionOrderByIdQuery(created.Id)))!;
+
+        var advisories = await Send(new ChangeProtectionOrderExpiryCommand(created.Id, new(
+            new ProtectionOrderExpiry(ProtectionOrderExpiryKind.Date, before.IssuedOn.AddDays(200)),
+            ProtectionOrderExpiryChangeReason.CourtExtended, AgencyToday(), ProtectionOrderSource.CourtOrClerk, "Extended at hearing")));
+
+        Assert.Contains(advisories, a => a.Code == "expiry-after-statutory-range");
+        var after = (await Send(new GetProtectionOrderByIdQuery(created.Id)))!;
+        Assert.Equal(before.IssuedOn.AddDays(200), after.ExpiresOn);
+        Assert.Equal(before.ExpiresOn, Assert.Single(after.History.ExpiryChanges).PreviousExpiresOn);
+        Assert.Equal(before.Version, after.Version);
+    }
+
+    [Fact]
+    public async Task Custody_notices_show_on_the_name_record_and_modifications_wait_for_service()
+    {
+        var victim = await CreateNameAsync("Doe", "Custody");
+        var created = await CreateOrderAsync(await CreateNameAsync("Roe", "Custody"), victim);
+        ActWith(RecordsClerk);
+        var today = AgencyToday();
+
+        await Send(new RecordProtectionOrderServiceCommand(created.Id,
+            new(null, ProtectionOrderServiceOutcome.Served, today.AddDays(-1), ServedByUserId: UserA)));
+        await Send(new RecordProtectionOrderModificationCommand(created.Id,
+            new(today, today, ProtectionOrderSource.CourtOrClerk, "County Court at Law No. 2", "Stay-away distance raised")));
+        await Send(new RecordProtectionOrderCustodyNoticeCommand(created.Id,
+            new(ProtectionOrderCustodyKind.Confined, today.AddDays(-1), today, ProtectionOrderSource.OtherAgency)));
+
+        var onName = Assert.Single(await Send(new GetProtectionOrdersForNameQuery(victim)));
+        Assert.Equal(ProtectionOrderServiceState.ModificationNotServed, onName.ServiceState);
+        Assert.Equal(ProtectionOrderCustodyKind.Confined, onName.Custody!.Kind);
+        Assert.Single((await Send(new GetProtectionOrderByIdQuery(created.Id)))!.History.Modifications);
+    }
+
+    [Fact]
+    public async Task Related_orders_show_from_both_sides_and_never_reach_another_agency()
+    {
+        var restrained = await CreateNameAsync("Roe", "Mutual");
+        var victim = await CreateNameAsync("Doe", "Mutual");
+        var first = await CreateOrderAsync(restrained, victim);
+        var second = await CreateOrderAsync(victim, restrained);
+        ActAs(UserB, AgencyB);
+        var elsewhere = await CreateOrderAsync(restrained, victim);
+
+        ActAs(UserA, AgencyA);
+        ActWith(RecordsClerk);
+        await Send(new LinkRelatedProtectionOrderCommand(first.Id, new(second.Id, ProtectionOrderRelationKind.OtherSideOf)));
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new LinkRelatedProtectionOrderCommand(first.Id,
+            new(elsewhere.Id, ProtectionOrderRelationKind.Related))));
+        Assert.Equal("Protection order not found.", refused.Message);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new TerminateProtectionOrderCommand(first.Id,
+            new(ProtectionOrderTerminationKind.Superseded, AgencyToday(), AgencyToday(), ProtectionOrderSource.CourtOrClerk, SupersedingOrderId: elsewhere.Id))));
+
+        var outgoing = Assert.Single((await Send(new GetProtectionOrderByIdQuery(first.Id)))!.History.RelatedOrders);
+        Assert.False(outgoing.Incoming);
+        Assert.Equal(second.RecordNumber, outgoing.OtherRecordNumber);
+        var incoming = Assert.Single((await Send(new GetProtectionOrderByIdQuery(second.Id)))!.History.RelatedOrders);
+        Assert.True(incoming.Incoming);
+        Assert.Equal(first.RecordNumber, incoming.OtherRecordNumber);
+    }
+
+    [Fact]
+    public async Task The_incident_link_needs_the_incident_permission_and_is_never_cleared_by_someone_without_it()
+    {
+        var created = await CreateOrderAsync(await CreateNameAsync("Roe", "Linked"), await CreateNameAsync("Doe", "Linked"));
+        var incident = await CreateIncidentAsync();
+        ActWith(RecordsClerk);
+        await Send(new LinkProtectionOrderRecordsCommand(created.Id, incident, null));
+        Assert.Equal(incident, (await Send(new GetProtectionOrderByIdQuery(created.Id)))!.LinkedIncident!.Id);
+
+        // A records clerk without incident.read sees no link and cannot clear it.
+        var noIncidents = new HashSet<string>(RecordsClerk.Where(p => p != Permissions.IncidentRead));
+        ActWith(noIncidents);
+        Assert.Null((await Send(new GetProtectionOrderByIdQuery(created.Id)))!.LinkedIncident);
+        await Send(new LinkProtectionOrderRecordsCommand(created.Id, null, null));
+        ActWith(RecordsClerk);
+        Assert.NotNull((await Send(new GetProtectionOrderByIdQuery(created.Id)))!.LinkedIncident);
+
+        // Another agency's incident is not found.
+        ActAs(UserB, AgencyB);
+        var theirs = await CreateIncidentAsync();
+        ActAs(UserA, AgencyA);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new LinkProtectionOrderRecordsCommand(created.Id, theirs, null)));
+    }
+
+    [Fact]
+    public async Task History_changes_reach_the_audit_trail_by_kind_and_never_with_their_text()
+    {
+        var created = await CreateOrderAsync(await CreateNameAsync("Roe", "Trail"), await CreateNameAsync("Doe", "Trail"));
+        ActWith(RecordsClerk);
+        var today = AgencyToday();
+        await Send(new RecordProtectionOrderServiceCommand(created.Id, new(null, ProtectionOrderServiceOutcome.Served, today,
+            ServedByText: "Deputy Ortiz", Place: "Kitchen of 9 Hidden Way", Notes: "Victim present")));
+        await Send(new RecordProtectionOrderCustodyNoticeCommand(created.Id,
+            new(ProtectionOrderCustodyKind.Released, today, today, ProtectionOrderSource.OtherAgency, "Released on bond to his sister")));
+
+        await using var db = CreateDb();
+        var rows = await db.AuditLogReadModels.IgnoreQueryFilters()
+            .Where(a => a.AggregateId == created.Id).Select(a => a.Message + " " + a.Payload).ToListAsync();
+        var outbox = await db.OutboxMessages.Where(o => o.AggregateId == created.Id).Select(o => o.Content).ToListAsync();
+
+        Assert.Contains(rows, r => r.Contains("Protection order service entry recorded."));
+        Assert.Contains(rows, r => r.Contains("Protection order custody notice recorded."));
+        foreach (var text in rows.Concat(outbox))
+            foreach (var secret in new[] { "Ortiz", "Hidden Way", "Victim present", "sister" })
+                Assert.DoesNotContain(secret, text);
     }
 }
