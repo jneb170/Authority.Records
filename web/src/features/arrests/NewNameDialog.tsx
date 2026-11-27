@@ -4,7 +4,7 @@
 // The create then carries the reviewed matches; the server's own duplicate check (409 name.possible-duplicate or
 // name.duplicate-blocked) is shown with the Names screens' review panel. The full name record is completed on the
 // Names screens later. The server decides; nothing here creates a name it refuses.
-import { useRef, useState, type FormEvent } from 'react';
+import { useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
 import { ApiProblem, ProblemCodes } from '../../api/problems';
@@ -102,6 +102,12 @@ export function NewNameDialog({ typed, onCancel, onChosen }: NewNameDialogProps)
   const [matches, setMatches] = useState<MatchCandidate[]>();
   // The server's duplicate check, when it stopped the create.
   const [duplicate, setDuplicate] = useState<ReturnType<typeof duplicateProblem>>();
+  // Focus goes to the list as soon as it is on screen (before the browser paints): the pressed button now creates
+  // past these people, so a second press (a repeat, a double click) must not land on it unseen.
+  const shownMatches = matches !== undefined && matches.length > 0;
+  useLayoutEffect(() => {
+    if (shownMatches) matchesRef.current?.focus();
+  }, [shownMatches]);
   const [unreadable, setUnreadable] = useState<number>();
   const sexes = useQuery(picklistQuery(ArrestPicklists.sex));
   const races = useQuery(picklistQuery(ArrestPicklists.race));
@@ -179,9 +185,6 @@ export function NewNameDialog({ typed, onCancel, onChosen }: NewNameDialogProps)
         const candidates = (found as MatchCandidate[] | undefined) ?? [];
         if (candidates.length > 0) {
           setMatches(candidates);
-          // Focus goes to the list: the pressed button now creates past these people, so a second press (a repeat,
-          // a double click) must not land on it unseen.
-          requestAnimationFrame(() => matchesRef.current?.focus());
           return;
         }
         setMatches([]);
@@ -243,7 +246,7 @@ export function NewNameDialog({ typed, onCancel, onChosen }: NewNameDialogProps)
               The name index is searched first. The rest of the name record is completed on the Names screens.
             </p>
             {matches && matches.length > 0 && !duplicate && (
-              <div ref={matchesRef} tabIndex={-1}>
+              <div ref={matchesRef} tabIndex={-1} role="group" aria-label="These people are already in the name index">
                 <StatusMessage kind="warning" title="These people are already in the name index">
                   <MatchList>
                     {matches.map((m) => (

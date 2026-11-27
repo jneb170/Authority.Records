@@ -46,7 +46,7 @@ with the rule book's changes. After every merge of `master`, re-check `web/opena
   - `/app/arrests/new`, and `?incident=<id>` from an incident.
   - One screen: arrestee, time, number, type, primary and other incidents, location and charges, saved in one press.
   - "Create and start another"; New (button and hotkey) opens it.
-- [ ] **PR 4b. A new name from the new-arrest form** (in review). "New name…" (name.write): last, first, middle,
+- [x] **PR 4b. A new name from the new-arrest form** (#347). "New name…" (name.write): last, first, middle,
   date of birth, sex and race; the index searched first (`POST /names/matches`) with a match to choose instead; the
   create carries the matches passed over, and the server's duplicate check is the shared review panel
   (`components/DuplicateReview.tsx`, `api/names.ts`, #315). Also: a link refused for a voided or archived incident
