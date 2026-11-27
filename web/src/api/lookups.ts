@@ -48,10 +48,8 @@ export const locationSearchQuery = (text: string, pageSize = 25) =>
     queryKey: ['locations', 'search', text, pageSize],
     queryFn: ({ signal }) =>
       unwrap(() =>
-        api.GET('/api/v1/locations', {
-          signal,
-          params: { query: { AddressContains: text, Page: 1, PageSize: pageSize } },
-        }),
+        // POST /locations/search, so an address never travels in a URL (#342).
+        api.POST('/api/v1/locations/search', { signal, body: { addressContains: text, page: 1, pageSize } }),
       ),
     staleTime: 30_000,
   });

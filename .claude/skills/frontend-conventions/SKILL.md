@@ -89,6 +89,24 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
   in which every value is optional and a bad value falls back to its default (`listSearch` and `withDefaults` in
   `web/src/features/incidents/listSearch.ts`, kept out of `routes.tsx` so the screen can type its search callbacks
   without a circular import). A list can be bookmarked, shared and restored with Back.
+- **Typed search text never goes in a URL** (#342): a name, an address, a date of birth, an age, height or weight, or
+  a description is sent in the `POST /…/search` body, never a GET's query string, and the list keeps it in its
+  history entry's state, never its search parameters, so Back and Forward still restore it but the address bar,
+  the URLs in browser history and the server's request logs never hold it (it is in the tab's session history state,
+  which the browser keeps with the tab, as the citation list's description is). Codes (status, a picklist id), dates
+  of a record (not of a person), the sort and the page stay in the URL. Use `components/typedSearch.ts`: `useTypedSearch(list)` reads the
+  page's own entry (not the next one while a navigation away is pending), `typedSearchState(list, values)` is the
+  `state` for a `navigate` or `Link` (no `values` keeps the search: a sort or page change), and `sameBurst` decides
+  whether a typing pause replaces the entry of the burst's first pause (`burstGapMs`, after #365). Check a typed
+  field again when it is read back (`readNameTyped` in `features/names/listSearch.ts`), as the URL's are. A link that
+  opens a list with a search (a breadcrumb, "See all", a seed for a new record) passes it in `state` too. Pickers
+  send their text in the body (`nameSearchQuery`, `incidentSearchQuery`, `locationSearchQuery`). A list route's
+  `validateSearch` is `urlSearchWithout(schema, typedKeys)` and its `beforeLoad` calls `dropTypedFromAddress`: the
+  router merges the validated search into the raw one, so a key the schema only leaves out would still be read from an
+  old bookmark and carried on; those two replace such an address with the list without it (tested with a real router
+  in `components/typedSearchRoutes.test.ts`). Not yet everywhere: the incident list's incident number stays a URL
+  parameter (a record's number; `GET /incidents` has no POST twin), and the property list's description, make and
+  model are still GET parameters in its URL until its API has a POST form (its serial search is one already).
 - **A filter form keeps its focus.** Do not key it on the URL's filters: every search would remount it and drop the
   keyboard focus to the page. Remount it only when the filters change from outside it (Back, Forward, a link), and
   after Clear put the focus back in the form (`formKey` and `filterKey` in

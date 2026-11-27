@@ -1,5 +1,6 @@
-// The name search mounted with its URL parameters as props: the router, the session, the settings and the API are
-// replaced, so this checks what the screen does with what it is given and what it asks the router for.
+// The name search mounted with its URL parameters and its typed search (the history entry's state) as props: the
+// router, the session, the settings and the API are replaced, so this checks what the screen does with what it is
+// given and what it asks the router for.
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
@@ -7,7 +8,10 @@ import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import type { NameListParams } from './api';
-import { withDefaults, type NameListSearch } from './listSearch';
+import { nameListSearch, readNameTyped, withDefaults, type NameListSearch, type NameTypedSearch } from './listSearch';
+
+/** The URL's search and the typed search together, as the route gives them to the screen. */
+type All = NameListSearch & NameTypedSearch;
 
 const navigate = vi.fn();
 let settingsState: { data: unknown; error: unknown } = {
@@ -45,22 +49,32 @@ vi.mock('./api', async (original) => ({
 
 const { NameListScreen } = await import('./NameListScreen');
 
-function show(search: NameListSearch) {
+function show(search: All) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const ui = (s: NameListSearch) => (
+  const ui = (s: All) => (
     <QueryClientProvider client={client}>
-      <NameListScreen params={withDefaults(s)} search={s} />
+      <NameListScreen params={withDefaults(s)} search={nameListSearch.parse(s)} typed={readNameTyped(s)} />
     </QueryClientProvider>
   );
   const result = render(ui(search));
-  return { ...result, show: (s: NameListSearch) => result.rerender(ui(s)) };
+  return { ...result, show: (s: All) => result.rerender(ui(s)) };
 }
 
-/** What the screen's last navigate call would make of the current search. */
-function lastSearch(prev: NameListSearch = {}) {
-  const call = navigate.mock.calls.at(-1)?.[0] as { search: (p: NameListSearch) => NameListSearch };
-  return call.search(prev);
+type Call = {
+  search: (p: NameListSearch) => NameListSearch;
+  state: (p: object) => { typedSearch?: Record<string, NameTypedSearch | undefined> };
+};
+const lastCall = () => navigate.mock.calls.at(-1)?.[0] as Call;
+
+/** What the screen's last navigate call would make of the current search: its URL and its typed search together. */
+function lastSearch(prev: All = {}): All {
+  const call = lastCall();
+  const typed = call.state({ typedSearch: { names: readNameTyped(prev) } }).typedSearch?.names ?? {};
+  return { ...call.search(nameListSearch.parse(prev)), ...typed };
 }
+
+/** The URL part alone of the last navigate call. */
+const lastUrl = (prev: All = {}) => lastCall().search(nameListSearch.parse(prev));
 
 beforeEach(() => {
   navigate.mockReset();
@@ -85,6 +99,8 @@ describe('NameListScreen', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Refine' }));
     await userEvent.type(box, 'Carter{Enter}');
     expect(lastSearch()).toMatchObject({ q: 'Carter', page: 1 });
+    // The name is kept in the history entry's state, never in the URL.
+    expect(lastUrl()).not.toHaveProperty('q');
     // The router answers with the new address: the same form stays, focused, with Refine open.
     view.show({ q: 'Carter', page: 1 });
     expect(screen.getByRole('searchbox', { name: /Part of a name/ })).toBe(box);
@@ -111,7 +127,7 @@ describe('NameListScreen', () => {
     expect(screen.getByRole('textbox', { name: 'Age from' })).toHaveAccessibleDescription(/0 to 120/);
   });
 
-  it('does not search an identifier that arrives in the address, and says so', async () => {
+  it('does not search an identifier that a history entry still holds, and says so', async () => {
     show({ q: '123-45-6789' });
     expect(screen.getByText('Not searched')).toBeInTheDocument();
     expect(screen.queryByRole('grid')).toBeNull();
@@ -126,6 +142,8 @@ describe('NameListScreen', () => {
     expect(next.q).toBeUndefined();
     expect(next.sex).toBeUndefined();
     expect(next.ageMin).toBeUndefined();
+    // The age and the name went to the history entry's state, the sex to the URL.
+    expect(lastUrl()).not.toHaveProperty('ageMin');
   });
 
   it('turns an age into dates in the agency zone, and waits for the settings to do it', async () => {

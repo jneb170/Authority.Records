@@ -74,27 +74,26 @@ export const nameListQuery = (params: NameListParams, dobFrom: string | undefine
     queryKey: nameKeys.list(params, dobFrom, dobTo),
     queryFn: ({ signal }) =>
       unwrap(() =>
-        api.GET('/api/v1/names', {
+        // POST /names/search: the GET's filters in a body, so a name or a date of birth never travels in a URL (#342).
+        api.POST('/api/v1/names/search', {
           signal,
-          params: {
-            query: {
-              NameContains: params.q || undefined,
-              NameType: params.type,
-              SexId: params.sex,
-              RaceId: params.race,
-              HairColorId: params.hair,
-              EyeColorId: params.eye,
-              DateOfBirthFrom: dobFrom,
-              DateOfBirthTo: dobTo,
-              HeightInchesMin: params.heightMin,
-              HeightInchesMax: params.heightMax,
-              WeightLbsMin: params.weightMin,
-              WeightLbsMax: params.weightMax,
-              Sort: params.sort,
-              Descending: params.desc,
-              Page: params.page,
-              PageSize: params.size,
-            },
+          body: {
+            nameContains: params.q || undefined,
+            nameType: params.type,
+            sexId: params.sex,
+            raceId: params.race,
+            hairColorId: params.hair,
+            eyeColorId: params.eye,
+            dateOfBirthFrom: dobFrom,
+            dateOfBirthTo: dobTo,
+            heightInchesMin: params.heightMin,
+            heightInchesMax: params.heightMax,
+            weightLbsMin: params.weightMin,
+            weightLbsMax: params.weightMax,
+            sort: params.sort,
+            descending: params.desc,
+            page: params.page,
+            pageSize: params.size,
           },
         }),
       ),

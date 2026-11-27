@@ -10,16 +10,21 @@ import { signedInRoute } from '../../routes/base';
 import { ArrestByNumberScreen, ArrestScreen } from './ArrestScreen';
 import { ArrestCreateScreen } from './ArrestCreateScreen';
 import { ArrestListScreen } from './ArrestListScreen';
-import { arrestListSearch, withDefaults } from './listSearch';
+import { arrestListSearch, arrestTypedKeys, withDefaults } from './listSearch';
+import { dropTypedFromAddress, urlSearchWithout } from '../../components/typedSearch';
 
 const readable = ({ context }: { context: { user: Parameters<typeof requireRead>[0] } }) =>
   requireRead(context.user, Permissions.arrestRead, 'arrests');
 
 const list = createRoute({
   getParentRoute: () => signedInRoute,
-  beforeLoad: readable,
+  beforeLoad: (ctx) => {
+    // First: a page this user may not open still loses the typed text from its address.
+    dropTypedFromAddress(ctx.location, arrestTypedKeys);
+    readable(ctx);
+  },
   path: '/arrests',
-  validateSearch: arrestListSearch,
+  validateSearch: urlSearchWithout(arrestListSearch, arrestTypedKeys),
   component: function ArrestListRoute() {
     return <ArrestListScreen params={withDefaults(list.useSearch())} />;
   },

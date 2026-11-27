@@ -23,6 +23,8 @@ import { CheckboxField, SelectField } from '../../components/fields';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import { resolveLocal } from '../../time/zonedTime';
 import { useChargesInEffect } from '../../api/useChargesInEffect';
+import { typedSearchState } from '../../components/typedSearch';
+import { typedArrestList } from './listSearch';
 import {
   ArrestPicklists,
   arrestIncidentsQuery,
@@ -366,7 +368,12 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
       {uncertain && (
         <StatusMessage kind="warning" title="We could not tell whether the arrest was created">
           The server did not answer, so the arrest is not sent again.{' '}
-          <Link to="/arrests" search={{ q: arrestee?.label.split(',')[0] }}>
+          <Link
+            to="/arrests"
+            search={{}}
+            // The arrestee's last name in the history entry's state, never the URL (components/typedSearch.ts).
+            state={typedSearchState(typedArrestList, { q: arrestee?.label.split(',')[0] })}
+          >
             Look for it in the arrests list
           </Link>{' '}
           before entering it again.
