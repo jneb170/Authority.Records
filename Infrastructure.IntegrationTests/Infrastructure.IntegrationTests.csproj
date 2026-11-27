@@ -26,4 +26,9 @@
     <Using Include="Xunit" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Roadmap 1.18: the protection order status cases, shared with the domain tests so the SQL filters and the rule agree. -->
+    <Compile Include="..\Modules.Records.Domain.Tests\ProtectionOrders\ProtectionOrderStatusCases.cs" Link="MasterIndices\ProtectionOrderStatusCases.cs" />
+  </ItemGroup>
+
 </Project>
