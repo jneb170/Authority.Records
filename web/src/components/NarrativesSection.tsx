@@ -96,6 +96,17 @@ export interface NarrativeOwner {
   onActivity: () => void;
   /** What the owner is called in the section's words: "report", "arrest". */
   noun: string;
+  /**
+   * The owner's own gate on reading its narratives, asked when a fetch is decided (as `unlessDeleted` is): false once
+   * the owner is deleted, so its list is not read again. The section's own gate (records.read) applies as well.
+   */
+  enabled?: () => boolean;
+  /**
+   * The owner's Modify is on offer and would open its narratives (its state lets this user change it, the button is
+   * shown, and it is not being edited now). The empty list then says to press it, and only where `mayWrite` holds too,
+   * since Modify would otherwise open no Add. Defaults to true, so the hint follows `mayWrite` alone.
+   */
+  offersModify?: boolean;
 }
 
 export interface NarrativesSectionProps {
@@ -118,7 +129,13 @@ export function NarrativesSection({ owner, user, settings, addTitleId, headingId
   const { isEditing, mayWrite, mayDelete, onActivity, noun } = owner;
   // GetNarrativesByOwnerQuery needs records.read; without it the card says so rather than show a refusal.
   const mayRead = hasPermission(user, Permissions.recordsRead);
-  const { data, error } = useQuery({ ...owner.list, enabled: mayRead });
+  // Evaluated when a fetch is decided, so the owner's gate sees the cache as it is then.
+  const ownerEnabled = owner.enabled;
+  const { data, error } = useQuery({
+    ...owner.list,
+    enabled: ownerEnabled ? () => mayRead && ownerEnabled() : mayRead,
+  });
+  const offersModify = mayWrite && (owner.offersModify ?? true);
   // The narrative being edited, as it was when Edit was pressed: the editor stays on screen with the user's text even if
   // a refresh of the list no longer has it (another user deleted it).
   const [editing, setEditing] = useState<Narrative>();
@@ -149,7 +166,7 @@ export function NarrativesSection({ owner, user, settings, addTitleId, headingId
       {error && <ProblemMessage error={error} action="Could not refresh the narratives; showing the last list read" />}
       {shown.length === 0 ? (
         <p className={styles.muted}>
-          No narratives on this {noun} yet.{!isEditing && mayWrite ? ' Press Modify to add one.' : ''}
+          No narratives on this {noun} yet.{!isEditing && offersModify ? ' Press Modify to add one.' : ''}
         </p>
       ) : (
         <ol className={styles.narrativeList} aria-label="Narratives">

@@ -1,0 +1,268 @@
+using FluentValidation;
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.Configurations;
+using Modules.Records.Application.Nibrs.Arrestees;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Common.Nibrs;
+using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Factories;
+
+namespace Modules.Records.Application.Nibrs.Reports;
+
+/// <summary>
+/// Records that the state program accepted a record's NIBRS report as shown (roadmap 1.2, specification section 5).
+/// Until 1.15 sends files, a records clerk records it by hand (some agencies key reports into the DPS portal; T-1872
+/// lists manual entry as a method). <paramref name="ExpectedFingerprint"/> is the fingerprint of the report the clerk
+/// was shown (<see cref="NibrsReportStatusDto.CurrentFingerprint"/>): a change made since is refused with a conflict
+/// (409 <c>concurrency</c> over HTTP), so it is not recorded as accepted. Allowed when the check finds errors: the
+/// state's edits decide acceptance. Needs <c>nibrs.report</c> and the source's read permission.
+/// </summary>
+/// <param name="SourceKind">An incident (its Group A report), or the arrest or citation a Group B report is kept under: the apprehension's primary record.</param>
+/// <param name="AcceptedOn">The date the state accepted it, not after the agency's today.</param>
+/// <param name="Reference">The state's confirmation number, optional, up to 50 characters.</param>
+[RequiresPermission(Permissions.NibrsReport)]
+[Audited(AuditKind.Change)]
+public sealed record RecordNibrsAcceptanceCommand(
+    NibrsReportSourceKind SourceKind,
+    Guid SourceId,
+    string ExpectedFingerprint,
+    DateOnly AcceptedOn,
+    string? Reference) : IRequest<NibrsReportStatusDto>, IAuditSubjectSource
+{
+    /// <summary>The source record, so a refused acceptance names it (roadmap 1.4).</summary>
+    public IEnumerable<AuditSubject> GetAuditSubjects() => [AuditSubject.ById(AuditSubjects.FromOwnerType(SourceKind.ToString()), SourceId)];
+}
+
+/// <summary>
+/// Records that the state program deleted a record's NIBRS report (action D), as recorded by a records clerk until
+/// 1.15: from <see cref="NibrsReportStatus.DeletionNeeded"/>, and from <see cref="NibrsReportStatus.Accepted"/> or
+/// <see cref="NibrsReportStatus.ChangedSinceAcceptance"/> when the agency withdraws a report for another reason (an
+/// incident referred to another agency, User Manual 1.5). Needs <c>nibrs.report</c> and the source's read permission.
+/// </summary>
+[RequiresPermission(Permissions.NibrsReport)]
+[Audited(AuditKind.Change)]
+public sealed record RecordNibrsDeletionCommand(
+    NibrsReportSourceKind SourceKind,
+    Guid SourceId,
+    DateOnly DeletedOn) : IRequest<NibrsReportStatusDto>, IAuditSubjectSource
+{
+    /// <summary>The source record, so a refused deletion names it (roadmap 1.4).</summary>
+    public IEnumerable<AuditSubject> GetAuditSubjects() => [AuditSubject.ById(AuditSubjects.FromOwnerType(SourceKind.ToString()), SourceId)];
+}
+
+public sealed class RecordNibrsAcceptanceValidator : AbstractValidator<RecordNibrsAcceptanceCommand>
+{
+    public RecordNibrsAcceptanceValidator(IAgencyWallClock clock)
+    {
+        RuleFor(x => x.SourceKind).IsInEnum().WithMessage("Choose an incident, an arrest or a citation.");
+        RuleFor(x => x.SourceId).NotEmpty();
+        RuleFor(x => x.ExpectedFingerprint)
+            .NotEmpty().WithMessage("Send the fingerprint of the report you were shown.")
+            .MaximumLength(NibrsReportFingerprint.MaxLength);
+        RuleFor(x => x.AcceptedOn)
+            .NotEmpty().WithMessage("Enter the date the state accepted the report.")
+            .Must(on => on <= DateOnly.FromDateTime(clock.Now)).WithMessage("The date the state accepted the report can't be after today.");
+        RuleFor(x => x.Reference).MaximumLength(NibrsReportState.ReferenceMaxLength)
+            .WithMessage($"The state's confirmation number is at most {NibrsReportState.ReferenceMaxLength} characters.");
+    }
+}
+
+public sealed class RecordNibrsDeletionValidator : AbstractValidator<RecordNibrsDeletionCommand>
+{
+    public RecordNibrsDeletionValidator(IAgencyWallClock clock)
+    {
+        RuleFor(x => x.SourceKind).IsInEnum().WithMessage("Choose an incident, an arrest or a citation.");
+        RuleFor(x => x.SourceId).NotEmpty();
+        RuleFor(x => x.DeletedOn)
+            .NotEmpty().WithMessage("Enter the date the state deleted the report.")
+            .Must(on => on <= DateOnly.FromDateTime(clock.Now)).WithMessage("The date the state deleted the report can't be after today.");
+    }
+}
+
+public sealed class RecordNibrsAcceptanceHandler(
+    IApplicationDbContext db,
+    ITenantProvider tenant,
+    IModificationContext modification,
+    ICurrentUserContext reader) : IRequestHandler<RecordNibrsAcceptanceCommand, NibrsReportStatusDto>
+{
+    public async Task<NibrsReportStatusDto> Handle(RecordNibrsAcceptanceCommand request, CancellationToken cancellationToken)
+    {
+        var jurisdictionId = tenant.GetJurisdictionId();
+        var source = await NibrsReportCommandSupport.LoadReadableSourceAsync(db, jurisdictionId, request.SourceKind, request.SourceId, reader, cancellationToken);
+        if (source.Current.Report is not { } report)
+        {
+            var why = source.Current.NotReported;
+            throw new DomainException("nibrs.report.not-reported",
+                (source.ReasonDetail ? why?.Detail : why?.Neutral) ?? "This record is not reported to NIBRS now.");
+        }
+
+        // Recording an acceptance confirms the whole report, and a refusal or a success would tell whoever sent a guessed
+        // fingerprint whether the arrestee data it hashes matches: only a reader who may open every record behind it.
+        if (!source.OpensEveryRecord)
+        {
+            throw new UnauthorizedAccessException(
+                "To record that the state accepted this report you need to be able to open every arrest and citation it reports.");
+        }
+
+        var reportType = NibrsReportState.TypeOf(request.SourceKind);
+        var settings = await AgencyNibrsSettings.GetAsync(db, source.AgencyId, cancellationToken);
+        var today = settings.Today(DateTime.UtcNow);
+        var now = DateTime.UtcNow;
+
+        // One row per source and report type: a report accepted before, or deleted at the state, takes the new acceptance.
+        var state = await db.NibrsReportStates
+            .FirstOrDefaultAsync(s => s.JurisdictionId == jurisdictionId && s.AgencyId == source.AgencyId
+                                      && s.SourceKind == request.SourceKind && s.SourceId == request.SourceId && s.ReportType == reportType,
+                cancellationToken);
+        var first = state is null;
+        if (state is null)
+        {
+            state = new NibrsReportStateFactory().Accept(
+                jurisdictionId, source.AgencyId, request.SourceKind, request.SourceId, source.RecordNumber, report,
+                request.ExpectedFingerprint, request.AcceptedOn, request.Reference, today, modification.UserId, now);
+            db.NibrsReportStates.Add(state);
+        }
+        else
+        {
+            state.RecordAcceptance(report, request.ExpectedFingerprint, request.AcceptedOn, request.Reference, today, modification.UserId, now);
+        }
+
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex) when (first && ex is not DbUpdateConcurrencyException)
+        {
+            // Another clerk recorded the first acceptance of this report between our read and our save: the unique index
+            // on the agency, source and report type refused ours. Answered as the stale fingerprint is (409 concurrency),
+            // so the clerk reloads and sees theirs.
+            if (await RowExistsAsync(jurisdictionId, source.AgencyId, request, reportType, cancellationToken))
+                throw new RecordVersionConflictException("NIBRS report");
+            throw;
+        }
+
+        return NibrsReportStatusDto.From(request.SourceKind, request.SourceId, reportType, source.Current, state,
+            new NibrsReportDisclosure(Fingerprint: true, ReasonDetail: source.ReasonDetail, Arrestees: true));
+    }
+
+    /// <summary>
+    /// Whether the report's row is in the database now. The unique index covers every row, so a row hidden only by the
+    /// soft-delete filter counts; the read stays in the caller's agency.
+    /// </summary>
+    private Task<bool> RowExistsAsync(Guid jurisdictionId, Guid agencyId, RecordNibrsAcceptanceCommand request, NibrsReportType reportType,
+        CancellationToken cancellationToken) =>
+        db.NibrsReportStates.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+            .AnyAsync(s => s.JurisdictionId == jurisdictionId && s.AgencyId == agencyId && s.SourceKind == request.SourceKind
+                           && s.SourceId == request.SourceId && s.ReportType == reportType, cancellationToken);
+}
+
+public sealed class RecordNibrsDeletionHandler(
+    IApplicationDbContext db,
+    ITenantProvider tenant,
+    IModificationContext modification) : IRequestHandler<RecordNibrsDeletionCommand, NibrsReportStatusDto>
+{
+    public async Task<NibrsReportStatusDto> Handle(RecordNibrsDeletionCommand request, CancellationToken cancellationToken)
+    {
+        var jurisdictionId = tenant.GetJurisdictionId();
+        var access = db.Access;
+        var reportType = NibrsReportState.TypeOf(request.SourceKind);
+
+        // The row is the agency's and readable only with its source kind's read permission.
+        var state = await db.NibrsReportStates.WhereVisibleTo(access)
+                        .FirstOrDefaultAsync(s => s.JurisdictionId == jurisdictionId && s.SourceKind == request.SourceKind
+                                                  && s.SourceId == request.SourceId && s.ReportType == reportType, cancellationToken)
+                    ?? throw new InvalidOperationException("NIBRS report not found. The state never accepted a report of this record.");
+
+        await NibrsReportCommandSupport.EnsureSourceReadableOrDeletedAsync(db, access, jurisdictionId, request.SourceKind, request.SourceId, cancellationToken);
+
+        var settings = await AgencyNibrsSettings.GetAsync(db, state.AgencyId, cancellationToken);
+        state.RecordDeletion(request.DeletedOn, settings.Today(DateTime.UtcNow), modification.UserId, DateTime.UtcNow);
+        await db.SaveChangesAsync(cancellationToken);
+
+        // Neutral: the deletion's answer names no other record and carries no fingerprint.
+        var current = await NibrsReportSources.CurrentAsync(db, state, _ => Task.FromResult(settings), cancellationToken);
+        return NibrsReportStatusDto.From(request.SourceKind, request.SourceId, reportType, current, state, NibrsReportDisclosure.Neutral);
+    }
+}
+
+/// <summary>The reads the acceptance and deletion commands share.</summary>
+internal static class NibrsReportCommandSupport
+{
+    /// <summary>The source record's agency and record number, and its report as it stands.</summary>
+    /// <param name="ReasonDetail">The caller may open whatever the detailed not-reported reason names.</param>
+    /// <param name="OpensEveryRecord">The caller may open every arrest and citation the report draws on.</param>
+    public sealed record Source(Guid AgencyId, long RecordNumber, NibrsReportAssessment Current, bool ReasonDetail, bool OpensEveryRecord);
+
+    /// <summary>
+    /// Loads the source through the agency filters and <c>WhereVisibleTo</c>, so a record of another agency, or of a
+    /// type the caller may not read, is "not found", and builds its report as it stands.
+    /// </summary>
+    public static async Task<Source> LoadReadableSourceAsync(
+        IApplicationDbContext db, Guid jurisdictionId, NibrsReportSourceKind kind, Guid id, ICurrentUserContext reader, CancellationToken cancellationToken)
+    {
+        var access = db.Access;
+        if (kind == NibrsReportSourceKind.Incident)
+        {
+            var incident = await db.Incidents.AsNoTracking().WhereVisibleTo(access)
+                               .FirstOrDefaultAsync(i => i.Id == id && i.JurisdictionId == jurisdictionId, cancellationToken)
+                           ?? throw new InvalidOperationException("Incident not found.");
+            var (context, _, _) = await Incidents.Nibrs.IncidentNibrsContext.BuildWithArrestsAsync(db, incident, cancellationToken);
+            // An incident's reasons are its own (voided, a draft, no Group A offense), so the detail names nothing else.
+            return new Source(incident.AgencyId, incident.RecordNumber, NibrsReportSources.Assess(incident, context), ReasonDetail: true,
+                OpensEveryRecord: context.ArresteeList.All(a => NibrsArresteeViews.CanOpen(a.Apprehension, reader)));
+        }
+
+        var (agencyId, recordNumber) = kind == NibrsReportSourceKind.Arrest
+            ? await db.Arrests.AsNoTracking().WhereVisibleTo(access)
+                  .Where(a => a.Id == id && a.JurisdictionId == jurisdictionId)
+                  .Select(a => new ValueTuple<Guid, long>(a.AgencyId, a.RecordNumber))
+                  .FirstOrDefaultAsync(cancellationToken)
+            : await db.Citations.AsNoTracking().WhereVisibleTo(access)
+                  .Where(c => c.Id == id && c.JurisdictionId == jurisdictionId)
+                  .Select(c => new ValueTuple<Guid, long>(c.AgencyId, c.RecordNumber))
+                  .FirstOrDefaultAsync(cancellationToken);
+        if (agencyId == Guid.Empty)
+            throw new InvalidOperationException(kind == NibrsReportSourceKind.Arrest ? "Arrest not found." : "Citation not found.");
+
+        var arrestKind = NibrsReportSources.ToArrestKind(kind);
+        var settings = await AgencyNibrsSettings.GetAsync(db, agencyId, cancellationToken);
+        var set = await NibrsArresteeLoader.ForRecordAsync(db, jurisdictionId, arrestKind, id, settings, cancellationToken);
+        var classified = set.Containing(arrestKind, id);
+        var current = NibrsReportSources.AssessGroupB(classified, arrestKind, id, settings);
+
+        // The detail can name another record of the apprehension ("reported under Citation CT-...") or say a linked
+        // incident reports it as an arrestee, so it is given only to a caller who may open both (specification, "What
+        // each view shows to whom"). A Group B report is the primary record's own data, which the caller can read.
+        var opensApprehension = classified is null || NibrsArresteeViews.CanOpen(classified.Apprehension, reader);
+        return new Source(agencyId, recordNumber, current,
+            ReasonDetail: opensApprehension && reader.HasPermission(Permissions.IncidentRead),
+            OpensEveryRecord: true);
+    }
+
+    /// <summary>
+    /// Refuses a source the caller may not read. A deleted source is not returned by the soft-delete filter, and its
+    /// report is exactly the one the state must be asked to delete, so the source is read through every other filter
+    /// and <c>WhereVisibleTo</c>, ignoring only the soft-delete one: a deleted record is allowed exactly when the caller
+    /// could read it were it not deleted, including any record restriction <c>WhereVisibleTo</c> applies (roadmap 1.3).
+    /// </summary>
+    public static async Task EnsureSourceReadableOrDeletedAsync(
+        IApplicationDbContext db, RecordAccess access, Guid jurisdictionId, NibrsReportSourceKind kind, Guid id, CancellationToken cancellationToken)
+    {
+        var readable = kind switch
+        {
+            NibrsReportSourceKind.Incident => await db.Incidents.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).WhereVisibleTo(access)
+                .AnyAsync(i => i.Id == id && i.JurisdictionId == jurisdictionId, cancellationToken),
+            NibrsReportSourceKind.Arrest => await db.Arrests.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).WhereVisibleTo(access)
+                .AnyAsync(a => a.Id == id && a.JurisdictionId == jurisdictionId, cancellationToken),
+            _ => await db.Citations.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).WhereVisibleTo(access)
+                .AnyAsync(c => c.Id == id && c.JurisdictionId == jurisdictionId, cancellationToken),
+        };
+        if (!readable)
+            throw new InvalidOperationException($"{kind} not found.");
+    }
+}

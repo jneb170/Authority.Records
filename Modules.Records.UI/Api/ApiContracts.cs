@@ -835,12 +835,13 @@ public sealed record ImportConfigurationRequest(
 /// A save of a property item (roadmap 1.10), sent while holding its lock when someone else may hold it. Like every
 /// save it replaces every field of <see cref="Details"/>: a field left out is cleared (<c>serialNumberState</c> left
 /// out is <c>Unknown</c>), and <c>isIdentifiable</c> is required, as on a create. Errors are keyed
-/// <c>Details.SerialNumber</c>, as the body nests them.
+/// <c>Details.SerialNumber</c>, as the body nests them. <see cref="ExpectedVersion"/> is the item's <c>version</c> as
+/// read when the edit began: a save over a newer version is a 409 <c>concurrency</c>; left out, it is not checked.
 /// </summary>
-public sealed record UpdatePropertyItemRequest(PropertyItemDetailsInput? Details)
+public sealed record UpdatePropertyItemRequest(PropertyItemDetailsInput? Details, Guid? ExpectedVersion = null)
 {
     // Details left out: the command's validator answers it, keyed Details.
-    public UpdatePropertyItemDetailsCommand ToCommand(Guid propertyItemId) => new(propertyItemId, Details!);
+    public UpdatePropertyItemDetailsCommand ToCommand(Guid propertyItemId) => new(propertyItemId, Details!, ExpectedVersion);
 
     // The serial and owner-applied numbers stay out of logs.
     public override string ToString() => nameof(UpdatePropertyItemRequest);

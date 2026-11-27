@@ -1,3 +1,4 @@
+using Modules.Records.Application.Common.Actions;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -6,7 +7,7 @@ using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.Incidents.Commands.ArchiveIncident;
 
-public sealed class ArchiveIncidentHandler : IRequestHandler<ArchiveIncidentCommand>
+public sealed class ArchiveIncidentHandler : IRequestHandler<ArchiveIncidentCommand>, ITransitionCheck<ArchiveIncidentCommand>
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
@@ -25,7 +26,13 @@ public sealed class ArchiveIncidentHandler : IRequestHandler<ArchiveIncidentComm
         _lifecyclePolicy = lifecyclePolicy;
     }
 
-    public async Task Handle(ArchiveIncidentCommand request, CancellationToken cancellationToken)
+    public Task Handle(ArchiveIncidentCommand request, CancellationToken cancellationToken) => RunAsync(request, save: true, cancellationToken);
+
+    /// <summary>Every check the command makes, and the transition on the loaded record, without saving (1.25 PR 10).</summary>
+    Task ITransitionCheck<ArchiveIncidentCommand>.CheckAsync(ArchiveIncidentCommand request, CancellationToken cancellationToken) =>
+        RunAsync(request, save: false, cancellationToken);
+
+    private async Task RunAsync(ArchiveIncidentCommand request, bool save, CancellationToken cancellationToken)
     {
         var incident = await _dbContext.Incidents
             .FirstOrDefaultAsync(i =>
@@ -35,6 +42,9 @@ public sealed class ArchiveIncidentHandler : IRequestHandler<ArchiveIncidentComm
             ?? throw new InvalidOperationException("Incident not found.");
 
         incident.Archive(_modificationContext, _lifecyclePolicy);
+
+        if (!save)
+            return;
 
         await _dbContext.SaveChangesAsync(cancellationToken);
     }

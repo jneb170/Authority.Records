@@ -5,13 +5,14 @@ import type { Browser, Page } from '@playwright/test';
 import { expect, test } from './test';
 import {
   agencySetting,
-  type AgencySetting,
   displayNameOf,
   openFreeIncident,
+  pressModify,
   restoreAgencySetting,
   setAgencySetting,
   signInAsAdmin,
   signInAsVisitor,
+  type AgencySetting,
   watchForErrors,
 } from './helpers';
 
@@ -24,7 +25,7 @@ async function visitor(browser: Browser): Promise<Page> {
 /** The holder opens a free incident and starts editing it; returns its address and the holder's name. */
 async function holdAnIncident(holder: Page, which: number) {
   await openFreeIncident(holder, which);
-  await holder.getByRole('button', { name: /^Modify/ }).click();
+  await pressModify(holder);
   await expect(holder.getByText('You are editing')).toBeVisible();
   return { url: holder.url(), holderName: await displayNameOf(holder) };
 }
@@ -44,7 +45,7 @@ test('a supervisor takes over the lock; the former holder is told who, when and 
   await expect(taker.getByText(/Read only while/)).toBeVisible();
 
   // Modify asks the server, whose refusal names the holder and offers the take-over.
-  await taker.getByRole('button', { name: /^Modify/ }).click();
+  await pressModify(taker);
   await expect(taker.getByRole('alert').filter({ hasText: `${holderName} is editing` })).toBeVisible();
   await expect(taker.getByText(`Read only while ${holderName} edits it.`)).toBeVisible();
 
@@ -53,7 +54,7 @@ test('a supervisor takes over the lock; the former holder is told who, when and 
   await description.fill(savedByHolder);
   await holder.getByRole('button', { name: /^Save/ }).click();
   await expect(holder.getByText('Saved.')).toBeVisible();
-  await holder.getByRole('button', { name: /^Modify/ }).click();
+  await pressModify(holder);
   await expect(holder.getByText('You are editing')).toBeVisible();
   const unsaved = `Holder's words, never saved ${Date.now()}`;
   await description.fill(unsaved);
@@ -115,7 +116,7 @@ test('the former holder hears of the take-over on Release too', async ({ browser
   const takerErrors = watchForErrors(taker, [409]);
   const takerName = await displayNameOf(taker);
   await taker.goto(url);
-  await taker.getByRole('button', { name: /^Modify/ }).click();
+  await pressModify(taker);
   await taker.getByRole('button', { name: /Take over the lock/ }).click();
   const dialog = taker.getByRole('dialog', { name: `Take over ${holderName}’s lock?` });
   await dialog.getByRole('textbox', { name: /Reason/ }).fill('Records review');
@@ -164,7 +165,7 @@ test.describe('where the agency lets only administrators take over', () => {
     const other = await visitor(browser);
     const otherErrors = watchForErrors(other, [409, 403]);
     await other.goto(url);
-    await other.getByRole('button', { name: /^Modify/ }).click();
+    await pressModify(other);
     await expect(other.getByRole('alert').filter({ hasText: `${holderName} is editing` })).toBeVisible();
     await expect(other.getByRole('button', { name: /Take over/ })).toHaveCount(0);
     await expect(other.getByRole('link', { name: /classic view to take over/ })).toHaveCount(0);
