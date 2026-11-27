@@ -33,6 +33,7 @@ vi.mock('../api/narratives', async (original) => ({
 }));
 
 const { NarrativesSection } = await import('./NarrativesSection');
+type NarrativeOwner = import('./NarrativesSection').NarrativeOwner;
 
 /** Opens the editor of the one narrative and waits until it holds the lock; its fields, scoped to it. */
 async function openEditor() {
@@ -70,7 +71,7 @@ const settings = (lockSeconds = 600) =>
     hotkeys: { new: 'Alt+N', modify: 'F2', save: 'Ctrl+S', release: 'Escape' },
   }) as unknown as AgencySettings;
 
-function show(lockSeconds?: number) {
+function show(lockSeconds?: number, ownerOptions: Partial<NarrativeOwner> = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
@@ -86,6 +87,7 @@ function show(lockSeconds?: number) {
           isEditing: true,
           onActivity: () => undefined,
           noun: 'report',
+          ...ownerOptions,
         }}
         user={user}
         settings={settings(lockSeconds)}
@@ -288,5 +290,25 @@ describe('NarrativesSection and the keyboard', () => {
     expect(reachedWindow).not.toHaveBeenCalledWith(expect.objectContaining({ key: 'Escape' }));
     expect(screen.getByRole('form', { name: /Edit the narrative/ })).toBeInTheDocument();
     window.removeEventListener('keydown', reachedWindow);
+  });
+});
+
+describe('an owner that limits who edits and names its additions (the case page)', () => {
+  it('offers Edit only on the narratives the owner allows, and no Delete when it allows none', async () => {
+    mock.list.mockResolvedValue([narrative(), narrative({ id: 'n2', title: 'My supplement', isSupplement: true })]);
+    show(undefined, { canEditItem: (n) => n.id === 'n2', mayDelete: false });
+    const list = await screen.findByRole('list', { name: 'Narratives' });
+    await within(list).findAllByText('My supplement');
+    const [report, supplement] = within(list).getAllByRole('listitem') as [HTMLElement, HTMLElement];
+    expect(within(report).queryByRole('button', { name: /Edit/ })).toBeNull();
+    expect(within(supplement).getByRole('button', { name: /Edit/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Delete/ })).toBeNull();
+  });
+
+  it('names its add form and starts the title, which alone is not unsaved text', async () => {
+    show(undefined, { addLabel: 'Write supplement', defaultTitle: 'Follow-up supplement' });
+    const form = await screen.findByRole('form', { name: 'Write supplement' });
+    expect(within(form).getByRole('textbox', { name: /^Title/ })).toHaveValue('Follow-up supplement');
+    expect(within(form).getByRole('button', { name: 'Write supplement' })).toBeInTheDocument();
   });
 });

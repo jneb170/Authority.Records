@@ -7,13 +7,12 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { FolderPlus } from 'lucide-react';
 import { useAgencySettings } from '../../api/agency';
-import { api, unwrap } from '../../api/client';
 import { isProblem, ProblemCodes } from '../../api/problems';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser, type CurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
 import { PrintReportButton } from '../../components/DownloadButtons';
-import { NarrativesSection, type NarrativeOwner } from '../../components/NarrativesSection';
+import { NarrativesSection } from '../../components/NarrativesSection';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { NotFoundScreen } from '../../layout/NotFoundScreen';
@@ -38,7 +37,8 @@ import {
   TasksSection,
 } from './CaseSections';
 import { CaseStatusBadge } from './CaseStatusBadge';
-import { CaseSteps } from './CaseSteps';
+import { afterCaseChange, CaseSteps } from './CaseSteps';
+import { supplementOwner } from './supplements';
 import { FilingsSection } from './FilingsSection';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
 import styles from './caseScreen.module.css';
@@ -94,20 +94,16 @@ function CaseView({
   const readsIncidents = hasPermission(user, Permissions.incidentRead);
   const incident = useQuery({ ...incidentByNumberQuery(s.incidentRecordNumber), enabled: readsIncidents });
   const filings = useQuery(caseFilingsQuery(s.id));
+  const queryClient = useQueryClient();
   const number = caseNumber(s);
-  const narrativeOwner: NarrativeOwner = {
-    list: {
-      queryKey: ['incidents', 'detail', s.incidentId, 'narratives'],
-      queryFn: ({ signal }) =>
-        unwrap(() => api.GET('/api/v1/incidents/{id}/narratives', { signal, params: { path: { id: s.incidentId } } })),
-    },
-    add: () => Promise.reject(new Error('Supplements are written from the case page in a later version.')),
-    mayWrite: false,
-    mayDelete: false,
-    isEditing: false,
-    onActivity: () => undefined,
-    noun: 'report',
+  const ctx = {
+    zone: settings.timeZoneId,
+    modes: { ambiguousLocalTime: settings.ambiguousLocalTime, nonexistentLocalTime: settings.nonexistentLocalTime },
   };
+  const work = { user, ctx };
+  const narrativeOwner = supplementOwner(detail, user, incident.data?.status, () =>
+    afterCaseChange(queryClient, s.id, true),
+  );
 
   return (
     <>
@@ -162,10 +158,10 @@ function CaseView({
           }
         />
         <ApprovalBanner detail={detail} settings={settings} userId={user.userId} isSupervisor={isSupervisor} />
-        <CaseSteps detail={detail} user={user} />
-        <SolvabilitySection detail={detail} settings={settings} userId={user.userId} />
-        <TasksSection detail={detail} settings={settings} userId={user.userId} />
-        <ActivitySection detail={detail} settings={settings} userId={user.userId} />
+        <CaseSteps detail={detail} user={user} ctx={ctx} />
+        <SolvabilitySection detail={detail} settings={settings} userId={user.userId} work={work} />
+        <TasksSection detail={detail} settings={settings} userId={user.userId} work={work} />
+        <ActivitySection detail={detail} settings={settings} userId={user.userId} work={work} />
         {/* Left out, not a role message, for a reader who cannot read the incident or narratives. */}
         {readsIncidents && hasPermission(user, Permissions.recordsRead) && (
           <Section

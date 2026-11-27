@@ -9,12 +9,17 @@ import type { CaseActivity, CaseClosureRequest, CaseDetail, CaseHistoryEntry, Ca
 import { ageText, dispositionLabel, factorLabel, solvabilityFactors } from './caseCodes';
 import { formatAgencyDate, formatInstantDate } from './caseTime';
 import { CaseStatusBadge } from './CaseStatusBadge';
+import type { CurrentUser } from '../../auth/session';
+import type { StepContext } from './CaseSteps';
+import { SolvabilityEditor, StrikeAction, TaskActions, useDoneMessage } from './CaseWorkItems';
 import styles from './caseScreen.module.css';
 
 export interface SectionProps {
   detail: CaseDetail;
   settings: AgencySettings;
   userId: string;
+  /** For the sections' own actions (tasks, entries, solvability): who is signed in, and the agency's clock. */
+  work?: { user: CurrentUser; ctx: StepContext } | undefined;
 }
 
 const when = (settings: AgencySettings, utc: string) =>
@@ -212,7 +217,7 @@ export function ApprovalBanner({ detail, settings, isSupervisor, userId }: Secti
   );
 }
 
-export function SolvabilitySection({ detail, settings }: SectionProps) {
+export function SolvabilitySection({ detail, settings, work }: SectionProps) {
   const sol = detail.solvability;
   const current = sol?.current;
   const below = detail.summary.belowScreeningThreshold === true;
@@ -267,11 +272,19 @@ export function SolvabilitySection({ detail, settings }: SectionProps) {
           )}
         </>
       )}
+      {work && <SolvabilityEditor detail={detail} user={work.user} />}
     </Section>
   );
 }
 
-function TaskItem({ task, detail, settings, userId }: SectionProps & { task: CaseTask }) {
+function TaskItem({
+  task,
+  detail,
+  settings,
+  userId,
+  work,
+  onDone,
+}: SectionProps & { task: CaseTask; onDone: (message: string | undefined) => void }) {
   return (
     <li className={styles.item}>
       <p className={styles.itemTitle}>
@@ -288,6 +301,7 @@ function TaskItem({ task, detail, settings, userId }: SectionProps & { task: Cas
         {formatAgencyDate(task.dueOn)} · assigned by {task.assignedByName ?? 'Unknown user'} on{' '}
         {day(settings, task.assignedOnUtc)}
       </p>
+      {work && <TaskActions task={task} detail={detail} user={work.user} ctx={work.ctx} onDone={onDone} />}
     </li>
   );
 }
@@ -296,18 +310,20 @@ export function TasksSection(props: SectionProps) {
   const { detail, settings } = props;
   const open = detail.tasks.filter((t) => t.status === 'Open');
   const finished = detail.tasks.filter((t) => t.status !== 'Open');
+  const { view, setDone } = useDoneMessage();
   return (
     <Section
       id="tasks"
       title="Tasks"
       lead="Work still to be done, soonest due first. Completing a task logs it as activity."
     >
+      {view}
       {open.length === 0 ? (
         <p className={styles.muted}>No open tasks.</p>
       ) : (
         <ul className={styles.items} aria-label="Open tasks">
           {open.map((t) => (
-            <TaskItem key={t.id} task={t} {...props} />
+            <TaskItem key={t.id} task={t} {...props} onDone={setDone} />
           ))}
         </ul>
       )}
@@ -339,7 +355,7 @@ export function TasksSection(props: SectionProps) {
 /** Logged more than an hour after the work: the classic page then shows when it was logged too. */
 const loggedLater = (a: CaseActivity) => Math.abs(utcInstant(a.loggedOnUtc) - utcInstant(a.performedOnUtc)) > 3_600_000;
 
-export function ActivitySection({ detail, settings }: SectionProps) {
+export function ActivitySection({ detail, settings, work }: SectionProps) {
   return (
     <Section
       id="activity"
@@ -373,6 +389,7 @@ export function ActivitySection({ detail, settings }: SectionProps) {
                   {a.struckOnUtc ? ` on ${when(settings, a.struckOnUtc)}` : ''}: {a.strikeReason}
                 </p>
               )}
+              {work && <StrikeAction activity={a} detail={detail} user={work.user} ctx={work.ctx} />}
             </li>
           ))}
         </ol>

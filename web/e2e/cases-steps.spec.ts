@@ -3,7 +3,7 @@
 // one would fail on its retry and on every later run.
 import type { Browser, Page } from '@playwright/test';
 import { expect, test } from './test';
-import { signInAsVisitor, watchForErrors } from './helpers';
+import { signInAsAdmin, signInAsVisitor, watchForErrors } from './helpers';
 
 async function headers(page: Page): Promise<Record<string, string>> {
   const t = (await (await page.request.get('/api/v1/auth/antiforgery')).json()) as {
@@ -31,7 +31,7 @@ async function newCase(page: Page, label: string): Promise<{ caseId: string; rec
       headers: h,
       data: { incidentNum: '', localNum: '', cfsNum: '', description: `Case steps e2e: ${label}` },
     }),
-  )) as { id: string; recordNumber: number; version?: string };
+  )) as { id: string; recordNumber: number; details: { incidentNum: string } };
   const locations = (await ok(await page.request.get('/api/v1/locations?PageSize=1'))) as {
     items?: { id: string }[];
   };
@@ -41,7 +41,8 @@ async function newCase(page: Page, label: string): Promise<{ caseId: string; rec
     await page.request.put(`/api/v1/incidents/${created.id}`, {
       headers: h,
       data: {
-        incidentNum: '',
+        // The save replaces every field: the number the create generated goes back as it is.
+        incidentNum: created.details.incidentNum,
         localNum: '',
         cfsNum: '',
         description: `Case steps e2e: ${label}`,
@@ -83,9 +84,14 @@ async function choose(page: Page, field: RegExp, option: RegExp | string) {
   await page.getByRole('option', { name: option }).click();
 }
 
-async function secondVisitor(browser: Browser) {
+/**
+ * A second supervisor: the agency's administrator, who holds case.supervise. Not a second visitor: where the demo
+ * signs every visitor in as the one shared demo account (the local demo does), a second visitor would be the same
+ * user, the requester, whom separation of duties keeps from deciding.
+ */
+async function secondSupervisor(browser: Browser) {
   const other = await (await browser.newContext()).newPage();
-  await signInAsVisitor(other);
+  await signInAsAdmin(other);
   return other;
 }
 
@@ -111,7 +117,7 @@ test('a supervisor screens a new case in to themselves and moves it between stat
   noErrors();
 });
 
-test('the investigator asks to close, a second supervisor returns it, then approves it asked again', async ({
+test('the investigator asks to close, another supervisor returns it, then approves it asked again', async ({
   page,
   browser,
 }) => {
@@ -134,7 +140,7 @@ test('the investigator asks to close, a second supervisor returns it, then appro
   await expect(page.locator(':focus')).toContainText('Closure sent for approval.');
   await expect(toolbar(page).getByRole('button', { name: 'Approve closure' })).toHaveCount(0);
 
-  const reviewer = await secondVisitor(browser);
+  const reviewer = await secondSupervisor(browser);
   const reviewerErrors = watchForErrors(reviewer);
   await reviewer.goto(`/app/cases/${caseId}`);
   await toolbar(reviewer).getByRole('button', { name: 'Return request' }).click();
@@ -145,7 +151,7 @@ test('the investigator asks to close, a second supervisor returns it, then appro
   await expect(reviewer.locator(':focus')).toContainText('Request returned');
 
   await page.reload();
-  await expect(page.getByText('Interview the neighbour first.')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Request returned' })).toContainText('Interview the neighbour first.');
   await toolbar(page).getByRole('button', { name: 'Ask to close' }).click();
   // Asking again starts from what was asked before.
   await expect(form(page, 'Ask to close').getByRole('textbox', { name: /Explanation/ })).toHaveValue(
@@ -162,4 +168,77 @@ test('the investigator asks to close, a second supervisor returns it, then appro
   reviewerErrors();
   noErrors();
   await reviewer.context().close();
+});
+
+test('the work log: activity logged and struck, a task assigned and done, the factors, a supplement', async ({
+  page,
+}) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  const { caseId } = await newCase(page, 'work log');
+  await page.goto(`/app/cases/${caseId}`);
+  await toolbar(page).getByRole('button', { name: 'Screen in' }).click();
+  await choose(page, /Investigator/, /\(you/);
+  await form(page, 'Screen in').getByRole('button', { name: 'Screen in' }).click();
+  await expect(page.locator(':focus')).toContainText('Screened in and assigned.');
+
+  // Log an activity, done now on the agency's clock.
+  await toolbar(page).getByRole('button', { name: 'Log activity' }).click();
+  await choose(page, /Activity \(required\)/, 'Neighborhood canvass');
+  await form(page, 'Log activity')
+    .getByRole('textbox', { name: /Summary/ })
+    .fill('Knocked on six doors; no video.');
+  await form(page, 'Log activity').getByRole('button', { name: 'Log activity' }).click();
+  await expect(page.locator(':focus')).toContainText('Activity logged.');
+  const log = page.getByRole('list', { name: 'Activity entries' });
+  await expect(log).toContainText('Knocked on six doors; no video.');
+
+  // Strike it: it stays, marked struck.
+  await log.getByRole('button', { name: 'Strike: Neighborhood canvass' }).click();
+  await page
+    .getByRole('form', { name: 'Strike: Neighborhood canvass' })
+    .getByRole('textbox')
+    .fill('Logged on the wrong case.');
+  await page
+    .getByRole('form', { name: 'Strike: Neighborhood canvass' })
+    .getByRole('button', { name: 'Strike entry' })
+    .click();
+  await expect(log).toContainText('Struck');
+  await expect(log).toContainText('Logged on the wrong case.');
+
+  // A task for the user, then done: the work is logged.
+  await toolbar(page).getByRole('button', { name: 'Assign task' }).click();
+  await choose(page, /Task \(required\)/, 'Records request or subpoena');
+  await form(page, 'Assign task')
+    .getByRole('textbox', { name: /What to do/ })
+    .fill('Ask the bank for the statements.');
+  await form(page, 'Assign task').getByRole('button', { name: 'Assign task' }).click();
+  await expect(page.locator(':focus')).toContainText('Task added to your list.');
+  const tasks = page.getByRole('list', { name: 'Open tasks' });
+  await tasks.getByRole('button', { name: 'Done: Records request or subpoena' }).click();
+  const done = page.getByRole('form', { name: 'Done: Records request or subpoena' });
+  await done.getByRole('textbox', { name: /What was done/ }).fill('Statements received.');
+  await done.getByRole('button', { name: 'Mark done and log it' }).click();
+  await expect(page.locator(':focus')).toContainText('Task done.');
+  await expect(log).toContainText('Statements received.');
+
+  // The solvability factors.
+  await page.getByRole('button', { name: 'Record factors' }).click();
+  // A React Aria checkbox: its label is the hit area, as for a mouse user; Space works on the box from the keyboard.
+  const witness = page.getByRole('checkbox', { name: /A witness to the offense/ });
+  await expect(witness).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(witness).toBeChecked();
+  await page.getByRole('button', { name: 'Save factors' }).click();
+  await expect(page.locator(':focus')).toContainText('Solvability recorded: 1 factor.');
+
+  // A supplement, written without the incident's lock.
+  const supplements = page.getByRole('form', { name: 'Write supplement' });
+  await expect(supplements.getByRole('textbox', { name: /^Title/ })).toHaveValue('Follow-up supplement');
+  await supplements.getByRole('textbox', { name: /^Narrative/ }).fill('Bank statements show the card used twice.');
+  await supplements.getByRole('button', { name: 'Write supplement' }).click();
+  await expect(page.getByRole('list', { name: 'Narratives' })).toContainText(
+    'Bank statements show the card used twice.',
+  );
+  noErrors();
 });
