@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -117,14 +118,22 @@ public static class PostgresDatabaseStartup
     }
 
     /// <summary>
-    /// Whether the database does not exist yet or has no tables. Only the refusal to migrate a database
-    /// <c>EnsureCreated</c> built reads it, so a reset connection misread as a missing database just lets
-    /// <c>Migrate</c> fail in its transaction; the accounts import never decides by it (<see cref="HoldsNoRowsAsync"/>).
+    /// Whether the database does not exist yet or has no table but EF's migrations history, which is all a first
+    /// migration that failed leaves behind. Only the refusal to migrate a database <c>EnsureCreated</c> built reads it,
+    /// so a reset connection misread as a missing database just lets the start fail and try again; the accounts import
+    /// never decides by it (<see cref="HoldsNoRowsAsync"/>).
     /// </summary>
     private static async Task<bool> IsNewAsync(DbContext db, CancellationToken cancellationToken)
     {
         var creator = db.GetService<IRelationalDatabaseCreator>();
-        return !await creator.ExistsAsync(cancellationToken) || !await creator.HasTablesAsync(cancellationToken);
+        if (!await creator.ExistsAsync(cancellationToken))
+            return true;
+
+        const string otherTables =
+            "SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace " +
+            "WHERE c.relkind IN ('r', 'p') AND n.nspname NOT IN ('pg_catalog', 'information_schema') " +
+            "AND n.nspname NOT LIKE 'pg\\_toast%' AND c.relname <> '" + HistoryRepository.DefaultTableName + "') AS \"Value\"";
+        return !await db.Database.SqlQueryRaw<bool>(otherTables).SingleAsync(cancellationToken);
     }
 
     private static NpgsqlConnectionStringBuilder Parse(IConfiguration configuration, bool isAuth)
@@ -241,6 +250,15 @@ public static class PostgresDatabaseStartup
                     "from the model before the PostgreSQL migration set existed. Migrating it would fail half way. Drop " +
                     "it and start again (on the demo, deploy.sh does this when it rolls back a cutover).");
             }
+
+            // EF's migrator learns whether its history table exists by reading it, and logs the read that fails on a
+            // new database as a failed command (an error) on every first start: the smoke job fails on any, and at the
+            // cutover it reads as a fault. So the database and the empty table come first, as Migrate would make
+            // them, and its read finds them.
+            var creator = db.GetService<IRelationalDatabaseCreator>();
+            if (!await creator.ExistsAsync(cancellationToken))
+                await creator.CreateAsync(cancellationToken);
+            await db.GetService<IHistoryRepository>().CreateIfNotExistsAsync(cancellationToken);
 
             await db.Database.MigrateAsync(cancellationToken);
             await RequireTheModelsTablesAsync(db, database, cancellationToken);

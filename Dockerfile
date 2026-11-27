@@ -53,12 +53,16 @@ FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app
 COPY --from=build /app/publish .
 
-# LegacyAuthImport__SqlitePath (roadmap 1.6D, until PR 8): on PostgreSQL, while neither database holds a row (the
-# cutover), the first start copies the accounts from this SQLite file into the accounts database. Inert on SQLite, where
-# the file does not exist, and once the databases hold rows.
+# The records and the accounts are in PostgreSQL since the 1.6D cutover: the db container in
+# deploy/aws/docker-compose.yml, with the connection strings in postgres.env on the host (deploy.sh writes it).
+#
+# LegacyAuthImport__SqlitePath (roadmap 1.6D, until PR 8): while neither PostgreSQL database holds a row (the cutover's
+# first start, or a start after one whose import failed), the accounts are copied from this SQLite file, the demo's
+# accounts before the cutover, into the accounts database. Only the PostgreSQL start-up reads it; once the databases
+# hold rows it is never read again.
 #
 # Persistent state lives on Docker volumes mounted at these paths:
-#   /data/db              SQLite databases (app.db, auth.db)
+#   /data/db              The SQLite files from before the cutover (auth.db is read once by the import)
 #   /data/keys            ASP.NET Core Data Protection keys (auth cookies, antiforgery)
 #   /data/uploads         Mugshot uploads (LocalMugshotStorageService). Outside the web
 #                         root: images are only served by the authorized /mugshots endpoint.
@@ -69,9 +73,7 @@ RUN mkdir -p /data/db /data/keys /data/uploads/mugshots \
 
 ENV ASPNETCORE_ENVIRONMENT=Production \
     ASPNETCORE_HTTP_PORTS=8080 \
-    DefaultDatabaseProvider=Sqlite \
-    ConnectionStrings__SqliteAppConnection="Data Source=/data/db/app.db;Cache=Shared;Foreign Keys=True" \
-    ConnectionStrings__SqliteAuthConnection="Data Source=/data/db/auth.db;Cache=Shared;Foreign Keys=True" \
+    DefaultDatabaseProvider=Postgres \
     DataProtection__KeysPath=/data/keys \
     Mugshots__StoragePath=/data/uploads/mugshots \
     LegacyAuthImport__SqlitePath=/data/db/auth.db

@@ -4,7 +4,7 @@ name: Accessibility
 # pull request to master and on every push to master, so a break made by two PRs that were each green alone shows on
 # master itself, with a result for every merge
 # (issue #132). It starts a local, production-equivalent instance of the app on this
-# runner (scripts/run-local-demo.sh: published UI host, Production environment, SQLite,
+# runner (scripts/run-local-demo.sh: published UI host, Production environment, PostgreSQL,
 # seeded demo data), signs in as a demo visitor and as the local admin, and checks the
 # main pages at desktop and phone width, including the create and Modify forms.
 #
@@ -68,7 +68,14 @@ jobs:
           (cd scripts/demo-browser && npm ci)
           (cd web && npm ci --no-audit --no-fund)
 
+      # PostgreSQL since the 1.6D cutover, as the demo host: the one on the runner image, as in Build & Test.
+      - name: Start PostgreSQL
+        id: postgres
+        uses: ./.github/actions/test-postgres
+
       - name: Start the app
+        env:
+          DEMO_POSTGRES: ${{ steps.postgres.outputs.connection-string }}
         run: scripts/run-local-demo.sh --fresh
 
       - name: Crawl

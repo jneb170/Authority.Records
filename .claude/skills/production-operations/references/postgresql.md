@@ -77,6 +77,15 @@ reads the host's registrations and fails when a service keeps a context its scop
 without needing PostgreSQL. The `PostgreSQL smoke` workflow runs on every push to master, and on a pull request only
 when it changes something outside `web/`, `Documents/`, `.claude/` and Markdown files.
 
+**PR 6, the cutover.** The PostgreSQL migration sets exist (`Persistence/Migrations/Postgres`,
+`…/Auth/Postgres`, from `InitialPostgres` and `InitialPostgresAuth`), and the SQLite and SQL Server sets are deleted.
+The image sets `DefaultDatabaseProvider=Postgres`; `scripts/run-local-demo.sh` and the accessibility crawl run on
+PostgreSQL only. `PostgresDatabaseStartup` migrates: it creates the database and the empty history table first, since
+EF's migrator otherwise logs its probe of a missing history table as a failed command on every first start, and it
+counts a database holding only that table as new, so a first migration that failed is tried again rather than taken for
+one `EnsureCreated` built. On SQLite `Program.cs` builds the schema from the model (`EnsureCreated`), for the tests
+only. `MigrationSetModelTests` guards the PostgreSQL sets. How to add a migration is in the runbook's "Migrations".
+
 **PR 5 (built before PR 3).** The demo's compose file has a `db` container
 (`postgres:16-bookworm`, volume `pg-data`, on an internal network only the app shares), and
 `deploy/aws/deploy.sh` snapshots, rolls back and resets both SQLite files and PostgreSQL

@@ -1,6 +1,6 @@
 ---
 name: run-demo
-description: Start a local, production-equivalent instance of the Authority Records demo (Blazor UI host and the React app at /app/, Production env, SQLite, seeded demo agency) and drive it with Playwright. Use when asked to run, demo, smoke-test, screenshot, QA or "click through" the app, to reproduce a UI bug, or to verify a UI change in the real app. Includes cloud-session gotchas (blocked hosts, SDK install, headless browser) learned the hard way.
+description: Start a local, production-equivalent instance of the Authority Records demo (Blazor UI host and the React app at /app/, Production env, PostgreSQL, seeded demo agency) and drive it with Playwright. Use when asked to run, demo, smoke-test, screenshot, QA or "click through" the app, to reproduce a UI bug, or to verify a UI change in the real app. Includes cloud-session gotchas (blocked hosts, SDK install, headless browser) learned the hard way.
 ---
 
 # Run and drive the local demo
@@ -20,15 +20,17 @@ node scripts/demo-browser/review-flow.js   # supervisor review of incident repor
 scripts/run-local-demo.sh --stop           # stop it
 ```
 
-* Work dir: `/tmp/authority-demo` (`DEMO_WORK_DIR`): `pub/`, `data/` (SQLite DBs, keys, mugshots), `app.log`, `shots/`.
+* Work dir: `/tmp/authority-demo` (`DEMO_WORK_DIR`): `pub/`, `data/` (keys, mugshots), `app.log`, `shots/`.
 * `--fresh` wipes the databases, so the demo dataset is re-seeded on start. Without it, data persists between runs.
-* `--postgres` runs it on PostgreSQL instead of SQLite (roadmap 1.6D; the demo moves there at the cutover). It uses
+* It runs on PostgreSQL, as the demo host does since the 1.6D cutover (`--postgres` is accepted and ignored; there is
+  no SQLite option any more). It uses
   `DEMO_POSTGRES` (an Npgsql connection string with no database) when set, otherwise this machine's cluster: in a
   cloud session PostgreSQL 16 is installed but stopped, and the script starts it (`pg_ctlcluster`, or
   `service postgresql start`), creates a role `authority_demo` (not a superuser, no `CREATEDB`; its password in
   `$DEMO_WORK_DIR/postgres-password`) and two databases named after `DEMO_PORT` with the ICU `en-US` collation, which
-  only their owner may connect to. The tables come from the app's startup, which refuses a database that lacks a
-  table or column of the model: after a model change, start with `--fresh`. The work directory must be your own.
+  only their owner may connect to. The app applies the migrations at startup. It refuses a database that lacks a table
+  or column of the model, or one built from the model before the cutover (tables but no migrations history): start
+  with `--fresh` once. The work directory must be your own.
   If the container restarted, the cluster is down again; the script starts it.
 * First run takes ~2-3 min (apt SDK install + restore); later runs take ~20 s.
 * Screenshots: open them with the Read tool (`/tmp/authority-demo/shots/*.png`).

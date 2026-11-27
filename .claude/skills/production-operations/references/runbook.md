@@ -25,8 +25,8 @@ against this deployment when written. Rehearse them on a local instance first.
 | Host | One AWS Lightsail instance, Ubuntu 24.04, `/opt/authority-records` | Provisioned by `deploy/aws/provision-lightsail.ps1` and `cloud-init.sh` |
 | App | Container from `Dockerfile`, image `ghcr.io/<owner>/<repo>:<sha>`, port 8080, non-root | `Modules.Records.UI`, Blazor Server, `ASPNETCORE_ENVIRONMENT=Production` |
 | Proxy | Caddy container, ports 80 and 443 | Automatic Let's Encrypt certificates, proxies to `app:8080`, WebSockets |
-| Databases | SQLite files `/data/db/app.db` and `/data/db/auth.db` on volume `app-db` | Provider fixed in the image: `DefaultDatabaseProvider=Sqlite` |
-| PostgreSQL | `db` container, `postgres:16-bookworm`, volume `pg-data`, databases `authority_app` and `authority_auth` (roadmap 1.6D) | Empty until the cutover. On a network only the app shares, no published port. The app's role `authority` and its password are in `postgres.env` (mode 600, created by `deploy.sh`, applied at every deploy, reset and rollback); the superuser has no network password and is reached only with `docker compose exec db psql -U postgres`, so by whoever has a shell as `ubuntu` |
+| Databases | PostgreSQL: `db` container, `postgres:16-bookworm`, volume `pg-data`, databases `authority_app` (records) and `authority_auth` (accounts) | Provider fixed in the image: `DefaultDatabaseProvider=Postgres` (since the 1.6D cutover). On a network only the app shares, no published port. The app's role `authority` and its password are in `postgres.env` (mode 600, created by `deploy.sh`, applied at every deploy, reset and rollback); the superuser has no network password and is reached only with `docker compose exec db psql -U postgres`, so by whoever has a shell as `ubuntu` |
+| SQLite files | `/data/db/app.db` and `/data/db/auth.db` on volume `app-db` | The demo before the cutover: a rollback to a pre-cutover image uses them, and the account import read `auth.db` once. Kept until 1.6D PR 8 |
 | Keys | ASP.NET Data Protection keys on volume `app-keys` | Losing them signs everyone out and invalidates reset tokens; they are stored unencrypted |
 | Uploads | Mugshots on volume `app-uploads`, outside the web root, served through `/mugshots/{id}` | |
 | Settings | `.env` (written by each deploy: `APP_IMAGE`, `SITE_ADDRESS`, `ACME_EMAIL`) and `app.env` (hand-maintained, never overwritten, mode 600) | Any ASP.NET setting, `__` for nesting |
@@ -74,10 +74,12 @@ data").
 
 Things to know before merging:
 
-- **Integration tests run in CI, but only on in-memory SQLite.** A green build says
-  nothing about the SQL Server provider (see `agency-readiness.md`).
-- **Migrations apply at startup** on SQLite. A migration that fails stops the app from
-  starting, and the deploy job reports failure with the logs.
+- **Integration tests run in CI on in-memory SQLite, and the PostgreSQL tests on a real
+  server** (`Build & Test`). A green build says nothing about the SQL Server provider (see
+  `agency-readiness.md`; retired by 1.6D PR 7).
+- **Migrations apply at startup** on PostgreSQL. A migration that fails stops the app from
+  starting, the deploy's health wait fails, and `deploy.sh` rolls back to the snapshot it
+  took.
 - **Every deploy restarts the app** and drops every Blazor Server circuit. Users see the
   reconnect overlay and lose unsaved form state. For an agency, deploy at the quietest
   hour and announce it.
@@ -177,66 +179,82 @@ created do not.
 
 ## Migrations
 
-There are three migration sets and a change to the model usually needs all that apply:
+Since the 1.6D cutover (PR 6) there is **one migration set per context, for PostgreSQL**, and a change to the model
+adds one migration to the set of the context it changes:
 
-| Context | Provider | Folder |
+| Context | Folder | Namespace |
 |---|---|---|
-| `AppDbContext` | SQLite (production) | `Shared.Infrastructure/Persistence/Migrations/Sqlite` |
-| `AppDbContext` | SQL Server | `Shared.Infrastructure/Persistence/Migrations/SqlServer`. An older `Shared.Infrastructure/Migrations/SqlServer` folder also exists and stops at March 2026; do not add to it |
-| `AuthDbContext` | both | `Shared.Infrastructure/Persistence/Migrations/Auth/Sqlite` and `.../Auth/SqlServer` |
+| `AppDbContext` | `Shared.Infrastructure/Persistence/Migrations/Postgres` | `Shared.Infrastructure.Persistence.Migrations.Postgres` |
+| `AuthDbContext` | `Shared.Infrastructure/Persistence/Migrations/Auth/Postgres` | `Shared.Infrastructure.Persistence.Migrations.Auth.Postgres` |
 
-The provider is chosen by `DefaultDatabaseProvider`; `DependencyInjection.cs` swaps the
-migrations assembly service per provider. Look at how the most recent migration pair was
-generated (git log on those folders) and repeat it exactly; do not guess the `dotnet ef`
-arguments. `dotnet ef migrations add` does not need a database connection.
-Pitfall: the live SQL Server snapshot is the file in the old `Shared.Infrastructure/Migrations/SqlServer`
-folder (namespace `...Persistence.Migrations.SqlServer`). `dotnet ef` writes a new snapshot to the first
-`AppDbContextModelSnapshot.cs` it finds, so the SQLite run overwrites that file with the SQLite model. After
-the SQLite `migrations add`, copy that file over `Persistence/Migrations/Sqlite/AppDbContextModelSnapshot.cs`,
-`git checkout` the old-folder file, then run the SQL Server `migrations add`. Check both with
-`migrations has-pending-model-changes`.
+The SQLite and SQL Server sets are gone. SQLite is the test database only, and its schema comes from the model
+(`EnsureCreated`); SQL Server is retired by 1.6D PR 7. Each set starts at `InitialPostgres` / `InitialPostgresAuth`,
+generated from the model at the cutover; the old history is not replayed.
 
-How they are applied:
+To add one (no database is needed; the connection strings are never opened), from the solution root, with
+`dotnet-ef` 10.0.15 (`dotnet tool update --global dotnet-ef --version 10.0.15`):
 
-- **SQLite:** on every startup, `Program.cs` calls `Database.MigrateAsync()` for both
-  contexts, then runs an idempotent record-number repair.
-- **SQL Server:** not applied at startup. The app refuses to start with pending
-  `AppDbContext` migrations and tells the operator to run `scripts/update-db.ps1`, which
-  reads the connection from user secrets or `ConnectionStrings__DefaultConnection`.
+```bash
+export DefaultDatabaseProvider=Postgres \
+  ConnectionStrings__PostgresAppConnection="Host=unused;Database=unused_app" \
+  ConnectionStrings__PostgresAuthConnection="Host=unused;Database=unused_auth"
+dotnet ef migrations add <Name> --project Shared.Infrastructure --startup-project Shared.Infrastructure \
+  --context AppDbContext --output-dir Persistence/Migrations/Postgres \
+  --namespace Shared.Infrastructure.Persistence.Migrations.Postgres
+# for the accounts: --context AuthDbContext --output-dir Persistence/Migrations/Auth/Postgres \
+#   --namespace Shared.Infrastructure.Persistence.Migrations.Auth.Postgres
+dotnet ef migrations has-pending-model-changes --project Shared.Infrastructure \
+  --startup-project Shared.Infrastructure --context AppDbContext   # must say no changes
+```
+
+`MigrationSetModelTests` fails `Build & Test` when either set no longer matches the model, so a model change without
+its migration, or a snapshot merged by hand, cannot merge. Two PRs that each add a migration: the second merges
+`master`, deletes its own migration and designer files, and runs `migrations add` again, so the snapshot is
+regenerated rather than merged. Never edit `ModelSnapshot.cs` by hand. To undo a migration that has not merged, delete
+its two files and regenerate (`migrations remove` wants a database connection). `dotnet ef` writes a set's first
+snapshot under `Shared.Infrastructure/Shared/Infrastructure/...`; that happened once, at the cutover, and the files
+were moved into the folders above, where later runs update them in place.
+
+**A branch from before the cutover that still carries SQLite and SQL Server migrations:** merge `master`, delete the
+migration and designer files the branch added under the old folders (they no longer exist on `master`; do not restore
+a snapshot), then run the command above once. Raw SQL in a migration is PostgreSQL: identifiers in double quotes,
+`true` and `false` for booleans.
+
+How they are applied: on every start, `PostgresDatabaseStartup` (called from `Program.cs`) waits for the server, then
+runs `Database.MigrateAsync()` for both contexts and refuses a database that lacks a table or column of the model, or
+one built by `EnsureCreated` before the cutover. Readiness (`/health/ready`) reports pending migrations.
 
 Rules for writing a migration that is safe to deploy and to roll back:
 
-1. **Additive first (expand).** Add nullable columns, new tables, new indexes. The
-   previous image ignores them, so an image rollback works.
-2. **Backfill in the migration or in an idempotent startup step,** in batches if the
-   table is large. Past examples in this repo: the SSN scrub from event payloads and the
-   record-number repair.
-3. **Remove later (contract).** Drop or rename the old column in a later release, once no
-   deployed image reads it. A rename is an add, a copy and a later drop.
-4. **Mind SQLite's limits.** SQLite cannot alter or drop columns in place for many cases;
-   EF Core rebuilds the table (create new, copy, drop, rename). On a large table that is
-   slow, holds a write lock and needs free disk about the size of the table. Check the
-   generated migration for table rebuilds and test it on a copy of realistic size.
-5. **Keep both providers in step** in the same pull request, or state plainly in it that
-   SQL Server is being left behind. The integration tests run on in-memory SQLite and will
-   not catch a missing SQL Server migration.
-6. **Read models can be rebuilt; aggregates cannot.** A destructive change to a
-   read-model table is recoverable through the rebuild. A destructive change to an
-   aggregate table or the audit trail is not.
-7. **Never edit a migration that has shipped.** Add another.
+1. **Additive first (expand).** Add nullable columns, new tables, new indexes. The previous image ignores them, so an
+   image rollback works.
+2. **Backfill in the migration or in an idempotent startup step,** in batches if the table is large. Reference rows a
+   fresh database needs belong in the seeder or `HasData`, never only in a migration's SQL.
+3. **Remove later (contract).** Drop or rename the old column in a later release, once no deployed image reads it. A
+   rename is an add, a copy and a later drop.
+4. **Mind locks on PostgreSQL.** Adding a column with a constant default is instant; changing a column's type, or
+   adding a `NOT NULL` column without a default, rewrites the table under an exclusive lock. Check the generated SQL
+   (`dotnet ef migrations script`) for such steps and test them on a copy of realistic size.
+5. **Read models can be rebuilt; aggregates cannot.** A destructive change to a read-model table is recoverable
+   through the rebuild. A destructive change to an aggregate table or the audit trail is not.
+6. **Never edit a migration that has shipped.** Add another.
 
-Before deploying a migration to real data: take the application-consistent backup below,
-restore it locally, start the new image against the copy, and time the startup.
+Before deploying a migration to real data: take the backup below, restore it locally, start the new image against the
+copy, and time the startup.
 
 ## Back up
 
-What must be captured together: `app.db`, `auth.db`, the Data Protection keys, the
-mugshot files and `app.env`. A database without its mugshots or a restore without the
-keys is a partial restore.
+What must be captured together: the two PostgreSQL databases (`authority_app`, the records, and `authority_auth`,
+the accounts), the Data Protection keys, the mugshot files, `app.env` and `postgres.env`. A database without its
+mugshots or a restore without the keys is a partial restore. Since the 1.6D cutover the SQLite files on the `app-db`
+volume are the demo as it was before it (`auth.db` was read once by the account import); keep them until 1.6D PR 8.
 
 **What exists:** daily automatic Lightsail instance snapshots at 06:00 UTC, seven kept
 (see `provision-lightsail.ps1` and the deployment guide). They are crash-consistent
-whole-disk images held in the same AWS account and region.
+whole-disk images held in the same AWS account and region. PostgreSQL recovers from a
+crash-consistent copy of its data directory as from a power cut. `deploy.sh` also keeps
+`<name>_predeploy` and `authority_app_prereset` copies inside the cluster, which a lost
+volume takes with it.
 
 **Manual snapshot before a risky change** (from the guide):
 
@@ -245,24 +263,22 @@ aws lightsail create-instance-snapshot --instance-name authority-records \
   --instance-snapshot-name pre-change-<yyyymmdd>
 ```
 
-**Application-consistent copy of the databases** (from the guide; stops the app briefly):
+**Copy of the databases, with the app running** (not yet exercised). `pg_dump` reads one
+consistent snapshot of a database while the app writes; the two databases are dumped one
+after the other, so a change between the two is in one dump only:
 
 ```bash
 cd /opt/authority-records
-docker compose stop app
-docker run --rm -v authority-records_app-db:/db -v "$PWD":/out alpine \
-  tar czf /out/db-backup.tgz -C /db .
-docker compose start app
+(umask 077; docker compose exec -T db pg_dump -U postgres -Fc authority_app  > authority_app.dump)
+(umask 077; docker compose exec -T db pg_dump -U postgres -Fc authority_auth > authority_auth.dump)
 ```
 
-Extend the same pattern to `authority-records_app-keys` and
-`authority-records_app-uploads` when a complete set is needed, and copy `app.env`.
+The accounts dump holds every password hash and authenticator key: keep it mode 600, off
+shared storage, and delete it when done.
 
-**Online backup without stopping the app (not yet exercised).** SQLite supports a
-consistent copy of a live database through its backup API (`sqlite3 app.db ".backup
-'/out/app.db'"`) or `VACUUM INTO`. Copying the `.db` file with `cp` or `tar` while the app
-is writing is not safe, because the write-ahead log may hold committed pages. The runtime
-image has no `sqlite3` binary; run one from a throwaway container that mounts the volume.
+Copy `authority-records_app-keys` and `authority-records_app-uploads` with a throwaway
+container (`docker run --rm -v authority-records_app-keys:/v -v "$PWD":/out alpine tar czf
+/out/keys.tgz -C /v .`), and `app.env` and `postgres.env`, when a complete set is needed.
 
 What a demo does not need and an agency would (details in `agency-readiness.md`): copies
 held off the host and outside the account, encrypted, taken more often than daily, with
@@ -273,20 +289,26 @@ retention matching the agency's records schedule, and a tested restore.
 **Whole instance (from the guide):** create a new instance from a snapshot in the
 Lightsail console, then move the static IP to it. Everything since the snapshot is lost.
 
-**Databases only (not yet exercised):**
+**A database from a dump (not yet exercised):**
 
-1. Take a fresh backup of the current state first, even if it is broken.
+1. Take a fresh dump of the current state first, even if it is broken.
 2. `docker compose stop app`.
-3. Replace the contents of the `app-db` volume with the backup set, removing any `-wal`
-   and `-shm` files left from the broken state so they are not replayed over the restored
-   file.
-4. Restore keys and uploads from the same backup set if they are affected.
-5. `docker compose start app`, watch the logs for migrations (an older backup will be
-   migrated forward by the current image).
+3. Re-create the database and restore into it, as its owner `authority` (the cluster's
+   default collation is the ICU `en-US` the app expects):
+
+   ```bash
+   docker compose exec -T db dropdb   -U postgres --force --if-exists authority_app
+   docker compose exec -T db createdb -U postgres -O authority authority_app
+   docker compose exec -T db pg_restore -U postgres -d authority_app --no-owner --role=authority < authority_app.dump
+   ```
+
+   The same for `authority_auth` if it is affected. Restoring the accounts without the
+   records (or the reverse) is fine for the demo; an agency restores both from one set.
+4. Restore keys and uploads from the same set if they are affected.
+5. `docker compose start app` and watch the logs: an older dump is migrated forward by the
+   current image, and the start refuses a database that lacks a table or column.
 6. Rebuild read models from the Admin read-model rebuild page, and verify as after a
    deploy.
-
-Ownership matters: the app runs as a non-root user and must own the restored files.
 
 **Restore drill.** A backup that has never been restored is a hope. For any deployment
 holding real records, restore the latest backup to a scratch machine on a schedule, start
