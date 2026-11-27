@@ -161,6 +161,19 @@ public sealed class AdminServiceAuditProxyTests : IDisposable
     }
 
     [Fact]
+    public async Task The_audit_log_viewers_own_lookups_are_recorded_as_reading_the_audit_log()
+    {
+        // An Admin row would show every audit.read holder when someone opened the log (D20); AuditRead rows are hidden.
+        await _host.CreateUserAsync("officer@example.test");
+
+        using (AdminCallAuditRecorder.RecordAsAuditRead())
+            await Users(Super()).GetAllAsync();
+        await Users(Super()).GetAllAsync();
+
+        Assert.Equal([AuditCategories.AuditRead, AuditCategories.Of(AuditKind.Admin)], _rows.Entries.Select(e => e.Category));
+    }
+
+    [Fact]
     public async Task A_read_that_answers_no_is_a_successful_read()
     {
         var user = await _host.CreateUserAsync("officer@example.test");

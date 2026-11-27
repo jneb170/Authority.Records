@@ -511,9 +511,10 @@ public sealed class AuditBehaviorTests
     }
 
     [Fact]
-    public async Task A_search_names_every_record_it_returned_and_a_list_its_page()
+    public async Task A_search_or_a_list_names_every_record_it_returned()
     {
-        // An unpaged search (the name picker) shows everything it found; a list shows a page.
+        // An unpaged search (the name picker) shows everything it found, and so does an unpaged list (the dashboard map,
+        // a case queue of 500); a paged list returns only its page, so it names that.
         var found = Enumerable.Range(0, 450).Select(i => new Item(Guid.NewGuid(), i)).ToList();
 
         await Run(new SearchThing("Doe", Ssn: null, Photo: null), (IReadOnlyList<Item>)found);
@@ -521,7 +522,7 @@ public sealed class AuditBehaviorTests
 
         Assert.Equal([450, 450], _writer.Entries.Select(e => e.ResultCount!.Value));
         Assert.Equal(found.Select(i => i.GetAuditSubject()), _writer.Entries[0].Subjects);
-        Assert.Equal(Modules.Records.Application.Common.Paging.ListPaging.MaxPageSize, _writer.Entries[1].Subjects.Count);
+        Assert.Equal(found.Select(i => i.GetAuditSubject()), _writer.Entries[1].Subjects);
     }
 
     [Fact]

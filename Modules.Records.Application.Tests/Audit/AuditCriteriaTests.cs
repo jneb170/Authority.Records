@@ -163,6 +163,19 @@ public sealed class AuditCriteriaTests
     }
 
     [Fact]
+    public void An_id_written_as_text_is_kept_whole()
+    {
+        // About one GUID in 34 holds a nine- or ten-digit run in its last group.
+        const string userId = "6727b50c-bbac-4395-a6e8-a0643870660e";
+
+        var json = AuditCriteria.SerializeArguments([("userId", userId)], new NoAuditIdentifierTokenizer());
+
+        Assert.Equal(userId, JsonDocument.Parse(json).RootElement.GetProperty("UserId").GetString());
+        Assert.Equal("Smith [PHONE]", JsonDocument.Parse(AuditCriteria.SerializeArguments(
+            [("remark", "Smith 0643870660")], new NoAuditIdentifierTokenizer())).RootElement.GetProperty("Remark").GetString());
+    }
+
+    [Fact]
     public void Two_reads_that_differ_only_in_a_masked_list_are_told_apart()
     {
         // The comparison digest once turned any list into its type name, so these would have coalesced as one read.

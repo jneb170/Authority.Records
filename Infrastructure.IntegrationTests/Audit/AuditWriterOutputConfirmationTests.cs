@@ -64,6 +64,28 @@ public sealed class AuditWriterOutputConfirmationTests : IDisposable
             .IgnoreQueryFilters().CountAsync(a => a.Category == AuditCategories.Of(AuditKind.Print)));
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(3)]
+    public async Task An_access_row_whose_own_insert_fails_leaves_its_output_prepared(int subjects)
+    {
+        // The row's insert itself fails (its id is taken), after the writer has begun: an update run outside the row's
+        // transaction, before it or on its own, would leave the output Completed with no access row.
+        await using var provider = await BuildAsync();
+        var prepared = await PrepareAsync(provider);
+        var entry = Entry(subjects, [prepared]);
+        using (var scope = provider.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.AuditLogReadModels.Add(Modules.Records.Application.ReadModels.AuditLogReadModel.CreateAccess(entry with { Subjects = [], ConfirmsOutputs = [] }, null));
+            await db.SaveChangesAsync();
+        }
+
+        await Assert.ThrowsAnyAsync<Exception>(() => WriteAsync(provider, entry));
+
+        Assert.Equal(RecordOutputs.Prepared, await OutcomeAsync(provider, prepared));
+    }
+
     [Fact]
     public async Task A_refused_output_is_never_completed()
     {

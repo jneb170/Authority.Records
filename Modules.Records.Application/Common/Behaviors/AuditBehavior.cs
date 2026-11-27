@@ -216,10 +216,10 @@ public sealed class AuditBehavior<TRequest, TResponse>(
         int? resultCount = null;
         if (exception is null && rule.Kind is AuditKind.Search or AuditKind.List or AuditKind.Export or AuditKind.View or AuditKind.AuditRead)
         {
-            // D12: a search or an export names every record it returned or holds (up to the largest export an agency
-            // may allow); a list the records of the page it showed; a view extra records only when its response names
-            // them (IAuditSubjects); an audit read only how many it returned.
-            var cap = rule.Kind == AuditKind.List ? ListPaging.MaxPageSize : MaxSubjects;
+            // D12: a search, an export or a list names every record it returned, held or showed (up to the largest export
+            // an agency may allow): a paged list a page, an unpaged one (the dashboard map, a case queue) all of it. A view
+            // names extra records only when its response names them (IAuditSubjects); an audit read only how many.
+            var cap = MaxSubjects;
             var (returned, count) = AuditRequestRule.ResponseSubjects(
                 response, cap, itemsToo: rule.Kind is AuditKind.Search or AuditKind.Export or AuditKind.List);
             if (rule.Kind is AuditKind.Search or AuditKind.List or AuditKind.AuditRead)

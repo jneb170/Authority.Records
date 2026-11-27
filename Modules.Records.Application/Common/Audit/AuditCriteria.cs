@@ -276,6 +276,10 @@ public static partial class AuditCriteria
 
     private static string ScrubAndCut(string typed, IAuditIdentifierTokenizer tokenizer)
     {
+        // An id written as text (a user id) is kept: its last group can hold a ten-digit run that is not a phone number.
+        if (Guid.TryParse(typed, out _))
+            return typed;
+
         // Scrubbed whole, then cut: a cut first could leave most of a run that crossed it.
         var kept = ScrubFreeText(typed, tokenizer);
         return kept.Length > MaxStringLength ? kept[..MaxStringLength] + "…" : kept;
