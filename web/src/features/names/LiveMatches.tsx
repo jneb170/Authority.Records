@@ -7,7 +7,7 @@ import { ApiProblem, ProblemCodes } from '../../api/problems';
 import { Button } from '../../components/Button';
 import { StatusMessage } from '../../components/StatusMessage';
 import { findMatches, type FindNameMatchesRequest } from './api';
-import { MatchCard, type MatchCandidate } from './DuplicateReview';
+import { MatchCard, MatchList, type MatchCandidate } from '../../components/DuplicateReview';
 import type { NameFormValues } from './nameForm';
 import styles from './names.module.css';
 
@@ -96,7 +96,7 @@ export function LiveMatches({ values, onUse }: { values: NameFormValues; onUse: 
         </StatusMessage>
       )}
       {matches.length > 0 && (
-        <ul className={styles.matches}>
+        <MatchList>
           {matches.map((m) => (
             <MatchCard
               key={m.nameId}
@@ -104,7 +104,7 @@ export function LiveMatches({ values, onUse }: { values: NameFormValues; onUse: 
               actions={<Button onPress={() => onUse(m.nameId)}>Use this record</Button>}
             />
           ))}
-        </ul>
+        </MatchList>
       )}
     </section>
   );

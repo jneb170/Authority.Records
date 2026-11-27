@@ -134,6 +134,26 @@ public sealed class ChargeSeedLevelTests : IDisposable
         var offense = NibrsOffenses.Find("90Z")!;
         Assert.Equal(offense.GroupName, refusal.NibrsGroup);
         Assert.Equal("Society", refusal.CrimeAgainst);
+        // S.B. 1551 added (b-1) effective 2023-09-01; (a) has applied throughout (roadmap 1.2, section 2A).
+        Assert.Equal(citation == "38.02(b-1)" ? new DateOnly(2023, 9, 1) : null, refusal.EffectiveFrom);
+        Assert.Null(refusal.EffectiveTo);
+    }
+
+    [Fact]
+    public async Task Reseeding_GivesARowSeededWithoutAPeriodTheFilesPeriod()
+    {
+        await SeedAsync(File.ReadAllText(SeedFilePath()));
+        await using (var db = NewDb())
+        {
+            var row = await db.Charges.SingleAsync(c => c.OffenseName == RefusalByDetainedDriver);
+            row.SetEffectivePeriod(null, null);
+            await db.SaveChangesAsync();
+        }
+
+        await SeedAsync(File.ReadAllText(SeedFilePath()));
+
+        await using var check = NewDb();
+        Assert.Equal(new DateOnly(2023, 9, 1), (await check.Charges.SingleAsync(c => c.OffenseName == RefusalByDetainedDriver)).EffectiveFrom);
     }
 
     [Fact]

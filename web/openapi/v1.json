@@ -906,6 +906,22 @@
         ],
         "type": "object"
       },
+      "ChargeInEffectDto": {
+        "properties": {
+          "chargeId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "inEffect": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "chargeId",
+          "inEffect"
+        ],
+        "type": "object"
+      },
       "CitationExportRequest": {
         "properties": {
           "descending": {
@@ -8293,6 +8309,52 @@
           }
         },
         "summary": "Search the agency's active charges, as the charge picker does",
+        "tags": [
+          "Lookups"
+        ]
+      }
+    },
+    "/api/v1/charges/in-effect": {
+      "get": {
+        "description": "Repeat ids for each charge (?on=2024-06-15&ids=...&ids=...), 1 to 100 of them. A screen shows its \"not in effect\" warning from this rather than from a charge's raw dates: a row of the first state list the agency imported counts as in effect before that list's date. Charges outside the agency's catalog are left out.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "on",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ids",
+            "schema": {
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "type": "array"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ChargeInEffectDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Whether each of these charges was in effect on an offense date, by the rule a report's save applies",
         "tags": [
           "Lookups"
         ]

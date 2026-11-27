@@ -25,6 +25,7 @@ public sealed class ReviewFreezeCoverageTests
         [typeof(CaseFilingPacket)] = "part of the case, not the report",
         [typeof(CaseFilingExport)] = "part of the case, not the report",
         [typeof(MugshotLink)] = "owned by a name or an arrest only (MugshotOwnerTypes has no incident)",
+        [typeof(ProtectionOrder)] = "a court's order the agency received, its own record: naming the incident it arose from never changes the report (roadmap 1.18)",
     };
 
     [Fact]
