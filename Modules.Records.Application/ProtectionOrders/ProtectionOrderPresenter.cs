@@ -187,7 +187,7 @@ internal sealed class ProtectionOrderPresenter
             order.GetProtectedParties().Select(p => Summary(p.NameId)).ToList());
     }
 
-    public ProtectionOrderOnNameDto ToOnName(ProtectionOrder order, ProtectionOrderPartyRole role)
+    public ProtectionOrderOnNameDto ToOnName(ProtectionOrder order, ProtectionOrderPartyRole role, IReadOnlySet<Guid> personNameIds)
     {
         var (status, soon) = StatusOf(order);
         return new ProtectionOrderOnNameDto(
@@ -202,9 +202,10 @@ internal sealed class ProtectionOrderPresenter
             order.ExpiryKind,
             order.ExpiresOn,
             order.ExpiresAtTime,
-            order.Parties.Where(p => p.Role != role).Select(p => Summary(p.NameId)).ToList(),
+            order.Parties.Where(p => p.Role != role && !personNameIds.Contains(p.NameId)).Select(p => Summary(p.NameId)).ToList(),
             order.Conditions.Select(c => Label(c.ConditionId) ?? NcicProtectionOrderConditions.NcicCodeFor(ValueOf(c.ConditionId) ?? string.Empty)).ToList(),
-            order.Places.Select(ToPlaceDto).ToList());
+            order.Places.Select(ToPlaceDto).ToList(),
+            MergeAdvisories(order).ToList());
     }
 
     private ProtectionOrderPartyDto ToPartyDto(ProtectionOrderParty party)

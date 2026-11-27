@@ -136,7 +136,8 @@ public sealed record ProtectionOrderOnNameDto(
     TimeOnly? ExpiresAtTime,
     IReadOnlyList<ProtectionOrderNameSummaryDto> OtherParties,
     IReadOnlyList<string> Conditions,
-    IReadOnlyList<ProtectionOrderPlaceDto> Places) : IAuditSubject
+    IReadOnlyList<ProtectionOrderPlaceDto> Places,
+    IReadOnlyList<ProtectionOrderAdvisoryDto> Advisories) : IAuditSubject
 {
     public AuditSubject GetAuditSubject() => AuditSubject.ById(AuditSubjects.ProtectionOrder, Id);
 }

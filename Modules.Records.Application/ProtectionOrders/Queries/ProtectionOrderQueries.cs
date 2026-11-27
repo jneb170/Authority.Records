@@ -299,7 +299,13 @@ public sealed class GetProtectionOrdersForNameHandler : IRequestHandler<GetProte
         var agency = await ProtectionOrderAgency.ReadAsync(_db, _tenant.GetAgencyId(), cancellationToken);
         var presenter = await ProtectionOrderPresenter.LoadAsync(_db, agency, orders, DateTime.UtcNow, cancellationToken);
         return orders
-            .Select(o => presenter.ToOnName(o, o.Parties.First(p => nameIds.Contains(p.NameId)).Role))
+            // A person on both sides of an order (two names merged, D28) is shown as restrained: the safer reading for an
+            // officer. The order's own agency is advised to correct it.
+            .Select(o => presenter.ToOnName(o,
+                o.Parties.Any(p => p.Role == ProtectionOrderPartyRole.Restrained && nameIds.Contains(p.NameId))
+                    ? ProtectionOrderPartyRole.Restrained
+                    : ProtectionOrderPartyRole.Protected,
+                nameIds))
             .OrderByDescending(o => o.InForce)
             .ThenBy(o => o.ExpiresOn is null ? 0 : 1)
             .ThenByDescending(o => o.ExpiresOn)

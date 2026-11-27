@@ -127,8 +127,21 @@ internal static class ProtectionOrderRules
             .Where(n => n.Id == nameId)
             .Select(n => n.DateOfBirth)
             .FirstOrDefaultAsync(cancellationToken);
-        var age = PersonAge.On(dateOfBirth, order.IssuedOn.ToDateTime(TimeOnly.MinValue));
-        return age is { } years && years < agency.AdultCriminalAge;
+        return IsJuvenile(agency, order, dateOfBirth);
+    }
+
+    private static bool IsJuvenile(ProtectionOrderAgency agency, ProtectionOrder order, DateTime? dateOfBirth) =>
+        PersonAge.On(dateOfBirth, order.IssuedOn.ToDateTime(TimeOnly.MinValue)) is { } years && years < agency.AdultCriminalAge;
+
+    /// <summary>
+    /// Works the juvenile flag out from a date of birth the caller already holds: a merge's survivor, whose merged fields
+    /// are not saved yet (D24). Read with the order's own agency's settings.
+    /// </summary>
+    public static async Task RefreshJuvenileAsync(
+        IApplicationDbContext db, ProtectionOrder order, DateTime? restrainedDateOfBirth, CancellationToken cancellationToken)
+    {
+        var agency = await ProtectionOrderAgency.ReadAsync(db, order.AgencyId, cancellationToken);
+        order.SetRestrainedPersonIsJuvenile(IsJuvenile(agency, order, restrainedDateOfBirth));
     }
 
     /// <summary>

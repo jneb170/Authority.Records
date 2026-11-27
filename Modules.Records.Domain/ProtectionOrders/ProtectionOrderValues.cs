@@ -134,6 +134,35 @@ public sealed record PostalAddress(
     }
 
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    /// <summary>
+    /// True when two addresses name the same street address in the same city, however they are written: case,
+    /// punctuation, spacing and the usual suffix and direction words ("Street" and "St", "North" and "N") are ignored.
+    /// A false "no" here would show a victim's address (D11), so the comparison leans to "same".
+    /// </summary>
+    public static bool SamePlace(PostalAddress a, PostalAddress b) =>
+        Canonical(a.Street) is { Length: > 0 } street && street == Canonical(b.Street)
+        && Canonical(a.City) == Canonical(b.City);
+
+    private static readonly IReadOnlyDictionary<string, string> Abbreviations = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["STREET"] = "ST", ["AVENUE"] = "AVE", ["AV"] = "AVE", ["ROAD"] = "RD", ["DRIVE"] = "DR", ["LANE"] = "LN",
+        ["BOULEVARD"] = "BLVD", ["COURT"] = "CT", ["PLACE"] = "PL", ["CIRCLE"] = "CIR", ["PARKWAY"] = "PKWY",
+        ["HIGHWAY"] = "HWY", ["TERRACE"] = "TER", ["TRAIL"] = "TRL", ["WAY"] = "WAY", ["SQUARE"] = "SQ",
+        ["NORTH"] = "N", ["SOUTH"] = "S", ["EAST"] = "E", ["WEST"] = "W",
+        ["NORTHEAST"] = "NE", ["NORTHWEST"] = "NW", ["SOUTHEAST"] = "SE", ["SOUTHWEST"] = "SW",
+        ["APARTMENT"] = "APT", ["SUITE"] = "STE", ["NUMBER"] = "NO",
+    };
+
+    private static string Canonical(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return string.Empty;
+        var words = new string(value.ToUpperInvariant().Select(c => char.IsLetterOrDigit(c) ? c : ' ').ToArray())
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .Select(w => Abbreviations.TryGetValue(w, out var short_) ? short_ : w);
+        return string.Join(' ', words);
+    }
 }
 
 /// <summary>

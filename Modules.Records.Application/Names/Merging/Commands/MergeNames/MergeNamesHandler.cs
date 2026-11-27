@@ -7,6 +7,7 @@ using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.ProtectionOrders;
 
 namespace Modules.Records.Application.Names.Merging.Commands.MergeNames;
 
@@ -96,14 +97,31 @@ public sealed class MergeNamesHandler : IRequestHandler<MergeNamesCommand, Merge
             .ToListAsync(cancellationToken);
         foreach (var order in orders)
         {
-            if (order.Names(survivorId))
-                continue;
             var timeout = await locks.TimeoutForAsync(order.AgencyId, cancellationToken);
+            if (order.Names(survivorId))
+            {
+                // Left alone, but an order open for editing stops the merge as a moved one would, so the outcome is the
+                // same whether or not the order also names the survivor.
+                locks.Move(order.AgencyId, () => order.EnsureFreeForNameMove(userId, timeout));
+                continue;
+            }
             var partyId = Guid.Empty;
             locks.Move(order.AgencyId, () => partyId = order.MoveNameLink(retiredId, survivorId, merge.Id, null, userId, timeout));
             merge.Record(NameMergeEntryKinds.ProtectionOrderParty, partyId, order.Id.ToString("D"));
-            await ProtectionOrderRules.RefreshJuvenileAfterNameMoveAsync(_db, order, partyId, cancellationToken);
         }
+
+        // D24: every order now restraining the survivor (moved here, or already on it) is worked out again from the
+        // survivor's date of birth as merged, which is not saved yet.
+        var restrainingSurvivor = orders.Where(o => o.GetRestrainedParty().NameId == survivorId)
+            .Concat(await _db.ProtectionOrders
+                .IgnoreQueryFilters([QueryFilterNames.Agency, QueryFilterNames.SoftDelete])
+                .Where(o => o.JurisdictionId == jurisdictionId
+                            && o.Parties.Any(p => p.NameId == survivorId && p.Role == ProtectionOrderPartyRole.Restrained))
+                .ToListAsync(cancellationToken))
+            .DistinctBy(o => o.Id)
+            .ToList();
+        foreach (var order in restrainingSurvivor)
+            await ProtectionOrderRules.RefreshJuvenileAsync(_db, order, survivor.DateOfBirth, cancellationToken);
 
         // Current involvements only: unlinked ones are history of what the report once said.
         var involvements = await _db.NameInvolvements

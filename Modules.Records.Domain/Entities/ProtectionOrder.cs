@@ -178,9 +178,7 @@ public sealed class ProtectionOrder : LockableAggregateRoot<ProtectionOrder>, IM
     /// </summary>
     public bool RestrainedAddressIsProtected() =>
         GetRestrainedAddress() is { Street: not null } restrained
-        && _protectedContacts.Any(c => c.GetAddress() is { Street: not null } address
-                                       && string.Equals(address.Street, restrained.Street, StringComparison.OrdinalIgnoreCase)
-                                       && string.Equals(address.City, restrained.City, StringComparison.OrdinalIgnoreCase));
+        && _protectedContacts.Any(c => c.GetAddress() is { Street: not null } address && PostalAddress.SamePlace(address, restrained));
 
     /// <summary>True when any confidential detail is recorded, so a reader without the permission can be told it exists.</summary>
     public bool HasConfidentialDetails() =>
@@ -345,6 +343,10 @@ public sealed class ProtectionOrder : LockableAggregateRoot<ProtectionOrder>, IM
         AddDomainEvent(new ProtectionOrderPartyNameMovedDomainEvent(Id, party.Id, fromNameId, toNameId, mergeId, reason, userId));
         return party.Id;
     }
+
+    /// <summary>Refuses a name move while another user has the order open, as <see cref="MoveNameLink"/> does.</summary>
+    public void EnsureFreeForNameMove(Guid userId, TimeSpan lockTimeout) =>
+        EnsureNotLockedByAnother(userId, lockTimeout, "A record linked to one of these names");
 
     /// <summary>True when a party of the order is linked to <paramref name="nameId"/>.</summary>
     public bool Names(Guid nameId) => _parties.Any(p => p.NameId == nameId);
@@ -514,8 +516,9 @@ public sealed class ProtectionOrder : LockableAggregateRoot<ProtectionOrder>, IM
         foreach (var removed in _parties.Except(kept).ToList())
         {
             _parties.Remove(removed);
-            if (_protectedContacts.RemoveAll(c => c.PartyId == removed.Id) > 0)
+            if (_protectedContacts.Any(c => c.PartyId == removed.Id && !c.IsEmpty()))
                 _confidentialRemoved.Add("ProtectedContacts");
+            _protectedContacts.RemoveAll(c => c.PartyId == removed.Id);
         }
     }
 

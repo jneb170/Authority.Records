@@ -53,7 +53,13 @@ public sealed class UpdateProtectionOrderHandler : IRequestHandler<UpdateProtect
         var order = await ProtectionOrderRules.FindAsync(_db, request.ProtectionOrderId, cancellationToken);
         order.EnsureVersion(request.ExpectedVersion, "protection order");
         var agency = await ProtectionOrderAgency.ReadAsync(_db, order.AgencyId, cancellationToken);
-        var (details, typeValue) = await ProtectionOrderRules.ResolveAsync(_db, _tenant, agency, request.Details, order, cancellationToken);
+
+        // The order's own view withholds a restrained address that is a protected person's (D11), so an edit made from
+        // it sends none: that keeps the stored address, never clears it. Replacing it with another address still works.
+        var input = request.Details.RestrainedAddress is null && order.RestrainedAddressIsProtected()
+            ? request.Details with { RestrainedAddress = order.GetRestrainedAddress() }
+            : request.Details;
+        var (details, typeValue) = await ProtectionOrderRules.ResolveAsync(_db, _tenant, agency, input, order, cancellationToken);
 
         order.Update(details, _modification, agency.Today(DateTime.UtcNow));
         order.SetRestrainedPersonIsJuvenile(await ProtectionOrderRules.RestrainedPersonIsJuvenileAsync(_db, agency, order, cancellationToken));

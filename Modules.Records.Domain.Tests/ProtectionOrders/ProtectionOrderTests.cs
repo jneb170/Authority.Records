@@ -163,6 +163,33 @@ public sealed class ProtectionOrderTests
     }
 
     [Fact]
+    public void Removing_a_party_whose_details_were_cleared_is_not_a_confidential_change()
+    {
+        var order = Create();
+        var victimParty = order.GetProtectedParties().Single();
+        order.UpdateConfidentialDetails([new(victimParty.Id, null, "555-0100", null, null, null)], [], Context);
+        order.UpdateConfidentialDetails([], [], Context); // cleared
+        order.ClearDomainEvents();
+
+        order.Update(Details(parties:
+        [
+            new(order.GetRestrainedParty().Id, ProtectionOrderPartyRole.Restrained, Restrained),
+            new(null, ProtectionOrderPartyRole.Protected, Guid.NewGuid()),
+        ], places: [new(order.Places.Single().Id, ProtectionOrderPlaceKind.Residence, 500, DistanceUnit.Feet)]), Context, Today);
+
+        Assert.DoesNotContain(order.DomainEvents, e => e is ProtectionOrderConfidentialDetailsUpdatedDomainEvent);
+    }
+
+    [Theory]
+    [InlineData("100 Elm St", "Springfield", "100 ELM STREET.", "springfield ", true)]
+    [InlineData("12 North Main Avenue", "Austin", "12 n main ave", "AUSTIN", true)]
+    [InlineData("100 Elm St", "Springfield", "102 Elm St", "Springfield", false)]
+    [InlineData("100 Elm St", "Springfield", "100 Elm St", "Shelbyville", false)]
+    public void Two_ways_of_writing_one_address_are_the_same_place(string street, string city, string otherStreet, string otherCity, bool same) =>
+        Assert.Equal(same, PostalAddress.SamePlace(
+            new PostalAddress(street, city, null, null, null, null), new PostalAddress(otherStreet, otherCity, null, null, null, null)));
+
+    [Fact]
     public void A_party_cannot_become_another_person()
     {
         var order = Create();
