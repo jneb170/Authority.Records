@@ -73,11 +73,13 @@ by unit or owner, and no record-level restrictions for juvenile, sealed or sensi
 every agency user can read every record in the agency.
 The audit trail records changes and, since roadmap 1.4 PR 3, every request: views,
 searches with their redacted criteria, lists, prints, exports and every refused or failed
-attempt, with the source, client address and session. Sign-ins are not recorded yet.
+attempt, with the source, client address and session, and since PR 4a every sign-in, refused
+attempt, second step, sign-out and revoked session. Account changes are not recorded yet.
 
 Additional operations-side audit gaps:
 
-- Sign-in successes and failures are not written to the audit trail.
+- Account changes (users, roles, memberships) are not written to the audit trail yet (1.4 PR 4b).
+- The web sign-in pages have no rate limit (the API's sign-in has one), so a flood of attempts writes one audit row each (roadmap 1.5).
 - Audit rows live in the same database file as the data they describe, with no
   tamper-evidence and no alert if audit writing fails.
 - No stated audit retention. Do not let outbox or log cleanup jobs touch audit tables.
