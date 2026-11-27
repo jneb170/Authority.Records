@@ -81,6 +81,13 @@ vi.mock('./api', async (original) => ({
         page: {
           items: [
             {
+              id: 'aaaa0000-0000-4000-8000-0000000000ff',
+              recordNumber: 10099,
+              status: 'Voided',
+              reviewStatus: 'None',
+              details: { incidentNum: '26-000999', description: 'Voided report' },
+            },
+            {
               id: incB,
               recordNumber: 10022,
               status: 'Open',
@@ -566,6 +573,15 @@ describe('the arrest record', () => {
     // The server names no incident: the screen says which staged link waits for review.
     expect(await screen.findByText(/Waiting for review: 26-000222/)).toBeInTheDocument();
     expect(screen.getByText('To be linked on save')).toBeInTheDocument();
+  });
+
+  it('does not offer a Voided incident to link', async () => {
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    await userEvent.type(screen.getByRole('combobox', { name: 'Link an incident' }), '26');
+    expect(await screen.findByRole('option', { name: /26-000222/ })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /26-000999/ })).toBeNull();
   });
 
   it('keeps keyboard focus on the row a staging button changed, and announces it', async () => {

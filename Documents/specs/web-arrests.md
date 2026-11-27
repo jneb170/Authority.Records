@@ -230,6 +230,8 @@ column:
     linked.
   - In edit mode (PR 3), "Link incident" searches `/incidents/search`, and the primary has no Remove, because the
     server refuses it. Making another linked incident primary is one action.
+  - A Voided incident is not offered, in this picker or the new-arrest one: linking to one is refused (the conductor's
+    ruling, 2026-11-27). The filter is the client's until the search has its own; a refusal still shows here.
 - **Narratives** (PR 5): see [Narratives](#narratives). Until then the section lists them read-only.
 - **A record type the user cannot read is not rendered at all** (the conductor's rule from QA, 2026-11-26): its
   module switched off for the agency, or its read permission missing, both of which `/auth/me` reports as a missing
