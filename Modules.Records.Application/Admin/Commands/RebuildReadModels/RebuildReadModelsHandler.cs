@@ -104,8 +104,7 @@ public sealed class RebuildReadModelsHandler
             .Select(n => NameReadModel.From(n, primaryMugshotUrls.GetValueOrDefault((MugshotOwnerTypes.Name, n.Id))))
             .ToList();
 
-        _db.NameReadModels.AddRange(nameReadModels);
-        await _db.SaveChangesAsync(cancellationToken);
+        await AddRebuiltRowsAsync(_db.NameReadModels, nameReadModels, row => row.Id, jid, cancellationToken);
 
         // ── 2a. Rebuild name match keys (search before create) ───────────────
         var stateIdTypeIds = await NameMatchKeyLoader.StateIdTypeIdsAsync(_db, jid, cancellationToken);
@@ -129,8 +128,7 @@ public sealed class RebuildReadModelsHandler
             .Select(a => ArrestReadModel.From(a, primaryMugshotUrls.GetValueOrDefault((MugshotOwnerTypes.Arrest, a.Id))))
             .ToList();
 
-        _db.ArrestReadModels.AddRange(arrestReadModels);
-        await _db.SaveChangesAsync(cancellationToken);
+        await AddRebuiltRowsAsync(_db.ArrestReadModels, arrestReadModels, row => row.Id, jid, cancellationToken);
 
         // ── 4. Rebuild Citations ─────────────────────────────────────────────
         var citations = await _db.Citations
@@ -141,8 +139,7 @@ public sealed class RebuildReadModelsHandler
 
         var citationReadModels = citations.Select(CitationReadModel.From).ToList();
 
-        _db.CitationReadModels.AddRange(citationReadModels);
-        await _db.SaveChangesAsync(cancellationToken);
+        await AddRebuiltRowsAsync(_db.CitationReadModels, citationReadModels, row => row.Id, jid, cancellationToken);
 
         // ── 5. Rebuild Incidents (include soft-deleted — they stay in read model as IsDeleted=true) ──
         var incidents = await _db.AllIncidentsWithDeleted
@@ -172,8 +169,7 @@ public sealed class RebuildReadModelsHandler
                 citationCountByIncident.GetValueOrDefault(i.Id)))
             .ToList();
 
-        _db.IncidentReadModels.AddRange(incidentReadModels);
-        await _db.SaveChangesAsync(cancellationToken);
+        await AddRebuiltRowsAsync(_db.IncidentReadModels, incidentReadModels, row => row.Id, jid, cancellationToken);
 
         // ── 5b. Rebuild Cases (every agency's, like the incidents they hang off) ──
         var cases = await _db.Cases
@@ -194,8 +190,7 @@ public sealed class RebuildReadModelsHandler
                 }))
             .ToList();
 
-        _db.CaseReadModels.AddRange(caseReadModels);
-        await _db.SaveChangesAsync(cancellationToken);
+        await AddRebuiltRowsAsync(_db.CaseReadModels, caseReadModels, row => row.Id, jid, cancellationToken);
 
         // ── 6. Rebuild Arrest Links ──────────────────────────────────────────
         var arrestLinks = await _db.IncidentArrestLinks
@@ -218,8 +213,7 @@ public sealed class RebuildReadModelsHandler
                 linkedAtUtc:           l.LinkedAtUtc);
         }).ToList();
 
-        _db.IncidentArrestLinkReadModels.AddRange(arrestLinkReadModels);
-        await _db.SaveChangesAsync(cancellationToken);
+        await AddRebuiltRowsAsync(_db.IncidentArrestLinkReadModels, arrestLinkReadModels, row => row.Id, jid, cancellationToken);
 
         // ── 7. Rebuild Citation Links ────────────────────────────────────────
         var citationLinks = await _db.IncidentCitationLinks
@@ -240,8 +234,7 @@ public sealed class RebuildReadModelsHandler
                 linkedAtUtc:           l.LinkedAtUtc);
         }).ToList();
 
-        _db.IncidentCitationLinkReadModels.AddRange(citationLinkReadModels);
-        await _db.SaveChangesAsync(cancellationToken);
+        await AddRebuiltRowsAsync(_db.IncidentCitationLinkReadModels, citationLinkReadModels, row => row.Id, jid, cancellationToken);
 
         // ── 8. Rebuild Mugshots ────────────────────────────────────────────────
         var mugshotReadModels = mugshots.Select(m => MugshotReadModel.Create(
@@ -257,8 +250,7 @@ public sealed class RebuildReadModelsHandler
             m.CreatedBy,
             m.CreatedAt)).ToList();
 
-        _db.MugshotReadModels.AddRange(mugshotReadModels);
-        await _db.SaveChangesAsync(cancellationToken);
+        await AddRebuiltRowsAsync(_db.MugshotReadModels, mugshotReadModels, row => row.Id, jid, cancellationToken);
 
         // ── 9. Rebuild Mugshot Links ──────────────────────────────────────────
         var mugshotLinkReadModels = mugshotLinks.Select(l => MugshotLinkReadModel.Create(
@@ -271,8 +263,7 @@ public sealed class RebuildReadModelsHandler
             l.DisplayOrder,
             l.LinkedAtUtc)).ToList();
 
-        _db.MugshotLinkReadModels.AddRange(mugshotLinkReadModels);
-        await _db.SaveChangesAsync(cancellationToken);
+        await AddRebuiltRowsAsync(_db.MugshotLinkReadModels, mugshotLinkReadModels, row => row.Id, jid, cancellationToken);
 
         // ── 10. Rebuild involvements (every index, every agency) ─────────────
         // Unlinked involvements are soft-deleted and stay out of the read model.
@@ -299,8 +290,7 @@ public sealed class RebuildReadModelsHandler
             .Select(InvolvementProjectionHandler.ToReadModel)
             .ToList();
 
-        _db.InvolvementReadModels.AddRange(involvementReadModels);
-        await _db.SaveChangesAsync(cancellationToken);
+        await AddRebuiltRowsAsync(_db.InvolvementReadModels, involvementReadModels, row => row.Id, jid, cancellationToken);
 
         // ── 11. Rebuild the property index (every agency's items) ────────────
         // Agency filter off: an item that cannot be told apart is its agency's only (roadmap 1.10,
@@ -314,8 +304,7 @@ public sealed class RebuildReadModelsHandler
             .AsNoTracking()
             .Where(p => p.JurisdictionId == jid)
             .ToListAsync(cancellationToken);
-        _db.PropertyItemReadModels.AddRange(propertyItems.Select(PropertyItemReadModel.From));
-        await _db.SaveChangesAsync(cancellationToken);
+        await AddRebuiltRowsAsync(_db.PropertyItemReadModels, propertyItems.Select(PropertyItemReadModel.From).ToList(), row => row.Id, jid, cancellationToken);
 
         // ── 12. Rebuild the vehicle index (every agency's vehicles) ──────────
         // Agency filter off: an unidentified vehicle is its agency's only (roadmap 1.9, D1), and the rebuild
@@ -330,8 +319,7 @@ public sealed class RebuildReadModelsHandler
             .Include(v => v.Plates)
             .Where(v => v.JurisdictionId == jid)
             .ToListAsync(cancellationToken);
-        _db.VehicleReadModels.AddRange(vehicles.Select(VehicleReadModel.From));
-        await _db.SaveChangesAsync(cancellationToken);
+        await AddRebuiltRowsAsync(_db.VehicleReadModels, vehicles.Select(VehicleReadModel.From).ToList(), row => row.Id, jid, cancellationToken);
 
         sw.Stop();
         return new RebuildReadModelsResult(
@@ -349,5 +337,44 @@ public sealed class RebuildReadModelsHandler
             PropertyItemsRebuilt:  propertyItems.Count,
             VehiclesRebuilt:       vehicles.Count,
             Elapsed:               sw.Elapsed);
+    }
+
+    /// <summary>How many times a type's rows are added before the rebuild gives up on them.</summary>
+    private const int MaxAddAttempts = 3;
+
+    /// <summary>
+    /// Adds a type's rebuilt rows. The projections keep running while the rebuild does: an event delivered after the
+    /// rows were cleared above may have added one of them again, from its record as it stood then (and a record's sync
+    /// checks it wrote the record's latest state). The rebuild keeps such a row and adds the others, rather than fail
+    /// on it and leave every type after this one empty until the next rebuild.
+    /// </summary>
+    private async Task AddRebuiltRowsAsync<TRow>(
+        DbSet<TRow> rows, IReadOnlyList<TRow> rebuilt, Func<TRow, Guid> idOf, Guid jurisdictionId,
+        CancellationToken cancellationToken)
+        where TRow : class
+    {
+        IReadOnlyList<TRow> adding = rebuilt;
+        for (var attempt = 1; ; attempt++)
+        {
+            rows.AddRange(adding);
+            try
+            {
+                await _db.SaveChangesAsync(cancellationToken);
+                return;
+            }
+            catch (DbUpdateException) when (attempt < MaxAddAttempts)
+            {
+                // Nothing of this save was written. Forget its rows, then add those no projection has added since.
+                foreach (var row in adding)
+                    _db.Detach(row);
+                var present = (await rows
+                        .IgnoreQueryFilters()
+                        .Where(row => EF.Property<Guid>(row, "JurisdictionId") == jurisdictionId)
+                        .Select(row => EF.Property<Guid>(row, "Id"))
+                        .ToListAsync(cancellationToken))
+                    .ToHashSet();
+                adding = rebuilt.Where(row => !present.Contains(idOf(row))).ToList();
+            }
+        }
     }
 }

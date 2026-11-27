@@ -6,14 +6,14 @@ namespace Modules.Records.Application.ReadModels;
 /// <summary>
 /// Runs a record's read-model sync until the row it wrote is the record's latest state. A sync reads the record, then
 /// writes its row; another save of the record can commit in between, and its own sync can write first, so the slower
-/// sync would leave the older state in the row until the outbox's later delivery (or, once delivered events are no
-/// longer delivered again, the record's next event). So after writing, the record's <c>Version</c> (persisted, one more
-/// for every event) is read again: if it has moved since the sync read the record, the sync runs again. A row another sync added
-/// first (two first deliveries of one record at once) is detached and the sync runs again, as a refresh of that row.
+/// sync would leave the older state in the row until the outbox's later delivery. So after writing, the record's
+/// <c>Version</c> (persisted, one more for every event) is read again: if it has moved since the sync read the record,
+/// the sync runs again. A row another sync added first (two first deliveries of one record at once) is detached and the
+/// sync runs again, as a refresh of that row.
 /// </summary>
 internal static class RecordReadModelSync
 {
-    /// <summary>How many times a sync runs before it leaves the record to its next event.</summary>
+    /// <summary>How many times a sync runs before it fails, and leaves its event to the outbox's later delivery.</summary>
     public const int MaxAttempts = 3;
 
     /// <param name="db">The projection's context.</param>

@@ -328,14 +328,7 @@ public sealed class ProjectionReplayTests : IDisposable
                 await db.CitationReadModels.AsNoTracking().SingleAsync(r => r.Id == citation.Id)));
     }
 
-    // ── Helpers ──────────────────────────────────────────────────────────────────────────────────────────────────
-
-    private Incident NewIncident(string description) => new IncidentFactory().Create(new CreateIncidentRequest
-    {
-        JurisdictionId = _jurisdictionId,
-        AgencyId = _agencyId,
-        Details = Details(description),
-    });
+    // ── The sync's re-check and retry ────────────────────────────────────────────────────────────────────────────
 
     [Fact]
     public async Task A_sync_that_read_the_record_before_a_newer_save_writes_the_newer_state_in_the_end()
@@ -344,7 +337,7 @@ public sealed class ProjectionReplayTests : IDisposable
         await SaveAsync(db => db.Incidents.Add(incident));
 
         // The save of "Older" projects; just before its sync writes the row, a save of "Newer" commits and its own sync
-        // writes first. The slower sync then writes the "Older" it read, and nothing delivers either event again.
+        // writes first. The slower sync then writes the "Older" it read, and the outbox's later delivery has not run.
         _beforeReadModelWrite.Arm(
             context => context.ChangeTracker.Entries<IncidentReadModel>().Any(e => e.State == EntityState.Modified),
             () => SaveAsync(async db => (await db.Incidents.SingleAsync(i => i.Id == incident.Id))
@@ -387,6 +380,134 @@ public sealed class ProjectionReplayTests : IDisposable
         Assert.Equal("First of the save", await IncidentReadModelDescriptionAsync(first.Id));
         // The losing insert did not fail the dispatch, so the event after it was projected too.
         Assert.Equal("Second of the save", await IncidentReadModelDescriptionAsync(second.Id));
+    }
+
+    [Fact]
+    public async Task A_sync_whose_record_moves_during_every_attempt_fails_so_the_outbox_delivers_its_event_later()
+    {
+        await using var db = NewContext();
+        var stages = 0;
+
+        // The record's Version is never the one the sync read: another save commits during each attempt.
+        await Assert.ThrowsAsync<InvalidOperationException>(() => RecordReadModelSync.RunAsync(
+            db,
+            _ => { stages++; return Task.FromResult<(long?, object?)>((stages, null)); },
+            _ => Task.FromResult<long?>(stages + 1),
+            CancellationToken.None));
+
+        Assert.Equal(RecordReadModelSync.MaxAttempts, stages);
+    }
+
+    [Fact]
+    public async Task A_failure_of_a_row_the_caller_staged_is_not_retried_as_the_read_models_own()
+    {
+        var incident = NewIncident("Synced");
+        var other = new IncidentFactory().Create(new CreateIncidentRequest
+        {
+            JurisdictionId = _jurisdictionId,
+            AgencyId = _agencyId,
+            Details = new IncidentDetails { IncidentNum = "INC-REPLAY-2", LocalNum = "", Description = "Already there" },
+        });
+        await SaveAsync(db => { db.Incidents.Add(incident); db.Incidents.Add(other); });
+
+        await using var db = NewContext();
+        // What the caller staged before the sync cannot be saved: a second row for a record that has one.
+        db.IncidentReadModels.Add(IncidentReadModel.From(other, 0, 0));
+        var stages = 0;
+
+        await Assert.ThrowsAsync<DbUpdateException>(() => RecordReadModelSync.RunAsync(
+            db,
+            async ct =>
+            {
+                stages++;
+                var row = await db.IncidentReadModels.SingleAsync(r => r.Id == incident.Id, ct);
+                row.Refresh(incident, 0, 0);
+                return (incident.Version, row);
+            },
+            _ => Task.FromResult<long?>(incident.Version),
+            CancellationToken.None));
+
+        // Thrown at once, for the caller (the dispatch) to handle, rather than run the sync again over the same failure.
+        Assert.Equal(1, stages);
+    }
+
+    // ── The rebuild, with the projections running ────────────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task A_record_event_delivered_while_the_rebuild_runs_leaves_the_rebuild_complete()
+    {
+        var name = NewName("Rebuilt");
+        var incident = NewIncident("Rebuilt after the names");
+        await SaveAsync(db => { db.Names.Add(name); db.Incidents.Add(incident); });
+        await SaveAsync(async db => (await db.Names.SingleAsync(n => n.Id == name.Id)).AcquireLock(Context, LockTimeout));
+
+        // The rebuild has cleared the rows and is about to add the names when the outbox delivers the name's lock event
+        // again: its sync finds no row and adds it first.
+        _beforeReadModelWrite.Arm(
+            context => context.ChangeTracker.Entries<NameReadModel>()
+                .Any(e => e.State == EntityState.Added && e.Entity.Id == name.Id),
+            () => RedeliverAsync<LockAcquiredDomainEvent<Name>>(name.Id, nth: 0));
+        using (var scope = _provider.CreateScope())
+            await scope.ServiceProvider.GetRequiredService<ISender>().Send(new RebuildReadModelsCommand());
+
+        Assert.True(_beforeReadModelWrite.Fired, "the lock event was delivered during the rebuild");
+        Assert.True(await ReadAsync(db => db.NameReadModels.Where(r => r.Id == name.Id).Select(r => r.IsLocked).SingleAsync()));
+        // The types after the names were rebuilt too.
+        Assert.Equal("Rebuilt after the names", await IncidentReadModelDescriptionAsync(incident.Id));
+    }
+
+    // ── A name's and an arrest's photo ───────────────────────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task A_name_and_an_arrest_show_their_primary_photo_and_the_rebuild_picks_the_same()
+    {
+        var name = NewName("Photographed");
+        var arrest = new ArrestFactory().Create(_jurisdictionId, _agencyId, name.Id, ArrestedAt, "AR-PHOTO");
+        var front = NewMugshot("front");
+        var side = NewMugshot("side");
+        await SaveAsync(db => { db.Names.Add(name); db.Arrests.Add(arrest); db.Mugshots.Add(front); db.Mugshots.Add(side); });
+
+        // On the name, the side photo is first in the order, but the front one is the primary. The arrest has only the side.
+        var sideOnName = new MugshotLink(_jurisdictionId, side.Id, MugshotOwnerTypes.Name, name.Id, _userId, isPrimary: false, displayOrder: 0);
+        var frontOnName = new MugshotLink(_jurisdictionId, front.Id, MugshotOwnerTypes.Name, name.Id, _userId, isPrimary: true, displayOrder: 1);
+        var sideOnArrest = new MugshotLink(_jurisdictionId, side.Id, MugshotOwnerTypes.Arrest, arrest.Id, _userId, isPrimary: false, displayOrder: 0);
+        await SaveAsync(db => db.MugshotLinks.AddRange(sideOnName, frontOnName, sideOnArrest));
+
+        Assert.Equal((front.PublicUrl, side.PublicUrl), await PhotosAsync());
+
+        // The primary moves to the side photo.
+        await SaveAsync(async db =>
+        {
+            (await db.MugshotLinks.SingleAsync(l => l.Id == frontOnName.Id)).SetPrimary(false);
+            (await db.MugshotLinks.SingleAsync(l => l.Id == sideOnName.Id)).SetPrimary(true);
+        });
+        Assert.Equal((side.PublicUrl, side.PublicUrl), await PhotosAsync());
+
+        using (var scope = _provider.CreateScope())
+            await scope.ServiceProvider.GetRequiredService<ISender>().Send(new RebuildReadModelsCommand());
+        Assert.Equal((side.PublicUrl, side.PublicUrl), await PhotosAsync());
+
+        Task<(string?, string?)> PhotosAsync() => ReadAsync(async db => (
+            await db.NameReadModels.Where(r => r.Id == name.Id).Select(r => r.PrimaryMugshotUrl).SingleAsync(),
+            await db.ArrestReadModels.Where(r => r.Id == arrest.Id).Select(r => r.PrimaryMugshotUrl).SingleAsync()));
+    }
+
+    // ── Helpers ──────────────────────────────────────────────────────────────────────────────────────────────────
+
+    private Incident NewIncident(string description) => new IncidentFactory().Create(new CreateIncidentRequest
+    {
+        JurisdictionId = _jurisdictionId,
+        AgencyId = _agencyId,
+        Details = Details(description),
+    });
+
+    private AppDbContext NewContext() => _provider.CreateScope().ServiceProvider.GetRequiredService<AppDbContext>();
+
+    private Mugshot NewMugshot(string view)
+    {
+        var id = Guid.NewGuid();
+        return new Mugshot(id, _jurisdictionId, _agencyId, $"{view}.jpg", "image/jpeg", 1024, $"mugshots/{id}.jpg",
+            $"/mugshots/{id}.jpg", new DateTime(2026, 11, 1, 15, 0, 0, DateTimeKind.Utc));
     }
 
     private static IncidentDetails Details(string description) =>
@@ -437,8 +558,8 @@ public sealed class ProjectionReplayTests : IDisposable
 
     /// <summary>
     /// Has the outbox processor deliver one stored event again (the <paramref name="nth"/> event of its type for the
-    /// aggregate, oldest first) after newer saves were projected: what a process that stopped between a commit and
-    /// marking its events delivered leaves, and what the processor did for every event before it skipped delivered ones.
+    /// aggregate, oldest first) after newer saves were projected: what the processor does for every event some time
+    /// after its save, and what an outbox retry or a process stopped between the commit and the dispatch leaves.
     /// </summary>
     private async Task RedeliverAsync<TEvent>(Guid aggregateId, int nth)
     {

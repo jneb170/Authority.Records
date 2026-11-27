@@ -22,7 +22,11 @@ The conductor's split (2026-11-27 01:50 UTC): PR A changes no model; PR B carrie
         throughput (about 40 messages a second on SQLite; about 150 s after a fresh demo seed) and, with (a), costs
         writes but no longer regresses a record row.
   - [x] `ProjectionReplayTests` for each type: a content replay, a delete after the restore, a lock taken after the
-        release, the link count, and the rebuild. 
+        release, the link count, and the rebuild. Also the race, both of the sync's retry paths, a name's and an
+        arrest's photo, and a record event delivered during a rebuild.
+  - [x] The rebuild keeps a row that a sync added after the rebuild cleared it (`AddRebuiltRowsAsync`). Every event,
+        not only a create, now adds a missing row, so a record event delivered during a rebuild used to stop it with a
+        key conflict and leave the later types empty (independent review of #340, round 2).
 - [ ] **PR B** (migration: one new column per record read model; existing columns untouched):
   - `ContentVersion` on each row, copied with its content by the sync and by the rebuild. `RecordVersionBehavior`
     stamps the row's version, and the aggregate's only where the row has `Guid.Empty` (a row from before the
@@ -32,9 +36,16 @@ The conductor's split (2026-11-27 01:50 UTC): PR A changes no model; PR B carrie
   - Tell the Incidents (web) track: the narrative editor takes its base version from the list, so a lagging list row
     will get 409 `concurrency`, which its screen should word as "someone saved meanwhile".
   - The Persistence track has been told the migration is coming.
-- [ ] **Later:** the link read models (incident–arrest, incident–citation, narrative links, mugshot links) still copy
-      their event. A link event delivered after its unlink can bring a stale link row back; the incident's counts stay
-      right. Protection orders (#303, #321) have no read model: they are read from their own tables.
+- [ ] **After PR B** (the conductor, 2026-11-27 03:33 UTC; this session, Opus 5.5 `xhigh`):
+  - Convert the projections that still copy their event to write from current state: the incident–arrest,
+    incident–citation and narrative link rows, mugshots and mugshot links. A link event delivered after its unlink can
+    bring a stale link row back until then, though the incident's counts stay right.
+  - Give the state-based ones without it the `Version` re-check: cases, property items, involvements and name match
+    keys.
+  - Bring (c) back, with a test that a delivered event is not delivered again and a failed one is.
+  - Retire the read models' payload mutators (`ApplyDetailsChanged`, `ApplyStatusChange`, `IncrementArrestCount`
+    and the rest). They now only set up rows in query tests.
+  - Protection orders (#303, #321) have no read model: they are read from their own tables.
 
 ## The defect
 
