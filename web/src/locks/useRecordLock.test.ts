@@ -360,7 +360,7 @@ describe('useRecordLock', () => {
       await act(async () => void (await result.current.stopEditing()));
       withReason.mockRejectedValueOnce(heldBy('u2'));
       await act(async () => expect(await result.current.takeOver?.('Fix the address', 'u2')).toBe('taken-over'));
-      expect(r.takeOver).toHaveBeenCalledWith('Fix the address');
+      expect(r.takeOver).toHaveBeenCalledWith('Fix the address', 'u2');
       expect(r.acquire).toHaveBeenCalledTimes(1);
     });
 
