@@ -12,8 +12,8 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261127023336_AddRecordsRelease")]
-    partial class AddRecordsRelease
+    [Migration("20261127014919_AddProtectionOrderHistory")]
+    partial class AddProtectionOrderHistory
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -5920,6 +5920,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                     b.Property<Guid>("AgencyId")
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid?>("ArrestId")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("BradyIndicator")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -5960,6 +5963,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                     b.Property<string>("ExpiryKind")
                         .IsRequired()
                         .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("IncidentId")
                         .HasColumnType("TEXT");
 
                     b.Property<bool>("IsDeleted")
@@ -6060,6 +6066,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                         .HasColumnType("INTEGER");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ArrestId");
+
+                    b.HasIndex("IncidentId");
 
                     b.HasIndex("RecordNumber")
                         .IsUnique();
@@ -6175,253 +6185,6 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                     b.HasIndex("JurisdictionId", "AgencyId", "AtUtc");
 
                     b.ToTable("RecordOutputs", (string)null);
-                });
-
-            modelBuilder.Entity("Modules.Records.Domain.Entities.ReleaseRequest", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid>("AgencyId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid?>("AssignedToUserId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("ClarificationMethod")
-                        .HasMaxLength(20)
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateOnly?>("ClarificationSentOn")
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateOnly?>("ClarificationWithdrawalOn")
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateOnly>("ClockStartsOn")
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateTime?>("ClosedAtUtc")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("ClosingSummary")
-                        .HasMaxLength(2000)
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid>("ContentVersion")
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateTime>("CreatedAtUtc")
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid>("CreatedBy")
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid>("CreatedByUserId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("Description")
-                        .IsRequired()
-                        .HasMaxLength(4000)
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("Disposition")
-                        .HasMaxLength(30)
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateOnly?>("DueOn")
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateOnly?>("DueOnSetByHand")
-                        .HasColumnType("TEXT");
-
-                    b.Property<bool>("IsDeleted")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<Guid>("JurisdictionId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateTime?>("ModifiedAt")
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid?>("ModifiedBy")
-                        .HasColumnType("TEXT");
-
-                    b.Property<long>("Number")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<DateOnly?>("OriginalStatutoryDueOn")
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateOnly?>("PostmarkedOn")
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateOnly?>("ProductionDueOn")
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateOnly?>("ProductionPromisedOn")
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateTime>("ReceivedAtUtc")
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateOnly>("ReceivedOn")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("ReceivedVia")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("RequesterContact")
-                        .HasMaxLength(500)
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("RequesterKind")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("RequesterName")
-                        .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("RequesterOrganization")
-                        .HasMaxLength(200)
-                        .HasColumnType("TEXT");
-
-                    b.Property<byte[]>("RowVersion")
-                        .IsConcurrencyToken()
-                        .IsRequired()
-                        .HasColumnType("BLOB");
-
-                    b.Property<DateOnly?>("RulingSubmissionDueOn")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("Status")
-                        .IsRequired()
-                        .HasMaxLength(30)
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateOnly?>("StatutoryDueOn")
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateOnly?>("TargetDueOn")
-                        .HasColumnType("TEXT");
-
-                    b.Property<long>("Version")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<int>("Year")
-                        .HasColumnType("INTEGER");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("AgencyId", "Status", "DueOn");
-
-                    b.HasIndex("AgencyId", "Year", "Number")
-                        .IsUnique();
-
-                    b.ToTable("ReleaseRequests", (string)null);
-                });
-
-            modelBuilder.Entity("Modules.Records.Domain.Entities.VictimPseudonym", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid>("AgencyId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("Basis")
-                        .IsRequired()
-                        .HasMaxLength(40)
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("BasisCitation")
-                        .HasMaxLength(200)
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid>("ContentVersion")
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid>("CreatedBy")
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateOnly>("FormReceivedOn")
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid>("InvolvementId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<bool>("IsDeleted")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<Guid>("JurisdictionId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateTime?>("ModifiedAt")
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid?>("ModifiedBy")
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid>("NameId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid>("OwnerId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("OwnerType")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("Pseudonym")
-                        .IsRequired()
-                        .HasMaxLength(100)
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateTime>("RecordedAtUtc")
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid>("RecordedByUserId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<byte[]>("RowVersion")
-                        .IsConcurrencyToken()
-                        .IsRequired()
-                        .HasColumnType("BLOB");
-
-                    b.Property<long>("Version")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<string>("WithdrawalReason")
-                        .HasMaxLength(500)
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateTime?>("WithdrawnAtUtc")
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid?>("WithdrawnByUserId")
-                        .HasColumnType("TEXT");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("InvolvementId")
-                        .IsUnique()
-                        .HasFilter("[WithdrawnAtUtc] IS NULL");
-
-                    b.HasIndex("AgencyId", "OwnerType", "OwnerId");
-
-                    b.ToTable("VictimPseudonyms", (string)null);
                 });
 
             modelBuilder.Entity("Shared.Infrastructure.Outbox.DeadLetterMessage", b =>
@@ -7717,6 +7480,186 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                                 .HasForeignKey("ProtectionOrderId");
                         });
 
+                    b.OwnsMany("Modules.Records.Domain.Entities.ProtectionOrderCustodyNotice", "CustodyNotices", b1 =>
+                        {
+                            b1.Property<Guid>("Id")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("Kind")
+                                .IsRequired()
+                                .HasMaxLength(20)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("Note")
+                                .HasMaxLength(1000)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<DateOnly>("OccurredOn")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<Guid>("ProtectionOrderId")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("ReceivedFrom")
+                                .IsRequired()
+                                .HasMaxLength(20)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<DateOnly>("ReceivedOn")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<DateTime>("RecordedAtUtc")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<Guid>("RecordedByUserId")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("WithdrawReason")
+                                .HasMaxLength(500)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<DateTime?>("WithdrawnAtUtc")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<Guid?>("WithdrawnByUserId")
+                                .HasColumnType("TEXT");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("ProtectionOrderId");
+
+                            b1.ToTable("ProtectionOrderCustodyNotices", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("ProtectionOrderId");
+                        });
+
+                    b.OwnsMany("Modules.Records.Domain.Entities.ProtectionOrderExpiryChange", "ExpiryChanges", b1 =>
+                        {
+                            b1.Property<Guid>("Id")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<TimeOnly?>("NewExpiresAtTime")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<DateOnly?>("NewExpiresOn")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("NewKind")
+                                .IsRequired()
+                                .HasMaxLength(20)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("Note")
+                                .HasMaxLength(1000)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<TimeOnly?>("PreviousExpiresAtTime")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<DateOnly?>("PreviousExpiresOn")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("PreviousKind")
+                                .IsRequired()
+                                .HasMaxLength(20)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<Guid>("ProtectionOrderId")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("Reason")
+                                .IsRequired()
+                                .HasMaxLength(30)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("ReceivedFrom")
+                                .IsRequired()
+                                .HasMaxLength(20)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<DateOnly>("ReceivedOn")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<DateTime>("RecordedAtUtc")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<Guid>("RecordedByUserId")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("WithdrawReason")
+                                .HasMaxLength(500)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<DateTime?>("WithdrawnAtUtc")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<Guid?>("WithdrawnByUserId")
+                                .HasColumnType("TEXT");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("ProtectionOrderId");
+
+                            b1.ToTable("ProtectionOrderExpiryChanges", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("ProtectionOrderId");
+                        });
+
+                    b.OwnsMany("Modules.Records.Domain.Entities.ProtectionOrderModification", "Modifications", b1 =>
+                        {
+                            b1.Property<Guid>("Id")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("CourtText")
+                                .HasMaxLength(200)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<DateOnly>("ModifiedOn")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<Guid>("ProtectionOrderId")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("ReceivedFrom")
+                                .IsRequired()
+                                .HasMaxLength(20)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<DateOnly>("ReceivedOn")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<DateTime>("RecordedAtUtc")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<Guid>("RecordedByUserId")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("Summary")
+                                .HasMaxLength(1000)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("WithdrawReason")
+                                .HasMaxLength(500)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<DateTime?>("WithdrawnAtUtc")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<Guid?>("WithdrawnByUserId")
+                                .HasColumnType("TEXT");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("ProtectionOrderId");
+
+                            b1.ToTable("ProtectionOrderModifications", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("ProtectionOrderId");
+                        });
+
                     b.OwnsMany("Modules.Records.Domain.Entities.ProtectionOrderParty", "Parties", b1 =>
                         {
                             b1.Property<Guid>("Id")
@@ -7886,125 +7829,190 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                                 .HasForeignKey("ProtectionOrderId");
                         });
 
-                    b.Navigation("Conditions");
-
-                    b.Navigation("Parties");
-
-                    b.Navigation("Places");
-
-                    b.Navigation("ProtectedContacts");
-                });
-
-            modelBuilder.Entity("Modules.Records.Domain.Entities.ReleaseRequest", b =>
-                {
-                    b.OwnsMany("Modules.Records.Domain.Entities.ReleaseRequestEntry", "Entries", b1 =>
+                    b.OwnsMany("Modules.Records.Domain.Entities.ProtectionOrderRelatedOrder", "RelatedOrders", b1 =>
                         {
                             b1.Property<Guid>("Id")
-                                .HasColumnType("TEXT");
-
-                            b1.Property<DateTime>("AtUtc")
-                                .HasColumnType("TEXT");
-
-                            b1.Property<Guid>("ByUserId")
                                 .HasColumnType("TEXT");
 
                             b1.Property<string>("Kind")
                                 .IsRequired()
-                                .HasMaxLength(40)
-                                .HasColumnType("TEXT");
-
-                            b1.Property<string>("Note")
-                                .HasMaxLength(1000)
-                                .HasColumnType("TEXT");
-
-                            b1.Property<DateOnly?>("OnDate")
-                                .HasColumnType("TEXT");
-
-                            b1.Property<Guid>("RequestId")
-                                .HasColumnType("TEXT");
-
-                            b1.HasKey("Id");
-
-                            b1.HasIndex("RequestId");
-
-                            b1.ToTable("ReleaseRequestEntries", (string)null);
-
-                            b1.WithOwner()
-                                .HasForeignKey("RequestId");
-                        });
-
-                    b.OwnsMany("Modules.Records.Domain.Entities.ReleaseRequestRecordLink", "RecordLinks", b1 =>
-                        {
-                            b1.Property<Guid>("Id")
-                                .HasColumnType("TEXT");
-
-                            b1.Property<Guid>("RecordId")
-                                .HasColumnType("TEXT");
-
-                            b1.Property<string>("RecordType")
-                                .IsRequired()
-                                .HasMaxLength(20)
-                                .HasColumnType("TEXT");
-
-                            b1.Property<Guid>("RequestId")
-                                .HasColumnType("TEXT");
-
-                            b1.HasKey("Id");
-
-                            b1.HasIndex("RequestId");
-
-                            b1.HasIndex("RecordType", "RecordId");
-
-                            b1.ToTable("ReleaseRequestRecordLinks", (string)null);
-
-                            b1.WithOwner()
-                                .HasForeignKey("RequestId");
-                        });
-
-                    b.Navigation("Entries");
-
-                    b.Navigation("RecordLinks");
-                });
-
-            modelBuilder.Entity("Modules.Records.Domain.Entities.VictimPseudonym", b =>
-                {
-                    b.OwnsMany("Modules.Records.Domain.Entities.VictimPseudonymDuty", "DutiesDone", b1 =>
-                        {
-                            b1.Property<Guid>("Id")
-                                .HasColumnType("TEXT");
-
-                            b1.Property<DateTime>("AtUtc")
-                                .HasColumnType("TEXT");
-
-                            b1.Property<Guid>("ByUserId")
-                                .HasColumnType("TEXT");
-
-                            b1.Property<string>("Duty")
-                                .IsRequired()
-                                .HasMaxLength(40)
+                                .HasMaxLength(30)
                                 .HasColumnType("TEXT");
 
                             b1.Property<string>("Note")
                                 .HasMaxLength(500)
                                 .HasColumnType("TEXT");
 
-                            b1.Property<DateOnly>("OnDate")
+                            b1.Property<Guid>("OtherOrderId")
                                 .HasColumnType("TEXT");
 
-                            b1.Property<Guid>("PseudonymId")
+                            b1.Property<Guid>("ProtectionOrderId")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<DateTime>("RecordedAtUtc")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<Guid>("RecordedByUserId")
                                 .HasColumnType("TEXT");
 
                             b1.HasKey("Id");
 
-                            b1.HasIndex("PseudonymId");
+                            b1.HasIndex("OtherOrderId");
 
-                            b1.ToTable("VictimPseudonymDuties", (string)null);
+                            b1.HasIndex("ProtectionOrderId");
+
+                            b1.ToTable("ProtectionOrderRelatedOrders", (string)null);
 
                             b1.WithOwner()
-                                .HasForeignKey("PseudonymId");
+                                .HasForeignKey("ProtectionOrderId");
                         });
 
-                    b.Navigation("DutiesDone");
+                    b.OwnsMany("Modules.Records.Domain.Entities.ProtectionOrderServiceEntry", "ServiceEntries", b1 =>
+                        {
+                            b1.Property<Guid>("Id")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<Guid?>("MethodId")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<Guid?>("ModificationId")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("Notes")
+                                .HasMaxLength(1000)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("Outcome")
+                                .IsRequired()
+                                .HasMaxLength(20)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("Place")
+                                .HasMaxLength(200)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<Guid>("ProtectionOrderId")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<DateTime>("RecordedAtUtc")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<Guid>("RecordedByUserId")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<TimeOnly?>("ServedAtTime")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("ServedByText")
+                                .HasMaxLength(150)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<Guid?>("ServedByUserId")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<DateOnly>("ServedOn")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("WithdrawReason")
+                                .HasMaxLength(500)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<DateTime?>("WithdrawnAtUtc")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<Guid?>("WithdrawnByUserId")
+                                .HasColumnType("TEXT");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("ProtectionOrderId");
+
+                            b1.ToTable("ProtectionOrderServiceEntries", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("ProtectionOrderId");
+                        });
+
+                    b.OwnsMany("Modules.Records.Domain.Entities.ProtectionOrderTermination", "Terminations", b1 =>
+                        {
+                            b1.Property<Guid>("Id")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("CourtText")
+                                .HasMaxLength(200)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<DateOnly>("EffectiveOn")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("Kind")
+                                .IsRequired()
+                                .HasMaxLength(20)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("Note")
+                                .HasMaxLength(1000)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<Guid>("ProtectionOrderId")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("ReceivedFrom")
+                                .IsRequired()
+                                .HasMaxLength(20)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<DateOnly>("ReceivedOn")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<DateTime>("RecordedAtUtc")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<Guid>("RecordedByUserId")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<Guid?>("SupersedingOrderId")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("WithdrawReason")
+                                .HasMaxLength(500)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<DateTime?>("WithdrawnAtUtc")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<Guid?>("WithdrawnByUserId")
+                                .HasColumnType("TEXT");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("ProtectionOrderId");
+
+                            b1.ToTable("ProtectionOrderTerminations", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("ProtectionOrderId");
+                        });
+
+                    b.Navigation("Conditions");
+
+                    b.Navigation("CustodyNotices");
+
+                    b.Navigation("ExpiryChanges");
+
+                    b.Navigation("Modifications");
+
+                    b.Navigation("Parties");
+
+                    b.Navigation("Places");
+
+                    b.Navigation("ProtectedContacts");
+
+                    b.Navigation("RelatedOrders");
+
+                    b.Navigation("ServiceEntries");
+
+                    b.Navigation("Terminations");
                 });
 
             modelBuilder.Entity("Modules.Records.Application.ReadModels.AuditLogReadModel", b =>

@@ -49,7 +49,7 @@ public static class RolePermissions
                 Permissions.ProtectionOrderWrite, Permissions.RecordsPseudonym, Permissions.ReleaseRead, Permissions.ReleaseWrite]),
             [RoleNames.Command] = Set([.. Reads, Permissions.AuditRead, Permissions.RecordsExport, Permissions.ReleaseRead]),
             [RoleNames.Supervisor] = Set([.. Reads, .. Writes, .. Supervision, Permissions.NameMerge, Permissions.CaseWork, Permissions.RecordsExport,
-                Permissions.ProtectionOrderWrite, Permissions.RecordsPseudonym, Permissions.ReleaseRead, Permissions.ReleaseWrite, Permissions.ReleaseIssue]),
+                Permissions.ProtectionOrderWrite, Permissions.RecordsPseudonym, Permissions.ReleaseRead, Permissions.ReleaseWrite]),
             [RoleNames.Officer] = Set([.. Reads, .. Writes, Permissions.CaseWork]),
             [RoleNames.Investigator] = Set([.. Reads, .. Writes, Permissions.CaseWork, Permissions.RecordsPseudonym]),
             [RoleNames.Records] = Set([.. Reads, .. Writes, Permissions.NameMerge, Permissions.IncidentClear, Permissions.RecordsExport,

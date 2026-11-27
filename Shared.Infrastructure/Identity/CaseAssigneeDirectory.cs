@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
 using Shared.Infrastructure.Persistence;
@@ -16,15 +17,18 @@ namespace Shared.Infrastructure.Identity;
 /// can hold cases but are left out of listings, which would otherwise fill with hundreds of
 /// "Demo Visitor" supervisors.
 /// </para>
+/// <para>Each call reads on an accounts context of its own (see <see cref="AccountsContextLease"/>).</para>
 /// </summary>
-public sealed class CaseAssigneeDirectory(AuthDbContext authDb, IAgencyRolePermissions agencyRoles) : ICaseAssigneeDirectory
+public sealed class CaseAssigneeDirectory(IServiceScopeFactory scopes, IAgencyRolePermissions agencyRoles) : ICaseAssigneeDirectory
 {
     public async Task<IReadOnlyList<CaseAssigneeDto>> GetAssigneesAsync(Guid agencyId, CancellationToken cancellationToken = default)
     {
         if (agencyId == Guid.Empty)
             return [];
 
-        var rows = await QueryAsync(agencyId, userId: null, cancellationToken);
+        await using var lease = AccountsContextLease.Create(scopes);
+        var authDb = lease.Context;
+        var rows = await QueryAsync(authDb, agencyId, userId: null, cancellationToken);
 
         var visitorIds = await authDb.UserClaims
             .Where(c => c.ClaimType == DemoUserMatching.DemoVisitorClaimType)
@@ -49,23 +53,29 @@ public sealed class CaseAssigneeDirectory(AuthDbContext authDb, IAgencyRolePermi
     }
 
     public async Task<string?> GetAgencyNameAsync(Guid agencyId, CancellationToken cancellationToken = default)
-        => agencyId == Guid.Empty
-            ? null
-            : await authDb.Agencies.AsNoTracking()
-                .Where(a => a.Id == agencyId)
-                .Select(a => a.Name)
-                .FirstOrDefaultAsync(cancellationToken);
+    {
+        if (agencyId == Guid.Empty)
+            return null;
+
+        await using var lease = AccountsContextLease.Create(scopes);
+        return await lease.Context.Agencies.AsNoTracking()
+            .Where(a => a.Id == agencyId)
+            .Select(a => a.Name)
+            .FirstOrDefaultAsync(cancellationToken);
+    }
 
     public async Task<bool> CanHoldCasesAsync(Guid userId, Guid agencyId, CancellationToken cancellationToken = default)
     {
         if (userId == Guid.Empty || agencyId == Guid.Empty)
             return false;
 
-        return (await QueryAsync(agencyId, userId.ToString(), cancellationToken)).Count > 0;
+        await using var lease = AccountsContextLease.Create(scopes);
+        var authDb = lease.Context;
+        return (await QueryAsync(authDb, agencyId, userId.ToString(), cancellationToken)).Count > 0;
     }
 
     private async Task<List<(ApplicationUser User, string Role)>> QueryAsync(
-        Guid agencyId, string? userId, CancellationToken cancellationToken)
+        AuthDbContext authDb, Guid agencyId, string? userId, CancellationToken cancellationToken)
     {
         var roleNames = RoleNames.CaseHolders
             .Where(r => agencyRoles.For(agencyId, r).Contains(Permissions.CaseWork))
