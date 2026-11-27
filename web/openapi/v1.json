@@ -2171,7 +2171,13 @@
               "string"
             ]
           },
+          "closeNeedsApproval": {
+            "type": "boolean"
+          },
           "isAuthor": {
+            "type": "boolean"
+          },
+          "openNeedsApproval": {
             "type": "boolean"
           }
         },
@@ -2184,7 +2190,9 @@
           "cannotApproveReason",
           "canReturn",
           "cannotReturnReason",
-          "isAuthor"
+          "isAuthor",
+          "openNeedsApproval",
+          "closeNeedsApproval"
         ],
         "type": "object"
       },

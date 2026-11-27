@@ -22,11 +22,13 @@ public sealed class GetPropertyCrossReferencesHandler
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly ICaseAssigneeDirectory _directory;
 
-    public GetPropertyCrossReferencesHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider)
+    public GetPropertyCrossReferencesHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICaseAssigneeDirectory directory)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
+        _directory = directory;
     }
 
     public async Task<IReadOnlyList<PropertyMatchCandidateDto>?> Handle(
@@ -41,6 +43,8 @@ public sealed class GetPropertyCrossReferencesHandler
 
         var scored = await new PropertyMatchFinder(_dbContext).FindAsync(
             jurisdictionId, PropertyMatchFinder.ProfileOf(item), item.Id, cancellationToken);
-        return scored.Take(PropertyMatchFinder.MaxCandidatesReturned).Select(PropertyMatchFinder.ToDto).ToList();
+        return await PropertyStolenNotices.WithNoticesAsync(_dbContext, _directory,
+            scored.Take(PropertyMatchFinder.MaxCandidatesReturned).Select(PropertyMatchFinder.ToDto),
+            _tenantProvider.GetAgencyId(), cancellationToken);
     }
 }
