@@ -31,7 +31,8 @@ internal static class ChargeAvailability
     /// <summary>
     /// A charge newly linked to an incident must be in effect on the incident's agency-local
     /// occurrence date (roadmap 1.2, specification section 2A): an offense cannot be recorded under a
-    /// statute not yet in force, or already repealed, on the day it happened. An incident with no
+    /// statute not yet in force, or already repealed, on the day it happened, as far as the catalog
+    /// knows (<see cref="ChargeEffectivePeriods"/>). An incident with no
     /// occurrence date yet takes any charge. Charges already linked keep their link (#221); the NIBRS
     /// view warns about them instead (RMS-008).
     /// </summary>
@@ -42,7 +43,11 @@ internal static class ChargeAvailability
             return;
 
         var date = DateOnly.FromDateTime(occurred);
-        if (charges.FirstOrDefault(c => !c.IsEffectiveOn(date)) is { } outside)
+        var firstListDate = charges.Any(c => c.DpsListVersion is not null)
+            ? await ChargeEffectivePeriods.FirstListDateAsync(db, incident.AgencyId, cancellationToken)
+            : null;
+        if (charges.FirstOrDefault(c => !ChargeEffectivePeriods.IsEffectiveOn(c.EffectiveFrom, c.EffectiveTo,
+                ChargeEffectivePeriods.StartKnown(c.DpsListVersion, c.EffectiveFrom, firstListDate), date)) is { } outside)
         {
             throw new DomainException("charge.not-in-effect",
                 $"\"{outside.OffenseName}\" was in effect {Period(outside)}, not on {date:yyyy-MM-dd}, the date of the incident. "

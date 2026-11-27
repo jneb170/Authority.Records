@@ -32,6 +32,18 @@ public sealed class ChargeInEffectFlowTests : MasterIndexHarness
         return charge.Id;
     }
 
+    /// <summary>
+    /// A row of an earlier list, so the rows <see cref="ChargeAsync"/> adds after it were added by a
+    /// later list and their start is known (specification section 2A).
+    /// </summary>
+    private async Task FirstListAsync(DateOnly listDate)
+    {
+        await using var db = CreateDb();
+        db.Charges.Add(Charge.FromDpsList(JurisdictionId, AgencyA, "13990001", "ASSAULT BY THREAT", "PC", "22.01(a)(2)",
+            OffenseLevel.ClassCMisdemeanor, 1, listDate));
+        await db.SaveChangesAsync();
+    }
+
     private async Task<Guid> IncidentOnAsync(DateTime? occurredOn)
     {
         var incidentId = await CreateIncidentAsync(open: false);
@@ -51,6 +63,7 @@ public sealed class ChargeInEffectFlowTests : MasterIndexHarness
     [Fact]
     public async Task A_charge_not_yet_in_effect_on_the_incident_date_is_refused()
     {
+        await FirstListAsync(new DateOnly(2023, 9, 1));
         var incidentId = await IncidentOnAsync(OccurredOn);
         var chargeId = await ChargeAsync(from: new DateOnly(2026, 9, 1));
 
@@ -68,6 +81,7 @@ public sealed class ChargeInEffectFlowTests : MasterIndexHarness
     [Fact]
     public async Task A_charge_closed_before_the_incident_date_is_refused()
     {
+        // The only list here, so its start is not known; its end, set by the newer list, is.
         var incidentId = await IncidentOnAsync(OccurredOn);
         var chargeId = await ChargeAsync(from: new DateOnly(2019, 9, 1), nextListFrom: new DateOnly(2025, 9, 1));
 
@@ -99,6 +113,7 @@ public sealed class ChargeInEffectFlowTests : MasterIndexHarness
     [Fact]
     public async Task A_linked_charge_keeps_its_link_when_the_date_moves_and_the_nibrs_view_warns()
     {
+        await FirstListAsync(new DateOnly(2023, 9, 1));
         var incidentId = await IncidentOnAsync(null);
         var chargeId = await ChargeAsync(from: new DateOnly(2026, 9, 1));
         await Send(new LinkChargeToIncidentCommand(incidentId, chargeId));
@@ -109,5 +124,20 @@ public sealed class ChargeInEffectFlowTests : MasterIndexHarness
         var warning = Assert.Single(dto.Findings, f => f.ErrorNumber == "RMS-008");
         Assert.Equal(NibrsFindingSeverity.Warning, warning.Severity);
         Assert.Contains("from 2026-09-01", warning.Message);
+    }
+
+    [Fact]
+    public async Task A_row_of_the_first_list_imported_is_in_effect_before_that_lists_date()
+    {
+        // The agency's catalog starts with this list: it says the code is in force from 2025-09-01 on,
+        // not that the offense began then, so a 2024 incident takes the charge and the view is quiet.
+        var occurredOn = new DateTime(2024, 6, 15, 22, 30, 0);
+        var incidentId = await IncidentOnAsync(occurredOn);
+        var chargeId = await ChargeAsync(from: new DateOnly(2025, 9, 1));
+
+        await Send(new LinkChargeToIncidentCommand(incidentId, chargeId));
+
+        var dto = await Send(new GetIncidentNibrsQuery(incidentId));
+        Assert.DoesNotContain(dto.Findings, f => f.ErrorNumber == "RMS-008");
     }
 }

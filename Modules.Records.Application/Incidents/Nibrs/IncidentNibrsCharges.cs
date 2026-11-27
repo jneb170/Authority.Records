@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Charges;
 using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.Incidents.Nibrs;
@@ -10,6 +11,7 @@ namespace Modules.Records.Application.Incidents.Nibrs;
 /// <param name="MappedCodeCount">How many NIBRS codes the mapping names, of any group.</param>
 /// <param name="EffectiveFrom">When the charge took effect, from the state's list; null when always.</param>
 /// <param name="EffectiveTo">When it stopped being in effect; null while it is.</param>
+/// <param name="StartKnown">Whether <paramref name="EffectiveFrom"/> is when the offense took effect, not only when the first list the agency imported did (<see cref="ChargeEffectivePeriods"/>).</param>
 public sealed record IncidentChargeNibrs(
     Guid ChargeId,
     string OffenseName,
@@ -19,9 +21,10 @@ public sealed record IncidentChargeNibrs(
     string? MappingText,
     int MappedCodeCount,
     DateOnly? EffectiveFrom = null,
-    DateOnly? EffectiveTo = null)
+    DateOnly? EffectiveTo = null,
+    bool StartKnown = true)
 {
-    public bool IsEffectiveOn(DateOnly date) => (EffectiveFrom is null || EffectiveFrom <= date) && (EffectiveTo is null || EffectiveTo >= date);
+    public bool IsEffectiveOn(DateOnly date) => ChargeEffectivePeriods.IsEffectiveOn(EffectiveFrom, EffectiveTo, StartKnown, date);
 
     /// <summary>
     /// The one Group A code the charge is reported as, when the mapping leaves no choice: a plain
@@ -43,8 +46,12 @@ public static class IncidentNibrsCharges
                 where link.IncidentId == incidentId
                 join charge in db.Charges.AsNoTracking() on link.ChargeId equals charge.Id
                 orderby link.LinkedAtUtc
-                select new { charge.Id, charge.OffenseName, charge.StatuteCitation, charge.NibrsMappingKind, charge.NibrsCandidateCodes, charge.UcrCode, charge.NibrsMappingText, charge.EffectiveFrom, charge.EffectiveTo })
+                select new { charge.Id, charge.AgencyId, charge.OffenseName, charge.StatuteCitation, charge.NibrsMappingKind, charge.NibrsCandidateCodes, charge.UcrCode, charge.NibrsMappingText, charge.EffectiveFrom, charge.EffectiveTo, charge.DpsListVersion })
             .ToListAsync(cancellationToken);
+
+        var firstListDates = new Dictionary<Guid, DateOnly?>();
+        foreach (var agencyId in rows.Where(r => r.DpsListVersion is not null).Select(r => r.AgencyId).Distinct())
+            firstListDates[agencyId] = await ChargeEffectivePeriods.FirstListDateAsync(db, agencyId, cancellationToken);
 
         return rows.Select(r =>
         {
@@ -59,8 +66,9 @@ public static class IncidentNibrsCharges
                 .DistinctBy(o => o.Code)
                 .ToList();
 
+            var startKnown = ChargeEffectivePeriods.StartKnown(r.DpsListVersion, r.EffectiveFrom, firstListDates.GetValueOrDefault(r.AgencyId));
             return new IncidentChargeNibrs(r.Id, r.OffenseName, r.StatuteCitation, r.NibrsMappingKind, candidates, r.NibrsMappingText, codes.Length,
-                r.EffectiveFrom, r.EffectiveTo);
+                r.EffectiveFrom, r.EffectiveTo, startKnown);
         }).ToList();
     }
 }
