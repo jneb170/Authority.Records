@@ -8,6 +8,8 @@ using Modules.Records.Application.ModuleAccess.Commands.SetAgencyModule;
 using Modules.Records.Application.ModuleAccess.Commands.SetAgencyModuleUnits;
 using Modules.Records.Application.ModuleAccess.Queries.GetAgencyModules;
 using Modules.Records.Application.Organization.Commands;
+using Modules.Records.Application.Roles.Commands.SetAgencyRolePermissions;
+using Modules.Records.Application.Roles.Queries.GetAgencyRoles;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
@@ -336,5 +338,50 @@ public sealed class ModuleUnitLimitTests : OrganizationHarness
         ActAs(SupervisorA, AgencyA, RoleNames.Supervisor);
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
             Send(new SetAgencyModuleUnitsCommand(ModuleCatalog.Arrests, true, [_patrol], 0)));
+    }
+
+    [Fact]
+    public async Task An_administrator_outside_the_unit_a_module_is_limited_to_still_grants_its_permissions_by_role()
+    {
+        // D37 compares a grant with what the editor's roles grant in the agency, not with what the module limit leaves
+        // them today: the administrator, in no unit, prepares the investigators' role for the unit's work.
+        await ArrangeAsync();
+        AsAdminA();
+        var investigator = (await Send(new GetAgencyRolesQuery())).Single(r => r.Name == RoleNames.Investigator);
+        var withoutCaseWork = investigator.Permissions.Where(p => p != Permissions.CaseWork).ToList();
+        var version = await Send(new SetAgencyRolePermissionsCommand(RoleNames.Investigator, withoutCaseWork, investigator.Version));
+
+        await LimitAsync(ModuleCatalog.Cases, _investigations);
+        Assert.False(Holds(AdminA, RoleNames.Admin, Permissions.CaseWork));
+
+        AsAdminA();
+        await Send(new SetAgencyRolePermissionsCommand(RoleNames.Investigator, [.. withoutCaseWork, Permissions.CaseWork], version));
+        Assert.Contains(Permissions.CaseWork, (await Send(new GetAgencyRolesQuery())).Single(r => r.Name == RoleNames.Investigator).Permissions);
+
+        // A permission no role of theirs grants is still refused.
+        var dispatcher = (await Send(new GetAgencyRolesQuery())).Single(r => r.Name == RoleNames.Dispatcher);
+        await SetRolePermissionsAsync(AgencyA, RoleNames.Admin, RolePermissions.For(RoleNames.Admin).Where(p => p != Permissions.AuditRead).ToList());
+        var refused = await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new SetAgencyRolePermissionsCommand(
+            RoleNames.Dispatcher, [.. dispatcher.Permissions, Permissions.AuditRead], dispatcher.Version)));
+        Assert.Contains("You don't hold: audit.read.", refused.Message);
+    }
+
+    [Fact]
+    public async Task An_administrator_may_reset_a_role_while_its_module_is_switched_off()
+    {
+        // With cases switched off nobody holds case.work today, but the administrator's role grants it: resetting the
+        // investigators' role to its default, which adds it back, is not a grant of something they do not hold.
+        AsAdminA();
+        var investigator = (await Send(new GetAgencyRolesQuery())).Single(r => r.Name == RoleNames.Investigator);
+        var version = await Send(new SetAgencyRolePermissionsCommand(
+            RoleNames.Investigator, investigator.Permissions.Where(p => p != Permissions.CaseWork).ToList(), investigator.Version));
+
+        var modules = (await Send(new GetAgencyModulesQuery())).Single(m => m.Key == ModuleCatalog.Cases).Version;
+        await Send(new SetAgencyModuleCommand(ModuleCatalog.Cases, Enabled: false, ExpectedVersion: modules));
+        Assert.False(CurrentUserHas(Permissions.CaseWork));
+
+        await Send(new SetAgencyRolePermissionsCommand(RoleNames.Investigator, RolePermissions.For(RoleNames.Investigator).ToList(), version));
+        var reset = (await Send(new GetAgencyRolesQuery())).Single(r => r.Name == RoleNames.Investigator);
+        Assert.Contains(Permissions.CaseWork, reset.Permissions);
     }
 }

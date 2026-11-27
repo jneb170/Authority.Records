@@ -20,8 +20,8 @@ namespace Modules.Records.UI.Demo;
 /// <item>a protective order past its stated expiry, with the respondent recorded as confined;</item>
 /// <item>a victim's protective order that states no period.</item>
 /// </list>
-/// The demo admin does not hold <c>protection-order.write</c> (Records and Supervisor do), so the orders are built with the
-/// domain factory and the aggregate's own methods, which apply every rule of the order. Everyone in them is synthetic.
+/// The orders are built with the domain factory and the aggregate's own methods, which apply every rule of the order, so
+/// the seed does not depend on what the demo admin's roles hold (an agency may edit them). Everyone in them is synthetic.
 /// Runs once per agency: when the agency has an order, it is left as it is.
 /// </summary>
 internal static class DemoProtectionOrders
