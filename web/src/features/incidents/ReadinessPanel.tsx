@@ -26,8 +26,8 @@ const labels: Record<string, string> = {
 
 export const ReadinessPanel = forwardRef<
   HTMLDivElement,
-  { incidentId: string; next: string; targets: ReadinessTargets; narrativeHref: string }
->(function ReadinessPanel({ incidentId, next, targets, narrativeHref }, ref) {
+  { incidentId: string; next: string; targets: ReadinessTargets }
+>(function ReadinessPanel({ incidentId, next, targets }, ref) {
   const { data, error } = useQuery(incidentReadinessQuery(incidentId));
   if (error || !data) return null;
   if (data.isComplete)
@@ -47,16 +47,12 @@ export const ReadinessPanel = forwardRef<
         <ul>
           {data.missing.map((code) => (
             <li key={code}>
-              {code === 'Narrative' ? (
-                <a href={narrativeHref}>{labels[code]} (in the classic view)</a>
-              ) : (
-                <a
-                  href={`#${firstExisting(targets[code as keyof ReadinessTargets] ?? [])}`}
-                  onClick={focusTarget(targets, code)}
-                >
-                  {labels[code] ?? code}
-                </a>
-              )}
+              <a
+                href={`#${firstExisting(targets[code as keyof ReadinessTargets] ?? [])}`}
+                onClick={focusTarget(targets, code)}
+              >
+                {labels[code] ?? code}
+              </a>
             </li>
           ))}
         </ul>

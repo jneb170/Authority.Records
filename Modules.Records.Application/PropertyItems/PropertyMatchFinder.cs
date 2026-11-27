@@ -90,5 +90,6 @@ internal sealed class PropertyMatchFinder
         scored.Result.Score,
         scored.Result.Strength,
         scored.Result.Evidence.Any(e => e.Strength == MatchStrength.Conflict),
-        scored.Result.Evidence.Select(MatchEvidenceDto.From).ToList());
+        scored.Result.Evidence.Select(MatchEvidenceDto.From).ToList(),
+        []);
 }

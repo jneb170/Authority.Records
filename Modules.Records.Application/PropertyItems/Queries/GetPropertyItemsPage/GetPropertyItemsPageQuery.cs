@@ -23,6 +23,11 @@ namespace Modules.Records.Application.PropertyItems.Queries.GetPropertyItemsPage
 /// <param name="Make">Contains on the make.</param>
 /// <param name="Model">Contains on the model.</param>
 /// <param name="DescriptionContains">Contains on the description.</param>
+/// <param name="OwnerNameId">
+/// Items whose involvements on the caller's agency's reports name this owner (D11), the agency's
+/// own items that cannot be told apart included whatever <paramref name="IdentifiableOnly"/> says.
+/// Another agency's reports never answer: the owner is what each report recorded.
+/// </param>
 [RequiresPermission(Permissions.PropertyRead)]
 [Audited(AuditKind.List)]
 public sealed record GetPropertyItemsPageQuery(
@@ -35,7 +40,8 @@ public sealed record GetPropertyItemsPageQuery(
     string SortField = PropertyListSortFields.RecordNumber,
     bool SortDescending = true,
     int PageNumber = 1,
-    int PageSize = ListPaging.DefaultPageSize) : IRequest<PagedResult<PropertyItemListItemDto>>;
+    int PageSize = ListPaging.DefaultPageSize,
+    Guid? OwnerNameId = null) : IRequest<PagedResult<PropertyItemListItemDto>>;
 
 /// <summary>The columns the property list sorts by.</summary>
 public static class PropertyListSortFields
@@ -83,7 +89,9 @@ public sealed class GetPropertyItemsPageHandler
             .AsNoTracking()
             .Where(r => r.JurisdictionId == jurisdictionId);
 
-        if (request.IdentifiableOnly)
+        // A search by owner lists the agency's own items that cannot be told apart too (cash, loose
+        // drugs): its reports name their owner, and the agency filter keeps other agencies' out.
+        if (request.IdentifiableOnly && request.OwnerNameId is null)
             query = query.Where(r => r.IsIdentifiable);
         if (Code(request.PropertyDescriptionCode) is { } description)
             query = query.Where(r => r.PropertyDescriptionCode == description);
@@ -95,6 +103,18 @@ public sealed class GetPropertyItemsPageHandler
             query = query.Where(r => r.Model != null && r.Model.ToLower().Contains(model));
         if (Lower(request.DescriptionContains) is { } text)
             query = query.Where(r => r.Description != null && r.Description.ToLower().Contains(text));
+        if (request.OwnerNameId is { } owner)
+        {
+            // Through the agency filter: only the caller's agency's reports say who owns what, and only
+            // the report types the caller can read (a report they cannot read tells them nothing), and
+            // none at all for a caller who cannot read names, since the owner is a name record.
+            var access = _dbContext.Access;
+            var readable = access.CanReadNames ? access.ReadableReportTypes : [];
+            var owned = _dbContext.PropertyInvolvements.AsNoTracking()
+                .Where(x => x.OwnerNameId == owner && readable.Contains(x.OwnerType))
+                .Select(x => x.PropertyItemId);
+            query = query.Where(r => owned.Contains(r.Id));
+        }
 
         var (rows, totalCount, page) = await Sort(query, request.SortField, request.SortDescending)
             .ReadPageAsync(request.PageNumber, request.PageSize, cancellationToken);
