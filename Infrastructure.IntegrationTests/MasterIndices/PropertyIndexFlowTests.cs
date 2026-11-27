@@ -1,7 +1,8 @@
-using Modules.Records.Application.PropertyItems;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Admin.Commands.RebuildReadModels;
+using Modules.Records.Application.Common.Locks;
+using Modules.Records.Application.Common.Locks.CanTakeOverRecordLock;
 using Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
 using Modules.Records.Application.PropertyItems.Commands.PropertyItemLocks;
 using Modules.Records.Application.PropertyItems.Commands.RestorePropertyItem;
@@ -12,6 +13,7 @@ using Modules.Records.Application.PropertyItems.Queries.GetPropertyCrossReferenc
 using Modules.Records.Application.PropertyItems.Queries.GetPropertyItemById;
 using Modules.Records.Application.PropertyItems.Queries.GetPropertyItemsPage;
 using Modules.Records.Application.PropertyItems.Queries.SearchPropertyBySerial;
+using Modules.Records.Application.PropertyItems;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Matching;
@@ -28,6 +30,7 @@ public sealed class PropertyIndexFlowTests : MasterIndexHarness
     private static PropertyItemDetailsInput Laptop(string serial = "C02XK1234", string make = "Apple") => new()
     {
         PropertyDescriptionCode = "07",
+        IsIdentifiable = true,
         Make = make,
         Model = "MacBook Pro",
         SerialNumberState = PropertySerialStates.Known,
@@ -278,6 +281,7 @@ public sealed class PropertyIndexFlowTests : MasterIndexHarness
         var pistol = new PropertyItemDetailsInput
         {
             PropertyDescriptionCode = "13",
+            IsIdentifiable = true,
             SerialNumberState = PropertySerialStates.Known,
             SerialNumber = "BXYZ123",
             GunMakeCode = "GLC",
@@ -443,7 +447,8 @@ public sealed class PropertyIndexFlowTests : MasterIndexHarness
         Assert.Equal(UserA, seen.LockedByUserId);
         Assert.True(Assert.Single((await Send(new GetPropertyItemsPageQuery())).Items).IsLocked);
 
-        // Nor may B take it over: A's user holds it, and only A's agency can.
+        // Nor may B take it over: A's user holds it, and only A's agency can. The advice a lock refusal gives says so too.
+        Assert.False(await Send(new CanTakeOverRecordLockQuery(LockableRecord.PropertyItem, item.Id)));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(
             () => Send(new TakeOverPropertyItemLockCommand(item.Id, "Officer went off shift")));
 

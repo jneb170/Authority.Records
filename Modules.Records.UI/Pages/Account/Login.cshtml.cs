@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.UI.Demo;
 using Shared.Infrastructure.Identity;
 using System.ComponentModel.DataAnnotations;
@@ -16,17 +17,20 @@ public class LoginModel : PageModel
     private readonly UserManager<ApplicationUser> _userManager;
     private readonly IConfiguration _configuration;
     private readonly DemoVisitorAccounts _visitorAccounts;
+    private readonly SignInAuditRecorder _signInAudit;
 
     public LoginModel(
         SignInManager<ApplicationUser> signInManager,
         UserManager<ApplicationUser> userManager,
         IConfiguration configuration,
-        DemoVisitorAccounts visitorAccounts)
+        DemoVisitorAccounts visitorAccounts,
+        SignInAuditRecorder signInAudit)
     {
         _signInManager = signInManager;
         _userManager = userManager;
         _configuration = configuration;
         _visitorAccounts = visitorAccounts;
+        _signInAudit = signInAudit;
     }
 
     /// <summary>Shown for every failed sign-in: wrong credentials, a deactivated account or a locked one.</summary>
@@ -62,7 +66,12 @@ public class LoginModel : PageModel
         returnUrl ??= Url.Content("~/");
 
         if (!ModelState.IsValid)
+        {
+            // An attempt all the same (roadmap 1.4); what was typed is kept only as the recorder keeps it.
+            await _signInAudit.RecordAnonymousAsync(AuthenticationActions.SignInFailed, "SignInPage",
+                "Sign-in refused: the form was incomplete or not valid.", attemptedName: Input?.Email);
             return Page();
+        }
 
         // lockoutOnFailure: consecutive failures lock the account (CJIS AC-7, limit and duration in
         // SignInSecurityOptions). A locked account is refused even with the right password.
@@ -91,6 +100,8 @@ public class LoginModel : PageModel
         // A server with the demo switched off signs no one in without a password, whoever posts here.
         if (!Demo.DemoSignIn.IsOffered(_configuration))
         {
+            await _signInAudit.RecordAnonymousAsync(AuthenticationActions.SignInFailed, "DemoSignIn",
+                "Sign-in refused: the demo is switched off on this server.");
             ModelState.AddModelError(string.Empty, "Demo account is not available.");
             return Page();
         }
@@ -109,6 +120,11 @@ public class LoginModel : PageModel
         // them here: a deactivated demo account must not be usable either.
         if (demoUser is null || !await _signInManager.CanSignInAsync(demoUser))
         {
+            await (demoUser is null
+                ? _signInAudit.RecordAnonymousAsync(AuthenticationActions.SignInFailed, "DemoSignIn",
+                    "Sign-in refused: the demo account does not exist.")
+                : _signInAudit.RecordAsync(AuthenticationActions.NotAllowed, "DemoSignIn", demoUser,
+                    "Sign-in refused: the demo account may not sign in (deactivated)."));
             ModelState.AddModelError(string.Empty, "Demo account is not available.");
             return Page();
         }
@@ -130,7 +146,8 @@ public class LoginModel : PageModel
         if (_visitorAccounts.Enabled)
             signInAs = await _visitorAccounts.CreateVisitorAsync(demoUser, HttpContext.RequestAborted) ?? demoUser;
 
-        await _signInManager.SignInAsync(signInAs, properties);
+        // Named, so the audit records a new demo session even for a browser already signed in to the shared account.
+        await _signInManager.SignInAsync(signInAs, properties, AuditingSignInManager.DemoAuthenticationMethod);
         return LocalRedirect(returnUrl);
     }
 

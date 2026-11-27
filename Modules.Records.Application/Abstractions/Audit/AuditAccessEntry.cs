@@ -69,6 +69,13 @@ public interface IAuditWriter
     Task WriteAsync(AuditAccessEntry entry, CancellationToken cancellationToken);
 }
 
+/// <summary>How long a caller lets <see cref="IAuditWriter.WriteAsync"/> take before it gives up on the row.</summary>
+public static class AuditWriteLimits
+{
+    /// <summary>Two of the writer's bounded attempts and the pause between them fit inside it.</summary>
+    public static readonly TimeSpan WriteTimeout = TimeSpan.FromSeconds(5);
+}
+
 /// <summary>
 /// Turns an identifier a request carried into a keyed token, so the audit trail can be searched for it without holding
 /// it (D11). Returns null when the host has no identifier key; the value is then recorded only as "provided".

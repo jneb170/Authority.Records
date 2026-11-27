@@ -9,4 +9,5 @@ public enum LockableRecord
     Name,
     Location,
     Narrative,
+    PropertyItem,
 }
