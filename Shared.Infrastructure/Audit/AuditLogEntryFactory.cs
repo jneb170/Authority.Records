@@ -247,6 +247,25 @@ internal static class AuditLogEntryFactory
         if (domainEvent is RecordOutputRecordedDomainEvent output)
             return DescribeOutput(output);
 
+        // Records release (1.19): the request number and dates, never the requester's details or a victim's name.
+        switch (domainEvent)
+        {
+            case ReleaseRequestLoggedDomainEvent logged:
+                return new AuditLogMetadata("Information", "ReleaseRequest", "Logged",
+                    $"Records request {ReleaseRequests.FormatNumber(logged.Year, logged.Number)} logged, received {logged.ReceivedOn:MM/dd/yyyy}" +
+                    (logged.DueOn is { } due ? $", due {due:MM/dd/yyyy}." : "."));
+            case ReleaseRequestChangedDomainEvent changed:
+                return new AuditLogMetadata("Information", "ReleaseRequest", "Changed",
+                    Truncate($"Records request {ReleaseRequests.FormatNumber(changed.Year, changed.Number)}: {changed.What}.", AuditMessageMaxLength));
+            case VictimPseudonymRecordedDomainEvent recorded:
+                return new AuditLogMetadata("Warning", "Incident", "PseudonymRecorded",
+                    $"Victim pseudonym recorded ({VictimPseudonyms.Label(recorded.Basis)}; form received {recorded.FormReceivedOn:MM/dd/yyyy}).");
+            case VictimPseudonymWithdrawnDomainEvent:
+                return new AuditLogMetadata("Warning", "Incident", "PseudonymWithdrawn", "Victim pseudonym withdrawn.");
+            case VictimPseudonymChangedDomainEvent duty:
+                return new AuditLogMetadata("Information", "Incident", "PseudonymDuty", Truncate($"Victim pseudonym: {duty.What}.", AuditMessageMaxLength));
+        }
+
         if (domainEvent is AgencyPrintLogoChangedDomainEvent logo)
         {
             return logo.Removed

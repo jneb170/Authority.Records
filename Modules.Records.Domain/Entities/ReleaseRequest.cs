@@ -1,0 +1,506 @@
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Common.Primitives;
+using Modules.Records.Domain.DomainEvents;
+
+namespace Modules.Records.Domain.Entities;
+
+/// <summary>Who asked. Personal information: never in an event, an audit message or a release copy (decision D3).</summary>
+/// <param name="Kind">One of <see cref="ReleaseRequests.RequesterKinds"/>; for the agency's own reporting only.</param>
+public sealed record ReleaseRequester(string Name, string? Organization, string? Contact, string Kind);
+
+/// <summary>How and when a request arrived (decision D4).</summary>
+/// <param name="ReceivedOn">The agency calendar date the clock counts from.</param>
+/// <param name="Via">One of <see cref="ReleaseRequests.ReceivedVia"/>.</param>
+/// <param name="PostmarkedOn">For a mailed request whose receipt date could not be established: the postmark.</param>
+public sealed record ReleaseReceipt(DateTime ReceivedAtUtc, DateOnly ReceivedOn, string Via, DateOnly? PostmarkedOn);
+
+/// <summary>A record in this system that a request names (an incident the requester identified).</summary>
+public sealed class ReleaseRequestRecordLink
+{
+    public Guid Id { get; private set; }
+    public Guid RequestId { get; private set; }
+
+    /// <summary>"Incident" in this item (decision D21).</summary>
+    public string RecordType { get; private set; } = string.Empty;
+
+    public Guid RecordId { get; private set; }
+
+    private ReleaseRequestRecordLink() { }
+
+    internal ReleaseRequestRecordLink(Guid requestId, string recordType, Guid recordId)
+    {
+        Id = Guid.NewGuid();
+        RequestId = requestId;
+        RecordType = recordType;
+        RecordId = recordId;
+    }
+}
+
+/// <summary>A dated step on a request: what the law asks for and the clerk did, with who and when (decision D7).</summary>
+public sealed class ReleaseRequestEntry
+{
+    public Guid Id { get; private set; }
+    public Guid RequestId { get; private set; }
+
+    /// <summary>One of the entry kinds in <see cref="ReleaseRequests"/>.</summary>
+    public string Kind { get; private set; } = string.Empty;
+
+    /// <summary>The day the step was taken or the date it set (a certified production date), in the agency's calendar.</summary>
+    public DateOnly? OnDate { get; private set; }
+
+    public string? Note { get; private set; }
+    public DateTime AtUtc { get; private set; }
+    public Guid ByUserId { get; private set; }
+
+    private ReleaseRequestEntry() { }
+
+    internal ReleaseRequestEntry(Guid requestId, string kind, DateOnly? onDate, string? note, DateTime atUtc, Guid byUserId)
+    {
+        Id = Guid.NewGuid();
+        RequestId = requestId;
+        Kind = kind;
+        OnDate = onDate;
+        Note = note;
+        AtUtc = atUtc;
+        ByUserId = byUserId;
+    }
+}
+
+/// <summary>
+/// A public information request (roadmap 1.19): who asked, what for, when it arrived, its dates, where it stands and
+/// what was released. Numbered per agency and year (<c>R-2026-000012</c>). The deadlines are worked out when it is
+/// logged (<see cref="ReleaseDeadlinePolicy"/>) and stored, so they move only when the received date is corrected or
+/// the clerk restarts the clock on a clarification answer, never because the calendar or a setting changed later.
+/// Nothing is removed: entries are added, a closed request is reopened with a reason.
+/// </summary>
+public sealed class ReleaseRequest : AggregateRoot, IMultiTenant, IAgencyOwned, IContentVersioned
+{
+    public Guid JurisdictionId { get; private set; }
+    public Guid AgencyId { get; private set; }
+
+    public int Year { get; private set; }
+    public long Number { get; private set; }
+
+    public string RequesterName { get; private set; } = string.Empty;
+    public string? RequesterOrganization { get; private set; }
+    public string? RequesterContact { get; private set; }
+    public string RequesterKind { get; private set; } = ReleaseRequests.PublicRequester;
+
+    public DateTime ReceivedAtUtc { get; private set; }
+    public DateOnly ReceivedOn { get; private set; }
+    public string ReceivedVia { get; private set; } = ReleaseRequests.Email;
+    public DateOnly? PostmarkedOn { get; private set; }
+
+    /// <summary>What was asked for, in the requester's terms. Free text: never in an event.</summary>
+    public string Description { get; private set; } = string.Empty;
+
+    /// <summary>The day the deadlines count from: <see cref="ReceivedOn"/>, or a clarification answer's date when the clerk restarted the clock.</summary>
+    public DateOnly ClockStartsOn { get; private set; }
+
+    /// <summary>The law's date where the state's law is on file (Texas: 10th business day, 552.301(b)), from <see cref="ClockStartsOn"/>.</summary>
+    public DateOnly? StatutoryDueOn { get; private set; }
+
+    /// <summary>The law's date as first worked out from the receipt, kept when the clerk restarts the clock (D6).</summary>
+    public DateOnly? OriginalStatutoryDueOn { get; private set; }
+
+    /// <summary>The production date where the law sets one (Texas: 552.221(d), (f), (g)), from the earliest possible receipt.</summary>
+    public DateOnly? ProductionDueOn { get; private set; }
+
+    /// <summary>The date and hour certified to the requester as when the information will be available (Texas: 552.221(d)).</summary>
+    public DateOnly? ProductionPromisedOn { get; private set; }
+
+    /// <summary>A due date the clerk set by hand, never later than <see cref="StatutoryDueOn"/>.</summary>
+    public DateOnly? DueOnSetByHand { get; private set; }
+
+    /// <summary>The date the request is due: the earliest of the statutory date, the agency's target and the clerk's date.</summary>
+    public DateOnly? DueOn { get; private set; }
+
+    /// <summary>Set when a ruling is requested (Texas: 15th business day, 552.301(e)).</summary>
+    public DateOnly? RulingSubmissionDueOn { get; private set; }
+
+    public DateOnly? ClarificationSentOn { get; private set; }
+
+    /// <summary>One of <see cref="ReleaseRequests.ClarificationMethods"/>.</summary>
+    public string? ClarificationMethod { get; private set; }
+
+    /// <summary>Considered withdrawn if no written answer arrives by this day (Texas: 552.222(d)).</summary>
+    public DateOnly? ClarificationWithdrawalOn { get; private set; }
+
+    public string Status { get; private set; } = ReleaseRequests.Open;
+    public string? Disposition { get; private set; }
+
+    /// <summary>On closing: what was released, including anything outside this system (video, 911 audio).</summary>
+    public string? ClosingSummary { get; private set; }
+
+    public DateTime? ClosedAtUtc { get; private set; }
+    public Guid? AssignedToUserId { get; private set; }
+    public DateTime CreatedAtUtc { get; private set; }
+    public Guid CreatedByUserId { get; private set; }
+
+    /// <inheritdoc />
+    public Guid ContentVersion { get; private set; }
+
+    private readonly List<ReleaseRequestEntry> _entries = [];
+    public IReadOnlyList<ReleaseRequestEntry> Entries => _entries.AsReadOnly();
+
+    private readonly List<ReleaseRequestRecordLink> _recordLinks = [];
+    public IReadOnlyList<ReleaseRequestRecordLink> RecordLinks => _recordLinks.AsReadOnly();
+
+    public string DisplayNumber => ReleaseRequests.FormatNumber(Year, Number);
+
+    /// <summary>The earliest day the request could have arrived: the postmark of a mailed request whose receipt is unknown.</summary>
+    public DateOnly EarliestReceipt => PostmarkedOn is { } postmark && postmark < ReceivedOn ? postmark : ReceivedOn;
+    public bool IsClosed => Status == ReleaseRequests.Closed;
+
+    private ReleaseRequest() { } // EF Core materialization: must not raise events.
+
+    /// <summary>Logs a request that arrived.</summary>
+    /// <param name="today">Today on the agency's calendar: a request cannot be received later than today.</param>
+    public static ReleaseRequest Log(
+        Guid jurisdictionId, Guid agencyId, int year, long number, ReleaseRequester requester, ReleaseReceipt receipt,
+        string description, IReadOnlyCollection<(string RecordType, Guid RecordId)> recordLinks, DateOnly? dueOnSetByHand,
+        ReleaseDeadlinePolicy policy, DateOnly today, Guid byUserId, DateTime nowUtc)
+    {
+        if (jurisdictionId == Guid.Empty) throw new ArgumentException("A request belongs to a jurisdiction.", nameof(jurisdictionId));
+        if (agencyId == Guid.Empty) throw new ArgumentException("A request belongs to an agency.", nameof(agencyId));
+        if (number < 1) throw new ArgumentOutOfRangeException(nameof(number), "Request numbers start at 1.");
+        ArgumentNullException.ThrowIfNull(policy);
+
+        var request = new ReleaseRequest
+        {
+            Id = Guid.NewGuid(),
+            JurisdictionId = jurisdictionId,
+            AgencyId = agencyId,
+            Year = year,
+            Number = number,
+            CreatedAtUtc = nowUtc,
+            CreatedByUserId = byUserId,
+        };
+        request.SetRequester(requester);
+        request.SetDescription(description);
+        request.SetReceipt(receipt, policy, today);
+        request.SetLinks(recordLinks);
+        request.SetDueOnByHand(dueOnSetByHand, policy);
+        request.MarkContentChanged();
+        request.AddDomainEvent(new ReleaseRequestLoggedDomainEvent(
+            request.Id, year, number, request.ReceivedOn, request.StatutoryDueOn, request.DueOn));
+        return request;
+    }
+
+    /// <summary>Corrects the request's details. A corrected received date recomputes the deadlines from it (D6).</summary>
+    public void Correct(
+        ReleaseRequester requester, ReleaseReceipt receipt, string description,
+        IReadOnlyCollection<(string RecordType, Guid RecordId)> recordLinks, DateOnly? dueOnSetByHand,
+        ReleaseDeadlinePolicy policy, DateOnly today, Guid byUserId, DateTime nowUtc)
+    {
+        EnsureNotClosed();
+        ArgumentNullException.ThrowIfNull(policy);
+
+        var receivedBefore = ReceivedOn;
+        var dueBefore = DueOn;
+        SetRequester(requester);
+        SetDescription(description);
+        // A postmarked request's stored ReceivedOn is the deemed date (552.301(a-1)), never the date sent with the receipt.
+        if ((receipt.PostmarkedOn is null && receipt.ReceivedOn != ReceivedOn) || receipt.Via != ReceivedVia
+            || receipt.PostmarkedOn != PostmarkedOn || receipt.ReceivedAtUtc != ReceivedAtUtc)
+            SetReceipt(receipt, policy, today); // recomputes every stored date, the ruling submission date included
+        SetLinks(recordLinks);
+        SetDueOnByHand(dueOnSetByHand, policy);
+
+        var what = receivedBefore != ReceivedOn ? $"received date corrected to {ReceivedOn:MM/dd/yyyy}"
+            : dueBefore != DueOn ? "due date changed"
+            : "details corrected";
+        AddEntry(ReleaseRequests.Corrected, null, null, byUserId, nowUtc);
+        Changed(what);
+    }
+
+    /// <summary>A written request for clarification or narrowing was sent (Texas: 552.222(b)). The original dates stay.</summary>
+    /// <param name="method">One of <see cref="ReleaseRequests.ClarificationMethods"/>, for the 552.222(f) and (g) rules.</param>
+    /// <param name="consequenceStated">It stated what happens if the requester does not answer (552.222(e)).</param>
+    public void RecordClarificationSent(
+        DateOnly sentOn, string method, bool consequenceStated, string? note, ReleaseDeadlinePolicy policy, DateOnly today,
+        Guid byUserId, DateTime nowUtc)
+    {
+        if (!ReleaseRequests.ClarificationMethods.Contains(method))
+            throw new DomainException("release.clarification.method", $"'{method}' is not a way a clarification request is sent.");
+        EnsureNotClosed();
+        if (Status == ReleaseRequests.AwaitingClarification)
+            throw new DomainException("release.clarification.pending", "A clarification request is already waiting for an answer.");
+        EnsureDay(sentOn, today, "sent");
+        if (sentOn < ReceivedOn)
+            throw new DomainException("release.clarification.before-received", "A clarification request cannot be sent before the request was received.");
+
+        ClarificationSentOn = sentOn;
+        ClarificationMethod = method;
+        ClarificationWithdrawalOn = policy.ClarificationWithdrawalOn(sentOn, method, consequenceStated);
+        Status = ReleaseRequests.AwaitingClarification;
+        var how = $"Sent by {method switch { ReleaseRequests.CertifiedMailToRequester => "certified mail", ReleaseRequests.EmailToRequester => "e-mail", _ => "another way" }}" +
+                  (consequenceStated ? ", stating the consequence of no answer." : ".");
+        AddEntry(ReleaseRequests.ClarificationSent, sentOn, Trim(Join(how, note), ReleaseRequests.EntryNoteMaxLength), byUserId, nowUtc);
+        Changed("clarification requested");
+    }
+
+    /// <summary>
+    /// The requester's written answer arrived. The request is open again (or back with the ruling authority). With
+    /// <paramref name="restartClock"/> the deadlines count again from the answer's date: an explicit step with a
+    /// required note, because the statute text does not say so (decision D6).
+    /// </summary>
+    public void RecordClarificationAnswered(
+        DateOnly answeredOn, bool restartClock, string? note, ReleaseDeadlinePolicy policy, DateOnly today, Guid byUserId, DateTime nowUtc)
+    {
+        if (Status != ReleaseRequests.AwaitingClarification || ClarificationSentOn is not { } sent)
+            throw new DomainException("release.clarification.none", "No clarification request is waiting for an answer.");
+        EnsureDay(answeredOn, today, "answered");
+        if (answeredOn < sent)
+            throw new DomainException("release.clarification.before-sent", "The answer cannot arrive before the clarification request was sent.");
+        var trimmed = Trim(note, ReleaseRequests.EntryNoteMaxLength);
+        if (restartClock && trimmed is null)
+            throw new DomainException("release.clarification.restart-note", "Say why the deadlines count again from the answer.");
+
+        if (restartClock)
+        {
+            ClockStartsOn = answeredOn;
+            RecomputeDeadlines(policy, keepOriginal: true);
+        }
+        Status = RulingSubmissionDueOn is null ? ReleaseRequests.Open : ReleaseRequests.RulingRequested;
+        ClarificationWithdrawalOn = null;
+        AddEntry(ReleaseRequests.ClarificationAnswered, answeredOn,
+            restartClock ? $"Deadlines restarted from this date. {trimmed}" : trimmed, byUserId, nowUtc);
+        Changed(restartClock ? "clarification received, deadlines restarted" : "clarification received");
+    }
+
+    /// <summary>A ruling was requested on what the agency wishes to withhold (Texas: the Attorney General, 552.301(b)).</summary>
+    public void RecordRulingRequested(DateOnly requestedOn, string? note, ReleaseDeadlinePolicy policy, DateOnly today, Guid byUserId, DateTime nowUtc)
+    {
+        EnsureNotClosed();
+        if (Status == ReleaseRequests.RulingRequested)
+            throw new DomainException("release.ruling.pending", "A ruling has already been requested.");
+        if (Status == ReleaseRequests.AwaitingClarification)
+            throw new DomainException("release.clarification.pending", "Record the clarification answer first.");
+        EnsureDay(requestedOn, today, "requested");
+        if (requestedOn < ReceivedOn)
+            throw new DomainException("release.ruling.before-received", "A ruling cannot be requested before the request was received.");
+
+        RulingSubmissionDueOn = policy.RulingSubmissionDueOn(ClockStartsOn);
+        Status = ReleaseRequests.RulingRequested;
+        AddEntry(ReleaseRequests.RulingRequestedEntry, requestedOn, Trim(note, ReleaseRequests.EntryNoteMaxLength), byUserId, nowUtc);
+        Changed("ruling requested");
+    }
+
+    /// <summary>Records a step the clerk took by hand (<see cref="ReleaseRequests.ClerkEntryKinds"/>).</summary>
+    public void RecordStep(string kind, DateOnly? onDate, string? note, DateOnly today, Guid byUserId, DateTime nowUtc)
+    {
+        if (!ReleaseRequests.ClerkEntryKinds.Contains(kind))
+            throw new DomainException("release.entry.kind", $"'{kind}' is not a step a clerk records.");
+        if (kind != ReleaseRequests.Note)
+            EnsureNotClosed();
+        var trimmed = Trim(note, ReleaseRequests.EntryNoteMaxLength);
+        if (kind == ReleaseRequests.Note && trimmed is null)
+            throw new DomainException("release.entry.note", "A note needs text.");
+        if (kind == ReleaseRequests.ProductionDateCertified && onDate is null)
+            throw new DomainException("release.entry.date", "Give the date the information will be available.");
+        if (onDate is { } day && kind != ReleaseRequests.ProductionDateCertified)
+            EnsureDay(day, today, "taken");
+
+        if (kind == ReleaseRequests.ProductionDateCertified)
+            ProductionPromisedOn = onDate;
+        if (kind == ReleaseRequests.PreviousDetermination && trimmed is null)
+            throw new DomainException("release.entry.note", "Name the previous determination relied on.");
+
+        AddEntry(kind, onDate, trimmed, byUserId, nowUtc);
+        Changed(ReleaseRequests.EntryLabel(kind, StateProfile.Unknown).ToLowerInvariant());
+    }
+
+    /// <summary>Notes on the request that a release copy was issued under it (written by the issue command).</summary>
+    public void RecordCopyIssued(int copySequence, string outputNumber, DateOnly today, Guid byUserId, DateTime nowUtc)
+    {
+        AddEntry(ReleaseRequests.CopyIssued, today, $"Release copy {copySequence}, output {outputNumber}.", byUserId, nowUtc);
+        Changed($"release copy {copySequence} issued");
+    }
+
+    public void Assign(Guid? userId, Guid byUserId, DateTime nowUtc)
+    {
+        EnsureNotClosed();
+        if (AssignedToUserId == userId) return;
+        AssignedToUserId = userId;
+        Changed(userId is null ? "unassigned" : "assigned");
+    }
+
+    /// <summary>Closes the request with its disposition and a summary of what was released.</summary>
+    public void Close(string disposition, string summary, Guid byUserId, DateTime nowUtc)
+    {
+        EnsureNotClosed();
+        if (!ReleaseRequests.Dispositions.Contains(disposition))
+            throw new DomainException("release.disposition", $"'{disposition}' is not a disposition.");
+        var trimmed = Trim(summary, ReleaseRequests.SummaryMaxLength)
+            ?? throw new DomainException("release.summary", "Say what was released or why nothing was.");
+
+        Status = ReleaseRequests.Closed;
+        Disposition = disposition;
+        ClosingSummary = trimmed;
+        ClosedAtUtc = nowUtc;
+        AddEntry(ReleaseRequests.ClosedEntry, null, ReleaseRequests.DispositionLabel(disposition), byUserId, nowUtc);
+        Changed($"closed: {ReleaseRequests.DispositionLabel(disposition).ToLowerInvariant()}");
+    }
+
+    /// <summary>Reopens a request closed in error. Its dates are unchanged.</summary>
+    public void Reopen(string reason, Guid byUserId, DateTime nowUtc)
+    {
+        if (!IsClosed)
+            throw new DomainException("release.not-closed", "The request is not closed.");
+        var trimmed = Trim(reason, ReleaseRequests.ReasonMaxLength)
+            ?? throw new DomainException("release.reopen.reason", "Say why the request is reopened.");
+
+        Status = RulingSubmissionDueOn is null ? ReleaseRequests.Open : ReleaseRequests.RulingRequested;
+        Disposition = null;
+        ClosingSummary = null;
+        ClosedAtUtc = null;
+        AddEntry(ReleaseRequests.Reopened, null, trimmed, byUserId, nowUtc);
+        Changed("reopened");
+    }
+
+    /// <summary>Refuses a save made against an older version (#278).</summary>
+    public void EnsureVersion(Guid? expected)
+    {
+        if (expected is { } version && version != ContentVersion)
+            throw new RecordVersionConflictException("request");
+    }
+
+    /// <inheritdoc />
+    public void MarkContentChanged() => ContentVersion = Guid.NewGuid();
+
+    /// <inheritdoc />
+    public bool IsSavedSeparately(string column) => false;
+
+    private void SetRequester(ReleaseRequester requester)
+    {
+        ArgumentNullException.ThrowIfNull(requester);
+        RequesterName = Trim(requester.Name, ReleaseRequests.RequesterNameMaxLength)
+            ?? throw new DomainException("release.requester", "Name the requester.");
+        RequesterOrganization = Trim(requester.Organization, ReleaseRequests.RequesterOrganizationMaxLength);
+        RequesterContact = Trim(requester.Contact, ReleaseRequests.RequesterContactMaxLength);
+        RequesterKind = ReleaseRequests.RequesterKinds.Contains(requester.Kind)
+            ? requester.Kind
+            : throw new DomainException("release.requester.kind", $"'{requester.Kind}' is not a kind of requester.");
+    }
+
+    private void SetDescription(string description) =>
+        Description = Trim(description, ReleaseRequests.DescriptionMaxLength)
+            ?? throw new DomainException("release.description", "Say what was asked for.");
+
+    private void SetReceipt(ReleaseReceipt receipt, ReleaseDeadlinePolicy policy, DateOnly today)
+    {
+        ArgumentNullException.ThrowIfNull(receipt);
+        if (!ReleaseRequests.ReceivedVia.Contains(receipt.Via))
+            throw new DomainException("release.via", $"'{receipt.Via}' is not a way a request arrives.");
+        if (receipt.PostmarkedOn is not null && receipt.Via != ReleaseRequests.Mail)
+            throw new DomainException("release.postmark", "Only a mailed request has a postmark.");
+
+        // 552.301(a-1): a mailed request whose receipt date cannot be established counts from the postmark.
+        var receivedOn = receipt.PostmarkedOn is { } postmark ? policy.ReceivedOnFromPostmark(postmark) : receipt.ReceivedOn;
+        // The agency holds the request today, so it was received by today at the latest: a deemed date after today
+        // would push the deadlines past the law's.
+        if (receipt.PostmarkedOn is not null && receivedOn > today)
+            receivedOn = today;
+        if (receipt.PostmarkedOn is { } p)
+            EnsureDay(p, today, "postmarked");
+        else
+            EnsureDay(receivedOn, today, "received");
+
+        ReceivedAtUtc = DateTime.SpecifyKind(receipt.ReceivedAtUtc, DateTimeKind.Utc);
+        ReceivedVia = receipt.Via;
+        PostmarkedOn = receipt.PostmarkedOn;
+        ReceivedOn = receivedOn;
+        ClockStartsOn = receivedOn;
+        RecomputeDeadlines(policy);
+    }
+
+    private void SetDueOnByHand(DateOnly? dueOnSetByHand, ReleaseDeadlinePolicy policy)
+    {
+        if (dueOnSetByHand is { } byHand)
+        {
+            if (byHand < EarliestReceipt)
+                throw new DomainException("release.due.before-received", "The due date cannot be before the request was received.");
+            if (LawsDate is { } law && byHand > law)
+                throw new DomainException("release.due.after-statutory",
+                    $"The due date cannot be later than the date the law sets, {law:MM/dd/yyyy}.");
+        }
+        DueOnSetByHand = dueOnSetByHand;
+        DueOn = WorkOutDueOn(policy);
+    }
+
+    /// <summary>
+    /// The earliest of the stored statutory and production dates, the agency's target and the clerk's date. The law's
+    /// dates are the stored ones, so a later calendar or settings change never makes the due date later than they are.
+    /// </summary>
+    private DateOnly? WorkOutDueOn(ReleaseDeadlinePolicy policy) =>
+        new[] { StatutoryDueOn, ProductionDueOn, policy.TargetDueOn(ClockStartsOn), DueOnSetByHand }
+            .Where(d => d is not null)
+            .Min();
+
+    /// <summary>The earliest date the law sets: the statutory date or the production date.</summary>
+    private DateOnly? LawsDate => new[] { StatutoryDueOn, ProductionDueOn }.Where(d => d is not null).Min();
+
+    private void RecomputeDeadlines(ReleaseDeadlinePolicy policy, bool keepOriginal = false)
+    {
+        StatutoryDueOn = policy.StatutoryDueOn(ClockStartsOn);
+        if (!keepOriginal)
+            OriginalStatutoryDueOn = StatutoryDueOn;
+        ProductionDueOn = policy.ProductionDueOn(EarliestReceipt);
+        if (DueOnSetByHand is { } byHand && (byHand < EarliestReceipt || (LawsDate is { } law && byHand > law)))
+            DueOnSetByHand = null; // a hand-set date the corrected receipt makes impossible is dropped, never kept later than the law
+        DueOn = WorkOutDueOn(policy);
+        if (RulingSubmissionDueOn is not null)
+            RulingSubmissionDueOn = policy.RulingSubmissionDueOn(ClockStartsOn);
+    }
+
+    private static string? Join(string first, string? second) =>
+        string.IsNullOrWhiteSpace(second) ? first : $"{first} {second.Trim()}";
+
+    private void SetLinks(IReadOnlyCollection<(string RecordType, Guid RecordId)> links)
+    {
+        ArgumentNullException.ThrowIfNull(links);
+        var distinct = links.Distinct().ToList();
+        if (distinct.Count > ReleaseRequests.MaxRecordLinks)
+            throw new DomainException("release.links", $"A request names at most {ReleaseRequests.MaxRecordLinks} records.");
+        if (distinct.Any(l => l.RecordType != ReleaseCopies.IncidentRecord || l.RecordId == Guid.Empty))
+            throw new DomainException("release.links.type", "A request names incidents only.");
+
+        _recordLinks.RemoveAll(l => !distinct.Contains((l.RecordType, l.RecordId)));
+        foreach (var (type, id) in distinct.Where(d => _recordLinks.All(l => (l.RecordType, l.RecordId) != d)))
+            _recordLinks.Add(new ReleaseRequestRecordLink(Id, type, id));
+    }
+
+    private void AddEntry(string kind, DateOnly? onDate, string? note, Guid byUserId, DateTime nowUtc) =>
+        _entries.Add(new ReleaseRequestEntry(Id, kind, onDate, note, nowUtc, byUserId));
+
+    private void Changed(string what)
+    {
+        MarkContentChanged();
+        AddDomainEvent(new ReleaseRequestChangedDomainEvent(Id, Year, Number, what));
+    }
+
+    private void EnsureNotClosed()
+    {
+        if (IsClosed)
+            throw new DomainException("release.closed", "The request is closed. Reopen it first.");
+    }
+
+    private static void EnsureDay(DateOnly day, DateOnly today, string what)
+    {
+        if (day > today)
+            throw new DomainException("release.date.future", $"A request cannot be {what} on a day that has not come yet.");
+        if (day.Year < 2000)
+            throw new DomainException("release.date.range", "That date is out of range.");
+    }
+
+    private static string? Trim(string? value, int max)
+    {
+        var trimmed = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+        if (trimmed is { Length: var length } && length > max)
+            throw new DomainException("release.too-long", $"At most {max} characters.");
+        return trimmed;
+    }
+}

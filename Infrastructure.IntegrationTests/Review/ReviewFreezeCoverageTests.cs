@@ -25,6 +25,7 @@ public sealed class ReviewFreezeCoverageTests
         [typeof(CaseFilingPacket)] = "part of the case, not the report",
         [typeof(CaseFilingExport)] = "part of the case, not the report",
         [typeof(MugshotLink)] = "owned by a name or an arrest only (MugshotOwnerTypes has no incident)",
+        [typeof(VictimPseudonym)] = "a victim protection recorded from the victim's form (CCP ch. 58, roadmap 1.19), not what the report says; it must be recordable while a report waits for review",
     };
 
     [Fact]

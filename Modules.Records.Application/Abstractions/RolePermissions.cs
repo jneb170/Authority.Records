@@ -44,13 +44,14 @@ public static class RolePermissions
         {
             [RoleNames.Super] = Set(Permissions.SuperAuditRead, Permissions.SuperJurisdictions),
             [RoleNames.Admin] = Set([.. Reads, .. Writes, .. Supervision, .. Administration, Permissions.NameMerge, Permissions.CaseWork, Permissions.RecordsExport]),
-            [RoleNames.Command] = Set([.. Reads, Permissions.AuditRead, Permissions.RecordsExport]),
+            [RoleNames.Command] = Set([.. Reads, Permissions.AuditRead, Permissions.RecordsExport, Permissions.ReleaseRead]),
             [RoleNames.Supervisor] = Set([.. Reads, .. Writes, .. Supervision, Permissions.NameMerge, Permissions.CaseWork, Permissions.RecordsExport,
-                Permissions.ProtectionOrderWrite]),
+                Permissions.ProtectionOrderWrite, Permissions.RecordsPseudonym, Permissions.ReleaseRead, Permissions.ReleaseWrite, Permissions.ReleaseIssue]),
             [RoleNames.Officer] = Set([.. Reads, .. Writes, Permissions.CaseWork]),
-            [RoleNames.Investigator] = Set([.. Reads, .. Writes, Permissions.CaseWork]),
+            [RoleNames.Investigator] = Set([.. Reads, .. Writes, Permissions.CaseWork, Permissions.RecordsPseudonym]),
             [RoleNames.Records] = Set([.. Reads, .. Writes, Permissions.NameMerge, Permissions.IncidentClear, Permissions.RecordsExport,
-                Permissions.ProtectionOrderWrite, Permissions.ProtectionOrderConfidential]),
+                Permissions.ProtectionOrderWrite, Permissions.ProtectionOrderConfidential,
+                Permissions.RecordsPseudonym, Permissions.ReleaseRead, Permissions.ReleaseWrite, Permissions.ReleasePrepare, Permissions.ReleaseIssue]),
             [RoleNames.Dispatcher] = Set(Reads),
             [RoleNames.Analyst] = Set([.. Reads, Permissions.RecordsExport]),
         };

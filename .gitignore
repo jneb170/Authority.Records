@@ -28,6 +28,9 @@ mono_crash.*
 [Dd]ebugPublic/
 [Rr]elease/
 [Rr]eleases/
+# Source folders named Release (records release, roadmap 1.19) are code, not build output.
+!Modules.Records.Application/Release/
+!Infrastructure.IntegrationTests/Release/
 x64/
 x86/
 [Ww][Ii][Nn]32/

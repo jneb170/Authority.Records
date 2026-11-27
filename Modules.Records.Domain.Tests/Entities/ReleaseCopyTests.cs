@@ -1,0 +1,140 @@
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Entities;
+
+namespace Modules.Records.Domain.Tests.Entities;
+
+/// <summary>Release copies (roadmap 1.19, D10 to D19): decisions, protections, confirmations, separation, issue.</summary>
+public sealed class ReleaseCopyTests
+{
+    private static readonly Guid Clerk = Guid.NewGuid();
+    private static readonly Guid Supervisor = Guid.NewGuid();
+    private static readonly DateTime Now = new(2026, 11, 26, 16, 0, 0, DateTimeKind.Utc);
+    private static readonly StateProfile Texas = StateProfile.Texas;
+
+    private static ReleaseRequest Request() => ReleaseRequest.Log(Guid.NewGuid(), Guid.NewGuid(), 2026, 12,
+        new ReleaseRequester("A. Requester", null, null, ReleaseRequests.PublicRequester),
+        new ReleaseReceipt(Now, new DateOnly(2026, 11, 9), ReleaseRequests.Email, null), "The report", [], null,
+        new ReleaseDeadlinePolicy(Texas, new PublicRecordsCalendar(Texas), 10, ReleaseRequests.BusinessDays), new DateOnly(2026, 11, 26), Clerk, Now);
+
+    private static ReleaseCopy Copy(ReleaseRequest? request = null) =>
+        ReleaseCopy.Create(request ?? Request(), 1, ReleaseCopies.Report, Guid.NewGuid(), 10023, [], Clerk, Now);
+
+    private static readonly IReadOnlyDictionary<string, ReleaseElementFacts> Elements = new Dictionary<string, ReleaseElementFacts>
+    {
+        ["incident.number"] = new("incident.number", ReleaseProtection.None, false, 0, "f-number", null),
+        ["incident.description"] = new("incident.description", ReleaseProtection.None, true, 40, "f-description", null),
+        ["person.1.name"] = new("person.1.name", ReleaseProtection.Withheld, false, 0, "f-child", null),
+        ["person.2.name"] = new("person.2.name", ReleaseProtection.Pseudonym, false, 0, "f-pseudonym", null),
+        ["person.3.name"] = new("person.3.name", ReleaseProtection.NeedsAgeConfirmation, false, 0, "f-unknown", "person.3"),
+        ["incident.location"] = new("incident.location", ReleaseProtection.NeedsLocationConfirmation, false, 0, "f-location", "incident.location"),
+    };
+
+    private static ReleaseDecisionInput Include(string key, bool reviewed = false, IReadOnlyList<ReleaseClerkSpan>? spans = null) =>
+        new(key, ReleaseCopies.Included, null, null, reviewed, spans);
+
+    private static ReleaseDecisionInput Withhold(string key, string? reason = ReleaseReasons.TexasLawEnforcementInterference, string? note = null) =>
+        new(key, ReleaseCopies.Withheld, reason, note, false, null);
+
+    [Fact]
+    public void A_protected_element_can_only_be_withheld_and_takes_the_protection_reason()
+    {
+        var copy = Copy();
+        Assert.Equal("release.protected", Assert.Throws<DomainException>(() =>
+            copy.Decide([Include("person.1.name")], [], Elements, Texas, Clerk, Now)).Code);
+
+        copy.Decide([Withhold("person.1.name", ReleaseReasons.TexasLawEnforcementInterference)], [], Elements, Texas, Clerk, Now);
+        var decision = Assert.Single(copy.Decisions);
+        Assert.Equal(ReleaseReasons.TexasProtected, decision.ReasonCode);
+        Assert.Equal("Gov't Code 552.101", decision.PrintedCitation);
+        Assert.Null(decision.Fingerprint); // a withheld value is never fingerprinted
+    }
+
+    [Fact]
+    public void A_pseudonym_victims_name_may_be_included_as_the_pseudonym()
+    {
+        var copy = Copy();
+        copy.Decide([Include("person.2.name")], [], Elements, Texas, Clerk, Now);
+        Assert.Equal("f-pseudonym", Assert.Single(copy.Decisions).Fingerprint);
+    }
+
+    [Fact]
+    public void Free_text_needs_the_review_and_its_spans_must_lie_inside_it()
+    {
+        var copy = Copy();
+        Assert.Equal("release.review", Assert.Throws<DomainException>(() =>
+            copy.Decide([Include("incident.description")], [], Elements, Texas, Clerk, Now)).Code);
+        Assert.Equal("release.spans", Assert.Throws<DomainException>(() =>
+            copy.Decide([Include("incident.description", true, [new(35, 10, ReleaseReasons.Privacy)])], [], Elements, Texas, Clerk, Now)).Code);
+        Assert.Equal("release.reason", Assert.Throws<DomainException>(() =>
+            copy.Decide([Include("incident.description", true, [new(1, 3, ReleaseReasons.TexasProtected)])], [], Elements, Texas, Clerk, Now)).Code);
+
+        copy.Decide([Include("incident.description", true, [new(20, 5, ReleaseReasons.Privacy), new(2, 3, ReleaseReasons.TexasLawEnforcementInterference)])],
+            [], Elements, Texas, Clerk, Now);
+        var decision = Assert.Single(copy.Decisions);
+        Assert.True(decision.Reviewed);
+        Assert.Equal([new ReleaseClerkSpan(2, 3, ReleaseReasons.TexasLawEnforcementInterference), new ReleaseClerkSpan(20, 5, ReleaseReasons.Privacy)],
+            decision.ClerkSpans);
+    }
+
+    [Fact]
+    public void An_unknown_age_or_a_location_near_a_protected_person_needs_a_confirmation_first()
+    {
+        var copy = Copy();
+        Assert.Equal("release.confirmation-needed", Assert.Throws<DomainException>(() =>
+            copy.Decide([Include("person.3.name")], [], Elements, Texas, Clerk, Now)).Code);
+        Assert.Equal("release.confirmation-needed", Assert.Throws<DomainException>(() =>
+            copy.Decide([Include("incident.location")], [], Elements, Texas, Clerk, Now)).Code);
+
+        copy.Decide([Include("person.3.name"), Include("incident.location")],
+            [(ReleaseCopies.AgeConfirmation, "person.3"), (ReleaseCopies.LocationConfirmation, "incident.location")], Elements, Texas, Clerk, Now);
+        Assert.Equal(2, copy.Decisions.Count);
+        Assert.Equal(2, copy.Confirmations.Count);
+    }
+
+    [Fact]
+    public void A_withheld_item_needs_a_reason_the_state_knows_and_a_note_where_the_code_asks_for_one()
+    {
+        var copy = Copy();
+        Assert.Equal("release.reason", Assert.Throws<DomainException>(() =>
+            copy.Decide([Withhold("incident.number", "PROTECTED")], [], Elements, Texas, Clerk, Now)).Code);
+        Assert.Equal("release.note", Assert.Throws<DomainException>(() =>
+            copy.Decide([Withhold("incident.number", ReleaseReasons.TexasConfidentialByLaw)], [], Elements, Texas, Clerk, Now)).Code);
+        copy.Decide([Withhold("incident.number", ReleaseReasons.TexasConfidentialByLaw, "Health and Safety Code 81.046")], [], Elements, Texas, Clerk, Now);
+
+        // A non-Texas agency cannot cite a Texas code.
+        Assert.Equal("release.reason", Assert.Throws<DomainException>(() =>
+            Copy().Decide([Withhold("incident.number", ReleaseReasons.TexasMotorVehicle)], [], Elements, new StateProfile("OK"), Clerk, Now)).Code);
+    }
+
+    [Fact]
+    public void Everyone_who_creates_decides_or_confirms_is_a_preparer()
+    {
+        var copy = Copy();
+        copy.Decide([], [(ReleaseCopies.AgeConfirmation, "person.3")], Elements, Texas, Supervisor, Now);
+
+        Assert.True(copy.WasPreparedBy(Clerk));
+        Assert.True(copy.WasPreparedBy(Supervisor));
+        Assert.False(copy.WasPreparedBy(Guid.NewGuid()));
+    }
+
+    [Fact]
+    public void An_issued_copy_never_changes_and_cannot_be_discarded()
+    {
+        var copy = Copy();
+        copy.MarkIssued(Guid.NewGuid(), "abc", 5, 2, withholdsUnderRuling: true, Supervisor, Now);
+
+        Assert.True(copy.IsIssued);
+        Assert.Equal("release.copy.not-draft", Assert.Throws<DomainException>(() =>
+            copy.Decide([Include("incident.number")], [], Elements, Texas, Clerk, Now)).Code);
+        Assert.Equal("release.copy.not-draft", Assert.Throws<DomainException>(() => copy.Discard("no", Clerk, Now)).Code);
+    }
+
+    [Fact]
+    public void No_copy_is_started_under_a_closed_request()
+    {
+        var request = Request();
+        request.Close(ReleaseRequests.Withdrawn, "Withdrawn.", Clerk, Now);
+        Assert.Equal("release.closed", Assert.Throws<DomainException>(() => Copy(request)).Code);
+    }
+}

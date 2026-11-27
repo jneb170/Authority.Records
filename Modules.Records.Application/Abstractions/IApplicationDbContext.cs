@@ -52,6 +52,10 @@ public interface IApplicationDbContext
     DbSet<RecordOutput> RecordOutputs { get; }
     /// <summary>The image each agency prints at the top of its reports (1.7).</summary>
     DbSet<AgencyPrintLogo> AgencyPrintLogos { get; }
+    /// <summary>Public information requests (1.19).</summary>
+    DbSet<ReleaseRequest> ReleaseRequests { get; }
+    /// <summary>Victim pseudonyms on incidents (1.19, CCP ch. 58).</summary>
+    DbSet<VictimPseudonym> VictimPseudonyms { get; }
     DbSet<NameInvolvement> NameInvolvements { get; }
     DbSet<LocationInvolvement> LocationInvolvements { get; }
     DbSet<PropertyInvolvement> PropertyInvolvements { get; }

@@ -85,6 +85,21 @@ internal static class AgencyScopeExtensions
             ? query.Where(_ => false)
             : query.Where(x => x.AgencyId == access.AgencyId);
 
+    /// <summary>The active agency's public information requests, for users who can read the request log (roadmap 1.19).</summary>
+    public static IQueryable<ReleaseRequest> WhereVisibleTo(this IQueryable<ReleaseRequest> query, RecordAccess access)
+        => !access.CanReadRelease || access.AgencyId == Guid.Empty
+            ? query.Where(_ => false)
+            : query.Where(x => x.AgencyId == access.AgencyId);
+
+    /// <summary>
+    /// The active agency's victim pseudonyms on incidents the user can read. To decide a protection (a release copy, a
+    /// print), use <see cref="ReadToDecide(IQueryable{VictimPseudonym}, RecordAccess)"/> instead.
+    /// </summary>
+    public static IQueryable<VictimPseudonym> WhereVisibleTo(this IQueryable<VictimPseudonym> query, RecordAccess access)
+        => !access.CanReadIncidents || access.AgencyId == Guid.Empty
+            ? query.Where(_ => false)
+            : query.Where(x => x.AgencyId == access.AgencyId && x.OwnerType == InvolvementOwnerTypes.Incident);
+
     // ---- Reads to decide, not to show ----
     //
     // A protective check (withholding a juvenile's row, marking a print JUVENILE, a restriction decided from a linked
@@ -119,4 +134,13 @@ internal static class AgencyScopeExtensions
     /// </summary>
     public static IQueryable<Name> ReadToDecide(this IQueryable<Name> query, RecordAccess access)
         => query.IgnoreQueryFilters([QueryFilterNames.SoftDelete]);
+
+    /// <summary>
+    /// The active agency's victim pseudonyms in force or withdrawn, read only to decide a protection (roadmap 1.19):
+    /// a pseudonym victim's name is substituted whatever the caller can read. Filter to those in force.
+    /// </summary>
+    public static IQueryable<VictimPseudonym> ReadToDecide(this IQueryable<VictimPseudonym> query, RecordAccess access)
+        => access.AgencyId == Guid.Empty
+            ? query.Where(_ => false)
+            : query.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).Where(x => x.AgencyId == access.AgencyId);
 }
