@@ -270,6 +270,21 @@ describe('useRecordLock', () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
+  it('tells the other editors it stopped as soon as Release is pressed, though it leaves before the answer', async () => {
+    const theirs = renderHook(() => useRecordLock('thing:4', 600, routes()));
+    await act(() => theirs.result.current.startEditing());
+    const r = routes();
+    r.release = vi.fn(() => new Promise<never>(() => undefined));
+    const mine = renderHook(() => useRecordLock('thing:4', 600, r));
+    await act(() => mine.result.current.startEditing());
+    act(() => TestChannel.deliverAll());
+    act(() => void mine.result.current.stopEditing());
+    mine.unmount();
+    act(() => TestChannel.deliverAll()); // theirs hears that mine stopped
+    theirs.unmount(); // the last editor leaves: it releases
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   describe('take-over', () => {
     const heldBy = (userId: string) =>
       new ApiProblem(409, { code: 'record.locked', lockedBy: { userId }, canTakeOver: true });
