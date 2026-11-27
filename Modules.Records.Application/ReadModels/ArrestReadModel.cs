@@ -102,7 +102,7 @@ public sealed class ArrestReadModel
         IsLocked                = arrest.IsLocked;
         LockedByUserId          = arrest.IsLocked ? arrest.LockedByUserId : null;
         CreatedBy               = arrest.CreatedBy;
-        ModifiedBy              = arrest.ModifiedBy;
+        ModifiedBy              = RecordEdits.LastEditedBy(arrest);
         CreatedAtUtc            = arrest.CreatedAt;
         UpdatedAtUtc            = arrest.ModifiedAt ?? arrest.CreatedAt;
         ArrestTypeId            = arrest.ArrestTypeId;

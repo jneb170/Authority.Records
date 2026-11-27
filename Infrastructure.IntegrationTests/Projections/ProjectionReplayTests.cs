@@ -328,6 +328,29 @@ public sealed class ProjectionReplayTests : IDisposable
                 await db.CitationReadModels.AsNoTracking().SingleAsync(r => r.Id == citation.Id)));
     }
 
+    [Fact]
+    public async Task A_record_nobody_has_edited_names_no_editor_on_its_row_until_someone_edits_it()
+    {
+        // The screens show "Updated … by" only when the row names an editor. A new record's own ModifiedBy is its
+        // creator, and a lock step is not an edit.
+        var location = new Location(_jurisdictionId, "First St", "Austin");
+        var incident = NewIncident("Unedited");
+        await SaveAsync(db => { db.Locations.Add(location); db.Incidents.Add(incident); });
+        await SaveAsync(async db => (await db.Locations.SingleAsync(l => l.Id == location.Id)).AcquireLock(Context, LockTimeout));
+        Assert.Equal((null, null), await EditorsAsync());
+
+        await SaveAsync(async db => Readdress(await db.Locations.SingleAsync(l => l.Id == location.Id), "Second St"));
+        Assert.Equal((_userId, null), await EditorsAsync());
+
+        using (var scope = _provider.CreateScope())
+            await scope.ServiceProvider.GetRequiredService<ISender>().Send(new RebuildReadModelsCommand());
+        Assert.Equal((_userId, null), await EditorsAsync());
+
+        Task<(Guid?, Guid?)> EditorsAsync() => ReadAsync(async db => (
+            await db.LocationReadModels.Where(r => r.Id == location.Id).Select(r => r.ModifiedBy).SingleAsync(),
+            await db.IncidentReadModels.Where(r => r.Id == incident.Id).Select(r => r.ModifiedBy).SingleAsync()));
+    }
+
     // ── The sync's re-check and retry ────────────────────────────────────────────────────────────────────────────
 
     [Fact]

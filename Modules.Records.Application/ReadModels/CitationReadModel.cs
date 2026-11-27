@@ -101,7 +101,7 @@ public sealed class CitationReadModel
         IsLocked                  = citation.IsLocked;
         LockedByUserId            = citation.IsLocked ? citation.LockedByUserId : null;
         CreatedBy                 = citation.CreatedBy;
-        ModifiedBy                = citation.ModifiedBy;
+        ModifiedBy                = RecordEdits.LastEditedBy(citation);
         CreatedAtUtc              = citation.CreatedAt;
         UpdatedAtUtc              = citation.ModifiedAt ?? citation.CreatedAt;
         CourtId                   = citation.CourtId;

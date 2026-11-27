@@ -113,7 +113,7 @@ public sealed class IncidentReadModel
         ArrestCount    = arrestCount;
         CitationCount  = citationCount;
         CreatedBy      = incident.CreatedBy;
-        ModifiedBy     = incident.ModifiedBy;
+        ModifiedBy     = RecordEdits.LastEditedBy(incident);
         CreatedAtUtc   = incident.CreatedAt;
         UpdatedAtUtc   = incident.ModifiedAt ?? incident.CreatedAt;
         LocationId     = incident.LocationId;

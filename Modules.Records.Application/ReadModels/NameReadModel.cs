@@ -182,7 +182,7 @@ public sealed class NameReadModel
         IsLocked              = name.IsLocked;
         LockedByUserId        = name.IsLocked ? name.LockedByUserId : null;
         CreatedBy             = name.CreatedBy;
-        ModifiedBy            = name.ModifiedBy;
+        ModifiedBy            = RecordEdits.LastEditedBy(name);
         CreatedAtUtc          = name.CreatedAt;
         UpdatedAtUtc          = name.ModifiedAt ?? name.CreatedAt;
         PrimaryLocationId     = name.PrimaryLocationId;

@@ -114,7 +114,7 @@ public sealed class LocationReadModel
         IsLocked        = location.IsLocked;
         LockedByUserId  = location.IsLocked ? location.LockedByUserId : null;
         CreatedBy       = location.CreatedBy;
-        ModifiedBy      = location.ModifiedBy;
+        ModifiedBy      = RecordEdits.LastEditedBy(location);
         CreatedAtUtc    = location.CreatedAt;
         UpdatedAtUtc    = location.ModifiedAt ?? location.CreatedAt;
     }

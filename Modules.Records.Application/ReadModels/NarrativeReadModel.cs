@@ -66,7 +66,7 @@ public sealed class NarrativeReadModel
         IsLocked       = narrative.IsLocked;
         LockedByUserId = narrative.IsLocked ? narrative.LockedByUserId : null;
         CreatedBy      = narrative.CreatedBy;
-        ModifiedBy     = narrative.ModifiedBy;
+        ModifiedBy     = RecordEdits.LastEditedBy(narrative);
         CreatedAtUtc   = narrative.CreatedAt;
         UpdatedAtUtc   = narrative.ModifiedAt ?? narrative.CreatedAt;
     }
