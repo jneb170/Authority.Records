@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Incidents.Nibrs;
+using Modules.Records.Application.Names.Merging;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Entities;
@@ -156,6 +157,9 @@ internal static class PropertyReportRules
             && !await db.Locations.AsNoTracking().AnyAsync(l => l.Id == location, cancellationToken))
             throw new InvalidOperationException("Location record not found.");
 
+        if (input.OwnerNameId is { } owner && owner != current?.OwnerNameId)
+            await EnsureOwnerAsync(db, owner, cancellationToken);
+
         var lines = input.DrugLines ?? [];
         var ids = lines.SelectMany(l => new[] { l.DrugTypeId, l.MeasurementId }).Distinct().ToList();
         var items = ids.Count == 0
@@ -181,6 +185,7 @@ internal static class PropertyReportRules
             IsValueUnknown = input.IsValueUnknown,
             ValueSourceId = input.ValueSourceId,
             LocationId = input.LocationId,
+            OwnerNameId = input.OwnerNameId,
             Remarks = input.Remarks,
             DrugLines = lines.Select(l => new PropertyDrugLine(
                 l.DrugTypeId,
@@ -189,6 +194,28 @@ internal static class PropertyReportRules
                 l.MeasurementId,
                 CodeOf(l.MeasurementId, PicklistTypes.DrugMeasurement, NibrsCodes.DrugMeasurement, "drug measurement"))).ToList()
         };
+    }
+
+    /// <summary>
+    /// The owner must be a name in the jurisdiction (the jurisdiction filter). A name merged into
+    /// another is refused with the record to choose instead, so a stale form cannot put a retired
+    /// name back on a report.
+    /// </summary>
+    private static async Task EnsureOwnerAsync(IApplicationDbContext db, Guid nameId, CancellationToken cancellationToken)
+    {
+        var name = await db.Names.AsNoTracking()
+            .Where(n => n.Id == nameId)
+            .Select(n => new { n.MergedIntoNameId, n.JurisdictionId })
+            .FirstOrDefaultAsync(cancellationToken)
+            ?? throw new InvalidOperationException("Owner name record not found.");
+        if (name.MergedIntoNameId is null)
+            return;
+
+        // Follows the whole chain of merges to the record that is in use now.
+        var survivor = await ActiveNames.FindAsync(db, nameId, name.JurisdictionId, cancellationToken);
+        throw new InvalidOperationException(survivor is not null
+            ? $"That owner was merged into name record {survivor.RecordNumber}. Choose that record."
+            : "That owner was merged into another name record. Choose that record.");
     }
 
     private static Task<bool> IsActiveAsync(IApplicationDbContext db, Guid agencyId, string type, Guid id, CancellationToken cancellationToken) =>
@@ -203,6 +230,9 @@ public sealed record ReportPropertyFactsInput
     public bool IsValueUnknown { get; init; }
     public Guid? ValueSourceId { get; init; }
     public Guid? LocationId { get; init; }
+
+    /// <summary>The owner this report records (D11): a name in the jurisdiction, not merged away.</summary>
+    public Guid? OwnerNameId { get; init; }
     public string? Remarks { get; init; }
     public IReadOnlyList<ReportPropertyDrugLineInput>? DrugLines { get; init; }
 }

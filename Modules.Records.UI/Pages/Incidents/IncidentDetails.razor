@@ -60,8 +60,15 @@ else if (_incident is not null)
         <div class="d-flex gap-2 record-header-meta">
             <StatusBadge Status="@_incident.Status" />
             <LockBadge IsLocked="@_incident.IsLocked" LockedByName="@_lockedByName" />
+            @if (!_incident.IsDeleted)
+            {
+                <PrintReportButton ReadPolicy="@Modules.Records.Application.Abstractions.Permissions.IncidentRead" Title="incident report" Sections="@PrintSections.Incident"
+                                   Command="@((sections, recipient) => new Modules.Records.Application.Printing.Reports.PrintIncidentReportCommand(null, RecordNumber, sections, recipient))" />
+            }
         </div>
     </div>
+
+    <PrintUseReportNotice RecordName="incident" />
 
     <RecordDetailsTabs DetailsUrl="@DetailsTabUrl"
                        RelationshipsUrl="@RelationshipsTabUrl"
@@ -80,7 +87,6 @@ else if (_incident is not null)
                 <BusyButton Class="btn btn-sm btn-outline-success ms-auto" OnClick="RestoreAsync" BusyText="Restoring…">Restore</BusyButton>
             }
         </div>
-        <div class="record-print-watermark" aria-hidden="true">DELETED</div>
     }
     else if (_incident.IsVoided)
     {
@@ -92,7 +98,6 @@ else if (_incident is not null)
                 Reason: <span class="record-void-reason">@_incident.VoidReason</span>
             </div>
         </div>
-        <div class="record-print-watermark" aria-hidden="true">VOID</div>
     }
     else if (_incident.Status == nameof(RecordStatus.Closed))
     {

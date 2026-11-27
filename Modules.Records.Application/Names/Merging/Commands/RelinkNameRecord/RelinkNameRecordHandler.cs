@@ -17,12 +17,14 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
     private readonly IApplicationDbContext _db;
     private readonly ITenantProvider _tenantProvider;
     private readonly IModificationContext _modificationContext;
+    private readonly ICurrentUserContext _currentUser;
 
-    public RelinkNameRecordHandler(IApplicationDbContext db, ITenantProvider tenantProvider, IModificationContext modificationContext)
+    public RelinkNameRecordHandler(IApplicationDbContext db, ITenantProvider tenantProvider, IModificationContext modificationContext, ICurrentUserContext currentUser)
     {
         _db = db;
         _tenantProvider = tenantProvider;
         _modificationContext = modificationContext;
+        _currentUser = currentUser;
     }
 
     public async Task<RelinkNameRecordResult> Handle(RelinkNameRecordCommand request, CancellationToken cancellationToken)
@@ -87,6 +89,20 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
                 // Moving the link to another name is allowed on a report waiting for review; a move that changes
                 // the report's descriptors is refused by the incident itself (1.1).
                 _db.ExemptNextSaveFromReviewFreeze(ReviewFreezeExemptions.NameMerge);
+                await InvolvementRules.SaveAsync(_db, cancellationToken);
+                break;
+
+            case NameLinkRecordTypes.PropertyOwner:
+                // Property on a report is the property index's too: no property read, no owner to move.
+                if (!_currentUser.HasPermission(Permissions.PropertyRead))
+                    throw NotFound();
+                var property = await _db.PropertyInvolvements.FirstOrDefaultAsync(i => i.Id == request.RecordId, cancellationToken)
+                    ?? throw NotFound();
+                // A relink corrects which name record the owner is, as for a person on the report, so
+                // it follows the person relink: refused on a voided incident, allowed on an archived
+                // one (a merge moves the owner there too).
+                await InvolvementRules.ResolveWritableOwnerAgencyAsync(_db, property.OwnerType, property.OwnerId, cancellationToken);
+                property.MoveOwnerLink(request.FromNameId, target.Id, null, reason, userId);
                 await InvolvementRules.SaveAsync(_db, cancellationToken);
                 break;
 
