@@ -18,9 +18,7 @@ public sealed class DeleteChargeHandler : IRequestHandler<DeleteChargeCommand>
 
     public async Task Handle(DeleteChargeCommand request, CancellationToken cancellationToken)
     {
-        // Each agency curates its own catalog (roadmap 1.3, D32): another agency's charge is not found.
-        var agencyId = _tenantProvider.GetAgencyId();
-        var charge = await _dbContext.Charges.FirstOrDefaultAsync(c => c.Id == request.ChargeId && c.AgencyId == agencyId, cancellationToken)
+        var charge = await _dbContext.Charges.FirstOrDefaultAsync(c => c.Id == request.ChargeId, cancellationToken)
             ?? throw new InvalidOperationException("Charge not found.");
 
         var isLinked = await _dbContext.IncidentChargeLinks.AnyAsync(l => l.ChargeId == request.ChargeId, cancellationToken)

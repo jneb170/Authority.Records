@@ -3,7 +3,6 @@ using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.Common.Policies;
-using Modules.Records.Domain.DomainInvariants.IncidentClose;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Factories;
 using Modules.Records.Domain.Services;
@@ -61,7 +60,7 @@ public sealed class IncidentCloseDomainServiceTests
         var sut = new IncidentCloseDomainService(arrestRepo, citationRepo, rules);
 
         // Should not throw even though arrest is not finalized, because isForced=true
-        await sut.ValidateCanCloseAsync(incident, isForced: true, IncidentCloseReader.Everything, CancellationToken.None);
+        await sut.ValidateCanCloseAsync(incident, isForced: true, CancellationToken.None);
     }
 
     [Fact]
@@ -73,7 +72,7 @@ public sealed class IncidentCloseDomainServiceTests
             new StubCitationRepository([]),
             new StubJurisdictionRules(false));
 
-        await sut.ValidateCanCloseAsync(incident, isForced: false, IncidentCloseReader.Everything, CancellationToken.None);
+        await sut.ValidateCanCloseAsync(incident, isForced: false, CancellationToken.None);
     }
 
     [Fact]
@@ -85,7 +84,7 @@ public sealed class IncidentCloseDomainServiceTests
             new StubCitationRepository([MakeIssuedCitation()]),
             new StubJurisdictionRules(false));
 
-        await sut.ValidateCanCloseAsync(incident, isForced: false, IncidentCloseReader.Everything, CancellationToken.None);
+        await sut.ValidateCanCloseAsync(incident, isForced: false, CancellationToken.None);
     }
 
     [Fact]
@@ -98,7 +97,7 @@ public sealed class IncidentCloseDomainServiceTests
             new StubJurisdictionRules(false));
 
         await Assert.ThrowsAsync<DomainException>(() =>
-            sut.ValidateCanCloseAsync(incident, isForced: false, IncidentCloseReader.Everything, CancellationToken.None));
+            sut.ValidateCanCloseAsync(incident, isForced: false, CancellationToken.None));
     }
 
     [Fact]
@@ -113,85 +112,7 @@ public sealed class IncidentCloseDomainServiceTests
             new StubJurisdictionRules(false));
 
         await Assert.ThrowsAsync<DomainException>(() =>
-            sut.ValidateCanCloseAsync(incident, isForced: false, IncidentCloseReader.Everything, CancellationToken.None));
-    }
-
-    [Fact]
-    public async Task ValidateCanCloseAsync_ArrestsTheCloserCannotRead_StillBlock_WithoutTheirTypeOrCount()
-    {
-        // Roadmap 1.3: arrests switched off (or arrest.read taken away). Two unfinalized arrests still stop the close,
-        // but the refusal names neither arrests nor how many, so it does not tell the closer they exist.
-        var incident = CreateIncident();
-        var sut = new IncidentCloseDomainService(
-            new StubArrestRepository([MakeArrest(), MakeArrest()]),
-            new StubCitationRepository([]),
-            new StubJurisdictionRules(mustCloseArrests: true));
-
-        var refused = await Assert.ThrowsAsync<DomainException>(() => sut.ValidateCanCloseAsync(
-            incident, isForced: false, new IncidentCloseReader(CanReadArrests: false, CanReadCitations: true), CancellationToken.None));
-
-        Assert.Equal(WithheldLinkedRecords.Code, refused.Code);
-        Assert.Equal(WithheldLinkedRecords.Reason, refused.Message); // once, though "not finalized" and "not closed" both fail
-        Assert.DoesNotContain("arrest", refused.Message, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("2", refused.Message);
-    }
-
-    [Fact]
-    public async Task ValidateCanCloseAsync_WhileATypeIsWithheld_TheTypeTheCloserReadsIsNotNamedEither()
-    {
-        // Roadmap 1.3: naming the unissued citation beside the withheld refusal would tell the closer, by elimination,
-        // that the withheld records are arrests. While any linked type is withheld, the one refusal covers them all.
-        var unissued = new Citation(TestJurisdictionId, TestAgencyId, "Speeding", DateTime.UtcNow.AddDays(-1), "CT-001");
-        var incident = CreateIncident();
-        var sut = new IncidentCloseDomainService(
-            new StubArrestRepository([MakeArrest()]),
-            new StubCitationRepository([unissued]),
-            new StubJurisdictionRules(false));
-
-        var refused = await Assert.ThrowsAsync<DomainException>(() => sut.ValidateCanCloseAsync(
-            incident, isForced: false, new IncidentCloseReader(CanReadArrests: false, CanReadCitations: true), CancellationToken.None));
-
-        Assert.Equal((WithheldLinkedRecords.Code, WithheldLinkedRecords.Reason), (refused.Code, refused.Message));
-        Assert.DoesNotContain("citation", refused.Message, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("arrest", refused.Message, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    public async Task ValidateCanCloseAsync_WhileATypeIsWithheld_OnlyTheReadableTypesRecordsUnfinished_GiveTheSameRefusal()
-    {
-        // The closer cannot read citations and none is linked; the unfinished arrest is refused in the same words, so
-        // the refusal does not tell apart "an arrest is unfinished" from "a citation is unissued".
-        var incident = CreateIncident();
-        var sut = new IncidentCloseDomainService(
-            new StubArrestRepository([MakeArrest()]),
-            new StubCitationRepository([]),
-            new StubJurisdictionRules(mustCloseArrests: true));
-
-        var refused = await Assert.ThrowsAsync<DomainException>(() => sut.ValidateCanCloseAsync(
-            incident, isForced: false, new IncidentCloseReader(CanReadArrests: true, CanReadCitations: false), CancellationToken.None));
-
-        Assert.Equal((WithheldLinkedRecords.Code, WithheldLinkedRecords.Reason), (refused.Code, refused.Message));
-
-        // A closer who reads both is told what and how many, as before.
-        refused = await Assert.ThrowsAsync<DomainException>(() => sut.ValidateCanCloseAsync(
-            incident, isForced: false, IncidentCloseReader.Everything, CancellationToken.None));
-        Assert.Contains("1 arrest(s) are not finalized.", refused.Message);
-    }
-
-    [Fact]
-    public async Task ValidateCanCloseAsync_CitationsTheCloserCannotRead_StillBlock_WithoutTheirTypeOrCount()
-    {
-        var unissued = new Citation(TestJurisdictionId, TestAgencyId, "Speeding", DateTime.UtcNow.AddDays(-1), "CT-001");
-        var incident = CreateIncident();
-        var sut = new IncidentCloseDomainService(
-            new StubArrestRepository([]),
-            new StubCitationRepository([unissued]),
-            new StubJurisdictionRules(false));
-
-        var refused = await Assert.ThrowsAsync<DomainException>(() => sut.ValidateCanCloseAsync(
-            incident, isForced: false, new IncidentCloseReader(CanReadArrests: true, CanReadCitations: false), CancellationToken.None));
-
-        Assert.Equal((WithheldLinkedRecords.Code, WithheldLinkedRecords.Reason), (refused.Code, refused.Message));
+            sut.ValidateCanCloseAsync(incident, isForced: false, CancellationToken.None));
     }
 
     [Fact]

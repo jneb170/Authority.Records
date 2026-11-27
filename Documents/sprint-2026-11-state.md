@@ -1276,7 +1276,7 @@ steps"); the table gives what each track ran on.
 | 1.6D PostgreSQL | `claude/sprint-postgres-16d-2` | Opus 5.5 `xhigh` | **Draft #362, the cutover**, at `75979cd`: all review fixes in, master merged at `bf802ad8`; its note has the rehearsal, gate 1's evidence, the open items, and the exact cutover and rollback steps. Do it first on return, with a session watching; it holds every model-changing PR for 1.5 to 2 hours. First small thing before it: drop `Cache=Shared` (never built) |
 | 1.25 API | `claude/sprint-api-125` | Opus 5.5 `xhigh` | Merged through #364 (allowed actions). **Draft #373** holds, in order, 12a name profile, 12b photos and licence scan, 12c name index tools, and the arrests-without-`name.read` fix, all reviewed. Left: identifier search, slices F and G (all four of G's admin areas are this track's), the amend action |
 | 1.25 citations and cases | `claude/sprint-api-125-citations` | Opus 5.5 `xhigh` | Citations merged (#296). **Draft #352** (cases, 36 routes), reviewed, conflicts with master since 06:05. Its last commit `2b1d1a70` is the citations parity work (built, not reviewed): revert it before #352 merges and reapply it as its own PR. The note also holds the Cases web gaps |
-| 1.3 Permissions | `claude/sprint-permissions-13` | Opus 5.5 `xhigh` | Through #331 and #354 (deleted records hidden, charges per agency) merged. **Draft #375** (PR 4b: juvenile restriction, access grants, the Visibility filter, two additive migrations): full suite not run on the pushed head. Settled with Warrants: a warrant is never hidden as juvenile, and `warrant.confidential` follows D27 |
+| 1.3 Permissions | `claude/sprint-permissions-13` | Opus 5.5 `xhigh` | Through #331 merged. **#354 (PR 4a: deleted records hidden, charges per agency) merged at 06:21 and was reverted in #360**: on master it failed three tests against #359 and #364 (below). To land it again: revert the revert commit on a branch, fix those three, one review. **Draft #375** (PR 4b: juvenile restriction, access grants, the Visibility filter, two additive migrations) builds on 4a; full suite not run on the pushed head. Settled with Warrants: a warrant is never hidden as juvenile, and `warrant.confidential` follows D27 |
 | 1.4 Audit | `claude/sprint-audit-14` | Opus 5.5 `xhigh` | #330 merged. **Draft #369** (account rows, `AuditingUserManager`, typed-reason scrub): full local suite passes, needs a fresh review. Then 4c (D18: coalesce admin reads, lookups as Reference, `SignInAuditRecorder` on a per-call lease) |
 | 1.2 NIBRS | `claude/sprint-nibrs-12` | Opus 5.5 `xhigh` | #275, #329, #334, #359 merged; nothing parked. Left: PR 6 (HTTP API, split 6a and 6b), PRs 7 and 8 (Blazor, demo data, docs), PR 9 (React queue); after #340, track `NameLinkMovedDomainEvent` on redelivery |
 | 1.19 Records release | `claude/sprint-release-119` | Opus 5.5 `xhigh` | #325 and #358 merged. **Draft #372** (PR 3b, issue): both reviews fixed, security pass not finished, one migration to regenerate. Then PRs 4 to 6 and the 1.7 case packet PDF under `/api/v1` |
@@ -1314,6 +1314,19 @@ without the owner:
 | #352 | draft | `claude/sprint-api-125-citations` | Serve cases over HTTP: queues, every step of the case page, filings and the packet (1.25 slice D) |
 | #344 | draft | `claude/sprint-vehicle-19` | Add vehicle matching and search, with owners and status history parked on top (roadmap 1.9, PR 2b and PR 3) |
 | #340 | draft | `claude/sprint-dispatch-cancel` | Read models follow the record, not the event (PR A) |
+
+**Two things master needed after the freeze** (both in #360):
+
+1. `Front end` was red from #345 (06:07): its new test in `useRecordLock.test.ts` asserted a
+   take-over called with the reason alone, while the route also takes the holder. The
+   assertion now matches the test beside it.
+2. `Build & Test` was red from #354 (06:21), each PR green by itself: #354 met #359 and
+   #364 in `NibrsReportStatusFlowTests.A_deleted_arrests_report_is_deleted_only_by_a_reader_who_could_read_the_arrest`,
+   `DeletedRecordCatalogTests.Every_entity_with_a_soft_delete_flag_is_in_the_catalog` (the
+   new NIBRS report state is not in the catalog) and
+   `RecordActionsApiTests.ADeletedRecord_OffersOnlyItsRestore`. These are access-control
+   rules, and there was no budget left to fix and review them, so **#354 is reverted**:
+   master's code is the tree of `36e5ecc4`, the last commit whose `Build & Test` passed.
 
 **Known on the demo while paused** (from QA's last look at master):
 

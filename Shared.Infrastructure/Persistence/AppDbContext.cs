@@ -342,10 +342,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
                     tenantId.Value,
                     actorUserId,
                     actorDisplayNames,
-                    // An event about one agency's records raised by a jurisdiction-wide aggregate names its agency (D35).
-                    domainEvent is IAgencyAuditedDomainEvent agencyEvent
-                        ? agencyEvent.AgencyId
-                        : ResolveAuditAgencyId(aggregate, actorAgencyId)));
+                    ResolveAuditAgencyId(aggregate, actorAgencyId)));
             }
         }
 

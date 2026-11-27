@@ -367,8 +367,9 @@ public sealed class ArrestTests
 
     #endregion
 
-    #region Delete Tests (roadmap 1.3, D31)
+    #region SoftDelete and Restore Tests
 
+    // The owner's rule of 26 Nov 2026 (1.25 PR 8): only a draft arrest is deleted, as for incidents and citations.
     [Fact]
     public void Delete_DeletesADraft_AndReleasesTheDeletersOwnLock()
     {

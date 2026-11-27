@@ -260,10 +260,8 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
 
         if (chargeIdsToAdd.Count > 0)
         {
-            // The agency's own catalog only (roadmap 1.3, D32): another agency's charge counts as not found.
-            var chargeAgencyId = _tenantProvider.GetAgencyId();
             var charges = await _dbContext.Charges
-                .Where(c => chargeIdsToAdd.Contains(c.Id) && c.AgencyId == chargeAgencyId)
+                .Where(c => chargeIdsToAdd.Contains(c.Id))
                 .ToListAsync(cancellationToken);
 
             if (charges.Count != chargeIdsToAdd.Count)
