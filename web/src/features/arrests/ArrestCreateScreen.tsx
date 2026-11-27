@@ -6,7 +6,7 @@ import { useController, useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useBlocker, useNavigate } from '@tanstack/react-router';
-import { Star, Trash2 } from 'lucide-react';
+import { Star, Trash2, UserPlus } from 'lucide-react';
 import { useAgencySettings, type AgencySettings } from '../../api/agency';
 import { ApiProblem, ProblemCodes } from '../../api/problems';
 import { Permissions } from '../../auth/permissions';
@@ -32,6 +32,7 @@ import {
   saveArrest,
 } from './api';
 import { NameSearch } from './ArresteePicker';
+import { NewNameDialog } from './NewNameDialog';
 import { arrestedAtChoices } from './arrestForm';
 import {
   createArrest,
@@ -119,6 +120,13 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
   // Create waits for the incident, so an arrest started from one is never created without it unawares.
   const incidentPending = Boolean(incidentId) && can.incidents && fromIncident.isPending;
   const [arrestee, setArrestee] = useState<{ id: string; label: string }>();
+  const [nameTyped, setNameTyped] = useState('');
+  const [creatingName, setCreatingName] = useState(false);
+  const chooseArrestee = (n: { id: string; label: string }) => {
+    setArrestee(n);
+    setValue('nameId', n.id, { shouldDirty: true, shouldValidate: formState.isSubmitted });
+    say(`${n.label} is the arrestee.`);
+  };
   const [primary, setPrimary] = useState<IncidentRef>();
   const [others, setOthers] = useState<IncidentRef[]>([]);
   const [charges, setCharges] = useState<StagedCharge[]>([]);
@@ -379,17 +387,33 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
               id={fieldId(formId, 'nameId')}
               label={arrestee ? 'Choose another arrestee' : 'Arrestee (required)'}
               fieldError={formState.errors.nameId?.message}
-              onChoose={(n) => {
-                setArrestee(n);
-                setValue('nameId', n.id, { shouldDirty: true, shouldValidate: formState.isSubmitted });
-                say(`${n.label} is the arrestee.`);
-              }}
+              onTyped={setNameTyped}
+              onChoose={chooseArrestee}
             />
           ) : (
             <p className={styles.muted}>
               Your role cannot search names, so the arrestee cannot be chosen here. Use{' '}
               <a href="/arrests/create">the classic page</a>.
             </p>
+          )}
+          {/* A person not in the index: added here, search first, and chosen (NewNameDialog). */}
+          {can.names && hasPermission(user, Permissions.nameWrite) && (
+            <div className={styles.linkRow}>
+              <Button variant="quiet" onPress={() => setCreatingName(true)}>
+                <UserPlus aria-hidden="true" />
+                New name…
+              </Button>
+            </div>
+          )}
+          {creatingName && (
+            <NewNameDialog
+              typed={nameTyped}
+              onCancel={() => setCreatingName(false)}
+              onChosen={(n) => {
+                setCreatingName(false);
+                chooseArrestee(n);
+              }}
+            />
           )}
         </section>
 
