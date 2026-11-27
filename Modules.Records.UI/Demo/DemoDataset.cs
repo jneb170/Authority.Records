@@ -193,6 +193,7 @@ internal static partial class DemoDataset
             await CompleteSeededCitationsSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             await DemoNibrs.EnsureSafelyAsync(sp, db, jurisdictionId, logger);
             await DemoProperty.EnsureSafelyAsync(sp, db, jurisdictionId, logger);
+            await DemoProtectionOrders.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             await ApplyDemoModulesSafelyAsync(sp, logger);
             return;
         }
@@ -220,6 +221,7 @@ internal static partial class DemoDataset
             await DemoProperty.EnsureSafelyAsync(sp, db, jurisdictionId, logger);
             await seeder.FinishAsync();
             await EnsureCasesSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
+            await DemoProtectionOrders.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
 
             logger.LogInformation(
                 "Demo dataset seeded for agency {AgencyId}: {Locations} locations, {Names} names, {Incidents} incidents, {Arrests} arrests, {Citations} citations ({Failures} step(s) failed).",

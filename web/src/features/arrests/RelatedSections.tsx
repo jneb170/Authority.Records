@@ -1,10 +1,10 @@
 // The arrest's narratives, read here (its charges: ArrestCharges.tsx; its incidents: IncidentLinks.tsx). Rendered only
 // for a user who may read them (ArrestScreen decides). The narratives' own edits come with PR 5
 // (Documents/specs/web-arrests.md, Progress); until then the section says where to do it.
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
-import { arrestNarrativesQuery, type Arrest } from './api';
+import { arrestNarrativesQuery, unlessDeleted, type Arrest } from './api';
 import styles from './arrests.module.css';
 
 interface Clock {
@@ -13,7 +13,11 @@ interface Clock {
 }
 
 export function NarrativesSection({ arrest, classicHref, time }: { arrest: Arrest; classicHref: string; time: Clock }) {
-  const { data, error, isPending } = useQuery(arrestNarrativesQuery(arrest.id));
+  const queryClient = useQueryClient();
+  const { data, error, isPending } = useQuery({
+    ...arrestNarrativesQuery(arrest.id),
+    enabled: unlessDeleted(queryClient, arrest.id),
+  });
   return (
     <section className={styles.card} aria-labelledby="arrest-sec-narratives">
       <h2 id="arrest-sec-narratives" className={styles.cardTitle}>
