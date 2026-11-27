@@ -2,7 +2,7 @@
 // the session and wraps screens in the layout. An area's routes.tsx imports `signedInRoute` from here.
 import { QueryClient } from '@tanstack/react-query';
 import { createRootRouteWithContext, createRoute, Outlet, redirect, useRouterState } from '@tanstack/react-router';
-import { useEffect, useRef } from 'react';
+import { createContext, useContext, useEffect, useRef } from 'react';
 import { z } from 'zod';
 import { currentReturnPath } from '../auth/returnPath';
 import { sessionQuery } from '../auth/session';
@@ -65,14 +65,28 @@ export const signedInRoute = createRoute({
     return { user };
   },
   component: () => (
-    <AppShell>
-      <Outlet />
-    </AppShell>
+    <InsideShell.Provider value>
+      <AppShell>
+        <Outlet />
+      </AppShell>
+    </InsideShell.Provider>
   ),
-  // A screen of a type the user cannot read (requireRead, layout/areas.ts) answers inside the layout.
-  notFoundComponent: () => (
+  notFoundComponent: SignedInNotFound,
+});
+
+/** Set inside the signed-in layout, so a not-found view rendered there does not add a second layout. */
+const InsideShell = createContext(false);
+
+/**
+ * "Page not found" for the signed-in routes, in the layout exactly once. The router shows it in two ways: in place of
+ * the layout, when a route's `beforeLoad` throws `notFound()` (requireRead, layout/areas.ts); and inside the layout's
+ * Outlet, for an address that starts like a screen's but matches none (`/app/incidents/{id}/x`).
+ */
+function SignedInNotFound() {
+  if (useContext(InsideShell)) return <NotFoundScreen />;
+  return (
     <AppShell>
       <NotFoundScreen />
     </AppShell>
-  ),
-});
+  );
+}

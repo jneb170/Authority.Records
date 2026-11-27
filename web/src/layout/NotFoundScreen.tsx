@@ -1,5 +1,6 @@
 // "Page not found": an address that is not a screen, and a screen of a record type the user cannot read (areas.ts).
 // It links to where the user would land, not to a screen they may not be able to read.
+import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { sessionQuery } from '../auth/session';
@@ -10,6 +11,9 @@ import { landingEntry } from './areas';
 export function NotFoundScreen() {
   const { data: user } = useQuery(sessionQuery);
   const landing = landingEntry(user);
+  useEffect(() => {
+    document.title = 'Page not found — Authority Records';
+  }, []);
   return (
     <>
       <PageHeader title="Page not found" meta="There is no page at this address in the new interface." />
