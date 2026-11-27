@@ -27,8 +27,9 @@ namespace Modules.Records.UI.Api;
 /// </summary>
 /// <remarks>
 /// Creating or editing a name that matches an existing one is a 409 with the candidates (see
-/// <see cref="ApiProblems"/>). Aliases, identifiers, addresses, scars and the other profile items, merging and
-/// mugshots are not in this slice. A name can be deleted and restored, and its lock taken over.
+/// <see cref="ApiProblems"/>). The aliases, identifiers, addresses, scars and the other profile items, the dated
+/// description and the proposed updates are <see cref="NameProfileApiEndpoints"/>'s; merging and mugshots are later
+/// parts of slice E. A name can be deleted and restored, and its lock taken over.
 /// <para>A stored SSN is never sent in full (issue #121): every name in a response carries it masked
 /// (<c>***-**-1234</c>), as the Names pages show it. A save that sends that masked value back keeps the stored
 /// number, as the page's SSN field does until the user replaces it.</para>

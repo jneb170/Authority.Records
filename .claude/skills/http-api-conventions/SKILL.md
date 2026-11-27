@@ -249,6 +249,37 @@ tighten or loosen that.
   but only while the user who took it still holds it: once that user lets it go, an old
   takeover explains nothing.
 
+## A name's profile (1.25 PR 12a)
+
+- **Routes per kind of detail**, under the name: `aliases`, `dates-of-birth` (other dates of
+  birth), `identifiers`, `scars-marks-tattoos`, `addresses`, `emails`, `employers`. `POST
+  /names/{id}/{kind}` adds, `PUT /names/{id}/{kind}/{itemId}` corrects (replacing every field),
+  `DELETE /names/{id}/{kind}/{itemId}` removes. An add or correction answers `{ itemId, profile }`
+  (`profile` null for a role that may change names but not read them). An alias, date, identifier,
+  e-mail or open-ended address the name already has is not added again: its id comes back.
+- **`GET /names/{id}/profile`** reads every kind and the dated description; `PUT
+  /names/{id}/descriptors` records the description as of a date (`entryId` null when nothing
+  changed).
+- **Errors:** an item id not on the name, or removed, is a 404 (the domain's
+  `name.profile.notfound`); a location in the body that is not there is a 422 (the name the route
+  names is there); another user's lock is the lock conflict. The name has no lifecycle to check:
+  a name is always a draft, so its details need no lock unless someone else holds one, as for the
+  name's own save.
+- **No identifier in a URL:** identifiers are changed by item id, with the value in the body. A
+  Social Security Number is refused as an identifier (400 for an SSN-shaped value, 422 for an SSN
+  type): it goes in the name's own SSN field. A state identification number is checked for
+  duplicates as a create is (409 `name.possible-duplicate`, then `reviewedMatchNameIds`).
+- **Linked records need their read permission:** a newly chosen address location needs
+  `location.read`, and an employer's business `name.read` (refused as not found); one already on
+  the detail stays.
+- **Proposed updates:** `GET /names/{id}/proposed-updates` (the SSN masked, as every name answer
+  masks the name's own), `POST /name-proposed-updates/{proposalId}/resolve` with `{ applied }`.
+  Applying one is the client's: it saves the details through `PUT /names/{id}` under the lock, then
+  marks it applied (refused without the lock). A proposed SSN is applied by sending its masked value
+  as `socialSecurityNumber` with `socialSecurityNumberProposalId`; the server copies the number.
+- **What the page fixes:** no detail is recorded from a source report (the profile panel records
+  none).
+
 ## Arrests: what a screen sends and reads (1.25 PR 8)
 
 - **A create is one save:** `POST /arrests` takes `arrestTypeId` and `chargeIds` with the
