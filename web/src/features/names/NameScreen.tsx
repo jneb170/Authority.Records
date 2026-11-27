@@ -235,7 +235,9 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
       } else if (isProblem(e, ProblemCodes.concurrency)) {
         // As a lost lock: editing ends (the lock is let go; saving again would be refused the same way), the record is
         // read again for "Show the newest version", and the message takes focus, since Save has gone.
-        setStale(true);
+        // With nothing changed there is nothing to keep: the refusal says why, and the newer read shows.
+        if (formState.isDirty) setStale(true);
+        else setSaveError(e);
         await lock.stopEditing().catch(() => undefined);
         void queryClient.invalidateQueries({ queryKey: nameKeys.all });
       } else if (!(e instanceof ApiProblem && e.isLockConflict)) {
@@ -401,7 +403,6 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
         <StatusMessage kind="info">You can read this name but not change it.</StatusMessage>
       )}
 
-      {/* Modify again failed (someone else took the lock): the lock banner says why; the changes stay until discarded. */}
       {stale && (
         <div ref={staleRef} tabIndex={-1}>
           <StatusMessage
@@ -421,6 +422,7 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
           onDismiss={() => setNewestError(undefined)}
         />
       )}
+      {/* Modify again failed (someone else took the lock): the lock banner says why; the changes stay until discarded. */}
       {unsaved && lock.mode === 'view' && !stale && (
         <StatusMessage
           kind="warning"

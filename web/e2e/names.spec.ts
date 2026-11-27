@@ -125,6 +125,10 @@ test('a supervisor takes over the lock on a name; the former holder is told and 
   const holderName = await displayNameOf(holder);
   await holder.getByRole('button', { name: /^Modify/ }).click();
   await expect(holder.getByText('You are editing')).toBeVisible();
+  // The taker opens the name now, before the holder's save, so only a newer read can bring what the holder saves.
+  await signInAsVisitor(taker);
+  const takerName = await displayNameOf(taker);
+  await taker.goto(url);
   // The holder saves one field, then locks again and types more.
   const savedByHolder = `Saved${Date.now().toString(36)}`;
   await holder.getByRole('textbox', { name: 'Middle name' }).fill(savedByHolder);
@@ -135,9 +139,6 @@ test('a supervisor takes over the lock on a name; the former holder is told and 
   const unsaved = `Holder ${Date.now().toString(36)}`;
   await holder.getByRole('textbox', { name: 'Place of birth' }).fill(unsaved);
 
-  await signInAsVisitor(taker);
-  const takerName = await displayNameOf(taker);
-  await taker.goto(url);
   await taker.getByRole('button', { name: /^Modify/ }).click();
   await taker.getByRole('button', { name: /Take over the lock/ }).click();
   const dialog = taker.getByRole('dialog', { name: `Take over ${holderName}’s lock?` });
@@ -148,7 +149,8 @@ test('a supervisor takes over the lock on a name; the former holder is told and 
   await taker.getByRole('textbox', { name: 'Place of birth' }).fill(newest);
   await taker.getByRole('button', { name: /^Save/ }).click();
   await expect(taker.getByText('Saved.')).toBeVisible();
-  // The field the taker left alone keeps what the holder saved: the save sent it as the newest read had it.
+  // The field the taker left alone keeps what the holder saved after the taker's first load: the take-over read it
+  // again, and the save sent it as that newest read had it.
   await expect(taker.getByText(new RegExp(`^${savedByHolder}$`, 'i'))).toBeVisible();
 
   // The former holder's save is not sent over the newer one; what they typed stays, read only, until they choose.

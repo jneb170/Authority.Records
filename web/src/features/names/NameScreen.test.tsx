@@ -162,8 +162,13 @@ describe('NameScreen', () => {
       ({ nameId }) => <section aria-label="Protection orders">Orders for {nameId}</section>,
       () => null,
     );
-    show(base);
-    expect(await screen.findByRole('region', { name: 'Protection orders' })).toHaveTextContent(`Orders for ${base.id}`);
-    nameProfileSections.length = 0;
+    try {
+      show(base);
+      expect(await screen.findByRole('region', { name: 'Protection orders' })).toHaveTextContent(
+        `Orders for ${base.id}`,
+      );
+    } finally {
+      nameProfileSections.length = 0;
+    }
   });
 });
