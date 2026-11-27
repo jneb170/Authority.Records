@@ -41,7 +41,7 @@ public sealed record GetWarrantsPageQuery(
     DateOnly? IssuedFrom = null,
     DateOnly? IssuedTo = null,
     [property: AuditRedact(AuditMask.FreeText)] string? Search = null,
-    string SortField = WarrantSortFields.Received,
+    [property: AuditKeep] string SortField = WarrantSortFields.Received,
     bool SortDescending = true,
     int PageNumber = 1,
     int PageSize = ListPaging.DefaultPageSize) : IRequest<PagedResult<WarrantListItemDto>>
