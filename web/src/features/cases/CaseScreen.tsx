@@ -38,6 +38,7 @@ import {
   TasksSection,
 } from './CaseSections';
 import { CaseStatusBadge } from './CaseStatusBadge';
+import { CaseSteps } from './CaseSteps';
 import { FilingsSection } from './FilingsSection';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
 import styles from './caseScreen.module.css';
@@ -161,6 +162,7 @@ function CaseView({
           }
         />
         <ApprovalBanner detail={detail} settings={settings} userId={user.userId} isSupervisor={isSupervisor} />
+        <CaseSteps detail={detail} user={user} />
         <SolvabilitySection detail={detail} settings={settings} userId={user.userId} />
         <TasksSection detail={detail} settings={settings} userId={user.userId} />
         <ActivitySection detail={detail} settings={settings} userId={user.userId} />

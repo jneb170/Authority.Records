@@ -118,3 +118,35 @@ export function ageText(days: number): string {
   if (days <= 0) return 'under a day';
   return days === 1 ? '1 day' : `${days} days`;
 }
+
+/** CaseScreening.DeclineReasons (Modules.Records.Domain/Common/SolvabilityFactors.cs): why a case is screened out. */
+export const screeningDeclineReasons: readonly CodeLabel[] = [
+  { code: 'NoSolvabilityFactors', label: 'No workable solvability factors' },
+  { code: 'VictimDeclines', label: 'Victim declines prosecution' },
+  { code: 'NonCriminal', label: 'Civil or non-criminal matter' },
+  { code: 'HandledByPatrol', label: 'Handled by patrol, no follow-up needed' },
+  { code: 'ReferredToOtherAgency', label: 'Referred to another agency' },
+];
+
+/** CaseScreening.VictimNotificationMethods: how the victim was told a case is not being assigned. */
+export const victimNotificationMethods: readonly CodeLabel[] = [
+  { code: 'Letter', label: 'Letter' },
+  { code: 'Phone', label: 'Phone call' },
+  { code: 'Email', label: 'Email' },
+  { code: 'InPerson', label: 'In person' },
+];
+
+/**
+ * The dispositions the Close step offers (CaseDetails.razor, the close form): not "closed at intake", which only
+ * screening sets, nor "cleared by exceptional means", a NIBRS clearance left to its own screen (decision 5); "cleared
+ * by arrest" only once an arrest is linked to the incident, as far as the reader can tell (null when they cannot
+ * read arrests: then it is not offered, and the server would refuse it anyway without one).
+ */
+export function closeChoices(incidentHasLinkedArrest: boolean | null | undefined): CodeLabel[] {
+  return closingDispositions.filter(
+    (d) =>
+      d.code !== 'ClosedAtIntake' &&
+      d.code !== 'ClearedExceptionally' &&
+      (d.code !== 'ClearedByArrest' || incidentHasLinkedArrest === true),
+  );
+}
