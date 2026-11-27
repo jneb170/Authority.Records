@@ -384,8 +384,9 @@
        under (b-1) that is also another offense may be prosecuted under (b-1), the other law, or
        both, so the other offense is a charge of its own beside this row.
        S.B. 1551 (88th Legislature) added (b-1), (b-2), (d-1) and (f), effective 2023-09-01 (enrolled
-       text read 2026-11-26), so the driver's refusal is no offense before that date. Seed rows carry
-       no effective date, so pickers offer the row for any offense date.
+       text read 2026-11-26), so the driver's refusal is no offense before that date: the row carries
+       it as its effectiveFrom, and a charge not in effect on an incident's date is refused there
+       (roadmap 1.2, section 2A).
        Neither refusal row has a DPS offense code. The DPS list (version 20) itemises no Class C
        offense: its 43 Class C codes are generic, by subject, with no statute. The owner chose rows
        without a code over 48999999 OBSTRUCT POLICE CLASS C, which the Texas UCR Offense Code Table
@@ -430,7 +431,8 @@
       "stateClass": "Class C",
       "isCitationEligible": true,
       "statuteCode": "PC",
-      "statuteCitation": "38.02(b-1)"
+      "statuteCitation": "38.02(b-1)",
+      "effectiveFrom": "2023-09-01"
     }
   ]
 }

@@ -31,9 +31,9 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
 
 | Path | What |
 |---|---|
-| `web/src/api/` | `client.ts` (the one HTTP client), `lookups.ts` (locations, charges, picklists shared by screens), `problems.ts` (ApiProblem), `agency.ts` (agency settings), `schema.gen.ts` (generated, gitignored) |
+| `web/src/api/` | `client.ts` (the one HTTP client), `lookups.ts` (locations, charges, picklists shared by screens), `names.ts` (create a name and the search before create, for any "New name" form), `problems.ts` (ApiProblem), `agency.ts` (agency settings), `schema.gen.ts` (generated, gitignored) |
 | `web/src/auth/` | Session (`session.ts`), cross-tab session events (`sessionEvents.ts`), the return-path check (`returnPath.ts`), permission names (`permissions.ts`) |
-| `web/src/components/` | Shared components: `Button`, `fields.tsx`, `form.tsx`, `DataTable`, `Pager`, `PageHeader`, `StatusMessage`, `ProblemMessage`, `ConfirmDialog`, `StatusBadge`, `LockBadge`, `SearchComboBox` (search-as-you-type picker over server results), `LocationPicker`, `ChargePicker`, `useDebounced` |
+| `web/src/components/` | Shared components: `Button`, `fields.tsx`, `form.tsx`, `DataTable`, `Pager`, `PageHeader`, `StatusMessage`, `ProblemMessage`, `ConfirmDialog`, `StatusBadge`, `LockBadge`, `SearchComboBox` (search-as-you-type picker over server results), `LocationPicker`, `ChargePicker`, `DuplicateReview.tsx` (possible duplicate names: `MatchList` and `MatchCard`, and the 409 review `DuplicateReviewPanel` with `duplicateProblem`), `useDebounced` |
 | `web/src/locks/` | `useRecordLock.ts`, `LockBanner.tsx`, `TakeOverDialog.tsx`, `takeOverRoutes.ts`, `lockEvents.ts` |
 | `web/src/layout/` | `AppFrame` (skip link, landmarks, drawer), `AppShell` (signed-in layout), `navigation.tsx`, `shortcuts.ts`, `focusHeading.ts` |
 | `web/src/routes/base.tsx`, `web/src/router.tsx` | Root, sign-in and signed-in routes; the route tree |
@@ -107,10 +107,25 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
   time to the second (`toUpdateRequest`, `incidentForm.ts`; the next rule).
 - **A save sends untouched fields from the newest read, not from the first load.** A lock can lapse with edits on
   screen while another user saves the record; when this user takes the lock again and saves, every field they did not
-  edit must go back as the newest read has it, or the other user's change is silently reverted (the save request
-  carries no version, so the server cannot refuse it). Refresh the form from each new read with
-  `reset(latest, { keepDirtyValues: true })` and build the body from the dirty fields over the newest read
-  (`withLatest` in `web/src/features/incidents/incidentForm.ts`, used in `IncidentScreen.tsx`).
+  edit must go back as the newest read has it, or the other user's change is silently reverted. Refresh the form from each new read with
+  `useRefreshFromRead(form, latest)` (`web/src/components/formRefresh.ts`) and build the body from the dirty fields
+  over the newest read (`withLatest` in `web/src/features/incidents/incidentForm.ts`, used in `IncidentScreen.tsx`).
+- **A form refreshed from a read while it has edits resets with both `keepDirtyValues` and `keepDirty`**; never gate
+  the reset on a render-time `formState.isDirty` (skipping the refresh while dirty loses the newer read's untouched
+  fields, the problem the rule above solves). With `keepDirtyValues` alone react-hook-form 7.66 renders once with `isDirty`
+  false, and in that render the leave guard lets go and the record version the edit began from follows the newer read,
+  so a stale save is no longer refused. `useRefreshFromRead` does it, and `useEditBaseVersion` keeps the version
+  (`formRefresh.test.tsx`).
+- **Not while a save is out, and keep the errors.** A reset ends react-hook-form's `isSubmitting`, so a refresh landing
+  while a save is still being answered (the save's own `setQueryData`, then the invalidation) offers Save again with the
+  old base version, and the second save is refused as stale against the user's own; skip the refresh until the save is
+  answered and gate Save, its shortcut and Enter on it. Pass `keepErrors` so a read does not clear the errors the user
+  is fixing (`sending` in `web/src/features/names/NameScreen.tsx`).
+- **A save sends the version its edit began with** (`expectedVersion`, #278; the "Record versions" rule in
+  `Documents/sprint-2026-11.md`): never a version from a later read, which would never be stale (`useEditBaseVersion`).
+  A 409 `concurrency` keeps the edits on screen: the names screen shows it as a lost lock (editing ends, the edits stay
+  read only and guarded, no Save or Modify, and **Show the newest version** reads the record again once the discard is
+  confirmed).
 - **The server is the authority.** After a 400 `validation`, `applyServerErrors` puts each error on the field it
   names, through one map from the validator's property names (`serverFields` in `IncidentScreen.tsx`); the rest go
   to the summary. Any other problem is a `ProblemMessage`, never a field error.

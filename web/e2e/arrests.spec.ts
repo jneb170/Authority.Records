@@ -384,3 +384,31 @@ test('a new arrest from the keyboard: the arrestee, a charge, Create, and the re
   await expect(list.getByText(charge?.offenseName ?? '', { exact: true })).toBeVisible();
   noErrors();
 });
+
+test('a draft is opened from its record, another deleted and brought back with Undo', async ({ page }) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  const first = await createArrest(page);
+  await page.goto(`/app/arrests/${first.id}`);
+  await page.getByRole('button', { name: 'Open', exact: true }).click();
+  await expect(page.getByText('Its status changes from Draft to Open.')).toBeVisible();
+  await page.getByRole('button', { name: 'Open the arrest' }).click();
+  await expect(page.getByText('Arrest opened.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Finalize' })).toBeVisible();
+
+  const second = await createArrest(page);
+  await page.goto(`/app/arrests/${second.id}`);
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
+  const notice = page.getByText(`Arrest #${second.recordNumber} deleted.`);
+  await expect(notice).toBeVisible();
+  // The notice takes focus, so a screen reader reads it, and keeps it once the page heading has had its turn.
+  const noticeBox = notice.locator('xpath=ancestor::div[@tabindex="-1"][1]');
+  await expect(noticeBox).toBeFocused();
+  await page.waitForTimeout(300);
+  await expect(noticeBox).toBeFocused();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page).toHaveURL(new RegExp(`/app/arrests/${second.id}$`));
+  await expect(page.getByRole('button', { name: 'Delete', exact: true })).toBeVisible();
+  noErrors();
+});

@@ -328,6 +328,71 @@ public sealed partial class CaseManagementFlowTests
         Assert.Equal(nameof(CaseStatus.PendingProsecution), Assert.Single(await Send(new GetCasesQuery(CaseQueue.Mine))).Status);
     }
 
+    [Fact]
+    public async Task A_filing_on_an_older_offense_takes_a_first_list_charge_but_not_one_a_later_list_added()
+    {
+        // Specification 1.2, section 2A: the first DPS list imported (version 20, 2025-09-01) says the
+        // code was in force from then on, not that the offense began then; version 21 added a code.
+        var s = await FilingSetupAsync();
+        Guid firstList, addedLater;
+        await using (var db = CreateDb())
+        {
+            var incident = await db.Incidents.SingleAsync(i => i.Id == s.Incident.Id);
+            db.Entry(incident).Property(i => i.OccurredOn).CurrentValue = new DateTime(2024, 6, 15, 18, 0, 0, DateTimeKind.Utc);
+            var burglary = Charge.FromDpsList(JurisdictionId, AgencyA, "22990001", "BURGLARY OF BUILDING", "PC", "30.02(c)(1)",
+                OffenseLevel.StateJailFelony, 20, new DateOnly(2025, 9, 1));
+            var newOffense = Charge.FromDpsList(JurisdictionId, AgencyA, "73990999", "NEW OFFENSE", "PC", "1.01",
+                OffenseLevel.ClassBMisdemeanor, 21, new DateOnly(2027, 9, 1));
+            db.Charges.AddRange(burglary, newOffense);
+            await db.SaveChangesAsync();
+            (firstList, addedLater) = (burglary.Id, newOffense.Id);
+        }
+
+        ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
+        await Send(new StartCaseFilingCommand(s.CaseId, s.DefendantId, s.ArrestId, s.OfficeId, CaseFilings.InCustody,
+            [new FilingChargeInput(firstList, 1)], null));
+
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Send(new StartCaseFilingCommand(s.CaseId, s.DefendantId, s.ArrestId, s.OfficeId, CaseFilings.InCustody,
+                [new FilingChargeInput(addedLater, 1)], null)));
+        Assert.Contains("was not in effect on the offense date", refused.Message);
+    }
+
+    [Fact]
+    public async Task A_filing_refuses_an_agency_charge_before_its_statutes_date_and_takes_it_after()
+    {
+        // Specification 1.2, section 2A: an agency-defined row's statute dates are a known start.
+        // PC 38.02(b-1), the detained driver's refusal to identify, took effect 2023-09-01 (S.B. 1551).
+        var s = await FilingSetupAsync();
+        Guid dated;
+        await using (var db = CreateDb())
+        {
+            var incident = await db.Incidents.SingleAsync(i => i.Id == s.Incident.Id);
+            db.Entry(incident).Property(i => i.OccurredOn).CurrentValue = new DateTime(2022, 6, 15, 18, 0, 0, DateTimeKind.Utc);
+            var charge = new Charge(JurisdictionId, AgencyA, UsStates.Texas, "FAIL TO ID DETAINED DRIVER", "All Other Offenses", "B",
+                "Society", "90Z", OffenseLevel.ClassCMisdemeanor, true, "PC", "38.02(b-1)");
+            charge.SetEffectivePeriod(new DateOnly(2023, 9, 1), null);
+            db.Charges.Add(charge);
+            await db.SaveChangesAsync();
+            dated = charge.Id;
+        }
+
+        ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Send(new StartCaseFilingCommand(s.CaseId, s.DefendantId, s.ArrestId, s.OfficeId, CaseFilings.InCustody,
+                [new FilingChargeInput(dated, 1)], null)));
+        Assert.Contains("was not in effect on the offense date", refused.Message);
+
+        await using (var db = CreateDb())
+        {
+            var incident = await db.Incidents.SingleAsync(i => i.Id == s.Incident.Id);
+            db.Entry(incident).Property(i => i.OccurredOn).CurrentValue = new DateTime(2024, 6, 15, 18, 0, 0, DateTimeKind.Utc);
+            await db.SaveChangesAsync();
+        }
+        await Send(new StartCaseFilingCommand(s.CaseId, s.DefendantId, s.ArrestId, s.OfficeId, CaseFilings.InCustody,
+            [new FilingChargeInput(dated, 1)], null));
+    }
+
     /// <summary>Makes the defendant 17 on the offense date: an adult in Texas, a juvenile where the age is 18.</summary>
     private async Task MakeDefendantSeventeenAsync(FilingSetup s)
     {
