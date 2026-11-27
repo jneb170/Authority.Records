@@ -109,7 +109,10 @@ public sealed class RebuildReadModelsHandler
         // ── 2a. Rebuild name match keys (search before create) ───────────────
         var stateIdTypeIds = await NameMatchKeyLoader.StateIdTypeIdsAsync(_db, jid, cancellationToken);
         var nameMatchKeys = names.Where(n => !n.IsRetired).SelectMany(n => NameMatchKeyReadModel.KeysFor(n, stateIdTypeIds)).ToList();
-        _db.NameMatchKeyReadModels.AddRange(nameMatchKeys);
+        // A name's keys are one set, written whole by its projection (NameMatchKeyProjectionHandler), so a name a
+        // projection gave keys again since the clear keeps them, and the rebuild's for it are dropped.
+        await AddRebuiltRowsAsync(_db.NameMatchKeyReadModels, nameMatchKeys, key => key.NameId, jid, cancellationToken,
+            keyColumn: nameof(NameMatchKeyReadModel.NameId));
         // The keys were cleared and rebuilt (new kinds of key included after an upgrade), and a
         // scan running meanwhile saw them part-built, so the next duplicate scan looks at every name.
         await NameDuplicateScanRequests.RequestFullScanAsync(_db, jid, cancellationToken);
@@ -213,7 +216,7 @@ public sealed class RebuildReadModelsHandler
                 linkedAtUtc:           l.LinkedAtUtc);
         }).ToList();
 
-        await AddRebuiltRowsAsync(_db.IncidentArrestLinkReadModels, arrestLinkReadModels, row => row.Id, jid, cancellationToken);
+        await AddRebuiltRowsAsync(_db.IncidentArrestLinkReadModels, arrestLinkReadModels, row => row.Id, jid, cancellationToken, replacePresent: true);
 
         // ── 7. Rebuild Citation Links ────────────────────────────────────────
         var citationLinks = await _db.IncidentCitationLinks
@@ -234,7 +237,7 @@ public sealed class RebuildReadModelsHandler
                 linkedAtUtc:           l.LinkedAtUtc);
         }).ToList();
 
-        await AddRebuiltRowsAsync(_db.IncidentCitationLinkReadModels, citationLinkReadModels, row => row.Id, jid, cancellationToken);
+        await AddRebuiltRowsAsync(_db.IncidentCitationLinkReadModels, citationLinkReadModels, row => row.Id, jid, cancellationToken, replacePresent: true);
 
         // ── 8. Rebuild Mugshots ────────────────────────────────────────────────
         var mugshotReadModels = mugshots.Select(m => MugshotReadModel.Create(
@@ -250,7 +253,7 @@ public sealed class RebuildReadModelsHandler
             m.CreatedBy,
             m.CreatedAt)).ToList();
 
-        await AddRebuiltRowsAsync(_db.MugshotReadModels, mugshotReadModels, row => row.Id, jid, cancellationToken);
+        await AddRebuiltRowsAsync(_db.MugshotReadModels, mugshotReadModels, row => row.Id, jid, cancellationToken, replacePresent: true);
 
         // ── 9. Rebuild Mugshot Links ──────────────────────────────────────────
         var mugshotLinkReadModels = mugshotLinks.Select(l => MugshotLinkReadModel.Create(
@@ -263,7 +266,7 @@ public sealed class RebuildReadModelsHandler
             l.DisplayOrder,
             l.LinkedAtUtc)).ToList();
 
-        await AddRebuiltRowsAsync(_db.MugshotLinkReadModels, mugshotLinkReadModels, row => row.Id, jid, cancellationToken);
+        await AddRebuiltRowsAsync(_db.MugshotLinkReadModels, mugshotLinkReadModels, row => row.Id, jid, cancellationToken, replacePresent: true);
 
         // ── 10. Rebuild involvements (every index, every agency) ─────────────
         // Unlinked involvements are soft-deleted and stay out of the read model.
@@ -343,14 +346,28 @@ public sealed class RebuildReadModelsHandler
     private const int MaxAddAttempts = 3;
 
     /// <summary>
-    /// Adds a type's rebuilt rows. The projections keep running while the rebuild does: an event delivered after the
-    /// rows were cleared above may have added one of them again, from its record as it stood then (and a record's sync
-    /// checks it wrote the record's latest state). The rebuild keeps such a row and adds the others, rather than fail
-    /// on it and leave every type after this one empty until the next rebuild.
+    /// Adds a type's rebuilt rows. The projections keep running while the rebuild does, so an event delivered after the
+    /// rows were cleared above may have added one of them again, and the rebuild's insert of it fails on its key. Rather
+    /// than stop there, and leave every type after this one empty until the next rebuild, the rebuild then settles each
+    /// such row and adds the others:
+    /// <list type="bullet">
+    /// <item>By default it keeps the row the projection added. That projection wrote it from the source tables as they
+    /// stood when it ran, after the rebuild read them (a record's sync also checks it wrote the record's latest state,
+    /// and the state-based projections without that check are corrected by the outbox's second delivery).</item>
+    /// <item>With <paramref name="replacePresent"/>, for the projections that copy their event (the incident–arrest and
+    /// incident–citation links, mugshots and mugshot links), it replaces that row with its own. An event's copy can be
+    /// wrong for good: a link added while the incident rows were cleared names no incident number, and nothing later
+    /// rewrites a link row that exists.</item>
+    /// </list>
     /// </summary>
+    /// <param name="keyOf">The value of <paramref name="keyColumn"/> on a rebuilt row.</param>
+    /// <param name="keyColumn">
+    /// What a row a projection added is told by: its <c>Id</c>, or for a set a projection writes whole (a name's match
+    /// keys), the column naming the set's owner.
+    /// </param>
     private async Task AddRebuiltRowsAsync<TRow>(
-        DbSet<TRow> rows, IReadOnlyList<TRow> rebuilt, Func<TRow, Guid> idOf, Guid jurisdictionId,
-        CancellationToken cancellationToken)
+        DbSet<TRow> rows, IReadOnlyList<TRow> rebuilt, Func<TRow, Guid> keyOf, Guid jurisdictionId,
+        CancellationToken cancellationToken, string keyColumn = "Id", bool replacePresent = false)
         where TRow : class
     {
         IReadOnlyList<TRow> adding = rebuilt;
@@ -364,17 +381,30 @@ public sealed class RebuildReadModelsHandler
             }
             catch (DbUpdateException) when (attempt < MaxAddAttempts)
             {
-                // Nothing of this save was written. Forget its rows, then add those no projection has added since.
+                // Nothing of this save was written. Forget its rows, then see which a projection has added since.
                 foreach (var row in adding)
                     _db.Detach(row);
-                var present = (await rows
-                        .IgnoreQueryFilters()
-                        .Where(row => EF.Property<Guid>(row, "JurisdictionId") == jurisdictionId)
-                        .Select(row => EF.Property<Guid>(row, "Id"))
+                var present = (await InJurisdiction(rows, jurisdictionId)
+                        .Select(row => EF.Property<Guid>(row, keyColumn))
+                        .Distinct()
                         .ToListAsync(cancellationToken))
                     .ToHashSet();
-                adding = rebuilt.Where(row => !present.Contains(idOf(row))).ToList();
+                if (replacePresent)
+                {
+                    var replaced = rebuilt.Select(keyOf).Where(present.Contains).Distinct().ToList();
+                    await InJurisdiction(rows, jurisdictionId)
+                        .Where(row => replaced.Contains(EF.Property<Guid>(row, keyColumn)))
+                        .ExecuteDeleteAsync(cancellationToken);
+                    adding = rebuilt;
+                }
+                else
+                {
+                    adding = rebuilt.Where(row => !present.Contains(keyOf(row))).ToList();
+                }
             }
         }
     }
+
+    private static IQueryable<TRow> InJurisdiction<TRow>(DbSet<TRow> rows, Guid jurisdictionId) where TRow : class =>
+        rows.IgnoreQueryFilters().Where(row => EF.Property<Guid>(row, "JurisdictionId") == jurisdictionId);
 }

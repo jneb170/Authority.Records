@@ -338,13 +338,18 @@ public sealed class ProjectionReplayTests : IDisposable
         await SaveAsync(db => { db.Locations.Add(location); db.Incidents.Add(incident); });
         await SaveAsync(async db => (await db.Locations.SingleAsync(l => l.Id == location.Id)).AcquireLock(Context, LockTimeout));
         Assert.Equal((null, null), await EditorsAsync());
+        // The rebuild rewrites the incident's row (it does not rebuild locations).
+        await RebuildAsync();
+        Assert.Equal((null, null), await EditorsAsync());
 
-        await SaveAsync(async db => Readdress(await db.Locations.SingleAsync(l => l.Id == location.Id), "Second St"));
-        Assert.Equal((_userId, null), await EditorsAsync());
-
-        using (var scope = _provider.CreateScope())
-            await scope.ServiceProvider.GetRequiredService<ISender>().Send(new RebuildReadModelsCommand());
-        Assert.Equal((_userId, null), await EditorsAsync());
+        await SaveAsync(async db =>
+        {
+            Readdress(await db.Locations.SingleAsync(l => l.Id == location.Id), "Second St");
+            (await db.Incidents.SingleAsync(i => i.Id == incident.Id)).UpdateDetails(Details("Edited"), null, Context);
+        });
+        Assert.Equal((_userId, _userId), await EditorsAsync());
+        await RebuildAsync();
+        Assert.Equal((_userId, _userId), await EditorsAsync());
 
         Task<(Guid?, Guid?)> EditorsAsync() => ReadAsync(async db => (
             await db.LocationReadModels.Where(r => r.Id == location.Id).Select(r => r.ModifiedBy).SingleAsync(),
@@ -457,26 +462,76 @@ public sealed class ProjectionReplayTests : IDisposable
     // ── The rebuild, with the projections running ────────────────────────────────────────────────────────────────
 
     [Fact]
-    public async Task A_record_event_delivered_while_the_rebuild_runs_leaves_the_rebuild_complete()
+    public async Task A_save_committed_while_the_rebuild_runs_keeps_its_newer_row_and_the_rebuild_completes()
     {
         var name = NewName("Rebuilt");
         var incident = NewIncident("Rebuilt after the names");
         await SaveAsync(db => { db.Names.Add(name); db.Incidents.Add(incident); });
-        await SaveAsync(async db => (await db.Names.SingleAsync(n => n.Id == name.Id)).AcquireLock(Context, LockTimeout));
 
-        // The rebuild has cleared the rows and is about to add the names when the outbox delivers the name's lock event
-        // again: its sync finds no row and adds it first.
+        // The rebuild has read the names and cleared the rows, and is about to add them, when a rename commits: its sync
+        // finds no row and adds the renamed one first.
         _beforeReadModelWrite.Arm(
             context => context.ChangeTracker.Entries<NameReadModel>()
                 .Any(e => e.State == EntityState.Added && e.Entity.Id == name.Id),
-            () => RedeliverAsync<LockAcquiredDomainEvent<Name>>(name.Id, nth: 0));
-        using (var scope = _provider.CreateScope())
-            await scope.ServiceProvider.GetRequiredService<ISender>().Send(new RebuildReadModelsCommand());
+            () => SaveAsync(async db => Rename(await db.Names.SingleAsync(n => n.Id == name.Id), "Renamed meanwhile")));
+        await RebuildAsync();
 
-        Assert.True(_beforeReadModelWrite.Fired, "the lock event was delivered during the rebuild");
-        Assert.True(await ReadAsync(db => db.NameReadModels.Where(r => r.Id == name.Id).Select(r => r.IsLocked).SingleAsync()));
+        Assert.True(_beforeReadModelWrite.Fired, "the rename committed during the rebuild");
+        // The rebuild kept the newer row rather than put back the name it had read.
+        Assert.Equal("Renamed meanwhile",
+            await ReadAsync(db => db.NameReadModels.Where(r => r.Id == name.Id).Select(r => r.LastOrBusinessName).SingleAsync()));
         // The types after the names were rebuilt too.
         Assert.Equal("Rebuilt after the names", await IncidentReadModelDescriptionAsync(incident.Id));
+    }
+
+    [Fact]
+    public async Task A_name_event_delivered_while_the_rebuild_adds_the_match_keys_leaves_one_set_and_the_rebuild_complete()
+    {
+        var name = NewName("Keyed");
+        var incident = NewIncident("Rebuilt after the keys");
+        await SaveAsync(db => { db.Names.Add(name); db.Incidents.Add(incident); });
+        await SaveAsync(async db => Rename(await db.Names.SingleAsync(n => n.Id == name.Id), "Keyed again"));
+        var keys = await MatchKeyCountAsync();
+        Assert.True(keys > 0, "the name has match keys");
+
+        // The rebuild is about to add the match keys when the outbox delivers the name's details event again: its
+        // projection writes the name's keys first, and they collide with the rebuild's on their unique index.
+        _beforeReadModelWrite.Arm(
+            context => context.ChangeTracker.Entries<NameMatchKeyReadModel>()
+                .Any(e => e.State == EntityState.Added && e.Entity.NameId == name.Id),
+            () => RedeliverAsync<NameDetailsUpdatedDomainEvent>(name.Id, nth: 0));
+        await RebuildAsync();
+
+        Assert.True(_beforeReadModelWrite.Fired, "the details event was delivered during the rebuild");
+        Assert.Equal(keys, await MatchKeyCountAsync());
+        Assert.Equal("Rebuilt after the keys", await IncidentReadModelDescriptionAsync(incident.Id));
+
+        Task<int> MatchKeyCountAsync() => ReadAsync(db => db.NameMatchKeyReadModels.CountAsync(k => k.NameId == name.Id));
+    }
+
+    [Fact]
+    public async Task A_link_event_delivered_while_the_incident_rows_are_cleared_leaves_the_rebuilds_link_row()
+    {
+        var incident = NewIncident("Linked");
+        var name = NewName("Linked");
+        var arrest = new ArrestFactory().Create(_jurisdictionId, _agencyId, name.Id, ArrestedAt, "AR-LINKED");
+        await SaveAsync(db => { db.Incidents.Add(incident); db.Names.Add(name); db.Arrests.Add(arrest); });
+        var link = new IncidentArrestLink(_jurisdictionId, incident.Id, arrest.Id, _userId);
+        await SaveAsync(db => db.IncidentArrestLinks.Add(link));
+        var recordNumber = await ReadAsync(db => db.Incidents.Where(i => i.Id == incident.Id).Select(i => i.RecordNumber).SingleAsync());
+
+        // While the rebuild adds the arrests, the incident rows are still cleared: the link event delivered again then
+        // copies a link row that names no incident number.
+        _beforeReadModelWrite.Arm(
+            context => context.ChangeTracker.Entries<ArrestReadModel>()
+                .Any(e => e.State == EntityState.Added && e.Entity.Id == arrest.Id),
+            () => RedeliverAsync<ArrestLinkedToIncidentDomainEvent>(link.Id, nth: 0));
+        await RebuildAsync();
+
+        Assert.True(_beforeReadModelWrite.Fired, "the link event was delivered during the rebuild");
+        var row = await ReadAsync(db => db.IncidentArrestLinkReadModels.AsNoTracking().SingleAsync(r => r.Id == link.Id));
+        Assert.Equal(("INC-REPLAY", recordNumber), (row.IncidentNum, row.IncidentRecordNumber));
+        Assert.Equal(1, await ArrestCountAsync(incident.Id));
     }
 
     // ── A name's and an arrest's photo ───────────────────────────────────────────────────────────────────────────
@@ -523,6 +578,12 @@ public sealed class ProjectionReplayTests : IDisposable
         AgencyId = _agencyId,
         Details = Details(description),
     });
+
+    private async Task RebuildAsync()
+    {
+        using var scope = _provider.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<ISender>().Send(new RebuildReadModelsCommand());
+    }
 
     private AppDbContext NewContext() => _provider.CreateScope().ServiceProvider.GetRequiredService<AppDbContext>();
 

@@ -24,9 +24,13 @@ The conductor's split (2026-11-27 01:50 UTC): PR A changes no model; PR B carrie
   - [x] `ProjectionReplayTests` for each type: a content replay, a delete after the restore, a lock taken after the
         release, the link count, and the rebuild. Also the race, both of the sync's retry paths, a name's and an
         arrest's photo, and a record event delivered during a rebuild.
-  - [x] The rebuild keeps a row that a sync added after the rebuild cleared it (`AddRebuiltRowsAsync`). Every event,
+  - [x] The rebuild settles a row a projection added after the rebuild cleared it (`AddRebuiltRowsAsync`). Every event,
         not only a create, now adds a missing row, so a record event delivered during a rebuild used to stop it with a
-        key conflict and leave the later types empty (independent review of #340, round 2).
+        key conflict and leave the later types empty (independent review of #340, round 2). A name's match keys, whose
+        unique index did the same for any name event (round 3; on master too), are settled per name. A row written
+        from the source tables is kept; an event's copy (incident–arrest and incident–citation links, mugshots, mugshot
+        links) is replaced by the rebuild's, since a link copied while the incident rows were cleared names no incident
+        number and nothing rewrites it.
 - [ ] **PR B** (migration: one new column per record read model; existing columns untouched):
   - `ContentVersion` on each row, copied with its content by the sync and by the rebuild. `RecordVersionBehavior`
     stamps the row's version, and the aggregate's only where the row has `Guid.Empty` (a row from before the

@@ -42,6 +42,9 @@ internal static class RecordReadModelSync
             {
                 // Another sync added or removed the row in between: forget ours and read the row as it is now. Only a
                 // failure of this row is retried; one of a row the caller staged (a link) is the caller's to handle.
+                // That holds where each command is its own batch (SQLite; SQL Server for a save this small). A
+                // provider that batches the save (PostgreSQL) may name every entry of the failed batch, this row
+                // included, so a staged row's failure is retried too, at most MaxAttempts times, and then thrown.
                 db.Detach(row);
                 continue;
             }
