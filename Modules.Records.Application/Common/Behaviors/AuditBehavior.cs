@@ -67,10 +67,10 @@ public sealed class AuditBehavior<TRequest, TResponse>(
             _logger.LogWarning("Request {RequestName} has no [Audited] attribute; it is audited as a view with no subject.", rule.RequestName);
         }
 
-        var scope = new AuditScope(Guid.NewGuid(), origin.Source, origin.ClientAddress, origin.SessionId);
         // Who acts, read before the handler runs: a principal revalidated away mid-request must not lose the row its
-        // agency or user.
+        // agency or user. The scope carries it to account changes saved in a scope of their own (AccountAuditContext).
         var actor = AuditActor.Of(tenant);
+        var scope = new AuditScope(Guid.NewGuid(), origin.Source, origin.ClientAddress, origin.SessionId, actor);
         var occurredOnUtc = TruncateToMilliseconds(DateTime.UtcNow);
         var stopwatch = Stopwatch.StartNew();
 

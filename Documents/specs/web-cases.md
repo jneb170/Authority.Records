@@ -34,7 +34,7 @@ one at a time. The PRs come from one branch (`claude/sprint-web-cases`), each af
     incident: the "no case" page, with **Open case** for a supervisor (the only write here).
   - A switched-off Cases module reads as "Page not found" until #370 (Incidents web) gives `requireRead`
     the module's key; passing `'cases'` is then a one-line follow-up.
-- [ ] **PR c. The case's steps and the work log.** Assign and reassign, return to the queue, change
+- [x] **PR c. The case's steps and the work log** (#380, merged). Assign and reassign, return to the queue, change
   status, suspend and close in one step or by asking, approve, return and withdraw a request (naming the
   request, #352), reopen, screen in and out; log and strike activity; assign, change, complete and cancel
   tasks; record the solvability factors; write and edit supplements on the shared narratives card, which
@@ -42,8 +42,13 @@ one at a time. The PRs come from one branch (`claude/sprint-web-cases`), each af
   for the empty-list hint). Two independent reviews (the first found important issues); both rounds fixed.
 - [ ] **PR d. Filings.** Start and edit a draft (defendant, arrest, custody, office, charges with the
   shared `ChargePicker`, checklist), discard, file with the certification, disclose what was not sent,
-  record the prosecutor's decision, the prosecutor's number, refile a returned filing, the packet. One
-  independent review.
+  record the prosecutor's decision, the prosecutor's number, refile a returned filing, the packet. Two
+  independent reviews (the first found important issues); both rounds fixed. Left for later: an Accepted
+  decision cannot clear the prosecutor's number (the server keeps it when none is sent), and Edit and
+  Refile still ask for `name.read`.
+- [ ] **Later: a stale step during a send** (from #380's reviews). If the case changes while a step is
+  being sent and the send then fails with anything but a 409, the form can stay open on the old step or
+  request (`CaseSteps.tsx`, the stale-read effect keyed on `[stale, pendingId]`).
 - [ ] **PR e. The case on the React incident screen**: `features/cases/IncidentCaseCard({ incident })`,
   gated on `case.read` inside it; the Incidents web session adds the one line in `IncidentScreen`'s
   "Record" aside. A card with the case's status, investigator and next due work, linking to the case
@@ -307,10 +312,12 @@ the unsaved-changes guard while a form has input.
 
 - **Start a filing** (supervisor or primary; `canStartFiling`; at least one office, else the classic
   message pointing to the Prosecutor Office picklist): defendant (from `defendants`, the likely one
-  first), arrest (only when `arrests` is not null; choosing one sets the defendant and its charges),
-  custody now, prosecutor's office, charges (`ChargePicker` with `effectiveOn` = the offense's date in the
-  incident's zone, `occurredOnTimeZoneId`, else the agency's, never the UTC date, as the classic page
-  converts it; counts 1 to `CaseFiling.MaxCounts`). **Edit** a draft adds the checklist (answer and note per item).
+  first, with their arrest and its charges, in custody, and the office when there is only one), arrest
+  (only when `arrests` is not null, and only the chosen defendant's or no one's; choosing one sets the
+  defendant, and its charges when none is listed yet; choosing another defendant clears an arrest of
+  someone else), custody now, prosecutor's office, charges (`ChargePicker` with `effectiveOn` = the
+  offense's date in the agency's zone, never the UTC date, as the server resolves the charges and the
+  classic page converts it; counts 1 to `CaseFiling.MaxCounts`). **Edit** a draft adds the checklist (answer and note per item).
 - **File, Disclose and the packet** are offered only with `case.read`, `name.read`, `location.read` and
   `records.read` besides `case.work`, which building the packet needs.
 - **File with prosecutor:** sent by (method), the prosecutor's intake number (optional), the
