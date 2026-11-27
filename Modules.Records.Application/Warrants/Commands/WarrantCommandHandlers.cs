@@ -229,6 +229,8 @@ public sealed class WarrantLockHandlers :
 
     public async Task Handle(TakeOverWarrantLockCommand request, CancellationToken cancellationToken)
     {
+        // Before the lookup, so a role without records.read learns nothing of the warrant (#342).
+        LockTakeover.EnsureMayTakeOver(_user);
         var warrant = await WarrantRules.FindAsync(_db, request.WarrantId, cancellationToken);
         var context = await LockTakeover.AuthorizeAsync(_db, _user, _modification, _tenant.GetAgencyId(), cancellationToken);
         var timeout = await LockTimeoutResolver.ResolveAsync(_db, warrant.AgencyId, cancellationToken);
