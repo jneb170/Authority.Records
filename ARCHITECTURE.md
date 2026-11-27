@@ -130,11 +130,12 @@ Entity
 - Lifecycle: `Draft → Open → Closed → Archived`
 - May also carry an optional `PrimaryIncidentId` reference for workflow convenience, but the main relationship model is still association-based.
 - Has a finalization step (`IsFinalized = true`) required before the incident can close (if jurisdiction rules require it).
+- Carries its NIBRS arrestee fields (roadmap 1.2; DE 43, DE 45 to DE 52, `NibrsArresteeDetails`), edited under the arrest's own lock rules (`EnsureCanChangeNibrs`) and refilled from the person, arrest type (`NibrsArrestTypeMap` setting) and charges on save. `NibrsApprehensions` groups an agency's reportable arrests and citations of one person on one day into one apprehension and classifies it: an Arrestee Segment on each linked Group A incident whose link has `ReportAsArrestee`, a Group B Arrest Report, waiting for its incident, or not reported. `NibrsArresteeLoader` (application) reads them through the agency filters for the incident's and the arrest's NIBRS views.
 - Private EF Core constructor `private Arrest() {}` — **critical**: prevents spurious `ArrestCreatedDomainEvent` when EF Core materializes the entity from the database.
 
 #### `Citation`
 - Independent aggregate that can be associated to incidents through `IncidentCitationLink`.
-- Tracks: `Description`, `IssueDate`, `DefendantNameId`, `IsIssued`.
+- Tracks: `Description`, `IssueDate`, `DefendantNameId`, `IsIssued`, and the same NIBRS arrestee fields as an arrest (DE 45 to DE 52; DE 43 is always S), reportable once issued.
 - Lifecycle: `Draft → Open → Closed → Archived`
 - Uses the same `LockableAggregateRoot<T>` locking and lifecycle primitives as `Incident` and `Arrest`.
 - Private EF Core constructor `private Citation() {}`.
@@ -204,6 +205,7 @@ Entity
 - `IncidentArrestLink` models the association between an `Incident` and an `Arrest`.
 - `IncidentCitationLink` models the association between an `Incident` and a `Citation`.
 - These links represent cross-aggregate relationships, not child ownership inside the `Incident` aggregate boundary.
+- Each link's `ReportAsArrestee` (NIBRS, roadmap 1.2; true by default) says whether the arrest or citation is reported as the incident's arrestee, which clears it. Changing it follows the arrest's or citation's edit rules.
 
 ### Primitive Base Classes (`Common/Primitives/`)
 
@@ -405,7 +407,7 @@ Central EF Core `DbContext` for all domain entities and read models. Key design 
   4. Writes each event as an `OutboxMessage` row and as an audit row (`AuditLogReadModel`, see Audit Trail)
   5. Calls `base.SaveChangesAsync` — commits entity changes, outbox messages and audit rows atomically
   6. Clears domain events from entities
-  7. Calls `_domainEventDispatcher.DispatchAsync` — synchronous in-process dispatch for immediate projection consistency
+  7. Calls `_domainEventDispatcher.DispatchAsync` — synchronous in-process dispatch for immediate projection consistency, one event at a time, with a token of its own, cancelled after `ApplicationMaintenanceOptions.ImmediateDispatchTimeout` (30 s per event), and never the caller's: the transaction has committed, so a caller that gives up now (a browser aborting its fetch, a proxy timeout) must not leave the read models behind the write. The dispatch still awaits its handlers: a handler ends early only where it observes that token (between database commands; on SQLite a command waiting on a locked database ends at the provider's command timeout), and a handler's own save starts a dispatch with a timeout of its own. When an event fails (a handler error, or its timeout), the failure is logged and that event and the ones after it are left to the outbox rather than dispatched out of order, since a later event's handler may read what the failed one should have written (see "Outbox + Synchronous Dual Dispatch")
 
 - **Every `DateTime` property has a kind, decided by its name** (`DateTimeKindConvention`, called from `OnModelCreating` of both contexts on every provider). A name ending in `Utc`, or one of `CreatedAt`, `ModifiedAt`, `OccurredOn` and `IncidentOccurredOn`, is a UTC instant and is read back as `DateTimeKind.Utc`. A name in the convention's `LocalNames` (agency wall-clock times such as `ArrestedAt`, and calendar dates such as `DateOfBirth`) is read back as `Unspecified`. Any other name stops the model from building, so a new timestamp has to be put in one group. PostgreSQL stores the two in different column types and refuses the wrong kind.
 - **Provider differences live in two methods.** The entity configurations are written for SQL Server. `ApplySqliteOverrides` restates what SQLite needs (application-assigned record numbers, no filtered `IncidentNum` index, `RowVersion` as a plain concurrency token), and `ApplyPostgresOverrides` what PostgreSQL needs (identity start values copied from the SQL Server seeds, index filters in PostgreSQL syntax from `PostgresIndexFilters`, the same `RowVersion` treatment as SQLite). PostgreSQL (`DefaultDatabaseProvider=Postgres`) is tested in CI on a real server, and the host starts on it (`PostgresDatabaseStartup`, called from `Program.cs`, waits for the server and builds both databases), but it is not what the image runs yet, and has no migration set until the cutover, so its schema comes from the model; see `Documents/specs/1.6D-postgresql.md`.
@@ -667,6 +669,7 @@ Before modifying any record, the user must enter **Modify Mode** by acquiring a 
 - The UI sees projections updated immediately after a command
 - If the process crashes before the outbox is processed, events will still be delivered on restart
 - Projection handlers must be **idempotent** to safely handle both dispatches
+- The immediate dispatch never marks an outbox message processed: the outbox processor delivers every event, whether or not the immediate dispatch succeeded, in `OccurredOnUtc` order. So a projection whose immediate dispatch failed (a handler error, or a handler cut short when its token is cancelled at `ImmediateDispatchTimeout`) is current again after the processor's next pass, if that delivery succeeds: within `OutboxPollingInterval` (5 s) while there has been authenticated activity in the last `InactivityThreshold` (5 minutes), once any older undelivered messages are through (normally none; a few minutes' worth just after a fresh demo seed). A delivery that fails in the outbox too is retried with backoff (2, 4, 8, 16 s) while the pass goes on to later messages, so those can then run before it; after the last attempt it is dead-lettered and its projection stays stale until a requeue or a read-model rebuild. Cancelling the caller's token after the commit cannot cause any of this, because the dispatch does not take that token. Two cases still skip the immediate dispatch and leave the event to the outbox: a caller whose services are disposed mid-dispatch (a Blazor circuit torn down when its tab closes), and, on an async provider (SQL Server, PostgreSQL), a token cancelled while the commit itself is in flight, which can make `base.SaveChangesAsync` throw although the server committed. Work a handler does after its own save with the caller's token (a second save, a follow-up read) is not covered: it can still be cut short by the caller
 
 ### Soft Delete
 

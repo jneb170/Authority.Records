@@ -107,15 +107,25 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
   time to the second (`toUpdateRequest`, `incidentForm.ts`; the next rule).
 - **A save sends untouched fields from the newest read, not from the first load.** A lock can lapse with edits on
   screen while another user saves the record; when this user takes the lock again and saves, every field they did not
-  edit must go back as the newest read has it, or the other user's change is silently reverted. Refresh the form from
-  each new read with `reset(latest, { keepDirtyValues: true })` and build the body from the dirty fields over the
-  newest read (`withLatest` in `web/src/features/incidents/incidentForm.ts`, used in `IncidentScreen.tsx`).
+  edit must go back as the newest read has it, or the other user's change is silently reverted. Refresh the form from each new read with
+  `useRefreshFromRead(form, latest)` (`web/src/components/formRefresh.ts`) and build the body from the dirty fields
+  over the newest read (`withLatest` in `web/src/features/incidents/incidentForm.ts`, used in `IncidentScreen.tsx`).
+- **A form refreshed from a read while it has edits resets with both `keepDirtyValues` and `keepDirty`**; never gate
+  the reset on a render-time `formState.isDirty` (skipping the refresh while dirty loses the newer read's untouched
+  fields, the problem the rule above solves). With `keepDirtyValues` alone react-hook-form 7.66 renders once with `isDirty`
+  false, and in that render the leave guard lets go and the record version the edit began from follows the newer read,
+  so a stale save is no longer refused. `useRefreshFromRead` does it, and `useEditBaseVersion` keeps the version
+  (`formRefresh.test.tsx`).
+- **Not while a save is out, and keep the errors.** A reset ends react-hook-form's `isSubmitting`, so a refresh landing
+  while a save is still being answered (the save's own `setQueryData`, then the invalidation) offers Save again with the
+  old base version, and the second save is refused as stale against the user's own; skip the refresh until the save is
+  answered and gate Save, its shortcut and Enter on it. Pass `keepErrors` so a read does not clear the errors the user
+  is fixing (`sending` in `web/src/features/names/NameScreen.tsx`).
 - **A save sends the version its edit began with** (`expectedVersion`, #278; the "Record versions" rule in
-  `Documents/sprint-2026-11.md`). Keep it in a ref that follows each read while nothing is changed (the form then
-  shows that read) and stays from the first change, never a version from a later read, which would never be stale
-  (`baseVersion` in `IncidentScreen.tsx` and `web/src/features/names/NameScreen.tsx`). A 409 `concurrency` keeps the
-  edits on screen: the names screen shows it as a lost lock (editing ends, the edits stay read only and guarded, no
-  Save or Modify, and **Show the newest version** reads the record again once the discard is confirmed).
+  `Documents/sprint-2026-11.md`): never a version from a later read, which would never be stale (`useEditBaseVersion`).
+  A 409 `concurrency` keeps the edits on screen: the names screen shows it as a lost lock (editing ends, the edits stay
+  read only and guarded, no Save or Modify, and **Show the newest version** reads the record again once the discard is
+  confirmed).
 - **The server is the authority.** After a 400 `validation`, `applyServerErrors` puts each error on the field it
   names, through one map from the validator's property names (`serverFields` in `IncidentScreen.tsx`); the rest go
   to the summary. Any other problem is a `ProblemMessage`, never a field error.

@@ -82,6 +82,7 @@ public sealed class SetExceptionalClearanceHandler(
         var incident = await IncidentNibrsSupport.LoadAsync(db, tenant, request.IncidentId, cancellationToken);
         var selfApproved = await CaseClearance.EnsureDirectChangeAllowedAsync(db, incident, context.UserId, removing: false, cancellationToken);
         var settings = await AgencyNibrsSettings.GetAsync(db, incident.AgencyId, cancellationToken);
+        await CaseClearance.EnsureNotClearedByArrestAsync(db, incident.Id, incident.JurisdictionId, request.Date, settings, cancellationToken);
         var lockTimeout = await LockTimeoutResolver.ResolveAsync(db, incident.AgencyId, cancellationToken);
 
         incident.ClearExceptionally(

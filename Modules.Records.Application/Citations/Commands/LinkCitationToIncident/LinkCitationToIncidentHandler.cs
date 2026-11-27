@@ -11,11 +11,13 @@ public sealed class LinkCitationToIncidentHandler : IRequestHandler<LinkCitation
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly IModificationContext _modificationContext;
 
-    public LinkCitationToIncidentHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider)
+    public LinkCitationToIncidentHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, IModificationContext modificationContext)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
+        _modificationContext = modificationContext;
     }
 
     public async Task Handle(LinkCitationToIncidentCommand request, CancellationToken cancellationToken)
@@ -26,6 +28,10 @@ public sealed class LinkCitationToIncidentHandler : IRequestHandler<LinkCitation
         var citation = await _dbContext.Citations
             .FirstOrDefaultAsync(c => c.Id == request.CitationId, cancellationToken)
             ?? throw new InvalidOperationException("Citation not found.");
+
+        // Roadmap 1.2: a new link reports the citation as an arrestee on the incident
+        // (ReportAsArrestee starts true), so linking follows the citation's own edit rules.
+        citation.EnsureCanChangeNibrs(_modificationContext);
 
         // An incident the user cannot read (its module switched off, or a role without incident.read) is not one
         // to link to (roadmap 1.3).
