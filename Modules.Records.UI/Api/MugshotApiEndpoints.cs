@@ -77,7 +77,6 @@ internal static class MugshotApiEndpoints
                     var gallery = await ApiRecordWrites.ReadBackAsync(() => sender.Send(new GetMugshotsByOwnerQuery(ownerType, id), ct));
                     return TypedResults.Created(gallery?.FirstOrDefault(m => m.Id == mugshotId)?.PublicUrl, new MugshotUploadResponse(mugshotId, gallery));
                 })
-            .Accepts<MugshotUploadForm>("multipart/form-data")
             .Produces<MugshotUploadResponse>(StatusCodes.Status201Created)
             .WithMetadata(new RequestSizeLimitAttribute(MaxUploadBodyBytes))
             .WithSummary($"Upload a photo of the {what}")
@@ -130,6 +129,3 @@ internal static class MugshotApiEndpoints
 
 /// <summary>The new photo's id, and the gallery read back (null for a role that may add photos but not read them).</summary>
 public sealed record MugshotUploadResponse(Guid MugshotId, IReadOnlyList<MugshotDto>? Mugshots);
-
-/// <summary>The upload's form fields, for the OpenAPI document: the photo, whether it becomes the primary one, and when it was taken.</summary>
-public sealed record MugshotUploadForm(IFormFile File, bool? MakePrimary, DateTimeOffset? CapturedAt);

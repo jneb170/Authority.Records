@@ -1747,6 +1747,261 @@
         ],
         "type": "object"
       },
+      "DriversLicenseScanAddress": {
+        "properties": {
+          "city": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "countryCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "countryId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "oneLine": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "postalCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "stateCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "stateId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "street1": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "street2": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "street1",
+          "street2",
+          "city",
+          "stateCode",
+          "stateId",
+          "postalCode",
+          "countryCode",
+          "countryId"
+        ],
+        "type": "object"
+      },
+      "DriversLicenseScanDto": {
+        "properties": {
+          "address": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DriversLicenseScanAddress"
+              }
+            ]
+          },
+          "dateOfBirth": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "documentType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "driversLicenseNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "driversLicenseStateId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "error": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ethnicityId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expirationDate": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "eyeColorId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/DriversLicenseScanField"
+            },
+            "type": "array"
+          },
+          "firstName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "hairColorId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "heightInches": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "isExpired": {
+            "type": "boolean"
+          },
+          "isUnder21": {
+            "type": "boolean"
+          },
+          "issueDate": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lastName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "middleName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "raceId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sexId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "success": {
+            "type": "boolean"
+          },
+          "suffixId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "weightLbs": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "DriversLicenseScanField": {
+        "properties": {
+          "filled": {
+            "type": "boolean"
+          },
+          "label": {
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "value": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "label",
+          "value",
+          "filled"
+        ],
+        "type": "object"
+      },
       "EndAssignmentRequest": {
         "properties": {
           "endsOn": {
@@ -2813,6 +3068,110 @@
         ],
         "type": "object"
       },
+      "LicenceAddressRequest": {
+        "properties": {
+          "asOf": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "city": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "countryId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "postalCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "stateId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "street1": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "street2": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "street1",
+          "street2",
+          "city",
+          "stateId",
+          "postalCode",
+          "countryId"
+        ],
+        "type": "object"
+      },
+      "LicenceAddressResponse": {
+        "properties": {
+          "addressId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "locationCreated": {
+            "type": "boolean"
+          },
+          "locationRecordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "profile": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/NameProfileDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "addressId",
+          "locationRecordNumber",
+          "locationCreated",
+          "profile"
+        ],
+        "type": "object"
+      },
+      "LicenceScanRequest": {
+        "properties": {
+          "payload": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "payload"
+        ],
+        "type": "object"
+      },
       "LinkPropertyRequest": {
         "properties": {
           "facts": {
@@ -3290,6 +3649,85 @@
       },
       "MatchStrength": {
         "type": "integer"
+      },
+      "MugshotDto": {
+        "properties": {
+          "capturedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "contentType": {
+            "type": "string"
+          },
+          "displayOrder": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "fileName": {
+            "type": "string"
+          },
+          "fileSizeBytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "isPrimary": {
+            "type": "boolean"
+          },
+          "linkedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "ownerId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "ownerType": {
+            "type": "string"
+          },
+          "publicUrl": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "ownerType",
+          "ownerId",
+          "fileName",
+          "contentType",
+          "fileSizeBytes",
+          "publicUrl",
+          "capturedAtUtc",
+          "linkedAtUtc",
+          "isPrimary",
+          "displayOrder"
+        ],
+        "type": "object"
+      },
+      "MugshotUploadResponse": {
+        "properties": {
+          "mugshotId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "mugshots": {
+            "items": {
+              "$ref": "#/components/schemas/MugshotDto"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "mugshotId",
+          "mugshots"
+        ],
+        "type": "object"
       },
       "NameAdditionalDateOfBirthDto": {
         "properties": {
@@ -9056,6 +9494,178 @@
         ]
       }
     },
+    "/api/v1/arrests/{id}/mugshots": {
+      "get": {
+        "description": "Each photo's publicUrl serves the image to a signed-in user who may read the record.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MugshotDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The arrest's photos, the primary first by display order",
+        "tags": [
+          "Arrests"
+        ]
+      },
+      "post": {
+        "description": "multipart/form-data with one file (JPEG, PNG or WebP, at most 5 MB, whose bytes are that type of image), makePrimary and capturedAt (an instant with its offset; now when left out). The first photo is the primary one. Answers the new photo's id and the gallery read back.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "allOf": [
+                  {
+                    "properties": {
+                      "file": {
+                        "$ref": "#/components/schemas/IFormFile"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  {
+                    "properties": {
+                      "makePrimary": {
+                        "type": "boolean"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  {
+                    "properties": {
+                      "capturedAt": {
+                        "format": "date-time",
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  }
+                ],
+                "required": [
+                  "file"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MugshotUploadResponse"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Upload a photo of the arrest",
+        "tags": [
+          "Arrests"
+        ]
+      }
+    },
+    "/api/v1/arrests/{id}/mugshots/{mugshotId}": {
+      "delete": {
+        "description": "Another photo becomes the primary one if this was. A photo on no other record is deleted.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "mugshotId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Remove a photo from the arrest",
+        "tags": [
+          "Arrests"
+        ]
+      }
+    },
+    "/api/v1/arrests/{id}/mugshots/{mugshotId}/primary": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "mugshotId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Make a photo the arrest's primary one",
+        "tags": [
+          "Arrests"
+        ]
+      }
+    },
     "/api/v1/arrests/{id}/narratives": {
       "get": {
         "parameters": [
@@ -12436,6 +13046,37 @@
         ]
       }
     },
+    "/api/v1/names/licence-scan": {
+      "post": {
+        "description": "The scanner's text in the body, never a URL. success false with an error when it cannot be read. The card's codes come back as the agency's picklist items, and its names and address in ordinary case, as the page fills them in (the card prints capitals). Needs name.write.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LicenceScanRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriversLicenseScanDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Read a driver licence or ID card's barcode (AAMVA PDF417) to fill in a new name; nothing is saved",
+        "tags": [
+          "Names"
+        ]
+      }
+    },
     "/api/v1/names/matches": {
       "post": {
         "description": "A POST so that an SSN or licence number never travels in a URL. Nothing is created or changed.",
@@ -13396,6 +14037,48 @@
         ]
       }
     },
+    "/api/v1/names/{id}/licence-address": {
+      "post": {
+        "description": "A location already in the index with that street, unit, city and ZIP is used; otherwise one is created (locationCreated). State and country are the agency's picklist items, as the scan answers them.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LicenceAddressRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LicenceAddressResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Add the address a scanned card printed to the name, from the card's issue date",
+        "tags": [
+          "Names"
+        ]
+      }
+    },
     "/api/v1/names/{id}/lock": {
       "delete": {
         "parameters": [
@@ -13526,6 +14209,178 @@
           }
         },
         "summary": "Take over another user's live lock on the name, with the reason",
+        "tags": [
+          "Names"
+        ]
+      }
+    },
+    "/api/v1/names/{id}/mugshots": {
+      "get": {
+        "description": "Each photo's publicUrl serves the image to a signed-in user who may read the record.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MugshotDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The name's photos, the primary first by display order",
+        "tags": [
+          "Names"
+        ]
+      },
+      "post": {
+        "description": "multipart/form-data with one file (JPEG, PNG or WebP, at most 5 MB, whose bytes are that type of image), makePrimary and capturedAt (an instant with its offset; now when left out). The first photo is the primary one. Answers the new photo's id and the gallery read back.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "allOf": [
+                  {
+                    "properties": {
+                      "file": {
+                        "$ref": "#/components/schemas/IFormFile"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  {
+                    "properties": {
+                      "makePrimary": {
+                        "type": "boolean"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  {
+                    "properties": {
+                      "capturedAt": {
+                        "format": "date-time",
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  }
+                ],
+                "required": [
+                  "file"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MugshotUploadResponse"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Upload a photo of the name",
+        "tags": [
+          "Names"
+        ]
+      }
+    },
+    "/api/v1/names/{id}/mugshots/{mugshotId}": {
+      "delete": {
+        "description": "Another photo becomes the primary one if this was. A photo on no other record is deleted.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "mugshotId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Remove a photo from the name",
+        "tags": [
+          "Names"
+        ]
+      }
+    },
+    "/api/v1/names/{id}/mugshots/{mugshotId}/primary": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "mugshotId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Make a photo the name's primary one",
         "tags": [
           "Names"
         ]

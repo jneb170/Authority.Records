@@ -155,6 +155,51 @@ public sealed class DriversLicenseScanFlowTests : MasterIndexHarness
         Assert.Equal(0, await db.Locations.CountAsync());
     }
 
+    /// <summary>1.25 PR 12b: the card's capitals are put into ordinary case by the handler, so every caller's address is
+    /// cased alike, not only the page's.</summary>
+    [Fact]
+    public async Task LicenceAddress_InTheCardsCapitals_IsStoredInOrdinaryCase()
+    {
+        var texas = await SeedStateAsync("TX", "Texas");
+        var nameId = await CreateNameAsync("Sample", "John");
+        await Send(new AcquireNameLockCommand(nameId));
+
+        var result = await Send(new AddLicenseAddressToNameCommand(nameId, "123 MAIN ST", "APT 4", "AUSTIN", texas, "78701", null, null));
+
+        await using var db = CreateDb();
+        var location = await db.Locations.SingleAsync(l => l.RecordNumber == result.LocationRecordNumber);
+        // With no street-type picklist seeded, the type stays in the street name, cased with it.
+        Assert.Equal(("123", "Main St", "Austin", "Apt 4"), (location.StreetNumber, location.StreetAddress, location.City, location.AptSuite));
+    }
+
+    /// <summary>1.25 PR 12b: the state and country are the agency's own active picklist items, as the scan maps the card's
+    /// codes; they were taken from the client unchecked.</summary>
+    [Fact]
+    public async Task LicenceAddress_WithAStateOrCountryNotTheAgencysChoice_IsRefused()
+    {
+        var nameId = await CreateNameAsync("Sample", "John");
+        await Send(new AcquireNameLockCommand(nameId));
+        Guid theirs;
+        await using (var seed = CreateDb())
+        {
+            var item = new PicklistItem(JurisdictionId, AgencyB, PicklistTypes.State, "OK", "Oklahoma", 1);
+            seed.PicklistItems.Add(item);
+            await seed.SaveChangesAsync();
+            theirs = item.Id;
+        }
+
+        foreach (var command in new[]
+                 {
+                     new AddLicenseAddressToNameCommand(nameId, "123 Main St", null, "Austin", theirs, null, null, null),
+                     new AddLicenseAddressToNameCommand(nameId, "123 Main St", null, "Austin", Guid.NewGuid(), null, null, null),
+                     new AddLicenseAddressToNameCommand(nameId, "123 Main St", null, "Austin", null, null, Guid.NewGuid(), null),
+                 })
+            await Assert.ThrowsAsync<InvalidOperationException>(() => Send(command));
+
+        await using var db = CreateDb();
+        Assert.Equal(0, await db.Locations.CountAsync());
+    }
+
     [Fact]
     public async Task LicenceAddress_WithAFutureIssueDate_IsRefused()
     {

@@ -1,3 +1,4 @@
+using Modules.Records.Application.Common.Text;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -31,12 +32,19 @@ public sealed class AddLicenseAddressToNameHandler : IRequestHandler<AddLicenseA
         var agencyId = _tenantProvider.GetAgencyId();
         var name = await NameProfileRules.LoadAsync(_dbContext, _tenantProvider, request.NameId, NameProfileItemKinds.Address, cancellationToken);
 
+        // The card's state and country are the agency's picklist items, as the scan maps them (1.25 PR 12b: they were
+        // taken from the client unchecked).
+        await NameProfileRules.EnsurePicklistItemAsync(_dbContext, _tenantProvider, PicklistTypes.State, request.StateId, null, "state", cancellationToken);
+        await NameProfileRules.EnsurePicklistItemAsync(_dbContext, _tenantProvider, PicklistTypes.Country, request.CountryId, null, "country", cancellationToken);
+
         var directions = await LocationSeedPlaceCommandFactory.LoadPicklistAsync(_dbContext, PicklistTypes.Direction, jurisdictionId, agencyId, cancellationToken);
         var streetTypes = await LocationSeedPlaceCommandFactory.LoadPicklistAsync(_dbContext, PicklistTypes.StreetType, jurisdictionId, agencyId, cancellationToken);
 
-        var street = LicenseStreet.Parse(request.Street1, directions, streetTypes);
-        var city = request.City.Trim();
-        var apt = string.IsNullOrWhiteSpace(request.Street2) ? null : request.Street2.Trim();
+        // Cards print in capitals; the location index is in ordinary case. Here rather than in the page's service
+        // (1.25 PR 12b), so every caller's address is cased alike.
+        var street = LicenseStreet.Parse(NameCaseConverter.ToNameCase(request.Street1) ?? string.Empty, directions, streetTypes);
+        var city = NameCaseConverter.ToNameCase(request.City)?.Trim() ?? string.Empty;
+        var apt = string.IsNullOrWhiteSpace(request.Street2) ? null : NameCaseConverter.ToNameCase(request.Street2)!.Trim();
         var zip = string.IsNullOrWhiteSpace(request.PostalCode) ? null : request.PostalCode.Trim();
 
         var location = await FindExistingAsync(jurisdictionId, street, city, apt, zip, cancellationToken);

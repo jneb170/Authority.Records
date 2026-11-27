@@ -4,7 +4,9 @@ using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Common.Text;
 using Modules.Records.Application.Names.Commands.RecordNameDescriptors;
+using Modules.Records.Application.Names.DriversLicenseScan;
 using Modules.Records.Application.Names.Commands.RemoveNameProfileItem;
 using Modules.Records.Application.Names.Commands.ResolveNameProposedUpdate;
 using Modules.Records.Application.Names.Commands.SaveNameAdditionalDateOfBirth;
@@ -77,6 +79,16 @@ internal static class NameProfileApiEndpoints
             .WithSummary("Record the name's description (height, weight, hair, eyes, skin tone) as of a date")
             .WithDescription("The newest entry is the name's current description; an older date is kept as history. entryId is null when nothing changed.");
 
+        names.MapPost("/licence-scan", ReadLicenceAsync).Produces<DriversLicenseScanDto>()
+            .WithSummary("Read a driver licence or ID card's barcode (AAMVA PDF417) to fill in a new name; nothing is saved")
+            .WithDescription("The scanner's text in the body, never a URL. success false with an error when it cannot be read. The card's codes "
+                + "come back as the agency's picklist items, and its names and address in ordinary case, as the page fills them in (the card "
+                + "prints capitals). Needs name.write.");
+        names.MapPost("/{id:guid}/licence-address", AddLicenceAddressAsync).Produces<LicenceAddressResponse>()
+            .WithSummary("Add the address a scanned card printed to the name, from the card's issue date")
+            .WithDescription("A location already in the index with that street, unit, city and ZIP is used; otherwise one is created "
+                + "(locationCreated). State and country are the agency's picklist items, as the scan answers them.");
+
         names.MapGet("/{id:guid}/proposed-updates", GetProposedUpdatesAsync).Produces<IReadOnlyList<NameProposedUpdateDto>>()
             .WithSummary("Details other records proposed for the name, waiting to be applied or dismissed, oldest first")
             .WithDescription("A proposed SSN is masked (***-**-1234). To apply it, send that masked value as the save's socialSecurityNumber "
@@ -140,6 +152,39 @@ internal static class NameProfileApiEndpoints
             return refused;
 
         return TypedResults.Ok(new NameDescriptorsResponse(entryId, await ReadProfileAsync(id, sender, ct)));
+    }
+
+    private static async Task<DriversLicenseScanDto> ReadLicenceAsync(LicenceScanRequest request, ISender sender, CancellationToken ct)
+    {
+        var scan = await sender.Send(new ReadDriversLicenseScanQuery(request.Payload), ct);
+        // Cased as the page cases them when it fills the form in (NameCreate's scan), so a client does not repeat the rules.
+        return scan with
+        {
+            LastName = NameCaseConverter.ToNameCase(scan.LastName),
+            FirstName = NameCaseConverter.ToNameCase(scan.FirstName),
+            MiddleName = NameCaseConverter.ToNameCase(scan.MiddleName),
+            Address = scan.Address is { } address
+                ? address with
+                {
+                    Street1 = NameCaseConverter.ToNameCase(address.Street1),
+                    Street2 = NameCaseConverter.ToNameCase(address.Street2),
+                    City = NameCaseConverter.ToNameCase(address.City),
+                }
+                : null,
+        };
+    }
+
+    private static async Task<IResult> AddLicenceAddressAsync(
+        Guid id, LicenceAddressRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct)
+    {
+        AddLicenseAddressResult? result = null;
+        var command = new AddLicenseAddressToNameCommand(id, request.Street1 ?? string.Empty, request.Street2, request.City ?? string.Empty,
+            request.StateId, request.PostalCode, request.CountryId, request.AsOf);
+        if (await WriteAsync(async c => result = await sender.Send(command, c), id, sender, users, user, ct) is { } refused)
+            return refused;
+
+        return TypedResults.Ok(new LicenceAddressResponse(result!.AddressId, result.LocationRecordNumber, result.LocationCreated,
+            await ReadProfileAsync(id, sender, ct)));
     }
 
     private static async Task<IResult> GetProposedUpdatesAsync(Guid id, ISender sender, CancellationToken ct)
@@ -226,6 +271,30 @@ public sealed record NameProfileItemResponse(Guid ItemId, NameProfileDto? Profil
 
 /// <summary>The description entry recorded (null when nothing changed), and the profile read back.</summary>
 public sealed record NameDescriptorsResponse(Guid? EntryId, NameProfileDto? Profile);
+
+/// <summary>The scanner's text: the barcode's contents as the scanner types them.</summary>
+public sealed record LicenceScanRequest(string? Payload)
+{
+    /// <summary>Never prints the scan, which holds the licence number and the person's details.</summary>
+    public override string ToString() => $"{nameof(LicenceScanRequest)} {{ Length = {Payload?.Length ?? 0} }}";
+}
+
+/// <summary>The card's address, as the scan answered it (or as the user corrected it), and its issue date.</summary>
+public sealed record LicenceAddressRequest(
+    string? Street1,
+    string? Street2,
+    string? City,
+    Guid? StateId,
+    string? PostalCode,
+    Guid? CountryId,
+    [property: JsonConverter(typeof(CalendarDateJsonConverter))] DateTime? AsOf = null)
+{
+    /// <summary>Never prints the address.</summary>
+    public override string ToString() => nameof(LicenceAddressRequest);
+}
+
+/// <summary>The address added, the location it is at (created or found), and the name's profile read back.</summary>
+public sealed record LicenceAddressResponse(Guid AddressId, long LocationRecordNumber, bool LocationCreated, NameProfileDto? Profile);
 
 /// <summary>An alias: a name the person or business also goes by.</summary>
 public sealed record NameAliasRequest(Guid? AliasTypeId, string? LastOrBusinessName, string? FirstName = null, string? MiddleName = null);
