@@ -236,7 +236,7 @@ public sealed class AdminServiceAuditProxyTests : IDisposable
         var user = await _host.CreateUserAsync("officer@example.test");
 
         var behavior = new AuditBehavior<UnlockFromAHandler, Unit>(
-            _rows, new Origin(), new Tenant(), new NoAuditIdentifierTokenizer(), new AuditReadCoalescer());
+            _rows, new Origin(), new Tenant(AdminUser), new NoAuditIdentifierTokenizer(), new AuditReadCoalescer());
 
         await behavior.Handle(new UnlockFromAHandler(), async _ =>
         {
@@ -252,18 +252,64 @@ public sealed class AdminServiceAuditProxyTests : IDisposable
     [Audited(AuditKind.Admin)]
     private sealed record UnlockFromAHandler : IRequest<Unit>;
 
-    private IUserManagementService Users(ClaimsPrincipal caller)
+    [Theory]
+    [InlineData(IdentityTestHost.Password, true)]
+    [InlineData("Wr0ng-Passw0rd!", false)]
+    public async Task A_users_own_password_change_is_left_to_the_account_rows(string current, bool succeeds)
     {
-        var scope = _host.Provider.CreateScope();
+        // PR 4b part 2: the user manager and the accounts interceptor write it once, as an Account row.
+        var user = await _host.CreateUserAsync("officer@example.test");
+        var self = Guid.Parse(user.Id);
+
+        var result = await Users(Outsider(), actor: self).ChangePasswordAsync(user.Id, current, "N3w-Passw0rd!");
+
+        Assert.Equal(succeeds, result.Succeeded);
+        Assert.Empty(_rows.Entries);
+    }
+
+    [Fact]
+    public async Task A_users_own_password_change_refused_before_identity_is_an_account_row()
+    {
+        using var host = new IdentityTestHost(new() { [Modules.Records.Application.Common.DemoUserMatching.LoginEmailConfigKey] = "demo@example.test" });
+        var demo = await host.CreateUserAsync("demo@example.test");
+
+        var result = await Users(Outsider(), actor: Guid.Parse(demo.Id), host: host).ChangePasswordAsync(demo.Id, IdentityTestHost.Password, "N3w-Passw0rd!");
+
+        Assert.False(result.Succeeded);
+        var row = Assert.Single(_rows.Entries);
+        Assert.Equal(AuditCategories.Account, row.Category);
+        Assert.Equal(AccountActions.PasswordChangeFailed, row.ActionType);
+        Assert.Equal(AuditOutcomes.Denied, row.Outcome);
+        Assert.Equal("Password change refused (DemoAccount).", row.Message);
+        Assert.Equal(Guid.Parse(demo.Id), row.UserId);
+        Assert.DoesNotContain("N3w-Passw0rd!", row.Payload);
+    }
+
+    [Fact]
+    public async Task Someone_elses_password_change_stays_an_admin_row()
+    {
+        var user = await _host.CreateUserAsync("officer@example.test");
+
+        await Users(Super()).ChangePasswordAsync(user.Id, IdentityTestHost.Password, "N3w-Passw0rd!");
+
+        var row = Assert.Single(_rows.Entries);
+        Assert.Equal(AuditCategories.Of(AuditKind.Admin), row.Category);
+        Assert.Equal("UserManagementService.ChangePassword", row.RequestName);
+    }
+
+    private IUserManagementService Users(ClaimsPrincipal caller, Guid? actor = null, IdentityTestHost? host = null)
+    {
+        host ??= _host;
+        var scope = host.Provider.CreateScope();
         var service = new UserManagementService(
             scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>(),
             scope.ServiceProvider.GetRequiredService<AuthDbContext>(),
             scope.ServiceProvider.GetRequiredService<IServiceScopeFactory>(),
-            _host.Configuration,
+            host.Configuration,
             new FixedAuthState(caller),
             NullLogger<UserManagementService>.Instance);
         var recorder = new AdminCallAuditRecorder(
-            _rows, new Origin(), new Tenant(), new NoAuditIdentifierTokenizer(), NullLogger<AdminCallAuditRecorder>.Instance);
+            _rows, new Origin(), new Tenant(actor ?? AdminUser), new NoAuditIdentifierTokenizer(), NullLogger<AdminCallAuditRecorder>.Instance);
         return AdminServiceAuditProxy<IUserManagementService>.Create(service, recorder);
     }
 
@@ -275,7 +321,7 @@ public sealed class AdminServiceAuditProxyTests : IDisposable
             scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>(),
             new FixedAuthState(caller));
         var recorder = new AdminCallAuditRecorder(
-            _rows, new Origin(), new Tenant(), new NoAuditIdentifierTokenizer(), NullLogger<AdminCallAuditRecorder>.Instance);
+            _rows, new Origin(), new Tenant(AdminUser), new NoAuditIdentifierTokenizer(), NullLogger<AdminCallAuditRecorder>.Instance);
         return AdminServiceAuditProxy<IAgencyManagementService>.Create(service, recorder);
     }
 
@@ -311,11 +357,11 @@ public sealed class AdminServiceAuditProxyTests : IDisposable
         public string? SessionId => "session-7";
     }
 
-    private sealed class Tenant : ITenantProvider
+    private sealed class Tenant(Guid user) : ITenantProvider
     {
         public Guid GetAgencyId() => AdminAgency;
         public Guid GetJurisdictionId() => AdminJurisdiction;
-        public Guid GetUserId() => AdminUser;
+        public Guid GetUserId() => user;
         public void SetJurisdictionId(Guid jurisdictionId) { }
     }
 

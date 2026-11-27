@@ -1,0 +1,132 @@
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common.Audit;
+using Modules.Records.Domain.Abstractions;
+using Shared.Infrastructure.Persistence;
+
+namespace Shared.Infrastructure.Identity;
+
+/// <summary>
+/// The registered <see cref="UserManager{TUser}"/> (roadmap 1.4, D14; CJIS AU-2 c (3)): it records the password
+/// changes, resets and additions that Identity refuses, which never reach a save, as
+/// <see cref="AccountActions.PasswordChangeFailed"/> rows. One that succeeds is recorded by
+/// <see cref="AccountAuditInterceptor"/>, which reads <see cref="PasswordStep"/> to say which it was.
+/// </summary>
+/// <remarks>
+/// Every attempt also tells <see cref="AccountChangeWatch"/> that the account layer recorded it, so the administration
+/// proxy writes no second, <c>Admin</c>, row for a user changing their own password.
+/// </remarks>
+public sealed class AuditingUserManager(
+    IUserStore<ApplicationUser> store,
+    IOptions<IdentityOptions> optionsAccessor,
+    IPasswordHasher<ApplicationUser> passwordHasher,
+    IEnumerable<IUserValidator<ApplicationUser>> userValidators,
+    IEnumerable<IPasswordValidator<ApplicationUser>> passwordValidators,
+    ILookupNormalizer keyNormalizer,
+    IdentityErrorDescriber errors,
+    IServiceProvider services,
+    ILogger<UserManager<ApplicationUser>> logger)
+    : UserManager<ApplicationUser>(store, optionsAccessor, passwordHasher, userValidators, passwordValidators, keyNormalizer, errors, services, logger)
+{
+    /// <summary>The kind of password change in progress, as <see cref="PasswordStep"/> gives it.</summary>
+    public static class PasswordSteps
+    {
+        /// <summary>The user changed it, giving the current password.</summary>
+        public const string Changed = "Changed";
+
+        /// <summary>Replaced with a reset token: an administrator's reset or a reset link.</summary>
+        public const string Reset = "Reset";
+
+        /// <summary>Set on an account that had none.</summary>
+        public const string Added = "Added";
+    }
+
+    private static readonly AsyncLocal<string?> Step = new();
+
+    /// <summary>The password change in progress on this flow, or null when none is.</summary>
+    public static string? PasswordStep => Step.Value;
+
+    public override Task<IdentityResult> ChangePasswordAsync(ApplicationUser user, string currentPassword, string newPassword) =>
+        RecordedAsync(PasswordSteps.Changed, user, () => base.ChangePasswordAsync(user, currentPassword, newPassword));
+
+    public override Task<IdentityResult> ResetPasswordAsync(ApplicationUser user, string token, string newPassword) =>
+        RecordedAsync(PasswordSteps.Reset, user, () => base.ResetPasswordAsync(user, token, newPassword));
+
+    public override Task<IdentityResult> AddPasswordAsync(ApplicationUser user, string password) =>
+        RecordedAsync(PasswordSteps.Added, user, () => base.AddPasswordAsync(user, password));
+
+    private async Task<IdentityResult> RecordedAsync(string step, ApplicationUser user, Func<Task<IdentityResult>> change)
+    {
+        AccountChangeWatch.MarkRecorded();
+
+        // Set inside this async method, so it flows into the save below and is gone when the method returns.
+        Step.Value = step;
+        IdentityResult result;
+        try
+        {
+            result = await change();
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            await RecordRefusalAsync(step, user, IdentityResult.Failed(new IdentityError { Code = exception.GetType().Name }));
+            throw;
+        }
+
+        if (!result.Succeeded)
+            await RecordRefusalAsync(step, user, result);
+        return result;
+    }
+
+    private async Task RecordRefusalAsync(string step, ApplicationUser user, IdentityResult result)
+    {
+        var log = services.GetService<ILogger<AuditingUserManager>>();
+        try
+        {
+            var context = services.GetRequiredService<AuthDbContext>();
+            var tokenizer = services.GetService<IAuditIdentifierTokenizer>() ?? new NoAuditIdentifierTokenizer();
+            using var timeout = new CancellationTokenSource(AuditWriteLimits.WriteTimeout);
+            var rows = await new AccountChangeReader(context, tokenizer, Actor(), Origin(), AuditScope.Current?.CorrelationId)
+                .RefusedPasswordAsync(user, step, result, timeout.Token);
+
+            // A scope of its own, for the reason AccountAuditInterceptor gives.
+            await using var scope = services.GetRequiredService<IServiceScopeFactory>().CreateAsyncScope();
+            var writer = scope.ServiceProvider.GetRequiredService<IAuditWriter>();
+            foreach (var row in rows)
+                await writer.WriteAsync(row, timeout.Token);
+        }
+        catch (Exception exception)
+        {
+            // The refusal stands whatever happens here.
+            log?.LogCritical(exception,
+                "Audit logging failed for a refused password change. CJIS AU-5 requires audit staff to be alerted.");
+        }
+    }
+
+    private (Guid? JurisdictionId, Guid? AgencyId, Guid? UserId) Actor()
+    {
+        try
+        {
+            return services.GetService<ITenantProvider>() is { } tenant ? AuditActor.Of(tenant) : (null, null, null);
+        }
+        catch (Exception)
+        {
+            return (null, null, null);
+        }
+    }
+
+    private IAuditOrigin Origin()
+    {
+        try
+        {
+            return services.GetService<IAuditOrigin>() ?? SystemAuditOrigin.Instance;
+        }
+        catch (Exception)
+        {
+            return SystemAuditOrigin.Instance;
+        }
+    }
+}

@@ -15,6 +15,10 @@ namespace Modules.Records.Application.Common.Audit;
 /// <param name="ResultCount">How many records a read returned.</param>
 /// <param name="Actor">Who called, read before the call (<see cref="AdminCallAuditRecorder.ReadActor"/>), as the
 /// pipeline reads it before the handler: a call that changes the caller's own account must not lose its attribution.</param>
+/// <param name="AccountAction">Set for a call about the caller's own account that the account layer did not record (a
+/// user's own password change refused before it reached Identity): the row is then an <c>Account</c> row with this
+/// action and <paramref name="Message"/>, not an <c>Admin</c> one (PR 4b part 2).</param>
+/// <param name="Message">The row's message, in place of the one built from the request name.</param>
 public sealed record AdminCallAudit(
     string RequestName,
     bool IsRead,
@@ -26,7 +30,9 @@ public sealed record AdminCallAudit(
     IReadOnlyList<string>? ErrorCodes = null,
     int? ResultCount = null,
     Exception? Exception = null,
-    (Guid? JurisdictionId, Guid? AgencyId, Guid? UserId)? Actor = null);
+    (Guid? JurisdictionId, Guid? AgencyId, Guid? UserId)? Actor = null,
+    string? AccountAction = null,
+    string? Message = null);
 
 /// <summary>
 /// Writes the <see cref="AuditKind.Admin"/> row for a call to an administration service that reads and writes
@@ -128,20 +134,20 @@ public sealed class AdminCallAuditRecorder(
             payload = criteria;
         }
 
-        return Entry(call, payload, AuditMessages.For(KindOf(call), call.RequestName, call.Subjects, call.ResultCount, call.Outcome));
+        return Entry(call, payload, call.Message ?? AuditMessages.For(KindOf(call), call.RequestName, call.Subjects, call.ResultCount, call.Outcome));
     }
 
     private AuditAccessEntry Fallback(AdminCallAudit call) =>
         Entry(call with { Subjects = [] }, """{"Unreadable":true}""",
-            AuditMessages.For(KindOf(call), call.RequestName, [], null, call.Outcome));
+            call.Message ?? AuditMessages.For(KindOf(call), call.RequestName, [], null, call.Outcome));
 
     private AuditAccessEntry Entry(AdminCallAudit call, string payload, string message)
     {
         var (jurisdictionId, agencyId, userId) = call.Actor ?? AuditActor.Of(tenant);
         return new AuditAccessEntry
         {
-            Category = AuditCategories.Of(KindOf(call)),
-            ActionType = KindOf(call).ToString(),
+            Category = call.AccountAction is null ? AuditCategories.Of(KindOf(call)) : AuditCategories.Account,
+            ActionType = call.AccountAction ?? KindOf(call).ToString(),
             EventType = call.RequestName,
             RequestName = call.RequestName,
             Outcome = call.Outcome,
