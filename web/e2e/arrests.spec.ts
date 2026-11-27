@@ -267,11 +267,39 @@ test('links an incident and changes the arrestee in Modify, saved together and r
   try {
     await waitUntilSearchable(page, incident);
     typed = true;
+    // Counts the scroll events from here on (any element, captured): a scroll closes a React Aria popover.
+    await page.evaluate(() => {
+      const w = window as unknown as { e2eScrolls: string[] };
+      w.e2eScrolls = [];
+      addEventListener(
+        'scroll',
+        (ev) =>
+          w.e2eScrolls.push(`${Math.round(performance.now())}ms ${(ev.target as Element).nodeName ?? 'document'}`),
+        { capture: true },
+      );
+    });
     await page.keyboard.type(incident.token);
     await expect(option).toBeVisible();
   } catch (e) {
     const r = typed ? await answered : undefined;
+    // The list's own state: a 200 with the item and a closed list is the picker (a popover closed by a scroll before
+    // the answer arrived), not the server.
+    const picker = await incidentSearch
+      .evaluate((box) =>
+        JSON.stringify({
+          ariaExpanded: box.getAttribute('aria-expanded'),
+          focused: document.activeElement === box,
+          value: (box as HTMLInputElement).value,
+          listboxes: document.querySelectorAll('[role="listbox"]').length,
+          options: Array.from(document.querySelectorAll('[role="option"]')).map((o) => o.textContent),
+          scrollY: window.scrollY,
+          scrollsSinceTyping: (window as unknown as { e2eScrolls?: string[] }).e2eScrolls ?? [],
+          now: `${Math.round(performance.now())}ms`,
+        }),
+      )
+      .catch((err: unknown) => `Not read: ${String(err)}`);
     await attachDiagnostics(page, {
+      'The picker when it failed': picker,
       'POST /incidents (the test incident)': incident.createAnswer,
       "The picker's incident search": r
         ? `${r.status()} ${r.url()}\n${await r.text()}`
