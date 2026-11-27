@@ -17,7 +17,8 @@ public interface IIncidentService
     /// One page of the incidents matching <paramref name="term"/>, newest first. An empty term lists the newest
     /// incidents. The page size is capped by the query's validator, as for the API.
     /// </summary>
-    Task<IncidentsPage> SearchAsync(string? term, int pageNumber = 1, int pageSize = ListPaging.DefaultPageSize, CancellationToken cancellationToken = default);
+    Task<IncidentsPage> SearchAsync(string? term, int pageNumber = 1, int pageSize = ListPaging.DefaultPageSize, CancellationToken cancellationToken = default,
+        bool excludeVoidedAndArchived = false);
     Task<IncidentDto?> GetByIdAsync(Guid id);
     Task<IncidentDto?> GetByRecordNumberAsync(long recordNumber);
     Task<long> CreateAsync(IncidentDetails details);
