@@ -51,6 +51,8 @@ public static class DeletedRecordCatalog
         new("Name", Kind.Record, Permissions.NameDelete, Jurisdiction, null, "The shared index (D29)."),
         new("Location", Kind.Record, Permissions.LocationDelete, Jurisdiction, null, "The shared index (D29)."),
         new("PropertyItem", Kind.Record, Permissions.PropertyDelete, Jurisdiction, null, "The shared index (D29); an item that cannot be told apart stays its agency's."),
+        new("Vehicle", Kind.Record, Permissions.VehicleDelete, Jurisdiction, null,
+            "The vehicle index (1.9), shared like names (D29); a deleted vehicle is shown to no one yet, and restored by vehicle.delete, by id."),
         new("ProtectionOrder", Kind.Record, Permissions.ProtectionOrderDelete, Agency, null,
             "An order entered by mistake (1.18); restored by protection-order.delete, by id. No list or read shows a deleted order yet."),
 
