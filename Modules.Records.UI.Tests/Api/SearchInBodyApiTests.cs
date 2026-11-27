@@ -245,6 +245,45 @@ public sealed class SearchInBodyApiTests(ApiTestHost host) : IClassFixture<ApiTe
         Assert.Equal(Enumerable.Reverse(containing).Take(3), ids.Skip(7));
     }
 
+    /// <summary>
+    /// 1.25 PR 15 with the Audit track's #295: an SSN typed into any search box, with or without separators, reaches
+    /// neither the URL (by POST) nor the audit row (by GET or POST), whose criteria keep the typed text with each
+    /// SSN-shaped run replaced (<c>AuditMask.FreeText</c>). The searches are still recorded.
+    /// </summary>
+    [Fact]
+    public async Task AnSsnTypedIntoASearch_IsNotInTheAuditRow_ByGetOrPost()
+    {
+        var account = await host.CreateUserAsync(RoleNames.Officer);
+        using var officer = await host.SignedInAsync(account);
+        foreach (var ssn in new[] { "123-45-6789", "123456789" })
+        {
+            var escaped = Uri.EscapeDataString(ssn);
+            await JsonAsync(await officer.GetAsync($"/api/v1/incidents/search?q={escaped}"));
+            await JsonAsync(await officer.PostAsync("/api/v1/incidents/search", new { q = ssn }));
+            await JsonAsync(await officer.GetAsync($"/api/v1/arrests?suspectContains={escaped}"));
+            await JsonAsync(await officer.PostAsync("/api/v1/arrests/search", new { suspectContains = ssn }));
+            await JsonAsync(await officer.GetAsync($"/api/v1/names?nameContains={escaped}"));
+            await JsonAsync(await officer.PostAsync("/api/v1/names/search", new { nameContains = ssn }));
+            await JsonAsync(await officer.GetAsync($"/api/v1/locations?addressContains={escaped}"));
+            await JsonAsync(await officer.PostAsync("/api/v1/locations/search", new { addressContains = ssn }));
+        }
+
+        // Each search is a row of its own (4); a list's GET and POST with the same criteria within ten seconds share one,
+        // as the audit coalesces an identical read (3 lists, 2 terms: 6).
+        var rows = await host.AuditRowsForAsync(account.UserId);
+        Assert.True(rows.Count >= 10, $"Expected a row for each search and each list, found {rows.Count}.");
+        foreach (var row in rows)
+        {
+            var text = $"{row.Message} {row.Payload}";
+            Assert.DoesNotContain("123-45-6789", text);
+            Assert.DoesNotContain("123456789", text);
+        }
+
+        // The criteria are recorded, with the typed text masked rather than left out.
+        Assert.Contains(rows, r => r.Payload.Contains("SuspectContains") && r.Payload.Contains("SSN", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(rows, r => r.Payload.Contains("Term") && r.Payload.Contains("SSN", StringComparison.OrdinalIgnoreCase));
+    }
+
     private static async Task<Guid> OnlyIdAsync(HttpResponseMessage response) =>
         Assert.Single((await JsonAsync(response)).GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid();
 }

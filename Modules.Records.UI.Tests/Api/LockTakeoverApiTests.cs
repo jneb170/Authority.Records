@@ -341,6 +341,7 @@ public sealed class LockTakeoverApiTests(ApiTestHost host) : IClassFixture<ApiTe
     [InlineData("names")]
     [InlineData("locations")]
     [InlineData("narratives")]
+    [InlineData("property")]
     public async Task ARoleWithoutRecordsRead_IsNeitherShownTheHolderNorOfferedATakeover_AndIsRefusedOne(string area)
     {
         // The agency's roles are set before anyone in it signs in, as the agency's role cache is read once.
@@ -387,6 +388,7 @@ public sealed class LockTakeoverApiTests(ApiTestHost host) : IClassFixture<ApiTe
         "names" => await CreatePersonAsync(client),
         "locations" => await CreateLocationAsync(client),
         "arrests" => await CreateArrestAsync(client),
+        "property" => await CreatePropertyItemAsync(client),
         _ => (await JsonAsync(await client.PostAsync($"/api/v1/incidents/{await CreateIncidentAsync(client)}/narratives",
             new { title = "Statement", content = "Text" }), HttpStatusCode.Created)).GetProperty("id").GetGuid(),
     };
