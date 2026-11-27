@@ -38,8 +38,8 @@ internal static class LockTakeover
     }
 
     /// <summary>
-    /// Every check a TakeOver*Lock handler makes before it moves the lock, in its order: for a narrative, that the
-    /// caller may reach and change it; the agency's takeover roles; for a shared record (a name, a location, a
+    /// Every check a TakeOver*Lock handler makes before it moves the lock, in its order: <c>records.read</c>; for a
+    /// narrative, that the caller may reach and change it; the agency's takeover roles; for a shared record (a name, a location, a
     /// narrative), that the holder works for the caller's agency; and the record's own rules
     /// (<see cref="LockableAggregateRoot{TAggregate}.EnsureCanTakeOverLock"/>). Each refusal is the exception the
     /// takeover answers with. <c>CanTakeOverRecordLockQuery</c> runs the same checks, so the advice a lock refusal
@@ -53,6 +53,14 @@ internal static class LockTakeover
         where T : LockableAggregateRoot<T>
     {
         var (db, tenant, _, currentUser, users) = services;
+
+        // A takeover acts on a lock holder the caller was shown, so it needs what lets them see who holds locks:
+        // records.read, beside the record's write permission the command's pipeline checks (agreed with the
+        // Permissions track after #314's review). The lock-refusal advice needs it too, so the two agree for every
+        // role an agency builds. Checked first, so a role without it learns nothing of the record.
+        if (!currentUser.HasPermission(Permissions.RecordsRead))
+            throw new UnauthorizedAccessException("Taking over a lock needs the records.read permission, which shows who holds locks.");
+
         if (record is Narrative narrative)
         {
             await AgencyRecordAccess.EnsureCanAccessNarrativeAsync(db, narrative.Id, cancellationToken);

@@ -210,9 +210,16 @@ tighten or loosen that.
   that nobody can lock). It runs the take-over handlers' own checks
   (`LockTakeover.EnsureAllowedAsync`, `EnsureCanTakeOverLock`), so the advice and the
   takeover never disagree (1.25 PR 6); the pages' takeover button asks the same query. A
-  client shows the button from it and copies none of the rules. The query itself needs
-  `records.read`, which every default role holds; a role an agency left without it is told
-  no, though its takeover would go through.
+  client shows the button from it and copies none of the rules.
+- **`records.read` shows who holds a lock** (agreed with the Permissions track after #314's
+  review). A takeover needs it beside the record's write permission, checked first in
+  `LockTakeover.EnsureAllowedAsync`, so the advice and the command agree for every role an
+  agency builds: a role without it is offered no takeover and is refused one (403). The
+  holder and the taker are named only for a caller with it, through
+  `GetUserDisplayNamesQuery`, the request behind `GET /users/display-names`; for anyone else
+  `displayName` is null (and a narrative, read under `records.read`, names no holder at
+  all). Every default role holds it, and D34 will make every record write permission
+  require it. No data migration: it is a tighter use of an existing permission.
 - **Takeover** (issue #127) is `POST /{id}/lock/take-over` with `{ "reason": "...",
   "expectedHolderUserId": "..." }` (`TakeOverRequest`), sending the type's
   `TakeOver*LockCommand`. A role the agency's setting leaves out is a 403; a missing reason
