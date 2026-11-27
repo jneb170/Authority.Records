@@ -1074,7 +1074,7 @@ describe('the arrest record', () => {
     await userEvent.keyboard('{ArrowDown}{Enter}');
     expect(await screen.findByText('To be added on save')).toBeInTheDocument();
     // The server says it was in effect on the arrest date, whatever its raw dates say: no warning.
-    await waitFor(() => expect(inEffectAsked).toContainEqual({ on: '2026-11-20', ids: ['c2'] }));
+    await waitFor(() => expect(inEffectAsked).toContainEqual({ on: '2026-11-20', ids: ['c1', 'c2'] }));
     expect(screen.queryByText(/Not in effect/)).toBeNull();
     // The date changes and the server says it was not in effect then: it is marked, not refused.
     fireEvent.change(screen.getByLabelText(/^Arrested at/), { target: { value: '2026-11-21T10:00' } });

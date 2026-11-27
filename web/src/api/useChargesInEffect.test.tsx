@@ -82,6 +82,14 @@ it('flags a failed check and gives no answer', async () => {
   expect(result.current.inEffect('c1')).toBeUndefined();
 });
 
+it('drops the failure flag as soon as the date changes', async () => {
+  server.fail = true;
+  const { result, rerender } = hook({ on: '2026-11-21', ids: ['c1'] });
+  await vi.waitFor(() => expect(result.current.checkFailed).toBe(true));
+  rerender({ on: '2026-11-22', ids: ['c1'] });
+  expect(result.current.checkFailed).toBe(false);
+});
+
 it('asks nothing without a date, without charges, or when not enabled', async () => {
   const none = hook({ on: undefined, ids: ['c1'] });
   hook({ on: '2026-11-21', ids: [] });

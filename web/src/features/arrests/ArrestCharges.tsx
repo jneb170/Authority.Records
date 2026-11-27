@@ -76,11 +76,11 @@ export function ArrestCharges({ arrest, time, editing, staged, onStage, arrested
         isCitationEligible: c.isCitationEligible,
       })),
   ];
-  // The server's answer for every row, linked or staged, but not one being removed; none while the date or the answer
-  // is unknown.
+  // The server's answer for every row, linked or staged; none while the date or the answer is unknown. A row being
+  // removed is still asked about (so staging a removal does not ask again) but shows no warning.
   const effect = useChargesInEffect(
     arrestedOn,
-    rows.map((r) => r.chargeId).filter((id) => !staged.removeChargeIds.includes(id)),
+    rows.map((r) => r.chargeId),
   );
 
   const act = (next: StagedLinks, id: string, said: string) => {
