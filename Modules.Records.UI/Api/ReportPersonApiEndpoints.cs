@@ -14,7 +14,7 @@ namespace Modules.Records.UI.Api;
 /// The people on an incident over HTTP (1.25 slice F, first part): who is on the report in which role, with the
 /// report's copy of each, and the arrestees and cited people of its linked arrests and citations. Each route sends the
 /// request the incident page's persons section sends (<c>ReportPersonService</c>), so the report's status rules
-/// (a voided incident takes no change, a closed or archived one keeps its copies), the agency's roles and the audit
+/// (a voided or archived incident takes no change, and a closed one keeps its copies), the agency's roles and the audit
 /// are the commands'.
 /// </summary>
 /// <remarks>
@@ -58,8 +58,8 @@ internal static class ReportPersonApiEndpoints
 
     /// <summary>
     /// The incident first: the persons query answers an empty list for a report the caller cannot see, which would
-    /// read as a report with nobody on it. A deleted incident still reads, but has no persons section (the page hides
-    /// it, and the commands refuse it as not there), so it is a 404 here too.
+    /// read as a report with nobody on it. A deleted incident still reads, and the persons query still lists its people,
+    /// but it has no persons section (the page hides it), so it is a 404 on every route.
     /// </summary>
     private static async Task<bool> IncidentThereAsync(Guid id, ISender sender, CancellationToken ct) =>
         await sender.Send(new GetIncidentByIdQuery(id), ct) is { IsDeleted: false };
@@ -122,11 +122,14 @@ internal static class ReportPersonApiEndpoints
     /// <summary>
     /// The commands are keyed by the entry alone. The route names the incident too, so an entry that is not a person on
     /// that incident (another report's, another agency's, a property or location entry, or one already taken off) is a
-    /// 404 rather than a change to a record the route does not name. The read is the page's own persons query, which
-    /// answers nobody for an incident the caller cannot see or that was deleted, so one read (one view row) does.
+    /// 404 rather than a change to a record the route does not name. The reads are the incident's (deleted or not there:
+    /// 404) and the page's own persons query.
     /// </summary>
     private static async Task<IResult?> NotOnIncidentAsync(Guid incidentId, Guid involvementId, ISender sender, CancellationToken ct)
     {
+        if (!await IncidentThereAsync(incidentId, sender, ct))
+            return ApiProblems.NotFound("incident");
+
         var persons = await sender.Send(new GetReportPersonsQuery(InvolvementOwnerTypes.Incident, incidentId), ct);
         return persons.People.Any(p => p.InvolvementId == involvementId)
             ? null

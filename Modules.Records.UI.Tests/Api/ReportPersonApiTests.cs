@@ -120,11 +120,21 @@ public sealed class ReportPersonApiTests(ApiTestHost host) : IClassFixture<ApiTe
             Assert.Contains("archived", (await Problem.ReadAsync(refused, HttpStatusCode.UnprocessableEntity)).GetProperty("detail").GetString());
         Assert.Single((await JsonAsync(await officer.GetAsync(archivedPath))).GetProperty("people").EnumerateArray());
 
-        // A deleted incident has no persons section.
+        // A deleted incident has no persons section, though its people are still recorded on it.
         var deleted = await CreateIncidentAsync(officer);
+        var deletedPath = $"/api/v1/incidents/{deleted}/persons";
+        var onDeleted = (await JsonAsync(await officer.PostAsync(deletedPath, new { nameId, roleId = victim }), HttpStatusCode.Created))
+            .GetProperty("involvementId").GetGuid();
         Assert.Equal(HttpStatusCode.NoContent, (await supervisor.DeleteAsync($"/api/v1/incidents/{deleted}")).StatusCode);
-        await Problem.ReadAsync(await officer.GetAsync($"/api/v1/incidents/{deleted}/persons"), HttpStatusCode.NotFound);
-        await Problem.ReadAsync(await officer.PostAsync($"/api/v1/incidents/{deleted}/persons", new { nameId, roleId = victim }), HttpStatusCode.NotFound);
+        foreach (var refused in new[]
+                 {
+                     await officer.GetAsync(deletedPath),
+                     await officer.PostAsync(deletedPath, new { nameId, roleId = victim }),
+                     await officer.PutAsync($"{deletedPath}/{onDeleted}", new { roleId = victim, statementTaken = true }),
+                     await officer.PostAsync($"{deletedPath}/{onDeleted}/refresh"),
+                     await officer.DeleteAsync($"{deletedPath}/{onDeleted}"),
+                 })
+            Assert.Contains("incident", (await Problem.ReadAsync(refused, HttpStatusCode.NotFound)).GetProperty("detail").GetString());
     }
 
     /// <summary>
@@ -162,6 +172,10 @@ public sealed class ReportPersonApiTests(ApiTestHost host) : IClassFixture<ApiTe
         // of each person, but no record number of the index and no comparison with the record. A linked arrest's person
         // is its own copy, and one with no copy is left out rather than described from the index.
         var incidentId = Guid.Parse(path.Split('/')[4]);
+        // The name record changes after the report's copy was taken: the officer is told, the clerk is not.
+        Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/names/{nameId}/lock")).StatusCode);
+        await JsonAsync(await officer.PutAsync($"/api/v1/names/{nameId}/descriptors", new { effectiveDate = "2026-01-01", heightInches = 70 }));
+        Assert.Equal(HttpStatusCode.NoContent, (await officer.DeleteAsync($"/api/v1/names/{nameId}/lock")).StatusCode);
         var arrestId = await CreateArrestAsync(officer, otherName, incidentId);
         var bare = await CreateArrestAsync(officer, nameId, incidentId);
         await host.RemoveArrestSnapshotAsync(bare);
@@ -175,7 +189,9 @@ public sealed class ReportPersonApiTests(ApiTestHost host) : IClassFixture<ApiTe
         Assert.Equal(JsonValueKind.Null, arrestee.GetProperty("nameRecordNumber").ValueKind);
 
         var full = await JsonAsync(await officer.GetAsync(path));
-        Assert.Equal(JsonValueKind.Number, Assert.Single(full.GetProperty("people").EnumerateArray()).GetProperty("nameRecordNumber").ValueKind);
+        var fullRow = Assert.Single(full.GetProperty("people").EnumerateArray());
+        Assert.Equal(JsonValueKind.Number, fullRow.GetProperty("nameRecordNumber").ValueKind);
+        Assert.True(fullRow.GetProperty("nameRecordDiffers").GetBoolean());
         Assert.Equal(2, full.GetProperty("arrestees").GetArrayLength());
         Assert.All(full.GetProperty("arrestees").EnumerateArray(), a => Assert.Equal(JsonValueKind.Number, a.GetProperty("nameRecordNumber").ValueKind));
 
