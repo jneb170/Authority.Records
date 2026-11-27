@@ -51,6 +51,24 @@ export async function openFreeIncident(page: Page, which = 0) {
   await expect(page.getByRole('button', { name: /^Modify/ })).toBeVisible();
 }
 
+/**
+ * Presses Modify on the incident on screen, as a user does: where the report is approved (roadmap 1.1 PR 3), Modify asks
+ * why first, so the reason dialog is answered with `reason`. The review read says whether it will ask, so a Modify the
+ * server then refuses (someone else holds the report) is pressed the same way and left to the banner.
+ */
+export async function pressModify(page: Page, reason = 'Correcting the report in an end-to-end test.') {
+  const id = new URL(page.url()).pathname.split('/').pop();
+  const review = (await (await page.request.get(`/api/v1/incidents/${id}/review`)).json()) as {
+    actions?: { modifyNeedsAmendment?: boolean };
+  };
+  await page.getByRole('button', { name: /^Modify/ }).click();
+  if (!review.actions?.modifyNeedsAmendment) return;
+  const dialog = page.getByRole('dialog', { name: 'Change an approved report?' });
+  await dialog.getByRole('textbox', { name: /Why are you changing it/ }).fill(reason);
+  await dialog.getByRole('button', { name: 'Change the report' }).click();
+  await expect(dialog).toHaveCount(0);
+}
+
 /** The signed-in user's display name, as other users' lock refusals name them. */
 export async function displayNameOf(page: Page): Promise<string> {
   const me = (await (await page.request.get('/api/v1/auth/me')).json()) as { displayName: string };

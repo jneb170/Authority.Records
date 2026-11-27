@@ -107,6 +107,27 @@ describe('useRecordLock', () => {
     expect(result.current.problem?.problem.lockedBy?.displayName).toBe('D. Reyes');
   });
 
+  it('takes the lock another way where the record needs it, and edits as after a plain acquire (1.1 PR 3)', async () => {
+    const r = routes();
+    const amend = vi.fn(async () => void r.calls.push('amend'));
+    const { result } = renderHook(() => useRecordLock('thing:1', 600, r));
+
+    let editing = false;
+    await act(async () => void (editing = await result.current.startEditing(amend)));
+
+    expect(editing).toBe(true);
+    expect(result.current.mode).toBe('editing');
+    expect(r.calls).toEqual(['amend']);
+    // A refused override is kept as the refusal, as a refused acquire is.
+    const refused = vi.fn(async () => {
+      throw new ApiProblem(422, { code: 'incident.amendment.not-approved' });
+    });
+    await act(async () => void (await result.current.stopEditing()));
+    await act(async () => void (await result.current.startEditing(refused)));
+    expect(result.current.mode).toBe('view');
+    expect(result.current.problem?.code).toBe('incident.amendment.not-approved');
+  });
+
   it('releases a lock this tab took when the screen goes away, and not one it did not take', async () => {
     const r = routes();
     const first = renderHook(() => useRecordLock('thing:1', 600, r));

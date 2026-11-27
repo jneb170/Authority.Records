@@ -21,6 +21,7 @@ import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusBadge } from '../../components/StatusBadge';
 import { StatusMessage } from '../../components/StatusMessage';
 import { SelectField } from '../../components/fields';
+import { AmendmentReasonDialog } from '../../locks/AmendmentReasonDialog';
 import { LockBanner } from '../../locks/LockBanner';
 import { useRecordLock } from '../../locks/useRecordLock';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
@@ -35,6 +36,7 @@ import {
   incidentReviewQuery,
   unlessDeleted,
   saveIncident,
+  startAmendment,
   type Incident,
 } from './api';
 import { DuplicateWarning } from './DuplicateWarning';
@@ -282,6 +284,31 @@ function IncidentEditor({
   });
   const approval = incidentApproval(review);
   const actions = lifecycleActions(incident, user, editing, heldByOther, approval);
+
+  // Modify on an approved report asks why first (1.1 PR 3): the server says so (`modifyNeedsAmendment`), and the reason
+  // opens an amendment that takes the lock in place of the plain acquire. The banner's Modify and the shortcut both go
+  // through here.
+  const [askAmendment, setAskAmendment] = useState(false);
+  const modify = () => {
+    if (review?.actions.modifyNeedsAmendment) setAskAmendment(true);
+    else void lock.startEditing();
+  };
+  const amend = async (reason: string) => {
+    let refusal: unknown;
+    const editingNow = await lock.startEditing(async () => {
+      try {
+        return await startAmendment(incident.id, reason);
+      } catch (error) {
+        refusal = error;
+        throw error;
+      }
+    });
+    // The review now lists the amendment, or the refusal changed what Modify needs.
+    void queryClient.invalidateQueries({ queryKey: incidentKeys.review(incident.id) });
+    // A refused reason stays in the dialog, on its field; any other refusal is the banner's to show.
+    if (!editingNow && refusal instanceof ApiProblem && refusal.code === ProblemCodes.validation) throw refusal;
+    setAskAmendment(false);
+  };
   const readinessRef = useRef<HTMLDivElement>(null);
   const doneRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -292,7 +319,7 @@ function IncidentEditor({
     // New starts a report on the React screen; leaving with unsaved changes asks first (the blocker below).
     new: hasPermission(user, Permissions.incidentWrite) ? () => void navigate({ to: '/incidents/new' }) : undefined,
     // Also on a record someone else holds: the refusal names them and says whether this user may take over.
-    modify: canEdit && !editing && !lock.takenOver ? () => void lock.startEditing() : undefined,
+    modify: canEdit && !editing && !lock.takenOver ? modify : undefined,
     save: editing && !formState.isSubmitting ? () => void submit() : undefined,
     release: editing ? () => void release() : undefined,
   });
@@ -408,12 +435,15 @@ function IncidentEditor({
         canEdit={canEdit}
         isSaving={formState.isSubmitting}
         onRelease={() => void release()}
+        onModify={modify}
         shortcuts={{
           modify: showBinding(bindings?.modify),
           save: showBinding(bindings?.save),
           release: showBinding(bindings?.release),
         }}
       />
+      {/* Outside the editor's form: a submit inside the dialog's portal would reach it. */}
+      <AmendmentReasonDialog isOpen={askAmendment} onCancel={() => setAskAmendment(false)} onConfirm={amend} />
 
       <LifecycleBar
         incident={incident}
@@ -606,6 +636,11 @@ function IncidentEditor({
             <h2 id="sec-narratives" tabIndex={-1} className={`${styles.cardTitle} ${styles.anchorTarget}`}>
               Narratives
             </h2>
+            {editing && editability.modifyNeedsReason && (
+              <p className={styles.muted}>
+                This report is approved, so its narratives are fixed. Add a supplement on the case to say more.
+              </p>
+            )}
             <NarrativesSection
               owner={incidentNarrativeOwner(incident.id, user, {
                 isEditing: editing && editability.sections.narratives,

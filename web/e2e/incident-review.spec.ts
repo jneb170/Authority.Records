@@ -109,3 +109,42 @@ test('a reviewer returns a submitted report with what to fix, which the report t
     await reviewer.context().close();
   }
 });
+
+test('Modify on an approved report asks why, opens an amendment and edits, and the report lists it', async ({
+  page,
+}) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  // A seeded open report nobody holds: the demo approves every seeded report.
+  await page
+    .locator('[role="row"][data-href]')
+    .filter({ hasText: 'Not locked' })
+    .filter({ has: page.getByRole('gridcell').filter({ hasText: /^Open$/ }) })
+    .first()
+    .click();
+  const review = page.getByRole('region', { name: /Supervisor review/ });
+  await expect(review.getByRole('heading')).toContainText('Approved');
+
+  await page.getByRole('button', { name: /^Modify/ }).click();
+  const dialog = page.getByRole('dialog', { name: 'Change an approved report?' });
+  const field = dialog.getByRole('textbox', { name: /Why are you changing it/ });
+  await expect(field).toBeFocused();
+  // A reason is required, and said on the field.
+  await dialog.getByRole('button', { name: 'Change the report' }).click();
+  await expect(dialog.getByText('Say why you are changing this approved report.')).toBeVisible();
+  const reason = `Correct the time it occurred (${Date.now()}).`;
+  await field.fill(reason);
+  await dialog.getByRole('button', { name: 'Change the report' }).click();
+
+  await expect(page.getByText('You are editing')).toBeVisible();
+  // An approved report's own narratives are fixed, even in an amendment.
+  await expect(page.getByText(/its narratives are fixed/)).toBeVisible();
+  await review.getByText(/^Amendments after approval/).click();
+  await expect(review.getByText(reason)).toBeVisible();
+  await expect(review.getByText('(being changed now)')).toBeVisible();
+
+  await page.getByRole('button', { name: /^Release/ }).click();
+  await expect(page.getByText('You are editing')).toHaveCount(0);
+  await expect(review.getByText('(nothing changed)')).toBeVisible();
+  noErrors();
+});

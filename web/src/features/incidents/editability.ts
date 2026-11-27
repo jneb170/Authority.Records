@@ -41,15 +41,18 @@ export function incidentEditability(incident: Incident, user: CurrentUser): Inci
           ? 'This report is waiting for review. Nothing about it can change until a reviewer approves or returns it.'
           : undefined;
   const canModify = mayWrite && state === undefined;
+  // An approved report's own narratives are fixed, even in an amendment (1.1 PR 3): supplements add to it.
+  const approved = incident.reviewStatus === 'Approved';
   return {
     canModify,
-    modifyNeedsReason: false,
+    // Shown only; the review's `actions.modifyNeedsAmendment` decides whether Modify asks for the reason.
+    modifyNeedsReason: canModify && approved,
     reason: state ?? (mayWrite ? undefined : 'You can read this report but not edit it.'),
     sections: {
       details: canModify,
       offenses: canModify,
       people: canModify,
-      narratives: canModify,
+      narratives: canModify && !approved,
       supplements: false,
       nibrs: canModify,
     },

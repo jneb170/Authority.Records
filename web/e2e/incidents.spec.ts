@@ -1,5 +1,5 @@
 import { expect, test } from './test';
-import { openFreeIncident, signInAsVisitor, watchForErrors } from './helpers';
+import { openFreeIncident, pressModify, signInAsVisitor, watchForErrors } from './helpers';
 
 test('the list sorts and pages in the URL, so Back restores it', async ({ page }) => {
   const noErrors = watchForErrors(page);
@@ -55,7 +55,7 @@ test('a record another user is editing is read only and says who when Modify is 
   await signInAsVisitor(a);
   await openFreeIncident(a, 1);
   const url = a.url();
-  await a.getByRole('button', { name: /^Modify/ }).click();
+  await pressModify(a);
   await expect(a.getByText('You are editing')).toBeVisible();
 
   await signInAsVisitor(b);
@@ -63,7 +63,7 @@ test('a record another user is editing is read only and says who when Modify is 
   await expect(b.getByText(/Read only while/)).toBeVisible();
   await expect(b.getByRole('textbox', { name: 'Description' })).toHaveAttribute('readonly', '');
   // Modify asks the server, which refuses and names the holder (take-over: lock-takeover.spec.ts).
-  await b.getByRole('button', { name: /^Modify/ }).click();
+  await pressModify(b);
   await expect(b.getByRole('alert').filter({ hasText: /is editing this incident/ })).toBeVisible();
   await expect(b.getByRole('textbox', { name: 'Description' })).toHaveAttribute('readonly', '');
 
@@ -74,7 +74,7 @@ test('a record another user is editing is read only and says who when Modify is 
 test('releasing with unsaved changes asks first, and Cancel keeps them', async ({ page }) => {
   await signInAsVisitor(page);
   await openFreeIncident(page, 2);
-  await page.getByRole('button', { name: /^Modify/ }).click();
+  await pressModify(page);
   const description = page.getByRole('textbox', { name: 'Description' });
   await description.fill('A change I have not saved');
   await page.getByRole('button', { name: /^Release/ }).click();

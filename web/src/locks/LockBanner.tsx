@@ -38,6 +38,11 @@ export interface LockBannerProps {
    * and puts the newest values back in the form.
    */
   onRelease?: () => void;
+  /**
+   * Modify, where the record needs more than taking its lock (an approved incident report asks for a reason first,
+   * 1.1 PR 3). Defaults to `lock.startEditing()`.
+   */
+  onModify?: () => void;
 }
 
 /** How long a take-over waits for the screen to show the record read again before it lets the lock go. */
@@ -67,6 +72,7 @@ export function LockBanner({
   classicHref,
   shortcuts = {},
   onRelease,
+  onModify,
   form,
 }: LockBannerProps & { form: string }) {
   const { mode } = lock;
@@ -258,7 +264,8 @@ export function LockBanner({
         variant="primary"
         onPress={() => {
           focusRefusalAfterTakeOver.current = false;
-          void lock.startEditing();
+          if (onModify) onModify();
+          else void lock.startEditing();
         }}
         isDisabled={mode === 'acquiring'}
       >
