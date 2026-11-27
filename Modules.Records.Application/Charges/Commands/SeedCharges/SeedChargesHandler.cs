@@ -93,6 +93,7 @@ public sealed class SeedChargesHandler : IRequestHandler<SeedChargesCommand, Cha
                 // A retired entry is still written, inactive, so the catalog is the same however it was seeded.
                 if (!offense.IsActive)
                     charge.Deactivate();
+                charge.SetEffectivePeriod(offense.EffectiveFrom, offense.EffectiveTo);
 
                 _dbContext.Charges.Add(charge);
                 inserted++;
@@ -114,6 +115,8 @@ public sealed class SeedChargesHandler : IRequestHandler<SeedChargesCommand, Cha
                 existingCharge.Activate();
             else if (existingCharge.IsActive)
                 existingCharge.Deactivate();
+            // A re-seed gives rows seeded before the file carried a period their period (section 2A).
+            existingCharge.SetEffectivePeriod(offense.EffectiveFrom, offense.EffectiveTo);
             updated++;
         }
 

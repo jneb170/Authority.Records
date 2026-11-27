@@ -157,6 +157,30 @@ internal static class ProtectionOrderRules
         order.SetRestrainedPersonIsJuvenile(await RestrainedPersonIsJuvenileAsync(db, agency, order, cancellationToken));
     }
 
+    /// <summary>Refuses a picklist item that is not one of the agency's active choices of <paramref name="type"/>.</summary>
+    public static async Task EnsurePicklistItemAsync(
+        IApplicationDbContext db, Guid agencyId, Guid id, string type, string what, CancellationToken cancellationToken)
+    {
+        var active = await db.PicklistItems.AsNoTracking()
+            .Where(p => p.AgencyId == agencyId && p.Id == id && p.PicklistType == type)
+            .Select(p => (bool?)p.IsActive)
+            .FirstOrDefaultAsync(cancellationToken);
+        if (active is null)
+            throw ProtectionOrder.Invalid($"{what} is not one of the agency's choices.");
+        if (active == false)
+            throw ProtectionOrder.Invalid($"{what} is no longer offered by the agency.");
+    }
+
+    /// <summary>
+    /// Refuses another order that is not one the caller may see: another agency's, a deleted one, or none (D17, D18).
+    /// Answered as not found, so it tells nothing of other agencies' orders.
+    /// </summary>
+    public static async Task EnsureOtherOrderAsync(IApplicationDbContext db, Guid orderId, CancellationToken cancellationToken)
+    {
+        if (!await db.ProtectionOrders.WhereVisibleTo(db.Access).AnyAsync(o => o.Id == orderId, cancellationToken))
+            throw new InvalidOperationException("Protection order not found.");
+    }
+
     /// <summary>The advisories the type's state rule gives for the order's dates (D7). Never a refusal.</summary>
     public static IReadOnlyList<ProtectionOrderAdvisoryDto> Advisories(ProtectionOrder order, ProtectionOrderTypeRule? rule)
     {
@@ -185,12 +209,15 @@ internal static class ProtectionOrderRules
     /// <summary>The status sentence (D3): the facts, as this agency's records hold them.</summary>
     public static string StatusSentence(
         ProtectionOrderStatus status, ProtectionOrderExpiryKind expiryKind, DateOnly? expiresOn, TimeOnly? expiresAtTime,
-        DateOnly effectiveOn, DateOnly today, bool expiringSoon, ProtectionOrderTypeRule? rule)
+        DateOnly effectiveOn, DateOnly today, bool expiringSoon, ProtectionOrderTypeRule? rule,
+        ProtectionOrderServiceState serviceState = ProtectionOrderServiceState.Served, ProtectionOrderTermination? termination = null)
     {
         static string Date(DateOnly d) => d.ToString("yyyy-MM-dd");
         var at = expiresAtTime is { } time ? $" at {time:HH:mm} as written on the order" : "";
         var sentence = status switch
         {
+            ProtectionOrderStatus.Terminated when termination is not null =>
+                $"No longer in effect: {TerminationWord(termination.Kind)} from {Date(termination.EffectiveOn)}.",
             ProtectionOrderStatus.Terminated => "No longer in effect: terminated.",
             ProtectionOrderStatus.PastStatedExpiry =>
                 $"Past its stated expiry of {Date(expiresOn!.Value)}. {rule?.ExpiryMayMoveByLaw ?? "The law may extend it. Confirm in TCIC."}",
@@ -204,6 +231,22 @@ internal static class ProtectionOrderRules
                 ? "In effect; does not expire."
                 : $"In effect; expires on {Date(expiresOn!.Value)}{at}{(expiringSoon ? " (expiring soon)" : "")}.",
         };
+        // D17: a termination dated after today changes the status on that date; D16: where the law makes an unserved order
+        // unenforceable, an order in force that is not served says so, with the citation.
+        if (termination is not null && termination.EffectiveOn > today)
+            sentence += $" A termination ({TerminationWord(termination.Kind)}) takes effect on {Date(termination.EffectiveOn)}.";
+        if (rule?.ServiceRequiredBeforeEnforcement is { } unserved && serviceState != ProtectionOrderServiceState.Served
+            && ProtectionOrderStatusRules.IsInForce(status))
+            sentence += " " + unserved;
         return $"{sentence} Per this agency's records: confirm in TCIC or NCIC before acting.";
     }
+
+    private static string TerminationWord(ProtectionOrderTerminationKind kind) => kind switch
+    {
+        ProtectionOrderTerminationKind.Vacated => "vacated",
+        ProtectionOrderTerminationKind.Dismissed => "dismissed",
+        ProtectionOrderTerminationKind.Rescinded => "rescinded",
+        ProtectionOrderTerminationKind.Superseded => "superseded",
+        _ => "terminated",
+    };
 }
