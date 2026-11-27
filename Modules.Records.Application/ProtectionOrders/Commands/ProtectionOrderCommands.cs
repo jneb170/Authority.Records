@@ -82,8 +82,9 @@ public sealed record ReleaseProtectionOrderLockCommand(Guid ProtectionOrderId) :
 
 /// <summary>
 /// Takes over the live lock another user holds, with a reason (issue #127). Who may take over is the agency's
-/// <c>LockTakeoverRoles</c> setting, which the handler enforces.
+/// <c>LockTakeoverRoles</c> setting, which the handler enforces. <paramref name="ExpectedHolderUserId"/>: the holder the
+/// caller was shown, if any (1.25 PR 7); a takeover is refused as a conflict when someone else holds the lock by now.
 /// </summary>
 [RequiresPermission(Permissions.ProtectionOrderWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.ProtectionOrder, SubjectKey = nameof(ProtectionOrderId))]
-public sealed record TakeOverProtectionOrderLockCommand(Guid ProtectionOrderId, string Reason) : IRequest;
+public sealed record TakeOverProtectionOrderLockCommand(Guid ProtectionOrderId, string Reason, Guid? ExpectedHolderUserId = null) : IRequest;

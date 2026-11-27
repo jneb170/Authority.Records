@@ -13,6 +13,20 @@ namespace Modules.Records.Application.ProtectionOrders;
 internal static class ProtectionOrderRules
 {
     public const string NotFoundMessage = "Protection order not found.";
+
+    /// <summary>The refusal of another order a request names (superseding, related) that the caller cannot see.</summary>
+    public const string OtherOrderNotFoundMessage = "The other protection order was not found.";
+
+    /// <summary>The refusal of a correction, by someone who may not see the confidential details, that would delete some (D11).</summary>
+    public const string RemovalNeedsConfidentialMessage =
+        "This correction removes a protected person or place with confidential details on the order, which would delete "
+        + "them. Ask someone who may see the confidential details, such as the records unit, to make it.";
+
+    /// <summary>The refusal of a correction that would show a protected person's address to every reader (D11).</summary>
+    public const string WithheldAddressShownMessage =
+        "This correction removes a protected person whose address is on the order (the restrained person's address, or "
+        + "a place of service), so every reader would then see it. Keep them on the order until their address is "
+        + "recorded for the person who replaces them, or merge their duplicate name records instead.";
     private const string ForbiddenMessage = "You don't have permission to do this.";
 
     /// <summary>
@@ -173,12 +187,13 @@ internal static class ProtectionOrderRules
 
     /// <summary>
     /// Refuses another order that is not one the caller may see: another agency's, a deleted one, or none (D17, D18).
-    /// Answered as not found, so it tells nothing of other agencies' orders.
+    /// Answered as not found, so it tells nothing of other agencies' orders; in words of its own, so it is not taken for
+    /// the order the request is about (the API answers it as a 422, not the route's 404).
     /// </summary>
     public static async Task EnsureOtherOrderAsync(IApplicationDbContext db, Guid orderId, CancellationToken cancellationToken)
     {
         if (!await db.ProtectionOrders.WhereVisibleTo(db.Access).AnyAsync(o => o.Id == orderId, cancellationToken))
-            throw new InvalidOperationException("Protection order not found.");
+            throw new InvalidOperationException(OtherOrderNotFoundMessage);
     }
 
     /// <summary>The advisories the type's state rule gives for the order's dates (D7). Never a refusal.</summary>
