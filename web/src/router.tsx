@@ -3,6 +3,9 @@
 // session; the sign-in route is the only public one. The app is served at /app (WebAppEndpoints.cs).
 import { QueryClient } from '@tanstack/react-query';
 import { createRoute, createRouter, redirect } from '@tanstack/react-router';
+import { Permissions } from './auth/permissions';
+import { hasPermission } from './auth/session';
+import { HomeScreen } from './features/home/HomeScreen';
 import { landingEntry } from './layout/areas';
 import { NoScreensScreen } from './layout/NoScreensScreen';
 import { agencyRoutes } from './features/agencies/routes';
@@ -19,12 +22,18 @@ import { rootRoute, signInRoute, signedInRoute } from './routes/base';
 const homeRoute = createRoute({
   getParentRoute: () => signedInRoute,
   path: '/',
-  // The first screen the user can read (layout/areas.ts); none, a page pointing to the classic app.
+  // The home page for a role the menu offers it to (records.read, as the classic NavMenu); for any other, the first
+  // screen it can read (layout/areas.ts), and none, a page pointing to the classic app. landingEntry never answers
+  // with this page for a role without records.read, so this never redirects to itself.
   beforeLoad: ({ context }) => {
+    if (hasPermission(context.user, Permissions.recordsRead)) return;
     const landing = landingEntry(context.user);
     if (landing) throw redirect({ to: landing.to, search: {} });
   },
-  component: NoScreensScreen,
+  component: function HomeRoute() {
+    const { user } = homeRoute.useRouteContext();
+    return hasPermission(user, Permissions.recordsRead) ? <HomeScreen /> : <NoScreensScreen />;
+  },
 });
 
 const routeTree = rootRoute.addChildren([
