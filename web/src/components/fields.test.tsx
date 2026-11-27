@@ -19,7 +19,8 @@ describe('SelectField with a long list', () => {
     expect(within(list).getAllByRole('option')).toHaveLength(40);
   });
 
-  it('chooses nothing with the click that opens it', async () => {
+  // Not a guard on the overflow (jsdom puts no option under the pointer); it pins that opening chooses nothing.
+  it('opens on a click without choosing an option', async () => {
     const chosen = vi.fn();
     render(
       <SelectField label="Condition" options={options} placeholder="Choose a condition" onSelectionChange={chosen} />,
