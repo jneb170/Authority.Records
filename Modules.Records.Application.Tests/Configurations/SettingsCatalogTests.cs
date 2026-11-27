@@ -236,6 +236,7 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.ReleaseIssueSeparation, null }, { ConfigurationKeys.ReleaseIssueSeparation, "PreparerMayIssue" }, { ConfigurationKeys.ReleaseIssueSeparation, "Anyone" },
         { ConfigurationKeys.ReleaseCopyMarking, null }, { ConfigurationKeys.ReleaseCopyMarking, "" }, { ConfigurationKeys.ReleaseCopyMarking, " Copy for the requester. " }, { ConfigurationKeys.ReleaseCopyMarking, new string('M', 201) },
         { ConfigurationKeys.ReleaseRedactionNotice, null }, { ConfigurationKeys.ReleaseRedactionNotice, " Ask us about any redaction. " }, { ConfigurationKeys.ReleaseRedactionNotice, new string('N', 501) },
+        { ConfigurationKeys.NibrsArrestTypeMap, null }, { ConfigurationKeys.NibrsArrestTypeMap, " OnView = o , Custodial=T " }, { ConfigurationKeys.NibrsArrestTypeMap, "OnView=Q" },
     };
 
     /// <summary>What the print reader falls back to for the heading when the agency has none and its name is unknown.</summary>
@@ -363,6 +364,8 @@ public sealed class SettingsCatalogTests
                 return (await Modules.Records.Application.Incidents.Review.IncidentReviewSupport.GetPolicyAsync(db, agencyId, ReportApprovalTypes.Incident, ct)).NibrsMode;
             case FilingCustodyDays: return (await Modules.Records.Application.Cases.Filing.CaseFilingSupport.GetSettingsAsync(db, agencyId, ct)).InCustodyDays.ToString();
             case ConfigurationKeys.AgencyOri: return (await AgencyNibrsSettings.GetAsync(db, agencyId, ct)).Ori;
+            case ConfigurationKeys.NibrsArrestTypeMap:
+                return string.Join("; ", (await AgencyNibrsSettings.GetAsync(db, agencyId, ct)).ArrestTypeMap.Entries.Select(e => $"{e.Key}={e.Value}"));
             case ConfigurationKeys.NibrsReportsCargoTheft:
                 return (await AgencyNibrsSettings.GetAsync(db, agencyId, ct)).ReportsCargoTheft ? NibrsSettings.Yes : NibrsSettings.No;
             case ConfigurationKeys.ReleaseResponseDays: return (await ReleaseSettings.ReadAsync(db, agencyId, ct)).ResponseDays.ToString();

@@ -15,13 +15,20 @@ namespace Modules.Records.Domain.Common.Nibrs;
 /// rules out.
 /// </param>
 /// <param name="Today">The agency's date today, for the "not after today" rules.</param>
+/// <param name="Arrestees">The incident's Arrestee Segments (roadmap 1.2): its reportable apprehensions with DE 40 and DE 44.</param>
+/// <param name="NotYetReported">Labels of linked arrests and citations not reported yet (drafts, unissued), for RMS-004.</param>
 public sealed record NibrsCheckContext(
     StateProfile State,
     string? Ori,
     bool ReportsCargoTheft,
     DateOnly? IncidentDate,
-    DateOnly Today)
+    DateOnly Today,
+    IReadOnlyList<NibrsArrestee>? Arrestees = null,
+    IReadOnlyList<string>? NotYetReported = null)
 {
+    public IReadOnlyList<NibrsArrestee> ArresteeList => Arrestees ?? [];
+    public IReadOnlyList<string> NotYetReportedList => NotYetReported ?? [];
+
     /// <summary>The earliest DE 3 the FBI accepts (error 172): it began accepting NIBRS data on 1 January 1991.</summary>
     public static readonly DateOnly EarliestIncidentDate = new(1991, 1, 1);
 
@@ -29,6 +36,7 @@ public sealed record NibrsCheckContext(
     /// A context for tests and tools: Texas, a valid Texas ORI, cargo theft reported, and the given
     /// dates. Tests that exercise the administrative rules pass their own values.
     /// </summary>
-    public static NibrsCheckContext ForTests(DateOnly? incidentDate = null, DateOnly? today = null, StateProfile? state = null, string? ori = "TX0000000", bool reportsCargoTheft = true) =>
-        new(state ?? StateProfile.Texas, ori, reportsCargoTheft, incidentDate, today ?? new DateOnly(2026, 11, 26));
+    public static NibrsCheckContext ForTests(DateOnly? incidentDate = null, DateOnly? today = null, StateProfile? state = null, string? ori = "TX0000000",
+        bool reportsCargoTheft = true, IReadOnlyList<NibrsArrestee>? arrestees = null, IReadOnlyList<string>? notYetReported = null) =>
+        new(state ?? StateProfile.Texas, ori, reportsCargoTheft, incidentDate, today ?? new DateOnly(2026, 11, 26), arrestees, notYetReported);
 }
