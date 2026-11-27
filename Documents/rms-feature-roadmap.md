@@ -219,7 +219,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1.16 | Warrants (local file) | 1 | L | 4 | Not built |
 | 1.17 | Field interviews and field contacts | 1 | M | 3 | Not built |
 | 1.18 | Protection orders | 1 | M | 3 | Specified (`Documents/specs/1.18-protection-orders.md`); order and parties built, no screen yet |
-| 1.19 | Records release and redaction (Public Information Act) | 1 | L | 5 | Not built |
+| 1.19 | Records release and redaction (Public Information Act) | 1 | L | 5 | Specified (`Documents/specs/1.19-records-release.md`); building |
 | 1.20 | Sealing, nondisclosure and expunction | 1 | L | 5 | Soft delete only |
 | 1.21 | Standard reports and statistics | 1 | M | 4 | Dashboard counts only |
 | 1.22 | Booking record | 1 | L | 3 | Not built |
@@ -772,7 +772,7 @@ persons' name records. See the `texas-arrest-to-court` skill.
 
 ### 1.19 Records release and redaction (Texas Public Information Act)
 
-Effort L · Value 5 · Status: not built · Depends on: builds on 1.7, #183; before go-live, 1.3
+Effort L · Value 5 · Status: specified in `Documents/specs/1.19-records-release.md`, building in the 2026-11 sprint · Depends on: builds on 1.7, #183; before go-live, 1.3
 
 **Why.** Records requests are rising fast (Albuquerque up 69% this year), and Texas law
 sets deadlines: an agency that wants to withhold must generally ask the Attorney General
