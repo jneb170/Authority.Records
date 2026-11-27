@@ -74,7 +74,11 @@ Wiring is in `Modules.Records.UI/Api/RecordsApi.cs`: `AddRecordsApi` (services, 
   document spells the GET's query parameters as the record does (`Q`, `PageSize`); the
   server reads either case, and the generated types follow the document. The incident
   search's `excludeVoidedAndArchived` leaves out the incidents no arrest or citation is
-  linked to: a picker that links one sends it.
+  linked to: a picker that links one sends it. It ranks an exact record, incident, CFS or
+  local number first, then numbers that start with the term, then every other match, each
+  newest first, so the number a person was given is on the first page; `totalCount` says
+  how many matched, for a picker to ask for a narrower term. A new search over record
+  numbers ranks the same way.
 - **Not built yet:** per-agency client credentials for systems (CAD, other agencies).
   When they come, the tenant comes from the credential, never from the request.
 

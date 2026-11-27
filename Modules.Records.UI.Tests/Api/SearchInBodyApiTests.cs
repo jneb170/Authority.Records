@@ -216,6 +216,35 @@ public sealed class SearchInBodyApiTests(ApiTestHost host) : IClassFixture<ApiTe
         Assert.True(paths.GetProperty("/api/v1/incidents/search").TryGetProperty("get", out _));
     }
 
+    /// <summary>
+    /// 1.25 PR 15: a person who types the number they were given gets that record first, however many newer incidents
+    /// contain the digits: an exact record, incident, CFS or local number, then the numbers that start with it, then the
+    /// rest, each newest first. The page's totalCount says how many matched in all.
+    /// </summary>
+    [Fact]
+    public async Task TheIncidentSearch_PutsAnExactNumberFirst_ThenNumbersStartingWithIt()
+    {
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, Guid.NewGuid()));
+        var number = Random.Shared.Next(1_000_000, 9_999_999).ToString();
+        var exact = await CreateIncidentAsync(officer, "The one asked for", cfsNum: number);
+        var starting = new List<Guid>();
+        for (var i = 0; i < 6; i++)
+            starting.Add(await CreateIncidentAsync(officer, "Starts with it", cfsNum: $"{number}{i}"));
+        var containing = new List<Guid>();
+        for (var i = 0; i < 6; i++)
+            containing.Add(await CreateIncidentAsync(officer, "Contains it", cfsNum: $"{i}{number}"));
+
+        // Ten to a page, as the pickers ask: the exact one, created first, would be last of thirteen newest first.
+        var page = (await JsonAsync(await officer.PostAsync("/api/v1/incidents/search", new { q = number, pageSize = 10 }))).GetProperty("page");
+        var ids = page.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("id").GetGuid()).ToList();
+
+        Assert.Equal(13, page.GetProperty("totalCount").GetInt32());
+        Assert.Equal(10, ids.Count);
+        Assert.Equal(exact, ids[0]);
+        Assert.Equal(Enumerable.Reverse(starting), ids.Skip(1).Take(6));
+        Assert.Equal(Enumerable.Reverse(containing).Take(3), ids.Skip(7));
+    }
+
     private static async Task<Guid> OnlyIdAsync(HttpResponseMessage response) =>
         Assert.Single((await JsonAsync(response)).GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid();
 }
