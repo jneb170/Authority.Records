@@ -201,6 +201,9 @@ public static class RecordsApi
         api.MapArrestApi();
         api.MapCitationApi();
         api.MapNameApi();
+        api.MapNameProfileApi();
+        api.MapMugshotApi();
+        api.MapNameIndexApi();
         api.MapLocationApi();
         api.MapPropertyApi();
         api.MapProtectionOrderApi();

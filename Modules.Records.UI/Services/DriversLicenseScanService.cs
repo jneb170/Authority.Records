@@ -34,10 +34,10 @@ public sealed class DriversLicenseScanService : IDriversLicenseScanService
         await _sender.Send(new AcquireNameLockCommand(name.Id));
         return await _sender.Send(new AddLicenseAddressToNameCommand(
             name.Id,
-            // Cards print in capitals; the location index is in ordinary case.
-            Helpers.NameCaseConverter.ToNameCase(address.Street1) ?? string.Empty,
-            Helpers.NameCaseConverter.ToNameCase(address.Street2),
-            Helpers.NameCaseConverter.ToNameCase(address.City) ?? string.Empty,
+            // The handler puts the card's capitals into ordinary case (1.25 PR 12b).
+            address.Street1 ?? string.Empty,
+            address.Street2,
+            address.City ?? string.Empty,
             address.StateId,
             address.PostalCode,
             address.CountryId,
