@@ -486,7 +486,7 @@ restart.
 
 ### 1.4 Complete audit
 
-Effort M · Value 5 · Status: being built (`Documents/specs/1.4-complete-audit.md`); changes, a citation's court appearance and earlier-hearing demand, and every MediatR request (views, searches with their redacted criteria and results, lists, prints, exports, administration, audit reads, refusals and failures) audited; sign-ins, account changes, tamper evidence, retention and alerting not yet · Depends on: none
+Effort M · Value 5 · Status: being built (`Documents/specs/1.4-complete-audit.md`); changes, a citation's court appearance and earlier-hearing demand, and every MediatR request (views, searches with their redacted criteria and results, lists, prints, exports, administration, audit reads, refusals and failures) and sign-ins (each outcome, with a session id on every row of the session) audited; account changes, tamper evidence, retention and alerting not yet · Depends on: none
 
 **Why.** CJIS requires audit of access, not just change. Mark43 now markets in-app CJIS
 audit logs.
@@ -516,6 +516,11 @@ the user acknowledges, and a breached-password check on set and change. See the 
 **Done when.** An idle session locks after the agency's configured period (default 30
 minutes), and every item in the authentication section of the readiness gap list is met or
 recorded as the agency's responsibility.
+
+- From 1.4 PR 4a: the web sign-in pages have no rate limit of their own (the API's sign-in has
+  one), so a flood of attempts writes an audit row each; and a session replaced by a new sign-in,
+  or one that expires, gets no end row in the audit trail. See "Not in PR 4a" in
+  `Documents/specs/1.4-complete-audit.md`.
 
 ### 1.6D PostgreSQL for production and the demo
 
