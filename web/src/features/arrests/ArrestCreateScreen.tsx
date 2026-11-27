@@ -1,0 +1,567 @@
+// A new arrest, /app/arrests/new (Documents/specs/web-arrests.md, "New arrest"): one form, in the order an officer has
+// the facts, and one press that creates the arrest and saves what the create cannot take (createArrest.ts). From an
+// incident (?incident=), that incident is the primary, and Cancel and the save go back to it.
+import { useEffect, useRef, useState } from 'react';
+import { useController, useForm, useWatch } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link, useBlocker, useNavigate } from '@tanstack/react-router';
+import { Star, Trash2 } from 'lucide-react';
+import { useAgencySettings, type AgencySettings } from '../../api/agency';
+import { ApiProblem, ProblemCodes } from '../../api/problems';
+import { Permissions } from '../../auth/permissions';
+import { hasPermission, useCurrentUser } from '../../auth/session';
+import { Button } from '../../components/Button';
+import { ChargePicker, chargeSummary } from '../../components/ChargePicker';
+import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { ErrorSummary, Form, FormTextField, applyServerErrors, fieldId, serverFieldKey } from '../../components/form';
+import { LocationPicker } from '../../components/LocationPicker';
+import { PageHeader } from '../../components/PageHeader';
+import { ProblemMessage } from '../../components/ProblemMessage';
+import { StatusMessage } from '../../components/StatusMessage';
+import { CheckboxField, SelectField } from '../../components/fields';
+import { showBinding, useShortcuts } from '../../layout/shortcuts';
+import { resolveLocal } from '../../time/zonedTime';
+import {
+  ArrestPicklists,
+  arrestIncidentsQuery,
+  arrestKeys,
+  fromIncidentQuery,
+  picklistSettingQuery,
+  postArrest,
+  saveArrest,
+} from './api';
+import { NameSearch } from './ArresteePicker';
+import { arrestedAtChoices } from './arrestForm';
+import {
+  createArrest,
+  droppedIncidents,
+  newArrestDefaults,
+  newArrestLabels,
+  newArrestSchema,
+  newArrestServerFields,
+  type CreateOutcome,
+  type NewArrestPicks,
+  type NewArrestValues,
+} from './createArrest';
+import { handOver } from './handover';
+import { IncidentSearch } from './IncidentLinks';
+import type { IncidentRef, StagedCharge } from './links';
+import { PicklistField } from './PicklistField';
+import { useAnnouncement } from './useAnnouncement';
+import styles from './arrests.module.css';
+
+const formId = 'new-arrest';
+const incidentLabel = (i: { incidentNum: string; recordNumber: number }) =>
+  i.incidentNum || `Incident ${i.recordNumber}`;
+
+export function ArrestCreateScreen({ incidentId }: { incidentId: string | undefined }) {
+  const { data: settings, error } = useAgencySettings();
+  if (error) return <ProblemMessage error={error} action="Could not load the agency settings" />;
+  if (!settings) return <p aria-busy="true">Loading…</p>;
+  return <ArrestCreateForm settings={settings} incidentId={incidentId} />;
+}
+
+function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; incidentId: string | undefined }) {
+  const user = useCurrentUser();
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const zone = settings.timeZoneId;
+  const can = {
+    names: hasPermission(user, Permissions.nameRead),
+    incidents: hasPermission(user, Permissions.incidentRead),
+    locations: hasPermission(user, Permissions.locationRead),
+    charges: hasPermission(user, Permissions.chargeRead),
+    // The type and the charges are saved by a second step that reads the created arrest back (spec, "The second
+    // step"): a role that may create but not read arrests is not offered them.
+    followUp: hasPermission(user, Permissions.arrestRead),
+  };
+
+  useEffect(() => {
+    document.title = 'New arrest — Authority Records';
+  }, []);
+
+  const typeSetting = useQuery({
+    ...picklistSettingQuery(ArrestPicklists.arrestType),
+    enabled: can.followUp,
+  });
+  const arrestTypeRequired = can.followUp && (typeSetting.data?.isRequired ?? false);
+
+  const form = useForm<NewArrestValues>({
+    resolver: zodResolver(newArrestSchema({ zone, modes: settings, arrestTypeRequired })),
+    shouldFocusError: false,
+    defaultValues: newArrestDefaults(zone),
+  });
+  const { control, handleSubmit, formState, setValue } = form;
+  const { field: location } = useController({ name: 'locationId', control });
+  const { field: timeUnknown } = useController({ name: 'timeUnknown', control });
+
+  // From an incident: it is the primary, read for its number (its record number is what the create takes).
+  const fromIncident = useQuery({
+    ...fromIncidentQuery(incidentId ?? ''),
+    enabled: Boolean(incidentId) && can.incidents,
+  });
+  const [arrestee, setArrestee] = useState<{ id: string; label: string }>();
+  const [primary, setPrimary] = useState<IncidentRef>();
+  const [others, setOthers] = useState<IncidentRef[]>([]);
+  const [charges, setCharges] = useState<StagedCharge[]>([]);
+  const [announcement, say] = useAnnouncement();
+  const seeded = useRef(false);
+  useEffect(() => {
+    const i = fromIncident.data;
+    if (!i || seeded.current) return;
+    seeded.current = true;
+    setPrimary({ id: i.id, recordNumber: i.recordNumber, incidentNum: i.details.incidentNum ?? '' });
+  }, [fromIncident.data]);
+
+  const picks: NewArrestPicks = { primary, others, charges: can.charges && can.followUp ? charges : [] };
+  const entered = formState.isDirty || Boolean(arrestee) || others.length > 0 || charges.length > 0;
+
+  // Where Cancel and the save lead: back to the incident, or to the list.
+  const back = () =>
+    incidentId
+      ? void navigate({ to: '/incidents/$incidentId', params: { incidentId } })
+      : void navigate({ to: '/arrests', search: {} });
+
+  // Never twice: set synchronously, so a second press before the re-render cannot POST again.
+  const inFlight = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<unknown>();
+  const [uncertain, setUncertain] = useState(false);
+  const [noId, setNoId] = useState<number>();
+  const [unplaced, setUnplaced] = useState<string[]>([]);
+  const [failedSubmits, setFailedSubmits] = useState(0);
+  const [leaving, setLeaving] = useState(false);
+  const saveAndNew = useRef(false);
+
+  const finish = async (outcome: CreateOutcome) => {
+    if (outcome.kind === 'no-id') {
+      setNoId(outcome.recordNumber);
+      return;
+    }
+    const { arrest } = outcome;
+    // The links the create made, read back: an incident it dropped (not found in the agency) is named on the record.
+    let dropped: IncidentRef[] = [];
+    if (can.incidents && (primary || others.length > 0)) {
+      try {
+        const linked = await queryClient.fetchQuery({ ...arrestIncidentsQuery(arrest.id), staleTime: 0 });
+        dropped = droppedIncidents(
+          [...(primary ? [primary] : []), ...others],
+          linked.map((l) => l.incidentId),
+        );
+      } catch {
+        dropped = [];
+      }
+    }
+    await queryClient.invalidateQueries({ queryKey: arrestKeys.all });
+    handOver(queryClient, arrest.id, {
+      recordNumber: arrest.recordNumber,
+      dropped,
+      unsaved:
+        outcome.kind === 'partly-saved'
+          ? { arrestTypeId: form.getValues('arrestTypeId'), charges: picks.charges, problem: outcome.problem }
+          : undefined,
+    });
+    setLeaving(true);
+    if (outcome.kind === 'partly-saved') {
+      // The arrest exists: open it editing, with the type and charges staged again and the server's answer shown.
+      void navigate({ to: '/arrests/$arrestId', params: { arrestId: arrest.id }, search: { modify: 1 } });
+    } else if (saveAndNew.current) {
+      // Save and new: the incident stays, the rest is cleared.
+      saveAndNew.current = false;
+      form.reset(newArrestDefaults(zone));
+      setArrestee(undefined);
+      setOthers([]);
+      setCharges([]);
+      setLeaving(false);
+      inFlight.current = false;
+      say(`Arrest #${arrest.recordNumber} created. Enter the next one.`);
+      requestAnimationFrame(() => document.getElementById(fieldId(formId, 'nameId'))?.focus());
+    } else if (incidentId) {
+      back();
+    } else {
+      void navigate({ to: '/arrests/$arrestId', params: { arrestId: arrest.id } });
+    }
+  };
+
+  // handleSubmit is called when the form is submitted, not during render: the callback reads refs (inFlight).
+  const onValid = async (values: NewArrestValues) => {
+    {
+      if (inFlight.current || busy || uncertain || noId !== undefined || leaving) return;
+      inFlight.current = true;
+      let created = false;
+      setBusy(true);
+      setProblem(undefined);
+      setUnplaced([]);
+      try {
+        const outcome = await createArrest(values, picks, zone, settings, { create: postArrest, save: saveArrest });
+        created = true;
+        await finish(outcome);
+      } catch (e) {
+        const { handled, unplaced: rest } = applyServerErrors(
+          e,
+          form,
+          (name) => newArrestServerFields[serverFieldKey(name)],
+        );
+        if (handled) {
+          setUnplaced(rest);
+          setFailedSubmits((n) => n + 1);
+        } else {
+          setProblem(e);
+          // A refusal (4xx) means nothing was created; anything else might have created it, so it is not sent again.
+          if (!(e instanceof ApiProblem) || e.status >= 500 || e.code === ProblemCodes.serverError) setUncertain(true);
+        }
+      } finally {
+        if (!created) inFlight.current = false;
+        setBusy(false);
+      }
+    }
+  };
+  const submit = (e?: React.BaseSyntheticEvent) => handleSubmit(onValid, () => setFailedSubmits((n) => n + 1))(e);
+
+  // Escape with data entered asks first; Escape a picker or a dialog handles is left to it (layout/shortcuts.ts).
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const cancel = () => (entered && !leaving ? setConfirmCancel(true) : back());
+  const bindings = useShortcuts({
+    save: busy || leaving ? undefined : () => void submit(),
+    release: cancel,
+  });
+  const blocker = useBlocker({
+    shouldBlockFn: () => entered && !leaving && noId === undefined,
+    enableBeforeUnload: () => entered && !leaving && noId === undefined,
+    withResolver: true,
+  });
+
+  const typed = useWatch({ control, name: 'arrestedAt' });
+  const repeated = !timeUnknown.value && typed ? resolveLocal(typed, zone)?.kind === 'ambiguous' : false;
+  const askChoice = repeated && (settings.ambiguousLocalTime ?? 'Ask') === 'Ask';
+  const arrestedOn = /^\d{4}-\d{2}-\d{2}/.test(typed) ? typed.slice(0, 10) : undefined;
+  const onArrest = (id: string) => primary?.id === id || others.some((o) => o.id === id);
+
+  const chooseIncident = (i: IncidentRef) => {
+    if (onArrest(i.id)) return say(`${incidentLabel(i)} is already linked.`);
+    if (!primary) {
+      setPrimary(i);
+      say(`${incidentLabel(i)} will be the primary incident.`);
+    } else {
+      setOthers((o) => [...o, i]);
+      say(`${incidentLabel(i)} will be linked.`);
+    }
+  };
+  const focusIncidents = () =>
+    requestAnimationFrame(() => document.getElementById(`${formId}-incident-search`)?.focus());
+
+  if (noId !== undefined)
+    return (
+      <>
+        <PageHeader eyebrow="Arrests" title="New arrest" />
+        <StatusMessage kind="success" title={`Arrest #${noId} was created`}>
+          Your role cannot open it, so it is not shown here.{' '}
+          <Link to="/arrests" search={{}}>
+            Back to arrests
+          </Link>
+        </StatusMessage>
+      </>
+    );
+
+  return (
+    <>
+      <PageHeader
+        eyebrow="Arrests"
+        title="New arrest"
+        meta={
+          primary && incidentId
+            ? `For incident ${incidentLabel(primary)}`
+            : 'A draft arrest; it can be changed until it is closed.'
+        }
+      />
+      {uncertain && (
+        <StatusMessage kind="warning" title="We could not tell whether the arrest was created">
+          The server did not answer, so the arrest is not sent again.{' '}
+          <Link to="/arrests" search={{ q: arrestee?.label.split(',')[0] }}>
+            Look for it in the arrests list
+          </Link>{' '}
+          before entering it again.
+        </StatusMessage>
+      )}
+      {problem !== undefined && problem !== null && (
+        <ProblemMessage error={problem} action="Could not create the arrest" onDismiss={() => setProblem(undefined)} />
+      )}
+      <ErrorSummary
+        formId={formId}
+        errors={formState.errors}
+        labels={newArrestLabels}
+        other={unplaced}
+        submitCount={failedSubmits}
+      />
+      <p role="status" className="sr-only">
+        {announcement}
+      </p>
+
+      <Form id={formId} label="New arrest" onSubmit={(e) => void submit(e)} className={styles.column}>
+        <section className={styles.card} aria-labelledby={`${formId}-sec-arrestee`}>
+          <h2 id={`${formId}-sec-arrestee`} className={styles.cardTitle}>
+            Arrestee
+          </h2>
+          {arrestee && (
+            <p className={styles.linkRow}>
+              <strong>{arrestee.label}</strong>
+              <span className={styles.tag}>Details are copied from the name record when the arrest is created</span>
+            </p>
+          )}
+          {can.names ? (
+            <NameSearch
+              id={fieldId(formId, 'nameId')}
+              label={arrestee ? 'Choose another arrestee' : 'Arrestee (required)'}
+              fieldError={formState.errors.nameId?.message}
+              onChoose={(n) => {
+                setArrestee(n);
+                setValue('nameId', n.id, { shouldDirty: true, shouldValidate: formState.isSubmitted });
+                say(`${n.label} is the arrestee.`);
+              }}
+            />
+          ) : (
+            <p className={styles.muted}>
+              Your role cannot search names, so the arrestee cannot be chosen here. Use{' '}
+              <a href="/arrests/create">the classic page</a>.
+            </p>
+          )}
+        </section>
+
+        <section className={styles.card} aria-labelledby={`${formId}-sec-details`}>
+          <h2 id={`${formId}-sec-details`} className={styles.cardTitle}>
+            Details
+          </h2>
+          <div className={styles.grid}>
+            <FormTextField
+              formId={formId}
+              control={control}
+              name="arrestedAt"
+              label="Arrested at"
+              type={timeUnknown.value ? 'date' : 'datetime-local'}
+              isRequired
+              description={
+                timeUnknown.value
+                  ? `The date, in ${zone}. The time of day is recorded as unknown.`
+                  : `On the clock in ${zone}.`
+              }
+            />
+            <CheckboxField
+              label="Time unknown"
+              isSelected={timeUnknown.value}
+              onChange={(on) => {
+                timeUnknown.onChange(on);
+                // A date and time becomes its date, and back; never a midnight nobody entered.
+                const v = form.getValues('arrestedAt');
+                setValue('arrestedAt', on ? v.slice(0, 10) : newArrestDefaults(zone).arrestedAt, { shouldDirty: true });
+                setValue('arrestedAtChoice', undefined);
+              }}
+            />
+            {askChoice && <ChoiceField control={control} />}
+            <FormTextField
+              formId={formId}
+              control={control}
+              name="arrestNum"
+              label="Arrest number"
+              maxLength={50}
+              mono
+              description="Generated when left blank."
+            />
+            {can.followUp && (
+              <PicklistField
+                formId={formId}
+                control={control}
+                name="arrestTypeId"
+                label="Arrest type"
+                picklist={ArrestPicklists.arrestType}
+                isReadOnly={false}
+                loadedId=""
+                isRequired={arrestTypeRequired}
+              />
+            )}
+          </div>
+          {can.locations && (
+            <LocationPicker
+              id={fieldId(formId, 'locationId')}
+              value={location.value || null}
+              onChange={(id) => location.onChange(id ?? '')}
+              canRead={can.locations}
+              canCreate={hasPermission(user, Permissions.locationWrite)}
+              canReadPicklists={hasPermission(user, Permissions.picklistRead)}
+              agencyState={settings.state}
+              error={formState.errors.locationId?.message}
+            />
+          )}
+        </section>
+
+        {can.incidents && (
+          <section className={styles.card} aria-labelledby={`${formId}-sec-incidents`}>
+            <h2 id={`${formId}-sec-incidents`} className={styles.cardTitle}>
+              Incidents
+            </h2>
+            {fromIncident.error && <ProblemMessage error={fromIncident.error} action="Could not read the incident" />}
+            {!primary && others.length === 0 ? (
+              <p className={styles.muted}>Not linked to an incident yet.</p>
+            ) : (
+              <ul className={styles.rows} aria-label="Incidents the arrest will be linked to">
+                {[...(primary ? [primary] : []), ...others].map((i) => {
+                  const isPrimary = i.id === primary?.id;
+                  return (
+                    <li key={i.id}>
+                      <span className={styles.rowTitle}>
+                        {incidentLabel(i)}
+                        {isPrimary && <span className={styles.tag}>Primary</span>}
+                      </span>
+                      <span className={styles.rowMeta}>ID {i.recordNumber}</span>
+                      <span className={styles.linkRow}>
+                        {!isPrimary && (
+                          <Button
+                            variant="quiet"
+                            onPress={() => {
+                              setOthers((o) => [...o.filter((x) => x.id !== i.id), ...(primary ? [primary] : [])]);
+                              setPrimary(i);
+                              say(`${incidentLabel(i)} will be the primary incident.`);
+                              focusIncidents();
+                            }}
+                          >
+                            <Star aria-hidden="true" />
+                            Make {incidentLabel(i)} primary
+                          </Button>
+                        )}
+                        <Button
+                          variant="quiet"
+                          onPress={() => {
+                            if (isPrimary) {
+                              const [next, ...rest] = others;
+                              setPrimary(next);
+                              setOthers(rest);
+                            } else setOthers((o) => o.filter((x) => x.id !== i.id));
+                            say(`${incidentLabel(i)} will not be linked.`);
+                            focusIncidents();
+                          }}
+                        >
+                          <Trash2 aria-hidden="true" />
+                          Remove {incidentLabel(i)}
+                        </Button>
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            <IncidentSearch id={`${formId}-incident-search`} isOnArrest={onArrest} onChoose={chooseIncident} />
+          </section>
+        )}
+
+        {can.charges && can.followUp && (
+          <section className={styles.card} aria-labelledby={`${formId}-sec-charges`}>
+            <h2 id={`${formId}-sec-charges`} className={styles.cardTitle}>
+              Charges
+            </h2>
+            {charges.length === 0 ? (
+              <p className={styles.muted}>No charges yet.</p>
+            ) : (
+              <ul className={styles.rows} aria-label="Charges the arrest will have">
+                {charges.map((c) => (
+                  <li key={c.id}>
+                    <span className={styles.rowTitle}>{c.offenseName}</span>
+                    <span className={styles.rowMeta}>
+                      {chargeSummary({ ...c, statuteCitation: c.statuteLabel || c.statuteCitation }) || '—'}
+                    </span>
+                    <span className={styles.linkRow}>
+                      <Button
+                        variant="quiet"
+                        onPress={() => {
+                          setCharges((cs) => cs.filter((x) => x.id !== c.id));
+                          say(`${c.offenseName} will not be added.`);
+                          requestAnimationFrame(() => document.getElementById(`${formId}-charge-search`)?.focus());
+                        }}
+                      >
+                        <Trash2 aria-hidden="true" />
+                        Remove {c.offenseName}
+                      </Button>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <ChargePicker
+              id={`${formId}-charge-search`}
+              label="Add a charge"
+              effectiveOn={arrestedOn}
+              isChosen={(id) => charges.some((c) => c.id === id)}
+              onChoose={(charge) => {
+                if (charges.some((c) => c.id === charge.id)) return say(`${charge.offenseName} is already added.`);
+                setCharges((cs) => [...cs, { ...charge, foundOn: arrestedOn }]);
+                say(`${charge.offenseName} will be added.`);
+              }}
+            />
+          </section>
+        )}
+
+        <div className={styles.linkRow}>
+          <Button type="submit" isDisabled={busy || leaving || uncertain}>
+            {busy ? 'Creating…' : 'Create the arrest'}
+            {bindings?.save && <span className="sr-only"> ({showBinding(bindings.save)})</span>}
+          </Button>
+          <Button
+            variant="secondary"
+            isDisabled={busy || leaving || uncertain}
+            onPress={() => {
+              saveAndNew.current = true;
+              void submit();
+            }}
+          >
+            Create and start another
+          </Button>
+          <Button variant="quiet" onPress={cancel}>
+            Cancel
+          </Button>
+        </div>
+      </Form>
+
+      <ConfirmDialog
+        isOpen={confirmCancel}
+        title="Discard this arrest?"
+        confirmLabel="Discard"
+        onCancel={() => setConfirmCancel(false)}
+        onConfirm={() => {
+          setConfirmCancel(false);
+          setLeaving(true);
+          back();
+        }}
+      >
+        Nothing has been created yet. What you entered will be lost.
+      </ConfirmDialog>
+      <ConfirmDialog
+        isOpen={blocker.status === 'blocked'}
+        title="Leave without creating the arrest?"
+        confirmLabel="Leave"
+        onCancel={() => blocker.reset?.()}
+        onConfirm={() => blocker.proceed?.()}
+      >
+        Nothing has been created yet. What you entered will be lost.
+      </ConfirmDialog>
+    </>
+  );
+}
+
+function ChoiceField({ control }: { control: ReturnType<typeof useForm<NewArrestValues>>['control'] }) {
+  const { field, fieldState } = useController({ name: 'arrestedAtChoice', control });
+  return (
+    <SelectField
+      id={fieldId(formId, 'arrestedAtChoice')}
+      label="This time happened twice. Which one?"
+      isRequired
+      options={arrestedAtChoices}
+      selectedKey={field.value ?? ''}
+      placeholder="Choose"
+      onSelectionChange={(key) => {
+        field.onChange(key || undefined);
+        field.onBlur();
+      }}
+      error={fieldState.error?.message}
+      description="The clocks went back that night, so this hour came twice."
+    />
+  );
+}

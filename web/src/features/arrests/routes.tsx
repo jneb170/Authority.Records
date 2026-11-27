@@ -5,6 +5,7 @@ import { createRoute } from '@tanstack/react-router';
 import { z } from 'zod';
 import { signedInRoute } from '../../routes/base';
 import { ArrestByNumberScreen, ArrestScreen } from './ArrestScreen';
+import { ArrestCreateScreen } from './ArrestCreateScreen';
 import { ArrestListScreen } from './ArrestListScreen';
 import { arrestListSearch, withDefaults } from './listSearch';
 
@@ -27,6 +28,19 @@ const byNumber = createRoute({
   },
 });
 
+// A new arrest; ?incident=<id> starts it from that incident (the primary), and goes back there. A static segment,
+// ranked before $arrestId.
+const newSearch = z.object({ incident: z.string().uuid().optional().catch(undefined) });
+const create = createRoute({
+  getParentRoute: () => signedInRoute,
+  path: '/arrests/new',
+  validateSearch: newSearch,
+  component: function ArrestCreateRoute() {
+    const { incident } = create.useSearch();
+    return <ArrestCreateScreen incidentId={incident} />;
+  },
+});
+
 // ?modify=1 starts editing once the arrest is read (the create screen's hand-over, as the classic ?autoModify=true).
 const detailSearch = z.object({
   modify: z
@@ -46,4 +60,4 @@ const detail = createRoute({
   },
 });
 
-export const arrestRoutes = [list, byNumber, detail] as const;
+export const arrestRoutes = [list, byNumber, create, detail] as const;

@@ -54,6 +54,7 @@ import {
 import { PicklistField } from './PicklistField';
 import { ArresteePicker } from './ArresteePicker';
 import { IncidentLinks } from './IncidentLinks';
+import { dropHandover, peekHandover } from './handover';
 import { hasLinkChanges, noLinks, reconcileLinks, type StagedLinks } from './links';
 import { ArrestCharges } from './ArrestCharges';
 import { ArrestLocation } from './ArrestLocation';
@@ -119,6 +120,13 @@ function ArrestEditor({
 }) {
   const user = useCurrentUser();
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  // What the new-arrest screen left for this record (handover.ts): taken once, then dropped.
+  const [handover] = useState(() => peekHandover(queryClient, arrest.id));
+  useEffect(() => {
+    if (handover) dropHandover(queryClient, arrest.id);
+  }, [handover, queryClient, arrest.id]);
+  const [createdNotice, setCreatedNotice] = useState(handover !== undefined);
   const zone = settings.timeZoneId;
   const clock = settings.timeDisplayFormat;
   const modes = settings;
@@ -238,6 +246,18 @@ function ArrestEditor({
     lock.noteActivity();
     setLinks(update);
   };
+
+  // A create whose follow-up save failed: once editing (?modify=1), the type and charges are staged again, as unsaved
+  // changes the user saves here (spec, "The second step"). Once only.
+  const [unsavedShown, setUnsavedShown] = useState(Boolean(handover?.unsaved));
+  const restaged = useRef(false);
+  useEffect(() => {
+    const unsaved = handover?.unsaved;
+    if (!unsaved || restaged.current || !editing) return;
+    restaged.current = true;
+    if (unsaved.arrestTypeId) form.setValue('arrestTypeId', unsaved.arrestTypeId, { shouldDirty: true });
+    if (unsaved.charges.length > 0) setLinks((l) => ({ ...l, addCharges: [...l.addCharges, ...unsaved.charges] }));
+  }, [handover, editing, form]);
 
   // Mirrors [RequiresPermission(arrest.write)] on the lock and save commands, and the server's refusal to lock or save
   // a closed or archived arrest. An arrest with no linked name can be saved only once one is chosen (NameId is
@@ -454,8 +474,7 @@ function ArrestEditor({
 
   const classic = `/arrests/${arrest.recordNumber}`;
   const bindings = useShortcuts({
-    // The create screen comes with a later slice; until then New opens the classic page.
-    new: mayWrite && !editing ? () => window.location.assign('/arrests/create') : undefined,
+    new: mayWrite && !editing ? () => void navigate({ to: '/arrests/new', search: {} }) : undefined,
     // Also while someone else holds the lock: the server's refusal names them and says whether a take-over is offered.
     modify: mayModify && !editing && !lock.takenOver ? () => void lock.startEditing() : undefined,
     save: editing && !formState.isSubmitting ? () => void submit() : undefined,
@@ -563,6 +582,22 @@ function ArrestEditor({
               ? 'This arrest is no longer there (deleted, or out of your agency). What is on screen is the last copy read'
               : 'Could not refresh the arrest. What is on screen is the last copy read'
           }
+        />
+      )}
+      {createdNotice && handover && (
+        <StatusMessage kind="success" dismissible onDismiss={() => setCreatedNotice(false)}>
+          Arrest #{handover.recordNumber} created.
+          {handover.dropped.length > 0 &&
+            ` Not linked, because they were not found in your agency: ${handover.dropped
+              .map((i) => i.incidentNum || `Incident ${i.recordNumber}`)
+              .join(', ')}.`}
+        </StatusMessage>
+      )}
+      {handover?.unsaved && unsavedShown && (
+        <ProblemMessage
+          error={handover.unsaved.problem}
+          action={`Arrest #${handover.recordNumber} was created, but its arrest type and charges are not saved yet. Save to add them`}
+          onDismiss={() => setUnsavedShown(false)}
         />
       )}
       {saved && linkConflicts.length === 0 && (
