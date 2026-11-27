@@ -14,6 +14,7 @@ import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ErrorSummary, Form, applyServerErrors, serverFieldKey } from '../../components/form';
+import { useEditBaseVersion, useRefreshFromRead } from '../../components/formRefresh';
 import { LockBadge } from '../../components/LockBadge';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
@@ -124,16 +125,10 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
   const { control, handleSubmit, reset, formState, watch } = form;
 
   // A fresh read of the record (after a save, on focus) replaces every value the user has not changed; what they
-  // changed stays. `keepDirtyValues` asks the form's own state when the read lands, not the last render's: a read
-  // landing just as the user types (another window opened, focus came back) must not drop the keystrokes.
-  // `keepDirty` too: without it React Hook Form keeps the changed fields but says the form is clean, and the leave
-  // guard, the version the edit began with and the unsaved-changes notices all follow `isDirty`; `keepErrors`, so the
-  // errors the user is fixing stay. Not while a save is out (`sending`): a reset ends React Hook Form's
-  // `isSubmitting`, which would offer Save again before the save's own answer resets the form.
+  // changed, and the errors they are fixing, stay (formRefresh.ts). Not while a save is out (`sending`): a reset ends
+  // React Hook Form's `isSubmitting`, which would offer Save again before the save's own answer resets the form.
   const [sending, setSending] = useState(false);
-  useEffect(() => {
-    if (!sending) reset(defaults, { keepDirtyValues: true, keepDirty: true, keepErrors: true });
-  }, [defaults, reset, sending]);
+  useRefreshFromRead(form, defaults, { paused: sending });
 
   // Renew the lock on input, as the Blazor page does on activity.
   useEffect(() => {
@@ -319,10 +314,7 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
   // The version the edits on screen began from (#278): while nothing is changed it follows each read, which the form
   // then shows; from the first change it stays, so a save over a version someone saved meanwhile (after a lapse, or
   // a save made while nobody held the lock) is refused with `concurrency` rather than undoing their change.
-  const baseVersion = useRef(name.version);
-  useEffect(() => {
-    if (!unsaved) baseVersion.current = name.version;
-  });
+  const baseVersion = useEditBaseVersion(name.version, unsaved);
   const blocker = useBlocker({
     shouldBlockFn: () => unsaved && !deleted.current,
     enableBeforeUnload: () => unsaved && !deleted.current,
