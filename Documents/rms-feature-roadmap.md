@@ -264,7 +264,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 4.10 | Explicit cross-agency sharing | 4 | L | 3 | Shared names and locations only |
 | 4.11 | Agency-defined custom fields | 4 | L | 4 | Not built |
 | 5.1 | Recently viewed records | 5 | S | 2 | Not built (the dashboard's recent activity lists records changed, not viewed) |
-| 5.2 | Agency logo and header on prints | 5 | S | 2 | Header text is an agency setting (`PrintHeaderText`, 1.7) and a stored logo prints on reports; no screen or route uploads a logo yet |
+| 5.2 | Agency logo and header on prints | 5 | S | 2 | Built with 1.7: header text is an agency setting (`PrintHeaderText`), and the Agency Settings page uploads (PNG or JPEG) and removes the logo that prints on reports (#277) |
 | 5.3 | Per-user hotkey overrides | 5 | S | 1 | Jurisdiction hotkeys only |
 | 5.4 | Dark theme | 5 | S | 1 | In the React app (system, light or dark); not on the classic pages |
 | 5.5 | Pinned or favourite records | 5 | S | 1 | Not built |
