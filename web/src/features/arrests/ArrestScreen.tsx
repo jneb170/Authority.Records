@@ -330,7 +330,23 @@ function ArrestEditor({
     }
   }, [autoModify, autoStarted, canEdit, heldByOther, lock]);
 
+  // The save's own flag: react-hook-form's isSubmitting turns false whenever the form is reset, and the save's own
+  // answer resets it (useRefreshFromRead) while the save still waits for its re-read, so Save and Release would come
+  // back and a second PUT could go out (answered 409 as if someone else had saved).
+  const [saving, setSaving] = useState(false);
+  const savingNow = useRef(false);
   const save = async (values: ArrestFormValues) => {
+    if (savingNow.current) return;
+    savingNow.current = true;
+    setSaving(true);
+    try {
+      await saveOnce(values);
+    } finally {
+      savingNow.current = false;
+      setSaving(false);
+    }
+  };
+  const saveOnce = async (values: ArrestFormValues) => {
     // After a version conflict nothing is sent again from these values: only the newest version can be saved over.
     if (blocked === 'version-conflict') return;
     setSaveError(undefined);
@@ -522,7 +538,7 @@ function ArrestEditor({
     new: mayWrite && !editing ? () => void navigate({ to: '/arrests/new', search: {} }) : undefined,
     // Also while someone else holds the lock: the server's refusal names them and says whether a take-over is offered.
     modify: mayModify && !editing && !lock.takenOver ? () => void lock.startEditing() : undefined,
-    save: editing && !formState.isSubmitting ? () => void submit() : undefined,
+    save: editing && !formState.isSubmitting && !saving ? () => void submit() : undefined,
     release: editing ? () => void release() : undefined,
   });
 
@@ -717,7 +733,7 @@ function ArrestEditor({
         lock={lock}
         holder={holder}
         canEdit={mayModify}
-        isSaving={formState.isSubmitting}
+        isSaving={formState.isSubmitting || saving}
         onRelease={() => void release()}
         shortcuts={{
           modify: showBinding(bindings?.modify),

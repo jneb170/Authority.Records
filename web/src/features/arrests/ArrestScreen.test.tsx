@@ -26,6 +26,11 @@ let user = {
   permissions: ['arrest.read', 'arrest.write', 'charge.read', 'records.read', 'incident.read'],
 };
 let record: Arrest;
+/** When set, a read of the arrest waits for it: the save's re-read held open. */
+let heldRead: Promise<void> | undefined;
+/** When true, the save holds the reads after it open until `releaseRead` is called. */
+let holdReadsAfterSave = false;
+let releaseRead: () => void = () => undefined;
 const saved: unknown[] = [];
 const incA = 'aaaa0000-0000-4000-8000-000000000001';
 const incB = 'aaaa0000-0000-4000-8000-000000000002';
@@ -50,7 +55,10 @@ vi.mock('../../auth/session', () => ({
 }));
 vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
-  arrestQuery: (id: string) => ({ queryKey: ['arrests', 'detail', id], queryFn: () => Promise.resolve(record) }),
+  arrestQuery: (id: string) => ({
+    queryKey: ['arrests', 'detail', id],
+    queryFn: () => (heldRead ? heldRead.then(() => record) : Promise.resolve(record)),
+  }),
   arrestChargesQuery: (id: string) => ({
     queryKey: ['arrests', 'detail', id, 'charges'],
     queryFn: () =>
@@ -138,6 +146,10 @@ vi.mock('./api', async (original) => ({
   }),
   saveArrest: async (_id: string, body: unknown) => {
     saved.push(body);
+    if (holdReadsAfterSave)
+      heldRead = new Promise<void>((r) => {
+        releaseRead = r;
+      });
     if (!(saveAnswer instanceof Error)) return saveAnswer;
     // As the HTTP client does (api/client.ts): every refusal is reported, so a lock refusal reaches the lock.
     if (saveAnswer instanceof ApiProblem) {
@@ -245,6 +257,8 @@ function mount(setup?: (c: QueryClient) => void) {
 describe('the arrest record', () => {
   beforeEach(() => {
     saveAnswer = undefined;
+    heldRead = undefined;
+    holdReadsAfterSave = false;
     acquireAnswer = undefined;
     linkedIncidents = [
       {
@@ -431,6 +445,29 @@ describe('the arrest record', () => {
     await userEvent.click(firstSave());
     await waitFor(() => expect(saved).toHaveLength(1));
     expect(saved[0]).toMatchObject({ arrestNum: 'AR-77', expectedVersion: 'version-1' });
+  });
+
+  it('offers no second Save while the save waits for its re-read, though its answer has reset the form', async () => {
+    saved.length = 0;
+    saveAnswer = { ...base, arrestNum: 'AR-9', version: 'version-2' };
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    const number = screen.getByRole('textbox', { name: 'Arrest number' });
+    await userEvent.clear(number);
+    await userEvent.type(number, 'AR-9');
+    holdReadsAfterSave = true;
+    await userEvent.click(firstSave());
+    await waitFor(() => expect(saved).toHaveLength(1));
+    // The answer is in the cache and the form has been reset to it; the re-read is still out.
+    await waitFor(() => expect(screen.getByRole('button', { name: /Saving/ })).toBeDisabled());
+    await userEvent.keyboard('{Control>}s{/Control}');
+    expect(saved).toHaveLength(1);
+    holdReadsAfterSave = false;
+    heldRead = undefined;
+    releaseRead();
+    expect(await screen.findByText('Saved.')).toBeInTheDocument();
+    expect(saved).toHaveLength(1);
   });
 
   it('after a save, the next save sends the version that save made', async () => {
