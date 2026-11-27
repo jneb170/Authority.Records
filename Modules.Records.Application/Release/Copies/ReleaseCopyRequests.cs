@@ -65,7 +65,10 @@ public sealed record ReleaseClerkSpanDto(int Start, int Length, string ReasonCod
 /// <param name="Value">The value as it would be included; null where the law withholds it or the caller cannot read it.</param>
 /// <param name="Protection"><c>None</c>, <c>Withheld</c>, <c>Pseudonym</c>, <c>NeedsAgeConfirmation</c>, <c>NeedsLocationConfirmation</c> or <c>Unreadable</c>.</param>
 /// <param name="Decision"><c>Included</c>, <c>Withheld</c>, or null while undecided.</param>
-/// <param name="ChangedSinceDecided">Included, and the content is no longer what was decided: it will be undecided again.</param>
+/// <param name="ChangedSinceDecided">
+/// Included, and the element no longer allows it (its content changed, it is now protected, or it now waits for a review
+/// or a confirmation not made): it counts as undecided and is undecided again on the next save.
+/// </param>
 public sealed record ReleaseCopyElementDto(
     string Key,
     string Label,
@@ -145,7 +148,7 @@ public sealed class SetReleaseCopyDecisionsValidator : AbstractValidator<SetRele
         RuleFor(x => x.Id).NotEmpty();
         RuleFor(x => x.Decisions).Cascade(CascadeMode.Stop)
             .NotNull().Must(d => d.Count <= MaxDecisions).WithMessage($"At most {MaxDecisions} decisions at once.");
-        RuleForEach(x => x.Decisions).ChildRules(d =>
+        RuleForEach(x => x.Decisions).NotNull().ChildRules(d =>
         {
             d.RuleFor(x => x.Key).NotEmpty().MaximumLength(ReleaseCopies.ElementKeyMaxLength);
             d.RuleFor(x => x.Decision).Must(v => v is ReleaseCopies.Included or ReleaseCopies.Withheld)
@@ -154,9 +157,10 @@ public sealed class SetReleaseCopyDecisionsValidator : AbstractValidator<SetRele
             d.RuleFor(x => x.Note).MaximumLength(ReleaseCopies.NoteMaxLength);
             d.RuleFor(x => x.Spans).Must(s => s is null || s.Count <= ReleaseCopies.MaxSpansPerElement)
                 .WithMessage($"At most {ReleaseCopies.MaxSpansPerElement} withheld parts in one item.");
+            d.RuleForEach(x => x.Spans).NotNull();
         });
         RuleFor(x => x.Confirmations).Must(c => c is null || c.Count <= MaxDecisions);
-        RuleForEach(x => x.Confirmations).ChildRules(c =>
+        RuleForEach(x => x.Confirmations).NotNull().ChildRules(c =>
         {
             c.RuleFor(x => x.Kind).Must(k => k is ReleaseCopies.AgeConfirmation or ReleaseCopies.LocationConfirmation)
                 .WithMessage($"Use {ReleaseCopies.AgeConfirmation} or {ReleaseCopies.LocationConfirmation}.");
@@ -220,6 +224,8 @@ internal static class CopyRules
     public static IReadOnlyList<ReleaseAgeConfirmation> ConfirmationsShown(ReleaseBuild build, ICurrentUserContext currentUser) =>
         build.RequiredAgeConfirmations.Where(c => c.SwitchedOffModule is null
                 && (!c.Key.StartsWith("person.", StringComparison.Ordinal) || currentUser.HasPermission(Permissions.RecordsRead))
+                // A person listed on a linked arrest or citation: that record's reader who can also read people.
+                && (!c.Key.Contains(".involvement.", StringComparison.Ordinal) || currentUser.HasPermission(Permissions.RecordsRead))
                 && (!c.Key.StartsWith("arrest.", StringComparison.Ordinal) || currentUser.HasPermission(Permissions.ArrestRead))
                 && (!c.Key.StartsWith("citation.", StringComparison.Ordinal) || currentUser.HasPermission(Permissions.CitationRead)))
             .ToList();
@@ -283,7 +289,10 @@ public sealed class CreateReleaseCopyHandler(
         catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException)
         {
             // Two copies started under one request at once took the same number (the unique request and sequence).
-            throw new DbUpdateConcurrencyException("Another copy was started under this request at the same time. Try again.", ex);
+            if (await db.ReleaseCopies.AsNoTracking()
+                    .AnyAsync(c => c.RequestId == found.Id && c.Sequence == sequence && c.Id != copy.Id, cancellationToken))
+                throw new DbUpdateConcurrencyException("Another copy was started under this request at the same time. Try again.", ex);
+            throw;
         }
         return copy.Id;
     }
@@ -367,7 +376,7 @@ public sealed class GetReleaseCopyHandler(
                 decision?.Decision, decision?.ReasonCode, decision?.ReasonLabel, decision?.Note, decision?.Reviewed ?? false,
                 decision?.ClerkSpans().Select(s => new ReleaseClerkSpanDto(s.Start, s.Length, s.ReasonCode)).ToList() ?? [],
                 e.MandatorySpans.Select(s => new ReleaseMandatorySpanDto(s.Start, s.Length, s.ReasonCode, s.Replacement)).ToList(),
-                decision is { IsIncluded: true } && e.Protection != ReleaseProtection.Unreadable && decision.Fingerprint != e.Fingerprint);
+                decision is not null && copy.InclusionLapsed(decision, facts));
         }
 
         var sections = elements.GroupBy(e => e.Section)
@@ -397,8 +406,7 @@ public sealed class GetReleaseCopyHandler(
             build.IncidentId, build.RecordNumber, build.IncidentNumber, build.Refusal, sections, confirmations,
             ReleaseReasons.For(state).Where(r => !r.IsSystem)
                 .Select(r => new ReleaseReasonDto(r.Code, r.Label, r.PrintedCitation, r.NeedsRuling, r.NeedsNote)).ToList(),
-            elements.Count(e => !decisions.ContainsKey(e.Key) || (decisions[e.Key].IsIncluded && e.Protection != ReleaseProtection.Unreadable
-                && decisions[e.Key].Fingerprint != e.Fingerprint)),
+            elements.Count(e => !decisions.TryGetValue(e.Key, out var d) || copy.InclusionLapsed(d, e.Facts)),
             warnings,
             copy.Preparers.Select(p => preparers.GetValueOrDefault(p.UserId, "Unknown user")).ToList(),
             copy.CreatedAtUtc, copy.IssuedAtUtc, copy.DiscardedAtUtc, copy.ContentVersion.ToString());

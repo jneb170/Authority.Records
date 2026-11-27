@@ -374,12 +374,20 @@ public sealed class ReleaseCopy : AggregateRoot, IMultiTenant, IAgencyOwned, ICo
         // them as one Unreadable element) is left as it is: the issue rebuilds the elements with the issuer's
         // permissions and checks every one. An inclusion of an element no longer on the record is dropped.
         _decisions.RemoveAll(d => d.IsIncluded && (elements.TryGetValue(d.ElementKey, out var facts)
-            ? facts.Protection != ReleaseProtection.Unreadable
-              && (d.Fingerprint != facts.Fingerprint
-                  || (facts.IsFreeText && !d.Reviewed)
-                  || (facts.Protection is ReleaseProtection.NeedsAgeConfirmation or ReleaseProtection.NeedsLocationConfirmation && !IsConfirmed(facts)))
+            ? InclusionLapsed(d, facts)
             : !HiddenBySection(d.ElementKey, elements)));
     }
+
+    /// <summary>
+    /// An inclusion the element no longer allows: its content changed, it is now protected, its free text was not
+    /// reviewed, or the confirmation it now waits for is not made. Unknown for an element the caller cannot read.
+    /// </summary>
+    public bool InclusionLapsed(ReleaseCopyDecision decision, ReleaseElementFacts facts) =>
+        decision.IsIncluded && facts.Protection != ReleaseProtection.Unreadable
+        && (facts.Protection == ReleaseProtection.Withheld
+            || decision.Fingerprint != facts.Fingerprint
+            || (facts.IsFreeText && !decision.Reviewed)
+            || (facts.Protection is ReleaseProtection.NeedsAgeConfirmation or ReleaseProtection.NeedsLocationConfirmation && !IsConfirmed(facts)));
 
     private static bool HiddenBySection(string key, IReadOnlyDictionary<string, ReleaseElementFacts> elements) =>
         ReleaseCopies.SectionOf(key) is { } section

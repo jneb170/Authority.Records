@@ -61,6 +61,19 @@ public sealed class ReleaseCopyFlowTests : MasterIndexHarness
         return new Report(incidentId, request.Id, involvements);
     }
 
+    /// <summary>Gives the incident a location (the incident query reads its projection, so the read models are rebuilt).</summary>
+    private async Task SetIncidentLocationAsync(Guid incidentId)
+    {
+        var locationId = await CreateLocationAsync("Marigold Ct", "Austin");
+        await using (var db = CreateDb())
+        {
+            var incident = await db.Incidents.SingleAsync(i => i.Id == incidentId);
+            db.Entry(incident).Property(nameof(Incident.LocationId)).CurrentValue = locationId;
+            await db.SaveChangesAsync();
+        }
+        await Send(new RebuildReadModelsCommand());
+    }
+
     private Task<Guid> CopyAsync(Report report, string kind = ReleaseCopies.Report) =>
         Send(new CreateReleaseCopyCommand(report.RequestId, report.IncidentId, kind));
 
@@ -112,13 +125,15 @@ public sealed class ReleaseCopyFlowTests : MasterIndexHarness
         Assert.False(await db.ReleaseCopies.AnyAsync(c => c.RecordId == report.IncidentId));
     }
 
-    private async Task ArrestAsync(Report report, DateTime? dob, string number)
+    private async Task<Guid> ArrestAsync(Report report, DateTime? dob, string number, string last = "Arrestedson", string first = "Lee")
     {
         long recordNumber;
         await using (var db = CreateDb())
             recordNumber = await db.Incidents.Where(i => i.Id == report.IncidentId).Select(i => i.RecordNumber).SingleAsync();
-        var nameId = await CreateNameAsync("Arrestedson", "Lee", dob);
+        var nameId = await CreateNameAsync(last, first, dob);
         await Send(new CreateArrestCommand(nameId, DateTime.UtcNow.Date.AddDays(-2).AddHours(10), [recordNumber], number));
+        await using var read = CreateDb();
+        return await read.Arrests.Where(a => a.NameId == nameId).Select(a => a.Id).SingleAsync();
     }
 
     [Fact]
@@ -155,7 +170,7 @@ public sealed class ReleaseCopyFlowTests : MasterIndexHarness
     public async Task An_arrested_person_of_unknown_age_while_arrests_are_switched_off_blocks_the_copy_and_says_why()
     {
         var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"));
-        await ArrestAsync(report, null, "AR-26-REL3"); // no date of birth
+        await ArrestAsync(report, null, "AR-26-REL4"); // no date of birth
         var copyId = await CopyAsync(report);
         var arrestKey = Assert.Single((await WorkbenchAsync(copyId)).RequiredConfirmations).Key;
         Assert.StartsWith("arrest.", arrestKey);
@@ -204,8 +219,9 @@ public sealed class ReleaseCopyFlowTests : MasterIndexHarness
         var copyId = await CopyAsync(report);
 
         var needed = Assert.Single((await WorkbenchAsync(copyId)).RequiredConfirmations);
-        Assert.Equal(($"citation.{citationId}", false), (needed.Key, needed.Confirmed));
-        await DecideAsync(copyId, [], [new(ReleaseCopies.AgeConfirmation, $"citation.{citationId}")]);
+        // Tied to the person the citation names: pointed at someone else, it asks again.
+        Assert.Equal(($"citation.{citationId}.name.{cited:N}", false), (needed.Key, needed.Confirmed));
+        await DecideAsync(copyId, [], [new(ReleaseCopies.AgeConfirmation, needed.Key)]);
         Assert.True(Assert.Single((await WorkbenchAsync(copyId)).RequiredConfirmations).Confirmed);
 
         // Without citation.read the clerk learns only that a linked record they cannot read needs one.
@@ -249,6 +265,111 @@ public sealed class ReleaseCopyFlowTests : MasterIndexHarness
         var full = await WorkbenchAsync(await Send(new CreateReleaseCopyCommand(request.Id, incidentId, ReleaseCopies.Report)));
         Assert.Equal(nameof(ReleaseProtection.Withheld), Element(full, $"person.{suspect}.name").Protection);
         Assert.Null(Element(full, $"person.{suspect}.dob").Value);
+    }
+
+    [Fact]
+    public async Task The_people_listed_on_a_linked_arrest_are_protected_too()
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"));
+        var arrestId = await ArrestAsync(report, Adult, "AR-26-REL5");
+        var child = await CreateNameAsync("Arrestchild", "Wren", YearsAgo(9));
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Arrest, arrestId, child,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, report.IncidentId, "Original", "Wren Arrestchild was found at the scene."));
+
+        // A child victim on the arrest: their name is withheld from the incident's free text.
+        var copy = await WorkbenchAsync(await CopyAsync(report));
+        var narrative = copy.Sections.Single(s => s.Title == IncidentReleaseBuilder.Narratives).Elements.Single();
+        Assert.Contains(narrative.MandatorySpans, s => narrative.Value!.Substring(s.Start, s.Length).Contains("Arrestchild"));
+
+        // A juvenile in an offender role on the arrest refuses the copy (D12(a)).
+        var teen = await CreateNameAsync("Arrestsuspect", "Kit", YearsAgo(15));
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Arrest, arrestId, teen,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Suspect")));
+        Assert.Equal("release.juvenile", (await Assert.ThrowsAsync<DomainException>(() => CopyAsync(report))).Code);
+    }
+
+    [Fact]
+    public async Task A_victim_arrested_on_the_report_is_judged_as_a_child_from_every_recorded_birth_date()
+    {
+        // The name record has no date of birth; the arrest's copy says 17: a child victim (under 18), not refused (17+).
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"));
+        var arrestId = await ArrestAsync(report, YearsAgo(17).AddDays(-30), "AR-26-REL6", "Teenvictim", "Robin");
+        await using (var db = CreateDb())
+        {
+            var arrested = await db.Arrests.Where(a => a.Id == arrestId).Select(a => a.NameId).SingleAsync();
+            var name = await db.Names.SingleAsync(n => n.Id == arrested);
+            db.Entry(name).Property(nameof(Name.DateOfBirth)).CurrentValue = null;
+            await db.SaveChangesAsync();
+            var victimRole = await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim");
+            await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, report.IncidentId, arrested!.Value, victimRole));
+        }
+
+        var copy = await WorkbenchAsync(await CopyAsync(report, ReleaseCopies.BasicInformation));
+        var arrest = copy.Sections.Single(s => s.Title == IncidentReleaseBuilder.Arrests).Elements;
+        Assert.All(arrest.Where(e => e.Label.EndsWith("person") || e.Label.Contains("age")), e =>
+        {
+            Assert.Equal(nameof(ReleaseProtection.Withheld), e.Protection);
+            Assert.NotEqual(ReleaseCopies.Included, e.Decision);
+        });
+        IdentifierLeakAssert.NotInJson(JsonSerializer.Serialize(copy), ["Teenvictim"]);
+    }
+
+    [Fact]
+    public async Task A_victim_of_unknown_age_arrested_on_the_report_needs_the_child_confirmation_on_the_arrest()
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"));
+        var arrestId = await ArrestAsync(report, null, "AR-26-REL7", "Ageless", "Sky");
+        await using (var db = CreateDb())
+        {
+            var arrested = await db.Arrests.Where(a => a.Id == arrestId).Select(a => a.NameId).SingleAsync();
+            await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, report.IncidentId, arrested!.Value,
+                await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
+        }
+        var copyId = await CopyAsync(report);
+        var copy = await WorkbenchAsync(copyId);
+        var person = Element(copy, $"arrest.{arrestId}.person");
+        Assert.Equal(nameof(ReleaseProtection.NeedsAgeConfirmation), person.Protection);
+        Assert.EndsWith(".child", person.ConfirmationKey);
+
+        // Confirming "not a juvenile" for the arrest is not "not a child": the name still cannot be included.
+        var juvenile = Assert.Single(copy.RequiredConfirmations).Key;
+        await DecideAsync(copyId, [], [new(ReleaseCopies.AgeConfirmation, juvenile)]);
+        Assert.Equal("release.confirmation-needed", (await Assert.ThrowsAsync<DomainException>(() =>
+            DecideAsync(copyId, [Include($"arrest.{arrestId}.person")]))).Code);
+        await DecideAsync(copyId, [Include($"arrest.{arrestId}.person")], [new(ReleaseCopies.AgeConfirmation, person.ConfirmationKey!)]);
+    }
+
+    [Fact]
+    public async Task A_preparer_who_cannot_read_the_people_cannot_judge_the_location_while_anyone_is_protected()
+    {
+        var report = await ReportAsync(("Childvictim", "Ada", YearsAgo(9), "Victim"));
+        await SetIncidentLocationAsync(report.IncidentId);
+        ActWith(new HashSet<string>(Clerk.Except([Permissions.RecordsRead])));
+
+        var location = Element(await WorkbenchAsync(await CopyAsync(report)), "incident.location");
+        Assert.Equal(nameof(ReleaseProtection.Unreadable), location.Protection);
+        Assert.Null(location.Value);
+        Assert.DoesNotContain("protected", location.ProtectionNote ?? "", StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task An_inclusion_the_element_no_longer_allows_shows_as_changed_and_undecided_before_the_next_save()
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"));
+        await SetIncidentLocationAsync(report.IncidentId);
+        var copyId = await CopyAsync(report);
+        await DecideAsync(copyId, [Include("incident.location")]);
+        var before = await WorkbenchAsync(copyId);
+        Assert.False(Element(before, "incident.location").ChangedSinceDecided);
+
+        // A child victim is added: the location now waits for the clerk's confirmation.
+        var child = await CreateNameAsync("Childvictim", "Ada", YearsAgo(9));
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, report.IncidentId, child,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
+        var after = await WorkbenchAsync(copyId);
+        Assert.True(Element(after, "incident.location").ChangedSinceDecided);
+        Assert.Equal(before.Undecided + 1 + 5, after.Undecided); // the location, and the child's five elements
     }
 
     [Fact]
