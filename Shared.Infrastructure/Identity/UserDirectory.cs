@@ -46,7 +46,8 @@ public sealed class UserDirectory(IServiceScopeFactory scopes) : IUserDirectory
                     string.IsNullOrWhiteSpace(name) ? (u.Email ?? u.UserName ?? u.Id) : name,
                     u.Email,
                     u.IsActive,
-                    RoleNames.All.Where(held.Contains).ToArray());
+                    RoleNames.All.Where(held.Contains).ToArray(),
+                    HasName: !string.IsNullOrWhiteSpace(name));
             })
             .OrderBy(u => u.DisplayName, StringComparer.OrdinalIgnoreCase)
             .ToList();

@@ -110,9 +110,12 @@ else
                                 <a href="@($"/names/{side.RecordNumber}")" target="_blank" rel="noopener">@side.DisplayName</a>
                                 <span class="text-muted small">@(side.DateOfBirth is { } dob ? $" · born {dob:MM/dd/yyyy}" : "")</span>
                             </div>
-                            <div class="text-muted small mt-1">
-                                In your agency: @side.Arrests arrests, @side.Citations citations, @side.Filings filings,
-                                @side.Involvements report involvements, @side.NibrsSegments NIBRS victims and offenders.
+                            <div class="text-muted small mt-1" data-merge-counts="@side.RecordNumber">
+                                @* Only the record types the reviewer can read (roadmap 1.3): a withheld count is null and not shown. *@
+                                @if (LinkedCounts(side) is { Length: > 0 } counts)
+                                {
+                                    <text>In your agency: @counts.</text>
+                                }
                                 @side.Photos photos, @side.DetailRows detail rows.
                             </div>
                         </div>
@@ -224,6 +227,21 @@ else
     private bool _confirm;
     private string? _error;
     private MergeNamesResult? _result;
+
+    /// <summary>
+    /// "2 arrests, 0 citations, …" for the record types the reviewer can read; empty when they can read none. A count
+    /// the server withheld (null) is left out, never shown as 0 (roadmap 1.3, as NameLinksPanel lists only readable kinds).
+    /// </summary>
+    internal static string LinkedCounts(NameMergeSideDto side) => string.Join(", ", new (int? Count, string Kind)[]
+        {
+            (side.Arrests, "arrests"),
+            (side.Citations, "citations"),
+            (side.Filings, "filings"),
+            (side.Involvements, "report involvements"),
+            (side.NibrsSegments, "NIBRS victims and offenders"),
+        }
+        .Where(c => c.Count.HasValue)
+        .Select(c => $"{c.Count} {c.Kind}"));
 
     private NameMergeSideDto SurvivorSide => _preview!.First.NameId == _survivorId ? _preview.First : _preview.Second;
     private NameMergeSideDto RetiredSide => _preview!.First.NameId == _survivorId ? _preview.Second : _preview.First;

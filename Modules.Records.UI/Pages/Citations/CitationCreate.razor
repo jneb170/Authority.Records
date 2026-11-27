@@ -20,7 +20,7 @@
 <div class="page-header record-page-header">
     <div>
         <h1 class="page-header-title"><i class="bi bi-file-earmark-text-fill"></i> New Citation</h1>
-        <div class="page-header-sub">Create a citation record and connect it to the related incident when applicable.</div>
+        <div class="page-header-sub">@(CanReadIncidents ? "Create a citation record and connect it to the related incident when applicable." : "Create a citation record.")</div>
     </div>
 </div>
 
@@ -35,7 +35,7 @@
         <div class="card-body">
             <div class="record-form-header">
                 <h6 class="card-title">Citation Details</h6>
-                <p class="record-form-note">Record the enforcement details first, then link the citation to the related incident when case association is needed.</p>
+                <p class="record-form-note">@(CanReadIncidents ? "Record the enforcement details first, then link the citation to the related incident when case association is needed." : "Record the enforcement details.")</p>
             </div>
             <div class="record-grid-2">
                 <div class="mb-0 record-field-span-2">
@@ -60,9 +60,10 @@
                         </button>
                     </div>
                 </div>
-                @if (_incidents is not null && _incidents.Any())
+                @* Incidents only for a reader of them (roadmap 1.3); the server drops any sent by anyone else. *@
+                @if (CanReadIncidents && _incidents is not null && _incidents.Any())
                 {
-                    <div class="mb-0 record-field-span-2">
+                    <div class="mb-0 record-field-span-2" data-field="incident-links">
                         <label for="citation-create-link-to-incident-optional" class="form-label">Link to Incident <span class="text-muted">(optional)</span></label>
                         <select id="citation-create-link-to-incident-optional" class="form-select" multiple @onchange="OnIncidentSelectionChanged">
                             @foreach (var i in _incidents)
@@ -110,14 +111,7 @@
         <button type="submit" class="btn btn-primary" disabled="@(_submitting || !CanCreateAgencyOwnedRecord)">
             @(_submitting ? "Creating…" : "Create Citation")
         </button>
-        @if (IncidentRecordNumber.HasValue)
-        {
-            <a class="btn btn-secondary" href="/incidents/@IncidentRecordNumber">Cancel</a>
-        }
-        else
-        {
-            <a class="btn btn-secondary" href="/citations">Cancel</a>
-        }
+        <a class="btn btn-secondary" href="@CancelUrl">Cancel</a>
     </div>
 </EditForm>
 </div>
@@ -160,8 +154,10 @@
             ? null
             : "No active agency is available. Record creation is disabled until an administrator assigns you a default agency and agency access.";
 
-    private string CancelUrl =>
-        IncidentRecordNumber.HasValue ? $"/incidents/{IncidentRecordNumber}" : "/citations";
+    /// <summary>Incidents are shown only to a reader of them (roadmap 1.3); the server drops any sent by anyone else.</summary>
+    private bool CanReadIncidents => CurrentUser.HasPermission(Permissions.IncidentRead);
+
+    private string CancelUrl => IncidentReturnLinks.Or(IncidentRecordNumber, CanReadIncidents, "/citations");
 
     private static DateTime TruncateToMinute(DateTime value) => value.AddTicks(-(value.Ticks % TimeSpan.TicksPerMinute));
 
@@ -211,9 +207,10 @@
         _agencySelectionLock ??= ActiveAgencyContext.AcquireSelectionLock();
         await ActiveAgencyContext.EnsureLoadedAsync();
         // The incident picker lists incidents, so a user who cannot read them gets none (roadmap 1.3).
-        _incidents = CurrentUser.HasPermission(Permissions.IncidentRead) ? await IncidentService.GetByJurisdictionAsync() : [];
+        _incidents = CanReadIncidents ? await IncidentService.GetByJurisdictionAsync() : [];
 
-        if (IncidentRecordNumber.HasValue)
+        // Pre-select the incident it was opened from, when the user can read it; the server would drop it otherwise.
+        if (IncidentReturnLinks.FromReadableIncident(IncidentRecordNumber, CanReadIncidents))
         {
             _selectedIncidentRecordNumbers.Clear();
             _selectedIncidentRecordNumbers.Add(IncidentRecordNumber.Value);
@@ -261,7 +258,7 @@
             var recordNumber = await CitationService.CreateAsync(
                 _vm.Description,
                 _vm.IssueDate,
-                _selectedIncidentRecordNumbers.AsReadOnly(),
+                CanReadIncidents ? _selectedIncidentRecordNumbers.AsReadOnly() : [],
                 _vm.CitationNum,
                 // #134: the zone the time was entered in, the answer to any prompt, and "time unknown".
                 AgencyTimeZone.IanaId(Clock.TimeZone),
@@ -277,10 +274,7 @@
                     await ChargeService.LinkToCitationAsync(citation.Id, charge.Id);
             }
 
-            if (IncidentRecordNumber.HasValue)
-                Nav.NavigateTo($"/incidents/{IncidentRecordNumber}");
-            else
-                Nav.NavigateTo($"/citations/{recordNumber}?autoModify=true");
+            Nav.NavigateTo(IncidentReturnLinks.Or(IncidentRecordNumber, CanReadIncidents, $"/citations/{recordNumber}?autoModify=true"));
         }
         catch (Exception ex)
         {

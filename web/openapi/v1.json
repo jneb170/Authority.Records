@@ -13873,7 +13873,7 @@
             "description": "OK"
           }
         },
-        "summary": "One incident. A deleted incident still opens, read-only, with isDeleted set",
+        "summary": "One incident. A deleted incident opens, read-only with isDeleted set, only for those who may restore it",
         "tags": [
           "Incidents"
         ]

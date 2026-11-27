@@ -22,7 +22,7 @@ public sealed class ReadModelAuditTimestampTests
 
         model.ApplyLocationChanged(Guid.NewGuid());
         model.ApplyOccurredOnChanged(createdAt.AddDays(-1));
-        model.IncrementArrestCount();
+        model.ApplyLinkCounts(arrestCount: 1, citationCount: 0);
         model.ApplyModifiedAudit(null, null, createdAt);
 
         Assert.Equal(createdAt, model.UpdatedAtUtc);

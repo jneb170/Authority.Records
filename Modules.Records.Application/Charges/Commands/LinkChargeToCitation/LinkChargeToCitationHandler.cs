@@ -25,8 +25,10 @@ public sealed class LinkChargeToCitationHandler : IRequestHandler<LinkChargeToCi
         _ = await _dbContext.Citations.FirstOrDefaultAsync(c => c.Id == request.CitationId, cancellationToken)
             ?? throw new InvalidOperationException("Citation not found.");
 
-        var charge = await _dbContext.Charges.FirstOrDefaultAsync(c => c.Id == request.ChargeId, cancellationToken)
-            ?? throw new InvalidOperationException("Charge not found.");
+        // The agency's own catalog only (roadmap 1.3, D32): another agency's charge is not found.
+        var agencyId = _tenantProvider.GetAgencyId();
+        var charge = await _dbContext.Charges.FirstOrDefaultAsync(c => c.Id == request.ChargeId && c.AgencyId == agencyId, cancellationToken)
+            ?? throw new InvalidOperationException(ChargeAvailability.NotFoundMessage);
 
         if (!charge.IsActive)
             throw new InvalidOperationException("Only active charges can be linked.");
@@ -41,7 +43,7 @@ public sealed class LinkChargeToCitationHandler : IRequestHandler<LinkChargeToCi
         if (alreadyLinked)
             return;
 
-        await ChargeAvailability.EnsureOfferedAsync(_dbContext, _tenantProvider.GetAgencyId(), [charge], cancellationToken);
+        await ChargeAvailability.EnsureOfferedAsync(_dbContext, agencyId, [charge], cancellationToken);
 
         _dbContext.CitationChargeLinks.Add(new CitationChargeLink(jurisdictionId, request.CitationId, request.ChargeId, userId));
         await _dbContext.SaveChangesAsync(cancellationToken);

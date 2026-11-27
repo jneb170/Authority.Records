@@ -12,6 +12,8 @@ public sealed class ArrestsMustBeFinalizedInvariant : IDomainInvariant<IncidentC
 
         if (unfinalized.Count == 0)
             return DomainInvariantResult.Valid();
+        if (!context.ReadBy.CanReadArrests)
+            return WithheldLinkedRecords.Fail();
 
         return DomainInvariantResult.Fail(
             Code,

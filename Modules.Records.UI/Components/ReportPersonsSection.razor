@@ -102,7 +102,15 @@
                                 <tr>
                                     <td class="text-nowrap">@RoleText(p)</td>
                                     <td>
-                                        <a href="/names/@p.NameRecordNumber">@(p.Snapshot?.DisplayName ?? $"Name No. {p.NameRecordNumber}")</a>
+                                        @if (p.NameRecordNumber is { } nameNumber)
+                                        {
+                                            <a href="/names/@nameNumber">@(p.Snapshot?.DisplayName ?? $"Name No. {nameNumber}")</a>
+                                        }
+                                        else
+                                        {
+                                            @* A deleted name record the reader may not see (roadmap 1.3, D30): the report's own copy, unlinked. *@
+                                            @(p.Snapshot?.DisplayName ?? "Deleted name record")
+                                        }
                                         @if (p.Snapshot?.IsUnidentified == true)
                                         {
                                             <span class="badge text-bg-secondary ms-1">Unidentified</span>
@@ -204,7 +212,9 @@
                                                 <dd class="col-sm-9">
                                                     @if (p.Snapshot is { } copy)
                                                     {
-                                                        @($"From name No. {copy.SourceNameRecordNumber} on {Clock.Format(copy.CapturedAtUtc, Clock.DateTimePattern, withZone: true)}")
+                                                        @(copy.SourceNameRecordNumber is { } source
+                                                            ? $"From name No. {source} on {Clock.Format(copy.CapturedAtUtc, Clock.DateTimePattern, withZone: true)}"
+                                                            : $"From a name record since deleted, on {Clock.Format(copy.CapturedAtUtc, Clock.DateTimePattern, withZone: true)}")
                                                     }
                                                     else
                                                     {

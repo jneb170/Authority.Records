@@ -183,6 +183,25 @@ public sealed class ProtectionOrderFlowTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task A_deleted_names_orders_are_not_found_by_a_reader_who_may_not_see_deleted_names()
+    {
+        // Roadmap 1.3, D30: a deleted name is not found, nor are the orders that name it, as for its other links.
+        var restrained = await CreateNameAsync("Roe", "Russ");
+        var victim = await CreateNameAsync("Doe", "Joy");
+        await CreateOrderAsync(restrained, victim);
+        var deleter = new HashSet<string>(Officer) { Permissions.NameDelete };
+        ActWith(deleter);
+        await Send(new Modules.Records.Application.Names.Commands.SoftDeleteName.SoftDeleteNameCommand(victim));
+
+        ActWith(Officer);
+        Assert.Empty(await Send(new GetProtectionOrdersForNameQuery(victim)));
+        Assert.Single(await Send(new GetProtectionOrdersForNameQuery(restrained)));
+
+        ActWith(deleter);
+        Assert.Single(await Send(new GetProtectionOrdersForNameQuery(victim)));
+    }
+
+    [Fact]
     public async Task The_order_shows_on_both_persons_name_records()
     {
         var restrained = await CreateNameAsync("Roe", "Russ");
