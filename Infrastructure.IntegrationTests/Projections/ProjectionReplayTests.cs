@@ -467,21 +467,81 @@ public sealed class ProjectionReplayTests : IDisposable
         var name = NewName("Rebuilt");
         var incident = NewIncident("Rebuilt after the names");
         await SaveAsync(db => { db.Names.Add(name); db.Incidents.Add(incident); });
+        var oldKeys = await LastNameKeysAsync();
+        Assert.NotEmpty(oldKeys);
 
         // The rebuild has read the names and cleared the rows, and is about to add them, when a rename commits: its sync
-        // finds no row and adds the renamed one first.
+        // finds no row and adds the renamed one first, and its match-key projection writes the new name's keys.
         _beforeReadModelWrite.Arm(
             context => context.ChangeTracker.Entries<NameReadModel>()
                 .Any(e => e.State == EntityState.Added && e.Entity.Id == name.Id),
-            () => SaveAsync(async db => Rename(await db.Names.SingleAsync(n => n.Id == name.Id), "Renamed meanwhile")));
+            () => SaveAsync(async db => Rename(await db.Names.SingleAsync(n => n.Id == name.Id), "Okafor")));
         await RebuildAsync();
 
         Assert.True(_beforeReadModelWrite.Fired, "the rename committed during the rebuild");
-        // The rebuild kept the newer row rather than put back the name it had read.
-        Assert.Equal("Renamed meanwhile",
+        // The rebuild kept the newer row rather than put back the name it had read, and the renamed name's keys rather
+        // than add the old name's beside them.
+        Assert.Equal("Okafor",
             await ReadAsync(db => db.NameReadModels.Where(r => r.Id == name.Id).Select(r => r.LastOrBusinessName).SingleAsync()));
+        var keys = await LastNameKeysAsync();
+        Assert.NotEmpty(keys);
+        Assert.Empty(keys.Intersect(oldKeys));
         // The types after the names were rebuilt too.
         Assert.Equal("Rebuilt after the names", await IncidentReadModelDescriptionAsync(incident.Id));
+
+        Task<List<string>> LastNameKeysAsync() => ReadAsync(db => db.NameMatchKeyReadModels
+            .Where(k => k.NameId == name.Id).Select(k => k.LastNameKey).Distinct().ToListAsync());
+    }
+
+    [Fact]
+    public async Task A_photo_moved_while_the_rebuild_runs_stays_with_its_new_owner()
+    {
+        var retired = NewName("Retired");
+        var survivor = NewName("Survivor");
+        var photo = NewMugshot("front");
+        await SaveAsync(db => { db.Names.Add(retired); db.Names.Add(survivor); db.Mugshots.Add(photo); });
+        var link = new MugshotLink(_jurisdictionId, photo.Id, MugshotOwnerTypes.Name, retired.Id, _userId, isPrimary: true, displayOrder: 0);
+        await SaveAsync(db => db.MugshotLinks.Add(link));
+
+        // The rebuild has read the photo links and is adding the photos when a merge moves the photo to the survivor:
+        // the move's projection adds its link row, under the survivor, before the rebuild adds the one it read.
+        _beforeReadModelWrite.Arm(
+            context => context.ChangeTracker.Entries<MugshotReadModel>()
+                .Any(e => e.State == EntityState.Added && e.Entity.Id == photo.Id),
+            () => SaveAsync(async db => (await db.MugshotLinks.SingleAsync(l => l.Id == link.Id))
+                .MoveToOwner(survivor.Id, isPrimary: true, displayOrder: 0, _userId)));
+        await RebuildAsync();
+
+        Assert.True(_beforeReadModelWrite.Fired, "the photo moved during the rebuild");
+        Assert.Equal(survivor.Id,
+            await ReadAsync(db => db.MugshotLinkReadModels.Where(r => r.Id == link.Id).Select(r => r.OwnerId).SingleAsync()));
+    }
+
+    [Fact]
+    public async Task A_photo_unlinked_while_the_rebuild_runs_is_not_written_back()
+    {
+        var name = NewName("Unlinked");
+        var photo = NewMugshot("front");
+        await SaveAsync(db => { db.Names.Add(name); db.Mugshots.Add(photo); });
+        var link = new MugshotLink(_jurisdictionId, photo.Id, MugshotOwnerTypes.Name, name.Id, _userId, isPrimary: true, displayOrder: 0);
+        await SaveAsync(db => db.MugshotLinks.Add(link));
+
+        // The rebuild has read the photo links (for the names' photos) and is adding the names when the photo is
+        // unlinked: its projection finds no link row to remove, the rebuild having cleared them.
+        _beforeReadModelWrite.Arm(
+            context => context.ChangeTracker.Entries<NameReadModel>()
+                .Any(e => e.State == EntityState.Added && e.Entity.Id == name.Id),
+            () => SaveAsync(async db =>
+            {
+                var unlinked = await db.MugshotLinks.SingleAsync(l => l.Id == link.Id);
+                unlinked.Unlink(_userId);
+                db.MugshotLinks.Remove(unlinked);
+            }));
+        await RebuildAsync();
+
+        Assert.True(_beforeReadModelWrite.Fired, "the photo was unlinked during the rebuild");
+        Assert.False(await ReadAsync(db => db.MugshotLinkReadModels.AnyAsync(r => r.Id == link.Id)));
+        Assert.Null(await ReadAsync(db => db.NameReadModels.Where(r => r.Id == name.Id).Select(r => r.PrimaryMugshotUrl).SingleAsync()));
     }
 
     [Fact]
