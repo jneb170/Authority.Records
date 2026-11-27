@@ -44,7 +44,10 @@ public sealed class RecordVersionBehavior<TRequest, TResponse>(IServiceProvider 
         if (!Applies || response is null)
             return response;
 
-        var db = services.GetRequiredService<IApplicationDbContext>();
+        // A leased context, disposed with this answer: a transient one resolved from the request's scope would live as
+        // long as a Blazor circuit (as RecordLockStateResolver leases its own).
+        await using var lease = services.GetRequiredService<IApplicationDbContextFactory>().Create();
+        var db = lease.Context;
         object? stamped = response switch
         {
             IncidentDto one => (await StampAsync(db.Incidents, [one], i => i.Id, (i, v) => i with { Version = v }, cancellationToken))[0],

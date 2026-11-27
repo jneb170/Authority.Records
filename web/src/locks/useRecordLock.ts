@@ -206,6 +206,14 @@ export function useRecordLock(
     // After a take-over of this user's lock, edit again only from the newest version (stopEditing first): a save
     // replaces every field, so the values left on screen would put stale data over the new holder's work.
     if (from === 'lost' && problemRef.current?.problem.takenOver) return false;
+    const forRecord = liveRecord.current;
+    // The screen was left (or moved to another record) while the lock was asked for: the release on leaving ran before
+    // the lock was this tab's, so let go of it here rather than hold it until it lapses.
+    const left = () => {
+      if (liveRecord.current === forRecord) return false;
+      void routesRef.current.release().catch(() => undefined);
+      return true;
+    };
     setProblem(undefined);
     setMode('acquiring');
     if (from === 'lapsed' || from === 'lost') {
@@ -214,6 +222,7 @@ export function useRecordLock(
       // released, this Modify would be granted and the values on screen would be saved over theirs.
       try {
         await routesRef.current.renew();
+        if (left()) return false;
         acquiredHere.current = true; // still this user's: carry on editing
         announce('editing');
         extend();
@@ -237,6 +246,7 @@ export function useRecordLock(
     }
     try {
       await routesRef.current.acquire();
+      if (left()) return false;
       acquiredHere.current = true;
       announce('editing');
       extend();

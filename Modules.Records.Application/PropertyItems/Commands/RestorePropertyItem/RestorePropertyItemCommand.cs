@@ -19,11 +19,13 @@ public sealed class RestorePropertyItemHandler : IRequestHandler<RestoreProperty
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly ICaseAssigneeDirectory _directory;
 
-    public RestorePropertyItemHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider)
+    public RestorePropertyItemHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICaseAssigneeDirectory directory)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
+        _directory = directory;
     }
 
     public async Task<IReadOnlyList<PropertyMatchCandidateDto>> Handle(RestorePropertyItemCommand request, CancellationToken cancellationToken)
@@ -41,6 +43,8 @@ public sealed class RestorePropertyItemHandler : IRequestHandler<RestoreProperty
 
         var scored = await new PropertyMatchFinder(_dbContext).FindAsync(
             jurisdictionId, PropertyMatchFinder.ProfileOf(item), item.Id, cancellationToken);
-        return scored.Take(PropertyMatchFinder.MaxCandidatesReturned).Select(PropertyMatchFinder.ToDto).ToList();
+        return await PropertyStolenNotices.WithNoticesAsync(_dbContext, _directory,
+            scored.Take(PropertyMatchFinder.MaxCandidatesReturned).Select(PropertyMatchFinder.ToDto),
+            _tenantProvider.GetAgencyId(), cancellationToken);
     }
 }

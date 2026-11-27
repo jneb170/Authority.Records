@@ -5,27 +5,25 @@ using Modules.Records.Application.DTOs;
 namespace Modules.Records.Application.Names.Validators;
 
 /// <summary>
-/// A person or business as they were on a record (a citation's defendant), held to the name's rules: its type, the
-/// widths of the snapshot's columns, the SSN, height and weight, and the dates of birth and death (1.25 slice C). The
-/// record pages bound these with their inputs; an API client is not behind them. Used as a child validator, so a
-/// failure is keyed by the parent's property (<c>AtTimeOfName.SocialSecurityNumber</c>).
+/// A person or business as they were on a record (an arrest's arrestee, a citation's defendant): what a name holds,
+/// under the name's rules, each text no wider than the snapshot's column (1.25 slice B for arrests, PR 6 for
+/// citations). The pages' inputs bounded these; a client is not behind them. The two snapshot tables have the same
+/// widths (<c>ArrestNameSnapshotConfiguration</c>, <c>CitationNameSnapshotConfiguration</c>).
 /// </summary>
-/// <remarks>
-/// Internal, so the assembly scan does not register it as a request's validator. The arrest save's validator states
-/// the same rules inline (1.25 slice B).
-/// </remarks>
-internal sealed class NameSnapshotInputValidator : AbstractValidator<NameSnapshotInput>
+public sealed class NameSnapshotInputValidator : AbstractValidator<NameSnapshotInput>
 {
     public NameSnapshotInputValidator(IAgencyWallClock agencyClock)
     {
-        RuleFor(x => x.NameType).NotEmpty().WithMessage("At Time Of name type is required.");
-        RuleFor(x => x.LastOrBusinessName).NotEmpty().WithMessage("At Time Of last or business name is required.");
+        RuleFor(x => x.NameType)
+            .NotEmpty().WithMessage("At Time Of name type is required.");
+
+        RuleFor(x => x.LastOrBusinessName)
+            .NotEmpty().WithMessage("At Time Of last or business name is required.");
 
         this.AddNameTypeRule(x => x.NameType);
         this.AddIdentityLengthRules(x => x.PlaceOfBirth, x => x.FbiNumber, x => x.LocalNumber);
         this.AddBirthNotInFutureRule(x => x.DateOfBirth, agencyClock);
         this.AddDeceasedAfterBirthRule(x => x.DateOfBirth, x => x.DeceasedDate);
-
         RuleFor(x => x.LastOrBusinessName).MaximumLength(250).WithMessage("Last/Business name must not exceed 250 characters.");
         RuleFor(x => x.FirstName).MaximumLength(100).WithMessage("First name must not exceed 100 characters.");
         RuleFor(x => x.MiddleName).MaximumLength(100).WithMessage("Middle name must not exceed 100 characters.");

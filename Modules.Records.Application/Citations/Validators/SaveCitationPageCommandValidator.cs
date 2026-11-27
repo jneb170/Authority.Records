@@ -10,6 +10,9 @@ namespace Modules.Records.Application.Citations.Validators;
 
 public sealed class SaveCitationPageCommandValidator : AbstractValidator<SaveCitationPageCommand>
 {
+    /// <summary>The width of <c>Citations.CitationNum</c> (<c>CitationConfiguration</c>).</summary>
+    public const int CitationNumMaxLength = 50;
+
     public SaveCitationPageCommandValidator(IAgencyWallClock agencyClock, IApplicationDbContextFactory? dbFactory = null)
     {
         RuleFor(x => x.CitationId)
@@ -20,7 +23,7 @@ public sealed class SaveCitationPageCommandValidator : AbstractValidator<SaveCit
 
         // The citation number's column, which the page's input bounds (1.25 slice C).
         RuleFor(x => x.CitationNum)
-            .MaximumLength(50).WithMessage("Citation number must not exceed 50 characters.")
+            .MaximumLength(CitationNumMaxLength).WithMessage($"Citation number must not exceed {CitationNumMaxLength} characters.")
             // An issued citation's number identifies the charging document the defendant holds: a save cannot blank it
             // (1.25 slice C; a client that leaves the field out would otherwise clear it).
             .MustAsync(async (cmd, number, cancellationToken) =>
@@ -61,84 +64,16 @@ public sealed class SaveCitationPageCommandValidator : AbstractValidator<SaveCit
             .Must(ids => ids is null || ids.All(id => id != Guid.Empty))
             .WithMessage("Charge remove operations must reference valid charges.");
 
-        // The defendant as they were holds what a name holds, under the name's rules (1.25 slice C: the page's inputs
-        // bounded these; a client is not behind them).
-        RuleFor(x => x.AtTimeOfName!)
-            .SetValidator(new NameSnapshotInputValidator(agencyClock))
-            .When(x => x.AtTimeOfName is not null);
+        // The defendant as they were holds what a name holds, under the name's rules (1.25 PR 6, as an arrest's arrestee).
+        RuleFor(x => x.AtTimeOfName!).SetValidator(new NameSnapshotInputValidator(agencyClock)).When(x => x.AtTimeOfName is not null);
 
-        When(x => x.OfficerProfile is not null, () =>
-        {
-            RuleFor(x => x.OfficerProfile!.OfficerName)
-                .NotEmpty().WithMessage("Officer name is required when an officer profile is provided.")
-                .MaximumLength(250).WithMessage("Officer name must not exceed 250 characters.");
+        RuleFor(x => x.OfficerProfile!).SetValidator(new CitationOfficerProfileInputValidator()).When(x => x.OfficerProfile is not null);
 
-            RuleFor(x => x.OfficerProfile!.Title)
-                .MaximumLength(100).WithMessage("Officer title must not exceed 100 characters.");
+        RuleFor(x => x.Vehicle!).SetValidator(new CitationVehicleInputValidator()).When(x => x.Vehicle is not null);
 
-            RuleFor(x => x.OfficerProfile!.BadgeOrIdentifier)
-                .MaximumLength(50).WithMessage("Badge or identifier must not exceed 50 characters.");
+        RuleFor(x => x.TexasDetails!).SetValidator(new CitationTexasDetailsInputValidator()).When(x => x.TexasDetails is not null);
 
-            RuleFor(x => x.OfficerProfile!.UnitNumber)
-                .MaximumLength(50).WithMessage("Unit number must not exceed 50 characters.");
-        });
-
-        When(x => x.Vehicle is not null, () =>
-        {
-            RuleFor(x => x.Vehicle!.PlateNumber)
-                .MaximumLength(20).WithMessage("Plate number must not exceed 20 characters.");
-
-            RuleFor(x => x.Vehicle!.Make)
-                .MaximumLength(50).WithMessage("Make must not exceed 50 characters.");
-
-            RuleFor(x => x.Vehicle!.Style)
-                .MaximumLength(50).WithMessage("Style must not exceed 50 characters.");
-
-            RuleFor(x => x.Vehicle!.Color)
-                .MaximumLength(50).WithMessage("Color must not exceed 50 characters.");
-        });
-
-        When(x => x.TexasDetails is not null, () =>
-        {
-            RuleFor(x => x.TexasDetails!.DocketNumber)
-                .MaximumLength(50).WithMessage("Docket number must not exceed 50 characters.");
-
-            RuleFor(x => x.TexasDetails!.PageNumber)
-                .MaximumLength(25).WithMessage("Page number must not exceed 25 characters.");
-        });
-
-        When(x => x.OffenseDetails is not null, () =>
-        {
-            RuleFor(x => x.OffenseDetails!.ViolationSection)
-                .MaximumLength(50).WithMessage("Violation section must not exceed 50 characters.");
-
-            RuleFor(x => x.OffenseDetails!.PrimaryViolationDescription)
-                .MaximumLength(250).WithMessage("Primary violation description must not exceed 250 characters.");
-
-            RuleFor(x => x.OffenseDetails!.NarrativeOtherViolations)
-                .MaximumLength(1000).WithMessage("Other violations text must not exceed 1000 characters.");
-
-            RuleFor(x => x.OffenseDetails!.OccurredAtText)
-                .MaximumLength(250).WithMessage("Occurred-at text must not exceed 250 characters.");
-
-            RuleFor(x => x.OffenseDetails!.ComplainantSignatureText)
-                .MaximumLength(150).WithMessage("Complainant signature text must not exceed 150 characters.");
-
-            RuleFor(x => x.OffenseDetails!.DefendantSignatureText)
-                .MaximumLength(150).WithMessage("Defendant signature text must not exceed 150 characters.");
-
-            RuleFor(x => x.OffenseDetails!.AcceptedBondNotes)
-                .MaximumLength(500).WithMessage("Bond notes must not exceed 500 characters.");
-
-            RuleFor(x => x.OffenseDetails!.ReceiptNumber)
-                .MaximumLength(50).WithMessage("Receipt number must not exceed 50 characters.");
-
-            RuleFor(x => x.OffenseDetails!.SpeedMph)
-                .GreaterThanOrEqualTo(0).When(x => x.OffenseDetails!.SpeedMph.HasValue);
-
-            RuleFor(x => x.OffenseDetails!.ZoneMph)
-                .GreaterThanOrEqualTo(0).When(x => x.OffenseDetails!.ZoneMph.HasValue);
-        });
+        RuleFor(x => x.OffenseDetails!).SetValidator(new CitationOffenseDetailsInputValidator()).When(x => x.OffenseDetails is not null);
 
         RuleFor(x => x.ViolationFlags)
             .Must(flags => flags is null || flags.All(Enum.IsDefined))

@@ -18,6 +18,7 @@ using Modules.Records.Application.Citations.Queries.GetCitationPrintNotices;
 using Modules.Records.Application.Citations.Queries.GetCitationsByIncident;
 using Modules.Records.Application.Citations.Queries.GetCitationsPage;
 using Modules.Records.Application.Citations.Queries.GetIncidentsByCitation;
+using Modules.Records.Application.Common.Locks;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
@@ -232,7 +233,7 @@ public static class CitationApiEndpoints
     private static Task<IResult> TakeOverLockAsync(Guid id, ReasonRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
         ApiRecordWrites.SendAsync(new TakeOverCitationLockCommand(id, request.Reason ?? string.Empty), Locked(id, sender), sender, users, user, ct);
 
-    private static LockedRecord Locked(Guid id, ISender sender) => new("citation", id, async ct =>
+    private static LockedRecord Locked(Guid id, ISender sender) => new(LockableRecord.Citation, id, async ct =>
         await sender.Send(new GetCitationByIdQuery(id), ct) is { } citation
             ? new LockState(citation.IsLocked, citation.LockedByUserId)
             : null);

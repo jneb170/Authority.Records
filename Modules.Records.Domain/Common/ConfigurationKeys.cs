@@ -243,6 +243,14 @@ public static class ConfigurationKeys
     public const string PropertyDuplicateMatch = "PropertyDuplicateMatch";
 
     /// <summary>
+    /// What other agencies in the jurisdiction learn about this agency's thefts of a shared property
+    /// item (roadmap 1.10, D10). One of <see cref="PropertyStolenNoticeModes"/>: "None" (default)
+    /// tells them nothing; "AgencyName" shows "reported stolen by" the agency's name on the item and
+    /// its cross-references while the agency holds a theft of it with no recovery after it.
+    /// </summary>
+    public const string PropertyStolenNotice = "PropertyStolenNotice";
+
+    /// <summary>
     /// How close in time, in minutes, an existing incident at the same location has to have occurred
     /// for a new one to be flagged as a possible duplicate report of the same call (roadmap 2.7). The
     /// warning never stops the report. A whole number from 0 to 1440, where 0 checks only the CFS

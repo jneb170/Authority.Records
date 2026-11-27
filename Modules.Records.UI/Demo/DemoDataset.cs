@@ -194,6 +194,7 @@ internal static partial class DemoDataset
             // Databases seeded before citations had to carry a court, officer and appearance (issue #124).
             await CompleteSeededCitationsSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             await DemoNibrs.EnsureSafelyAsync(sp, db, jurisdictionId, logger);
+            await DemoProperty.EnsureSafelyAsync(sp, db, jurisdictionId, logger);
             await ApplyDemoModulesSafelyAsync(sp, logger);
             return;
         }
@@ -216,6 +217,7 @@ internal static partial class DemoDataset
 
             await EnsureCasesSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             await DemoNibrs.EnsureSafelyAsync(sp, db, jurisdictionId, logger);
+            await DemoProperty.EnsureSafelyAsync(sp, db, jurisdictionId, logger);
 
             logger.LogInformation(
                 "Demo dataset seeded for agency {AgencyId}: {Locations} locations, {Names} names, {Incidents} incidents, {Arrests} arrests, {Citations} citations ({Failures} step(s) failed).",

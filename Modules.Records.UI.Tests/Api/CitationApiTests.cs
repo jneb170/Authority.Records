@@ -749,11 +749,8 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
             RolePermissions.For(RoleNames.Officer).Where(p => p != Permissions.LocationRead).ToArray());
         using var namesReader = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, namesOnly));
         var homeNumber = (await JsonAsync(await colleague.GetAsync($"/api/v1/locations/{locationId}"))).GetProperty("recordNumber").GetInt64();
-        var housed = await JsonAsync(await colleague.PostAsync("/api/v1/names", new
-        {
-            nameType = "Person", lastOrBusinessName = $"Housed{Guid.NewGuid():N}", firstName = "Lee", primaryLocationId = locationId,
-        }), HttpStatusCode.Created);
-        var housedId = housed.GetProperty("name").GetProperty("id").GetGuid();
+        var housedId = await CreatePersonAsync(colleague, $"Housed{Guid.NewGuid():N}");
+        await host.SetNamePrimaryLocationAsync(housedId, locationId);
         var own = await CreateCitationAsync(namesReader);
         var copied = await JsonAsync(await namesReader.PutAsync($"/api/v1/citations/{own}", Save(new
         {

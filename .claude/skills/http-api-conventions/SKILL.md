@@ -87,6 +87,13 @@ Wiring is in `Modules.Records.UI/Api/RecordsApi.cs`: `AddRecordsApi` (services, 
   endpoint sends, with `Source` `Api`, the client's address and the session, refusals
   included, from the request's `[Audited]`. The endpoint writes no audit of its own. A
   read whose row cannot be written is refused with 503 `audit-unavailable`.
+- Before exposing a command, check every text it takes, nested inputs included, against
+  its column width: a page's input `maxlength` bounded it, a client is not behind one,
+  and a longer value is a 500 on SQL Server and PostgreSQL (SQLite does not enforce
+  widths, so the tests would not see it). Add the validator's `MaximumLength` at or
+  below the width (1.25 PR 6 did arrests and citations; `RecordTextWidthValidationTests`).
+  Share the rules of an input two commands take (`NameSnapshotInputValidator`, the
+  `Citation*InputValidator`s) instead of copying them.
 
 ## Tenant and agency outside a circuit
 
@@ -172,12 +179,16 @@ tighten or loosen that.
   lock: their id, and their name as `GET /api/v1/users/display-names` gives it (a name
   only, never the e-mail address, and null for a holder outside the caller's jurisdiction
   or without a name; `takenOver` names the user who took a lock the same way). With it
-  comes `canTakeOver`: the answer of `CanTakeOverLocksQuery` (the agency's
-  `LockTakeoverRoles` includes one of the caller's roles). It is advice for a button, not
-  a permission: the takeover command still checks the record's write permission, which a
-  client reads from `GET /api/v1/auth/me`. Do not combine the two in an endpoint (the
-  page's `RecordLockService.CanTakeOverAsync` does; that is a rule an endpoint must not
-  copy).
+  comes `canTakeOver`: whether this caller may take over this record's lock now, by every
+  check the takeover makes (`CanTakeOverRecordLockQuery`: the take-over command's
+  permission, the agency's `LockTakeoverRoles`, the holder's agency for a shared record, a
+  narrative the caller may change, and the record's own rules, such as a closed record
+  that nobody can lock). It runs the take-over handlers' own checks
+  (`LockTakeover.EnsureAllowedAsync`, `EnsureCanTakeOverLock`), so the advice and the
+  takeover never disagree (1.25 PR 6); the pages' takeover button asks the same query. A
+  client shows the button from it and copies none of the rules. The query itself needs
+  `records.read`, which every default role holds; a role an agency left without it is told
+  no, though its takeover would go through.
 - **Takeover** (issue #127) is `POST /{id}/lock/take-over` with `{ "reason": "..." }`,
   sending the type's `TakeOver*LockCommand`. A role the agency's setting leaves out is a
   403; a missing reason a 400; a free lock or the caller's own a 422
@@ -240,14 +251,14 @@ between (1.25 PR 5).
   page offers a transition or a delete only while the user edits the record, the command
   refuses it under another user's live lock (`RecordLockRules.EnsureNotBeingEditedByAnother`,
   `record.locked`): incidents' open and close, every arrest transition and delete, a
-  name's, location's or citation's delete.
-  Where the record's state leaves no lock to take (a closed
-  arrest cannot be locked) and the change cannot be undone, the command requires the
-  caller's own live lock instead (`RecordLockRules.EnsureHeldByCaller`,
-  `record.lock.required`): an arrest's archive. A citation's issue, and a save of an issued citation (the
-  charging document the defendant holds), need the caller's own lock in the aggregate (`Citation.Issue`,
-  `UpdateDetails`), as a save past Draft does: another user's lock is `record.lock.ownership`, which brings the
-  take-over notice.
+  name's, location's, narrative's or citation's delete, an arrest's archive (which also needs a final arrest,
+  `arrest.archive.not-final`). Do not ask for the caller's own lock
+  where the record's state leaves none to take: a closed arrest cannot be locked, so an
+  archive that needed the lock became impossible once the closer's lock lapsed (1.25 PR 6).
+  A citation stays a draft once issued, so its lock can always be taken: its issue, and a save of an issued
+  citation (the charging document the defendant holds), need the caller's own lock in the aggregate
+  (`Citation.Issue`, `UpdateDetails`), as a save past Draft does. Another user's lock is
+  `record.lock.ownership`, which brings the take-over notice (1.25 slice C).
 - **Soft delete is `DELETE /{id}`** (204), restore `POST /{id}/restore`, under the type's
   delete permission. A deleted incident still reads, with `isDeleted` set, because the
   incident page shows it read-only and its read model keeps it; a deleted arrest, citation, name,
