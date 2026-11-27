@@ -1,7 +1,8 @@
 // Lock take-over (issue #127) in the shared LockBanner, between real signed-in users: the holder, a user the agency
 // lets take over (demo visitors are Supervisors, and the default LockTakeoverRoles is Supervisor,Admin), and a user
 // it does not (the same visitors once the agency lets only administrators take over).
-import { expect, test, type Browser, type Page } from '@playwright/test';
+import type { Browser, Page } from '@playwright/test';
+import { expect, test } from './test';
 import {
   agencySetting,
   type AgencySetting,

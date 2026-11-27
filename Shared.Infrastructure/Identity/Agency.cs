@@ -22,6 +22,18 @@ public sealed class Agency
             CreatedAtUtc = DateTimeOffset.UtcNow
         };
 
+    /// <summary>An agency set up from the defaults (roadmap 1.26), under the id its defaults were written for.</summary>
+    public static Agency CreateWithId(Guid id, Guid jurisdictionId, string name, string code)
+        => new()
+        {
+            Id = id,
+            JurisdictionId = jurisdictionId,
+            Name = name,
+            Code = code,
+            IsActive = true,
+            CreatedAtUtc = DateTimeOffset.UtcNow
+        };
+
     public void Update(string name, string code)
     {
         Name = name;

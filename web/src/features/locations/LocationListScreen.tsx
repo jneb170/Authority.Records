@@ -50,7 +50,8 @@ export function LocationListScreen({ params }: { params: LocationListParams }) {
     document.title = 'Locations — Authority Records';
   }, []);
 
-  const update = (change: Partial<LocationListParams>) => void navigate({ search: (prev) => ({ ...prev, ...change }) });
+  const update = (change: Partial<LocationListParams>) =>
+    void navigate({ search: (prev: Partial<LocationListParams>) => ({ ...prev, ...change }) });
 
   const bindings = useShortcuts({
     new: canCreate ? () => void navigate({ to: '/locations/new' }) : undefined,

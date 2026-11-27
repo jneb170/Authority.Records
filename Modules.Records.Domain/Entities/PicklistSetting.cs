@@ -7,7 +7,7 @@ namespace Modules.Records.Domain.Entities;
 /// <summary>
 /// Per-agency configuration for a picklist type: controls whether the field is required on records.
 /// </summary>
-public sealed class PicklistSetting : AggregateRoot, IMultiTenant
+public sealed class PicklistSetting : AggregateRoot, IMultiTenant, IAgencyAudited
 {
     public Guid JurisdictionId { get; private set; }
     public Guid AgencyId { get; private set; }

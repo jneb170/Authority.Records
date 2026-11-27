@@ -12,13 +12,14 @@ namespace Infrastructure.IntegrationTests.Review;
 
 /// <summary>
 /// NIBRS data and a report waiting for review (roadmap 1.2 with 1.1): whatever NIBRS writes on the
-/// incident or its links is frozen with the rest of the report, while the arrest's own arrestee
-/// fields, which are not the report under review, stay editable (specification, "Report review").
+/// incident or its links, the Texas addendum included, is frozen with the rest of the report, while
+/// the arrest's own arrestee fields, which are not the report under review, stay editable
+/// (specification, "Report review").
 /// </summary>
 public sealed partial class IncidentReviewFlowTests
 {
     /// <summary>A draft robbery with an arrest linked to it, submitted for review by its author.</summary>
-    private async Task<(Guid IncidentId, Guid ArrestId)> SubmittedRobberyWithArrestAsync()
+    private async Task<(Guid IncidentId, Guid ArrestId)> SubmittedRobberyWithArrestAsync(Func<Guid, Task>? beforeSubmit = null)
     {
         var incident = await CreateDraftAsync(Officer);
         ActAsOfficer();
@@ -41,6 +42,8 @@ public sealed partial class IncidentReviewFlowTests
             arrestId = arrest.Id;
         }
 
+        if (beforeSubmit is not null)
+            await beforeSubmit(incident.Id);
         await Send(new SubmitIncidentForReviewCommand(incident.Id));
         return (incident.Id, arrestId);
     }
@@ -65,6 +68,43 @@ public sealed partial class IncidentReviewFlowTests
         var unchanged = await db.Incidents.IgnoreQueryFilters().AsNoTracking().SingleAsync(i => i.Id == incidentId);
         Assert.Null(unchanged.ExceptionalClearance);
         Assert.True((await db.IncidentArrestLinks.AsNoTracking().SingleAsync(l => l.ArrestId == arrestId)).ReportAsArrestee);
+    }
+
+    [Fact]
+    public async Task A_pending_reports_texas_addendum_is_frozen()
+    {
+        var (incidentId, _) = await SubmittedRobberyWithArrestAsync();
+
+        ActAsOfficer();
+        var flag = await Assert.ThrowsAsync<DomainException>(() => Send(new SetTexasFamilyViolenceCommand(incidentId, true)));
+        Assert.Equal("incident.review.pending", flag.Code);
+        var line = await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new AddTexasSexOffenseCommand(incidentId, new TexasSexOffenseLine(1, 1, ["02"], null))));
+        Assert.Equal("incident.review.pending", line.Code);
+
+        await using var db = CreateDb();
+        var unchanged = await db.Incidents.IgnoreQueryFilters().AsNoTracking().SingleAsync(i => i.Id == incidentId);
+        Assert.Null(unchanged.TexasFamilyViolenceOverride);
+        Assert.Empty(unchanged.TexasSexOffenses);
+    }
+
+    [Fact]
+    public async Task A_pending_reports_texas_lines_cannot_be_changed_or_removed()
+    {
+        var lineId = Guid.Empty;
+        var (incidentId, _) = await SubmittedRobberyWithArrestAsync(async id =>
+            lineId = await Send(new AddTexasSexOffenseCommand(id, new TexasSexOffenseLine(1, 1, ["02"], null))));
+
+        ActAsOfficer();
+        var update = await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new UpdateTexasSexOffenseCommand(incidentId, lineId, new TexasSexOffenseLine(1, 1, ["04"], null))));
+        Assert.Equal("incident.review.pending", update.Code);
+        var remove = await Assert.ThrowsAsync<DomainException>(() => Send(new RemoveTexasSexOffenseCommand(incidentId, lineId)));
+        Assert.Equal("incident.review.pending", remove.Code);
+
+        await using var db = CreateDb();
+        var line = Assert.Single((await db.Incidents.IgnoreQueryFilters().AsNoTracking().SingleAsync(i => i.Id == incidentId)).TexasSexOffenses);
+        Assert.Equal("02", Assert.Single(line.CodeList));
     }
 
     [Fact]

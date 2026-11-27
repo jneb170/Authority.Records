@@ -26,6 +26,15 @@ let user = {
   permissions: ['arrest.read', 'arrest.write', 'charge.read', 'records.read', 'incident.read'],
 };
 let record: Arrest;
+/** When set, a read of the arrest waits for it: the save's re-read held open. */
+let heldRead: Promise<void> | undefined;
+/** When true, the save holds the reads after it open until `releaseRead` is called. */
+let holdReadsAfterSave = false;
+/** When true, every read of the arrest fails (a role that may save but not read, or offline). */
+let readFails = false;
+/** When true, the save makes every read after it fail. */
+let failReadsAfterSave = false;
+let releaseRead: () => void = () => undefined;
 const saved: unknown[] = [];
 const incA = 'aaaa0000-0000-4000-8000-000000000001';
 const incB = 'aaaa0000-0000-4000-8000-000000000002';
@@ -50,7 +59,15 @@ vi.mock('../../auth/session', () => ({
 }));
 vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
-  arrestQuery: (id: string) => ({ queryKey: ['arrests', 'detail', id], queryFn: () => Promise.resolve(record) }),
+  arrestQuery: (id: string) => ({
+    queryKey: ['arrests', 'detail', id],
+    queryFn: () =>
+      readFails
+        ? Promise.reject(new Error('offline'))
+        : heldRead
+          ? heldRead.then(() => record)
+          : Promise.resolve(record),
+  }),
   arrestChargesQuery: (id: string) => ({
     queryKey: ['arrests', 'detail', id, 'charges'],
     queryFn: () =>
@@ -86,6 +103,13 @@ vi.mock('./api', async (original) => ({
               status: 'Voided',
               reviewStatus: 'None',
               details: { incidentNum: '26-000999', description: 'Voided report' },
+            },
+            {
+              id: 'aaaa0000-0000-4000-8000-0000000000fe',
+              recordNumber: 10098,
+              status: 'Archived',
+              reviewStatus: 'None',
+              details: { incidentNum: '26-000998', description: 'Archived report' },
             },
             {
               id: incB,
@@ -138,6 +162,11 @@ vi.mock('./api', async (original) => ({
   }),
   saveArrest: async (_id: string, body: unknown) => {
     saved.push(body);
+    if (failReadsAfterSave) readFails = true;
+    if (holdReadsAfterSave)
+      heldRead = new Promise<void>((r) => {
+        releaseRead = r;
+      });
     if (!(saveAnswer instanceof Error)) return saveAnswer;
     // As the HTTP client does (api/client.ts): every refusal is reported, so a lock refusal reaches the lock.
     if (saveAnswer instanceof ApiProblem) {
@@ -245,6 +274,10 @@ function mount(setup?: (c: QueryClient) => void) {
 describe('the arrest record', () => {
   beforeEach(() => {
     saveAnswer = undefined;
+    heldRead = undefined;
+    holdReadsAfterSave = false;
+    readFails = false;
+    failReadsAfterSave = false;
     acquireAnswer = undefined;
     linkedIncidents = [
       {
@@ -433,6 +466,82 @@ describe('the arrest record', () => {
     expect(saved[0]).toMatchObject({ arrestNum: 'AR-77', expectedVersion: 'version-1' });
   });
 
+  it('offers no second Save while the save waits for its re-read, though its answer has reset the form', async () => {
+    saved.length = 0;
+    saveAnswer = { ...base, arrestNum: 'AR-9', version: 'version-2' };
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    const number = screen.getByRole('textbox', { name: 'Arrest number' });
+    await userEvent.clear(number);
+    await userEvent.type(number, 'AR-9');
+    holdReadsAfterSave = true;
+    await userEvent.click(firstSave());
+    await waitFor(() => expect(saved).toHaveLength(1));
+    // The answer is in the cache and the form has been reset to it; the re-read is still out.
+    await waitFor(() => expect(screen.getByRole('button', { name: /Saving/ })).toBeDisabled());
+    await userEvent.keyboard('{Control>}s{/Control}');
+    expect(saved).toHaveLength(1);
+    holdReadsAfterSave = false;
+    heldRead = undefined;
+    releaseRead();
+    expect(await screen.findByText('Saved.')).toBeInTheDocument();
+    expect(saved).toHaveLength(1);
+  });
+
+  it('after a 204 whose read failed, the next save sends no version rather than the one its own save replaced', async () => {
+    saved.length = 0;
+    saveAnswer = undefined;
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    const number = screen.getByRole('textbox', { name: 'Arrest number' });
+    await userEvent.clear(number);
+    await userEvent.type(number, 'AR-9');
+    failReadsAfterSave = true;
+    await userEvent.click(firstSave());
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({ expectedVersion: 'version-1' });
+    await waitFor(() => expect(screen.queryByRole('button', { name: /Saving/ })).toBeNull());
+    failReadsAfterSave = false;
+    readFails = false;
+    await userEvent.clear(number);
+    await userEvent.type(number, 'AR-10');
+    // A later read (a refetch on focus) brings the version this user's own save made: the edit still began from the
+    // unknown version, not from that one, and not from the one before the save.
+    record = { ...base, arrestNum: 'AR-9', version: 'version-2' };
+    client.setQueryData(['arrests', 'detail', id], record);
+    await userEvent.click(firstSave());
+    await waitFor(() => expect(saved).toHaveLength(2));
+    expect(saved[1]).toMatchObject({ arrestNum: 'AR-10', expectedVersion: null });
+  });
+
+  it('says nothing of Modify on the narratives card of an arrest that cannot be modified', async () => {
+    user = { userId: 'me', permissions: ['arrest.read', 'arrest.write', 'records.read', 'records.write'] };
+    record = { ...base, status: 'Closed' };
+    mount();
+    const card = await screen.findByRole('region', { name: 'Narratives' });
+    expect(await within(card).findByText(/No narratives on this arrest yet\./)).toBeInTheDocument();
+    expect(within(card).queryByText(/Press Modify/)).toBeNull();
+  });
+
+  it('keeps an unsent narrative when the arrest is closed after Release', async () => {
+    user = { userId: 'me', permissions: ['arrest.read', 'arrest.write', 'records.read', 'records.write'] };
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    const card = screen.getByRole('region', { name: 'Narratives' });
+    const addForm = await within(card).findByRole('form', { name: 'Add a narrative' });
+    await userEvent.type(within(addForm).getByRole('textbox', { name: /^Narrative/ }), 'Not lost.');
+    await userEvent.click(screen.getByRole('button', { name: /^Release/ }));
+    await waitFor(() => expect(screen.queryByText(/You are editing/)).toBeNull());
+    // Closed meanwhile (by this user's Close, or another user's): the text typed is still there to send or copy.
+    record = { ...base, status: 'Closed', version: 'version-2' };
+    client.setQueryData(['arrests', 'detail', id], record);
+    await screen.findByText('This arrest is closed, so it can no longer be edited.');
+    expect(within(card).getByRole('textbox', { name: /^Narrative/ })).toHaveValue('Not lost.');
+  });
+
   it('after a save, the next save sends the version that save made', async () => {
     saved.length = 0;
     saveAnswer = { ...base, arrestNum: 'AR-9', version: 'version-2' };
@@ -616,29 +725,36 @@ describe('the arrest record', () => {
   });
 
   it.each([
-    ['incident.link.voided', 'This incident has been voided.'],
-    ['incident.link.archived', 'This incident has been archived.'],
-  ])("shows a %s refusal on the incidents in the server's words, keeping what was staged", async (code, detail) => {
-    saveAnswer = new ApiProblem(422, {
-      status: 422,
-      code,
-      title: 'Incident not linkable',
-      detail,
-      incidentId: crypto.randomUUID(),
-    });
-    mount();
-    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
-    await screen.findByText(/You are editing/);
-    await userEvent.type(screen.getByRole('combobox', { name: 'Link an incident' }), '222');
-    await screen.findByRole('option', { name: /26-000222/ });
-    await userEvent.keyboard('{ArrowDown}{Enter}');
-    await userEvent.click(firstSave());
-    const incidents = screen.getByRole('region', { name: /Incidents/ });
-    expect(await within(incidents).findByText(new RegExp(detail))).toBeInTheDocument();
-    expect(within(incidents).getByText(/The incident links were not saved/)).toBeInTheDocument();
-    expect(within(incidents).queryByText(/not saved\. (Waiting for review|One of the incidents)/)).toBeNull();
-    expect(screen.getByText('To be linked on save')).toBeInTheDocument();
-  });
+    ['incident.link.voided', 'This incident has been voided.', 'Voided'],
+    ['incident.link.archived', 'This incident has been archived.', 'Archived'],
+  ])(
+    "shows a %s refusal on the incidents in the server's words, on the incident it names",
+    async (code, detail, why) => {
+      saveAnswer = new ApiProblem(422, {
+        status: 422,
+        code,
+        title: 'Incident not linkable',
+        detail,
+        incidentId: incB,
+        incidentRecordNumber: 10022,
+      });
+      mount();
+      await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+      await screen.findByText(/You are editing/);
+      await userEvent.type(screen.getByRole('combobox', { name: 'Link an incident' }), '222');
+      await screen.findByRole('option', { name: /26-000222/ });
+      await userEvent.keyboard('{ArrowDown}{Enter}');
+      await userEvent.click(firstSave());
+      const incidents = screen.getByRole('region', { name: /Incidents/ });
+      expect(await within(incidents).findByText(new RegExp(detail))).toBeInTheDocument();
+      expect(
+        within(incidents).getByText(new RegExp(`The incident links were not saved: 26-000222 is ${why.toLowerCase()}`)),
+      ).toBeInTheDocument();
+      expect(within(incidents).getByText(`${why}: the link was refused`)).toBeInTheDocument();
+      expect(within(incidents).queryByText(/not saved\. (Waiting for review|One of the incidents)/)).toBeNull();
+      expect(screen.getByText('To be linked on save')).toBeInTheDocument();
+    },
+  );
 
   it("shows record.voided as the save's own error even with an incident link staged: it is about the arrest", async () => {
     saveAnswer = new ApiProblem(422, {
@@ -676,6 +792,19 @@ describe('the arrest record', () => {
     expect(screen.queryByText(/The incident links were not saved/)).toBeNull();
   });
 
+  it("offers the shared narratives card's Add form only while the arrest is being edited", async () => {
+    user = { userId: 'me', permissions: ['arrest.read', 'arrest.write', 'records.read', 'records.write'] };
+    mount();
+    const card = await screen.findByRole('region', { name: 'Narratives' });
+    expect(
+      await within(card).findByText(/No narratives on this arrest yet\. Press Modify to add one\./),
+    ).toBeInTheDocument();
+    expect(within(card).queryByRole('form', { name: 'Add a narrative' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    expect(await within(card).findByRole('form', { name: 'Add a narrative' })).toBeInTheDocument();
+  });
+
   it('does not offer a Voided incident to link', async () => {
     mount();
     await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
@@ -683,6 +812,8 @@ describe('the arrest record', () => {
     await userEvent.type(screen.getByRole('combobox', { name: 'Link an incident' }), '26');
     expect(await screen.findByRole('option', { name: /26-000222/ })).toBeInTheDocument();
     expect(screen.queryByRole('option', { name: /26-000999/ })).toBeNull();
+    // Nor an archived one: the server refuses both (incident.link.voided, incident.link.archived).
+    expect(screen.queryByRole('option', { name: /26-000998/ })).toBeNull();
   });
 
   it('keeps keyboard focus on the row a staging button changed, and announces it', async () => {

@@ -47,13 +47,23 @@ public sealed class BlazorCurrentUserContext : ICurrentUserContext
 
     public bool IsInRole(string roleName) => GetUser()?.IsInRole(roleName) ?? false;
 
-    /// <summary>Asks the active agency's roles (roadmap 1.3), so an agency's changes to them apply.</summary>
+    /// <summary>
+    /// Asks the active agency's roles (roadmap 1.3), so an agency's changes to them apply; a jurisdiction-level permission
+    /// follows the user's own roles and home agency instead (<see cref="RolePermissions.IsGrantedInJurisdiction"/>).
+    /// </summary>
     public bool HasPermission(string permission)
     {
         var user = GetUser();
-        return user?.Identity?.IsAuthenticated == true
-            && _rolePermissions.IsGranted(_tenantProvider.GetAgencyId(), UserIdOf(user), permission, user.IsInRole);
+        if (user?.Identity?.IsAuthenticated != true)
+            return false;
+        return Permissions.IsJurisdictionLevel(permission)
+            ? RolePermissions.IsGrantedInJurisdiction(permission, HomeAgencyOf(user), user.IsInRole)
+            : _rolePermissions.IsGranted(_tenantProvider.GetAgencyId(), UserIdOf(user), permission, user.IsInRole);
     }
+
+    /// <summary>The user's own agency (their <c>agency</c> claim); <see cref="Guid.Empty"/> when they have none.</summary>
+    internal static Guid HomeAgencyOf(ClaimsPrincipal user)
+        => Guid.TryParse(user.FindFirst("agency")?.Value, out var agencyId) ? agencyId : Guid.Empty;
 
     public bool IsDemoUser => DemoUserMatching.IsDemoPrincipal(GetUser(), _demoEmail);
 

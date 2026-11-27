@@ -1,4 +1,6 @@
 using MediatR;
+using Modules.Records.Application.Common;
+using Modules.Records.Application.Common.Locks;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Domain.Abstractions;
@@ -26,6 +28,11 @@ public sealed class SoftDeleteCitationHandler : IRequestHandler<SoftDeleteCitati
                 c.JurisdictionId == _tenantProvider.GetJurisdictionId(),
                 cancellationToken)
             ?? throw new InvalidOperationException("Citation not found.");
+
+        // The citation page offers Delete only to the user editing the citation (1.25 slice C); refused under another
+        // user's live lock, as for arrests, names and locations.
+        var lockTimeout = await LockTimeoutResolver.ResolveAsync(_dbContext, citation.AgencyId, cancellationToken);
+        RecordLockRules.EnsureNotBeingEditedByAnother(citation, _tenantProvider.GetUserId(), lockTimeout, "citation", "deleted");
 
         citation.SoftDelete(_tenantProvider.GetUserId());
 
