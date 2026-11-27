@@ -18,7 +18,7 @@ import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import { LocationPicklists, createLocation, locationKeys, picklistQuery } from './api';
-import { setCreatedNotice } from './createdNotice';
+import { setCreatedNotice } from './notices';
 import { LocationFields } from './LocationFields';
 import {
   locationFormSchema,
@@ -76,6 +76,8 @@ function NewLocationForm({ agencyStateId }: { agencyStateId: string }) {
   const [failedSubmits, setFailedSubmits] = useState(0);
   const [created, setCreated] = useState<{ recordNumber?: number | undefined; id?: string | undefined }>();
   const [criteria, setCriteria] = useState<MatchCriteria>({ streetNumber: '', streetAddress: '', city: '' });
+  // Counts the forms started with Save and new, so the map starts over with each one.
+  const [formRound, setFormRound] = useState(0);
   const leaving = useRef(false);
 
   const match = matchQuery(criteria);
@@ -117,6 +119,7 @@ function NewLocationForm({ agencyStateId }: { agencyStateId: string }) {
           const next = { ...locationValues(), city: values.city, stateId: values.stateId, countryId: values.countryId };
           reset(next);
           setCriteria({ streetNumber: '', streetAddress: '', city: '' });
+          setFormRound((n) => n + 1);
           setCreated({ recordNumber: location?.recordNumber ?? recordNumber, id: location?.id });
           document.getElementById(fieldId(formId, 'streetNumber'))?.focus();
         } catch (e) {
@@ -218,6 +221,15 @@ function NewLocationForm({ agencyStateId }: { agencyStateId: string }) {
               isReadOnly={false}
               loaded={blank}
               afterCity={<PossibleMatches query={match} />}
+              mapResetKey={formRound}
+              mapTitle="the new location"
+              onPlace={(fields) => {
+                for (const [key, value] of Object.entries(fields))
+                  form.setValue(key as keyof LocationFormValues, value, { shouldDirty: true, shouldValidate: true });
+                // A map fill names the street and city too: look for them in the index.
+                const { streetNumber, streetAddress, city } = getValues();
+                setCriteria({ streetNumber, streetAddress, city });
+              }}
             />
           </div>
           <div className={styles.formActions}>

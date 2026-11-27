@@ -424,3 +424,49 @@
   margin-left: var(--space-1);
   vertical-align: -0.1em;
 }
+
+/* Report approval (1.1): review/ReviewSlot.tsx */
+.review {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
+  padding: var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.reviewHeading {
+  margin: 0;
+  font-size: var(--font-size-300);
+}
+
+.reviewStatus {
+  font-weight: 600;
+}
+
+.reviewNote {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-200);
+}
+
+.reviewHistory table {
+  width: 100%;
+  margin-top: var(--space-2);
+  border-collapse: collapse;
+  font-size: var(--font-size-200);
+}
+
+.reviewHistory th,
+.reviewHistory td {
+  padding: var(--space-1) var(--space-2);
+  border-top: var(--border-width) solid var(--color-border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.reviewComments {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

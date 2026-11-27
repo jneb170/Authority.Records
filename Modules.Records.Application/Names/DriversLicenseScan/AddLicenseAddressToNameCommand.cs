@@ -19,8 +19,8 @@ namespace Modules.Records.Application.Names.DriversLicenseScan;
 [Audited(AuditKind.Change, Subject = AuditSubjects.Name, SubjectKey = nameof(NameId))]
 public sealed record AddLicenseAddressToNameCommand(
     Guid NameId,
-    string Street1,
-    string? Street2,
+    [property: AuditRedact(AuditMask.Omit)] string Street1,
+    [property: AuditRedact(AuditMask.Omit)] string? Street2,
     string City,
     Guid? StateId,
     string? PostalCode,

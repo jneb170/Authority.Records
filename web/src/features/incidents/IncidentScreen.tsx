@@ -373,7 +373,7 @@ function IncidentEditor({
           </StatusMessage>
         </div>
       )}
-      <StateBanners incident={incident} zone={zone} clock={clock} approval={approval} review={review} />
+      <StateBanners incident={incident} zone={zone} clock={clock} approval={approval} />
       {/* Deleted, voided, closed and archived reports already say so in StateBanners. */}
       {!canEdit &&
         !incident.isLocked &&
@@ -383,7 +383,23 @@ function IncidentEditor({
         incident.status !== 'Archived' &&
         editability.reason && <StatusMessage kind="info">{editability.reason}</StatusMessage>}
 
-      <ReviewSlot incident={incident} />
+      <ReviewSlot
+        incident={incident}
+        // Submitting freezes the report as saved: not while it is being edited or the lock taken, not with values
+        // still unsaved on screen (after a lapsed or lost lock, or handed over from Create report), and not while
+        // someone else holds it.
+        hold={
+          lock.mode === 'lapsed' || lock.mode === 'lost'
+            ? 'lapsed'
+            : lock.mode !== 'view' || unsaved
+              ? 'editing'
+              : heldByOther
+                ? 'heldByOther'
+                : undefined
+        }
+        zone={zone}
+        clock={clock}
+      />
 
       <LockBanner
         form={formId}

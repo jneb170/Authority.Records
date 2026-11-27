@@ -64,6 +64,7 @@ internal static class DemoProperty
                 var laptop = await CreateAsync(new PropertyItemDetailsInput
                 {
                     PropertyDescriptionCode = "07",
+                    IsIdentifiable = true,
                     Make = "Dell",
                     Model = "Latitude 5440",
                     SerialNumberState = PropertySerialStates.Known,
@@ -87,6 +88,7 @@ internal static class DemoProperty
                 var truck = await CreateAsync(new PropertyItemDetailsInput
                 {
                     PropertyDescriptionCode = "37",
+                    IsIdentifiable = true,
                     Make = "Ford",
                     Model = "F-150",
                     SerialNumberState = PropertySerialStates.Known,
@@ -148,6 +150,7 @@ internal static class DemoProperty
                 var bag = await CreateAsync(new PropertyItemDetailsInput
                 {
                     PropertyDescriptionCode = "25",
+                    IsIdentifiable = true,
                     SerialNumberState = PropertySerialStates.None,
                     Color = "BLK",
                     Description = "Black duffel bag."
