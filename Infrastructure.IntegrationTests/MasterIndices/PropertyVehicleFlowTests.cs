@@ -374,6 +374,43 @@ public sealed class PropertyVehicleFlowTests : MasterIndexHarness
         var other = await ItemAsync(Car(vehicle, identifiable: false));
         var save = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new UpdatePropertyItemDetailsCommand(other, Car(vehicle))));
         Assert.Equal(PropertyItemRules.UnsharedVehicleMessage, save.Message);
+
+        // To a caller who cannot see the vehicle, the refusal says only that the item names a vehicle they cannot see:
+        // another agency restoring the shared item, and the entering agency's reader without vehicle.read sharing one.
+        ActAs(UserB, AgencyB);
+        var byB = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new RestorePropertyItemCommand(item)));
+        Assert.Equal(PropertyItemRules.WithheldVehicleMessage, byB.Message);
+        ActAs(UserA, AgencyA);
+        ActWith(WithoutVehicleRead());
+        var unread = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new UpdatePropertyItemDetailsCommand(other, Car(null))));
+        Assert.Equal(PropertyItemRules.WithheldVehicleMessage, unread.Message);
+        ActWith(null);
+        Assert.False((await Send(new GetPropertyItemByIdQuery(other)))!.IsIdentifiable);
+    }
+
+    [Fact]
+    public async Task ASaveThatLeavesTheLinkAndTheSharingAlone_DoesNotWriteTheVehicle()
+    {
+        ActAs(UserA, AgencyA);
+        var vehicle = await VehicleAsync();
+        var item = await ItemAsync(Car(vehicle));
+        async Task<byte[]> RowVersionAsync()
+        {
+            await using var db = CreateDb();
+            return await db.Vehicles.Where(v => v.Id == vehicle).Select(v => v.RowVersion).SingleAsync();
+        }
+        var before = await RowVersionAsync();
+
+        var none = await Send(new UpdatePropertyItemDetailsCommand(item, Car(vehicle)));
+        Assert.Empty(none.ChangedFields);
+        await Send(new UpdatePropertyItemDetailsCommand(item, Car(vehicle) with { Description = "Keys were in it" }));
+        Assert.Equal(before, await RowVersionAsync());
+
+        // Naming it afresh (here: unnamed, then named again) holds it, which moves its token.
+        await Send(new UpdatePropertyItemDetailsCommand(item, Car(null)));
+        Assert.Equal(before, await RowVersionAsync());
+        await Send(new UpdatePropertyItemDetailsCommand(item, Car(vehicle)));
+        Assert.NotEqual(before, await RowVersionAsync());
     }
 
     [Fact]
@@ -428,7 +465,7 @@ public sealed class PropertyVehicleFlowTests : MasterIndexHarness
         ActAs(UserA, AgencyA);
         var vehicle = await VehicleAsync(Accord() with { OwnerAppliedNumber = "TX-44" });
         var item = await ItemAsync(Car(vehicle));
-        var laptop = await ItemAsync(Laptop());
+        var laptop = await ItemAsync(Laptop() with { Color = "Silver" });
         var incident = await CreateIncidentAsync();
         var stolen = await RoleAsync(PicklistTypes.PropertyInvolvementRole, "7");
         await Send(new LinkPropertyInvolvementCommand(InvolvementOwnerTypes.Incident, incident, item, stolen, null));
@@ -439,6 +476,7 @@ public sealed class PropertyVehicleFlowTests : MasterIndexHarness
         Assert.Equal(Vin, seen.SerialNumberAsMarked);
         Assert.Equal("TX-44", seen.OwnerAppliedNumberAsMarked);
         Assert.Equal("HOND", seen.Make);
+        Assert.Equal("SIL", seen.Color);
 
         ActWith(WithoutVehicleRead());
         var property = (await Send(new GetReportPropertyQuery(InvolvementOwnerTypes.Incident, incident)))!;
@@ -449,10 +487,12 @@ public sealed class PropertyVehicleFlowTests : MasterIndexHarness
         Assert.Null(withheld.OwnerAppliedNumberAsMarked);
         Assert.Null(withheld.Make);
         Assert.Null(withheld.Model);
+        Assert.Null(withheld.Color);
         // An item's own serial is the property index's, not the vehicle's: still shown.
         var own = property.Single(p => p.PropertyItemId == laptop);
         Assert.False(own.VehicleWithheld);
         Assert.Equal("C02XK1234", own.SerialNumberAsMarked);
+        Assert.Equal("Silver", own.Color);
     }
 
     [Fact]

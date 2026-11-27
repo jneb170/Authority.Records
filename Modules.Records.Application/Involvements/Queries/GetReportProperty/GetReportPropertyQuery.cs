@@ -108,7 +108,7 @@ public sealed class GetReportPropertyHandler : IRequestHandler<GetReportProperty
                     copy?.ArticleTypeCode, withheld ? null : copy?.Make, withheld ? null : copy?.Model,
                     withheld ? PropertySerialStates.Unknown : copy?.SerialNumberState ?? PropertySerialStates.Unknown,
                     withheld ? null : copy?.SerialNumberAsMarked, withheld ? null : copy?.OwnerAppliedNumberAsMarked,
-                    copy?.Color, copy?.Description,
+                    withheld ? null : copy?.Color, copy?.Description,
                     copy?.GunMakeCode, copy?.Caliber,
                     x.Quantity, x.Value, x.IsValueUnknown, x.ValueSourceId, x.LocationId, x.OwnerNameId, x.Remarks,
                     x.DrugLines.OrderBy(d => d.LineNumber)

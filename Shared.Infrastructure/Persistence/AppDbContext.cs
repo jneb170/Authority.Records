@@ -147,9 +147,14 @@ public class AppDbContext : DbContext, IApplicationDbContext
     /// <inheritdoc />
     public void TouchConcurrencyToken(AggregateRoot entity)
     {
-        // Marked modified, the token is given a new value by UpdateRowVersions and the update is checked against the value
-        // read, as for any save of the aggregate. AuditInterceptor leaves "modified by" alone for such a touch.
-        Entry(entity).Property(nameof(AggregateRoot.RowVersion)).IsModified = true;
+        // RowVersion alone is not enough: on SQL Server it is a store-generated rowversion that EF never writes, so a
+        // row whose only change is RowVersion sends no UPDATE at all. The event counter (Version) is an ordinary column,
+        // written back unchanged, so every provider sends one UPDATE ... WHERE RowVersion = @original: SQL Server bumps
+        // its rowversion, and SQLite and PostgreSQL write the new value UpdateRowVersions gives it. Both are concurrency
+        // columns, so the content version, "modified by" (AuditInterceptor.IsConcurrencyOnlyChange) and events stay.
+        var entry = Entry(entity);
+        entry.Property(nameof(AggregateRoot.Version)).IsModified = true;
+        entry.Property(nameof(AggregateRoot.RowVersion)).IsModified = true;
     }
 
     public AppDbContext(

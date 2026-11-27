@@ -235,8 +235,10 @@ internal static class PropertyItemRules
     /// shared (identifiable), or is another agency's than the vehicle's, must name a vehicle every agency can see, so the
     /// vehicle must be identified. Read ignoring the agency filter, only to decide; nothing read is shown. A deleted vehicle
     /// asks nothing until it is restored. A save that changes neither the vehicle named nor whether the item is shared
-    /// (<paramref name="linkOrSharingChanges"/> false) is not refused for a state it did not make, so a reader who cannot
-    /// see the vehicle can still save the fields the link does not govern.
+    /// (<paramref name="linkOrSharingChanges"/> false) is neither checked nor holds the vehicle: it makes no state of its
+    /// own, so a reader who cannot see the vehicle can still save the fields the link does not govern, and a save that
+    /// leaves the link alone never conflicts with the vehicle's own saves. A refusal to a caller who cannot see the
+    /// vehicle is <see cref="WithheldVehicleMessage"/>; <see cref="UnsharedVehicleMessage"/> only to one who can.
     /// <para>
     /// When the item must stay consistent with the vehicle, the vehicle's concurrency token is moved in the same save, so a
     /// save that removes the vehicle's last identifier at the same moment (whose guard,
@@ -245,21 +247,28 @@ internal static class PropertyItemRules
     /// </para>
     /// </summary>
     public static async Task EnsureVehicleKeepsItemConsistentAsync(
-        IApplicationDbContext db, Guid jurisdictionId, Guid? vehicleId, bool isIdentifiable, Guid itemAgencyId,
-        bool linkOrSharingChanges, CancellationToken cancellationToken)
+        IApplicationDbContext db, ITenantProvider tenantProvider, ICurrentUserContext currentUser,
+        Guid? vehicleId, bool isIdentifiable, Guid itemAgencyId, bool linkOrSharingChanges, CancellationToken cancellationToken)
     {
-        if (vehicleId is not { } id)
+        // A write that leaves the link and the sharing as they were makes no state of its own: nothing to check or hold.
+        if (vehicleId is not { } id || !linkOrSharingChanges)
             return;
 
         var vehicle = await db.Vehicles.IgnoreQueryFilters([QueryFilterNames.Agency])
-            .FirstOrDefaultAsync(v => v.Id == id && v.JurisdictionId == jurisdictionId, cancellationToken);
+            .FirstOrDefaultAsync(v => v.Id == id && v.JurisdictionId == tenantProvider.GetJurisdictionId(), cancellationToken);
         if (vehicle is null || !(isIdentifiable || vehicle.AgencyId != itemAgencyId))
             return;
 
         if (vehicle.IsIdentified)
+        {
             db.TouchConcurrencyToken(vehicle);
-        else if (linkOrSharingChanges)
-            throw new InvalidOperationException(UnsharedVehicleMessage);
+            return;
+        }
+
+        // An unidentified vehicle is its agency's only: a caller who cannot see it is told no more than that the item
+        // names a vehicle they cannot see, never what that vehicle lacks.
+        var callerSeesIt = currentUser.HasPermission(Permissions.VehicleRead) && vehicle.AgencyId == tenantProvider.GetAgencyId();
+        throw new InvalidOperationException(callerSeesIt ? UnsharedVehicleMessage : WithheldVehicleMessage);
     }
 
     /// <summary>

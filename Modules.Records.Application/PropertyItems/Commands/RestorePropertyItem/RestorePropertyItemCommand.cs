@@ -20,12 +20,15 @@ public sealed class RestorePropertyItemHandler : IRequestHandler<RestoreProperty
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
     private readonly ICaseAssigneeDirectory _directory;
+    private readonly ICurrentUserContext _currentUser;
 
-    public RestorePropertyItemHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICaseAssigneeDirectory directory)
+    public RestorePropertyItemHandler(
+        IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICaseAssigneeDirectory directory, ICurrentUserContext currentUser)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
         _directory = directory;
+        _currentUser = currentUser;
     }
 
     public async Task<IReadOnlyList<PropertyMatchCandidateDto>> Handle(RestorePropertyItemCommand request, CancellationToken cancellationToken)
@@ -42,7 +45,8 @@ public sealed class RestorePropertyItemHandler : IRequestHandler<RestoreProperty
         // does not count deleted items), so a restore is checked as a save is.
         if (item.IsDeleted)
             await PropertyItemRules.EnsureVehicleKeepsItemConsistentAsync(
-                _dbContext, jurisdictionId, item.VehicleId, item.IsIdentifiable, item.AgencyId, linkOrSharingChanges: true, cancellationToken);
+                _dbContext, _tenantProvider, _currentUser, item.VehicleId, item.IsIdentifiable, item.AgencyId,
+                linkOrSharingChanges: true, cancellationToken);
 
         item.Restore(_tenantProvider.GetUserId());
         await _dbContext.SaveChangesAsync(cancellationToken);
