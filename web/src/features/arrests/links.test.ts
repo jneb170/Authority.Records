@@ -1,7 +1,13 @@
+import type { Charge } from '../../api/lookups';
 import { describe, expect, it } from 'vitest';
 import {
   hasLinkChanges,
   noLinks,
+  chargeInEffectOn,
+  chargeOnArrest,
+  stageChargeAdd,
+  stageChargeRemove,
+  undoChargeRemove,
   reconcileLinks,
   stageAdd,
   stagePrimary,
@@ -54,8 +60,48 @@ describe('staged links', () => {
       primaryIncidentId: 'p',
       incidentIdsToAdd: ['b'],
       incidentIdsToRemove: ['a'],
+      chargeIdsToAdd: [],
+      chargeIdsToRemove: [],
       primaryConflicts: ['p'],
     });
+  });
+
+  it('stages charges: an add, a remove kept by choosing it again, a staged add dropped by removing it', () => {
+    const charge = (id: string, from?: string, to?: string) =>
+      ({ id, offenseName: id, effectiveFrom: from, effectiveTo: to }) as unknown as Charge;
+    let s = stageChargeAdd(noLinks, charge('c2'), ['c1']);
+    expect(s.addCharges.map((c) => c.id)).toEqual(['c2']);
+    expect(stageChargeAdd(s, charge('c1'), ['c1'])).toBe(s);
+    expect(chargeOnArrest('c1', ['c1'], s)).toBe(true);
+    s = stageChargeRemove(s, 'c1');
+    expect(chargeOnArrest('c1', ['c1'], s)).toBe(false);
+    expect(hasLinkChanges(s, [], undefined, ['c1'])).toBe(true);
+    expect(stageChargeAdd(s, charge('c1'), ['c1']).removeChargeIds).toEqual([]);
+    expect(undoChargeRemove(s, 'c1').removeChargeIds).toEqual([]);
+    s = stageChargeRemove(s, 'c2');
+    expect(s.addCharges).toEqual([]);
+    expect(reconcileLinks(s, { nameId: 'n1' }, [])).toMatchObject({ chargeIdsToAdd: [], chargeIdsToRemove: ['c1'] });
+    // Someone else unlinked it meanwhile: nothing left to change.
+    expect(hasLinkChanges(s, [], undefined, [])).toBe(false);
+  });
+
+  it('keeps a staged charge on the arrest when someone else changed its link meanwhile', () => {
+    const charge = { id: 'c1', offenseName: 'c1' } as unknown as Charge;
+    // Staged for removal, then unlinked by someone else: choosing it again adds it.
+    const removed = stageChargeRemove(noLinks, 'c1');
+    expect(stageChargeAdd(removed, charge, [])).toMatchObject({ addCharges: [charge], removeChargeIds: [] });
+    // Staged to add, then linked by someone else: removing the row unlinks it.
+    const added = stageChargeAdd(noLinks, charge, []);
+    expect(stageChargeRemove(added, 'c1', ['c1'])).toMatchObject({ addCharges: [], removeChargeIds: ['c1'] });
+    expect(stageChargeRemove(added, 'c1', [])).toMatchObject({ addCharges: [], removeChargeIds: [] });
+  });
+
+  it('says whether a catalogue charge is in effect on a date, and nothing when it cannot know', () => {
+    expect(chargeInEffectOn({ effectiveFrom: '2025-09-01', effectiveTo: null }, '2026-11-20')).toBe(true);
+    expect(chargeInEffectOn({ effectiveFrom: '2026-12-01T00:00:00' }, '2026-11-20')).toBe(false);
+    expect(chargeInEffectOn({ effectiveTo: '2026-01-01' }, '2026-11-20')).toBe(false);
+    expect(chargeInEffectOn({}, '2026-11-20')).toBeUndefined();
+    expect(chargeInEffectOn({ effectiveFrom: '2025-09-01' }, undefined)).toBeUndefined();
   });
 
   it('sends the chosen arrestee and the staged primary', () => {

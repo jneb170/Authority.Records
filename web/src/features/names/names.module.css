@@ -251,6 +251,11 @@
   gap: var(--space-4);
 }
 
+.sticky {
+  position: sticky;
+  top: var(--space-4);
+}
+
 .photo {
   display: block;
   width: 100%;
@@ -416,6 +421,10 @@
 
   .layout {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sticky {
+    position: static;
   }
 
   .fieldGrid {

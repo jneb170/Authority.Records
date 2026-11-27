@@ -81,7 +81,7 @@ still Identity roles, the same in every agency they belong to) and scope.
 
 **Modules (1.3, the first build slice).** `ModuleCatalog` (`Modules.Records.Application/Abstractions`) groups the
 permissions into modules by area: incidents, arrests, citations and cases can be switched off per agency; names,
-locations, records, reference data, administration and audit are core. A switched-off module is an `AgencyModule`
+locations, records, reference data, administration and audit are core. Protection orders (`protection-orders`, roadmap 1.18) can be switched off too: `protection-order.read` is in every role's reads, `.serve` with the writes, `.write` for supervisors and records, `.confidential` (the protected people's addresses and places) for records only, `.delete` with supervision; a role an agency edited gets none of them, since they guard nothing it could already do. A switched-off module is an `AgencyModule`
 row in `app.db` (`GetAgencyModulesQuery`, `SetAgencyModuleCommand`, `GET`/`PUT /api/v1/modules`, `admin.roles`).
 `IAgencyModules` answers from a per-agency cache that the command clears; `IAgencyRolePermissions.IsGranted` asks it, so
 a module switched off, or one its module depends on (cases needs incidents), takes its permissions from everyone in

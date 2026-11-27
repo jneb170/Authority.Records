@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { signInAsVisitor, watchForErrors } from './helpers';
+import { displayNameOf, signInAsVisitor, watchForErrors } from './helpers';
 
 test('search by part of a name, refine, and open the profile; Back restores the search', async ({ page }) => {
   const noErrors = watchForErrors(page);
@@ -114,6 +114,50 @@ test('a name another user is editing is read only and says so', async ({ browser
   await expect(a.getByRole('button', { name: /^Modify/ })).toBeVisible();
 });
 
+test('a supervisor takes over the lock on a name; the former holder is told and keeps what they typed', async ({
+  browser,
+}) => {
+  const holder = await (await browser.newContext()).newPage();
+  const taker = await (await browser.newContext()).newPage();
+  await signInAsVisitor(holder);
+  await openFreeName(holder, 6);
+  const url = holder.url();
+  const holderName = await displayNameOf(holder);
+  await holder.getByRole('button', { name: /^Modify/ }).click();
+  await expect(holder.getByText('You are editing')).toBeVisible();
+  const unsaved = `Holder ${Date.now().toString(36)}`;
+  await holder.getByRole('textbox', { name: 'Place of birth' }).fill(unsaved);
+
+  await signInAsVisitor(taker);
+  const takerName = await displayNameOf(taker);
+  await taker.goto(url);
+  await taker.getByRole('button', { name: /^Modify/ }).click();
+  await taker.getByRole('button', { name: /Take over the lock/ }).click();
+  const dialog = taker.getByRole('dialog', { name: `Take over ${holderName}’s lock?` });
+  await dialog.getByRole('textbox', { name: /Reason/ }).fill('Officer off shift');
+  await taker.keyboard.press('Enter');
+  await expect(taker.getByText('You are editing')).toBeVisible();
+  const newest = `Taker ${Date.now().toString(36)}`;
+  await taker.getByRole('textbox', { name: 'Place of birth' }).fill(newest);
+  await taker.getByRole('button', { name: /^Save/ }).click();
+  await expect(taker.getByText('Saved.')).toBeVisible();
+
+  // The former holder's save is not sent over the newer one; what they typed stays, read only, until they choose.
+  await holder.getByRole('button', { name: /^Save/ }).click();
+  const notice = holder.getByRole('alert').filter({ hasText: `${takerName} took over your lock` });
+  await expect(notice).toContainText('Officer off shift');
+  const place = holder.getByRole('textbox', { name: 'Place of birth' });
+  // Name case applies on leaving the field.
+  await expect(place).toHaveValue(new RegExp(`^${unsaved}$`, 'i'));
+  await expect(place).toHaveAttribute('readonly', '');
+  await notice.getByRole('button', { name: 'Show the newest version' }).click();
+  await holder
+    .getByRole('alertdialog', { name: 'Discard your changes?' })
+    .getByRole('button', { name: 'Discard and show the newest version' })
+    .click();
+  await expect(holder.getByText(new RegExp(`^${newest}$`, 'i'))).toBeVisible();
+});
+
 test('a save that makes the name match another shows the possible duplicates and saves nothing', async ({ page }) => {
   await signInAsVisitor(page);
   await openFreeName(page, 5);
@@ -132,4 +176,65 @@ test('a save that makes the name match another shows the possible duplicates and
   await page.getByRole('button', { name: /^Release/ }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Discard and release' }).click();
   await expect(page.getByRole('button', { name: /^Modify/ })).toBeVisible();
+});
+
+test('a new name starts from the search, shows the possible matches while typing, and opens once created', async ({
+  page,
+}) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  await page.goto('/app/names?q=Carter');
+  await page.getByRole('link', { name: /New name/ }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'New name' })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: /Last name/ })).toHaveValue('Carter');
+
+  await page.getByRole('textbox', { name: 'First name' }).fill('Marcus');
+  const panel = page.getByRole('region', { name: 'Possible matches already in the index' });
+  await expect(panel.getByRole('link', { name: /Carter, Marcus/ }).first()).toBeVisible();
+  await expect(panel.getByRole('status')).toHaveText(/possible match/);
+
+  // A name nobody else has, so the server creates it.
+  const unique = `Zyx${Date.now().toString(36)}`;
+  await page.getByRole('textbox', { name: /Last name/ }).fill(unique);
+  await page.getByRole('textbox', { name: 'First name' }).fill('Quinn');
+  await page.getByRole('button', { name: /Create name/ }).click();
+  await expect(page.getByRole('heading', { level: 1, name: new RegExp(`^${unique}, Quinn`) })).toBeVisible();
+  await expect(page.getByText('Created.')).toBeVisible();
+  // Said once: a reload does not say it again.
+  await page.reload();
+  await expect(page.getByRole('heading', { level: 1, name: new RegExp(`^${unique}, Quinn`) })).toBeVisible();
+  await expect(page.getByText('Created.')).toHaveCount(0);
+  noErrors();
+});
+
+test('creating a look-alike asks for the review, and Create anyway creates it', async ({ page }) => {
+  await signInAsVisitor(page);
+  await page.goto('/app/names/new');
+  await page.getByRole('textbox', { name: /Last name/ }).fill('Carter');
+  await page.getByRole('textbox', { name: 'First name' }).fill('Marcus');
+  await page.getByLabel('Date of birth').fill('1994-03-12');
+  await page.getByRole('button', { name: /Create name/ }).click();
+  // The seeded Marcus Carter matches on name and date of birth (no identifier), so the review offers the override.
+  await expect(page.getByRole('heading', { name: 'Possible duplicate: check before creating' })).toBeFocused();
+  // Unticked, it says why and goes to the box.
+  await page.getByRole('button', { name: 'Create new record anyway' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Tick the box' })).toBeVisible();
+  await page.getByText('I have checked these records').click();
+  await page.getByRole('textbox', { name: /Why it is a different one/ }).fill('Different person: checked the ID.');
+  await page.getByRole('button', { name: 'Create new record anyway' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: /^Carter, Marcus/ })).toBeVisible();
+  // The notice takes focus once the page is there, so it is read out.
+  await expect(page.getByRole('status').filter({ hasText: /Created\.|already in the index/ })).toBeVisible();
+});
+
+test('leaving a new name with something typed asks first', async ({ page }) => {
+  await signInAsVisitor(page);
+  await page.goto('/app/names/new');
+  await page.getByRole('textbox', { name: /Last name/ }).fill('Unsaved');
+  await page.getByRole('link', { name: 'Names', exact: true }).first().click();
+  const dialog = page.getByRole('alertdialog', { name: 'Leave without creating?' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByRole('textbox', { name: /Last name/ })).toHaveValue('Unsaved');
 });

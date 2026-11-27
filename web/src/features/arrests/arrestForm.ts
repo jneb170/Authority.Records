@@ -143,6 +143,8 @@ export const arrestFormSchema = (ctx: FormContext) =>
       // The column is 50 (ArrestConfiguration); the validators have no rule yet (spec, "API gaps").
       arrestNum: max(50),
       arrestTypeId: z.string(),
+      // The location index's id ('' for none), chosen in the location picker.
+      locationId: z.string(),
       arrestedAt: z.string(),
       arrestedAtChoice: z.enum(['earlier', 'later']).optional(),
       ...snapshotShape,
@@ -223,6 +225,7 @@ function snapshotRules(v: ArrestFormValues, ctx: z.RefinementCtx) {
 export const arrestLabels: Record<keyof ArrestFormValues, string> = {
   arrestNum: 'Arrest number',
   arrestTypeId: 'Arrest type',
+  locationId: 'Location',
   arrestedAt: 'Arrested at',
   arrestedAtChoice: 'Which time',
   sNameType: 'Name type',
@@ -301,6 +304,7 @@ export function arrestValues(arrest: Arrest, zone: string): ArrestFormValues {
   return {
     arrestNum: arrest.arrestNum ?? '',
     arrestTypeId: arrest.arrestTypeId ?? '',
+    locationId: arrest.locationId ?? '',
     // A date-only arrest starts empty, so a date is never saved with a midnight nobody entered.
     arrestedAt: arrest.arrestedAtTimeUnknown ? '' : toWallInput(arrest.arrestedAt),
     arrestedAtChoice: storedChoice(arrest, zone),
@@ -383,6 +387,11 @@ export function toUpdateRequest(
   ctx: Pick<FormContext, 'zone' | 'modes'>,
   /** The staged links, reconciled with the newest read (links.ts). Left out, the links go back as `latest` has them. */
   links?: ReconciledLinks,
+  /**
+   * The version the edit began from (the read the form was last reset to), not `latest`'s: the server refuses a save
+   * over a newer one (409 `concurrency`). Null is not checked.
+   */
+  expectedVersion: string | null = null,
 ): BuiltSave {
   const nameId = links?.nameId ?? latest.nameId;
   if (!nameId) return { kind: 'no-name' };
@@ -422,16 +431,15 @@ export function toUpdateRequest(
       entryTimeZoneId: ctx.zone,
       arrestNum: text('arrestNum', latest.arrestNum),
       arrestTypeId: text('arrestTypeId', latest.arrestTypeId),
-      locationId: latest.locationId ?? null,
+      locationId: text('locationId', latest.locationId),
       primaryIncidentId: links ? links.primaryIncidentId : (latest.primaryIncidentId ?? null),
       incidentIdsToAdd: links?.incidentIdsToAdd ?? [],
       incidentIdsToRemove: links?.incidentIdsToRemove ?? [],
-      chargeIdsToAdd: [],
-      chargeIdsToRemove: [],
+      chargeIdsToAdd: links?.chargeIdsToAdd ?? [],
+      chargeIdsToRemove: links?.chargeIdsToRemove ?? [],
       atTimeOfName: snapshotEdited ? toSnapshotRequest(values, latest.atTimeOfName ?? undefined, changed) : null,
-      // Record versions (API 1.25 PR 5): null is not checked, as before the field existed. The arrests screen sends
-      // the version its edit began with in its own change ("Record versions" in the http-api-conventions skill).
-      expectedVersion: null,
+      // Record versions (#278, "Record versions" in the http-api-conventions skill).
+      expectedVersion,
     } satisfies Required<UpdateArrestRequest>,
   };
 }
