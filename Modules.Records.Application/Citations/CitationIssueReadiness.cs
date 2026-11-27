@@ -44,6 +44,7 @@ internal static class CitationIssueReadiness
             IsIssued = c.IsIssued,
             CourtId = c.CourtId,
             IssueDate = c.IssueDate,
+            IssuedAtTimeUnknown = c.IssuedAtTimeUnknown,
             HasDefendantName = db.CitationNameSnapshots.Any(s => s.CitationId == c.Id && !string.IsNullOrWhiteSpace(s.LastOrBusinessName)),
             HasDefendantAddress = db.CitationNameSnapshots.Any(s => s.CitationId == c.Id && !string.IsNullOrWhiteSpace(s.PrimaryLocationAddress)),
             HasOffense = db.CitationViolationFlags.Any(f => f.CitationId == c.Id)
@@ -83,6 +84,7 @@ internal static class CitationIssueReadiness
         || !r.HasDefendantAddress
         || !r.HasOffense
         || r.IssueDate == DateTime.MinValue
+        || r.IssuedAtTimeUnknown
         || !r.HasOffenseLocation
         || !r.HasOfficerName
         || r.CourtId == null
@@ -139,6 +141,7 @@ internal sealed class CitationIssueFactsRow
     public bool IsIssued { get; init; }
     public Guid? CourtId { get; init; }
     public DateTime IssueDate { get; init; }
+    public bool IssuedAtTimeUnknown { get; init; }
     public bool HasDefendantName { get; init; }
     public bool HasDefendantAddress { get; init; }
     public bool HasOffense { get; init; }

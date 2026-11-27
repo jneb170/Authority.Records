@@ -15,6 +15,7 @@ using Modules.Records.Application.Citations.Queries.GetCitationChargeStatute;
 using Modules.Records.Application.Citations.Queries.GetCitationIssueProblems;
 using Modules.Records.Application.Citations.Queries.GetCitationIssueWarnings;
 using Modules.Records.Application.Citations.Queries.GetCitationPrintNotices;
+using Modules.Records.Application.Citations.Queries.GetViolationFlags;
 using Modules.Records.Application.Citations.Queries.GetCitationsByIncident;
 using Modules.Records.Application.Citations.Queries.GetCitationsPage;
 using Modules.Records.Application.Citations.Queries.GetIncidentsByCitation;
@@ -64,7 +65,7 @@ public static class CitationApiEndpoints
             .WithDescription("Filters that carry no typed text only. To search the description, POST /citations/search: typed search "
                 + "text never travels in a URL, which proxies, browser history and the audit trail keep.");
         citations.MapPost("/search", SearchAsync).Produces<PagedResult<CitationDto>>()
-            .WithSummary("One page of the agency's citations, searched by description and filtered and sorted as on the Citations list")
+            .WithSummary("One page of the agency's citations, searched by description or citation number and filtered and sorted as on the Citations list")
             .WithDescription("The list's filters, with the typed description search, in the body (with the antiforgery token) rather "
                 + "than the URL.");
         citations.MapGet("/{id:guid}", GetAsync).WithName(GetRouteName).Produces<CitationDto>()
@@ -97,10 +98,17 @@ public static class CitationApiEndpoints
             .Produces<CitationChargeStatuteDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("The statute and section the citation's charges give, which its print uses when its own section is blank")
             .WithDescription("204 when no linked charge gives one.");
+        citations.MapGet("/violation-flags", (ISender sender, CancellationToken ct) => sender.Send(new GetViolationFlagsQuery(), ct))
+            .Produces<IReadOnlyList<ViolationFlagDto>>()
+            .WithSummary("The violation boxes a citation may tick, in the entry form's order, with their sections")
+            .WithDescription("The same for every agency. A citation's violationFlags carries these keys by name.");
         citations.MapGet("/print-notices", PrintNoticesAsync).Produces<CitationPrintNoticesDto>()
             .WithSummary("The legal notices the agency's printed citations carry, from its state")
             .WithDescription("Both are null outside Texas: another state's citation never carries a Texas notice.");
 
+        citations.MapGet("/{id:guid}/lock", GetLockAsync).Produces<RecordLockResponse>()
+            .WithSummary("The citation's edit lock as it stands, without taking it")
+            .WithDescription("Who holds a live lock, whether you may take it over now, and who took your own lock over while they still hold it: the lock refusal's answers, read without taking, renewing or changing anything.");
         citations.MapPost("/{id:guid}/lock", AcquireLockAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Acquire the citation's edit lock");
         citations.MapPost("/{id:guid}/lock/renew", RenewLockAsync).Produces(StatusCodes.Status204NoContent)
@@ -139,12 +147,12 @@ public static class CitationApiEndpoints
 
     private static Task<PagedResult<CitationDto>> SearchAsync(CitationSearchRequest request, ISender sender, CancellationToken ct) =>
         PageAsync(NullIfBlank(request.DescriptionContains), request.IssuedFrom, request.IssuedTo, request.IsIssued, request.NeedsCorrection,
-            request.Sort, request.Descending, request.Page, request.PageSize, sender, ct);
+            request.Sort, request.Descending, request.Page, request.PageSize, sender, ct, NullIfBlank(request.CitationNumber));
 
     /// <summary>The Citations list's page query, with the defaults the page applies.</summary>
     private static async Task<PagedResult<CitationDto>> PageAsync(
         string? descriptionContains, DateOnly? issuedFrom, DateOnly? issuedTo, bool? isIssued, bool? needsCorrection,
-        string? sort, bool? descending, int? page, int? pageSize, ISender sender, CancellationToken ct)
+        string? sort, bool? descending, int? page, int? pageSize, ISender sender, CancellationToken ct, string? citationNumber = null)
     {
         var result = await sender.Send(new GetCitationsPageQuery(
             descriptionContains,
@@ -155,7 +163,8 @@ public static class CitationApiEndpoints
             descending ?? true,
             page ?? 1,
             pageSize ?? ListPaging.DefaultPageSize,
-            needsCorrection ?? false), ct);
+            needsCorrection ?? false,
+            citationNumber), ct);
         return result with { Items = result.Items.Select(ApiSnapshots.Mask).ToList() };
     }
 
@@ -230,8 +239,11 @@ public static class CitationApiEndpoints
     private static Task<IResult> ReleaseLockAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
         ApiRecordWrites.SendAsync(new ReleaseCitationLockCommand(id), Locked(id, sender), sender, users, user, ct);
 
-    private static Task<IResult> TakeOverLockAsync(Guid id, ReasonRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
-        ApiRecordWrites.SendAsync(new TakeOverCitationLockCommand(id, request.Reason ?? string.Empty), Locked(id, sender), sender, users, user, ct);
+    private static Task<IResult> GetLockAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ApiRecordWrites.LockStatusAsync(Locked(id, sender), sender, users, user, ct);
+
+    private static Task<IResult> TakeOverLockAsync(Guid id, TakeOverRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ApiRecordWrites.SendAsync(new TakeOverCitationLockCommand(id, request.Reason ?? string.Empty, request.ExpectedHolderUserId), Locked(id, sender), sender, users, user, ct);
 
     private static LockedRecord Locked(Guid id, ISender sender) => new(LockableRecord.Citation, id, async ct =>
         await sender.Send(new GetCitationByIdQuery(id), ct) is { } citation
@@ -328,6 +340,8 @@ public sealed record CitationListParameters(
 /// never travels in a URL. Every field is optional; the filters mean what <see cref="CitationListParameters"/>' do.
 /// </summary>
 /// <param name="DescriptionContains">Contained in the description, ignoring case.</param>
+/// <param name="CitationNumber">Contained in the citation number, ignoring case. The citation whose number it is comes
+/// first, then numbers that start with it, ahead of the sort.</param>
 /// <param name="IssuedFrom">Dated on or after this date (<c>2026-11-01</c>).</param>
 /// <param name="IssuedTo">Dated on or before this date (the whole day).</param>
 /// <param name="IsIssued">Only issued (true) or only not yet issued (false) citations; left out, both.</param>
@@ -344,4 +358,5 @@ public sealed record CitationSearchRequest(
     string? Sort = null,
     bool? Descending = null,
     int? Page = null,
-    int? PageSize = null);
+    int? PageSize = null,
+    string? CitationNumber = null);

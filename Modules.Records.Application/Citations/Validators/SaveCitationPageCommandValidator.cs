@@ -67,6 +67,12 @@ public sealed class SaveCitationPageCommandValidator : AbstractValidator<SaveCit
         // The defendant as they were holds what a name holds, under the name's rules (1.25 PR 6, as an arrest's arrestee).
         RuleFor(x => x.AtTimeOfName!).SetValidator(new NameSnapshotInputValidator(agencyClock)).When(x => x.AtTimeOfName is not null);
 
+        RuleFor(x => x.RefreshAtTimeOfName)
+            .Must((cmd, refresh) => !refresh || cmd.AtTimeOfName is null)
+            .WithMessage("Send the defendant as they were, or copy them afresh from the name, not both.")
+            .Must((cmd, refresh) => !refresh || cmd.DefendantNameId is not null)
+            .WithMessage("Choose the defendant's name to copy them from.");
+
         RuleFor(x => x.OfficerProfile!).SetValidator(new CitationOfficerProfileInputValidator()).When(x => x.OfficerProfile is not null);
 
         RuleFor(x => x.Vehicle!).SetValidator(new CitationVehicleInputValidator()).When(x => x.Vehicle is not null);

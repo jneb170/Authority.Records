@@ -153,6 +153,7 @@ public sealed class LockTakeoverApiTests(ApiTestHost host) : IClassFixture<ApiTe
     [InlineData("locations")]
     [InlineData("narratives")]
     [InlineData("arrests")]
+    [InlineData("citations")]
     public async Task EveryLockableRecordInTheApi_CanBeTakenOver(string area)
     {
         var supervisorAccount = await host.CreateUserAsync(RoleNames.Supervisor);
@@ -163,6 +164,7 @@ public sealed class LockTakeoverApiTests(ApiTestHost host) : IClassFixture<ApiTe
             "names" => await CreatePersonAsync(holder),
             "locations" => await CreateLocationAsync(holder),
             "arrests" => await CreateArrestAsync(holder),
+            "citations" => await CreateCitationAsync(holder),
             _ => (await JsonAsync(await holder.PostAsync($"/api/v1/incidents/{await CreateIncidentAsync(holder)}/narratives",
                 new { title = "Statement", content = "Text" }), HttpStatusCode.Created)).GetProperty("id").GetGuid(),
         };
@@ -184,7 +186,7 @@ public sealed class LockTakeoverApiTests(ApiTestHost host) : IClassFixture<ApiTe
         using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
         var paths = (await JsonAsync(await client.GetAsync("/api/v1/openapi.json"))).GetProperty("paths");
 
-        foreach (var area in new[] { "incidents", "names", "locations", "narratives", "arrests" })
+        foreach (var area in new[] { "incidents", "names", "locations", "narratives", "arrests", "citations" })
         {
             Assert.True(paths.TryGetProperty($"/api/v1/{area}/{{id}}/lock/take-over", out _), area);
             Assert.True(paths.GetProperty($"/api/v1/{area}/{{id}}/lock").TryGetProperty("get", out _), area);
@@ -194,7 +196,7 @@ public sealed class LockTakeoverApiTests(ApiTestHost host) : IClassFixture<ApiTe
         Assert.True(schemas.GetProperty("RecordLockResponse").GetProperty("properties").TryGetProperty("canTakeOver", out _));
     }
 
-    public static TheoryData<string> LockableAreas => new() { "incidents", "arrests", "names", "locations", "narratives" };
+    public static TheoryData<string> LockableAreas => new() { "incidents", "arrests", "citations", "names", "locations", "narratives" };
 
     /// <summary>
     /// 1.25 PR 7: <c>GET /{id}/lock</c> answers what the lock refusal answers (the holder, whether the caller may take
@@ -289,30 +291,32 @@ public sealed class LockTakeoverApiTests(ApiTestHost host) : IClassFixture<ApiTe
     /// 1.25 PR 7: a takeover sent for the holder the client was shown is refused as a conflict when someone else holds
     /// the lock by then, and moves nothing; sent for the holder now, it goes through.
     /// </summary>
-    [Fact]
-    public async Task ATakeoverForAHolderWhoNoLongerHoldsTheLock_IsAConflict_AndMovesNothing()
+    [Theory]
+    [InlineData("names")]
+    [InlineData("citations")]
+    public async Task ATakeoverForAHolderWhoNoLongerHoldsTheLock_IsAConflict_AndMovesNothing(string area)
     {
         var holderAccount = await host.CreateUserAsync(RoleNames.Officer);
         var secondAccount = await host.CreateUserAsync(RoleNames.Supervisor);
         using var holder = await host.SignedInAsync(holderAccount);
         using var first = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor));
         using var second = await host.SignedInAsync(secondAccount);
-        var id = await CreatePersonAsync(holder);
-        Assert.Equal(HttpStatusCode.NoContent, (await holder.PostAsync($"/api/v1/names/{id}/lock")).StatusCode);
+        var id = await CreateInAsync(area, holder);
+        Assert.Equal(HttpStatusCode.NoContent, (await holder.PostAsync($"/api/v1/{area}/{id}/lock")).StatusCode);
 
         // The first supervisor is shown the officer; the second takes the lock over before the first sends theirs.
-        Assert.Equal(HttpStatusCode.NoContent, (await second.PostAsync($"/api/v1/names/{id}/lock/take-over",
+        Assert.Equal(HttpStatusCode.NoContent, (await second.PostAsync($"/api/v1/{area}/{id}/lock/take-over",
             new { reason = "Records review", expectedHolderUserId = holderAccount.UserId })).StatusCode);
-        var conflict = await Problem.ReadAsync(await first.PostAsync($"/api/v1/names/{id}/lock/take-over",
+        var conflict = await Problem.ReadAsync(await first.PostAsync($"/api/v1/{area}/{id}/lock/take-over",
             new { reason = "Records review", expectedHolderUserId = holderAccount.UserId }), HttpStatusCode.Conflict);
 
         Assert.Equal("record.lock.takeover.conflict", Problem.Code(conflict));
-        Assert.Equal(secondAccount.UserId, (await JsonAsync(await first.GetAsync($"/api/v1/names/{id}"))).GetProperty("lockedByUserId").GetGuid());
-        Assert.Equal(HttpStatusCode.NoContent, (await first.PostAsync($"/api/v1/names/{id}/lock/take-over",
+        Assert.Equal(secondAccount.UserId, (await JsonAsync(await first.GetAsync($"/api/v1/{area}/{id}"))).GetProperty("lockedByUserId").GetGuid());
+        Assert.Equal(HttpStatusCode.NoContent, (await first.PostAsync($"/api/v1/{area}/{id}/lock/take-over",
             new { reason = "Records review", expectedHolderUserId = secondAccount.UserId })).StatusCode);
 
         // An empty id is not a user.
-        var empty = await Problem.ReadAsync(await second.PostAsync($"/api/v1/names/{id}/lock/take-over",
+        var empty = await Problem.ReadAsync(await second.PostAsync($"/api/v1/{area}/{id}/lock/take-over",
             new { reason = "Records review", expectedHolderUserId = Guid.Empty }), HttpStatusCode.BadRequest);
         Assert.Equal("validation", Problem.Code(empty));
     }
@@ -388,6 +392,7 @@ public sealed class LockTakeoverApiTests(ApiTestHost host) : IClassFixture<ApiTe
         "names" => await CreatePersonAsync(client),
         "locations" => await CreateLocationAsync(client),
         "arrests" => await CreateArrestAsync(client),
+        "citations" => await CreateCitationAsync(client),
         "property" => await CreatePropertyItemAsync(client),
         _ => (await JsonAsync(await client.PostAsync($"/api/v1/incidents/{await CreateIncidentAsync(client)}/narratives",
             new { title = "Statement", content = "Text" }), HttpStatusCode.Created)).GetProperty("id").GetGuid(),
