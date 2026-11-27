@@ -112,9 +112,14 @@ function LocationEditor({
   });
   const { control, handleSubmit, reset, formState, watch } = form;
 
+  // Whether a save is under way, from the PUT until the lock is let go: Save, Release, Delete and Alt+S wait for it, and
+  // a second submit (Enter in a field) is dropped. The refresh is paused meanwhile: the save puts its answer in the
+  // cache before it is done, and a reset then would end the form's submitting state (components/formRefresh.ts).
+  const [saving, setSaving] = useState(false);
+  const savingNow = useRef(false);
   // A fresh read of the record (after a save, on focus) replaces every value the user has not edited, and keeps the
-  // edits and the dirty state (components/formRefresh.ts; toUpdateLocationRequest does the same for the save itself).
-  useRefreshFromRead(form, defaults);
+  // edits, the dirty state and the errors (toUpdateLocationRequest does the same for the save itself).
+  useRefreshFromRead(form, defaults, { paused: saving });
   // The version the edits on screen began from (#278), sent with the save as expectedVersion: once the user has typed,
   // a newer read no longer moves it, so a change someone else saved meanwhile is refused, not overwritten.
   const baseVersion = useEditBaseVersion(location.version, formState.isDirty);
@@ -149,11 +154,6 @@ function LocationEditor({
     ? { isYou: location.lockedByUserId === user.userId, name: holderName, userId: location.lockedByUserId }
     : undefined;
 
-  // Whether a save is under way, from the PUT until the lock is let go. Not formState.isSubmitting: the refresh from
-  // the save's own answer resets the form, and a reset ends isSubmitting while the save still waits (react-hook-form
-  // 7.66), which would offer Save, Release and Delete again and let a second PUT go out.
-  const [saving, setSaving] = useState(false);
-  const savingNow = useRef(false);
   const submit = handleSubmit(
     async (values) => {
       if (savingNow.current) return;
