@@ -93,6 +93,12 @@ const DEFAULT_PAGES = [
     { route: '/app/names', clicks: ['[role="row"][data-href]'], as: 'name profile', dark },
     { route: '/app/names', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'name editing', dark },
     { route: '/app/names/new', dark },
+    { route: '/app/cases', dark },
+    { route: '/app/cases?queue=screening', as: 'cases to screen', dark },
+    { route: '/app/cases?queue=filing', as: 'cases to file', dark },
+    { route: '/app/cases?queue=tasks', as: 'my case tasks', dark },
+    { route: '/app/cases?queue=open', clicks: ['[role="row"][data-href]'], as: 'case', dark },
+    { route: '/app/cases?queue=approvals', clicks: ['[role="row"][data-href]'], as: 'case awaiting approval', dark },
   ]),
 ];
 

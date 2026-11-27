@@ -33,7 +33,7 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
 |---|---|
 | `web/src/api/` | `client.ts` (the one HTTP client), `lookups.ts` (locations, charges, picklists shared by screens), `names.ts` (create a name and the search before create, for any "New name" form), `problems.ts` (ApiProblem), `agency.ts` (agency settings), `schema.gen.ts` (generated, gitignored) |
 | `web/src/auth/` | Session (`session.ts`), cross-tab session events (`sessionEvents.ts`), the return-path check (`returnPath.ts`), permission names (`permissions.ts`) |
-| `web/src/components/` | Shared components: `Button`, `fields.tsx`, `form.tsx`, `DataTable`, `Pager`, `PageHeader`, `StatusMessage`, `ProblemMessage`, `ConfirmDialog`, `StatusBadge`, `LockBadge`, `SearchComboBox` (search-as-you-type picker over server results), `LocationPicker`, `ChargePicker`, `DuplicateReview.tsx` (possible duplicate names: `MatchList` and `MatchCard`, and the 409 review `DuplicateReviewPanel` with `duplicateProblem`), `useDebounced` |
+| `web/src/components/` | Shared components: `Button`, `fields.tsx`, `form.tsx`, `DataTable`, `Pager`, `PageHeader`, `StatusMessage`, `ProblemMessage`, `ConfirmDialog`, `StatusBadge`, `LockBadge`, `SearchComboBox` (search-as-you-type picker over server results), `Tabs` (a labelled tab list over one panel, manual activation, the selection the screen's: a queue's tab in the URL), `LocationPicker`, `ChargePicker`, `DuplicateReview.tsx` (possible duplicate names: `MatchList` and `MatchCard`, and the 409 review `DuplicateReviewPanel` with `duplicateProblem`), `useDebounced` |
 | `web/src/locks/` | `useRecordLock.ts`, `LockBanner.tsx`, `TakeOverDialog.tsx`, `takeOverRoutes.ts`, `lockEvents.ts` |
 | `web/src/layout/` | `AppFrame` (skip link, landmarks, drawer), `AppShell` (signed-in layout), `navigation.tsx`, `shortcuts.ts`, `focusHeading.ts` and `useFocusOnNavigate.ts` |
 | `web/src/routes/base.tsx`, `web/src/router.tsx` | Root, sign-in and signed-in routes; the route tree |
@@ -216,8 +216,9 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
     (`web/src/layout/areas.ts`). The user then gets "Page not found" inside the layout (`NotFoundScreen`), never the
     screen with a refusal. `web/src/features/incidents/routes.tsx` shows it. The API says which modules are switched
     off (`/auth/me`'s `switchedOffModules`, and the 403 `module-switched-off`, which names the module and what it needs),
-    so `requireRead` can name the module and the page say "{Module} is switched off for this agency"; that screen work is
-    the web track's.
+    so `requireRead(user, permission, moduleKey)` names the module (its key in `ModuleCatalog`) and the page says
+    "{Module} is switched off for this agency" (`web/src/features/cases/routes.tsx`); without the key it is "Page not
+    found".
   - **Counts, columns, sections and links** of another type show only for its read permission, and not when the API
     withholds the value (null): no header, no empty cell, no zero (the incident list's Arrests column).
   - **Landing:** `/app` lands on the first screen of the menu the user can read (`landingEntry`). "Page not found"

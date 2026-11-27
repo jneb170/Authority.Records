@@ -8,6 +8,7 @@ import { currentReturnPath } from '../auth/returnPath';
 import { sessionQuery } from '../auth/session';
 import { SignInScreen } from '../features/auth/SignInScreen';
 import { AppShell } from '../layout/AppShell';
+import type { NotFoundData } from '../layout/areas';
 import { NotFoundScreen, RootNotFoundScreen } from '../layout/NotFoundScreen';
 import { useFocusOnNavigate } from '../layout/useFocusOnNavigate';
 
@@ -66,11 +67,12 @@ const InsideShell = createContext(false);
  * the layout, when a route's `beforeLoad` throws `notFound()` (requireRead, layout/areas.ts); and inside the layout's
  * Outlet, for an address that starts like a screen's but matches none (`/app/incidents/{id}/x`).
  */
-function SignedInNotFound() {
-  if (useContext(InsideShell)) return <NotFoundScreen />;
+function SignedInNotFound({ data }: { data?: unknown }) {
+  const switchedOff = (data as NotFoundData | undefined)?.switchedOff;
+  if (useContext(InsideShell)) return <NotFoundScreen switchedOff={switchedOff} />;
   return (
     <AppShell>
-      <NotFoundScreen />
+      <NotFoundScreen switchedOff={switchedOff} />
     </AppShell>
   );
 }

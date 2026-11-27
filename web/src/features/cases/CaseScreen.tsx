@@ -1,0 +1,312 @@
+// The case page (GET /cases/{id}), read only, in the classic page's order (CaseDetails.razor): summary, approval
+// banner, solvability, tasks, activity log, the report and its supplements, the incident's arrests, filings and the
+// history; and the case on an incident by the incident's record number, which replaces itself with the id route, or
+// says no case is open (Documents/specs/web-cases.md, "Case page"). Cases have no edit lock: there is no Modify here.
+import { useEffect, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link, useNavigate } from '@tanstack/react-router';
+import { FolderPlus } from 'lucide-react';
+import { useAgencySettings } from '../../api/agency';
+import { api, unwrap } from '../../api/client';
+import { isProblem, ProblemCodes } from '../../api/problems';
+import { Permissions } from '../../auth/permissions';
+import { hasPermission, useCurrentUser, type CurrentUser } from '../../auth/session';
+import { Button } from '../../components/Button';
+import { PrintReportButton } from '../../components/DownloadButtons';
+import { NarrativesSection, type NarrativeOwner } from '../../components/NarrativesSection';
+import { PageHeader } from '../../components/PageHeader';
+import { ProblemMessage } from '../../components/ProblemMessage';
+import { NotFoundScreen } from '../../layout/NotFoundScreen';
+import {
+  caseByIncidentQuery,
+  caseFilingsQuery,
+  caseKeys,
+  caseQuery,
+  incidentByNumberQuery,
+  openCase,
+  printCaseReport,
+  type CaseDetail,
+} from './api';
+import { caseNumber } from './CaseListScreen';
+import {
+  ActivitySection,
+  ApprovalBanner,
+  HistorySection,
+  Section,
+  SolvabilitySection,
+  SummaryCard,
+  TasksSection,
+} from './CaseSections';
+import { CaseStatusBadge } from './CaseStatusBadge';
+import { FilingsSection } from './FilingsSection';
+import { formatInstant, utcInstant } from '../../time/zonedTime';
+import styles from './caseScreen.module.css';
+
+export function CaseScreen({ id }: { id: string }) {
+  const user = useCurrentUser();
+  const { data: settings, error: settingsError } = useAgencySettings();
+  const { data: detail, error } = useQuery(caseQuery(id));
+  const number = detail ? caseNumber(detail.summary) : undefined;
+
+  useEffect(() => {
+    document.title = `${number ? `Case ${number}` : 'Case'} — Authority Records`;
+  }, [number]);
+
+  if (error)
+    return isProblem(error, ProblemCodes.notFound) ? (
+      <NotFoundScreen />
+    ) : (
+      <>
+        <PageHeader eyebrow="Investigations" title="Case" />
+        <ProblemMessage error={error} action="Could not load the case" />
+      </>
+    );
+  if (settingsError)
+    return (
+      <>
+        <PageHeader eyebrow="Investigations" title="Case" />
+        <ProblemMessage error={settingsError} action="Could not load your agency's settings" />
+      </>
+    );
+  if (!detail || !settings)
+    return (
+      <p className={styles.muted} aria-busy="true">
+        Loading the case…
+      </p>
+    );
+  return <CaseView detail={detail} user={user} settings={settings} />;
+}
+
+function CaseView({
+  detail,
+  user,
+  settings,
+}: {
+  detail: CaseDetail;
+  user: CurrentUser;
+  settings: NonNullable<ReturnType<typeof useAgencySettings>['data']>;
+}) {
+  const s = detail.summary;
+  const isSupervisor = hasPermission(user, Permissions.caseSupervise);
+  // The report status, for the summary (and, in the work-log slice, whether a supplement may be written).
+  const incident = useQuery({ ...incidentByNumberQuery(s.incidentRecordNumber), retry: false });
+  const filings = useQuery(caseFilingsQuery(s.id));
+  const number = caseNumber(s);
+  const narrativeOwner: NarrativeOwner = {
+    list: {
+      queryKey: ['incidents', 'detail', s.incidentId, 'narratives'],
+      queryFn: ({ signal }) =>
+        unwrap(() => api.GET('/api/v1/incidents/{id}/narratives', { signal, params: { path: { id: s.incidentId } } })),
+    },
+    add: () => Promise.reject(new Error('Supplements are written from the case page in a later version.')),
+    mayWrite: false,
+    mayDelete: false,
+    isEditing: false,
+    onActivity: () => undefined,
+    noun: 'report',
+  };
+
+  return (
+    <>
+      <nav aria-label="Breadcrumb" className={styles.breadcrumb}>
+        <ol>
+          <li>
+            <Link to="/cases" search={{}}>
+              Cases
+            </Link>
+          </li>
+          <li>
+            <Link to="/incidents/$incidentId" params={{ incidentId: s.incidentId }}>
+              Incident {number}
+            </Link>
+          </li>
+          <li aria-current="page">Case file</li>
+        </ol>
+      </nav>
+      <PageHeader
+        eyebrow="Case file"
+        title={`Case ${number}`}
+        meta={
+          <span className={styles.headerMeta}>
+            <CaseStatusBadge status={s.status} />
+            {detail.approval?.pending && <span className={styles.flagInfo}>Awaiting approval</span>}
+            <a href={`/incidents/${s.incidentRecordNumber}/case`}>Open in the classic view</a>
+          </span>
+        }
+        actions={
+          <PrintReportButton
+            user={user}
+            readPermission={Permissions.caseRead}
+            print={printCaseReport(s.id)}
+            fallbackName={`case-${s.incidentRecordNumber}.pdf`}
+          />
+        }
+      />
+      <div className={styles.page}>
+        <SummaryCard
+          detail={detail}
+          settings={settings}
+          userId={user.userId}
+          incident={
+            incident.data
+              ? { id: incident.data.id, recordNumber: incident.data.recordNumber, status: incident.data.status }
+              : undefined
+          }
+        />
+        <ApprovalBanner detail={detail} settings={settings} userId={user.userId} isSupervisor={isSupervisor} />
+        <SolvabilitySection detail={detail} settings={settings} userId={user.userId} />
+        <TasksSection detail={detail} settings={settings} userId={user.userId} />
+        <ActivitySection detail={detail} settings={settings} userId={user.userId} />
+        {hasPermission(user, Permissions.incidentRead) && (
+          <Section
+            id="narratives"
+            title="Report and supplements"
+            lead="The original report and every supplement on the incident. A supplement written here counts as activity on the case."
+          >
+            <NarrativesSection
+              owner={narrativeOwner}
+              user={user}
+              settings={settings}
+              addTitleId="case-supplement-title"
+              headingId="narratives-title"
+            />
+          </Section>
+        )}
+        {/* Null for a reader who cannot read arrests: the card is left out, never shown empty. */}
+        {filings.data?.arrests && (
+          <Section id="arrests" title="Arrests on the incident">
+            {filings.data.arrests.length === 0 ? (
+              <p className={styles.muted}>No arrest is linked to the incident.</p>
+            ) : (
+              <ul className={styles.items} aria-label="Arrests on the incident">
+                {filings.data.arrests.map((a) => (
+                  <li key={a.arrestId} className={styles.item}>
+                    <Link to="/arrests/$arrestId" params={{ arrestId: a.arrestId }}>
+                      Arrest {a.arrestNum || `#${a.recordNumber}`}
+                    </Link>
+                    {a.name && <> · {a.name}</>}
+                    <span className={styles.muted}>
+                      {' '}
+                      · arrested{' '}
+                      {formatInstant(utcInstant(a.arrestedAtUtc), settings.timeZoneId, settings.timeDisplayFormat)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Section>
+        )}
+        <FilingsSection caseId={s.id} settings={settings} user={user} />
+        <HistorySection detail={detail} settings={settings} userId={user.userId} />
+      </div>
+    </>
+  );
+}
+
+/**
+ * /cases/by-incident/{n}: the incident first (its 404 is "Page not found", as the classic page), then its case. A case
+ * replaces this route with its own; no case is the "no case" page, with Open case for a supervisor once the report is
+ * past Draft.
+ */
+export function CaseByIncidentScreen({ recordNumber }: { recordNumber: number }) {
+  const user = useCurrentUser();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const valid = recordNumber > 0;
+  const incident = useQuery({ ...incidentByNumberQuery(recordNumber), enabled: valid });
+  const found = useQuery({ ...caseByIncidentQuery(recordNumber), enabled: Boolean(incident.data) });
+  const [opening, setOpening] = useState(false);
+  const [openError, setOpenError] = useState<unknown>();
+
+  const caseId = found.data?.summary.id;
+  useEffect(() => {
+    if (!caseId || !found.data) return;
+    queryClient.setQueryData(caseKeys.detail(caseId), found.data);
+    void navigate({ to: '/cases/$caseId', params: { caseId }, replace: true });
+  }, [caseId, found.data, navigate, queryClient]);
+
+  useEffect(() => {
+    document.title = `Case on incident ${recordNumber} — Authority Records`;
+  }, [recordNumber]);
+
+  if (!valid) return <NotFoundScreen />;
+  if (incident.error)
+    return isProblem(incident.error, ProblemCodes.notFound) ? (
+      <NotFoundScreen />
+    ) : (
+      <>
+        <PageHeader eyebrow="Investigations" title="Case" />
+        <ProblemMessage error={incident.error} action="Could not load the incident" />
+      </>
+    );
+  if (found.error && !isProblem(found.error, ProblemCodes.notFound))
+    return (
+      <>
+        <PageHeader eyebrow="Investigations" title="Case" />
+        <ProblemMessage error={found.error} action="Could not load the case" />
+      </>
+    );
+  if (!incident.data || !found.error)
+    return (
+      <p className={styles.muted} aria-busy="true">
+        Loading the case…
+      </p>
+    );
+
+  const inc = incident.data;
+  const number = inc.details.incidentNum.trim() || `#${inc.recordNumber}`;
+  const draft = inc.status === 'Draft';
+  const mayOpen = hasPermission(user, Permissions.caseSupervise) && !draft;
+  const open = async () => {
+    setOpening(true);
+    setOpenError(undefined);
+    try {
+      const opened = await openCase(inc.id);
+      // 201 with the case, or with only { id } for a role that may open cases but not read them (the document types
+      // the first only).
+      const answer = opened as { summary?: { id: string }; id?: string };
+      const openedId = answer.summary?.id ?? answer.id ?? '';
+      await queryClient.invalidateQueries({ queryKey: caseKeys.all });
+      void navigate({ to: '/cases/$caseId', params: { caseId: openedId }, replace: true });
+    } catch (e) {
+      setOpenError(e);
+      setOpening(false);
+    }
+  };
+  return (
+    <>
+      <nav aria-label="Breadcrumb" className={styles.breadcrumb}>
+        <ol>
+          <li>
+            <Link to="/cases" search={{}}>
+              Cases
+            </Link>
+          </li>
+          <li>
+            <Link to="/incidents/$incidentId" params={{ incidentId: inc.id }}>
+              Incident {number}
+            </Link>
+          </li>
+          <li aria-current="page">Case file</li>
+        </ol>
+      </nav>
+      <PageHeader eyebrow="Case file" title={`No case is open on Incident ${number}`} />
+      <section className={styles.card} aria-label="No case">
+        {draft ? (
+          <p>A case opens when the incident report is opened.</p>
+        ) : mayOpen ? (
+          <>
+            <p>Open a case to follow this incident up. It then waits in the unassigned queue.</p>
+            <Button variant="primary" onPress={() => void open()} isPending={opening}>
+              <FolderPlus aria-hidden="true" />
+              {opening ? 'Opening…' : 'Open case'}
+            </Button>
+          </>
+        ) : (
+          <p>A supervisor can open one for follow-up.</p>
+        )}
+        {openError !== undefined && <ProblemMessage error={openError} action="Could not open the case" />}
+      </section>
+    </>
+  );
+}
