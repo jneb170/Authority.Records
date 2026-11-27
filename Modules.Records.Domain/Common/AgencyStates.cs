@@ -77,6 +77,13 @@ public sealed record StateProfile(string Code)
     public bool HasDpsOffenseCodeList => IsTexas;
 
     /// <summary>
+    /// The Texas DPS NIBRS addendum (roadmap 1.2): the Texas rules on NIBRS segments 1 to 7, the
+    /// family violence indicator (Segment 8) and the sexual assault lines (Segment 9). Commands refuse
+    /// them for other states, and the check and the report leave them out.
+    /// </summary>
+    public bool HasTexasNibrsAddendum => IsTexas;
+
+    /// <summary>
     /// Offense levels in the Texas vocabulary: the DPS level and degree codes (FX, F1, F2, F3, FS, MA,
     /// MB, MC), Class A, B and C misdemeanors and the state jail felony (Penal Code chapter 12). Other
     /// states' charges record only felony or misdemeanor until the level model is state-neutral.

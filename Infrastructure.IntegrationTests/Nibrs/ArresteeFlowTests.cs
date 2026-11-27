@@ -372,6 +372,8 @@ public sealed class ArresteeFlowTests : MasterIndexHarness
             var citation = new Citation(JurisdictionId, AgencyA, "Citation", ArrestedAt, number);
             var context = new UserModificationContext(UserA);
             citation.UpdateDetails("Citation", ArrestedAt, Guid.NewGuid(), number, person, context);
+            // Issuing needs the issuer's own lock (1.25 slice C), as on the page; released after, as the page does.
+            citation.AcquireLock(context, TimeSpan.FromMinutes(15));
             citation.Issue(context, new CitationIssueFacts(
                 HasDefendantName: true, HasDefendantAddress: true, HasOffense: true, HasOffenseLocation: true,
                 HasOfficerName: true, HasCourtAddress: true,
@@ -379,6 +381,7 @@ public sealed class ArresteeFlowTests : MasterIndexHarness
                 HasViolationStatute: true, HasOfficerIdentifier: true, HasOfficerUnit: true,
                 HasDefendantDateOfBirth: true, HasDriversLicense: true, HasVehiclePlate: true,
                 HasDefendantSignature: true), CitationIssuePolicy.Default);
+            citation.ReleaseLock(context);
             db.Citations.Add(citation);
             foreach (var incidentId in incidentIds)
                 db.IncidentCitationLinks.Add(new IncidentCitationLink(JurisdictionId, incidentId, citation.Id, UserA));

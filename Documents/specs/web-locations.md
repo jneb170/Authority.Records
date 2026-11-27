@@ -168,7 +168,9 @@ The navigation entry "Locations" in `web/src/layout/navigation.tsx` changes from
 - **Record versions** (#278): the save body is `UpdateLocationRequest`
   (`toUpdateLocationRequest`), whose `expectedVersion` is the version of the read the
   form's values were loaded from: the screen moves it only while the form is clean, so a
-  fresh read taken after the user typed never makes a stale edit look current. A 409
+  fresh read taken after the user typed never makes a stale edit look current. That read
+  still replaces every field the user has not edited, and keeps the edits and the leave
+  guard (`useRefreshFromRead` and `useEditBaseVersion`, `components/formRefresh.ts`). A 409
   `concurrency` (someone else saved after this edit began, e.g. while the lock had
   lapsed) is shown as a lost lock: the lock is let go, what was typed stays read only to
   copy, Modify is not offered, and **Show the newest version** re-reads and replaces it.
