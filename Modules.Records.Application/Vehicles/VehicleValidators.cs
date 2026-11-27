@@ -154,4 +154,112 @@ internal static class VehicleReasonRules
         if (vehicle.VinState == VehicleVinStates.Known && RepeatsVin(reason, vehicle.Vin))
             throw new Modules.Records.Domain.Common.Exceptions.DomainException("vehicle.reason.vin", Message);
     }
+
+    public const string NumbersMessage =
+        "Leave VINs, plates and owner-applied numbers out of the reason: the reason is kept in the audit trail as written.";
+
+    /// <summary>
+    /// The fewest letters and digits a plate or owner-applied number must have to be looked for in a reason. Shorter ones
+    /// collide with ordinary words and figures ("CAR", "is a"), the more so once folded; the plate search needs as many.
+    /// </summary>
+    internal const int MinimumNumberLength = 4;
+
+    /// <summary>
+    /// The handler's check, once it knows the candidates (D21): the reason may not repeat any VIN, plate or owner-applied
+    /// number of the vehicle (before and after the save) or of a vehicle it matched. The VIN the validator already checks
+    /// is among them, and the user quoting the matched plate is the case this is for.
+    /// <para>
+    /// A number is looked for as whole words of the reason, a run of adjacent words read together ("ABC 1234",
+    /// "ABC-1234"), never inside a word or across the end of one, so a short number of a candidate the user was never
+    /// shown cannot refuse "a different car". Each run is also read with look-alike characters folded (the letter O for
+    /// the digit 0). A VIN (11 characters or more, which no plate is) is also looked for anywhere in the reason, and so is
+    /// its serial part, the last characters police quote and the VIN search takes, at the end of one word.
+    /// </para>
+    /// </summary>
+    internal static void EnsureNumbersLeftOut(string? reason, IEnumerable<string?> numbers)
+    {
+        // Full-width and other compatibility forms read as the plain letters and digits they stand for.
+        reason = reason?.Normalize(System.Text.NormalizationForm.FormKC);
+        var runs = WordRuns(reason);
+        if (runs.Count == 0)
+            return;
+        var foldedRuns = runs.Select(r => VehicleNumbers.LookAlikeKey(r)!).ToHashSet(StringComparer.Ordinal);
+        var foldedWords = WordRuns(reason, maxWords: 1).Select(w => VehicleNumbers.LookAlikeKey(w)!).ToList();
+        string? text = null, foldedText = null;
+
+        foreach (var number in numbers.OfType<string>().Where(n => n.Length >= MinimumNumberLength).Distinct())
+        {
+            var folded = VehicleNumbers.LookAlikeKey(number)!;
+            if (foldedRuns.Contains(folded))
+                throw Refusal();
+            if (number.Length < Modules.Records.Domain.Matching.VehicleMatcher.UncheckedVinMinLength)
+                continue;
+
+            text ??= PropertyNumbers.Normalize(reason)!;
+            foldedText ??= VehicleNumbers.LookAlikeKey(text)!;
+            // The serial at the end of one word, not of words joined: joined dates and figures ("2004, 352") would form one.
+            var serial = VehicleNumbers.LookAlikeKey(number[^Queries.VehicleVinSearch.MinimumSuffixLength..])!;
+            if (foldedText.Contains(folded, StringComparison.Ordinal)
+                || foldedWords.Any(w => w.EndsWith(serial, StringComparison.Ordinal)))
+                throw Refusal();
+        }
+    }
+
+    private static Modules.Records.Domain.Common.Exceptions.DomainException Refusal() =>
+        new("vehicle.reason.number", NumbersMessage);
+
+    /// <summary>
+    /// The reason's words (runs of letters and digits, upper-cased) and every run of adjacent words read together, as long
+    /// as a VIN can be.
+    /// </summary>
+    internal static IReadOnlyList<string> WordRuns(string? reason, int maxWords = int.MaxValue)
+    {
+        if (string.IsNullOrWhiteSpace(reason))
+            return [];
+
+        var words = new List<string>();
+        var current = new System.Text.StringBuilder();
+        foreach (var c in reason.ToUpperInvariant())
+        {
+            if (char.IsAsciiLetterOrDigit(c))
+            {
+                current.Append(c);
+                continue;
+            }
+            if (current.Length > 0)
+                words.Add(current.ToString());
+            current.Clear();
+        }
+        if (current.Length > 0)
+            words.Add(current.ToString());
+
+        var runs = new List<string>();
+        for (var i = 0; i < words.Count; i++)
+        {
+            var run = string.Empty;
+            for (var j = i; j < words.Count && j - i < maxWords; j++)
+            {
+                run += words[j];
+                if (run.Length > VehicleNumbers.VinMaxLength)
+                    break;
+                runs.Add(run);
+            }
+        }
+        return runs;
+    }
+
+    /// <summary>The vehicle's VIN, owner-applied number and plates, in their normal forms.</summary>
+    internal static IEnumerable<string?> NumbersOf(Vehicle vehicle) =>
+        new[] { vehicle.VinState == VehicleVinStates.Known ? vehicle.Vin : null, vehicle.OwnerAppliedNumber }
+            .Concat(vehicle.Plates.Select(p => p.Number));
+
+    /// <summary>The matched vehicles' VINs, owner-applied numbers and plates.</summary>
+    internal static IEnumerable<string?> NumbersOf(IEnumerable<ScoredVehicleCandidate> candidates) =>
+        candidates.SelectMany(c => new[]
+            {
+                c.Candidate.VinState == VehicleVinStates.Known ? c.Candidate.Vin : null,
+                c.Candidate.OwnerAppliedNumber,
+                c.Candidate.CurrentPlateNumber
+            }
+            .Concat(c.PlateNumbers));
 }

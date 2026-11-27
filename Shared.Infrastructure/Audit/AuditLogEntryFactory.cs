@@ -527,6 +527,27 @@ internal static partial class AuditLogEntryFactory
                 return new AuditLogMetadata("Information", "Vehicle", "PlateEnded", "Vehicle plate ended.");
             case VehiclePlateRemovedDomainEvent:
                 return new AuditLogMetadata("Warning", "Vehicle", "PlateRemoved", "Vehicle plate removed as entered in error.");
+
+            // Person links (D5): on the shared vehicle's history; the person is an id in the payload, never a name.
+            case VehiclePersonLinkedDomainEvent linked:
+                return new AuditLogMetadata("Information", "Vehicle", "PersonLinked",
+                    $"Person linked to the vehicle ({VehiclePersonRoles.Label(linked.Role)}).");
+            case VehiclePersonLinkEndedDomainEvent:
+                return new AuditLogMetadata("Information", "Vehicle", "PersonLinkEnded", "Person link on the vehicle ended.");
+            case VehiclePersonLinkRemovedDomainEvent:
+                return new AuditLogMetadata("Warning", "Vehicle", "PersonLinkRemoved", "Person link removed from the vehicle as entered in error.");
+            case VehiclePersonLinkMovedDomainEvent moved:
+                return new AuditLogMetadata("Information", "Vehicle", "PersonLinkMoved", moved.MergeId is null
+                    ? "Person link on the vehicle moved to another name."
+                    : "Person link on the vehicle moved by a name merge or unmerge.");
+
+            // Status entries (D6): the recording agency's own trail (the entry is agency-owned), never the remarks or reason.
+            case VehicleStatusRecordedDomainEvent:
+                return new AuditLogMetadata("Information", "VehicleStatus", "Recorded", "Vehicle status recorded.");
+            // The reason is record content, kept readable as a void's is; the row is the recording agency's own.
+            case VehicleStatusRemovedDomainEvent removed:
+                return new AuditLogMetadata("Warning", "VehicleStatus", "Removed",
+                    Truncate($"Vehicle status entry removed as entered in error. Reason: {removed.Reason}", AuditMessageMaxLength));
         }
 
         // NIBRS arrestee fields (roadmap 1.2): the data elements that changed, never their values, as
