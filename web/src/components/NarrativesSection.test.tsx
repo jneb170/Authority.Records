@@ -4,10 +4,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
-import { ApiProblem } from '../../api/problems';
-import type { AgencySettings } from '../../api/agency';
-import type { CurrentUser } from '../../auth/session';
-import type { Narrative } from './api';
+import { ApiProblem } from '../api/problems';
+import type { AgencySettings } from '../api/agency';
+import type { Narrative } from '../api/narratives';
+import type { CurrentUser } from '../auth/session';
 
 const mock = vi.hoisted(() => ({
   list: vi.fn<() => Promise<unknown>>(),
@@ -20,14 +20,9 @@ const mock = vi.hoisted(() => ({
 }));
 
 vi.mock('@tanstack/react-router', () => ({ useBlocker: () => ({ status: 'idle' }) }));
-vi.mock('./api', async (original) => ({
-  ...(await original<typeof import('./api')>()),
-  narrativesQuery: (incidentId: string) => ({
-    queryKey: ['incidents', 'detail', incidentId, 'narratives'],
-    queryFn: () => mock.list(),
-  }),
+vi.mock('../api/narratives', async (original) => ({
+  ...(await original<typeof import('../api/narratives')>()),
   saveNarrative: mock.save,
-  addNarrative: mock.add,
   narrativeLockRoutes: (id: string) => ({
     acquire: mock.acquire,
     renew: mock.renew,
@@ -83,11 +78,17 @@ function show(lockSeconds?: number) {
         Narratives
       </h2>
       <NarrativesSection
-        incidentId="i1"
+        owner={{
+          list: { queryKey: ['owners', 'o1', 'narratives'], queryFn: () => mock.list() as Promise<Narrative[]> },
+          add: mock.add,
+          mayWrite: true,
+          mayDelete: true,
+          isEditing: true,
+          onActivity: () => undefined,
+          noun: 'report',
+        }}
         user={user}
         settings={settings(lockSeconds)}
-        isEditing
-        onActivity={() => undefined}
         addTitleId="new-narrative-title"
         headingId="sec-narratives"
       />

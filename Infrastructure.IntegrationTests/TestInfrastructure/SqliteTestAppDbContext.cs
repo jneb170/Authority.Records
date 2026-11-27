@@ -18,8 +18,10 @@ public sealed class SqliteTestAppDbContext : AppDbContext
         IDomainEventDispatcher dispatcher,
         Modules.Records.Application.Abstractions.IUserLookupService? userLookupService = null,
         Modules.Records.Application.Abstractions.IRecordAccessContext? recordAccess = null,
-        Modules.Records.Application.Abstractions.IUserOrganization? organization = null)
-        : base(options, tenantProvider, dispatcher, userLookupService: userLookupService, recordAccess: recordAccess, organization: organization)
+        Modules.Records.Application.Abstractions.IUserOrganization? organization = null,
+        Microsoft.Extensions.Options.IOptions<Shared.Infrastructure.Maintenance.ApplicationMaintenanceOptions>? maintenanceOptions = null)
+        : base(options, tenantProvider, dispatcher, userLookupService: userLookupService, recordAccess: recordAccess,
+            organization: organization, maintenanceOptions: maintenanceOptions)
     {
     }
 }

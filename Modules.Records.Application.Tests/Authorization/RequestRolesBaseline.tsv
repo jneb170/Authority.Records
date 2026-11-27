@@ -78,6 +78,7 @@ Modules.Records.Application.Charges.Queries.CountCharges.CountChargesQuery	Admin
 Modules.Records.Application.Charges.Queries.GetChargesByArrest.GetChargesByArrestQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	reference
 Modules.Records.Application.Charges.Queries.GetChargesByCitation.GetChargesByCitationQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	reference
 Modules.Records.Application.Charges.Queries.GetChargesByIncident.GetChargesByIncidentQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	reference
+Modules.Records.Application.Charges.Queries.GetChargesInEffect.GetChargesInEffectQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	reference
 Modules.Records.Application.Charges.Queries.SearchCharges.SearchChargesQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	reference
 Modules.Records.Application.Citations.Commands.AcquireCitationLock.AcquireCitationLockCommand	Admin,Investigator,Officer,Records,Supervisor	citations
 Modules.Records.Application.Citations.Commands.CreateCitation.CreateCitationCommand	Admin,Investigator,Officer,Records,Supervisor	citations

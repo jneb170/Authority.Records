@@ -15,6 +15,7 @@ import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ErrorSummary, Form, FormTextField, applyServerErrors, fieldId, serverFieldKey } from '../../components/form';
+import { useEditBaseVersion, useRefreshFromRead } from '../../components/formRefresh';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusBadge } from '../../components/StatusBadge';
@@ -37,12 +38,13 @@ import {
   type Incident,
 } from './api';
 import { DuplicateWarning } from './DuplicateWarning';
-import { focusAfterDialog } from './focusAfterDialog';
+import { focusAfterDialog } from '../../components/focusAfterDialog';
 import { incidentEditability } from './editability';
 import { takeHandover } from './handover';
 import { LifecycleBar } from './LifecycleBar';
 import { lifecycleActions, readinessStep } from './lifecycle';
-import { NarrativesSection } from './NarrativesSection';
+import { NarrativesSection } from '../../components/NarrativesSection';
+import { incidentNarrativeOwner } from './incidentNarratives';
 import { IncidentPropertySection } from '../property/IncidentPropertySection';
 import { incidentApproval } from './review/approval';
 import { ReadinessPanel } from './ReadinessPanel';
@@ -157,12 +159,9 @@ function IncidentEditor({
   // The location is a form value without a text input: bind it, so choosing one re-renders and marks the form dirty.
   const { field: location } = useController({ name: 'locationId', control });
 
-  // A fresh read of the record (after a save, on focus, after Modify) replaces every value the user has not edited, and
-  // keeps the edits: a change another user saved while this user's lock had lapsed shows up, and is not sent back as
-  // this screen first loaded it (withLatest does the same for the save itself).
-  useEffect(() => {
-    reset(defaults, { keepDirtyValues: true });
-  }, [defaults, reset]);
+  // A fresh read of the record replaces every value the user has not edited, and keeps the edits and the dirty state
+  // (components/formRefresh.ts; withLatest does the same for the save itself).
+  useRefreshFromRead(form, defaults);
 
   // Renew the lock on input, as the Blazor page does on activity.
   useEffect(() => {
@@ -210,13 +209,9 @@ function IncidentEditor({
     setStaged(change);
   };
   const pending = formState.isDirty || hasStagedCharges(staged);
-  // The version the edits on screen began from (#278): the record as shown when the first change was made. While
-  // nothing is changed it follows each read; from the first change it stays, so a save over a version someone else
-  // saved meanwhile (after a lapse or a take-over) is refused with `concurrency` rather than undoing their work.
-  const baseVersion = useRef(incident.version);
-  useEffect(() => {
-    if (!pending) baseVersion.current = incident.version;
-  });
+  // The version the edits on screen began from (#278), sent with the save: refused with `concurrency` if someone saved
+  // meanwhile (after a lapse or a take-over).
+  const baseVersion = useEditBaseVersion(incident.version, pending);
   // The record carries the holder's id only; a refused Modify (409) names them. The banner takes that name, and the
   // take-over it offers, only while the refusal names the holder the record shows (`userId`).
   const holder = incident.isLocked
@@ -613,11 +608,12 @@ function IncidentEditor({
               Narratives
             </h2>
             <NarrativesSection
-              incidentId={incident.id}
+              owner={incidentNarrativeOwner(incident.id, user, {
+                isEditing: editing && editability.sections.narratives,
+                onActivity: () => lock.noteActivity(),
+              })}
               user={user}
               settings={settings}
-              isEditing={editing && editability.sections.narratives}
-              onActivity={() => lock.noteActivity()}
               addTitleId="new-narrative-title"
               headingId="sec-narratives"
             />
