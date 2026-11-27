@@ -199,14 +199,17 @@ export function IncidentLinks({
   );
 }
 
-function IncidentSearch({
+/** The incident search (also the new-arrest screen's). */
+export function IncidentSearch({
   onChoose,
   isOnArrest,
   onActivity,
+  id = searchId,
 }: {
   onChoose: (i: IncidentRef) => void;
   isOnArrest: (id: string) => boolean;
   onActivity?: (() => void) | undefined;
+  id?: string;
 }) {
   const [text, setText] = useState('');
   // An SSN-shaped term is never sent: it would travel in the search's URL (searchTerm.ts).
@@ -219,7 +222,7 @@ function IncidentSearch({
   return (
     <>
       <SearchComboBox<IncidentResult>
-        id={searchId}
+        id={id}
         label="Link an incident"
         description={
           blocked

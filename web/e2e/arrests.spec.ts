@@ -277,3 +277,41 @@ test('adds a charge and sets the location in Modify, saved together and read bac
   await expect(page.getByRole('link', { name: location?.streetLine ?? '' })).toBeVisible();
   noErrors();
 });
+
+test('a new arrest from the keyboard: the arrestee, a charge, Create, and the record says so', async ({ page }) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  const charges = (await (await page.request.get('/api/v1/charges?q=theft&effectiveOn=2026-11-20')).json()) as {
+    offenseName: string;
+  }[];
+  const charge = charges[0];
+  expect(charge, 'a charge matching "theft"').toBeDefined();
+  await page.goto('/app/arrests');
+  await page.getByRole('link', { name: /^New arrest/ }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'New arrest' })).toBeVisible();
+
+  const arrestee = page.getByRole('combobox', { name: /^Arrestee/ });
+  await arrestee.focus();
+  await page.keyboard.type('Reyes');
+  await page.getByRole('option', { name: /Reyes/ }).first().click();
+  await expect(page.getByText(/Details are copied from the name record/)).toBeVisible();
+
+  const chargeSearch = page.getByRole('combobox', { name: 'Add a charge' });
+  await chargeSearch.scrollIntoViewIfNeeded();
+  await chargeSearch.focus();
+  await page.keyboard.type(charge?.offenseName ?? '');
+  await page
+    .getByRole('option', { name: new RegExp((charge?.offenseName ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) })
+    .first()
+    .click();
+  await expect(page.getByRole('list', { name: 'Charges the arrest will have' })).toContainText(
+    charge?.offenseName ?? '',
+  );
+
+  await page.getByRole('button', { name: /^Create the arrest/ }).click();
+  await expect(page.getByText(/^Arrest #\d+ created\./)).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Reyes');
+  const list = page.getByRole('list', { name: 'Charges on this arrest' });
+  await expect(list.getByText(charge?.offenseName ?? '', { exact: true })).toBeVisible();
+  noErrors();
+});

@@ -184,6 +184,7 @@ vi.mock('../../api/lookups', async (original) => ({
 }));
 
 const { ArrestScreen } = await import('./ArrestScreen');
+const { handOver } = await import('./handover');
 
 const id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const base: Arrest = {
@@ -224,8 +225,9 @@ const firstSave = () => screen.getAllByRole('button', { name: /^Save/ })[0] as H
 
 let client: QueryClient;
 
-function mount() {
+function mount(setup?: (c: QueryClient) => void) {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  setup?.(client);
   return render(
     <QueryClientProvider client={client}>
       <ArrestScreen id={id} />
@@ -859,5 +861,33 @@ describe('the arrest record', () => {
     await userEvent.click(firstSave());
     await waitFor(() => expect(saved).toHaveLength(1));
     expect(saved[0]).toMatchObject({ locationId: locA, arrestNum: 'AR-1-2' });
+  });
+
+  it('says a just-created arrest was created, names the incidents it could not link, and stages what was not saved', async () => {
+    saved.length = 0;
+    const theft = { id: 'c2', offenseName: 'Theft', isActive: true, isCitationEligible: false };
+    mount((c) =>
+      handOver(c, id, {
+        recordNumber: 30001,
+        dropped: [{ id: incB, recordNumber: 10022, incidentNum: '26-000222' }],
+        unsaved: {
+          arrestTypeId: 'type-1',
+          charges: [theft as never],
+          problem: new ApiProblem(400, { status: 400, code: 'validation', title: 'Invalid', detail: 'Refused.' }),
+        },
+      }),
+    );
+    expect(
+      await screen.findByText(
+        /Arrest #30001 created\. Not linked, because they were not found in your agency: 26-000222\./,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/was created, but its arrest type and charges are not saved yet/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    expect(await screen.findByText('To be added on save')).toBeInTheDocument();
+    await userEvent.click(firstSave());
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({ arrestTypeId: 'type-1', chargeIdsToAdd: ['c2'] });
   });
 });

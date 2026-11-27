@@ -42,10 +42,12 @@ with the rule book's changes. After every merge of `master`, re-check `web/opena
     someone else's (made while this user's lock had lapsed) is refused. A 409 `concurrency` ends the edit as a lost
     lock does: the lock is released, the values stay on screen read only, Save and Modify go, focus moves to the
     message, and "Show the newest version" resets the form.
-- [ ] **PR 4. New arrest.**
+- [ ] **PR 4. New arrest** (in review).
   - `/app/arrests/new`, and `?incident=<id>` from an incident.
-  - One screen: arrestee, time, number, type, primary and other incidents, location and charges, saved in one step.
-  - "Save and new"; New (button and hotkey) opens it.
+  - One screen: arrestee, time, number, type, primary and other incidents, location and charges, saved in one press.
+  - "Create and start another"; New (button and hotkey) opens it.
+  - Not yet: the name quick-create dialog (PR 4b); until then a person not in the name index is added on the Names
+    screens first.
 - [ ] **PR 5. Lifecycle and narratives.**
   - Open, finalize, close, archive, delete, with restore offered after a delete.
   - Narratives: list, add, edit under the narrative's own lock, delete.
@@ -503,7 +505,7 @@ agency-setting approach of the lock take-over branch, or Vitest with a stubbed u
 | Filter panel | Open by default | Suspect and date are the usual way in; one less step |
 | SSN-shaped search terms | Not sent and not put in the URL, in every search box | An identifier must not travel in a URL (the Names API's rule) |
 | Changing the arrestee | The server copies the snapshot on save; the copy is edited in a second save | The API refuses a mask sent with a new name, and the screen must never handle the new number |
-| Charges and type on create | Create, then one locked save built from the 201 body | One step for the officer; the contract lacks both (gap below); a failed second step keeps the data staged on the record |
+| Charges and type on create | Create, then one save of the Draft built from the 201 body, without the lock (a Draft saves without it, as `Arrest.UpdateDetails` allows and the incident create does) | One step for the officer; the contract lacks both (gap below); a failed second step opens the arrest in Modify with them staged and the server's answer shown |
 | Close | Only while editing; then Archive or Release | A Closed arrest cannot be locked, and Archive needs the lock |
 | Other lifecycle buttons | The classic page's visibility in one tested function; Open and Finalize also outside edit mode | The API does not say which actions it allows; the server still refuses, and the function goes when it does |
 | Date change on a time-unknown arrest | Requires a time | The server records any changed time as known; a legal record must not gain a midnight nobody entered |
