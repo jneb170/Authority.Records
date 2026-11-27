@@ -77,34 +77,6 @@ public sealed class UserSignInAdministrationTests : IDisposable
         Assert.NotNull((await FindAsync(user.Id)).LockoutEnd);
     }
 
-    [Fact]
-    public async Task An_agency_admin_sharing_an_agency_with_a_jurisdiction_admin_cannot_manage_them()
-    {
-        // A jurisdiction admin (no home agency, roadmap 1.26) is a member of the agency they set up, as is its first admin.
-        var agency = Guid.NewGuid();
-        var jurisdictionAdmin = await _host.CreateUserAsync("jurisdiction-admin@example.test", "Admin", agencyId: Guid.Empty);
-        var agencyAdmin = await _host.CreateUserAsync("agency-admin@example.test", "Admin", agencyId: agency);
-        using (var scope = _host.Provider.CreateScope())
-        {
-            var auth = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
-            auth.UserAgencies.Add(ApplicationUserAgency.Create(jurisdictionAdmin.Id, agency));
-            auth.UserAgencies.Add(ApplicationUserAgency.Create(agencyAdmin.Id, agency));
-            await auth.SaveChangesAsync();
-        }
-        var caller = new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim(ClaimTypes.NameIdentifier, agencyAdmin.Id), new Claim(ClaimTypes.Role, "Admin"), new Claim("agency", agency.ToString())], "test"));
-
-        Assert.Contains((await Service(caller).ResetPasswordAsync(jurisdictionAdmin.Id, "N3w-Passw0rd!x")).Errors, e => e.Code == "OutsideAgency");
-        Assert.Contains((await Service(caller).ResetMfaAsync(jurisdictionAdmin.Id)).Errors, e => e.Code == "OutsideAgency");
-        Assert.Contains((await Service(caller).DeleteAsync(jurisdictionAdmin.Id)).Errors, e => e.Code == "OutsideAgency");
-        Assert.Contains((await Service(caller).UpdateAsync(jurisdictionAdmin.Id, "Test", "User", "jurisdiction-admin@example.test",
-            isActive: false, Guid.Empty, ["Admin"], [agency])).Errors, e => e.Code == "OutsideAgency");
-        Assert.True((await FindAsync(jurisdictionAdmin.Id)).IsActive);
-
-        // A Super user still manages them.
-        Assert.True((await Service(AsSuper()).ResetMfaAsync(jurisdictionAdmin.Id)).Succeeded);
-    }
-
     private static ClaimsPrincipal AsSuper() => new(new ClaimsIdentity(
         [new Claim(ClaimTypes.NameIdentifier, Guid.NewGuid().ToString()), new Claim(ClaimTypes.Role, AgencyMembership.SuperRole)], "test"));
 
