@@ -131,6 +131,21 @@ A failed deploy rolls back by itself (see "Deploy"). By hand, three ways
   an older one is pulled from GHCR (`docker login ghcr.io` first). The next deploy
   overwrites `.env`.
 
+**After a failed cutover** (a rollback from a PostgreSQL image to a SQLite one): the rollback drops the databases
+the failed deploy created. If it cannot (an `::error::` line in its log, and `postgres-stale` beside `.env` naming
+them), the next deploy of a PostgreSQL image drops them before it starts, so the account import copies `auth.db` again
+instead of keeping the failed attempt's accounts, which are older than `auth.db` by every change made on SQLite since;
+if it cannot drop them either, it stops without changing anything. By hand:
+`docker compose exec -T db dropdb -U postgres --force --if-exists authority_app` (and `authority_auth`), then delete
+`postgres-stale`.
+
+**Rolling back to the SQLite image after a cutover that came up** brings back the accounts as they were at the
+cutover: an account disabled, a password changed or a second factor reset since then is undone while the SQLite image
+runs, and a hand `deploy.sh rollback` before the next deploy also drops both PostgreSQL databases, losing every account
+change made on PostgreSQL. A re-run of the cutover's deploy keeps the SQLite image as its rollback target, so a re-run
+that fails its check does this by itself. Once the cutover has come up, roll back to a PostgreSQL image, or re-apply
+the account changes afterwards.
+
 **Rolling back the image does not roll back the database.** The old code will run against
 the schema the new code migrated to. That is safe only if the migration was additive
 (next section). If it was not, the rollback is a restore from the pre-deploy backup, and
@@ -203,17 +218,31 @@ dotnet ef migrations add <Name> --project Shared.Infrastructure --startup-projec
   --namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 # for the accounts: --context AuthDbContext --output-dir Persistence/Migrations/Auth/Postgres \
 #   --namespace Shared.Infrastructure.Persistence.Migrations.Auth.Postgres
-dotnet ef migrations has-pending-model-changes --project Shared.Infrastructure \
-  --startup-project Shared.Infrastructure --context AppDbContext   # must say no changes
+for context in AppDbContext AuthDbContext; do   # each must say no changes
+  dotnet ef migrations has-pending-model-changes --project Shared.Infrastructure \
+    --startup-project Shared.Infrastructure --context "$context"
+done
 ```
 
 `MigrationSetModelTests` fails `Build & Test` when either set no longer matches the model, so a model change without
-its migration, or a snapshot merged by hand, cannot merge. Two PRs that each add a migration: the second merges
-`master`, deletes its own migration and designer files, and runs `migrations add` again, so the snapshot is
-regenerated rather than merged. Never edit `ModelSnapshot.cs` by hand. To undo a migration that has not merged, delete
-its two files and regenerate (`migrations remove` wants a database connection). `dotnet ef` writes a set's first
-snapshot under `Shared.Infrastructure/Shared/Infrastructure/...`; that happened once, at the cutover, and the files
-were moved into the folders above, where later runs update them in place.
+its migration, or a snapshot merged by hand, cannot merge. Never edit `ModelSnapshot.cs` by hand.
+
+**Regenerating a migration** (two PRs that each add one to the same set, or undoing one that has not merged):
+
+1. Merge `master` (if that is the reason).
+2. Put back `master`'s snapshot for the set: `git checkout origin/master --
+   Shared.Infrastructure/Persistence/Migrations/Postgres/AppDbContextModelSnapshot.cs` (or
+   `…/Auth/Postgres/AuthDbContextModelSnapshot.cs`).
+3. Delete your migration and its designer file.
+4. Run `migrations add` again.
+
+Skip step 2 and the migration comes out empty: the snapshot already holds your change, so `migrations add` finds
+nothing to do, `MigrationSetModelTests` still passes, and the host refuses a fresh database for a missing column.
+(`migrations remove` does the same but wants a database connection.) If git merged the two snapshot edits cleanly and
+the two migrations touch different tables, nothing needs regenerating (the sprint's "A migration PR need not
+regenerate" rule). `dotnet ef` writes a set's first snapshot under `Shared.Infrastructure/Shared/Infrastructure/...`;
+that happened once, at the cutover, and the files were moved into the folders above, where later runs update them in
+place.
 
 **A branch from before the cutover that still carries SQLite and SQL Server migrations:** merge `master`, delete the
 migration and designer files the branch added under the old folders (they no longer exist on `master`; do not restore
@@ -229,7 +258,9 @@ Rules for writing a migration that is safe to deploy and to roll back:
 1. **Additive first (expand).** Add nullable columns, new tables, new indexes. The previous image ignores them, so an
    image rollback works.
 2. **Backfill in the migration or in an idempotent startup step,** in batches if the table is large. Reference rows a
-   fresh database needs belong in the seeder or `HasData`, never only in a migration's SQL.
+   fresh database needs belong in the seeder, never only in a migration's SQL. Not in `HasData` either until 1.6D PR 8
+   removes the account import: a row a migration inserts makes the import take the new databases for ones in use, and
+   the cutover would then replace every account with the seeder's (a test fails on seed data meanwhile).
 3. **Remove later (contract).** Drop or rename the old column in a later release, once no deployed image reads it. A
    rename is an add, a copy and a later drop.
 4. **Mind locks on PostgreSQL.** Adding a column with a constant default is instant; changing a column's type, or
@@ -273,12 +304,21 @@ cd /opt/authority-records
 (umask 077; docker compose exec -T db pg_dump -U postgres -Fc authority_auth > authority_auth.dump)
 ```
 
-The accounts dump holds every password hash and authenticator key: keep it mode 600, off
-shared storage, and delete it when done.
+Copy the volumes `authority-records_app-keys` and `authority-records_app-uploads` with a throwaway container that
+writes to the host shell, so the file gets the shell's mode 600 rather than root's 644, and `app.env` and
+`postgres.env`, when a complete set is needed:
 
-Copy `authority-records_app-keys` and `authority-records_app-uploads` with a throwaway
-container (`docker run --rm -v authority-records_app-keys:/v -v "$PWD":/out alpine tar czf
-/out/keys.tgz -C /v .`), and `app.env` and `postgres.env`, when a complete set is needed.
+```bash
+(umask 077; docker run --rm -v authority-records_app-keys:/v:ro alpine tar czf - -C /v . > keys.tgz)
+(umask 077; docker run --rm -v authority-records_app-uploads:/v:ro alpine tar czf - -C /v . > uploads.tgz)
+(umask 077; cp app.env postgres.env "$HOME"/)
+```
+
+**Every one of these files is a secret:** the accounts dump holds every password hash and authenticator key; the
+Data Protection keys sign the sign-in cookies, so whoever reads them can sign in as anyone with the second factor
+already passed; the records dump and the uploads are criminal justice information (and the records hold the
+agency's map key); `postgres.env` holds the database passwords. Keep them mode 600, off shared storage, and delete
+them when done. `/opt/authority-records` is world-readable (mode 755), so never leave one there with a wider mode.
 
 What a demo does not need and an agency would (details in `agency-readiness.md`): copies
 held off the host and outside the account, encrypted, taken more often than daily, with
@@ -292,22 +332,32 @@ Lightsail console, then move the static IP to it. Everything since the snapshot 
 **A database from a dump (not yet exercised):**
 
 1. Take a fresh dump of the current state first, even if it is broken.
-2. `docker compose stop app`.
-3. Re-create the database and restore into it, as its owner `authority` (the cluster's
-   default collation is the ICU `en-US` the app expects):
+2. Hold the deploy lock for the whole restore, so no deploy, rollback or nightly reset
+   starts the app between the drop and the restore (until 1.6D PR 8, a start that finds
+   both databases empty imports the accounts from `auth.db`): `exec 9<.deploy.lock &&
+   flock 9` in the shell you restore from, from `/opt/authority-records`.
+3. `docker compose stop app`.
+4. Re-create the database and restore into it, as its owner `authority` (the cluster's
+   default collation is the ICU `en-US` the app expects), in one transaction that stops at
+   the first error, so a failed restore leaves an empty database and not a partial one:
 
    ```bash
    docker compose exec -T db dropdb   -U postgres --force --if-exists authority_app
    docker compose exec -T db createdb -U postgres -O authority authority_app
-   docker compose exec -T db pg_restore -U postgres -d authority_app --no-owner --role=authority < authority_app.dump
+   docker compose exec -T db pg_restore -U postgres -d authority_app --no-owner --role=authority \
+     --exit-on-error --single-transaction < authority_app.dump
    ```
 
-   The same for `authority_auth` if it is affected. Restoring the accounts without the
-   records (or the reverse) is fine for the demo; an agency restores both from one set.
-4. Restore keys and uploads from the same set if they are affected.
-5. `docker compose start app` and watch the logs: an older dump is migrated forward by the
-   current image, and the start refuses a database that lacks a table or column.
-6. Rebuild read models from the Admin read-model rebuild page, and verify as after a
+   The same for `authority_auth` if it is affected. If `pg_restore` fails, stop here: do
+   not start the app on that database. Restoring the accounts without the records (or the
+   reverse) is fine for the demo; an agency restores both from one set. An older accounts
+   dump brings back the accounts as they were: an account disabled, a password changed or
+   a second factor reset since then is undone, so do those again before people sign in.
+5. Restore keys and uploads from the same set if they are affected.
+6. `docker compose start app`, close the shell that holds the lock, and watch the logs: an
+   older dump is migrated forward by the current image, and the start refuses a database
+   that lacks a table or column.
+7. Rebuild read models from the Admin read-model rebuild page, and verify as after a
    deploy.
 
 **Restore drill.** A backup that has never been restored is a hope. For any deployment

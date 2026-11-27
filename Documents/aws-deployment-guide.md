@@ -380,9 +380,12 @@ The dataset is seeded once and skipped once any Name exists in the demo jurisdic
   (and the same for `authority_auth`, whose dump holds every password hash and authenticator
   key: keep it mode 600 and off shared storage, and delete it when done), then `scp` them down.
   The runbook's "Restore" section restores one.
-- **The SQLite files from before the cutover** (kept until 1.6D PR 8): stop the app, then
-  `docker run --rm -v authority-records_app-db:/db -v "$PWD":/out alpine tar czf /out/db-backup.tgz -C /db .`,
-  and start it again.
+- **The SQLite files from before the cutover** (kept until 1.6D PR 8; `auth.db` holds the
+  pre-cutover password hashes and authenticator keys):
+  `(umask 077; docker run --rm -v authority-records_app-db:/db:ro alpine tar czf - -C /db . > db-backup.tgz)`.
+  The SQLite app no longer writes them, so nothing needs stopping. Keep the file mode 600 and off
+  shared storage, and delete it when done. The runbook's "Back up" covers the keys and the uploads
+  the same way.
 
 ### Scaling
 
