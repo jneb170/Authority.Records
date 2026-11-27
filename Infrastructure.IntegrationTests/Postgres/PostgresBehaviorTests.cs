@@ -125,6 +125,8 @@ public sealed class PostgresBehaviorTests : IDisposable
         Assert.Equal("(\"IsDeleted\" = false)", predicates["IX_LocationInvolvements_OwnerType_OwnerId_LocationId_RoleId"]);
         // Incidents with no number yet are not compared with each other.
         Assert.Equal("(\"IncidentNum\" <> ''::text)", predicates["IX_Incidents_JurisdictionId_AgencyId_IncidentNum"]);
+        // At most one victim pseudonym in force per person on a report; withdrawn ones are kept beside it (roadmap 1.19).
+        Assert.Equal("(\"WithdrawnAtUtc\" IS NULL)", predicates["IX_VictimPseudonyms_InvolvementId"]);
 
         // An index added since, with a filter already known (another involvement link, say), needs no
         // entry here. One with a predicate not seen above is a new kind of filter, and its meaning
@@ -135,6 +137,7 @@ public sealed class PostgresBehaviorTests : IDisposable
             "(\"DpsListVersion\" IS NOT NULL)",
             "(\"IsDeleted\" = false)",
             "(\"IncidentNum\" <> ''::text)",
+            "(\"WithdrawnAtUtc\" IS NULL)",
         };
         var unknown = predicates.Where(p => !known.Contains(p.Value)).Select(p => $"{p.Key}: {p.Value}").ToList();
         Assert.True(

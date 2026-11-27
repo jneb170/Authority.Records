@@ -196,6 +196,40 @@ public sealed class ChargeInEffectFlowTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task The_picker_and_the_link_agree_on_an_agency_row_dated_before_the_first_list()
+    {
+        // Specification 1.2, section 2A: an agency row dated before the first list (2023-09-01, the
+        // first list 2025-09-01) is offered and linked only from its date; the first list's row both
+        // ways on any older date.
+        var firstList = await ChargeAsync(from: new DateOnly(2025, 9, 1));
+        Guid dated;
+        await using (var db = CreateDb())
+        {
+            var charge = new Charge(JurisdictionId, AgencyA, UsStates.Texas, "FAIL TO ID DETAINED DRIVER", "All Other Offenses", "B",
+                "Society", "90Z", OffenseLevel.ClassCMisdemeanor, true, "PC", "38.02(b-1)");
+            charge.SetEffectivePeriod(new DateOnly(2023, 9, 1), null);
+            db.Charges.Add(charge);
+            await db.SaveChangesAsync();
+            dated = charge.Id;
+        }
+
+        foreach (var (occurred, datedInEffect) in new[] { (new DateTime(2022, 6, 15, 18, 0, 0), false), (new DateTime(2024, 6, 15, 18, 0, 0), true) })
+        {
+            var offered = await Send(new SearchChargesQuery(EffectiveOn: DateOnly.FromDateTime(occurred)));
+            Assert.Contains(offered, c => c.Id == firstList);
+            Assert.Equal(datedInEffect, offered.Any(c => c.Id == dated));
+
+            var incidentId = await IncidentOnAsync(occurred);
+            await Send(new LinkChargeToIncidentCommand(incidentId, firstList));
+            if (datedInEffect)
+                await Send(new LinkChargeToIncidentCommand(incidentId, dated));
+            else
+                Assert.Equal("charge.not-in-effect",
+                    (await Assert.ThrowsAsync<DomainException>(() => Send(new LinkChargeToIncidentCommand(incidentId, dated)))).Code);
+        }
+    }
+
+    [Fact]
     public async Task A_screen_asks_which_charges_were_in_effect_and_gets_the_rules_answer()
     {
         var firstList = await ChargeAsync(from: new DateOnly(2025, 9, 1));

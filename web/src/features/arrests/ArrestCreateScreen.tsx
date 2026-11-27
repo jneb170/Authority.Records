@@ -6,7 +6,7 @@ import { useController, useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useBlocker, useNavigate } from '@tanstack/react-router';
-import { Star, Trash2 } from 'lucide-react';
+import { Star, Trash2, UserPlus } from 'lucide-react';
 import { useAgencySettings, type AgencySettings } from '../../api/agency';
 import { ApiProblem, ProblemCodes } from '../../api/problems';
 import { Permissions } from '../../auth/permissions';
@@ -32,6 +32,7 @@ import {
   saveArrest,
 } from './api';
 import { NameSearch } from './ArresteePicker';
+import { NewNameDialog } from './NewNameDialog';
 import { arrestedAtChoices } from './arrestForm';
 import {
   createArrest,
@@ -119,17 +120,38 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
   // Create waits for the incident, so an arrest started from one is never created without it unawares.
   const incidentPending = Boolean(incidentId) && can.incidents && fromIncident.isPending;
   const [arrestee, setArrestee] = useState<{ id: string; label: string }>();
+  const [nameTyped, setNameTyped] = useState('');
+  const [creatingName, setCreatingName] = useState(false);
   const [primary, setPrimary] = useState<IncidentRef>();
   const [others, setOthers] = useState<IncidentRef[]>([]);
   const [charges, setCharges] = useState<StagedCharge[]>([]);
   const [announcement, say] = useAnnouncement();
-  const seeded = useRef(false);
-  useEffect(() => {
-    const i = fromIncident.data;
-    if (!i || seeded.current) return;
-    seeded.current = true;
-    setPrimary({ id: i.id, recordNumber: i.recordNumber, incidentNum: i.details.incidentNum ?? '' });
-  }, [fromIncident.data]);
+  const chooseArrestee = (n: { id: string; label: string }) => {
+    setArrestee(n);
+    // The search's words are not kept for a later "New name…" once someone is chosen.
+    setNameTyped('');
+    setValue('nameId', n.id, { shouldDirty: true, shouldValidate: formState.isSubmitted });
+    say(`${n.label} is the arrestee.`);
+  };
+  // A voided or archived incident cannot have an arrest linked (incident.link.voided, incident.link.archived): it is
+  // not made the primary, and the section says why, before anything is filled in.
+  const fromIncidentStatus = fromIncident.data?.status;
+  // A report waiting for review refuses a new link too (incident.review.pending): the same, with its own reason.
+  const fromIncidentPendingReview = fromIncident.data?.reviewStatus === 'Pending';
+  const fromIncidentClosedTo =
+    fromIncidentStatus === 'Voided' || fromIncidentStatus === 'Archived' || fromIncidentPendingReview;
+  // Seeded once, when the incident is first read (state adjusted while rendering, not in an effect).
+  const [seededFrom, setSeededFrom] = useState<string>();
+  const fromData = fromIncident.data;
+  if (fromData && seededFrom === undefined) {
+    setSeededFrom(fromData.id);
+    if (!fromIncidentClosedTo)
+      setPrimary({
+        id: fromData.id,
+        recordNumber: fromData.recordNumber,
+        incidentNum: fromData.details.incidentNum ?? '',
+      });
+  }
 
   const picks: NewArrestPicks = { primary, others, charges: can.charges && can.followUp ? charges : [] };
   const entered =
@@ -379,17 +401,33 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
               id={fieldId(formId, 'nameId')}
               label={arrestee ? 'Choose another arrestee' : 'Arrestee (required)'}
               fieldError={formState.errors.nameId?.message}
-              onChoose={(n) => {
-                setArrestee(n);
-                setValue('nameId', n.id, { shouldDirty: true, shouldValidate: formState.isSubmitted });
-                say(`${n.label} is the arrestee.`);
-              }}
+              onTyped={setNameTyped}
+              onChoose={chooseArrestee}
             />
           ) : (
             <p className={styles.muted}>
               Your role cannot search names, so the arrestee cannot be chosen here. Use{' '}
               <a href="/arrests/create">the classic page</a>.
             </p>
+          )}
+          {/* A person not in the index: added here, search first, and chosen (NewNameDialog). */}
+          {can.names && hasPermission(user, Permissions.nameWrite) && (
+            <div className={styles.linkRow}>
+              <Button variant="quiet" onPress={() => setCreatingName(true)}>
+                <UserPlus aria-hidden="true" />
+                New name…
+              </Button>
+            </div>
+          )}
+          {creatingName && (
+            <NewNameDialog
+              typed={nameTyped}
+              onCancel={() => setCreatingName(false)}
+              onChosen={(n) => {
+                setCreatingName(false);
+                chooseArrestee(n);
+              }}
+            />
           )}
         </section>
 
@@ -471,6 +509,14 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
             <h2 id={`${formId}-sec-incidents`} className={styles.cardTitle}>
               Incidents
             </h2>
+            {fromIncidentClosedTo && fromIncident.data && (
+              <StatusMessage kind="warning" title="Not linked to the incident you came from">
+                {fromIncident.data.details.incidentNum || `Incident ${fromIncident.data.recordNumber}`} is{' '}
+                {fromIncidentPendingReview
+                  ? 'waiting for review, so an arrest cannot be linked to it until the review is decided.'
+                  : `${fromIncidentStatus === 'Voided' ? 'voided' : 'archived'}, so an arrest cannot be linked to it.`}
+              </StatusMessage>
+            )}
             {fromIncident.error && (
               <ProblemMessage
                 error={fromIncident.error}
