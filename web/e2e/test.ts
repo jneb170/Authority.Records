@@ -119,6 +119,9 @@ export const test = base.extend<{ failureReport: undefined }>({
   failureReport: [
     async ({ page }, use, testInfo) => {
       const started = Date.now();
+      // Contexts that are older than this test (another test's, left open) are listed by address only.
+      const browser = page.context().browser();
+      const olderContexts = new Set((browser?.contexts() ?? []).filter((c) => c !== page.context()));
       const calls: ApiCall[] = [];
       const open = new Map<object, ApiCall>();
       await page.addInitScript(recordScrolls);
@@ -146,15 +149,17 @@ export const test = base.extend<{ failureReport: undefined }>({
       await use(undefined);
 
       if (testInfo.status === testInfo.expectedStatus) return;
-      // Every open page, the test's own contexts included (a second user in a lock test); the API calls are the
-      // default page's.
-      const contexts = page.context().browser()?.contexts() ?? [page.context()];
-      const pages = contexts.flatMap((c) => c.pages());
-      const parts: string[] = [];
-      for (const [i, p] of pages.entries()) {
-        const which = p === page ? 'the test page' : `another page (${i + 1} of ${pages.length})`;
-        parts.push(`--- ${which}\n${await report(p, p === page ? calls : undefined, started)}`);
-      }
+      // The test page first, with its API calls; then the other pages of this test (a second user in a lock test);
+      // then, by address only, pages that earlier tests left open.
+      const contexts = browser?.contexts() ?? [page.context()];
+      const others = contexts.flatMap((c) => c.pages()).filter((p) => p !== page);
+      const own = others.filter((p) => !olderContexts.has(p.context()));
+      const leftOver = others.filter((p) => olderContexts.has(p.context()));
+      const pages = [page, ...others];
+      const parts: string[] = [`--- the test page\n${await report(page, calls, started)}`];
+      for (const [i, p] of own.entries())
+        parts.push(`--- another page of this test (${i + 1} of ${own.length})\n${await report(p, undefined, started)}`);
+      if (leftOver.length) parts.push(`--- pages earlier tests left open: ${leftOver.map((p) => p.url()).join(', ')}`);
       const title = `${testInfo.project.name} › ${testInfo.titlePath.slice(1).join(' › ')}`;
       const retry = testInfo.retry ? ` (retry #${testInfo.retry})` : '';
       console.log(
