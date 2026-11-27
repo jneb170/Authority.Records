@@ -523,6 +523,8 @@ public sealed class WallClockDateTimeJsonConverter : JsonConverter<DateTime>
 /// <param name="PrimaryIncidentId">The incident the arrest is made on; it is linked too.</param>
 /// <param name="ArrestedAtChoice">For a time that happened twice as the clocks went back: 0 the second (standard time), 1 the first (daylight time). Left out, such a time is a 400.</param>
 /// <param name="ArrestedAtTimeUnknown">Only the date is known; the time of day is not.</param>
+/// <param name="ArrestTypeId">The arrest type, one of the agency's active choices (1.25 PR 8), so a create is one call.</param>
+/// <param name="ChargeIds">The charges to link, active and offered to the agency, as the save adds them (1.25 PR 8).</param>
 public sealed record CreateArrestRequest(
     Guid NameId,
     [property: JsonConverter(typeof(WallClockDateTimeJsonConverter))] DateTime ArrestedAt,
@@ -532,11 +534,13 @@ public sealed record CreateArrestRequest(
     Guid? LocationId = null,
     string? EntryTimeZoneId = null,
     Modules.Records.Domain.Common.AmbiguousTimeChoice? ArrestedAtChoice = null,
-    bool ArrestedAtTimeUnknown = false)
+    bool ArrestedAtTimeUnknown = false,
+    Guid? ArrestTypeId = null,
+    IReadOnlyList<Guid>? ChargeIds = null)
 {
     public Modules.Records.Application.Arrests.Commands.CreateArrest.CreateArrestCommand ToCommand() => new(
         NameId, ArrestedAt, IncidentRecordNumbers ?? [], ArrestNum ?? string.Empty, PrimaryIncidentId, LocationId,
-        EntryTimeZoneId, ArrestedAtChoice, ArrestedAtTimeUnknown);
+        EntryTimeZoneId, ArrestedAtChoice, ArrestedAtTimeUnknown, ArrestTypeId, ChargeIds);
 }
 
 /// <summary>
@@ -548,6 +552,8 @@ public sealed record CreateArrestRequest(
 /// <param name="AtTimeOfName">The arrestee as they were at the arrest. Left out, it is copied from the linked name when
 /// the name changes or the arrest has none yet, and otherwise kept.</param>
 /// <param name="ArrestedAtChoice">For a time that happened twice as the clocks went back: 0 the second (standard time), 1 the first (daylight time).</param>
+/// <param name="ArrestedAtTimeUnknown">Only the date is known, as on create (1.25 PR 8): true keeps a date-only arrest date-only when its date is corrected; false records the time as known. Left out, as before the field existed: a time changed in this save is known, and an arrest whose time is not changed keeps what it says.</param>
+/// <param name="RefreshAtTimeOfName">Copy the arrestee as they were afresh from the linked name ("Copy current Name", 1.25 PR 8). Not with atTimeOfName.</param>
 public sealed record UpdateArrestRequest(
     Guid NameId,
     [property: JsonConverter(typeof(WallClockDateTimeJsonConverter))] DateTime ArrestedAt,
@@ -562,12 +568,15 @@ public sealed record UpdateArrestRequest(
     NameSnapshotRequest? AtTimeOfName = null,
     string? EntryTimeZoneId = null,
     Modules.Records.Domain.Common.AmbiguousTimeChoice? ArrestedAtChoice = null,
-    Guid? ExpectedVersion = null)
+    Guid? ExpectedVersion = null,
+    bool? ArrestedAtTimeUnknown = null,
+    bool RefreshAtTimeOfName = false)
 {
     public Modules.Records.Application.Arrests.Commands.SaveArrestPage.SaveArrestPageCommand ToCommand(Guid arrestId, string? socialSecurityNumber) => new(
         arrestId, NameId, ArrestedAt, ArrestTypeId, ArrestNum ?? string.Empty, LocationId, PrimaryIncidentId,
         IncidentIdsToAdd, IncidentIdsToRemove, ChargeIdsToAdd, ChargeIdsToRemove,
-        AtTimeOfName?.ToInput(socialSecurityNumber), EntryTimeZoneId, ArrestedAtChoice, ExpectedVersion);
+        AtTimeOfName?.ToInput(socialSecurityNumber), EntryTimeZoneId, ArrestedAtChoice, ExpectedVersion,
+        ArrestedAtTimeUnknown, RefreshAtTimeOfName);
 }
 
 /// <summary>

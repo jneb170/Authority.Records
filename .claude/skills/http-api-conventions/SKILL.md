@@ -222,6 +222,30 @@ tighten or loosen that.
   but only while the user who took it still holds it: once that user lets it go, an old
   takeover explains nothing.
 
+## Arrests: what a screen sends and reads (1.25 PR 8)
+
+- **A create is one save:** `POST /arrests` takes `arrestTypeId` and `chargeIds` with the
+  rest. The type is one of the agency's active arrest types; each charge is one the charge
+  picker would offer for the arrest's date (the agency's own catalog, active, its state's,
+  and in effect that day). Both are checked before the arrest number is taken, so a refused
+  type or charge creates nothing and leaves no gap in the numbers.
+- **Date only:** a save's `arrestedAtTimeUnknown: true` keeps a date-only arrest date-only
+  when its date is corrected, as the create's does; `false` records the time as known. Left
+  out, the save behaves as before the field existed: a time changed in the save (or sent with
+  an ambiguous-time choice) is known, and an unchanged time keeps the arrest's flag. A client
+  correcting the date of a date-only arrest sends `true`.
+- **"Copy current Name"** is `refreshAtTimeOfName: true` on the save, which copies the
+  arrestee afresh from the linked name; with `atTimeOfName` as well it is a 400.
+- **Incident links:** an arrest (or a citation) is not linked to or unlinked from a voided
+  incident (422 `record.voided`) or an archived one (422 `record.archived`), from either end:
+  the arrest's create and save, and the link commands the incident page sends
+  (`IncidentLinkRules`). A link it already has stays and the rest of the save goes through.
+- **Times:** an arrest answers `arrestedAt` (the time on the clock), `arrestedAtZone` (its
+  label), `arrestedAtTimeZoneId` (the IANA zone it was entered in) and `arrestedAtUtc` (the
+  instant, with a Z).
+- **The lock's expiry:** `lockExpiresAtUtc` says when a live lock lapses unless renewed, by
+  the reader's agency timeout; null when no live lock is held.
+
 ## Record versions (optimistic concurrency)
 
 The lock keeps two users apart while both hold it; a version catches what it cannot: a
