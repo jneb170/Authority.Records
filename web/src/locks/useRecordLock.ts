@@ -336,6 +336,9 @@ export function useRecordLock(
       markReleased(); // lost or lapsed: nothing of this user's to release
       return;
     }
+    // The release is on its way and outlives the page (sent with keepalive, api/client.ts): leaving now must not send a
+    // second one.
+    acquiredHere.current = false;
     try {
       await routesRef.current.release();
     } catch (error) {

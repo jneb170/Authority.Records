@@ -40,6 +40,9 @@ export async function antiforgeryToken(): Promise<{ header: string; token: strin
   return pending;
 }
 
+/** True for a record's lock route (`/api/v1/{records}/{id}/lock`), not its renew or take-over sub-routes. */
+const isLockRoute = (url: string) => new URL(url, window.location.origin).pathname.endsWith('/lock');
+
 const middleware: Middleware = {
   async onRequest({ request }) {
     if (unsafeMethods.has(request.method)) {
@@ -47,6 +50,9 @@ const middleware: Middleware = {
       await lockEvents.confirmBeforeWrite(request.url);
       const { header, token } = await antiforgeryToken();
       request.headers.set(header, token);
+      // A lock release (DELETE …/lock) outlives the page: the user often presses Release and moves on at once, and an
+      // ordinary request is cut off by the next page load, leaving the record locked until the lock times out.
+      if (request.method === 'DELETE' && isLockRoute(request.url)) return new Request(request, { keepalive: true });
     }
     return request;
   },

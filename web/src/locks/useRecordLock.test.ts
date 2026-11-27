@@ -165,6 +165,20 @@ describe('useRecordLock', () => {
     );
   });
 
+  it('sends one release when Release is pressed and the screen is left before it answers', async () => {
+    const r = routes();
+    // The release is still on its way (as when the next page load follows the click at once).
+    r.release = vi.fn(() => new Promise<never>(() => undefined));
+    const { result, unmount } = renderHook(() => useRecordLock('thing:1', 600, r));
+    await act(() => result.current.startEditing());
+    act(() => void result.current.stopEditing());
+    unmount();
+    window.dispatchEvent(new Event('pagehide'));
+    expect(r.release).toHaveBeenCalledTimes(1);
+    // Leaving sends no second release: the one under way is sent with keepalive and outlives the page (api/client.ts).
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it('ends editing when the server refuses a renewal, but keeps editing through a network failure', async () => {
     const { ApiProblem } = await import('../api/problems');
     const r = routes();
