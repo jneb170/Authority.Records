@@ -206,7 +206,8 @@ describe('NarrativesSection lock take-over', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Take over and edit' }));
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(mock.takeOver).toHaveBeenCalledWith('Shift change');
+    // With the holder the dialog named, so the server refuses if someone else holds the lock by then.
+    expect(mock.takeOver).toHaveBeenCalledWith('Shift change', 'u2');
     const editor = screen.getByRole('form', { name: /Edit the narrative/ });
     const text = within(editor).getByRole('textbox', { name: /^Narrative/ });
     await waitFor(() => expect(text).not.toHaveAttribute('readonly'));

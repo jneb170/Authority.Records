@@ -62,9 +62,10 @@ export interface RecordLockState {
   /** After a save that released the lock on the server, or after the record left edit mode some other way. */
   markReleased: () => void;
   /**
-   * Takes over the lock `holderId` holds, with the reason the user gave. The API takes over whoever holds the lock, so
-   * the lock is asked for first: free, it is simply taken (`'acquired'`); held by someone other than `holderId`,
-   * nothing is taken over and that refusal, naming the holder now, is thrown. Then it edits from the newest read: it
+   * Takes over the lock `holderId` holds, with the reason the user gave. The lock is asked for first: free, it is
+   * simply taken (`'acquired'`); held by someone other than `holderId`, nothing is taken over and that refusal, naming
+   * the holder now, is thrown. The take-over names `holderId` too, so the API refuses it if the lock changed hands in
+   * between. Then it edits from the newest read: it
    * waits for `onLockChanged` when that returns a promise, and for `waitForNewestRead()`, which LockBanner resolves
    * once the record on screen shows this user holding the lock; if that fails, the lock is let go and the failure
    * thrown. A refusal is thrown too: a 400 `validation` belongs to the reason field; any other is also kept as
@@ -355,7 +356,7 @@ export function useRecordLock(
       }
       if (outcome === 'taken-over') {
         try {
-          await route(reason);
+          await route(reason, holderId);
         } catch (error) {
           throw refused(error);
         }
