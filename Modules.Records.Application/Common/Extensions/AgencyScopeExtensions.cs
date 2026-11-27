@@ -155,13 +155,6 @@ internal static class AgencyScopeExtensions
         => query.IgnoreQueryFilters([QueryFilterNames.SoftDelete]);
 
     /// <summary>
-    /// The active agency's victim pseudonyms in force or withdrawn, read only to decide a protection (roadmap 1.19):
-    /// a pseudonym victim's name is substituted whatever the caller can read. Filter to those in force.
-    /// </summary>
-    /// <exception cref="InvalidOperationException">
-    /// Without an active agency. "No pseudonym" is the usual answer, so an empty read could not fail closed.
-    /// </exception>
-    /// <summary>
     /// The active agency's release copies, read only to decide (roadmap 1.19, D8): whether an issued copy under a request
     /// withholds under an exception that needs a ruling, whatever incidents the caller can see.
     /// </summary>
@@ -171,6 +164,13 @@ internal static class AgencyScopeExtensions
             ? throw new InvalidOperationException("Protections cannot be read without an active agency.")
             : query.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).Where(x => x.AgencyId == access.AgencyId);
 
+    /// <summary>
+    /// The active agency's victim pseudonyms in force or withdrawn, read only to decide a protection (roadmap 1.19):
+    /// a pseudonym victim's name is substituted whatever the caller can read. Filter to those in force.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// Without an active agency. "No pseudonym" is the usual answer, so an empty read could not fail closed.
+    /// </exception>
     public static IQueryable<VictimPseudonym> ReadToDecide(this IQueryable<VictimPseudonym> query, RecordAccess access)
         => access.AgencyId == Guid.Empty
             ? throw new InvalidOperationException("Protections cannot be read without an active agency.")

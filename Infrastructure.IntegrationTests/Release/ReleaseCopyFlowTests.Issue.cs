@@ -125,8 +125,9 @@ public sealed partial class ReleaseCopyFlowTests
         Assert.Contains("552.301(b)", request!.RulingNeeded);
         Assert.Equal("release.ruling.needed", (await Assert.ThrowsAsync<DomainException>(() =>
             Send(new CloseReleaseRequestCommand(report.RequestId, null, ReleaseRequests.ReleasedInPart, "Description withheld.")))).Code);
+        // Asked for on the day the request was received (the agency's date, whatever the hour in UTC).
         await Send(new RecordReleaseRequestStepCommand(report.RequestId, null, ReleaseRequests.RulingRequestedEntry,
-            DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-1)), null));
+            request.ReceivedOn, null));
         Assert.Null((await Send(new GetReleaseRequestQuery(report.RequestId)))!.RulingNeeded);
         await Send(new CloseReleaseRequestCommand(report.RequestId, null, ReleaseRequests.ReleasedInPart, "Description withheld."));
     }
