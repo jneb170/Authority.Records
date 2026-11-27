@@ -624,6 +624,58 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         await JsonAsync(await officer.PutAsync($"/api/v1/arrests/{id}", new { nameId, arrestedAt = "2026-11-20T14:30:00", chargeIdsToAdd = new[] { ended } }));
     }
 
+    /// <summary>
+    /// 1.25 PR 8 (the conductor's ruling after QA): an arrest is neither linked to nor unlinked from a voided incident,
+    /// which is kept read-only with its reason, nor an archived one, the permanent record, with the codes the incident's
+    /// own modify rule gives (<c>record.voided</c>, <c>record.archived</c>). A save that leaves such a link alone still
+    /// saves, and a refused create takes no arrest number.
+    /// </summary>
+    [Fact]
+    public async Task AnArrest_IsNotLinkedToOrUnlinkedFromAVoidedOrArchivedIncident()
+    {
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor));
+        async Task<Guid> OpenedAsync()
+        {
+            var id = await CreateCompleteIncidentAsync(officer);
+            await JsonAsync(await officer.PostAsync($"/api/v1/incidents/{id}/open"));
+            return id;
+        }
+        var linkedThenVoided = await OpenedAsync();
+        var voided = await OpenedAsync();
+        var archived = await OpenedAsync();
+        await JsonAsync(await supervisor.PostAsync($"/api/v1/incidents/{voided}/void", new { reason = "Duplicate report" }));
+        await JsonAsync(await officer.PostAsync($"/api/v1/incidents/{archived}/close"));
+        await JsonAsync(await supervisor.PostAsync($"/api/v1/incidents/{archived}/archive"));
+        var archivedNumber = (await JsonAsync(await officer.GetAsync($"/api/v1/incidents/{archived}"))).GetProperty("recordNumber").GetInt64();
+
+        var nameId = await CreatePersonAsync(officer);
+        var id = await CreateArrestAsync(officer, nameId);
+        Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/arrests/{id}/lock")).StatusCode);
+        await JsonAsync(await officer.PutAsync($"/api/v1/arrests/{id}",
+            new { nameId, arrestedAt = "2026-11-20T14:30:00", incidentIdsToAdd = new[] { linkedThenVoided } }));
+        await JsonAsync(await supervisor.PostAsync($"/api/v1/incidents/{linkedThenVoided}/void", new { reason = "Opened for the wrong call" }));
+
+        async Task RefusedAsync(object body, string code) =>
+            Assert.Equal(code, Problem.Code(await Problem.ReadAsync(await officer.PutAsync($"/api/v1/arrests/{id}", body), HttpStatusCode.UnprocessableEntity)));
+        await RefusedAsync(new { nameId, arrestedAt = "2026-11-20T14:30:00", incidentIdsToAdd = new[] { voided } }, "record.voided");
+        await RefusedAsync(new { nameId, arrestedAt = "2026-11-20T14:30:00", incidentIdsToAdd = new[] { archived } }, "record.archived");
+        await RefusedAsync(new { nameId, arrestedAt = "2026-11-20T14:30:00", incidentIdsToRemove = new[] { linkedThenVoided } }, "record.voided");
+        await RefusedAsync(new { nameId, arrestedAt = "2026-11-20T14:30:00", primaryIncidentId = voided }, "record.voided");
+
+        // The link it already has stays, and the rest of the arrest saves.
+        var saved = await JsonAsync(await officer.PutAsync($"/api/v1/arrests/{id}", new { nameId, arrestedAt = "2026-11-20T15:00:00" }));
+        Assert.Equal("2026-11-20T15:00:00", saved.GetProperty("arrestedAt").GetString());
+        Assert.Equal(linkedThenVoided, Assert.Single((await JsonAsync(await officer.GetAsync($"/api/v1/arrests/{id}/incidents"))).EnumerateArray())
+            .GetProperty("incidentId").GetGuid());
+
+        // On create, by id or by record number.
+        Assert.Equal("record.voided", Problem.Code(await Problem.ReadAsync(await officer.PostAsync("/api/v1/arrests",
+            new { nameId, arrestedAt = "2026-11-20T14:30:00", primaryIncidentId = voided }), HttpStatusCode.UnprocessableEntity)));
+        Assert.Equal("record.archived", Problem.Code(await Problem.ReadAsync(await officer.PostAsync("/api/v1/arrests",
+            new { nameId, arrestedAt = "2026-11-20T14:30:00", incidentRecordNumbers = new[] { archivedNumber } }), HttpStatusCode.UnprocessableEntity)));
+    }
+
     [Fact]
     public async Task AnotherUsersLock_StopsTheSave_TheTransitions_AndTheDelete()
     {

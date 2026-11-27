@@ -1,3 +1,5 @@
+using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.Incidents;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -25,6 +27,12 @@ public sealed class UnlinkArrestFromIncidentHandler : IRequestHandler<UnlinkArre
 
         if (link is null)
             return;
+
+        // The incident through its visibility (roadmap 1.3), as the link command finds it, and not a voided or archived
+        // one (1.25 PR 8).
+        if (!await _dbContext.Incidents.WhereVisibleTo(_dbContext.Access).AnyAsync(i => i.Id == request.IncidentId, cancellationToken))
+            throw new InvalidOperationException("Incident not found.");
+        await IncidentLinkRules.EnsureLinksMayChangeAsync(_dbContext, [request.IncidentId], cancellationToken);
 
         link.Unlink(userId);
         _dbContext.IncidentArrestLinks.Remove(link);
