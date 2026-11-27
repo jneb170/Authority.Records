@@ -4,6 +4,7 @@ using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Common.Primitives;
 using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.ProtectionOrders;
@@ -442,6 +443,31 @@ internal static class AuditLogEntryFactory
             return new AuditLogMetadata(severity, "Incident", "Nibrs" + nibrs.Segment + nibrs.Change, $"{what} {verb}.");
         }
 
+        // NIBRS report status at the state program (roadmap 1.2, section 5): the record by kind and record number, the
+        // change by segment name, never the projection or a person's descriptors.
+        switch (domainEvent)
+        {
+            case NibrsReportAcceptedDomainEvent accepted:
+            {
+                var reference = accepted.Reference is null ? string.Empty : $", confirmation {accepted.Reference}";
+                var again = accepted.PreviousStatus is null ? string.Empty : $" (was {DescribeNibrsStatus(accepted.PreviousStatus.Value)})";
+                return new AuditLogMetadata("Information", NibrsReportRecordType, "Accepted", Truncate(
+                    $"{DescribeNibrsReport(accepted.ReportType, accepted.SourceKind, accepted.SourceRecordNumber)} recorded as accepted by the state on {accepted.AcceptedOn:yyyy-MM-dd}{reference}{again}.",
+                    AuditMessageMaxLength));
+            }
+            case NibrsReportDeletedDomainEvent reportDeleted:
+                return new AuditLogMetadata("Warning", NibrsReportRecordType, "Deleted", Truncate(
+                    $"{DescribeNibrsReport(reportDeleted.ReportType, reportDeleted.SourceKind, reportDeleted.SourceRecordNumber)} recorded as deleted by the state on {reportDeleted.DeletedOn:yyyy-MM-dd} (was {DescribeNibrsStatus(reportDeleted.PreviousStatus)}).",
+                    AuditMessageMaxLength));
+            case NibrsReportStatusChangedDomainEvent status:
+            {
+                var why = string.IsNullOrEmpty(status.ChangeSummary) ? string.Empty : " " + status.ChangeSummary;
+                return new AuditLogMetadata(status.Status == NibrsReportStatus.Accepted ? "Information" : "Warning", NibrsReportRecordType, "StatusChanged", Truncate(
+                    $"{DescribeNibrsReport(status.ReportType, status.SourceKind, status.SourceRecordNumber)} now {DescribeNibrsStatus(status.Status)} (was {DescribeNibrsStatus(status.PreviousStatus)}).{why}",
+                    AuditMessageMaxLength));
+            }
+        }
+
         // Vehicle plates (roadmap 1.9): ids only, never the plate (D21), so the message says what happened to "a plate".
         switch (domainEvent)
         {
@@ -799,6 +825,21 @@ internal static class AuditLogEntryFactory
             Truncate($"{label} {(prepared ? "export prepared" : "exported")} ({format}, {e.RowCount} rows{withheld}{filter}). Output {number}.",
                 AuditMessageMaxLength));
     }
+
+    /// <summary>The audit record type of a report's state at the state program (roadmap 1.2): its own row, not the record's.</summary>
+    private const string NibrsReportRecordType = "NibrsReport";
+
+    private static string DescribeNibrsReport(NibrsReportType type, NibrsReportSourceKind kind, long recordNumber) =>
+        $"{(type == NibrsReportType.GroupAIncident ? "NIBRS Group A incident report" : "NIBRS Group B arrest report")} of {kind} record {recordNumber}";
+
+    private static string DescribeNibrsStatus(NibrsReportStatus status) => status switch
+    {
+        NibrsReportStatus.Accepted => "as the state accepted it",
+        NibrsReportStatus.ChangedSinceAcceptance => "changed since the state accepted it",
+        NibrsReportStatus.DeletionNeeded => "to be deleted at the state",
+        NibrsReportStatus.Deleted => "deleted at the state",
+        _ => status.ToString(),
+    };
 
     private sealed record AuditLogMetadata(
         string Severity,

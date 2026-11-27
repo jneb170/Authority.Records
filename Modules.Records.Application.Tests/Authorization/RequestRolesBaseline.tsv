@@ -392,3 +392,6 @@ Modules.Records.Application.Incidents.Nibrs.Commands.SetTexasFamilyViolenceComma
 Modules.Records.Application.Incidents.Nibrs.Commands.AddTexasSexOffenseCommand	Admin,Investigator,Officer,Records,Supervisor	incidents
 Modules.Records.Application.Incidents.Nibrs.Commands.UpdateTexasSexOffenseCommand	Admin,Investigator,Officer,Records,Supervisor	incidents
 Modules.Records.Application.Incidents.Nibrs.Commands.RemoveTexasSexOffenseCommand	Admin,Investigator,Officer,Records,Supervisor	incidents
+Modules.Records.Application.Nibrs.Reports.RecordNibrsAcceptanceCommand	Admin,Records,Supervisor	records
+Modules.Records.Application.Nibrs.Reports.RecordNibrsDeletionCommand	Admin,Records,Supervisor	records
+Modules.Records.Application.Nibrs.Reports.GetNibrsWorkQueueQuery	Admin,Records,Supervisor	records
