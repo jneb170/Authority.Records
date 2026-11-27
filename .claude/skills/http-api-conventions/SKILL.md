@@ -62,6 +62,23 @@ Wiring is in `Modules.Records.UI/Api/RecordsApi.cs`: `AddRecordsApi` (services, 
   headers keep URLs. A query on an SSN, licence or FBI number takes it in a POST body and
   needs the token too (`POST /api/v1/names/matches`); that is why the names list has no
   licence-number filter although the Names page does (`NameListParameters`).
+- **Typed search text never travels in a URL either** (1.25 PR 15). A box a person types into can
+  hold anything, a name or the start of an SSN typed without separators among them. So a list or
+  search that takes free text about a person or a place has a POST form that takes the same
+  parameters record as its JSON body, answers the same, and needs the token: `POST
+  /incidents/search`, `/arrests/search`, `/names/search`, `/locations/search`. A client sends
+  typed text there; the GET stays for links and filters that carry none (an empty incident
+  search, a status, a date). Free text about no one, such as the charge catalog's `q`, stays a
+  GET. A new list or search with such a filter gets both forms from the start. The body's
+  property names are camelCase (`q`, `pageSize`, `suspectContains`), while the OpenAPI
+  document spells the GET's query parameters as the record does (`Q`, `PageSize`); the
+  server reads either case, and the generated types follow the document. The incident
+  search's `excludeVoidedAndArchived` leaves out the incidents no arrest or citation is
+  linked to: a picker that links one sends it. It ranks an exact record, incident, CFS or
+  local number first, then numbers that start with the term, then every other match, each
+  newest first, so the number a person was given is on the first page; `totalCount` says
+  how many matched, for a picker to ask for a narrower term. A new search over record
+  numbers ranks the same way.
 - **Not built yet:** per-agency client credentials for systems (CAD, other agencies).
   When they come, the tenant comes from the credential, never from the request.
 
@@ -206,9 +223,16 @@ tighten or loosen that.
   that nobody can lock). It runs the take-over handlers' own checks
   (`LockTakeover.EnsureAllowedAsync`, `EnsureCanTakeOverLock`), so the advice and the
   takeover never disagree (1.25 PR 6); the pages' takeover button asks the same query. A
-  client shows the button from it and copies none of the rules. The query itself needs
-  `records.read`, which every default role holds; a role an agency left without it is told
-  no, though its takeover would go through.
+  client shows the button from it and copies none of the rules.
+- **`records.read` shows who holds a lock** (agreed with the Permissions track after #314's
+  review). A takeover needs it beside the record's write permission, checked first in
+  `LockTakeover.EnsureAllowedAsync`, so the advice and the command agree for every role an
+  agency builds: a role without it is offered no takeover and is refused one (403). The
+  holder and the taker are named only for a caller with it, through
+  `GetUserDisplayNamesQuery`, the request behind `GET /users/display-names`; for anyone else
+  `displayName` is null (and a narrative, read under `records.read`, names no holder at
+  all). Every default role holds it, and D34 will make every record write permission
+  require it. No data migration: it is a tighter use of an existing permission.
 - **Takeover** (issue #127) is `POST /{id}/lock/take-over` with `{ "reason": "...",
   "expectedHolderUserId": "..." }` (`TakeOverRequest`), sending the type's
   `TakeOver*LockCommand`. A role the agency's setting leaves out is a 403; a missing reason

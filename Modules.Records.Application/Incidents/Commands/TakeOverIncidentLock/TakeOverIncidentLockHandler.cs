@@ -19,6 +19,7 @@ public sealed class TakeOverIncidentLockHandler(
 {
     public async Task Handle(TakeOverIncidentLockCommand request, CancellationToken cancellationToken)
     {
+        LockTakeover.EnsureMayTakeOver(currentUser);
         var record = await LockTakeover.FindAsync(dbContext.Incidents, request.IncidentId, tenantProvider, cancellationToken)
             ?? throw new InvalidOperationException("Incident not found.");
 
