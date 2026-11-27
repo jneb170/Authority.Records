@@ -1,15 +1,15 @@
 // The routes every area hangs its screens from: the root (focus after navigation) and `signedInRoute`, which checks
 // the session and wraps screens in the layout. An area's routes.tsx imports `signedInRoute` from here.
 import { QueryClient } from '@tanstack/react-query';
-import { createRootRouteWithContext, createRoute, Outlet, redirect, useRouterState } from '@tanstack/react-router';
-import { createContext, useContext, useEffect, useRef } from 'react';
+import { createRootRouteWithContext, createRoute, Outlet, redirect } from '@tanstack/react-router';
+import { createContext, useContext } from 'react';
 import { z } from 'zod';
 import { currentReturnPath } from '../auth/returnPath';
 import { sessionQuery } from '../auth/session';
 import { SignInScreen } from '../features/auth/SignInScreen';
 import { AppShell } from '../layout/AppShell';
 import { NotFoundScreen, RootNotFoundScreen } from '../layout/NotFoundScreen';
-import { requestHeadingFocus } from '../layout/focusHeading';
+import { useFocusOnNavigate } from '../layout/useFocusOnNavigate';
 
 export interface RouterContext {
   queryClient: QueryClient;
@@ -20,29 +20,13 @@ export const rootRoute = createRootRouteWithContext<RouterContext>()({
   notFoundComponent: RootNotFoundScreen,
 });
 
+/**
+ * After each navigation to a new page inside the app, focus moves to the page's h1, as FocusOnNavigate does in Blazor
+ * (Routes.razor); not on the first load, where the skip link stays the first Tab stop (useFocusOnNavigate.ts).
+ */
 function Root() {
   useFocusOnNavigate();
   return <Outlet />;
-}
-
-/**
- * After each navigation inside the app, focus moves to the page's h1, as FocusOnNavigate does in Blazor
- * (Routes.razor). Not on the first load: there the skip link stays the first Tab stop and a screen reader starts at
- * the top of the page.
- */
-function useFocusOnNavigate() {
-  const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const loading = useRouterState({ select: (s) => s.status === 'pending' });
-  const first = useRef<string | undefined>(undefined);
-  useEffect(() => {
-    if (loading) return;
-    if (first.current === undefined) {
-      first.current = pathname;
-      return;
-    }
-    const timer = window.setTimeout(requestHeadingFocus, 0);
-    return () => window.clearTimeout(timer);
-  }, [pathname, loading]);
 }
 
 export const signInRoute = createRoute({

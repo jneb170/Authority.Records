@@ -439,6 +439,14 @@ treat as an unknown 4xx is not breaking.
   row is a `POST` with the antiforgery token even though it changes no record. Their request bodies
   (`PrintReportRequest`, the `*ExportRequest` records) live beside the routes in `OutputApiEndpoints.cs`, not in
   `ApiContracts.cs`, so the prints track does not edit the API track's shared files.
+- **Uploads.** A route that takes a file (the print logo, `PUT /api/v1/configuration/print-logo`) reads the file
+  itself as the body, not a multipart form: it declares `.Accepts<IFormFile>("image/png", "image/jpeg")` and a
+  `RequestSizeLimit` at the request's own limit (routing then answers 415 for another `Content-Type`, and Kestrel
+  413 for a larger body), reads at most one byte past that limit (the test
+  server applies no `RequestSizeLimit`), and sends what it read. It refuses nothing itself before the request, so
+  the permission is checked first and a refusal is audited; the request's validator judges the file, its first
+  bytes deciding its type rather than the `Content-Type`. A `byte[]` property is never written into the audit
+  row's criteria (`AuditCriteria`).
 - **Client settings.** A setting a screen needs (a timeout, a format, a required-field list) is added to
   `GetClientSettingsQuery`, read by `GET /api/v1/agency/settings`, with its code default, not given its own route.
 

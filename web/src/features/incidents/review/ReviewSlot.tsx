@@ -19,7 +19,8 @@ import { TextField } from '../../../components/fields';
 import dialogStyles from '../../../components/ConfirmDialog.module.css';
 import { isTransient } from '../../../locks/useRecordLock';
 import { formatInstant, utcInstant } from '../../../time/zonedTime';
-import { incidentKeys, incidentReviewQuery, unlessDeleted, type Incident, type IncidentReview } from '../api';
+import { unlessDeleted } from '../../../api/deletedRecords';
+import { incidentKeys, incidentReviewQuery, type Incident, type IncidentReview } from '../api';
 import { focusAfterDialog } from '../../../components/focusAfterDialog';
 import styles from '../incidents.module.css';
 
@@ -127,7 +128,7 @@ export function ReviewSlot({ incident, hold, zone, clock }: ReviewSlotProps) {
   // other would not.
   const { data: review, error: readError } = useQuery({
     ...incidentReviewQuery(incident.id),
-    enabled: unlessDeleted(queryClient, incident.id),
+    enabled: unlessDeleted(queryClient, incidentKeys.detail(incident.id)),
     retry: false,
   });
   const [asking, setAsking] = useState<ReviewStep>();
