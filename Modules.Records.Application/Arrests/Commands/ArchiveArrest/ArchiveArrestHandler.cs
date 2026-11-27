@@ -36,11 +36,10 @@ public sealed class ArchiveArrestHandler : IRequestHandler<ArchiveArrestCommand>
                 cancellationToken)
             ?? throw new InvalidOperationException("Arrest not found.");
 
-        // The arrest page offers Archive only to the user editing the arrest, and a closed arrest cannot be locked, so
-        // the page reaches it only for the user who closed it while editing. Archiving cannot be undone: the caller
-        // must hold the lock (1.25 slice B).
+        // Not under another user's live lock, as Close. A closed arrest cannot be locked, so a rule that asked for the
+        // caller's own lock would leave an arrest whose closer's lock lapsed unarchivable by anyone (1.25 PR 6).
         var lockTimeout = await LockTimeoutResolver.ResolveAsync(_dbContext, arrest.AgencyId, cancellationToken);
-        RecordLockRules.EnsureHeldByCaller(arrest, _tenantProvider.GetUserId(), lockTimeout, "arrest", "archived");
+        RecordLockRules.EnsureNotBeingEditedByAnother(arrest, _tenantProvider.GetUserId(), lockTimeout, "arrest", "archived");
 
         arrest.Archive(_modificationContext, _lifecyclePolicy);
 

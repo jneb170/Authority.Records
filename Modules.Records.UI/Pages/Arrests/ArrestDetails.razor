@@ -102,7 +102,7 @@ else if (_arrest is not null)
             <div class="alert alert-secondary py-2 mb-2 d-flex flex-wrap align-items-center gap-2">
                 <span><i class="bi bi-lock-fill me-1"></i>Record is locked by @(_lockedByName ?? "another user") — read only</span>
                 @* A supervisor can free a record left open by someone who has gone off shift (#127). *@
-                <LockTakeoverButton Record="LockableRecord.Arrest" RecordId="@_arrestId" HolderName="@_lockedByName"
+                <LockTakeoverButton Record="LockableRecord.Arrest" RecordId="@_arrestId" HolderName="@_lockedByName" HolderUserId="@(_arrest?.LockedByUserId)"
                                     OnTakenOver="ModifyAfterTakeoverAsync" OnLockFreed="LockFreedAsync" />
             </div>
         }
@@ -126,12 +126,17 @@ else if (_arrest is not null)
                 {
                     <button class="btn btn-success btn-sm" @onclick="() => RequestTransition(ArrestTransition.Open)">Open</button>
                 }
-                @if (_arrest.Status == "Open")
+                @* Finalize on an open or closed arrest not yet final; Archive only once it is (1.25 PR 6: an archived
+                   arrest cannot be finalized, and its incidents close only once it is final). *@
+                @if (_arrest.Status is "Open" or "Closed" && !_arrest.IsFinalized)
                 {
                     <button class="btn btn-info btn-sm" @onclick="() => RequestTransition(ArrestTransition.Finalize)">Finalize</button>
+                }
+                @if (_arrest.Status == "Open")
+                {
                     <button class="btn btn-warning btn-sm" @onclick="() => RequestTransition(ArrestTransition.Close)">Close</button>
                 }
-                @if (_arrest.Status is "Closed")
+                @if (_arrest.Status is "Closed" && _arrest.IsFinalized)
                 {
                     <button class="btn btn-secondary btn-sm" @onclick="() => RequestTransition(ArrestTransition.Archive)">Archive</button>
                 }
@@ -142,6 +147,26 @@ else if (_arrest is not null)
                 </button>
             </DeleteActions>
         </RecordActionBar>
+    }
+    else if (_arrest.Status == "Closed")
+    {
+        @* A closed arrest cannot be locked, so it is never in modify mode once its closer's lock is gone: its last
+           steps, Finalize and then Archive, are offered without it to those who edit arrests (1.25 PR 6). The
+           commands refuse them while another user holds a live lock. *@
+        <AuthorizeView Policy="@Permissions.ArrestWrite" Context="closedAuth">
+            <RecordActionBar StatusLabel="Arrest status" ShowStatusActions="true" ShowDeleteActions="false">
+                <StatusActions>
+                    @if (!_arrest.IsFinalized)
+                    {
+                        <button class="btn btn-info btn-sm" @onclick="() => RequestTransition(ArrestTransition.Finalize)">Finalize</button>
+                    }
+                    else
+                    {
+                        <button class="btn btn-secondary btn-sm" @onclick="() => RequestTransition(ArrestTransition.Archive)">Archive</button>
+                    }
+                </StatusActions>
+            </RecordActionBar>
+        </AuthorizeView>
     }
 
     <ConfirmDialog Visible="_showDeleteConfirm"

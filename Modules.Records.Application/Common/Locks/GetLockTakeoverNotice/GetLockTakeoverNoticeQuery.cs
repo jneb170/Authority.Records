@@ -19,7 +19,15 @@ public sealed record GetLockTakeoverNoticeQuery(Guid RecordId) : IRequest<LockTa
 /// <param name="TakenByName">Their display name, when known.</param>
 /// <param name="TakenAtUtc">When the lock was taken over.</param>
 /// <param name="Reason">The reason they gave.</param>
-public sealed record LockTakeoverNoticeDto(Guid TakenByUserId, string? TakenByName, DateTime TakenAtUtc, string Reason);
+public sealed record LockTakeoverNoticeDto(Guid TakenByUserId, string? TakenByName, DateTime TakenAtUtc, string Reason)
+{
+    /// <summary>
+    /// Whether the lock is still the one taken over (1.25 PR 7): nothing has happened to it since (no release, acquire,
+    /// takeover or expiry in the record's trail; a renewal records nothing). A screen tells the user who took their
+    /// lock while that is so; once the lock has moved on, an old takeover explains nothing.
+    /// </summary>
+    public bool LockUnchangedSince { get; init; }
+}
 
 public sealed class GetLockTakeoverNoticeQueryValidator : AbstractValidator<GetLockTakeoverNoticeQuery>
 {

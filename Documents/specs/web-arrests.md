@@ -25,14 +25,23 @@ with the rule book's changes. After every merge of `master`, re-check `web/opena
     SSN keep-or-replace.
   - The charges, incidents and narratives shown read-only.
   - Navigation entry, router line, permission names, Vitest, Playwright and axe crawl entries.
-- [ ] **PR 3. The arrestee and the incidents, under the lock** (in review).
+- [x] **PR 3. The arrestee and the incidents, under the lock** (#289, merged 2026-11-26). One open thread for the
+  owner: the incident search sends the start of an SSN typed without separators (API gap 13).
   - Change the arrestee (name search, `SearchComboBox`); the server copies the snapshot on save.
   - Link and unlink incidents (incident search), make one primary; staged and sent in the one save, reconciled with
     the newest read; a refusal for an incident under review shown on the Incidents section, naming the staged
     incidents that wait for review.
-- [ ] **PR 3b. Location and charges, under the lock**, once the incident session's PR 3 has moved `LocationPicker`,
-  `ChargePicker` and `useDebounced` to `web/src/components/` (until then nothing is imported from `features/incidents`).
-  - Charges staged as adds and removes, with undo, filtered to the arrest date, marked when not in effect.
+- [ ] **PR 3b. Location and charges, under the lock** (in review), with the shared `LocationPicker`, `ChargePicker`
+  and `useDebounced` from `web/src/components/` (#282).
+  - The location: the shared picker in Modify (search, or a new location), a form field sent as typed or, untouched,
+    as the newest read has it; read mode shows its address, linked to its record.
+  - Charges staged as adds and removes, with undo, filtered to the arrest date. Once the arrest date changes, a staged
+    charge whose catalogue dates leave out the new date is marked "Not in effect on {date}" (a warning; the save does
+    not check it). It is never marked for the date the search offered it for: the server chose it for that date.
+  - Record versions (#278): the save sends `expectedVersion` from the read the edit began from, so a save over
+    someone else's (made while this user's lock had lapsed) is refused. A 409 `concurrency` ends the edit as a lost
+    lock does: the lock is released, the values stay on screen read only, Save and Modify go, focus moves to the
+    message, and "Show the newest version" resets the form.
 - [ ] **PR 4. New arrest.**
   - `/app/arrests/new`, and `?incident=<id>` from an incident.
   - One screen: arrestee, time, number, type, primary and other incidents, location and charges, saved in one step.
@@ -268,9 +277,18 @@ arrest, using the incident branch's `withLatest` and `reset(latest, { keepDirtyV
   report waits for review (the incident search reports `reviewStatus`; a linked incident's is not in the API, so
   for an unlink the refusal says one of the changed incidents waits). The search marks such incidents before they
   are chosen. Everything typed and staged is kept, and the refusal goes once the staged links change.
-- **The staged incident and charge adds and removes are reconciled with the newest read.** An add that is already
-  linked, or a remove that is no longer linked, is dropped. A remove of the incident that is now the primary is shown
-  as a conflict on that row and not sent. Nothing else is sent.
+- **The staged incident adds and removes are reconciled with the newest read.** An add that is already linked, or a
+  remove that is no longer linked, is dropped. A remove of the incident that is now the primary is shown as a
+  conflict on that row and not sent. Nothing else is sent. **Charges are sent as staged:** the server treats an add
+  already linked, or a remove no longer linked, as nothing to do (`SaveArrestPageHandler`), and a staged change
+  someone else already made no longer counts as unsaved.
+- **`expectedVersion`** is the version of the read the edit began from: the form's last reset (a newer read moves it
+  only while nothing is typed or staged, since a staged arrestee, primary, link or charge dates from it too), or the
+  last save under the same lock (a 204's version from the read after it; when that read fails, none is sent, which the server
+  does not check, rather than one this user's own save replaced). Never the newest read's version, which would let a
+  save over another user's through. A 409 `concurrency` ends the edit as a lost lock does: the lock is released, the
+  values stay on screen, read only (leaving the page asks first), Save and Modify go until "Show the newest version"
+  resets the form (asking first when values were typed), and focus moves to the message, then to the Details heading.
 
 This follows the conventions skill, so a save after a lapsed lock cannot revert a change another user made meanwhile.
 When the API adds an expected version for saves, the conductor says so and it is sent too.
@@ -520,7 +538,7 @@ classic page.
 9. **Mugshots for an arrest:** list, upload, make primary, remove.
 10. **A deleted-arrests list**, so a restore can be found later, as `GET /incidents/deleted` does for incidents.
 11. **The related-records view** (1.25 slice F).
-12. **An expected version on saves** (announced by the conductor).
+12. ~~**An expected version on saves**~~: on `master` with #278; the screen sends it since PR 3b.
 13. **An incident search that keeps the term out of the URL** (a POST, as `/names/matches`). `GET /incidents/search?Q=`
     must take bare digits (the ID, local and CFS numbers), so the start of an SSN typed without separators is sent as
     `Q` at a typing pause; only a full SSN and the start of one typed with separators are held back (PR 3 review,

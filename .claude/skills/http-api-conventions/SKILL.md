@@ -72,6 +72,17 @@ Wiring is in `Modules.Records.UI/Api/RecordsApi.cs`: `AddRecordsApi` (services, 
   handler runs. Its `UnauthorizedAccessException` becomes 403 `forbidden`. The endpoint
   adds no role or permission check of its own, and no `[Authorize(Roles = ...)]`: a
   second check drifts from the first the day an agency edits its roles.
+- **A switched-off module, or one limited to units** (1.3, #284), takes its permissions away
+  from everyone it does not cover. Its pages answer as not found, with "{Module} is switched
+  off for this agency" (the rule book). Its API routes answer 403 `forbidden` today, as for a
+  missing permission (`ModuleApiTests`), which a screen cannot tell from a role without the
+  permission (QA's report). **This is about to change:** the Permissions track is giving
+  them a problem code of their own that names the module, and listing the modules not
+  enabled on `/auth/me`. Its PR updates `ApiProblems`, `ModuleApiTests` and this note
+  together. Until then a client reads the enabled modules from `/auth/me`'s permissions. Its records leave
+  every other list and related-record view, and a count of them is `null` (withheld), never
+  0 ("Withheld counts" in the sprint rules). A client reads which modules are on from
+  `GET /api/v1/auth/me` (the permissions) and hides what it cannot use.
 - Agencies edit what their roles hold (roadmap 1.3R), so a role may write a record but
   not read it. After a write, read the record back with `ApiRecordWrites.ReadBackAsync`
   and answer success without the body (201 with `CreatedRecordResponse`, or 204) rather
@@ -87,6 +98,13 @@ Wiring is in `Modules.Records.UI/Api/RecordsApi.cs`: `AddRecordsApi` (services, 
   endpoint sends, with `Source` `Api`, the client's address and the session, refusals
   included, from the request's `[Audited]`. The endpoint writes no audit of its own. A
   read whose row cannot be written is refused with 503 `audit-unavailable`.
+- Before exposing a command, check every text it takes, nested inputs included, against
+  its column width: a page's input `maxlength` bounded it, a client is not behind one,
+  and a longer value is a 500 on SQL Server and PostgreSQL (SQLite does not enforce
+  widths, so the tests would not see it). Add the validator's `MaximumLength` at or
+  below the width (1.25 PR 6 did arrests and citations; `RecordTextWidthValidationTests`).
+  Share the rules of an input two commands take (`NameSnapshotInputValidator`, the
+  `Citation*InputValidator`s) instead of copying them.
 
 ## Tenant and agency outside a circuit
 
@@ -172,21 +190,37 @@ tighten or loosen that.
   lock: their id, and their name as `GET /api/v1/users/display-names` gives it (a name
   only, never the e-mail address, and null for a holder outside the caller's jurisdiction
   or without a name; `takenOver` names the user who took a lock the same way). With it
-  comes `canTakeOver`: the answer of `CanTakeOverLocksQuery` (the agency's
-  `LockTakeoverRoles` includes one of the caller's roles). It is advice for a button, not
-  a permission: the takeover command still checks the record's write permission, which a
-  client reads from `GET /api/v1/auth/me`. Do not combine the two in an endpoint (the
-  page's `RecordLockService.CanTakeOverAsync` does; that is a rule an endpoint must not
-  copy).
-- **Takeover** (issue #127) is `POST /{id}/lock/take-over` with `{ "reason": "..." }`,
-  sending the type's `TakeOver*LockCommand`. A role the agency's setting leaves out is a
-  403; a missing reason a 400; a free lock or the caller's own a 422
-  (`record.lock.takeover.free`, `.own`); losing a race to another takeover or save a 409
-  (`record.lock.takeover.conflict`).
+  comes `canTakeOver`: whether this caller may take over this record's lock now, by every
+  check the takeover makes (`CanTakeOverRecordLockQuery`: the take-over command's
+  permission, the agency's `LockTakeoverRoles`, the holder's agency for a shared record, a
+  narrative the caller may change, and the record's own rules, such as a closed record
+  that nobody can lock). It runs the take-over handlers' own checks
+  (`LockTakeover.EnsureAllowedAsync`, `EnsureCanTakeOverLock`), so the advice and the
+  takeover never disagree (1.25 PR 6); the pages' takeover button asks the same query. A
+  client shows the button from it and copies none of the rules. The query itself needs
+  `records.read`, which every default role holds; a role an agency left without it is told
+  no, though its takeover would go through.
+- **Takeover** (issue #127) is `POST /{id}/lock/take-over` with `{ "reason": "...",
+  "expectedHolderUserId": "..." }` (`TakeOverRequest`), sending the type's
+  `TakeOver*LockCommand`. A role the agency's setting leaves out is a 403; a missing reason
+  a 400; a free lock or the caller's own a 422 (`record.lock.takeover.free`, `.own`);
+  losing a race to another takeover or save a 409 (`record.lock.takeover.conflict`), and
+  so is a takeover whose `expectedHolderUserId` (the holder the client showed; optional)
+  no longer holds the lock (1.25 PR 7), so a takeover never takes a lock from a user the
+  screen did not name. The Blazor button sends the holder its page shows.
+- **Reading the lock** is `GET /{id}/lock` (`RecordLockResponse`, 1.25 PR 7): `isLocked`,
+  `lockedBy`, `canTakeOver` and `takenOver`, from the same code as the lock refusal
+  (`ApiRecordWrites.LockStatusAsync`), without taking, renewing or writing anything (the
+  version does not move). A screen offers a takeover, or explains a lost lock, as it
+  opens, instead of waiting for a refusal. A record the caller cannot see is a 404.
 - **The former holder** meets a lock-loss refusal (`record.lock.ownership`,
   `record.lock.required`, `record.lock.release.denied`) on their next save, renew or
   release; the 409 then carries `takenOver` (who, `takenAt` in UTC, the reason they gave)
-  from `GetLockTakeoverNoticeQuery`, which answers only the user the lock was taken from.
+  from `GetLockTakeoverNoticeQuery`, which answers only the user the lock was taken from,
+  until they lock the record again by acquiring it or taking it over in turn. Their
+  attempt to lock it again (`record.locked`) and the lock read carry `takenOver` too,
+  but only while the user who took it still holds it: once that user lets it go, an old
+  takeover explains nothing.
 
 ## Record versions (optimistic concurrency)
 
@@ -240,10 +274,10 @@ between (1.25 PR 5).
   page offers a transition or a delete only while the user edits the record, the command
   refuses it under another user's live lock (`RecordLockRules.EnsureNotBeingEditedByAnother`,
   `record.locked`): incidents' open and close, every arrest transition and delete, a
-  name's or location's delete. Where the record's state leaves no lock to take (a closed
-  arrest cannot be locked) and the change cannot be undone, the command requires the
-  caller's own live lock instead (`RecordLockRules.EnsureHeldByCaller`,
-  `record.lock.required`): an arrest's archive.
+  name's, location's or narrative's delete, an arrest's archive (which also needs a final arrest,
+  `arrest.archive.not-final`). Do not ask for the caller's own lock
+  where the record's state leaves none to take: a closed arrest cannot be locked, so an
+  archive that needed the lock became impossible once the closer's lock lapsed (1.25 PR 6).
 - **Soft delete is `DELETE /{id}`** (204), restore `POST /{id}/restore`, under the type's
   delete permission. A deleted incident still reads, with `isDeleted` set, because the
   incident page shows it read-only and its read model keeps it; a deleted arrest, name,

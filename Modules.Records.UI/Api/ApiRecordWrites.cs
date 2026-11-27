@@ -1,7 +1,8 @@
 using System.Security.Claims;
 using MediatR;
 using Modules.Records.Application.Abstractions;
-using Modules.Records.Application.Common.Locks.CanTakeOverLocks;
+using Modules.Records.Application.Common.Locks;
+using Modules.Records.Application.Common.Locks.CanTakeOverRecordLock;
 using Modules.Records.Application.Common.Locks.GetLockTakeoverNotice;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.UI.Services;
@@ -75,9 +76,9 @@ internal static class ApiRecordWrites
 
     /// <summary>
     /// A 409 for a lock refusal. It names the holder when someone else holds a live lock (the read reports the lock
-    /// as it stands now, so an expired lock names nobody), with <c>canTakeOver</c>: whether the agency lets one of
-    /// the caller's roles take a lock over (<see cref="CanTakeOverLocksQuery"/>; the takeover itself still needs the
-    /// record's write permission). When the caller's own lock was taken over, <c>takenOver</c> says by whom, when and
+    /// as it stands now, so an expired lock names nobody), with <c>canTakeOver</c>: whether the caller may take this
+    /// lock over now, by every check the takeover makes (<see cref="CanTakeOverRecordLockQuery"/>: the take-over
+    /// command's permission, the agency's takeover roles, the holder's agency for a shared record, the record's state). When the caller's own lock was taken over, <c>takenOver</c> says by whom, when and
     /// why (<see cref="GetLockTakeoverNoticeQuery"/>). A record the caller cannot see is still a 404.
     /// </summary>
     public static async Task<IResult> LockConflictAsync(
@@ -100,25 +101,25 @@ internal static class ApiRecordWrites
         var extensions = new Dictionary<string, object?>();
         var detail = refusal.Message;
 
-        var me = Guid.TryParse(user.FindFirstValue(ClaimTypes.NameIdentifier), out var userId) ? userId : Guid.Empty;
-        // Users are named as GET /users/display-names names them: a name only, never the e-mail address, and only a
-        // user in the caller's jurisdiction (the shared indices are edited across its agencies).
-        var jurisdiction = Guid.TryParse(user.FindFirstValue("jurisdiction"), out var jurisdictionId) ? jurisdictionId : Guid.Empty;
-        async Task<string?> NameOf(Guid id) => (await users.GetNamesInJurisdictionAsync([id], jurisdiction, ct)).GetValueOrDefault(id);
+        var me = CallerOf(user);
+        var nameOf = Namer(users, user, ct);
 
         if (state is { IsLocked: true, LockedByUserId: { } holder } && holder != me)
         {
-            var name = await NameOf(holder);
+            var name = await nameOf(holder);
             extensions["lockedBy"] = new LockHolderResponse(holder, name);
-            extensions["canTakeOver"] = await CanTakeOverAsync(sender, ct);
+            extensions["canTakeOver"] = await CanTakeOverAsync(record, sender, ct);
             detail = $"{name ?? "Another user"} is editing this {record.What}. Try again when they release it.";
         }
 
-        // The refusals a former holder meets once their lock was taken over: the page's list, so both say the same.
-        if (RecordLockService.LockLossCodes.Contains(refusal.Code) && await TakenOverAsync(record.Id, sender, ct) is { } notice)
+        // The refusals a former holder meets once their lock was taken over (the page's list, so both say the same),
+        // and, since 1.25 PR 7, the refusal to lock it again while the user who took it still holds it.
+        var lockLoss = RecordLockService.LockLossCodes.Contains(refusal.Code);
+        if ((lockLoss || refusal.Code == RecordLockedCode)
+            && await TakenOverAsync(record.Id, sender, nameOf, ct) is { } notice
+            && (lockLoss || StillTheTakenLock(state, notice)))
         {
-            // The notice's name is the audit entry's, which falls back to the e-mail address; name the user afresh.
-            var takenOver = notice with { DisplayName = await NameOf(notice.UserId) };
+            var takenOver = notice.Response;
             extensions["takenOver"] = takenOver;
             detail = $"{takenOver.DisplayName ?? "Another user"} took over your lock on this {record.What}. " +
                 $"Reason: \"{takenOver.Reason.TrimEnd('.')}\". Changes you made since your last save were not saved.";
@@ -127,30 +128,95 @@ internal static class ApiRecordWrites
         return ApiProblems.Problem(StatusCodes.Status409Conflict, refusal.Code, "Record lock", detail, extensions);
     }
 
-    /// <summary>Advice for showing a takeover button; false when the caller cannot even ask.</summary>
-    private static async Task<bool> CanTakeOverAsync(ISender sender, CancellationToken ct)
+    /// <summary>
+    /// Advice for showing a takeover button: the server's whole answer for this caller and this record
+    /// (<see cref="CanTakeOverRecordLockQuery"/>, the checks the takeover runs); false when the caller cannot even ask.
+    /// </summary>
+    private static async Task<bool> CanTakeOverAsync(LockedRecord record, ISender sender, CancellationToken ct)
     {
         try
         {
-            return await sender.Send(new CanTakeOverLocksQuery(), ct);
+            return await sender.Send(new CanTakeOverRecordLockQuery(record.Record, record.Id), ct);
         }
-        catch (UnauthorizedAccessException)
+        // Advice, not the answer: the lock refusal is, so a failure to work out the advice says no rather than turn
+        // the 409 into a 500, as the takeover notice's read does.
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             return false;
         }
     }
 
-    /// <summary>The takeover of the caller's lock on the record, if that is what refused them; null when the read fails, as on the page.</summary>
-    private static async Task<LockTakenOverResponse?> TakenOverAsync(Guid recordId, ISender sender, CancellationToken ct)
+    /// <summary>
+    /// The record's lock as it stands, for <c>GET /{id}/lock</c> (1.25 PR 7): read through the record's own read, as the
+    /// lock refusal reads it, with the same holder, <c>canTakeOver</c> and <c>takenOver</c>. Nothing is taken, renewed
+    /// or written. A record the caller cannot see is a 404; one their roles may not read, the read's 403.
+    /// </summary>
+    public static async Task<IResult> LockStatusAsync(
+        LockedRecord record, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct)
+    {
+        var state = await record.ReadLock(ct);
+        if (state is null)
+            return ApiProblems.NotFound(record.What, record.Scope);
+
+        var me = CallerOf(user);
+        var nameOf = Namer(users, user, ct);
+        LockHolderResponse? lockedBy = null;
+        var canTakeOver = false;
+        if (state is { IsLocked: true, LockedByUserId: { } holder })
+        {
+            lockedBy = new LockHolderResponse(holder, await nameOf(holder));
+            canTakeOver = holder != me && await CanTakeOverAsync(record, sender, ct);
+        }
+
+        // Only while the user who took it still holds the lock they took: once it has moved on (released, taken again,
+        // expired), an old takeover explains nothing.
+        var takenOver = await TakenOverAsync(record.Id, sender, nameOf, ct) is { } notice && StillTheTakenLock(state, notice)
+            ? notice.Response
+            : null;
+        return TypedResults.Ok(new RecordLockResponse(state.IsLocked, lockedBy, canTakeOver, takenOver));
+    }
+
+    /// <summary>The code of the refusal to change or lock a record another user holds a live lock on.</summary>
+    private const string RecordLockedCode = "record.locked";
+
+    /// <summary>The lock is live, held by the user who took it over, and nothing has happened to it since the takeover.</summary>
+    private static bool StillTheTakenLock(LockState state, TakenOverNotice notice) =>
+        notice.LockUnchangedSince && state is { IsLocked: true } && state.LockedByUserId == notice.Response.UserId;
+
+    /// <summary>A takeover of the caller's lock, and whether the lock is still the one taken.</summary>
+    private sealed record TakenOverNotice(LockTakenOverResponse Response, bool LockUnchangedSince);
+
+    private static Guid CallerOf(ClaimsPrincipal user) =>
+        Guid.TryParse(user.FindFirstValue(ClaimTypes.NameIdentifier), out var userId) ? userId : Guid.Empty;
+
+    /// <summary>
+    /// Users are named as <c>GET /users/display-names</c> names them: a name only, never the e-mail address, and only a
+    /// user in the caller's jurisdiction (the shared indices are edited across its agencies).
+    /// </summary>
+    private static Func<Guid, Task<string?>> Namer(IUserLookupService users, ClaimsPrincipal user, CancellationToken ct)
+    {
+        var jurisdiction = Guid.TryParse(user.FindFirstValue("jurisdiction"), out var jurisdictionId) ? jurisdictionId : Guid.Empty;
+        return async id => (await users.GetNamesInJurisdictionAsync([id], jurisdiction, ct)).GetValueOrDefault(id);
+    }
+
+    /// <summary>
+    /// The takeover of the caller's lock on the record, if that is what refused them, with the taker named afresh (the
+    /// notice's name is the audit entry's, which falls back to the e-mail address); null when the read fails, as on
+    /// the page.
+    /// </summary>
+    private static async Task<TakenOverNotice?> TakenOverAsync(
+        Guid recordId, ISender sender, Func<Guid, Task<string?>> nameOf, CancellationToken ct)
     {
         try
         {
             return await sender.Send(new GetLockTakeoverNoticeQuery(recordId), ct) is { } notice
-                ? new LockTakenOverResponse(
-                    notice.TakenByUserId,
-                    notice.TakenByName,
-                    new DateTimeOffset(DateTime.SpecifyKind(notice.TakenAtUtc, DateTimeKind.Utc)),
-                    notice.Reason)
+                ? new TakenOverNotice(
+                    new LockTakenOverResponse(
+                        notice.TakenByUserId,
+                        await nameOf(notice.TakenByUserId),
+                        new DateTimeOffset(DateTime.SpecifyKind(notice.TakenAtUtc, DateTimeKind.Utc)),
+                        notice.Reason),
+                    notice.LockUnchangedSince)
                 : null;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -167,4 +233,8 @@ internal sealed record LockState(bool IsLocked, Guid? LockedByUserId);
 /// The record a lock refusal is about: what to call it ("incident", "name"), its id, how to read its lock (null when
 /// the caller cannot see it), and where it is looked up ("agency", or "jurisdiction" for the shared indices).
 /// </summary>
-internal sealed record LockedRecord(string What, Guid Id, Func<CancellationToken, Task<LockState?>> ReadLock, string Scope = "agency");
+internal sealed record LockedRecord(LockableRecord Record, Guid Id, Func<CancellationToken, Task<LockState?>> ReadLock, string Scope = "agency")
+{
+    /// <summary>The record type as the problem details name it ("incident", "name").</summary>
+    public string What => Record.ToString().ToLowerInvariant();
+}

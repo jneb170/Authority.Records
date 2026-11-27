@@ -3,6 +3,7 @@ using Modules.Records.Application.Common;
 using FluentValidation;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Arrests.Commands.UpdateArrestDetails;
+using Modules.Records.Application.Names.Validators;
 
 namespace Modules.Records.Application.Arrests.Validators;
 
@@ -28,13 +29,10 @@ public sealed class UpdateArrestDetailsCommandValidator : AbstractValidator<Upda
             .Must(EntryTimeZone.IsValid)
             .WithMessage(EntryTimeZone.InvalidMessage);
 
-        When(x => x.AtTimeOfName is not null, () =>
-        {
-            RuleFor(x => x.AtTimeOfName!.NameType)
-                .NotEmpty().WithMessage("At Time Of name type is required.");
-
-            RuleFor(x => x.AtTimeOfName!.LastOrBusinessName)
-                .NotEmpty().WithMessage("At Time Of last or business name is required.");
-        });
+        // 1.25 PR 6: the same widths and snapshot rules as the full save (SaveArrestPageCommandValidator).
+        RuleFor(x => x.ArrestNum)
+            .MaximumLength(SaveArrestPageCommandValidator.ArrestNumMaxLength)
+            .WithMessage($"Arrest number must not exceed {SaveArrestPageCommandValidator.ArrestNumMaxLength} characters.");
+        RuleFor(x => x.AtTimeOfName!).SetValidator(new NameSnapshotInputValidator(agencyClock)).When(x => x.AtTimeOfName is not null);
     }
 }

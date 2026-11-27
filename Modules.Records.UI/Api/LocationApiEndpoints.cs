@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using MediatR;
+using Modules.Records.Application.Common.Locks;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.DTOs;
@@ -50,6 +51,9 @@ public static class LocationApiEndpoints
         locations.MapPost("/{id:guid}/restore", RestoreAsync).Produces<LocationDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Restore a deleted location");
 
+        locations.MapGet("/{id:guid}/lock", GetLockAsync).Produces<RecordLockResponse>()
+            .WithSummary("The location's edit lock as it stands, without taking it")
+            .WithDescription("Who holds a live lock, whether you may take it over now, and who took your own lock over while they still hold it: the lock refusal's answers, read without taking, renewing or changing anything.");
         locations.MapPost("/{id:guid}/lock", AcquireLockAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Acquire the location's edit lock");
         locations.MapPost("/{id:guid}/lock/renew", RenewLockAsync).Produces(StatusCodes.Status204NoContent)
@@ -120,10 +124,13 @@ public static class LocationApiEndpoints
     private static Task<IResult> ReleaseLockAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
         ApiRecordWrites.SendAsync(new ReleaseLocationLockCommand(id), Locked(id, sender), sender, users, user, ct);
 
-    private static Task<IResult> TakeOverLockAsync(Guid id, ReasonRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
-        ApiRecordWrites.SendAsync(new TakeOverLocationLockCommand(id, request.Reason ?? string.Empty), Locked(id, sender), sender, users, user, ct);
+    private static Task<IResult> GetLockAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ApiRecordWrites.LockStatusAsync(Locked(id, sender), sender, users, user, ct);
 
-    private static LockedRecord Locked(Guid id, ISender sender) => new("location", id, async ct =>
+    private static Task<IResult> TakeOverLockAsync(Guid id, TakeOverRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ApiRecordWrites.SendAsync(new TakeOverLocationLockCommand(id, request.Reason ?? string.Empty, request.ExpectedHolderUserId), Locked(id, sender), sender, users, user, ct);
+
+    private static LockedRecord Locked(Guid id, ISender sender) => new(LockableRecord.Location, id, async ct =>
         await sender.Send(new GetLocationByIdQuery(id), ct) is { } location
             ? new LockState(location.IsLocked, location.LockedByUserId)
             : null, "jurisdiction");

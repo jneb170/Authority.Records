@@ -1,0 +1,45 @@
+name: Deploy script test
+
+# Runs deploy/aws/test-deploy.sh: deploy/aws/deploy.sh against a throwaway compose project on
+# the runner, with stand-in app images that keep their records in SQLite or in PostgreSQL
+# (roadmap 1.6D, Documents/specs/1.6D-postgresql.md, section 8). It covers deploys, a failed
+# deploy and its rollback, a failed pull, an unreachable database, resets and their undo, the
+# move from SQLite to PostgreSQL and back, a re-run of that move, and a rollback interrupted
+# half way, using the command strings the deploy and reset workflows send.
+#
+# Not a required check: it pulls PostgreSQL, Caddy, BusyBox and a registry image, and a
+# registry can refuse a pull from GitHub's shared addresses. If it fails on a pull, run it
+# again. It runs only when the deploy path changes.
+
+on:
+  pull_request:
+    branches: [ main, master ]
+    paths:
+      - 'deploy/aws/**'
+      - '.github/workflows/deploy.yml'
+      - '.github/workflows/demo-reset.yml'
+      - '.github/workflows/deploy-script.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-script-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Deploy script test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Tools
+        run: |
+          docker compose version
+          python3 -c 'import yaml' 2>/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq python3-yaml; }
+
+      - name: Run the test
+        run: bash deploy/aws/test-deploy.sh

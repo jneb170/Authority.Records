@@ -99,6 +99,20 @@ export const saveName = (id: string, body: UpdateNameRequest) =>
 /** Deletes the name (it can be restored). Refused under another user's live lock (409). */
 export const deleteName = (id: string) => unwrap(() => api.DELETE('/api/v1/names/{id}', { params: { path: { id } } }));
 
+export type CreateNameRequest = components['schemas']['CreateNameRequest'];
+export type CreateNameResponse = components['schemas']['CreateNameResponse'];
+export type FindNameMatchesRequest = components['schemas']['FindNameMatchesRequest'];
+
+/** Creates a name: 201 with the new record, or 200 when the agency's automatic linking used an existing one. */
+export const createName = (body: CreateNameRequest) => unwrap(() => api.POST('/api/v1/names', { body }));
+
+/**
+ * Search before create. A POST, so an SSN or licence number never travels in a URL; and not a query, so nothing of
+ * it becomes a query-cache key or stays in the cache.
+ */
+export const findMatches = (body: FindNameMatchesRequest, signal: AbortSignal) =>
+  unwrap(() => api.POST('/api/v1/names/matches', { body, signal }));
+
 export const nameLockRoutes = (id: string) => ({
   acquire: () => unwrap(() => api.POST('/api/v1/names/{id}/lock', { params: { path: { id } } })),
   renew: () => unwrap(() => api.POST('/api/v1/names/{id}/lock/renew', { params: { path: { id } } })),

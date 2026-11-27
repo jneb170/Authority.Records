@@ -2618,6 +2618,53 @@
         ],
         "type": "object"
       },
+      "LockHolderResponse": {
+        "properties": {
+          "displayName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "userId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "userId",
+          "displayName"
+        ],
+        "type": "object"
+      },
+      "LockTakenOverResponse": {
+        "properties": {
+          "displayName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "takenAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "userId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "userId",
+          "displayName",
+          "takenAt",
+          "reason"
+        ],
+        "type": "object"
+      },
       "MatchEvidenceDto": {
         "properties": {
           "code": {
@@ -4267,6 +4314,43 @@
         ],
         "type": "object"
       },
+      "RecordLockResponse": {
+        "properties": {
+          "canTakeOver": {
+            "type": "boolean"
+          },
+          "isLocked": {
+            "type": "boolean"
+          },
+          "lockedBy": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LockHolderResponse"
+              }
+            ]
+          },
+          "takenOver": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LockTakenOverResponse"
+              }
+            ]
+          }
+        },
+        "required": [
+          "isLocked",
+          "lockedBy",
+          "canTakeOver",
+          "takenOver"
+        ],
+        "type": "object"
+      },
       "ReturnReviewRequest": {
         "properties": {
           "comments": {
@@ -4709,6 +4793,27 @@
         },
         "required": [
           "approveNow"
+        ],
+        "type": "object"
+      },
+      "TakeOverRequest": {
+        "properties": {
+          "expectedHolderUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "reason"
         ],
         "type": "object"
       },
@@ -6040,6 +6145,36 @@
           "Arrests"
         ]
       },
+      "get": {
+        "description": "Who holds a live lock, whether you may take it over now, and who took your own lock over while they still hold it: the lock refusal's answers, read without taking, renewing or changing anything.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordLockResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The arrest's edit lock as it stands, without taking it",
+        "tags": [
+          "Arrests"
+        ]
+      },
       "post": {
         "parameters": [
           {
@@ -6105,7 +6240,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ReasonRequest"
+                "$ref": "#/components/schemas/TakeOverRequest"
               }
             }
           },
@@ -7607,6 +7742,36 @@
           "Incidents"
         ]
       },
+      "get": {
+        "description": "Who holds a live lock, whether you may take it over now, and who took your own lock over while they still hold it: the lock refusal's answers, read without taking, renewing or changing anything.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordLockResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The incident's edit lock as it stands, without taking it",
+        "tags": [
+          "Incidents"
+        ]
+      },
       "post": {
         "parameters": [
           {
@@ -7672,7 +7837,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ReasonRequest"
+                "$ref": "#/components/schemas/TakeOverRequest"
               }
             }
           },
@@ -8530,6 +8695,36 @@
           "Locations"
         ]
       },
+      "get": {
+        "description": "Who holds a live lock, whether you may take it over now, and who took your own lock over while they still hold it: the lock refusal's answers, read without taking, renewing or changing anything.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordLockResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The location's edit lock as it stands, without taking it",
+        "tags": [
+          "Locations"
+        ]
+      },
       "post": {
         "parameters": [
           {
@@ -8595,7 +8790,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ReasonRequest"
+                "$ref": "#/components/schemas/TakeOverRequest"
               }
             }
           },
@@ -9161,6 +9356,36 @@
           "Names"
         ]
       },
+      "get": {
+        "description": "Who holds a live lock, whether you may take it over now, and who took your own lock over while they still hold it: the lock refusal's answers, read without taking, renewing or changing anything.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordLockResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The name's edit lock as it stands, without taking it",
+        "tags": [
+          "Names"
+        ]
+      },
       "post": {
         "parameters": [
           {
@@ -9226,7 +9451,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ReasonRequest"
+                "$ref": "#/components/schemas/TakeOverRequest"
               }
             }
           },
@@ -9396,6 +9621,36 @@
           "Narratives"
         ]
       },
+      "get": {
+        "description": "Who holds a live lock, whether you may take it over now, and who took your own lock over while they still hold it: the lock refusal's answers, read without taking, renewing or changing anything.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordLockResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The narrative's edit lock as it stands, without taking it",
+        "tags": [
+          "Narratives"
+        ]
+      },
       "post": {
         "parameters": [
           {
@@ -9461,7 +9716,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ReasonRequest"
+                "$ref": "#/components/schemas/TakeOverRequest"
               }
             }
           },
