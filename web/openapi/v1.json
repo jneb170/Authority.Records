@@ -19890,7 +19890,7 @@
     },
     "/api/v1/arrests/{id}/nibrs/links/{incidentId}": {
       "put": {
-        "description": "Needs arrest.write and incident.read. The arrest's edit rules apply: free on a draft, your lock afterwards (409), a supervisor's override once closed. reportAsArrestee is required. An incident that is not linked to the arrest, or that you may not read, is a 404.",
+        "description": "Needs arrest.write and incident.read. The arrest's edit rules apply: free on a draft, your lock afterwards (409), a supervisor's override once closed. reportAsArrestee is required. An incident that is not linked to the arrest, or that you may not read, is a 404; a voided or archived one is a 422 (incident.link.voided, incident.link.archived, naming the incident), as its links are.",
         "parameters": [
           {
             "in": "path",
@@ -22407,7 +22407,7 @@
     },
     "/api/v1/citations/{id}/nibrs/links/{incidentId}": {
       "put": {
-        "description": "Needs citation.write and incident.read. The citation's edit rules apply: free on a draft, your lock afterwards (409); an issued citation can still be corrected. reportAsArrestee is required. An incident that is not linked to the citation, or that you may not read, is a 404.",
+        "description": "Needs citation.write and incident.read. The citation's edit rules apply: free on a draft, your lock afterwards (409); an issued citation can still be corrected. reportAsArrestee is required. An incident that is not linked to the citation, or that you may not read, is a 404; a voided or archived one is a 422 (incident.link.voided, incident.link.archived, naming the incident), as its links are.",
         "parameters": [
           {
             "in": "path",

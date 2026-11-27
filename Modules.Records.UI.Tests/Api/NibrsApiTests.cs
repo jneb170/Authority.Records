@@ -2,7 +2,9 @@ using System.Net;
 using System.Text.Json;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Citations.Commands.LinkCitationToIncident;
 using Modules.Records.Application.Incidents.Nibrs.Commands;
+using Modules.Records.Application.Names.Merging.Commands.MergeNames;
 using Modules.Records.Application.Nibrs.Arrestees;
 using Modules.Records.Application.Nibrs.Reports;
 using Modules.Records.Domain.Common;
@@ -773,6 +775,7 @@ public sealed class NibrsApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
             RolePermissions.For(RoleNames.Officer).Where(p => p != Permissions.NameRead).ToArray());
         using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
         using var withoutNames = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var recordsAccount = await host.CreateUserAsync(RoleNames.Records, agency);
 
         // Born in 1985: 41 on the incident's date, 20 Nov 2026.
         var born = await JsonAsync(await supervisor.PostAsync("/api/v1/names",
@@ -800,10 +803,23 @@ public sealed class NibrsApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
             Assert.Equal("That name is not in the name index.", problem.GetProperty("detail").GetString());
         }
 
-        // Moving the stored link to another name is refused too.
+        // Moving the stored link to another name is refused too, for a victim and for an offender.
         var moved = await withoutNames.PutAsync($"{nibrs}/victims/{linked}",
             new { details = new { victimType = "I", nameId = other, offenseCodes = new[] { "120" } }, openedNameId = nameId });
         Assert.Equal("That name is not in the name index.", (await Problem.ReadAsync(moved, HttpStatusCode.UnprocessableEntity)).GetProperty("detail").GetString());
+        var offender = await CreatedIdAsync(await supervisor.PostAsync($"{nibrs}/offenders", new { nameId = other }), $"{nibrs}/offenders");
+        var movedOffender = await withoutNames.PutAsync($"{nibrs}/offenders/{offender}", new { details = new { nameId }, openedNameId = other });
+        Assert.Equal("That name is not in the name index.",
+            (await Problem.ReadAsync(movedOffender, HttpStatusCode.UnprocessableEntity)).GetProperty("detail").GetString());
+
+        // A victim the route names that is not on the incident is a 404 whatever name the body carries.
+        Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(await withoutNames.PutAsync($"{nibrs}/victims/{Guid.NewGuid()}",
+            new { details = new { victimType = "I", nameId = other, offenseCodes = new[] { "120" } } }), HttpStatusCode.NotFound)));
+
+        // openedNameId other than the stored link: someone relinked the victim since the form was opened.
+        var stale = await supervisor.PutAsync($"{nibrs}/victims/{linked}",
+            new { details = new { victimType = "I", nameId, offenseCodes = new[] { "120" } }, openedNameId = other });
+        Assert.Equal("nibrs.name.changed", Problem.Code(await Problem.ReadAsync(stale, HttpStatusCode.UnprocessableEntity)));
 
         // Keeping it is allowed, but nothing is read from the name: a blanked age stays blank.
         Assert.Equal(HttpStatusCode.NoContent, (await withoutNames.PutAsync($"{nibrs}/victims/{linked}",
@@ -813,12 +829,22 @@ public sealed class NibrsApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         Assert.Equal(JsonValueKind.Null, kept.GetProperty("details").GetProperty("age").ValueKind);
         Assert.Equal("F", kept.GetProperty("details").GetProperty("sex").GetString());
         Assert.Single((await NibrsAsync(supervisor, id)).GetProperty("victims").EnumerateArray());
-        Assert.Empty((await NibrsAsync(supervisor, id)).GetProperty("offenders").EnumerateArray());
+        Assert.Equal(other, Assert.Single((await NibrsAsync(supervisor, id)).GetProperty("offenders").EnumerateArray())
+            .GetProperty("details").GetProperty("nameId").GetGuid());
 
-        // A reader of names saving the same blank age has it filled again; removing the link needs no name.read.
+        // A form opened before a merge carries the retired name, which is the survivor now stored: not a new link.
+        var survivor = await CreatePersonAsync(supervisor, "Vance-Survivor");
+        await host.SendAsAsync(recordsAccount, new MergeNamesCommand(survivor, nameId, [], "Same person: fingerprints match"));
+        Assert.Equal(survivor, (await NibrsAsync(supervisor, id)).GetProperty("victims")[0].GetProperty("details").GetProperty("nameId").GetGuid());
+        Assert.Equal(HttpStatusCode.NoContent, (await withoutNames.PutAsync($"{nibrs}/victims/{linked}",
+            new { details = new { victimType = "I", nameId, offenseCodes = new[] { "120" }, sex = "F" }, openedNameId = nameId })).StatusCode);
+        Assert.Equal(survivor, (await NibrsAsync(supervisor, id)).GetProperty("victims")[0].GetProperty("details").GetProperty("nameId").GetGuid());
+        nameId = survivor;
+
+        // A reader of names saving a blank age has it filled from the name; removing the link needs no name.read.
         Assert.Equal(HttpStatusCode.NoContent, (await supervisor.PutAsync($"{nibrs}/victims/{linked}",
             new { details = new { victimType = "I", nameId, offenseCodes = new[] { "120" }, sex = "F" } })).StatusCode);
-        Assert.Equal("41", (await NibrsAsync(supervisor, id)).GetProperty("victims")[0].GetProperty("details").GetProperty("age").GetString());
+        Assert.Equal(survivor, (await NibrsAsync(supervisor, id)).GetProperty("victims")[0].GetProperty("details").GetProperty("nameId").GetGuid());
         Assert.Equal(HttpStatusCode.NoContent, (await withoutNames.PutAsync($"{nibrs}/victims/{linked}",
             new { details = new { victimType = "I", offenseCodes = new[] { "120" }, age = "41", sex = "F" } })).StatusCode);
         Assert.Equal(JsonValueKind.Null, (await NibrsAsync(supervisor, id)).GetProperty("victims")[0].GetProperty("details").GetProperty("nameId").ValueKind);
@@ -872,6 +898,54 @@ public sealed class NibrsApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         var locked = await Problem.ReadAsync(await other.PutAsync($"/api/v1/arrests/{arrest}/nibrs", details), HttpStatusCode.Conflict);
         Assert.Equal(holderAccount.UserId, locked.GetProperty("lockedBy").GetProperty("userId").GetGuid());
         Assert.Equal("37", (await ArresteeAsync(holder, "arrests", arrest)).GetProperty("details").GetProperty("age").GetString());
+    }
+
+    [Fact]
+    public async Task TheLinkFlag_OfAVoidedOrArchivedIncident_StaysAsItIs()
+    {
+        var officerAccount = await host.CreateUserAsync(RoleNames.Officer);
+        using var officer = await host.SignedInAsync(officerAccount);
+        foreach (var (status, code) in new[] { (RecordStatus.Archived, "incident.link.archived"), (RecordStatus.Voided, "incident.link.voided") })
+        {
+            var incident = await CreateIncidentAsync(officer, $"Disorderly conduct, then {status}");
+            var arrest = await CreateArrestAsync(officer, incidentId: incident);
+            var citation = await CreateCitationAsync(officer);
+            await host.SendAsAsync(officerAccount, new LinkCitationToIncidentCommand(citation, incident));
+            await host.SetIncidentStatusAsync(incident, status);
+
+            foreach (var url in new[] { $"/api/v1/arrests/{arrest}/nibrs/links/{incident}", $"/api/v1/citations/{citation}/nibrs/links/{incident}" })
+            {
+                var problem = await Problem.ReadAsync(await officer.PutAsync(url, new { reportAsArrestee = false }), HttpStatusCode.UnprocessableEntity);
+                Assert.Equal(code, Problem.Code(problem));
+                Assert.Equal(incident, problem.GetProperty("incidentId").GetGuid());
+            }
+            var links = (await ArresteeAsync(officer, "arrests", arrest)).GetProperty("incidents");
+            Assert.True(Assert.Single(links.EnumerateArray()).GetProperty("reportAsArrestee").GetBoolean());
+        }
+    }
+
+    [Fact]
+    public async Task AnArrestsBlankDescriptors_AreFilledOnlyForAReaderOfNames()
+    {
+        // An agency whose Officer role writes arrests but does not read names.
+        var agency = Guid.NewGuid();
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Officer,
+            RolePermissions.For(RoleNames.Officer).Where(p => p != Permissions.NameRead).ToArray());
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
+        using var withoutNames = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+
+        // Born in 1985: 41 on the arrest's date, 20 Nov 2026.
+        var born = await JsonAsync(await supervisor.PostAsync("/api/v1/names",
+            new { nameType = "Person", lastOrBusinessName = "Marsh", firstName = "Eli", dateOfBirth = "1985-03-02" }), HttpStatusCode.Created);
+        var arrest = await CreateArrestAsync(supervisor, born.GetProperty("name").GetProperty("id").GetGuid());
+        var blank = new { typeOfArrest = "O", arrestOffenseCode = "90C" };
+
+        Assert.Equal(JsonValueKind.Null, (await ArresteeAsync(withoutNames, "arrests", arrest)).GetProperty("suggestions").GetProperty("age").ValueKind);
+        Assert.Equal(HttpStatusCode.NoContent, (await withoutNames.PutAsync($"/api/v1/arrests/{arrest}/nibrs", blank)).StatusCode);
+        Assert.Equal(JsonValueKind.Null, (await ArresteeAsync(supervisor, "arrests", arrest)).GetProperty("details").GetProperty("age").ValueKind);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.PutAsync($"/api/v1/arrests/{arrest}/nibrs", blank)).StatusCode);
+        Assert.Equal("41", (await ArresteeAsync(supervisor, "arrests", arrest)).GetProperty("details").GetProperty("age").GetString());
     }
 
     [Fact]

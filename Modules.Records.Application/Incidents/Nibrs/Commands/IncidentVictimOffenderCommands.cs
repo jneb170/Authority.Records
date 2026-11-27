@@ -47,6 +47,10 @@ public sealed class SaveIncidentVictimHandler(
         var incident = await IncidentNibrsSupport.LoadAsync(db, tenant, request.IncidentId, cancellationToken);
         var details = request.Details.NameId == Guid.Empty ? request.Details with { NameId = null } : request.Details;
         var existing = request.VictimId is { } existingId ? incident.Victims.FirstOrDefault(v => v.Id == existingId) : null;
+        // A victim the request names that is not on the incident is refused as the domain refuses it (the lock first,
+        // then nibrs.victim.not-found) before any name is checked or read.
+        if (request.VictimId is { } named && named != Guid.Empty && existing is null)
+            incident.UpdateVictim(named, details, context);
         var stored = existing?.Details;
         if (existing is not null)
             await IncidentNibrsSupport.EnsureLinkUnchangedAsync(db, incident, existing.NameId, request.OpenedNameId, $"Victim {existing.SequenceLabel}", cancellationToken);
@@ -127,6 +131,9 @@ public sealed class SaveIncidentOffenderHandler(
         var incident = await IncidentNibrsSupport.LoadAsync(db, tenant, request.IncidentId, cancellationToken);
         var details = request.Details.NameId == Guid.Empty ? request.Details with { NameId = null } : request.Details;
         var existing = request.OffenderId is { } existingId ? incident.Offenders.FirstOrDefault(o => o.Id == existingId) : null;
+        // As for a victim: an offender not on the incident is refused before any name is checked or read.
+        if (request.OffenderId is { } named && named != Guid.Empty && existing is null)
+            incident.UpdateOffender(named, details, context);
         var stored = existing?.Details;
         if (existing is not null)
             await IncidentNibrsSupport.EnsureLinkUnchangedAsync(db, incident, existing.NameId, request.OpenedNameId, $"Offender {existing.SequenceLabel}", cancellationToken);

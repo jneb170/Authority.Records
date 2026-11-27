@@ -418,9 +418,11 @@ tighten or loosen that.
   Group B report kept under the record; the same under `/citations/{id}/nibrs`.
 - **A child the route names** that is not there is a 404 `not-found`: an offense, victim, offender or Segment 9 line not
   on the incident (the domain's `*NotFoundCode`), the empty id (the saves read it as "add"), and an incident not linked
-  to the arrest or citation or out of the caller's reach (`NibrsArresteeErrors.LinkNotFoundCode`).
+  to the arrest or citation or out of the caller's reach (`NibrsArresteeErrors.LinkNotFoundCode`). The link flag of a
+  voided or archived incident is the 422 its links get (`incident.link.voided`, `incident.link.archived`).
 - **Names:** linking a victim or an offender to a name, or moving the link, needs name.read; without it the save is the
-  422 a name that does not exist gets, and keeping the link copies nothing from the name. The rule is the handlers'.
+  422 a name that does not exist gets, and keeping the link copies nothing from the name. An arrest's or citation's
+  blank descriptors take only the suggestions the writer is shown. The rules are the handlers'.
 - **Locks:** the segment answers follow the NIBRS segments' rules (`Incident.EnsureCanEditNibrs`: free on a draft
   nobody holds, the caller's lock after); the clearance takes no lock but is refused while another user holds it
   (`record.locked`); acceptance and deletion write the report's state, not the incident, and take none. Every lock

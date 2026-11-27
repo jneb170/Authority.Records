@@ -19,7 +19,10 @@ namespace Modules.Records.Application.Incidents;
 /// </summary>
 internal static class IncidentLinkRules
 {
-    public static async Task EnsureLinksMayChangeAsync(IApplicationDbContext db, IReadOnlyCollection<Guid> incidentIds, CancellationToken cancellationToken)
+    /// <param name="refused">What may not happen to the incident, for the message: by default its links.</param>
+    public static async Task EnsureLinksMayChangeAsync(
+        IApplicationDbContext db, IReadOnlyCollection<Guid> incidentIds, CancellationToken cancellationToken,
+        string refused = "no arrest or citation can be linked to it or unlinked from it")
     {
         if (incidentIds.Count == 0)
             return;
@@ -35,9 +38,9 @@ internal static class IncidentLinkRules
 
         throw frozen.Status == RecordStatus.Voided
             ? new IncidentLinkRefusedException(IncidentLinkRefusedException.VoidedCode, frozen.Id, frozen.RecordNumber,
-                $"Incident {frozen.RecordNumber} has been voided: no arrest or citation can be linked to it or unlinked from it.")
+                $"Incident {frozen.RecordNumber} has been voided: {refused}.")
             : new IncidentLinkRefusedException(IncidentLinkRefusedException.ArchivedCode, frozen.Id, frozen.RecordNumber,
-                $"Incident {frozen.RecordNumber} is archived: no arrest or citation can be linked to it or unlinked from it.");
+                $"Incident {frozen.RecordNumber} is archived: {refused}.");
     }
 }
 

@@ -5,6 +5,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Configurations;
+using Modules.Records.Application.Incidents;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Nibrs;
@@ -13,7 +14,8 @@ namespace Modules.Records.Application.Nibrs.Arrestees;
 
 /// <summary>
 /// Changes an arrest's NIBRS arrestee fields (DE 43, DE 45 to DE 52, roadmap 1.2) under the arrest's
-/// edit rules. Blank fields take the arrest's suggestions (<see cref="NibrsArresteeSources"/>);
+/// edit rules. Blank fields take the arrest's suggestions (<see cref="NibrsArresteeSources"/>) that the
+/// writer is shown, so no descriptor without name.read;
 /// required fields may still be left blank, and the NIBRS check lists them.
 /// </summary>
 [RequiresPermission(Permissions.ArrestWrite)]
@@ -41,7 +43,9 @@ public sealed class UpdateArrestNibrsHandler(
         arrest.EnsureCanChangeNibrs(context);
 
         var settings = await AgencyNibrsSettings.GetAsync(db, arrest.AgencyId, cancellationToken);
-        var source = await NibrsArresteeSources.ForArrestAsync(db, arrest, settings, cancellationToken);
+        // Blanks take only the suggestions this writer is shown (NibrsArrestReports.ForReader): without name.read, none
+        // of the person's descriptors, which come partly or wholly from the name record.
+        var source = NibrsArrestReports.ForReader(await NibrsArresteeSources.ForArrestAsync(db, arrest, settings, cancellationToken), db.Access);
         arrest.UpdateNibrsArrestee(NibrsArresteeSources.Fill(request.Details, source), context);
         await db.SaveChangesAsync(cancellationToken);
     }
@@ -73,7 +77,7 @@ public sealed class UpdateCitationNibrsHandler(
         citation.EnsureCanChangeNibrs(context);
 
         var settings = await AgencyNibrsSettings.GetAsync(db, citation.AgencyId, cancellationToken);
-        var source = await NibrsArresteeSources.ForCitationAsync(db, citation, settings, cancellationToken);
+        var source = NibrsArrestReports.ForReader(await NibrsArresteeSources.ForCitationAsync(db, citation, settings, cancellationToken), db.Access);
         citation.UpdateNibrsArrestee(NibrsArresteeSources.Fill(request.Details, source), context);
         await db.SaveChangesAsync(cancellationToken);
     }
@@ -90,12 +94,16 @@ public static class NibrsArresteeErrors
 
     internal static DomainException NotLinked(string record) =>
         new(LinkNotFoundCode, $"The {record} is not linked to that incident.");
+
+    /// <summary>Why the "report as arrestee" flag of a voided or archived incident's link stays as it is.</summary>
+    internal const string FlagRefused = "whether an arrest or citation is reported as its arrestee can no longer change";
 }
 
 /// <summary>
 /// Sets whether an arrest is reported as a linked incident's arrestee, which clears the incident
 /// (roadmap 1.2). Part of the arrest's NIBRS data, so the arrest's edit rules apply; the incident's
-/// lock is not needed, as linking an arrest does not need it either.
+/// lock is not needed, as linking an arrest does not need it either. Refused for a voided or archived
+/// incident (<see cref="IncidentLinkRules"/>), whose links do not change either.
 /// </summary>
 [RequiresPermission(Permissions.ArrestWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Arrest, SubjectKey = nameof(ArrestId))]
@@ -128,6 +136,9 @@ public sealed class SetArrestLinkReportingHandler(
                    ?? throw NibrsArresteeErrors.NotLinked("arrest");
         if (!await db.Incidents.AsNoTracking().WhereVisibleTo(db.Access).AnyAsync(i => i.Id == link.IncidentId, cancellationToken))
             throw NibrsArresteeErrors.NotLinked("arrest");
+        // The flag decides the incident's arrestees, so a voided or archived incident's report is not changed by it, as
+        // its links and its own NIBRS segments are not.
+        await IncidentLinkRules.EnsureLinksMayChangeAsync(db, [link.IncidentId], cancellationToken, NibrsArresteeErrors.FlagRefused);
 
         link.SetReportAsArrestee(request.ReportAsArrestee, context.UserId);
         await db.SaveChangesAsync(cancellationToken);
@@ -165,6 +176,7 @@ public sealed class SetCitationLinkReportingHandler(
                    ?? throw NibrsArresteeErrors.NotLinked("citation");
         if (!await db.Incidents.AsNoTracking().WhereVisibleTo(db.Access).AnyAsync(i => i.Id == link.IncidentId, cancellationToken))
             throw NibrsArresteeErrors.NotLinked("citation");
+        await IncidentLinkRules.EnsureLinksMayChangeAsync(db, [link.IncidentId], cancellationToken, NibrsArresteeErrors.FlagRefused);
 
         link.SetReportAsArrestee(request.ReportAsArrestee, context.UserId);
         await db.SaveChangesAsync(cancellationToken);

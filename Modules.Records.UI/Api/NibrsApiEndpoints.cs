@@ -202,7 +202,8 @@ public static class NibrsApiEndpoints
             .Produces(StatusCodes.Status204NoContent)
             .WithSummary($"Say whether the {record} is reported as the linked incident's arrestee, which clears the incident")
             .WithDescription($"Needs {write} and incident.read. {rules} reportAsArrestee is required. An incident that is not linked to the "
-                + $"{record}, or that you may not read, is a 404.");
+                + $"{record}, or that you may not read, is a 404; a voided or archived one is a 422 (incident.link.voided, "
+                + "incident.link.archived, naming the incident), as its links are.");
         group.MapPost("/acceptance", kind == NibrsReportSourceKind.Arrest ? RecordArrestAcceptanceAsync : RecordCitationAcceptanceAsync)
             .Produces(StatusCodes.Status204NoContent)
             .WithSummary($"Record that the state accepted the Group B Arrest Report kept under this {record} as shown")
