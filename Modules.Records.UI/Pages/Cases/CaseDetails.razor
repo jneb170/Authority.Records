@@ -1172,11 +1172,12 @@ else
                     break;
                 case CaseAction.Approve:
                     var approving = _case.Approval?.Pending?.Kind;
-                    await CaseService.ApproveClosureAsync(id, _reason);
+                    // The request shown is the one approved: another asked since is refused, not approved unseen.
+                    await CaseService.ApproveClosureAsync(id, _reason, _case.Approval?.Pending?.Id);
                     done = approving == CaseClosureRequests.Suspend ? "Suspension approved. The case is suspended." : "Closure approved. The case is closed.";
                     break;
                 case CaseAction.ReturnRequest:
-                    await CaseService.ReturnClosureAsync(id, _reason ?? string.Empty);
+                    await CaseService.ReturnClosureAsync(id, _reason ?? string.Empty, _case.Approval?.Pending?.Id);
                     done = "Request returned to the investigator with your note.";
                     break;
                 case CaseAction.Withdraw:

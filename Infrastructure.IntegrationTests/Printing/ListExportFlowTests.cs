@@ -71,7 +71,9 @@ public sealed class ListExportFlowTests : MasterIndexHarness
         Assert.Contains("name contains \"export\"", output.FilterDescription);
         var audit = await db.AuditLogReadModels.IgnoreQueryFilters().SingleAsync(a => a.ActionType == "Exported");
         Assert.Equal(AgencyA, audit.AgencyId);
-        Assert.Contains("Name list exported (CSV, 2 rows, 1 juvenile row withheld", audit.Message);
+        // Prepared when its save wrote this row; the export's access row then confirmed it as handed over (1.4).
+        Assert.Contains("Name list export prepared (CSV, 2 rows, 1 juvenile row withheld", audit.Message);
+        Assert.Equal(RecordOutputs.Completed, output.Outcome);
         Assert.Contains(adult.ToString(), string.Join(",", export.Records.Select(r => r.Id)));
     }
 
@@ -112,6 +114,13 @@ public sealed class ListExportFlowTests : MasterIndexHarness
         Assert.Equal(RecordOutputs.Refused, output.Outcome);
         Assert.Equal(101, output.RowCount);
         Assert.Single(await read.AuditLogReadModels.IgnoreQueryFilters().Where(a => a.ActionType == "ExportRefused").ToListAsync());
+
+        // 1.4: the refusal's own change row is not a change that went through, so the access row does not say one was saved.
+        var access = await read.AuditLogReadModels.IgnoreQueryFilters().SingleAsync(a => a.Category == AuditCategories.Of(AuditKind.Export));
+        Assert.Equal(AuditOutcomes.Rejected, access.Outcome);
+        Assert.DoesNotContain(Modules.Records.Application.Common.Audit.AuditMessages.ChangesCommitted, access.Message);
+        Assert.DoesNotContain("ChangesCommitted", access.Payload);
+        Assert.Equal(RecordOutputs.Refused, output.Outcome);
     }
 
     [Fact]

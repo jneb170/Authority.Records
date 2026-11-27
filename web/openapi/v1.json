@@ -658,6 +658,63 @@
         },
         "type": "object"
       },
+      "ArrestListParameters": {
+        "properties": {
+          "arrestedFrom": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "arrestedTo": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "descending": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "page": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "sort": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "suspectContains": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "AssessCaseSolvabilityRequest": {
         "properties": {
           "presentFactors": {
@@ -3705,6 +3762,24 @@
         ],
         "type": "object"
       },
+      "ClosureDecisionRequest": {
+        "properties": {
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "requestId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "requestId"
+        ],
+        "type": "object"
+      },
       "CompleteCaseTaskRequest": {
         "properties": {
           "narrativeId": {
@@ -6260,6 +6335,37 @@
         ],
         "type": "object"
       },
+      "IncidentSearchParameters": {
+        "properties": {
+          "excludeVoidedAndArchived": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "page": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "q": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "IncidentsPage": {
         "properties": {
           "hiddenArchivedCount": {
@@ -7873,20 +7979,6 @@
       },
       "NibrsMappingKind": {
         "type": "integer"
-      },
-      "NoteRequest": {
-        "properties": {
-          "note": {
-            "type": [
-              "null",
-              "string"
-            ]
-          }
-        },
-        "required": [
-          "note"
-        ],
-        "type": "object"
       },
       "OffenseLevel": {
         "type": "integer"
@@ -11716,6 +11808,43 @@
         ]
       }
     },
+    "/api/v1/arrests/search": {
+      "post": {
+        "description": "The same filters, limits and answer as GET /arrests. A POST so that a suspect's name never travels in a URL, which proxy logs and browser history keep. Nothing is changed.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ArrestListParameters"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfArrestDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The Arrests list, with its filters in the body: what to send when a filter holds what a person typed",
+        "tags": [
+          "Arrests"
+        ]
+      }
+    },
     "/api/v1/arrests/{id}": {
       "delete": {
         "parameters": [
@@ -12935,6 +13064,7 @@
     },
     "/api/v1/cases/{caseId}/approve-closure": {
       "post": {
+        "description": "Names the request approved (requestId, as read in approval.pending.id). A 409 concurrency when another request is waiting now.",
         "parameters": [
           {
             "in": "path",
@@ -12950,7 +13080,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/NoteRequest"
+                "$ref": "#/components/schemas/ClosureDecisionRequest"
               }
             }
           },
@@ -13320,6 +13450,7 @@
     },
     "/api/v1/cases/{caseId}/return-closure": {
       "post": {
+        "description": "Names the request returned (requestId, as read in approval.pending.id). A 409 concurrency when another request is waiting now.",
         "parameters": [
           {
             "in": "path",
@@ -13335,7 +13466,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/NoteRequest"
+                "$ref": "#/components/schemas/ClosureDecisionRequest"
               }
             }
           },
@@ -15489,7 +15620,7 @@
     },
     "/api/v1/incidents/search": {
       "get": {
-        "description": "An empty q lists the agency's newest incidents; q is at most 100 characters. pageSize defaults to 50; over 200 is a 400. Archived reports are included, so hiddenArchivedCount is always 0.",
+        "description": "An empty q lists the agency's newest incidents; q is at most 100 characters. pageSize defaults to 50; over 200 is a 400. Archived and voided reports are included unless excludeVoidedAndArchived is true, as a picker that links an arrest or a citation sends; hiddenArchivedCount is always 0.",
         "parameters": [
           {
             "in": "query",
@@ -15513,6 +15644,13 @@
               "format": "int32",
               "type": "integer"
             }
+          },
+          {
+            "in": "query",
+            "name": "ExcludeVoidedAndArchived",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -15528,6 +15666,41 @@
           }
         },
         "summary": "One page of the incidents whose record number, incident number, description, CFS or local number contain q, newest first",
+        "tags": [
+          "Incidents"
+        ]
+      },
+      "post": {
+        "description": "The same search, limits and answer as GET /incidents/search. A POST so that what a person types (which may be the start of an SSN) never travels in a URL, which proxy logs and browser history keep. Nothing is changed.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/IncidentSearchParameters"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentsPage"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The incident search, with the term in the body: what to send for anything a person typed",
         "tags": [
           "Incidents"
         ]
@@ -16974,6 +17147,43 @@
         ]
       }
     },
+    "/api/v1/locations/search": {
+      "post": {
+        "description": "The same filters, limits and answer as GET /locations. A POST so that an address never travels in a URL, which proxy logs and browser history keep. Nothing is changed.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/LocationListParameters"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfLocationDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The Locations list, with its filters in the body: what to send when a filter holds what a person typed",
+        "tags": [
+          "Locations"
+        ]
+      }
+    },
     "/api/v1/locations/{id}": {
       "delete": {
         "parameters": [
@@ -17630,6 +17840,43 @@
           }
         },
         "summary": "Search before create: existing names that may be this person or business, best first, with the evidence",
+        "tags": [
+          "Names"
+        ]
+      }
+    },
+    "/api/v1/names/search": {
+      "post": {
+        "description": "The same filters, limits and answer as GET /names. A POST so that a person's name and date of birth never travel in a URL, which proxy logs and browser history keep. Nothing is changed.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/NameListParameters"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfNameDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The Names list, with its filters in the body: what to send when a filter holds a name or a date of birth",
         "tags": [
           "Names"
         ]

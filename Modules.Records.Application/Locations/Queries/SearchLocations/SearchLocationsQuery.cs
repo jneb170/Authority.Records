@@ -15,5 +15,5 @@ public sealed record SearchLocationsQuery(
     [property: AuditRedact(AuditMask.FreeText)] string? AddressContains   = null,
     [property: AuditRedact(AuditMask.FreeText)] string? City              = null,
     Guid?   StateId           = null,
-    string? Zip               = null,
+    [property: AuditRedact(AuditMask.FreeText)] string? Zip               = null,
     [property: AuditRedact(AuditMask.FreeText)] string? CommonPlaceName   = null) : IRequest<IReadOnlyList<LocationDto>>;

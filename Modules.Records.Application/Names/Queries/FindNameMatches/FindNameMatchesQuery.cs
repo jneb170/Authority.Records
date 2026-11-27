@@ -17,9 +17,9 @@ namespace Modules.Records.Application.Names.Queries.FindNameMatches;
 [RequiresPermission(Permissions.NameRead)]
 [Audited(AuditKind.Search)]
 public sealed record FindNameMatchesQuery(
-    string NameType,
-    string LastOrBusinessName,
-    string? FirstName = null,
+    [property: AuditKeep] string NameType,
+    [property: AuditRedact(AuditMask.FreeText)] string LastOrBusinessName,
+    [property: AuditRedact(AuditMask.FreeText)] string? FirstName = null,
     [property: AuditRedact(AuditMask.Token, AuditIdentifier.DateOfBirth)] DateTime? DateOfBirth = null,
     Guid? SexId = null,
     [property: AuditRedact(AuditMask.Token, AuditIdentifier.DriversLicenseNumber)] string? DriversLicenseNumber = null,

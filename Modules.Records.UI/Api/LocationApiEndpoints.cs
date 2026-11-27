@@ -33,6 +33,10 @@ public static class LocationApiEndpoints
             .WithSummary("One page of the jurisdiction's locations, filtered and sorted as on the Locations list")
             .WithDescription($"Every filter is optional and ignores case: addressContains matches the street, \"number street\" or the common place name, "
                 + $"city and commonPlaceName are contains, zip is starts-with. pageSize defaults to {ListPaging.DefaultPageSize}; over {ListPaging.MaxPageSize} is a 400.");
+        locations.MapPost("/search", (LocationListParameters? filters, ISender sender, CancellationToken ct) => ListAsync(filters ?? new(), sender, ct))
+            .WithSummary("The Locations list, with its filters in the body: what to send when a filter holds what a person typed")
+            .WithDescription("The same filters, limits and answer as GET /locations. A POST so that an address never travels in a URL, "
+                + "which proxy logs and browser history keep. Nothing is changed.");
         locations.MapGet("/{id:guid}", GetAsync).WithName(GetRouteName).Produces<LocationDto>()
             .WithSummary("One location");
         locations.MapGet("/map-settings", (ISender sender, CancellationToken ct) => sender.Send(new GetLocationMapSettingsQuery(), ct))
@@ -138,7 +142,10 @@ public static class LocationApiEndpoints
     private static string? NullIfBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
 }
 
-/// <summary>The Locations list's filters, sort and page as query string values. Every one is optional.</summary>
+/// <summary>
+/// The Locations list's filters, sort and page: query string values for <c>GET /locations</c>, or the JSON body of
+/// <c>POST /locations/search</c>, which a client uses when a filter holds what a person typed. Every one is optional.
+/// </summary>
 /// <param name="StateId">The state picklist item's id.</param>
 /// <param name="Sort">One of <see cref="LocationListSortFields"/>: num (the default), address, city, zip, place.</param>
 /// <param name="Page">1-based. A page past the last returns the last page.</param>

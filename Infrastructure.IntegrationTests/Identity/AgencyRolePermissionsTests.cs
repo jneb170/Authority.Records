@@ -342,13 +342,20 @@ public sealed class AgencyRolePermissionsTests : IDisposable
         var setting = new SetAgencyConfigurationCommand(ConfigurationKeys.LockTakeoverRoles, "Supervisor,Dispatcher");
 
         var ex = await Assert.ThrowsAsync<ValidationException>(() => Send(setting));
-        Assert.Contains("Dispatcher cannot edit records in this agency", ex.Message);
+        Assert.Contains("Dispatcher cannot edit records or see who holds a lock in this agency", ex.Message);
 
         var dispatcher = (await Send(new GetAgencyRolesQuery())).Single(r => r.Name == RoleNames.Dispatcher);
         await Send(new SetAgencyRolePermissionsCommand(
             RoleNames.Dispatcher, [.. dispatcher.Permissions, Permissions.RecordsWrite], dispatcher.Version));
 
         await Send(setting);
+
+        // A takeover also needs records.read (1.25 PR 15): a role that edits records without it is refused too.
+        var supervisor = (await Send(new GetAgencyRolesQuery())).Single(r => r.Name == RoleNames.Supervisor);
+        await Send(new SetAgencyRolePermissionsCommand(
+            RoleNames.Supervisor, supervisor.Permissions.Where(p => p != Permissions.RecordsRead).ToList(), supervisor.Version));
+        var withoutRead = await Assert.ThrowsAsync<ValidationException>(() => Send(setting));
+        Assert.Contains("Supervisor cannot edit records or see who holds a lock in this agency", withoutRead.Message);
     }
 
     private Task<long> SetOfficer(IEnumerable<string> permissions, long expectedVersion)

@@ -91,6 +91,9 @@
 
 .popover {
   min-width: var(--trigger-width);
+  /* React Aria caps the height at the space beside the field; a longer list scrolls inside it rather than spilling
+     over the field, where the release of the click that opened it would choose whatever lay under the pointer. */
+  overflow-y: auto;
   border: var(--border-width) solid var(--color-border-strong);
   border-radius: var(--radius-md);
   background: var(--color-surface-raised);
