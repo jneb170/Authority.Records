@@ -11,7 +11,8 @@ import { hasPermission, useCurrentUser } from '../../auth/session';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { displayNamesQuery } from '../locations/api';
-import { protectionOrderByNumberQuery, protectionOrderQuery } from './api';
+import { protectionOrderByNumberQuery, protectionOrderOptionsQuery, protectionOrderQuery } from './api';
+import { HistoryActions } from './HistoryActions';
 import { OrderEditor } from './OrderEditor';
 import { OrderStatus } from './OrderStatus';
 import { Conditions, History, OrderFacts, Parties, Service, historyUserIds } from './orderSections';
@@ -23,6 +24,10 @@ export function ProtectionOrderScreen({ id }: { id: string }) {
   const { data: order, error } = useQuery(protectionOrderQuery(id));
   // The lock timeout is the agency's (the editor waits for it, never guesses one).
   const { data: settings } = useAgencySettings();
+  // The history's lists (service methods), only for someone who may add to it.
+  const mayAdd =
+    hasPermission(user, Permissions.protectionOrderServe) || hasPermission(user, Permissions.protectionOrderWrite);
+  const { data: options } = useQuery({ ...protectionOrderOptionsQuery(), enabled: mayAdd });
   // Who recorded, served and withdrew, by name: only for a caller who may read the record pages' user names.
   const userIds = order ? historyUserIds(order) : [];
   const { data: names } = useQuery({
@@ -83,6 +88,7 @@ export function ProtectionOrderScreen({ id }: { id: string }) {
         {settings ? <OrderEditor order={order} settings={settings} view={facts} /> : facts}
         <Service order={order} names={names} />
         <History order={order} names={names} />
+        {settings && options && <HistoryActions order={order} options={options} timeZoneId={settings.timeZoneId} />}
       </div>
     </>
   );

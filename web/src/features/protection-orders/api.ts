@@ -154,3 +154,65 @@ export const protectionOrderConfidentialQuery = (id: string) =>
 /** Saves the confidential details under the order's lock (204). Replaces every contact and description of the order. */
 export const saveProtectionOrderConfidential = (id: string, body: ConfidentialBody) =>
   unwrap(() => api.PUT('/api/v1/protection-orders/{id}/confidential', { params: { path: { id } }, body }));
+
+// The history's entries (Documents/specs/1.18-protection-orders.md, D16 to D20): each its own request, refused while
+// another user holds the order's lock. They answer with the new entry's id (201), or the advisories of the order's
+// rule (the expiry); the screen reads the order again to show the history as the server now has it.
+type Bodies = components['schemas'];
+const orderPath = (id: string) => ({ params: { path: { id } } });
+
+export const historyCalls = {
+  service: (id: string, entry: Bodies['ProtectionOrderServiceInput']) =>
+    unwrap(() => api.POST('/api/v1/protection-orders/{id}/service', { ...orderPath(id), body: { entry } })),
+  modification: (id: string, modification: Bodies['ProtectionOrderModificationInput']) =>
+    unwrap(() =>
+      api.POST('/api/v1/protection-orders/{id}/modifications', { ...orderPath(id), body: { modification } }),
+    ),
+  expiry: (id: string, change: Bodies['ProtectionOrderExpiryChangeInput']) =>
+    unwrap(() => api.POST('/api/v1/protection-orders/{id}/expiry', { ...orderPath(id), body: { change } })),
+  custody: (id: string, notice: Bodies['ProtectionOrderCustodyNoticeInput']) =>
+    unwrap(() => api.POST('/api/v1/protection-orders/{id}/custody-notices', { ...orderPath(id), body: { notice } })),
+  termination: (id: string, termination: Bodies['ProtectionOrderTerminationInput']) =>
+    unwrap(() => api.POST('/api/v1/protection-orders/{id}/terminations', { ...orderPath(id), body: { termination } })),
+  related: (id: string, link: Bodies['ProtectionOrderRelatedOrderInput']) =>
+    unwrap(() => api.POST('/api/v1/protection-orders/{id}/related', { ...orderPath(id), body: { link } })),
+  unlinkRelated: (id: string, linkId: string) =>
+    unwrap(() => api.DELETE('/api/v1/protection-orders/{id}/related/{linkId}', { params: { path: { id, linkId } } })),
+  links: (id: string, incidentId: string | null, arrestId: string | null) =>
+    unwrap(() => api.PUT('/api/v1/protection-orders/{id}/links', { ...orderPath(id), body: { incidentId, arrestId } })),
+  withdraw: (id: string, kind: WithdrawableKind, entryId: string, reason: string) => {
+    const body = { reason };
+    switch (kind) {
+      case 'service':
+        return unwrap(() =>
+          api.POST('/api/v1/protection-orders/{id}/service/{entryId}/withdraw', {
+            params: { path: { id, entryId } },
+            body,
+          }),
+        );
+      case 'modification':
+        return unwrap(() =>
+          api.POST('/api/v1/protection-orders/{id}/modifications/{modificationId}/withdraw', {
+            params: { path: { id, modificationId: entryId } },
+            body,
+          }),
+        );
+      case 'custody':
+        return unwrap(() =>
+          api.POST('/api/v1/protection-orders/{id}/custody-notices/{noticeId}/withdraw', {
+            params: { path: { id, noticeId: entryId } },
+            body,
+          }),
+        );
+      case 'termination':
+        return unwrap(() =>
+          api.POST('/api/v1/protection-orders/{id}/terminations/{terminationId}/withdraw', {
+            params: { path: { id, terminationId: entryId } },
+            body,
+          }),
+        );
+    }
+  },
+};
+
+export type WithdrawableKind = 'service' | 'modification' | 'custody' | 'termination';
