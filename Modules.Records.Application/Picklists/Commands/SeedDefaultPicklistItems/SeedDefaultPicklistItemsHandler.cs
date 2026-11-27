@@ -1,3 +1,4 @@
+using Modules.Records.Application.Configurations;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -22,7 +23,12 @@ public sealed class SeedDefaultPicklistItemsHandler : IRequestHandler<SeedDefaul
     {
         var jurisdictionId = _tenantProvider.GetJurisdictionId();
         var agencyId = _tenantProvider.GetAgencyId();
-        var defaults = PicklistDefaults.For(request.PicklistType);
+        // Protection order types and conditions follow the agency's state (roadmap 1.18, D8): a Texas agency gets the
+        // Texas ones, every other state the generic list. Seeding adds only what the agency does not hold, so a state
+        // change later adds the new state's items beside the old ones, which the commands then refuse to use.
+        var defaults = PicklistDefaults.StateDependent.Contains(request.PicklistType)
+            ? PicklistDefaults.For(request.PicklistType, (await AgencyStateSettings.GetAsync(_dbContext, agencyId, cancellationToken)).State)
+            : PicklistDefaults.For(request.PicklistType);
 
         if (defaults.Count == 0) return;
 

@@ -467,6 +467,54 @@ public sealed class PropertyApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         }
 
         Assert.True(paths.GetProperty("/api/v1/property").GetProperty("post").GetProperty("responses").TryGetProperty("201", out _));
+        Assert.True(paths.GetProperty("/api/v1/property/{id}/lock").TryGetProperty("get", out _));
+    }
+
+    /// <summary>
+    /// The item's lock read answers what a lock refusal answers (who holds it, whether the caller may take it over, and
+    /// for the user it was taken from, who took it) and changes nothing; a takeover sent for a holder who no longer holds
+    /// the lock is a conflict and moves nothing (1.25 PR 7, as for the other lockable records).
+    /// </summary>
+    [Fact]
+    public async Task TheLockRead_AndATakeoverForTheHolderShown()
+    {
+        var holderAccount = await host.CreateUserAsync(RoleNames.Officer);
+        var firstAccount = await host.CreateUserAsync(RoleNames.Supervisor);
+        var secondAccount = await host.CreateUserAsync(RoleNames.Supervisor);
+        using var holder = await host.SignedInAsync(holderAccount);
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        using var first = await host.SignedInAsync(firstAccount);
+        using var second = await host.SignedInAsync(secondAccount);
+        var id = await CreatePropertyItemAsync(holder);
+        var path = $"/api/v1/property/{id}";
+
+        var free = await JsonAsync(await first.GetAsync($"{path}/lock"));
+        Assert.False(free.GetProperty("isLocked").GetBoolean());
+        Assert.False(free.GetProperty("canTakeOver").GetBoolean());
+
+        Assert.Equal(HttpStatusCode.NoContent, (await holder.PostAsync($"{path}/lock")).StatusCode);
+        var lockTrail = await host.LockAuditCountAsync(id);
+        var seen = await JsonAsync(await first.GetAsync($"{path}/lock"));
+        Assert.Equal(holderAccount.UserId, seen.GetProperty("lockedBy").GetProperty("userId").GetGuid());
+        Assert.True(seen.GetProperty("canTakeOver").GetBoolean());
+        Assert.False((await JsonAsync(await officer.GetAsync($"{path}/lock"))).GetProperty("canTakeOver").GetBoolean());
+        Assert.Equal(lockTrail, await host.LockAuditCountAsync(id));
+
+        // The second supervisor takes it over before the first, who was shown the officer, sends theirs.
+        Assert.Equal(HttpStatusCode.NoContent, (await second.PostAsync($"{path}/lock/take-over",
+            new { reason = "Records review", expectedHolderUserId = holderAccount.UserId })).StatusCode);
+        var conflict = await Problem.ReadAsync(await first.PostAsync($"{path}/lock/take-over",
+            new { reason = "Records review", expectedHolderUserId = holderAccount.UserId }), HttpStatusCode.Conflict);
+        Assert.Equal("record.lock.takeover.conflict", Problem.Code(conflict));
+        Assert.Equal(secondAccount.UserId, (await JsonAsync(await first.GetAsync(path))).GetProperty("lockedByUserId").GetGuid());
+
+        var taken = await JsonAsync(await holder.GetAsync($"{path}/lock"));
+        Assert.Equal(secondAccount.UserId, taken.GetProperty("takenOver").GetProperty("userId").GetGuid());
+        Assert.Equal("Records review", taken.GetProperty("takenOver").GetProperty("reason").GetString());
+
+        Assert.Equal("validation", Problem.Code(await Problem.ReadAsync(await first.PostAsync($"{path}/lock/take-over",
+            new { reason = "Records review", expectedHolderUserId = Guid.Empty }), HttpStatusCode.BadRequest)));
+        Assert.Equal(HttpStatusCode.NotFound, (await first.GetAsync($"/api/v1/property/{Guid.NewGuid()}/lock")).StatusCode);
     }
 
     [Fact]

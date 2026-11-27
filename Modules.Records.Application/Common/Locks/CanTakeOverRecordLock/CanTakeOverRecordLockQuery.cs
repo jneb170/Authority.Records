@@ -85,7 +85,7 @@ public sealed class CanTakeOverRecordLockHandler(
         {
             if (record is null)
                 return false;
-            await LockTakeover.EnsureAllowedAsync(record, services, cancellationToken);
+            await LockTakeover.EnsureAllowedAsync(record, services, expectedHolderUserId: null, cancellationToken);
             return true;
         }
     }

@@ -80,6 +80,9 @@ public static class ArrestApiEndpoints
         arrests.MapPost("/{id:guid}/archive", ArchiveAsync).Produces<ArrestDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Archive a closed arrest");
 
+        arrests.MapGet("/{id:guid}/lock", GetLockAsync).Produces<RecordLockResponse>()
+            .WithSummary("The arrest's edit lock as it stands, without taking it")
+            .WithDescription("Who holds a live lock, whether you may take it over now, and who took your own lock over while they still hold it: the lock refusal's answers, read without taking, renewing or changing anything.");
         arrests.MapPost("/{id:guid}/lock", AcquireLockAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Acquire the arrest's edit lock");
         arrests.MapPost("/{id:guid}/lock/renew", RenewLockAsync).Produces(StatusCodes.Status204NoContent)
@@ -206,8 +209,11 @@ public static class ArrestApiEndpoints
     private static Task<IResult> ReleaseLockAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
         ApiRecordWrites.SendAsync(new ReleaseArrestLockCommand(id), Locked(id, sender), sender, users, user, ct);
 
-    private static Task<IResult> TakeOverLockAsync(Guid id, ReasonRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
-        ApiRecordWrites.SendAsync(new TakeOverArrestLockCommand(id, request.Reason ?? string.Empty), Locked(id, sender), sender, users, user, ct);
+    private static Task<IResult> GetLockAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ApiRecordWrites.LockStatusAsync(Locked(id, sender), sender, users, user, ct);
+
+    private static Task<IResult> TakeOverLockAsync(Guid id, TakeOverRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ApiRecordWrites.SendAsync(new TakeOverArrestLockCommand(id, request.Reason ?? string.Empty, request.ExpectedHolderUserId), Locked(id, sender), sender, users, user, ct);
 
     private static LockedRecord Locked(Guid id, ISender sender) => new(LockableRecord.Arrest, id, async ct =>
         await sender.Send(new GetArrestByIdQuery(id), ct) is { } arrest

@@ -9,5 +9,8 @@ public sealed class TakeOverLocationLockCommandValidator : AbstractValidator<Tak
     {
         RuleFor(x => x.LocationId).NotEmpty();
         RuleFor(x => x.Reason).LockTakeoverReason();
+
+        RuleFor(x => x.ExpectedHolderUserId)
+            .NotEqual(Guid.Empty).WithMessage("The expected holder must be a user, or left out.");
     }
 }
