@@ -182,16 +182,34 @@ public sealed partial class Incident
     }
 
     /// <summary>
+    /// Whether only an approval can open this report: it is a draft and the agency now requires approval for its type,
+    /// so the open command refuses it (<c>incident.review.required</c>). Clients offer Submit instead of Open. A draft
+    /// already waiting for review is refused by <see cref="Open"/> whatever this says (<c>incident.review.pending</c>);
+    /// clients show it as waiting from its <see cref="ReviewStatus"/>.
+    /// </summary>
+    public bool OpenNeedsApproval(bool approvalRequiredNow) => approvalRequiredNow && Status == RecordStatus.Draft;
+
+    /// <summary>
+    /// Whether this report must be approved, or its pending review decided, before it can be closed: what
+    /// <see cref="Close"/> refuses (<c>incident.review.pending</c>, <c>incident.review.not-approved</c>).
+    /// </summary>
+    public bool CloseNeedsApproval(bool approvalRequiredNow) =>
+        ReviewStatus == ReviewStatuses.Pending ||
+        (approvalRequiredNow && Status == RecordStatus.Open && ReviewStatuses.AwaitsApproval(ReviewStatus));
+
+    /// <summary>
     /// Close, reopen and delete consult this. While a review is pending nothing changes; a report that still
     /// awaits approval closes only once approval is no longer required for incidents.
     /// </summary>
     private void EnsureReviewAllowsClose(bool approvalRequiredNow)
     {
+        if (!CloseNeedsApproval(approvalRequiredNow))
+            return;
+
         if (ReviewStatus == ReviewStatuses.Pending)
             Refuse("incident.review.pending", "This report is waiting for review, so it can't be closed.");
 
-        if (approvalRequiredNow && Status == RecordStatus.Open && ReviewStatuses.AwaitsApproval(ReviewStatus))
-            Refuse("incident.review.not-approved", "This report must be approved before it can be closed. Submit it for review.");
+        Refuse("incident.review.not-approved", "This report must be approved before it can be closed. Submit it for review.");
     }
 
     private void EnsureNotAwaitingReview(string action)
