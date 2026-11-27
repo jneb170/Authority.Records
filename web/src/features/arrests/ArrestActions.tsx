@@ -1,6 +1,7 @@
 // The record's lifecycle actions (lifecycle.ts): a button each, a confirmation in the classic page's words, the
 // server's refusal shown as it words it, and the arrest read again after each. A delete leads to the list, which says
-// so and offers Undo. After a delete nothing about the arrest is read again (its detail would answer 404); the list is.
+// so and offers Undo. After a delete nothing about the arrest is read again (each read would answer 404: api.ts,
+// unlessDeleted); the list is.
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
@@ -10,7 +11,7 @@ import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
-import { arrestKeys, type Arrest } from './api';
+import { arrestKeys, markArrestDeleted, type Arrest } from './api';
 import { arrestActions, runArrestAction, type ArrestAction } from './lifecycle';
 import styles from './arrests.module.css';
 
@@ -44,7 +45,8 @@ export function ArrestActions({
     try {
       await runArrestAction(arrest.id, a.id);
       if (a.id === 'delete') {
-        // The list says so and offers Undo; nothing here reads the arrest again.
+        // The list says so and offers Undo. Marked before anything can refetch, so no read of it runs again.
+        markArrestDeleted(queryClient, arrest.id);
         await navigate({
           to: '/arrests',
           search: {},

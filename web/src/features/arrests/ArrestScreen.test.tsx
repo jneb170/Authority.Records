@@ -2,7 +2,7 @@
 // are replaced, so this checks what the screen shows from what the API returns.
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
@@ -572,6 +572,25 @@ describe('the arrest record', () => {
     await userEvent.click(firstSave());
     // The server names no incident: the screen says which staged link waits for review.
     expect(await screen.findByText(/Waiting for review: 26-000222/)).toBeInTheDocument();
+    expect(screen.getByText('To be linked on save')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['record.voided', 'This incident has been voided.'],
+    ['record.archived', 'This incident has been archived.'],
+  ])("shows a %s refusal on the incidents in the server's words, keeping what was staged", async (code, detail) => {
+    saveAnswer = new ApiProblem(422, { status: 422, code, title: 'Incident not linkable', detail });
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    await userEvent.type(screen.getByRole('combobox', { name: 'Link an incident' }), '222');
+    await screen.findByRole('option', { name: /26-000222/ });
+    await userEvent.keyboard('{ArrowDown}{Enter}');
+    await userEvent.click(firstSave());
+    const incidents = screen.getByRole('region', { name: /Incidents/ });
+    expect(await within(incidents).findByText(new RegExp(detail))).toBeInTheDocument();
+    expect(within(incidents).getByText(/The incident links were not saved/)).toBeInTheDocument();
+    expect(within(incidents).queryByText(/not saved\. (Waiting for review|One of the incidents)/)).toBeNull();
     expect(screen.getByText('To be linked on save')).toBeInTheDocument();
   });
 

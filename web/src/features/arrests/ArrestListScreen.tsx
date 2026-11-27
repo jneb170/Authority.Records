@@ -18,7 +18,14 @@ import { StatusBadge } from '../../components/StatusBadge';
 import { StatusMessage } from '../../components/StatusMessage';
 import { SelectField, TextField } from '../../components/fields';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
-import { ArrestSort, arrestListQuery, displayNamesQuery, type Arrest, type ArrestListParams } from './api';
+import {
+  ArrestSort,
+  arrestListQuery,
+  clearArrestDeleted,
+  displayNamesQuery,
+  type Arrest,
+  type ArrestListParams,
+} from './api';
 import { restoreArrest } from './lifecycle';
 import { statusOptions } from './listSearch';
 import { identifierNotSearched, looksLikeIdentifier, safeNameTerm } from './searchTerm';
@@ -316,6 +323,7 @@ function DeletedNotice() {
     setProblem(undefined);
     try {
       await restoreArrest(deleted.id);
+      clearArrestDeleted(queryClient, deleted.id);
       await queryClient.invalidateQueries({ queryKey: ['arrests'] });
       await navigate({ to: '/arrests/$arrestId', params: { arrestId: deleted.id } });
     } catch (e) {

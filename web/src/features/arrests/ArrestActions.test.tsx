@@ -7,7 +7,7 @@ import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import { ApiProblem } from '../../api/problems';
 import type { CurrentUser } from '../../auth/session';
-import type { Arrest } from './api';
+import { unlessDeleted, type Arrest } from './api';
 
 const navigate = vi.fn().mockResolvedValue(undefined);
 const sent: string[] = [];
@@ -84,5 +84,18 @@ describe('the arrest lifecycle actions on the record', () => {
     });
     expect(spy).not.toHaveBeenCalledWith({ queryKey: ['arrests'] });
     expect(spy).toHaveBeenCalledWith({ queryKey: ['arrests', 'list'] });
+    // Marked before the navigation: every read of the arrest is off when a fetch is next decided.
+    expect(unlessDeleted(client, 'a1')()).toBe(false);
+    expect(unlessDeleted(client, 'other')()).toBe(true);
+  });
+
+  it('leaves the reads on when the delete is refused', async () => {
+    answer = new ApiProblem(409, { status: 409, code: 'lifecycle.rules', title: 'No', detail: 'Only a draft.' });
+    mount(arrest('Draft'));
+    await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete', hidden: false }));
+    expect(await screen.findByText(/Only a draft\./)).toBeInTheDocument();
+    expect(unlessDeleted(client, 'a1')()).toBe(true);
+    expect(navigate).not.toHaveBeenCalled();
   });
 });

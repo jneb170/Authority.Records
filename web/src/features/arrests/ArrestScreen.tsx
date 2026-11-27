@@ -34,6 +34,7 @@ import {
   arrestKeys,
   arrestLockRoutes,
   arrestQuery,
+  unlessDeleted,
   displayNamesQuery,
   picklistSettingQuery,
   saveArrest,
@@ -64,6 +65,13 @@ import { SnapshotSection } from './SnapshotSection';
 import { formatWallClock, formatWallDate, wallClockParts } from './wallClock';
 import styles from './arrests.module.css';
 
+/**
+ * A save refused for one of its incident links, shown on the Incidents section with everything staged kept: an
+ * incident waiting for review (#250), or a link added or removed to a voided or archived incident (the API track's
+ * arrests-to-parity rule; a link already there stays).
+ */
+const linkRefusalCodes = ['incident.review.pending', 'record.voided', 'record.archived'];
+
 const formId = 'arrest';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -76,7 +84,12 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const editableStatuses = ['Draft', 'Open'];
 
 export function ArrestScreen({ id, modify }: { id: string; modify?: boolean | undefined }) {
-  const { data: arrest, error } = useQuery({ ...arrestQuery(id), refetchOnWindowFocus: true, enabled: uuid.test(id) });
+  const queryClient = useQueryClient();
+  const { data: arrest, error } = useQuery({
+    ...arrestQuery(id),
+    refetchOnWindowFocus: true,
+    enabled: uuid.test(id) ? unlessDeleted(queryClient, id) : false,
+  });
   // The lock timeout, zone and clock are the agency's: the screen waits for them rather than guess.
   const { data: settings, error: settingsError } = useAgencySettings();
   const notFound = error instanceof ApiProblem && error.code === ProblemCodes.notFound;
@@ -151,12 +164,12 @@ function ArrestEditor({
   // The linked incidents as last read, which the staged links are reconciled with (the section reads the same query).
   const linkedIncidents = useQuery({
     ...arrestIncidentsQuery(arrest.id),
-    enabled: hasPermission(user, Permissions.incidentRead),
+    enabled: hasPermission(user, Permissions.incidentRead) ? unlessDeleted(queryClient, arrest.id) : false,
   });
   // The linked charges as last read, so a staged change someone else already made no longer counts as unsaved.
   const linkedCharges = useQuery({
     ...arrestChargesQuery(arrest.id),
-    enabled: hasPermission(user, Permissions.chargeRead),
+    enabled: hasPermission(user, Permissions.chargeRead) ? unlessDeleted(queryClient, arrest.id) : false,
   });
   const [unplaced, setUnplaced] = useState<string[]>([]);
   const [saved, setSaved] = useState(false);
@@ -393,7 +406,7 @@ function ArrestEditor({
         return;
       }
       // An incident waiting for supervisor review refuses link changes (#250): shown on the incidents, all kept.
-      if (e instanceof ApiProblem && e.code === 'incident.review.pending') {
+      if (e instanceof ApiProblem && e.code !== undefined && linkRefusalCodes.includes(e.code)) {
         setLinkRefusal(e);
         return;
       }
