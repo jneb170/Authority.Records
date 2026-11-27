@@ -27,7 +27,7 @@ public sealed class PermissionCatalogTests
     {
         Assert.DoesNotContain(RoleNames.Super, RoleNames.Agency);
         Assert.All(Permissions.Agency, p => Assert.False(Permissions.IsJurisdictionLevel(p)));
-        Assert.Equal([Permissions.SuperAuditRead, Permissions.SuperJurisdictions], Permissions.All.Except(Permissions.Agency));
+        Assert.Equal([Permissions.SuperAuditRead, Permissions.SuperJurisdictions, Permissions.AgencySetUp], Permissions.All.Except(Permissions.Agency));
     }
 
     [Fact]
