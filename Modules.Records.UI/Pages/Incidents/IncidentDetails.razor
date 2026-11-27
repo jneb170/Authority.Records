@@ -560,7 +560,14 @@ else if (_incident is not null)
 
     <IncidentNibrsSection IncidentId="_incident.Id" CanModify="@(_modifyMode && !_incident.IsVoided)" Revision="_nibrsRevision" />
 
-    <NarrativesSection OwnerType="@NarrativeOwnerTypes.Incident" OwnerId="_incident.Id" CanModify="_modifyMode" OnChanged="RefreshReadinessAsync" />
+    @* An approved report's own narratives are fixed, even in an amendment (1.1 PR 3): supplements add to it. *@
+    @if (_modifyMode && NarrativesFixed)
+    {
+        <p class="small text-muted mb-1 incident-narratives-fixed">
+            <i class="bi bi-lock me-1" aria-hidden="true"></i>This report is approved, so its narratives are fixed. Add a supplement on the case to say more.
+        </p>
+    }
+    <NarrativesSection OwnerType="@NarrativeOwnerTypes.Incident" OwnerId="_incident.Id" CanModify="@(_modifyMode && !NarrativesFixed)" OnChanged="RefreshReadinessAsync" />
 
     <AuditInfoSection CreatedAt="@_incident.CreatedAtUtc"
                       CreatedByName="@_createdByName"
@@ -573,6 +580,8 @@ else if (_incident is not null)
     [Parameter] public long RecordNumber { get; set; }
 
     private string DetailsTabUrl => $"/incidents/{RecordNumber}";
+
+    private bool NarrativesFixed => _incident?.ReviewStatus == Modules.Records.Domain.Common.ReviewStatuses.Approved;
 
     private string AmendmentMessage =>
         "This report is approved. Why are you changing it? Your reason is recorded on the report with your name, and every change you save is in the audit trail." +
