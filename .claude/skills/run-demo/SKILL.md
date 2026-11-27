@@ -15,12 +15,21 @@ agency, users and dataset as production.
 ```bash
 scripts/run-local-demo.sh --fresh          # install SDK if missing, publish, start on :8080, wait until ready
 node scripts/demo-browser/smoke.js         # crawl key pages at desktop + phone width, report errors, save screenshots
+                                           # (SMOKE_STRICT=1: exit 1 if any page is flagged, as CI does)
 node scripts/demo-browser/review-flow.js   # supervisor review of incident reports (1.1): queue, return, approve, submit, withdraw; needs --fresh
 scripts/run-local-demo.sh --stop           # stop it
 ```
 
 * Work dir: `/tmp/authority-demo` (`DEMO_WORK_DIR`): `pub/`, `data/` (SQLite DBs, keys, mugshots), `app.log`, `shots/`.
 * `--fresh` wipes the databases, so the demo dataset is re-seeded on start. Without it, data persists between runs.
+* `--postgres` runs it on PostgreSQL instead of SQLite (roadmap 1.6D; the demo moves there at the cutover). It uses
+  `DEMO_POSTGRES` (an Npgsql connection string with no database) when set, otherwise this machine's cluster: in a
+  cloud session PostgreSQL 16 is installed but stopped, and the script starts it (`pg_ctlcluster`, or
+  `service postgresql start`), creates a role `authority_demo` (not a superuser, no `CREATEDB`; its password in
+  `$DEMO_WORK_DIR/postgres-password`) and two databases named after `DEMO_PORT` with the ICU `en-US` collation, which
+  only their owner may connect to. The tables come from the app's startup, which refuses a database that lacks a
+  table or column of the model: after a model change, start with `--fresh`. The work directory must be your own.
+  If the container restarted, the cluster is down again; the script starts it.
 * First run takes ~2-3 min (apt SDK install + restore); later runs take ~20 s.
 * Screenshots: open them with the Read tool (`/tmp/authority-demo/shots/*.png`).
 

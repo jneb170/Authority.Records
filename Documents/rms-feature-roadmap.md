@@ -219,7 +219,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1.16 | Warrants (local file) | 1 | L | 4 | Not built |
 | 1.17 | Field interviews and field contacts | 1 | M | 3 | Not built |
 | 1.18 | Protection orders | 1 | M | 3 | Specified (`Documents/specs/1.18-protection-orders.md`); order and parties built, no screen yet |
-| 1.19 | Records release and redaction (Public Information Act) | 1 | L | 5 | Not built |
+| 1.19 | Records release and redaction (Public Information Act) | 1 | L | 5 | Specified (`Documents/specs/1.19-records-release.md`); building |
 | 1.20 | Sealing, nondisclosure and expunction | 1 | L | 5 | Soft delete only |
 | 1.21 | Standard reports and statistics | 1 | M | 4 | Dashboard counts only |
 | 1.22 | Booking record | 1 | L | 3 | Not built |
@@ -524,7 +524,7 @@ recorded as the agency's responsibility.
 
 ### 1.6D PostgreSQL for production and the demo
 
-Effort M · Value 5 · Status: in progress, see the Progress checklist in `Documents/specs/1.6D-postgresql.md`. Done: the Npgsql provider can be selected (`DefaultDatabaseProvider=Postgres`), the model builds for PostgreSQL, and `Build & Test` runs it on a real server; the demo host has a PostgreSQL container beside the app, and `deploy/aws/deploy.sh` snapshots, rolls back and resets both SQLite files and PostgreSQL databases (rehearsed by `deploy/aws/test-deploy.sh`). Still to do: the host does not start on PostgreSQL yet; the account import; SQLite in the demo; SQL Server supported; two SQLite-only branches in `AppDbContext` and `SqliteRecordNumberRepair` · Depends on: builds on decision D2
+Effort M · Value 5 · Status: in progress, see the Progress checklist in `Documents/specs/1.6D-postgresql.md`. Done: the Npgsql provider can be selected (`DefaultDatabaseProvider=Postgres`), the model builds for PostgreSQL, and `Build & Test` runs it on a real server; the demo host has a PostgreSQL container beside the app, and `deploy/aws/deploy.sh` snapshots, rolls back and resets both SQLite files and PostgreSQL databases (rehearsed by `deploy/aws/test-deploy.sh`); the host starts on PostgreSQL (startup path, host tests and a query sweep, `scripts/run-local-demo.sh --postgres`, a browser smoke workflow). Still to do: the account import; SQLite in the demo; SQL Server supported; two SQLite-only branches in `AppDbContext` and `SqliteRecordNumberRepair` · Depends on: builds on decision D2
 
 **Plan.** `Documents/specs/1.6D-postgresql.md` has the pull requests in order with a
 Progress checklist, and the decisions taken.
@@ -772,7 +772,7 @@ persons' name records. See the `texas-arrest-to-court` skill.
 
 ### 1.19 Records release and redaction (Texas Public Information Act)
 
-Effort L · Value 5 · Status: not built · Depends on: builds on 1.7, #183; before go-live, 1.3
+Effort L · Value 5 · Status: specified in `Documents/specs/1.19-records-release.md`, building in the 2026-11 sprint · Depends on: builds on 1.7, #183; before go-live, 1.3
 
 **Why.** Records requests are rising fast (Albuquerque up 69% this year), and Texas law
 sets deadlines: an agency that wants to withhold must generally ask the Attorney General

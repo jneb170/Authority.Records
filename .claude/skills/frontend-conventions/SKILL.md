@@ -137,8 +137,9 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
   the agency's (`settings.lockTimeoutSeconds`).
 - Pass `onLockChanged` that invalidates the record's queries, so `isLocked` and `lockedByUserId` are re-read after
   Modify, Save and Release.
-- A 409 lock conflict keeps the user's edits on screen; the banner names the holder when the 409 does (the record
-  itself carries only the holder's id, so on load it says "another user"). The banner shows lock refusals itself, so
+- A 409 lock conflict keeps the user's edits on screen; the banner names the holder when the 409 does. The record
+  itself carries only the holder's id: for `records.read` holders, resolve it with `GET /users/display-names` and pass
+  the name as `holder` (`displayNamesQuery` in `features/locations/api.ts`); without it, say "another user". The banner shows lock refusals itself, so
   a save's `catch` leaves them to it (`e instanceof ApiProblem && e.isLockConflict`, `IncidentScreen.tsx`) rather
   than show the same refusal twice.
 - **Lock take-over** (issue #127) is the banner's, for every record type the API can take a lock over on

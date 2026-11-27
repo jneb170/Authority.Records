@@ -1,0 +1,154 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Modules.Records.UI.Demo;
+using Modules.Records.UI.Tests.Api;
+using Shared.Infrastructure.Identity;
+using Shared.Infrastructure.Persistence;
+
+namespace Modules.Records.UI.Tests.Postgres;
+
+/// <summary>
+/// Roadmap 1.6D, PR 3: the whole host on PostgreSQL. It starts in the Production environment, builds both databases,
+/// seeds the demo agency, reports healthy and ready, and a visitor reads and writes through the HTTP API. These replace
+/// the guard that stopped the host on PostgreSQL before it had a startup path.
+/// </summary>
+public sealed class PostgresHostTests(PostgresHost host) : IClassFixture<PostgresHost>
+{
+    [PostgresFact]
+    public async Task TheHost_StartsOnPostgres_AndReportsHealthyAndReady()
+    {
+        using var client = host.NewClient();
+
+        var health = await client.GetAsync("/health");
+        Assert.Equal(HttpStatusCode.OK, health.StatusCode);
+        Assert.Contains("Healthy", await health.Content.ReadAsStringAsync());
+
+        // Ready checks both databases and reports pending migrations; there is no PostgreSQL set yet, so none.
+        var ready = await client.GetAsync("/health/ready");
+        Assert.Equal(HttpStatusCode.OK, ready.StatusCode);
+    }
+
+    [PostgresFact]
+    public async Task Startup_CreatesTheMissingAccountsDatabase_AndBuildsBothSchemas()
+    {
+        var databases = await PostgresTestServer.QueryAsync("postgres",
+            $"SELECT datname FROM pg_database WHERE datname IN ('{host.AppDatabase}', '{host.AuthDatabase}') ORDER BY datname");
+        Assert.Equal(new[] { host.AppDatabase, host.AuthDatabase }.Order(), databases);
+
+        Assert.NotEmpty(await PostgresTestServer.QueryAsync(host.AppDatabase, "SELECT 1 FROM \"Incidents\" LIMIT 1"));
+        Assert.NotEmpty(await PostgresTestServer.QueryAsync(host.AuthDatabase, "SELECT 1 FROM auth.\"AspNetUsers\" LIMIT 1"));
+    }
+
+    [PostgresFact]
+    public async Task TheDemoSeeder_FillsTheDemoAgency_WithRecordNumbersFromTheSeeds()
+    {
+        var incidents = await PostgresTestServer.QueryAsync(host.AppDatabase,
+            "SELECT min(\"RecordNumber\")::text FROM \"Incidents\"");
+        Assert.Equal("10000", incidents.Single());
+        var locations = await PostgresTestServer.QueryAsync(host.AppDatabase,
+            "SELECT min(\"RecordNumber\")::text FROM \"Locations\"");
+        Assert.Equal("20000", locations.Single());
+    }
+
+    [PostgresFact]
+    public async Task TheDemoAccount_SignsIn_Reads_AndWrites_ThroughTheApi()
+    {
+        using var client = await SignedInAsDemoAsync();
+
+        var incidents = await client.GetAsync("/api/v1/incidents");
+        Assert.Equal(HttpStatusCode.OK, incidents.StatusCode);
+        var page = await incidents.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
+        Assert.True(page.GetProperty("page").GetProperty("totalCount").GetInt32() > 0, page.GetRawText());
+
+        var street = $"Postgres Way {Guid.NewGuid():N}"[..30];
+        var created = await client.PostAsync("/api/v1/locations", new { streetNumber = "100", streetAddress = street, city = "Plano", zip = "75074" });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var location = await created.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
+        var id = location.GetProperty("id").GetGuid();
+
+        var read = await client.GetAsync($"/api/v1/locations/{id}");
+        Assert.Equal(HttpStatusCode.OK, read.StatusCode);
+        var body = await read.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
+        Assert.Equal(street, body.GetProperty("streetAddress").GetString());
+        Assert.True(body.GetProperty("recordNumber").GetInt64() >= 20000);
+    }
+
+    [PostgresFact]
+    public async Task TheChargeSearch_IgnoresCase_OnPostgres()
+    {
+        using var client = await SignedInAsDemoAsync();
+
+        var lower = await ChargeIdsAsync(client, "assault");
+        Assert.NotEmpty(lower);
+        Assert.Equal(lower, await ChargeIdsAsync(client, "ASSAULT"));
+        Assert.Equal(lower, await ChargeIdsAsync(client, "AsSaUlT"));
+    }
+
+    [PostgresFact]
+    public async Task DemoVisitors_AreCreated_AndExpiredOnesRemoved_OnPostgres()
+    {
+        using var scope = host.Services.CreateScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var template = await users.FindByEmailAsync(DemoUserDefaults.Email);
+        Assert.NotNull(template);
+
+        // The visitor's claim is a new row in an identity-keyed table, and the clean-up compares the ISO timestamps
+        // in those claims as text inside the query; both are worth seeing on the real server.
+        var clock = new MovableClock(DateTimeOffset.UtcNow);
+        var options = Options.Create(new DemoVisitorOptions());
+        var visitors = new DemoVisitorAccounts(users, scope.ServiceProvider.GetRequiredService<AuthDbContext>(), options, clock,
+            NullLogger<DemoVisitorAccounts>.Instance);
+
+        var visitor = await visitors.CreateVisitorAsync(template);
+        Assert.NotNull(visitor);
+        Assert.Equal(0, await visitors.DeleteExpiredAsync());
+
+        clock.Now += TimeSpan.FromDays(options.Value.RetentionDays + 1);
+        Assert.True(await visitors.DeleteExpiredAsync() >= 1);
+        Assert.Null(await users.FindByIdAsync(visitor.Id));
+    }
+
+    [PostgresFact]
+    public async Task ScopedServices_ThatTheCircuitCallsAtOnce_DoNotShareADatabaseContext()
+    {
+        // A Blazor circuit is one service scope, and the layout and the page call scoped services at the same time
+        // (the hotkeys and the Google Maps key both read the jurisdiction's configuration). One context held for the
+        // scope was used by two calls at once: SQLite's synchronous I/O never let them overlap, PostgreSQL refused.
+        using var scope = host.Services.CreateScope();
+        var repository = scope.ServiceProvider.GetRequiredService<Modules.Records.Domain.Abstractions.IJurisdictionConfigurationRepository>();
+        var jurisdictionId = (await PostgresTestServer.QueryAsync(host.AuthDatabase,
+            "SELECT \"Id\"::text FROM auth.\"Jurisdictions\" LIMIT 1")).Single();
+
+        await Task.WhenAll(Enumerable.Range(0, 20)
+            .Select(_ => Task.Run(() => repository.GetByJurisdictionIdAsync(Guid.Parse(jurisdictionId!), CancellationToken.None))));
+    }
+
+    private async Task<ApiClient> SignedInAsDemoAsync()
+    {
+        var client = host.NewClient();
+        var response = await client.SignInAsync(new TestAccount(Guid.Empty, DemoUserDefaults.Email, "Demo", null), PostgresHost.DemoPassword);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return client;
+    }
+
+    private static async Task<List<Guid>> ChargeIdsAsync(ApiClient client, string term)
+    {
+        var response = await client.GetAsync($"/api/v1/charges?q={Uri.EscapeDataString(term)}");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
+        var items = json.ValueKind == JsonValueKind.Array ? json : json.GetProperty("items");
+        return items.EnumerateArray().Select(c => c.GetProperty("id").GetGuid()).ToList();
+    }
+
+    private sealed class MovableClock(DateTimeOffset now) : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = now;
+
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+}
