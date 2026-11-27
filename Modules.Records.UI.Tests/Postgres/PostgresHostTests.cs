@@ -128,6 +128,37 @@ public sealed class PostgresHostTests(PostgresHost host) : IClassFixture<Postgre
             .Select(_ => Task.Run(() => repository.GetByJurisdictionIdAsync(Guid.Parse(jurisdictionId!), CancellationToken.None))));
     }
 
+    /// <summary>
+    /// The same for the accounts context, which is scoped too: the directories the handlers read users, agency names,
+    /// case assignees and demo accounts through are scoped, so in a circuit two requests at once used to share it. The
+    /// smoke crawl on PostgreSQL met this on the home page after a visitor signed in (roadmap 1.6D).
+    /// </summary>
+    [PostgresFact]
+    public async Task TheAccountsDirectories_ThatRequestsCallAtOnce_DoNotShareAnAccountsContext()
+    {
+        using var scope = host.Services.CreateScope();
+        var services = scope.ServiceProvider;
+        var users = services.GetRequiredService<Modules.Records.Application.Abstractions.IUserDirectory>();
+        var agencies = services.GetRequiredService<Modules.Records.Application.Abstractions.IAgencyNameLookup>();
+        var assignees = services.GetRequiredService<Modules.Records.Application.Abstractions.ICaseAssigneeDirectory>();
+        var demo = services.GetRequiredService<Modules.Records.Application.Abstractions.IDemoAccountDirectory>();
+        var agencyId = Guid.Parse((await PostgresTestServer.QueryAsync(host.AuthDatabase,
+            "SELECT \"Id\"::text FROM auth.\"Agencies\" LIMIT 1")).Single()!);
+        var userId = Guid.Parse((await PostgresTestServer.QueryAsync(host.AuthDatabase,
+            "SELECT \"Id\" FROM auth.\"AspNetUsers\" LIMIT 1")).Single()!);
+
+        await Task.WhenAll(Enumerable.Range(0, 10).SelectMany(_ => new Func<Task>[]
+        {
+            () => users.GetAgencyUsersAsync(agencyId),
+            () => users.BelongsToAgencyAsync(userId, agencyId),
+            () => agencies.GetNameAsync(agencyId),
+            () => assignees.GetAssigneesAsync(agencyId),
+            () => assignees.CanHoldCasesAsync(userId, agencyId),
+            () => assignees.GetAgencyNameAsync(agencyId),
+            () => demo.FindDemoAccountsAsync([userId]),
+        }).Select(call => Task.Run(call)));
+    }
+
     private async Task<ApiClient> SignedInAsDemoAsync()
     {
         var client = host.NewClient();
