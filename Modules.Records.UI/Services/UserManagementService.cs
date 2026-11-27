@@ -15,12 +15,14 @@ namespace Modules.Records.UI.Services;
 /// User administration. Every call reads and writes through an accounts context of its own
 /// (<see cref="AccountsContextLease"/>), never the circuit's: the layout's agency context and the page both call in at
 /// once, and on one shared context the second call threw (roadmap 1.6D). Within a call, the user manager and the context
-/// are the lease's pair, so a user's roles and agencies are still saved together.
+/// are the lease's pair, so a user's stamp, roles and agencies are written on one context, in the order each method
+/// gives (each its own save, not one transaction, as before).
 /// </summary>
 public sealed class UserManagementService(
     IServiceScopeFactory serviceScopeFactory,
     IConfiguration configuration,
     AuthenticationStateProvider authStateProvider,
+    IAuditOrigin auditOrigin,
     ILogger<UserManagementService> logger) : IUserManagementService
 {
     /// <summary>Returned when an agency admin acts on a user or agency outside their own agencies (#118).</summary>
@@ -267,7 +269,9 @@ public sealed class UserManagementService(
             return null;
 
         var caller = (await authStateProvider.GetAuthenticationStateAsync()).User;
-        var origin = scope.ServiceProvider.GetService<IAuditOrigin>() ?? SystemAuditOrigin.Instance;
+        // The caller's own origin (the circuit's or the request's), not one from the new scope, which knows neither and
+        // would record a person's grant over the web as System, with no address or session (CJIS AU-3).
+        var origin = auditOrigin;
         try
         {
             var writer = scope.ServiceProvider.GetRequiredService<IAuditWriter>();

@@ -91,7 +91,9 @@ public sealed class ScopedContextHolderTests
         Assert.True(offenders.Count == 0,
             "These services keep a context that the scope's concurrent requests would share. Take one per call "
             + "(AccountsContextLease, IApplicationDbContextFactory), or add the holder to Allowed with why it never "
-            + "runs two requests at once:\n" + string.Join("\n", offenders.Distinct()));
+            + "runs two requests at once. A lease's Users is raw Identity: a change to another user's account, roles or "
+            + "agencies goes through IUserManagementService, which applies D27, D37 and the agency boundary:\n"
+            + string.Join("\n", offenders.Distinct()));
     }
 
     [Fact]

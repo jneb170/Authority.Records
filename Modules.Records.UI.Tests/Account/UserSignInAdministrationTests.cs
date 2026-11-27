@@ -106,6 +106,7 @@ public sealed class UserSignInAdministrationTests : IDisposable
             scope.ServiceProvider.GetRequiredService<IServiceScopeFactory>(),
             _host.Configuration,
             new FixedAuthState(caller),
+            Modules.Records.Application.Abstractions.Audit.SystemAuditOrigin.Instance,
             NullLogger<UserManagementService>.Instance);
     }
 
