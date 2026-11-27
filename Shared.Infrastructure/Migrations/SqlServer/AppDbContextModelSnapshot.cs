@@ -7772,6 +7772,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                             b1.Property<long>("SourceRecordNumber")
                                 .HasColumnType("bigint");
 
+                            b1.Property<bool>("TakenFromVehicle")
+                                .HasColumnType("bit");
+
                             b1.HasKey("PropertyInvolvementId");
 
                             b1.ToTable("PropertyInvolvements");

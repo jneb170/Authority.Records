@@ -38,8 +38,9 @@ internal sealed class PropertyItemConfiguration : IEntityTypeConfiguration<Prope
         builder.HasIndex(x => new { x.JurisdictionId, x.SerialNumber });
         builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId });
 
-        // The vehicle index record a vehicle-coded item is (roadmap 1.9 D24). Vehicles are soft-deleted; the vehicle's
-        // own delete guard refuses a vehicle an item names, and Restrict keeps a hard delete from orphaning the link.
+        // The vehicle index record a vehicle-coded item is (roadmap 1.9 D24). Vehicles are soft-deleted; a delete guard
+        // refusing a vehicle an item names is to come with the vehicle track's PR 4 (until then a deleted vehicle's link
+        // is kept, PropertyItemRules.ResolveVehicleAsync), and Restrict keeps a hard delete from orphaning the link.
         builder.HasOne<Vehicle>()
                .WithMany()
                .HasForeignKey(x => x.VehicleId)

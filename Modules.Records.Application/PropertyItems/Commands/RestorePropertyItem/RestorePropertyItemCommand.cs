@@ -38,6 +38,12 @@ public sealed class RestorePropertyItemHandler : IRequestHandler<RestoreProperty
             .FirstOrDefaultAsync(p => p.Id == request.PropertyItemId && p.JurisdictionId == jurisdictionId, cancellationToken)
             ?? throw new InvalidOperationException("Property item not found.");
 
+        // Roadmap 1.9 D24: while the item was deleted its vehicle may have lost its last identifier (the vehicle's guard
+        // does not count deleted items), so a restore is checked as a save is.
+        if (item.IsDeleted)
+            await PropertyItemRules.EnsureVehicleKeepsItemConsistentAsync(
+                _dbContext, jurisdictionId, item.VehicleId, item.IsIdentifiable, item.AgencyId, linkOrSharingChanges: true, cancellationToken);
+
         item.Restore(_tenantProvider.GetUserId());
         await _dbContext.SaveChangesAsync(cancellationToken);
 

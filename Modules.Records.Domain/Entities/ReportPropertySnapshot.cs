@@ -35,13 +35,19 @@ public sealed class ReportPropertySnapshot
     public DateTime CopiedAtUtc { get; private set; }
     public Guid CopiedByUserId { get; private set; }
 
+    /// <summary>
+    /// The VIN, owner-applied number, make, model and colour were taken from the vehicle record the item names
+    /// (roadmap 1.9 D24), so a reader who may not read the vehicle index is not shown the numbers and names.
+    /// </summary>
+    public bool TakenFromVehicle { get; private set; }
+
     private ReportPropertySnapshot() { } // EF Core
 
     /// <summary>
     /// The copy of <paramref name="item"/> as it is now. An item that names a vehicle record (roadmap 1.9 D24) holds no
     /// VIN, owner-applied number, make or model of its own: the copy takes them, and the colour, from
     /// <paramref name="vehicle"/> as the copier sees it (the make and colour as their NCIC codes). A vehicle the copier
-    /// cannot see (null) gives nothing, and the serial is then unknown.
+    /// cannot see (null: deleted, or another agency's only) gives nothing, and the copy is the item's own fields.
     /// </summary>
     public static ReportPropertySnapshot Of(PropertyItem item, Guid userId, Vehicle? vehicle = null)
     {
@@ -70,23 +76,30 @@ public sealed class ReportPropertySnapshot
             CopiedByUserId = userId
         };
 
-        if (item.VehicleId is { } vehicleId)
-            snapshot.TakeVehicle(vehicle?.Id == vehicleId ? vehicle : null);
+        if (item.VehicleId is { } vehicleId && vehicle?.Id == vehicleId)
+            snapshot.TakeVehicle(vehicle);
         return snapshot;
     }
 
-    private void TakeVehicle(Vehicle? vehicle)
+    private void TakeVehicle(Vehicle vehicle)
     {
-        var vin = vehicle?.VinState == VehicleVinStates.Known ? vehicle.Vin : null;
-        SerialNumberState = vin is null ? PropertySerialStates.Unknown : PropertySerialStates.Known;
+        TakenFromVehicle = true;
+        SerialNumberState = vehicle.VinState switch
+        {
+            VehicleVinStates.Known => PropertySerialStates.Known,
+            PropertySerialStates.None => PropertySerialStates.None,
+            _ => PropertySerialStates.Unknown,
+        };
+        var vin = SerialNumberState == PropertySerialStates.Known ? vehicle.Vin : null;
         SerialNumber = vin;
         SerialNumberAsMarked = vin;
-        OwnerAppliedNumber = vehicle?.OwnerAppliedNumber;
-        OwnerAppliedNumberAsMarked = vehicle?.OwnerAppliedNumberAsMarked;
-        Make = vehicle?.MakeCode;
-        Model = vehicle is null ? null : vehicle.Model ?? vehicle.ModelCode;
-        if (vehicle is not null)
-            Color = vehicle.SecondaryColorCode is { } second ? $"{vehicle.PrimaryColorCode}/{second}" : vehicle.PrimaryColorCode;
+        OwnerAppliedNumber = vehicle.OwnerAppliedNumber;
+        OwnerAppliedNumberAsMarked = vehicle.OwnerAppliedNumberAsMarked;
+        Make = vehicle.MakeCode;
+        Model = vehicle.Model ?? vehicle.ModelCode;
+        // The item's own colour stays unless the vehicle has one; two-tone is the two codes, first one first.
+        if (vehicle.PrimaryColorCode is { } primary)
+            Color = vehicle.SecondaryColorCode is { } second ? $"{primary}/{second}" : primary;
     }
 
     public ReportPropertySnapshot Copy() => (ReportPropertySnapshot)MemberwiseClone();

@@ -54,7 +54,8 @@ public sealed record ReportPropertyDto(
     Guid? OwnerNameId,
     string? Remarks,
     IReadOnlyList<ReportPropertyDrugLineDto> DrugLines,
-    DateTime? CopiedAtUtc);
+    DateTime? CopiedAtUtc,
+    bool VehicleWithheld = false);
 
 public sealed record ReportPropertyDrugLineDto(
     Guid DrugTypeId, string DrugTypeCode, decimal? Quantity, Guid MeasurementId, string MeasurementCode);
@@ -62,8 +63,13 @@ public sealed record ReportPropertyDrugLineDto(
 public sealed class GetReportPropertyHandler : IRequestHandler<GetReportPropertyQuery, IReadOnlyList<ReportPropertyDto>?>
 {
     private readonly IApplicationDbContext _dbContext;
+    private readonly ICurrentUserContext _currentUser;
 
-    public GetReportPropertyHandler(IApplicationDbContext dbContext) => _dbContext = dbContext;
+    public GetReportPropertyHandler(IApplicationDbContext dbContext, ICurrentUserContext currentUser)
+    {
+        _dbContext = dbContext;
+        _currentUser = currentUser;
+    }
 
     public async Task<IReadOnlyList<ReportPropertyDto>?> Handle(GetReportPropertyQuery request, CancellationToken cancellationToken)
     {
@@ -77,6 +83,10 @@ public sealed class GetReportPropertyHandler : IRequestHandler<GetReportProperty
             .Where(x => x.OwnerType == request.OwnerType && x.OwnerId == request.OwnerId)
             .ToListAsync(cancellationToken);
 
+        // Roadmap 1.9 D24: a copy taken from a vehicle record holds the vehicle's VIN, owner-applied number, make and model,
+        // which only a reader who may read the vehicle index is shown; the others see the serial as unknown and a flag.
+        var canReadVehicles = _currentUser.HasPermission(Permissions.VehicleRead);
+
         var roleIds = involvements.Select(x => x.RoleId).Distinct().ToList();
         var roles = await _dbContext.PicklistItems.AsNoTracking()
             .Where(p => roleIds.Contains(p.Id))
@@ -89,19 +99,23 @@ public sealed class GetReportPropertyHandler : IRequestHandler<GetReportProperty
                 var role = roles.GetValueOrDefault(x.RoleId);
                 var copy = x.Snapshot;
                 var code = copy?.PropertyDescriptionCode ?? string.Empty;
+                var withheld = copy?.TakenFromVehicle == true && !canReadVehicles;
                 return new ReportPropertyDto(
                     x.Id, x.PropertyItemId, copy?.SourceRecordNumber ?? 0, x.ItemNumber,
                     x.RoleId, role?.Value ?? string.Empty, role?.Label ?? string.Empty,
                     PropertyInvolvementRoles.LossTypeOf(role?.Value), x.SequenceNumber, x.InvolvedOn,
                     code, NibrsCodes.PropertyDescription.MeaningOf(code) ?? code, copy?.IsIdentifiable ?? true,
-                    copy?.ArticleTypeCode, copy?.Make, copy?.Model, copy?.SerialNumberState ?? PropertySerialStates.Unknown,
-                    copy?.SerialNumberAsMarked, copy?.OwnerAppliedNumberAsMarked, copy?.Color, copy?.Description,
+                    copy?.ArticleTypeCode, withheld ? null : copy?.Make, withheld ? null : copy?.Model,
+                    withheld ? PropertySerialStates.Unknown : copy?.SerialNumberState ?? PropertySerialStates.Unknown,
+                    withheld ? null : copy?.SerialNumberAsMarked, withheld ? null : copy?.OwnerAppliedNumberAsMarked,
+                    copy?.Color, copy?.Description,
                     copy?.GunMakeCode, copy?.Caliber,
                     x.Quantity, x.Value, x.IsValueUnknown, x.ValueSourceId, x.LocationId, x.OwnerNameId, x.Remarks,
                     x.DrugLines.OrderBy(d => d.LineNumber)
                         .Select(d => new ReportPropertyDrugLineDto(d.DrugTypeId, d.DrugTypeCode, d.Quantity, d.MeasurementId, d.MeasurementCode))
                         .ToList(),
-                    copy?.CopiedAtUtc);
+                    copy?.CopiedAtUtc,
+                    withheld);
             })
             .ToList();
     }

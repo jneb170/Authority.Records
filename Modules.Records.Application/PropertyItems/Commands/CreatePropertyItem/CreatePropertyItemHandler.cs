@@ -39,6 +39,8 @@ public sealed class CreatePropertyItemHandler : IRequestHandler<CreatePropertyIt
         // The aggregate normalises and checks the entry; build it before matching so the probe is
         // exactly what would be stored. It is not added to the context until the check passes.
         var item = new PropertyItem(jurisdictionId, agencyId, details);
+        await PropertyItemRules.EnsureVehicleKeepsItemConsistentAsync(
+            _dbContext, jurisdictionId, item.VehicleId, item.IsIdentifiable, item.AgencyId, linkOrSharingChanges: true, cancellationToken);
 
         var scored = await new PropertyMatchFinder(_dbContext).FindForItemAsync(item, excludeItemId: null, cancellationToken);
         var overridden = await CheckForDuplicatesAsync(request, scored, agencyId, cancellationToken);

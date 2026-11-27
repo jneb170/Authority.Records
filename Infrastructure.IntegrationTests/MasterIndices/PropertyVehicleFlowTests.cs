@@ -7,6 +7,8 @@ using Modules.Records.Application.Involvements.Commands.RefreshReportProperty;
 using Modules.Records.Application.Involvements.Queries.GetReportProperty;
 using Modules.Records.Application.PropertyItems;
 using Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
+using Modules.Records.Application.PropertyItems.Commands.RestorePropertyItem;
+using Modules.Records.Application.PropertyItems.Commands.SoftDeletePropertyItem;
 using Modules.Records.Application.PropertyItems.Commands.UpdatePropertyItemDetails;
 using Modules.Records.Application.PropertyItems.Queries.FindPropertyMatches;
 using Modules.Records.Application.PropertyItems.Queries.GetPropertyCrossReferences;
@@ -15,6 +17,7 @@ using Modules.Records.Application.PropertyItems.Queries.GetPropertyItemsPage;
 using Modules.Records.Application.Vehicles.Commands;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Entities;
 using Permissions = Modules.Records.Application.Abstractions.Permissions;
 
 namespace Infrastructure.IntegrationTests.MasterIndices;
@@ -172,9 +175,9 @@ public sealed class PropertyVehicleFlowTests : MasterIndexHarness
         // A reader who cannot read vehicles was never shown the link: leaving it out keeps it, and the lock holds.
         ActWith(WithoutVehicleRead());
         await Send(new UpdatePropertyItemDetailsCommand(item, Car(null) with { Description = "Recovered damaged" }));
-        var locked = await Assert.ThrowsAsync<DomainException>(() =>
+        var locked = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             Send(new UpdatePropertyItemDetailsCommand(item, Car(null) with { PropertyDescriptionCode = "38" })));
-        Assert.Equal("property.vehicle", locked.Code);
+        Assert.Equal(PropertyItemRules.WithheldVehicleMessage, locked.Message);
         ActWith(null);
         var kept = (await Send(new GetPropertyItemByIdQuery(item)))!;
         Assert.Equal(vehicle, kept.VehicleId);
@@ -315,5 +318,174 @@ public sealed class PropertyVehicleFlowTests : MasterIndexHarness
         Assert.DoesNotContain(await Send(new FindPropertyMatchesQuery("C02XK1234")), c => c.PropertyItemId == twin.Id);
         Assert.DoesNotContain(await Send(new GetPropertyCrossReferencesQuery(laptop)) ?? [], c => c.PropertyItemId == twin.Id);
         Assert.Empty(await Send(new GetPropertyCrossReferencesQuery(twin.Id)) ?? []);
+    }
+
+    [Fact]
+    public async Task ADeletedVehicle_KeepsItsLinkThroughASave_AndShowsAgainWhenRestored()
+    {
+        ActAs(UserA, AgencyA);
+        var vehicle = await VehicleAsync();
+        var item = await ItemAsync(Car(vehicle));
+        await Send(new SoftDeleteVehicleCommand(vehicle));
+
+        // The link is withheld (the vehicle is out of sight), and a save that leaves vehicleId out does not drop it.
+        var read = (await Send(new GetPropertyItemByIdQuery(item)))!;
+        Assert.Null(read.VehicleId);
+        Assert.True(read.VehicleWithheld);
+        await Send(new UpdatePropertyItemDetailsCommand(item, Car(null) with { Description = "Found burned out" }));
+        await using (var db = CreateDb())
+            Assert.Equal(vehicle, await db.PropertyItems.Where(p => p.Id == item).Select(p => p.VehicleId).SingleAsync());
+
+        // A report's copy taken meanwhile falls back to the item's own fields.
+        var incident = await CreateIncidentAsync();
+        await Send(new LinkPropertyInvolvementCommand(InvolvementOwnerTypes.Incident, incident, item,
+            await RoleAsync(PicklistTypes.PropertyInvolvementRole, "7"), null));
+        var copy = Assert.Single((await Send(new GetReportPropertyQuery(InvolvementOwnerTypes.Incident, incident)))!);
+        Assert.Equal(PropertySerialStates.Unknown, copy.SerialNumberState);
+        Assert.Null(copy.SerialNumberAsMarked);
+        Assert.Null(copy.Make);
+        Assert.False(copy.VehicleWithheld);
+        Assert.Equal("Found burned out", copy.Description);
+
+        await Send(new RestoreVehicleCommand(vehicle));
+        var restored = (await Send(new GetPropertyItemByIdQuery(item)))!;
+        Assert.Equal(vehicle, restored.VehicleId);
+        Assert.False(restored.VehicleWithheld);
+    }
+
+    [Fact]
+    public async Task RestoringASharedItem_WhoseVehicleLostItsLastIdentifierWhileItWasDeleted_IsRefused()
+    {
+        ActAs(UserA, AgencyA);
+        var vehicle = await VehicleAsync(Accord(vin: null));
+        var plate = await Send(new RecordVehiclePlateCommand(vehicle,
+            new VehiclePlateInput("ABC1234", "TX", false, 2027, false, null, null, null, null, null)));
+        var item = await ItemAsync(Car(vehicle));
+        await Send(new SoftDeletePropertyItemCommand(item));
+
+        // A deleted item does not hold the vehicle's identity, so the last plate can go.
+        await Send(new RemoveVehiclePlateCommand(vehicle, plate));
+
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new RestorePropertyItemCommand(item)));
+        Assert.Equal(PropertyItemRules.UnsharedVehicleMessage, refused.Message);
+        Assert.Null(await Send(new GetPropertyItemByIdQuery(item)));
+
+        // The save gives the same refusal for the same state.
+        var other = await ItemAsync(Car(vehicle, identifiable: false));
+        var save = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new UpdatePropertyItemDetailsCommand(other, Car(vehicle))));
+        Assert.Equal(PropertyItemRules.UnsharedVehicleMessage, save.Message);
+    }
+
+    [Fact]
+    public async Task AReaderWhoCannotSeeTheVehicle_IsToldItIsWithheld_AndCanChangeOnlyWhatTheLinkDoesNotGovern()
+    {
+        ActAs(UserA, AgencyA);
+        var vehicle = await VehicleAsync();
+        var another = await VehicleAsync(Accord("1G1ZT53826F109149"));
+        var item = await ItemAsync(Car(vehicle));
+
+        ActWith(WithoutVehicleRead());
+        var read = (await Send(new GetPropertyItemByIdQuery(item)))!;
+        Assert.True(read.VehicleWithheld);
+        Assert.Null(read.VehicleId);
+        Assert.True(Assert.Single((await Send(new GetPropertyItemsPageQuery())).Items, i => i.Id == item).VehicleWithheld);
+
+        foreach (var change in new[]
+        {
+            Car(null) with { PropertyDescriptionCode = "05" },
+            Car(null) with { SerialNumberState = PropertySerialStates.None },
+            Car(null) with { VehicleId = another },
+        })
+        {
+            var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new UpdatePropertyItemDetailsCommand(item, change)));
+            Assert.Equal(PropertyItemRules.WithheldVehicleMessage, refused.Message);
+        }
+        // A make, model or number is refused the same way, by the save, with no word of the vehicle.
+        foreach (var change in new[]
+        {
+            Car(null) with { Make = "Honda" },
+            Car(null) with { OwnerAppliedNumber = "TX44" },
+            Car(null) with { SerialNumberState = PropertySerialStates.Known, SerialNumber = Vin },
+        })
+        {
+            var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new UpdatePropertyItemDetailsCommand(item, change)));
+            Assert.Equal(PropertyItemRules.WithheldVehicleMessage, refused.Message);
+            Assert.DoesNotContain(Vin, refused.Message);
+        }
+
+        // Everything else saves, and the link stays.
+        await Send(new UpdatePropertyItemDetailsCommand(item, Car(null) with { Color = "Silver", Size = "Full size", Description = "Keys left in it" }));
+        ActWith(null);
+        var kept = (await Send(new GetPropertyItemByIdQuery(item)))!;
+        Assert.Equal(vehicle, kept.VehicleId);
+        Assert.Equal("Silver", kept.Color);
+        Assert.False(kept.VehicleWithheld);
+    }
+
+    [Fact]
+    public async Task TheReportsCopy_WithholdsTheVehiclesNumbersAndNames_FromAReaderWithoutVehicleRead()
+    {
+        ActAs(UserA, AgencyA);
+        var vehicle = await VehicleAsync(Accord() with { OwnerAppliedNumber = "TX-44" });
+        var item = await ItemAsync(Car(vehicle));
+        var laptop = await ItemAsync(Laptop());
+        var incident = await CreateIncidentAsync();
+        var stolen = await RoleAsync(PicklistTypes.PropertyInvolvementRole, "7");
+        await Send(new LinkPropertyInvolvementCommand(InvolvementOwnerTypes.Incident, incident, item, stolen, null));
+        await Send(new LinkPropertyInvolvementCommand(InvolvementOwnerTypes.Incident, incident, laptop, stolen, null));
+
+        var seen = (await Send(new GetReportPropertyQuery(InvolvementOwnerTypes.Incident, incident)))!.Single(p => p.PropertyItemId == item);
+        Assert.False(seen.VehicleWithheld);
+        Assert.Equal(Vin, seen.SerialNumberAsMarked);
+        Assert.Equal("TX-44", seen.OwnerAppliedNumberAsMarked);
+        Assert.Equal("HOND", seen.Make);
+
+        ActWith(WithoutVehicleRead());
+        var property = (await Send(new GetReportPropertyQuery(InvolvementOwnerTypes.Incident, incident)))!;
+        var withheld = property.Single(p => p.PropertyItemId == item);
+        Assert.True(withheld.VehicleWithheld);
+        Assert.Equal(PropertySerialStates.Unknown, withheld.SerialNumberState);
+        Assert.Null(withheld.SerialNumberAsMarked);
+        Assert.Null(withheld.OwnerAppliedNumberAsMarked);
+        Assert.Null(withheld.Make);
+        Assert.Null(withheld.Model);
+        // An item's own serial is the property index's, not the vehicle's: still shown.
+        var own = property.Single(p => p.PropertyItemId == laptop);
+        Assert.False(own.VehicleWithheld);
+        Assert.Equal("C02XK1234", own.SerialNumberAsMarked);
+    }
+
+    [Fact]
+    public async Task ASaveNamingAVehicle_AndARemovalOfItsLastIdentifier_AtTheSameMoment_Conflict()
+    {
+        ActAs(UserA, AgencyA);
+        var vehicle = await VehicleAsync();
+        var item = await ItemAsync(Car(null));
+        Guid modifiedBy, contentVersion;
+        await using (var db = CreateDb())
+        {
+            var before = await db.Vehicles.SingleAsync(v => v.Id == vehicle);
+            (modifiedBy, contentVersion) = (before.ModifiedBy ?? before.CreatedBy, before.ContentVersion);
+        }
+
+        // The vehicle's save has read the vehicle and passed its guard (no item named it yet), but not committed.
+        await using var vehicleSave = CreateDb();
+        var loaded = await vehicleSave.Vehicles.Include(v => v.Plates).SingleAsync(v => v.Id == vehicle);
+        loaded.UpdateDetails(new VehicleDetails { VinState = VehicleVinStates.Unknown, MakeCode = "HOND", Model = "Accord" },
+            new Modules.Records.Domain.Common.Implementations.UserModificationContext(UserA));
+        Assert.False(loaded.IsIdentified);
+
+        // Meanwhile a shared item names the vehicle; its save moves the vehicle's concurrency token.
+        ActAs(UserB, AgencyB);
+        await Send(new UpdatePropertyItemDetailsCommand(item, Car(vehicle)));
+
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => vehicleSave.SaveChangesAsync());
+
+        // The touch changed nothing else of the vehicle: who changed it last, its content version, its VIN.
+        await using var after = CreateDb();
+        var stored = await after.Vehicles.SingleAsync(v => v.Id == vehicle);
+        Assert.Equal(modifiedBy, stored.ModifiedBy ?? stored.CreatedBy);
+        Assert.Equal(contentVersion, stored.ContentVersion);
+        Assert.Equal(Vin, stored.Vin);
     }
 }

@@ -78,6 +78,10 @@ public sealed class UpdatePropertyItemDetailsHandler
         await PropertyItemRules.EnsureCorrectionFitsReportsAsync(_dbContext, item, details, _tenantProvider.GetAgencyId(), cancellationToken);
 
         var changed = item.UpdateDetails(details, _modificationContext);
+        await PropertyItemRules.EnsureVehicleKeepsItemConsistentAsync(
+            _dbContext, item.JurisdictionId, item.VehicleId, item.IsIdentifiable, item.AgencyId,
+            linkOrSharingChanges: changed.Contains(nameof(PropertyItem.VehicleId)) || changed.Contains(nameof(PropertyItem.IsIdentifiable)),
+            cancellationToken);
         await _dbContext.SaveChangesAsync(cancellationToken);
 
         if (!changed.Any(PropertyItem.MatchFields.Contains))

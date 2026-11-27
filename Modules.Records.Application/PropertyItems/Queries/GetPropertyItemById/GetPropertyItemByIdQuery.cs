@@ -58,7 +58,8 @@ public sealed class GetPropertyItemByIdHandler : IRequestHandler<GetPropertyItem
         {
             ReportedStolenBy = notices.GetValueOrDefault(item.Id) ?? [],
             VehicleId = vehicle?.Id,
-            Vehicle = vehicle
+            Vehicle = vehicle,
+            VehicleWithheld = PropertyItemRules.IsWithheld(item.VehicleId, vehicles)
         };
     }
 

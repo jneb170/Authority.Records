@@ -145,11 +145,12 @@ internal static class VehicleRules
 
         // Roadmap 1.9 D24: a property item naming the vehicle. A shared item (any agency's) would name a vehicle the
         // other agencies can no longer see, and another agency's own item would name one its agency cannot see. Checked
-        // ignoring the agency filter, and the refusal names no item and no agency.
+        // ignoring the agency filter (a deleted item does not count; its restore is checked instead), yes or no only: the
+        // refusal is the plates check's own, naming no item and no agency.
         if (await db.PropertyItems.IgnoreQueryFilters([QueryFilterNames.Agency])
                 .AnyAsync(p => p.VehicleId == vehicle.Id && (p.IsIdentifiable || p.AgencyId != vehicle.AgencyId), cancellationToken))
             throw new DomainException("vehicle.identity",
-                "This vehicle's VIN, plate or owner-applied number cannot all be removed while a shared property item names it.");
+                "This vehicle's VIN, plate or owner-applied number cannot all be removed while other agencies have recorded on it.");
     }
 
     /// <summary>

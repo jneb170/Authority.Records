@@ -316,6 +316,20 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         return vehicle.Id;
     }
 
+    /// <summary>
+    /// Test arrangement only: makes a vehicle its entering agency's only (1.9 D1), as removing its last identifier would,
+    /// without the guards that refuse it while a shared item names it. For tests of what other agencies are shown.
+    /// </summary>
+    public async Task MakeVehicleUnidentifiedAsync(Guid vehicleId)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE Vehicles SET IsIdentified = 0 WHERE upper(Id) = upper($id)";
+        command.Parameters.AddWithValue("$id", vehicleId.ToString());
+        Assert.Equal(1, await command.ExecuteNonQueryAsync());
+    }
+
     /// <summary>Test arrangement only: makes one of an agency's picklists required on the record pages, as its admin page does.</summary>
     public async Task SetPicklistRequiredAsync(Guid agencyId, string picklistType)
     {

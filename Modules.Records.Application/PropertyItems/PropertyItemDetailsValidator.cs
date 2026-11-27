@@ -85,7 +85,7 @@ public sealed class PropertyItemDetailsValidator : AbstractValidator<PropertyIte
                 .When(x => !string.IsNullOrWhiteSpace(x.PropertyDescriptionCode))
                 .WithMessage("Only an item described as a vehicle (03, 05, 24, 28 or 37) can name a vehicle record.");
             RuleFor(x => x.SerialNumberState)
-                .NotEqual(PropertySerialStates.Known)
+                .Must(s => s?.Trim() != PropertySerialStates.Known)
                 .WithMessage("An item that names a vehicle record takes its VIN from the vehicle: give its serial number as none or unknown.");
             RuleFor(x => x.OwnerAppliedNumber)
                 .Empty()

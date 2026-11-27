@@ -7785,6 +7785,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                             b1.Property<long>("SourceRecordNumber")
                                 .HasColumnType("INTEGER");
 
+                            b1.Property<bool>("TakenFromVehicle")
+                                .HasColumnType("INTEGER");
+
                             b1.HasKey("PropertyInvolvementId");
 
                             b1.ToTable("PropertyInvolvements");

@@ -43,7 +43,8 @@ public sealed record PropertyItemDto(
     DateTime? CreatedAtUtc,
     IReadOnlyList<string>? ReportedStolenBy = null,
     Guid? VehicleId = null,
-    PropertyVehicleSummaryDto? Vehicle = null) : IAuditSubject
+    PropertyVehicleSummaryDto? Vehicle = null,
+    bool VehicleWithheld = false) : IAuditSubject
 {
     public AuditSubject GetAuditSubject() => new(AuditSubjects.PropertyItem, Id, RecordNumber);
 }
@@ -51,7 +52,9 @@ public sealed record PropertyItemDto(
 /// <summary>
 /// The vehicle index record a vehicle-coded item names (roadmap 1.9 D24), as much as a property screen shows of it.
 /// Given only to a caller who may read the vehicle index and can see the vehicle; otherwise the item's
-/// <c>VehicleId</c> and this are null. Carries no VIN or plate: those are the vehicle's page's.
+/// <c>VehicleId</c> and this are null and <c>VehicleWithheld</c> is true (the item names a vehicle the caller cannot see:
+/// no vehicle.read, another agency's vehicle with no identifier, or a deleted one), which says no more than that, so a
+/// screen can leave the fields the vehicle governs read-only. Carries no VIN or plate: those are the vehicle's page's.
 /// </summary>
 public sealed record PropertyVehicleSummaryDto(
     Guid Id,
@@ -76,7 +79,8 @@ public sealed record PropertyItemListItemDto(
     string? Color,
     bool IsLocked,
     Guid? VehicleId = null,
-    PropertyVehicleSummaryDto? Vehicle = null) : IAuditSubject
+    PropertyVehicleSummaryDto? Vehicle = null,
+    bool VehicleWithheld = false) : IAuditSubject
 {
     public AuditSubject GetAuditSubject() => new(AuditSubjects.PropertyItem, Id, RecordNumber);
 }

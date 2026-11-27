@@ -23,6 +23,17 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                 type: "TEXT",
                 nullable: true);
 
+            migrationBuilder.AddColumn<bool>(
+                name: "Snapshot_TakenFromVehicle",
+                table: "PropertyInvolvements",
+                type: "INTEGER",
+                nullable: true);
+
+            // Every report copy taken before roadmap 1.9 D24 was taken from the item, not a vehicle record. The column is
+            // nullable only because the copy is an optional owned part; a copy that is there always has a value.
+            migrationBuilder.Sql(
+                "UPDATE PropertyInvolvements SET Snapshot_TakenFromVehicle = 0 WHERE Snapshot_PropertyDescriptionCode IS NOT NULL;");
+
             migrationBuilder.CreateIndex(
                 name: "IX_PropertyItems_VehicleId",
                 table: "PropertyItems",
@@ -55,6 +66,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
             migrationBuilder.DropColumn(
                 name: "VehicleId",
                 table: "PropertyItemReadModels");
+
+            migrationBuilder.DropColumn(
+                name: "Snapshot_TakenFromVehicle",
+                table: "PropertyInvolvements");
         }
     }
 }

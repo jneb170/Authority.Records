@@ -144,6 +144,14 @@ public class AppDbContext : DbContext, IApplicationDbContext
     public void Detach<TEntity>(TEntity entity) where TEntity : class
         => Entry(entity).State = EntityState.Detached;
 
+    /// <inheritdoc />
+    public void TouchConcurrencyToken(AggregateRoot entity)
+    {
+        // Marked modified, the token is given a new value by UpdateRowVersions and the update is checked against the value
+        // read, as for any save of the aggregate. AuditInterceptor leaves "modified by" alone for such a touch.
+        Entry(entity).Property(nameof(AggregateRoot.RowVersion)).IsModified = true;
+    }
+
     public AppDbContext(
         DbContextOptions<AppDbContext> options, 
         ITenantProvider tenantProvider, 

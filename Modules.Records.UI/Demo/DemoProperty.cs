@@ -88,18 +88,24 @@ internal static class DemoProperty
                 var kim = await NameAsync("Kim", "Jason");
                 // A pickup is a truck in NIBRS (37), not an automobile. Its VIN, make and model are on its vehicle record,
                 // which the property item names (roadmap 1.9 D24): a stolen vehicle is recorded once.
-                var pickup = (await sender.Send(new CreateVehicleCommand(new VehicleDetailsInput
+                // Made after everything else the step needs is found, and reused when a step that failed later made it
+                // already, so a retry leaves no second pickup in the vehicle index. Only the vehicle's own description:
+                // the vehicle index's demo seed (1.9 PR 4) finds it by this VIN and adds its plate, owner and reports.
+                const string pickupVin = "1FTEW1E56KFA12345";
+                var pickup = await db.Vehicles.IgnoreQueryFilters().AsNoTracking()
+                    .Where(v => v.JurisdictionId == incident.JurisdictionId && !v.IsDeleted && v.Vin == pickupVin)
+                    .Select(v => (Guid?)v.Id)
+                    .FirstOrDefaultAsync()
+                    ?? (await sender.Send(new CreateVehicleCommand(new VehicleDetailsInput
                 {
                     VinState = VehicleVinStates.Known,
-                    Vin = "1FTEW1E56KFA12345",
+                    Vin = pickupVin,
                     ModelYear = 2019,
                     MakeCode = "FORD",
                     Model = "F-150",
                     StyleCode = "PK",
-                    PrimaryColorCode = "WHI",
-                    VehicleTypeCode = VehicleTypes.Truck,
-                    Features = "XLT crew cab"
-                }, CreatedFromOwnerType: InvolvementOwnerTypes.Incident, CreatedFromOwnerId: incident.Id))).Id;
+                    PrimaryColorCode = "WHI"
+                }))).Id;
                 var truck = await CreateAsync(new PropertyItemDetailsInput
                 {
                     PropertyDescriptionCode = "37",

@@ -35,8 +35,10 @@ public sealed class AuditInterceptor : SaveChangesInterceptor
                 entry.Entity.SetCreatedAudit(userId, now);
             }
             // Opening an amendment with the lock (1.1 PR 3) is taking the lock, not an edit: it leaves "modified by" alone.
+            // A save that only moves the concurrency token (IApplicationDbContext.TouchConcurrencyToken) is not an edit either.
             else if (entry.State == EntityState.Modified &&
-                     !IsLockOnlyChange(entry, e => e is Modules.Records.Domain.DomainEvents.IncidentAmendmentStartedDomainEvent))
+                     !IsLockOnlyChange(entry, e => e is Modules.Records.Domain.DomainEvents.IncidentAmendmentStartedDomainEvent) &&
+                     !IsConcurrencyOnlyChange(entry))
             {
                 entry.Entity.SetModifiedAudit(userId, now);
             }
@@ -83,6 +85,13 @@ public sealed class AuditInterceptor : SaveChangesInterceptor
             && modified.All(name => LockColumns.Contains(name) || ConcurrencyColumns.Contains(name))
             && !entry.References.Any(r => r.TargetEntry is { State: EntityState.Added or EntityState.Modified or EntityState.Deleted });
     }
+
+    /// <summary>True when the save moves only the record's concurrency columns and raises nothing: another record's write
+    /// holding this one as it read it (<c>TouchConcurrencyToken</c>).</summary>
+    internal static bool IsConcurrencyOnlyChange(EntityEntry<AggregateRoot> entry) =>
+        entry.Entity.DomainEvents.Count == 0
+        && entry.Properties.Where(p => p.IsModified).All(p => ConcurrencyColumns.Contains(p.Metadata.Name))
+        && !entry.References.Any(r => r.TargetEntry is { State: EntityState.Added or EntityState.Modified or EntityState.Deleted });
 
     private static bool IsLockEvent(IDomainEvent domainEvent)
     {

@@ -134,7 +134,7 @@ public sealed class GetPropertyItemsPageHandler
         return rows.Select(r =>
         {
             var vehicle = r.VehicleId is { } id ? vehicles.GetValueOrDefault(id) : null;
-            return ToDto(r) with { VehicleId = vehicle?.Id, Vehicle = vehicle };
+            return ToDto(r) with { VehicleId = vehicle?.Id, Vehicle = vehicle, VehicleWithheld = PropertyItemRules.IsWithheld(r.VehicleId, vehicles) };
         }).ToList();
     }
 

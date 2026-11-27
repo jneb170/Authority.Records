@@ -64,9 +64,17 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
         Assert.NotNull(truck.VehicleId);
         Assert.Null(truck.SerialNumber);
         Assert.Null(truck.Make);
-        var vehicle = await db.Vehicles.IgnoreQueryFilters().AsNoTracking().SingleAsync(v => v.Id == truck.VehicleId);
+        var vehicle = await db.Vehicles.IgnoreQueryFilters().AsNoTracking().Include(v => v.Plates).SingleAsync(v => v.Id == truck.VehicleId);
         Assert.Equal("1FTEW1E56KFA12345", vehicle.Vin);
         Assert.Null(vehicle.VinWarnings);
+        Assert.Equal((2019, "FORD", "F-150", "PK", "WHI"),
+            (vehicle.ModelYear!.Value, vehicle.MakeCode, vehicle.Model, vehicle.StyleCode, vehicle.PrimaryColorCode));
+
+        // Only its description: the vehicle index's own demo seed finds it by VIN and adds its plate and owner.
+        Assert.Empty(vehicle.Plates);
+        Assert.Null(vehicle.OwnerAppliedNumber);
+        Assert.Null(vehicle.CreatedFromOwnerId);
+        Assert.Single(await db.Vehicles.IgnoreQueryFilters().AsNoTracking().Where(v => v.Vin == vehicle.Vin).ToListAsync());
     }
 
     [Fact]
