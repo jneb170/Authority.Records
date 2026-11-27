@@ -33,6 +33,15 @@ public interface IAgencyRolePermissions
     bool IsGranted(Guid agencyId, Guid userId, string permission, Func<string, bool> isInRole)
         => IsGranted(agencyId, permission, isInRole);
 
+    /// <summary>
+    /// Every permission the roles a user is in (asked through <paramref name="isInRole"/>) grant in
+    /// <paramref name="agencyId"/>, as the roles are stored, before module switches and unit limits: what the user
+    /// holds by their roles, which is what D37 ("nobody grants what they do not hold") compares a grant with. Not an
+    /// access check: ask <see cref="IsGranted(Guid, Guid, string, Func{string, bool})"/> for that.
+    /// </summary>
+    IReadOnlySet<string> GrantedBy(Guid agencyId, Func<string, bool> isInRole)
+        => RoleNames.All.Where(isInRole).SelectMany(role => For(agencyId, role)).ToHashSet(StringComparer.Ordinal);
+
     /// <summary>Forgets the cached roles of <paramref name="agencyId"/>, after one of them changed.</summary>
     void Invalidate(Guid agencyId);
 }

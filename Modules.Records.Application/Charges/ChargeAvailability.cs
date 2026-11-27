@@ -84,8 +84,7 @@ internal static class ChargeAvailability
         var firstListDate = charges.Any(c => c.DpsListVersion is not null)
             ? await ChargeEffectivePeriods.FirstListDateAsync(db, agencyId, cancellationToken)
             : null;
-        if (charges.FirstOrDefault(c => !ChargeEffectivePeriods.IsEffectiveOn(c.EffectiveFrom, c.EffectiveTo,
-                ChargeEffectivePeriods.StartKnown(c.DpsListVersion, c.EffectiveFrom, firstListDate), date)) is { } outside)
+        if (charges.FirstOrDefault(c => !ChargeEffectivePeriods.IsEffectiveOn(c, firstListDate, date)) is { } outside)
         {
             throw new DomainException("charge.not-in-effect",
                 $"\"{outside.OffenseName}\" was in effect {Period(outside)}, not on {date:yyyy-MM-dd}, the date of the {record}. "
