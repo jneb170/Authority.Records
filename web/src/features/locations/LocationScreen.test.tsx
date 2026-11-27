@@ -23,6 +23,8 @@ const blocker: { shouldBlock: () => boolean } = { shouldBlock: () => false };
 // What happened, in order: lock steps and API calls.
 const steps: string[] = [];
 let record: Location;
+// While set, a read of the record waits for it: the re-read after a save on a slow connection.
+let readHeld: Promise<void> | undefined;
 
 const saveLocation = vi.fn();
 const deleteLocation = vi.fn();
@@ -73,7 +75,13 @@ vi.mock('../../locks/useRecordLock', async () => {
 });
 vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
-  locationQuery: (id: string) => ({ queryKey: ['locations', 'detail', id], queryFn: () => Promise.resolve(record) }),
+  locationQuery: (id: string) => ({
+    queryKey: ['locations', 'detail', id],
+    queryFn: async () => {
+      await readHeld;
+      return record;
+    },
+  }),
   picklistQuery: (type: string) => ({ queryKey: ['picklists', type], queryFn: () => Promise.resolve([]) }),
   displayNamesQuery: (ids: string[]) => ({
     queryKey: ['users', 'display-names', ids],
@@ -118,6 +126,7 @@ function show(location: Location) {
 
 beforeEach(() => {
   steps.length = 0;
+  readHeld = undefined;
   saveLocation.mockReset();
   deleteLocation.mockReset();
   navigate.mockClear();
@@ -139,7 +148,6 @@ describe('LocationScreen', () => {
       version: 'aaaaaaaa-0000-4000-8000-000000000002',
     } as Location;
     act(() => client.setQueryData(detail, newer));
-    await waitFor(() => expect(client.getQueryData(detail)).toEqual(newer));
 
     expect(street).toHaveValue('Main Street');
     // The field the user did not touch shows what the other user saved.
@@ -173,6 +181,30 @@ describe('LocationScreen', () => {
     await userEvent.click(screen.getByRole('button', { name: /Save/ }));
     await waitFor(() => expect(saveLocation).toHaveBeenCalledTimes(1));
     expect((saveLocation.mock.calls[0] as [string, Record<string, unknown>])[1].expectedVersion).toBe(newer.version);
+  });
+
+  it('offers no second Save while the save waits for its re-read', async () => {
+    show(base);
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await userEvent.type(screen.getByRole('textbox', { name: /Street name/ }), ' Street');
+    const updated = { ...base, streetAddress: 'Main Street', version: 'aaaaaaaa-0000-4000-8000-000000000002' };
+    saveLocation.mockResolvedValue(updated);
+    let letReadThrough = () => {};
+    readHeld = new Promise((resolve) => (letReadThrough = resolve));
+    record = updated;
+
+    await userEvent.click(screen.getByRole('button', { name: /Save/ }));
+    await waitFor(() => expect(saveLocation).toHaveBeenCalledTimes(1));
+    // The save's answer is on screen (the form was reset from it), and the re-read of the list and record still waits.
+    await waitFor(() => expect(screen.getByRole('textbox', { name: /Street name/ })).toHaveValue('Main Street'));
+    expect(screen.getByRole('button', { name: /Saving/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Delete location/ })).toBeDisabled();
+    await userEvent.keyboard('{Alt>}s{/Alt}');
+    expect(saveLocation).toHaveBeenCalledTimes(1);
+
+    act(() => letReadThrough());
+    expect(await screen.findByText('Saved.')).toBeInTheDocument();
+    expect(saveLocation).toHaveBeenCalledTimes(1);
   });
 
   // The order only: that the delete also waits for the lock's hold on other writes to end (an effect cleanup, which

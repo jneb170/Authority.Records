@@ -149,8 +149,16 @@ function LocationEditor({
     ? { isYou: location.lockedByUserId === user.userId, name: holderName, userId: location.lockedByUserId }
     : undefined;
 
+  // Whether a save is under way, from the PUT until the lock is let go. Not formState.isSubmitting: the refresh from
+  // the save's own answer resets the form, and a reset ends isSubmitting while the save still waits (react-hook-form
+  // 7.66), which would offer Save, Release and Delete again and let a second PUT go out.
+  const [saving, setSaving] = useState(false);
+  const savingNow = useRef(false);
   const submit = handleSubmit(
     async (values) => {
+      if (savingNow.current) return;
+      savingNow.current = true;
+      setSaving(true);
       setSaveError(undefined);
       setUnplaced([]);
       setSaved(false);
@@ -187,6 +195,9 @@ function LocationEditor({
           // A lock refusal is the banner's to show: it says who took the lock, when and why, and keeps the edits.
           setSaveError(e);
         }
+      } finally {
+        savingNow.current = false;
+        setSaving(false);
       }
     },
     () => setFailedSubmits((n) => n + 1),
@@ -279,7 +290,7 @@ function LocationEditor({
     new: canEdit && !editing ? () => void navigate({ to: '/locations/new' }) : undefined,
     // Also on a record someone else holds: the refusal names them and says whether this user may take over.
     modify: canModify && !editing && !lock.takenOver ? () => void lock.startEditing() : undefined,
-    save: editing && !formState.isSubmitting ? () => void submit() : undefined,
+    save: editing && !saving ? () => void submit() : undefined,
     release: editing ? () => void release() : undefined,
   });
 
@@ -398,7 +409,7 @@ function LocationEditor({
         lock={lock}
         holder={holder}
         canEdit={canModify}
-        isSaving={formState.isSubmitting}
+        isSaving={saving}
         // Take-over is the banner's own (POST /locations/{id}/lock/take-over): it offers it after a refused Modify,
         // when the server says this user's roles may.
         onRelease={() => void release()}
@@ -459,7 +470,7 @@ function LocationEditor({
             <Button
               variant="danger"
               className={styles.asideAction}
-              isDisabled={deleting || formState.isSubmitting}
+              isDisabled={deleting || saving}
               onPress={() => setConfirmDelete(true)}
             >
               <Trash2 aria-hidden="true" />
