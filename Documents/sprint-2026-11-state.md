@@ -843,3 +843,22 @@ what other decisions are needed: none block the sprint (theme pick, required che
   - **After a successful deploy, hand-start "Demo reset" once** (`demo-reset.yml`,
     `workflow_dispatch`) and send Persistence pass or fail and the `free -m` block.
   - Persistence next: PR 3 (host on PostgreSQL), reviewed; then PR 4.
+
+### 2026-11-27 00:26 hourly check
+
+- No session `failed` or stalled since the 00:04 restart. 18 working (1.19 added).
+- `master` tip 2340f53f. Accessibility push runs green through #306 (671311cc); runs for
+  #287, #281, #291, #307 in progress (they take 14 to 20 minutes with the runners busy).
+- Merged since 23:26: #285, #277, #286, #305, #297, #302, #306, #287 (89bc535), #281
+  (f2f82c56), #291 (564dd2e1, 1.9 spec), #307 (2340f53f).
+- Open and close to merging: #300 (about 01:00), #295 (about 01:00), #304, #292, #296,
+  #275, #274, #301, #303, #308; my #293 (rule book).
+- 00:24 Config: two more e2e failures on #292's crawl (`arrests.spec.ts:189`,
+  `incident-create.spec.ts:34`: search pickers time out on first use). QA investigating
+  ahead of round 8 (server slowness after #263/#298, or the tests); not to lengthen a
+  timeout without cause.
+- 00:26 rule book: any `.md` file is a shared document (asked by Incidents for #304);
+  broadcast to API (both), Permissions, Audit, NIBRS, Config.
+- 00:35 Permissions: the jurisdiction-admin case is in #300 (`ManagedBySuperOnly`).
+- **Next: merge #293 when green so the rule book on `master` has tonight's rules; 03:30
+  checkpoint deploy with the steps above.**
