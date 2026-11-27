@@ -37,6 +37,8 @@ export function takeOverRouteFor(releaseUrl: string): TakeOverRoute | undefined 
       return (reason) => unwrap(() => api.POST('/api/v1/locations/{id}/lock/take-over', init(reason)));
     case 'narratives':
       return (reason) => unwrap(() => api.POST('/api/v1/narratives/{id}/lock/take-over', init(reason)));
+    case 'protection-orders':
+      return (reason) => unwrap(() => api.POST('/api/v1/protection-orders/{id}/lock/take-over', init(reason)));
     default:
       return undefined;
   }

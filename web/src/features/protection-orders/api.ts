@@ -3,9 +3,11 @@
 // order's view carries no protected person's contact details or place descriptions (D11), and nothing about a person
 // travels in a URL but a name id (Documents/specs/1.18-protection-orders.md).
 import { keepPreviousData, queryOptions } from '@tanstack/react-query';
+import type { LockRoutes } from '../../locks/useRecordLock';
 import { api, unwrap } from '../../api/client';
 import type { components } from '../../api/schema.gen';
 import type { OrderSource, StatusFilter } from './labels';
+import type { CreateOrderBody, OrderDetails } from './orderForm';
 
 export type ProtectionOrder = components['schemas']['ProtectionOrderDto'];
 export type ProtectionOrderListItem = components['schemas']['ProtectionOrderListItemDto'];
@@ -92,3 +94,32 @@ export const protectionOrdersOnNameQuery = (nameId: string) =>
     queryFn: ({ signal }) =>
       unwrap(() => api.GET('/api/v1/names/{id}/protection-orders', { signal, params: { path: { id: nameId } } })),
   });
+
+/** The lists the form offers the agency (types for its state, conditions, relationships, service methods). */
+export const protectionOrderOptionsQuery = () =>
+  queryOptions({
+    queryKey: protectionOrderKeys.options,
+    queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/protection-orders/options', { signal })),
+    staleTime: 5 * 60_000,
+  });
+
+/** Enters an order: 201 with its id, record number and advisories, or the record number only (a role that may not read it). */
+export const createProtectionOrder = (body: CreateOrderBody) =>
+  unwrap(() => api.POST('/api/v1/protection-orders', { body }));
+
+/** Corrects an order under the lock: the order read back (its advisories and new version), or nothing (may not read it). */
+export const saveProtectionOrder = (id: string, details: OrderDetails, expectedVersion: string | undefined) =>
+  unwrap(() =>
+    api.PUT('/api/v1/protection-orders/{id}', {
+      params: { path: { id } },
+      body: { details, expectedVersion: expectedVersion ?? null },
+    }),
+  );
+
+/** The order's lock steps (POST, renew, DELETE); the take-over is takeOverRoutes.ts', next to the release route. */
+export const protectionOrderLockRoutes = (id: string): LockRoutes => ({
+  acquire: () => unwrap(() => api.POST('/api/v1/protection-orders/{id}/lock', { params: { path: { id } } })),
+  renew: () => unwrap(() => api.POST('/api/v1/protection-orders/{id}/lock/renew', { params: { path: { id } } })),
+  release: () => unwrap(() => api.DELETE('/api/v1/protection-orders/{id}/lock', { params: { path: { id } } })),
+  releaseUrl: `/api/v1/protection-orders/${encodeURIComponent(id)}/lock`,
+});
