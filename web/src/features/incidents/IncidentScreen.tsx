@@ -597,9 +597,10 @@ function IncidentEditor({
               Narratives
             </h2>
             <NarrativesSection
-              owner={incidentNarrativeOwner(incident.id, user, editing && editability.sections.narratives, () =>
-                lock.noteActivity(),
-              )}
+              owner={incidentNarrativeOwner(incident.id, user, {
+                isEditing: editing && editability.sections.narratives,
+                onActivity: () => lock.noteActivity(),
+              })}
               user={user}
               settings={settings}
               addTitleId="new-narrative-title"

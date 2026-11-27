@@ -10,7 +10,13 @@
 // unsaved text asks first. Nothing goes to browser storage. The record's hotkeys do not reach through a narrative: Save
 // there saves the narrative, and Release (Escape by default) does nothing.
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { useQuery, useQueryClient, type QueryClient, type QueryFunction, type QueryKey } from '@tanstack/react-query';
+import {
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+  type QueryFunctionContext,
+  type QueryKey,
+} from '@tanstack/react-query';
 import { useBlocker } from '@tanstack/react-router';
 import { Pencil, Plus, Save, Trash2, X } from 'lucide-react';
 import type { AgencySettings } from '../api/agency';
@@ -61,10 +67,18 @@ function placeErrors(error: unknown): Partial<Record<keyof NarrativeValues, stri
   return Object.keys(placed).length ? placed : undefined;
 }
 
+/**
+ * The owner's narratives in display order (GET /{owner}/{id}/narratives): its query options, as the owner's area
+ * builds them with `queryOptions`. `queryFn` is a method so a key-specific fetch fits (methods are checked bivariantly).
+ */
+export interface NarrativeList {
+  queryKey: QueryKey;
+  queryFn?(context: QueryFunctionContext): Narrative[] | Promise<Narrative[]>;
+}
+
 /** What a record that has narratives gives the section: everything that differs from one owner to another. */
 export interface NarrativeOwner {
-  /** The owner's narratives in display order (GET /{owner}/{id}/narratives): the query's key and fetch. */
-  list: { queryKey: QueryKey; queryFn: QueryFunction<Narrative[]> };
+  list: NarrativeList;
   /** Adds a narrative to the owner (POST /{owner}/{id}/narratives), saved at once. */
   add: (title: string, content: string) => Promise<unknown>;
   /** Other queries a narrative change makes stale, such as the incident's readiness list. */
@@ -111,8 +125,9 @@ export function NarrativesSection({ owner, user, settings, addTitleId, headingId
   const editingId = editing?.id;
   // After the editor closes, its row's Edit button takes the focus back.
   const [focusRow, setFocusRow] = useState<string>();
-  // Text typed into "Add a narrative": while there is some, the form stays when the report leaves edit mode (a Save,
-  // Release or a lapsed lock), because adding needs the permission, not the report's lock (IncidentNarrativeGuard).
+  // Text typed into "Add a narrative": while there is some, the form stays when the owner leaves edit mode (a Save,
+  // Release or a lapsed lock), because adding needs the permission, not the owner's lock (the server's narrative guard
+  // for every owner type).
   const [addHasText, setAddHasText] = useState(false);
   const when = (utc: string) => formatInstant(utcInstant(utc), settings.timeZoneId, settings.timeDisplayFormat);
 
@@ -301,7 +316,7 @@ function AddNarrative({
   owner: NarrativeOwner;
   titleId: string;
   onActivity: () => void;
-  /** The report is in edit mode; when it is not, the form is here only to keep text typed before it left. */
+  /** The owner is in edit mode; when it is not, the form is here only to keep text typed before it left. */
   isEditing: boolean;
   onHasText: (hasText: boolean) => void;
   hotkeys: Hotkeys;
@@ -349,7 +364,7 @@ function AddNarrative({
   };
 
   return (
-    // Not inside the report's form: a narrative is saved by itself (the page's Add), not with the report's Save.
+    // Not inside the owner's form: a narrative is saved by itself (the section's Add), not with the owner's Save.
     <form
       ref={formRef}
       onSubmit={(e) => void submit(e)}
@@ -762,8 +777,8 @@ function LeaveGuard({ dirty }: { dirty: boolean }) {
 type Hotkeys = AgencySettings['hotkeys'];
 
 /**
- * The report's hotkeys stop at a narrative form: Save there saves the narrative (`save`), and Release does nothing,
- * so a key pressed while writing never saves or releases the report around it.
+ * The owner's hotkeys stop at a narrative form: Save there saves the narrative (`save`), and Release does nothing,
+ * so a key pressed while writing never saves or releases the record around it.
  */
 function keepHotkeys(
   event: Parameters<NonNullable<TextFieldProps['onKeyDown']>>[0],
@@ -774,7 +789,7 @@ function keepHotkeys(
     event.preventDefault();
     save();
   } else if (!(matchesBinding(event, hotkeys.release) || matchesBinding(event, hotkeys.new))) {
-    // Any other key goes on as usual; the report's Release and New stop here (React Aria stops the event by default).
+    // Any other key goes on as usual; the owner's Release and New stop here (React Aria stops the event by default).
     event.continuePropagation();
   }
 }

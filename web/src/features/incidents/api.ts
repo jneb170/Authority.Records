@@ -3,7 +3,6 @@
 import { keepPreviousData, queryOptions, type QueryClient } from '@tanstack/react-query';
 import { api, unwrap } from '../../api/client';
 import type { components } from '../../api/schema.gen';
-import type { NarrativeOwner } from '../../components/NarrativesSection';
 
 export type Incident = components['schemas']['IncidentDto'];
 export type IncidentsPage = components['schemas']['IncidentsPage'];
@@ -212,18 +211,17 @@ export const incidentLockRoutes = (id: string) => ({
   releaseUrl: `/api/v1/incidents/${encodeURIComponent(id)}/lock`,
 });
 
-export type { Narrative } from '../../api/narratives';
-
 export const narrativeKeys = {
   list: (incidentId: string) => ['incidents', 'detail', incidentId, 'narratives'] as const,
 };
 
-/** The report's narratives and supplements, in display order (deleted ones are not listed): the shared section's list. */
-export const narrativesQuery = (incidentId: string): NarrativeOwner['list'] => ({
-  queryKey: narrativeKeys.list(incidentId),
-  queryFn: ({ signal }) =>
-    unwrap(() => api.GET('/api/v1/incidents/{id}/narratives', { signal, params: { path: { id: incidentId } } })),
-});
+/** The report's narratives and supplements, in display order (deleted ones are not listed). */
+export const narrativesQuery = (incidentId: string) =>
+  queryOptions({
+    queryKey: narrativeKeys.list(incidentId),
+    queryFn: ({ signal }) =>
+      unwrap(() => api.GET('/api/v1/incidents/{id}/narratives', { signal, params: { path: { id: incidentId } } })),
+  });
 
 /** Adds a report narrative (never a supplement: those are the case page's). Saved at once, as the page does. */
 export const addNarrative = (incidentId: string, title: string, content: string) =>
