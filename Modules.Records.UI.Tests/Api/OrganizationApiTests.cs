@@ -163,6 +163,9 @@ public sealed class OrganizationApiTests(ApiTestHost host) : IClassFixture<ApiTe
         await FieldAsync(await admin.PostAsync($"/api/v1/personnel/{officer.UserId}/assignments",
             new { unitId = unit, position = Member, kind = Primary }), "startsOn");
         await FieldAsync(await admin.PostAsync("/api/v1/shifts", new { name = "Odd", startsAt = "06:00:00" }), "endsAt");
+        // A time that is not a time of day is a field error, not an unreadable body (QA).
+        await FieldAsync(await admin.PostAsync("/api/v1/shifts", new { name = "Odd", startsAt = "25:00", endsAt = "06:00" }), "startsAt");
+        await FieldAsync(await admin.PostAsync("/api/v1/shifts", new { name = "Odd", startsAt = "06:00", endsAt = "six" }), "endsAt");
         await FieldAsync(await admin.PutAsync($"/api/v1/modules/{ModuleCatalog.Arrests}/units", new { limited = true, expectedVersion = 0 }), "UnitIds");
         await FieldAsync(await admin.PutAsync($"/api/v1/records/vehicles/{Guid.NewGuid()}/owning-unit", new { unitId = unit }), "RecordType");
         await FieldAsync(await admin.PutAsync($"/api/v1/records/incidents/{Guid.NewGuid()}/owning-unit", new { unitId = Guid.Empty }), "UnitId");

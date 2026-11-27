@@ -47,10 +47,26 @@ public sealed class ModuleApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
 
         try
         {
+            // The agency's choice, said plainly: not the role message (roadmap 1.3).
             var refused = await Problem.ReadAsync(await clientB.GetAsync("/api/v1/incidents"), HttpStatusCode.Forbidden);
-            Assert.Equal("forbidden", Problem.Code(refused));
-            await Problem.ReadAsync(await clientB.PostAsync("/api/v1/incidents", new { description = "x" }), HttpStatusCode.Forbidden);
+            Assert.Equal("module-switched-off", Problem.Code(refused));
+            Assert.Equal(ModuleCatalog.Incidents, refused.GetProperty("module").GetString());
+            Assert.Equal("Incidents", refused.GetProperty("moduleName").GetString());
+            Assert.Equal(JsonValueKind.Null, refused.GetProperty("dependsOn").ValueKind);
+            Assert.Equal("Incidents is switched off for this agency.", refused.GetProperty("detail").GetString());
+            var create = await Problem.ReadAsync(await clientB.PostAsync("/api/v1/incidents", new { description = "x" }), HttpStatusCode.Forbidden);
+            Assert.Equal("module-switched-off", Problem.Code(create));
             Assert.Equal(HttpStatusCode.OK, (await clientA.GetAsync("/api/v1/incidents")).StatusCode);
+
+            // /auth/me says which modules are off, and why: cases is off because it needs incidents.
+            var me = await (await clientB.GetAsync("/api/v1/auth/me")).Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
+            var switchedOff = me.GetProperty("switchedOffModules").EnumerateArray().ToDictionary(m => m.GetProperty("key").GetString()!);
+            Assert.Equal([ModuleCatalog.Cases, ModuleCatalog.Incidents], switchedOff.Keys.Order(StringComparer.Ordinal));
+            Assert.Equal(JsonValueKind.Null, switchedOff[ModuleCatalog.Incidents].GetProperty("dependsOn").ValueKind);
+            Assert.Equal(ModuleCatalog.Incidents, switchedOff[ModuleCatalog.Cases].GetProperty("dependsOn").GetString());
+            Assert.Equal("Incidents", switchedOff[ModuleCatalog.Cases].GetProperty("dependsOnName").GetString());
+            var meA = await (await clientA.GetAsync("/api/v1/auth/me")).Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
+            Assert.Empty(meA.GetProperty("switchedOffModules").EnumerateArray());
 
             var modules = await (await adminClient.GetAsync("/api/v1/modules")).Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
             var cases = modules.EnumerateArray().Single(m => m.GetProperty("key").GetString() == ModuleCatalog.Cases);

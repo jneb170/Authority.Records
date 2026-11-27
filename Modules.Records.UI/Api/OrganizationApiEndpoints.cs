@@ -66,13 +66,13 @@ public static class OrganizationApiEndpoints
         shifts.MapPost("/", async (ShiftRequest body, ISender sender, CancellationToken ct) =>
             {
                 var id = await sender.Send(new CreateShiftCommand(
-                    body.Name ?? "", Required(body.StartsAt, "startsAt"), Required(body.EndsAt, "endsAt")), ct);
+                    body.Name ?? "", TimeOfDay(body.StartsAt, "startsAt"), TimeOfDay(body.EndsAt, "endsAt")), ct);
                 return TypedResults.Created((string?)null, new CreatedIdResponse(id));
             })
             .WithSummary("Add a shift (an end before the start crosses midnight)");
         shifts.MapPut("/{id:guid}", async (Guid id, UpdateShiftRequest body, ISender sender, CancellationToken ct) =>
                 new VersionResponse(await sender.Send(new UpdateShiftCommand(
-                    id, body.Name ?? "", Required(body.StartsAt, "startsAt"), Required(body.EndsAt, "endsAt"), body.ExpectedVersion), ct)))
+                    id, body.Name ?? "", TimeOfDay(body.StartsAt, "startsAt"), TimeOfDay(body.EndsAt, "endsAt"), body.ExpectedVersion), ct)))
             .WithSummary("Rename or retime a shift");
         shifts.MapPost("/{id:guid}/deactivate", async (Guid id, ISender sender, CancellationToken ct) =>
             {
@@ -146,6 +146,17 @@ public static class OrganizationApiEndpoints
     // be taken as given.
     private static T Required<T>(T? value, string field) where T : struct =>
         value ?? throw new ValidationException([new ValidationFailure(field, $"Give {field}.")]);
+
+    private static readonly string[] TimeFormats = ["HH:mm", "HH:mm:ss"];
+
+    /// <summary>A time of day from <c>HH:mm</c> or <c>HH:mm:ss</c>; anything else is a 400 on its field, not a bad body.</summary>
+    private static TimeOnly TimeOfDay(string? value, string field) =>
+        string.IsNullOrWhiteSpace(value)
+            ? throw new ValidationException([new ValidationFailure(field, $"Give {field}.")])
+            : TimeOnly.TryParseExact(value.Trim(), TimeFormats, System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None, out var time)
+                ? time
+                : throw new ValidationException([new ValidationFailure(field, $"Give {field} as a time of day, such as 07:00.")]);
 
     private static LockedRecord LockedOwner(string recordType, Guid id, ISender sender) => recordType switch
     {
