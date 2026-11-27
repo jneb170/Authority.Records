@@ -178,6 +178,12 @@ Modules.Records.Application.Incidents.Review.Commands.WithdrawIncidentReviewComm
 Modules.Records.Application.Incidents.Review.Queries.GetIncidentReviewQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	incidents
 Modules.Records.Application.Incidents.Review.Queries.GetReportsAwaitingReviewQuery	Admin,Supervisor	incidents
 Modules.Records.Application.Incidents.Review.Queries.GetReportsReturnedToMeQuery	Admin,Investigator,Officer,Records,Supervisor	incidents
+Modules.Records.Application.Incidents.Review.Supplements.ApproveSupplementCommand	Admin,Supervisor	incidents
+Modules.Records.Application.Incidents.Review.Supplements.GetSupplementReviewQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	incidents
+Modules.Records.Application.Incidents.Review.Supplements.GetSupplementsAwaitingReviewQuery	Admin,Supervisor	incidents
+Modules.Records.Application.Incidents.Review.Supplements.ReturnSupplementCommand	Admin,Supervisor	incidents
+Modules.Records.Application.Incidents.Review.Supplements.SubmitSupplementForReviewCommand	Admin,Investigator,Officer,Records,Supervisor	records
+Modules.Records.Application.Incidents.Review.Supplements.WithdrawSupplementReviewCommand	Admin,Investigator,Officer,Records,Supervisor	records
 Modules.Records.Application.Involvements.Commands.LinkLocationInvolvement.LinkLocationInvolvementCommand	Admin,Investigator,Officer,Records,Supervisor	records
 Modules.Records.Application.Involvements.Commands.LinkNameInvolvement.LinkNameInvolvementCommand	Admin,Investigator,Officer,Records,Supervisor	records
 Modules.Records.Application.Involvements.Commands.LinkPropertyInvolvement.LinkPropertyInvolvementCommand	Admin,Investigator,Officer,Records,Supervisor	records

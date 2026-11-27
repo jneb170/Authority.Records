@@ -38,6 +38,21 @@ public sealed class GetNarrativesByOwnerHandler
             select new { narrative, link.IsSupplement };
 
         var results = await query.ToListAsync(cancellationToken);
-        return results.Select(r => r.narrative.ToDto() with { IsSupplement = r.IsSupplement }).ToList();
+
+        // A supplement's review state, from its link (1.1 PR 6): the aggregate, so a screen never offers a change the
+        // save-time freeze would refuse.
+        var supplementIds = results.Where(r => r.IsSupplement).Select(r => r.narrative.Id).ToList();
+        var reviewStates = supplementIds.Count == 0
+            ? new Dictionary<Guid, string>()
+            : await _dbContext.NarrativeLinks.AsNoTracking()
+                .Where(l => l.OwnerType == request.OwnerType && l.OwnerId == request.OwnerId && l.IsSupplement && supplementIds.Contains(l.NarrativeId))
+                .Select(l => new { l.NarrativeId, l.ReviewStatus })
+                .ToDictionaryAsync(l => l.NarrativeId, l => l.ReviewStatus, cancellationToken);
+
+        return results.Select(r => r.narrative.ToDto() with
+        {
+            IsSupplement = r.IsSupplement,
+            SupplementReviewStatus = r.IsSupplement ? reviewStates.GetValueOrDefault(r.narrative.Id) : null,
+        }).ToList();
     }
 }

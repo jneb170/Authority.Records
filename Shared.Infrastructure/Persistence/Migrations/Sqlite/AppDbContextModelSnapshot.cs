@@ -5341,6 +5341,15 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                         .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("ApprovalWasSelf")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime?>("ApprovedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("ApprovedByUserId")
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("TEXT");
 
@@ -5382,6 +5391,13 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                         .HasMaxLength(20)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("ReviewStatus")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("NotRequired");
+
                     b.Property<byte[]>("RowVersion")
                         .IsConcurrencyToken()
                         .IsRequired()
@@ -5393,6 +5409,8 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                     b.HasKey("Id");
 
                     b.HasIndex("OwnerType", "OwnerId");
+
+                    b.HasIndex("ReviewStatus", "OwnerType");
 
                     b.HasIndex("NarrativeId", "OwnerType", "OwnerId")
                         .IsUnique();
@@ -8384,6 +8402,80 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                         .HasForeignKey("NameId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.NarrativeLink", b =>
+                {
+                    b.OwnsMany("Modules.Records.Domain.Entities.SupplementReview", "SupplementReviews", b1 =>
+                        {
+                            b1.Property<Guid>("Id")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("Comments")
+                                .HasMaxLength(2000)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<DateTime?>("DecidedAtUtc")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<Guid?>("DecidedByUserId")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<bool>("IsSelfApproval")
+                                .HasColumnType("INTEGER");
+
+                            b1.Property<Guid>("NarrativeLinkId")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("Outcome")
+                                .IsRequired()
+                                .HasMaxLength(20)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<DateTime>("SubmittedAtUtc")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<Guid>("SubmittedByUserId")
+                                .HasColumnType("TEXT");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("NarrativeLinkId", "SubmittedAtUtc");
+
+                            b1.ToTable("SupplementReviews", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("NarrativeLinkId");
+                        });
+
+                    b.OwnsMany("Modules.Records.Domain.Entities.SupplementWriter", "SupplementWriters", b1 =>
+                        {
+                            b1.Property<Guid>("Id")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<DateTime>("FirstChangedAtUtc")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<Guid>("NarrativeLinkId")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<Guid>("UserId")
+                                .HasColumnType("TEXT");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("NarrativeLinkId", "UserId")
+                                .IsUnique();
+
+                            b1.ToTable("SupplementWriters", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("NarrativeLinkId");
+                        });
+
+                    b.Navigation("SupplementReviews");
+
+                    b.Navigation("SupplementWriters");
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.Organization.Personnel", b =>

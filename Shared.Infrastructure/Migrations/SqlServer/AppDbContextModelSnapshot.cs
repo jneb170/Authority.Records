@@ -5331,6 +5331,15 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<bool>("ApprovalWasSelf")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime?>("ApprovedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("ApprovedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
 
@@ -5372,6 +5381,13 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)");
 
+                    b.Property<string>("ReviewStatus")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasDefaultValue("NotRequired");
+
                     b.Property<byte[]>("RowVersion")
                         .IsRequired()
                         .HasColumnType("varbinary(max)");
@@ -5382,6 +5398,8 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                     b.HasKey("Id");
 
                     b.HasIndex("OwnerType", "OwnerId");
+
+                    b.HasIndex("ReviewStatus", "OwnerType");
 
                     b.HasIndex("NarrativeId", "OwnerType", "OwnerId")
                         .IsUnique();
@@ -8370,6 +8388,80 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                         .HasForeignKey("NameId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.NarrativeLink", b =>
+                {
+                    b.OwnsMany("Modules.Records.Domain.Entities.SupplementReview", "SupplementReviews", b1 =>
+                        {
+                            b1.Property<Guid>("Id")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<string>("Comments")
+                                .HasMaxLength(2000)
+                                .HasColumnType("nvarchar(2000)");
+
+                            b1.Property<DateTime?>("DecidedAtUtc")
+                                .HasColumnType("datetime2");
+
+                            b1.Property<Guid?>("DecidedByUserId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<bool>("IsSelfApproval")
+                                .HasColumnType("bit");
+
+                            b1.Property<Guid>("NarrativeLinkId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<string>("Outcome")
+                                .IsRequired()
+                                .HasMaxLength(20)
+                                .HasColumnType("nvarchar(20)");
+
+                            b1.Property<DateTime>("SubmittedAtUtc")
+                                .HasColumnType("datetime2");
+
+                            b1.Property<Guid>("SubmittedByUserId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("NarrativeLinkId", "SubmittedAtUtc");
+
+                            b1.ToTable("SupplementReviews", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("NarrativeLinkId");
+                        });
+
+                    b.OwnsMany("Modules.Records.Domain.Entities.SupplementWriter", "SupplementWriters", b1 =>
+                        {
+                            b1.Property<Guid>("Id")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<DateTime>("FirstChangedAtUtc")
+                                .HasColumnType("datetime2");
+
+                            b1.Property<Guid>("NarrativeLinkId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<Guid>("UserId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("NarrativeLinkId", "UserId")
+                                .IsUnique();
+
+                            b1.ToTable("SupplementWriters", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("NarrativeLinkId");
+                        });
+
+                    b.Navigation("SupplementReviews");
+
+                    b.Navigation("SupplementWriters");
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.Organization.Personnel", b =>
