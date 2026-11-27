@@ -15,12 +15,14 @@ public sealed class MergeNamesHandler : IRequestHandler<MergeNamesCommand, Merge
     private readonly IApplicationDbContext _db;
     private readonly ITenantProvider _tenantProvider;
     private readonly IModificationContext _modificationContext;
+    private readonly ICurrentUserContext _currentUser;
 
-    public MergeNamesHandler(IApplicationDbContext db, ITenantProvider tenantProvider, IModificationContext modificationContext)
+    public MergeNamesHandler(IApplicationDbContext db, ITenantProvider tenantProvider, IModificationContext modificationContext, ICurrentUserContext currentUser)
     {
         _db = db;
         _tenantProvider = tenantProvider;
         _modificationContext = modificationContext;
+        _currentUser = currentUser;
     }
 
     public async Task<MergeNamesResult> Handle(MergeNamesCommand request, CancellationToken cancellationToken)
@@ -129,6 +131,25 @@ public sealed class MergeNamesHandler : IRequestHandler<MergeNamesCommand, Merge
             involvement.MoveToName(retiredId, survivorId, merge.Id, null, userId);
             merge.Record(NameMergeEntryKinds.Involvement, involvement.Id);
             reportLinks++;
+        }
+
+        // Owners recorded on property involvements (D11), current ones only, in every agency, as
+        // for the person involvements above. An owner is not a role, so nothing can be listed twice.
+        // Only the reviewer's agency's are counted in the result: the preview shows no other
+        // agency's count (#118), and a count here would tell the reviewer another agency's report
+        // names the person.
+        var owned = await _db.PropertyInvolvements
+            .IgnoreQueryFilters([QueryFilterNames.Agency])
+            .Where(i => i.JurisdictionId == jurisdictionId && i.OwnerNameId == retiredId)
+            .ToListAsync(cancellationToken);
+        var countOwners = _currentUser.HasPermission(Permissions.PropertyRead);
+        var readableReports = _db.Access.ReadableReportTypes;
+        foreach (var involvement in owned)
+        {
+            involvement.MoveOwnerLink(retiredId, survivorId, merge.Id, null, userId);
+            merge.Record(NameMergeEntryKinds.PropertyOwner, involvement.Id);
+            if (involvement.AgencyId == reviewerAgencyId && countOwners && readableReports.Contains(involvement.OwnerType))
+                reportLinks++;
         }
 
         // NIBRS victims and offenders. A segment stays when the incident already lists the survivor

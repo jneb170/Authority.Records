@@ -212,6 +212,9 @@ public static class NameMergeEntryKinds
     public const string CaseFiling = "CaseFiling";
     public const string Involvement = "Involvement";
 
+    /// <summary>The owner on a property involvement (roadmap 1.10, D11).</summary>
+    public const string PropertyOwner = "PropertyOwner";
+
     /// <summary>An incident's NIBRS victim moved to the survivor. Detail holds the incident's id.</summary>
     public const string IncidentVictim = "IncidentVictim";
 
@@ -236,7 +239,7 @@ public static class NameMergeEntryKinds
     public static readonly IReadOnlyList<string> All =
     [
         Field, ProfileItem, AddedAlias, AddedDateOfBirth, RemovedDateOfBirth,
-        Arrest, Citation, CaseFiling, Involvement, IncidentVictim, IncidentOffender, Mugshot, EmployerReference, ProtectionOrderParty
+        Arrest, Citation, CaseFiling, Involvement, PropertyOwner, IncidentVictim, IncidentOffender, Mugshot, EmployerReference, ProtectionOrderParty
     ];
 
     public static bool IsSupported(string? kind) => kind is not null && All.Contains(kind);

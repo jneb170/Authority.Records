@@ -1,0 +1,10 @@
+@* Printed instead of the record page when the page is printed from the browser (1.7). *@
+<div class="print-use-report" aria-hidden="true">
+    <p><strong>This page is not a printable copy of the record.</strong></p>
+    <p>Use <strong>Print report</strong> on the @RecordName page: the report is logged, and carries your agency's
+        handling marking and its output number on every page.</p>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string RecordName { get; set; } = "";
+}
