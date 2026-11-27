@@ -1,0 +1,226 @@
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Incidents.Commands.UpdateIncidentDetails;
+using Modules.Records.Application.Incidents.Nibrs.Commands;
+using Modules.Records.Application.Incidents.Review.Commands;
+using Modules.Records.Application.Narratives.Commands.CreateNarrative;
+using Modules.Records.Application.Nibrs.Arrestees;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Common.Nibrs;
+using Modules.Records.Domain.Entities;
+
+namespace Infrastructure.IntegrationTests.Review;
+
+/// <summary>
+/// An approved report changes only in an amendment (roadmap 1.1 PR 3c), whichever command writes it: the save-time
+/// freeze refuses every change to what the report says by a user without an open amendment
+/// (<c>incident.amendment.required</c>), most of them commands that never take the report's lock. In an amendment the
+/// same change is saved and noted on it. What is not an amendment (an arrest link's reporting flag) needs none. Property on the report is in <c>PropertyOnReportsFlowTests</c>.
+/// </summary>
+public sealed partial class IncidentReviewFlowTests
+{
+    /// <summary>The robbery of <see cref="SubmittedRobberyWithArrestAsync"/>, approved by the sergeant.</summary>
+    private async Task<(Guid IncidentId, Guid ArrestId)> ApprovedRobberyWithArrestAsync(Func<Guid, Task>? beforeSubmit = null)
+    {
+        var (incidentId, arrestId) = await SubmittedRobberyWithArrestAsync(beforeSubmit);
+        Guid reviewId;
+        await using (var db = CreateDb())
+        {
+            var incident = await db.Incidents.IgnoreQueryFilters().AsNoTracking().SingleAsync(i => i.Id == incidentId);
+            reviewId = incident.PendingReview!.Id;
+        }
+
+        ActAsSergeant();
+        await Send(new ApproveIncidentReportCommand(incidentId, reviewId));
+        return (incidentId, arrestId);
+    }
+
+    private static void AmendmentRequired(DomainException ex) => Assert.Equal("incident.amendment.required", ex.Code);
+
+    /// <summary>
+    /// Refused for want of an amendment: by the freeze, or first by the report's lock, which a write that needs it can't
+    /// have (a plain lock on an approved report is refused) or which another user holds in their amendment.
+    /// </summary>
+    private static void Refused(DomainException ex) =>
+        Assert.Contains(ex.Code, new[] { "incident.amendment.required", "record.lock.required", "record.lock.ownership" });
+
+    [Fact]
+    public async Task Without_an_amendment_no_write_changes_an_approved_report()
+    {
+        var chargeId = await AddChargeAsync("ROBBERY");
+        var lineId = Guid.Empty;
+        var (incidentId, _) = await ApprovedRobberyWithArrestAsync(async id =>
+            lineId = await Send(new AddTexasSexOffenseCommand(id, new TexasSexOffenseLine(1, 1, ["02"], null))));
+
+        // The author, and a supervisor: neither holds an amendment.
+        foreach (var act in new Action[] { ActAsOfficer, ActAsSergeant })
+        {
+            act();
+            Refused(await Assert.ThrowsAsync<DomainException>(() => Send(new SetIncidentCargoTheftCommand(incidentId, true))));
+            Refused(await Assert.ThrowsAsync<DomainException>(() => Send(new SaveIncidentOffenseCommand(incidentId, null, "290",
+                new IncidentOffenseDetails { AttemptedCompleted = "C", OffenderSuspectedOfUsing = ["N"], BiasMotivations = ["88"], LocationType = "13" }))));
+            Refused(await Assert.ThrowsAsync<DomainException>(() => Send(new SetTexasFamilyViolenceCommand(incidentId, true))));
+            Refused(await Assert.ThrowsAsync<DomainException>(() =>
+                Send(new UpdateTexasSexOffenseCommand(incidentId, lineId, new TexasSexOffenseLine(1, 1, ["04"], null)))));
+            Refused(await Assert.ThrowsAsync<DomainException>(() => Send(new RemoveTexasSexOffenseCommand(incidentId, lineId))));
+            // A charge is linked without the report's lock: the freeze is what refuses it.
+            AmendmentRequired(await Assert.ThrowsAsync<DomainException>(() =>
+                Send(new Modules.Records.Application.Charges.Commands.LinkChargeToIncident.LinkChargeToIncidentCommand(incidentId, chargeId))));
+            Refused(await Assert.ThrowsAsync<DomainException>(() => Send(new UpdateIncidentDetailsCommand(incidentId, Details("changed")))));
+        }
+
+        await using var db = CreateDb();
+        var unchanged = await db.Incidents.IgnoreQueryFilters().AsNoTracking().SingleAsync(i => i.Id == incidentId);
+        Assert.Equal(ReviewStatuses.Approved, unchanged.ReviewStatus);
+        Assert.Null(unchanged.TexasFamilyViolenceOverride);
+        Assert.Equal("02", Assert.Single(Assert.Single(unchanged.TexasSexOffenses).CodeList));
+        Assert.Empty(unchanged.Amendments);
+        Assert.False(await db.IncidentChargeLinks.AnyAsync(l => l.IncidentId == incidentId && l.ChargeId == chargeId));
+    }
+
+    [Fact]
+    public async Task In_an_amendment_the_same_writes_are_saved_and_noted_on_it()
+    {
+        var (incidentId, _) = await ApprovedRobberyWithArrestAsync();
+        ActAsOfficer();
+        var amendmentId = await Send(new StartIncidentAmendmentCommand(incidentId, "Add the cargo theft the DA noted."));
+
+        await Send(new SetIncidentCargoTheftCommand(incidentId, true));
+        await Send(new SetTexasFamilyViolenceCommand(incidentId, true));
+
+        await using var db = CreateDb();
+        var stored = await db.Incidents.IgnoreQueryFilters().AsNoTracking().SingleAsync(i => i.Id == incidentId);
+        Assert.True(stored.TexasFamilyViolenceOverride);
+        var amendment = Assert.Single(stored.Amendments);
+        Assert.Equal(amendmentId, amendment.Id);
+        Assert.NotNull(amendment.FirstChangedAtUtc);
+        Assert.True(stored.ChangedAfterApproval);
+        Assert.Equal(ReviewStatuses.Approved, stored.ReviewStatus);
+
+        // Another user's write is not covered by the officer's amendment.
+        ActAsSergeant();
+        Refused(await Assert.ThrowsAsync<DomainException>(() => Send(new SetIncidentCargoTheftCommand(incidentId, false))));
+    }
+
+    [Fact]
+    public async Task Holding_the_lock_without_an_amendment_the_freeze_still_refuses_the_change()
+    {
+        // However the lock came to be held without one (a lock taken before enforcement, a path not yet known), the
+        // freeze checks the amendment itself, on the aggregate.
+        var (incidentId, _) = await ApprovedRobberyWithArrestAsync();
+        await using (var db = CreateDb())
+            await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == incidentId)
+                .ExecuteUpdateAsync(u => u.SetProperty(i => i.LockedByUserId, Officer).SetProperty(i => i.LockedAtUtc, DateTime.UtcNow));
+
+        ActAsOfficer();
+        AmendmentRequired(await Assert.ThrowsAsync<DomainException>(() => Send(new SetIncidentCargoTheftCommand(incidentId, true))));
+        AmendmentRequired(await Assert.ThrowsAsync<DomainException>(() => Send(new SetTexasFamilyViolenceCommand(incidentId, true))));
+        AmendmentRequired(await Assert.ThrowsAsync<DomainException>(() => Send(new UpdateIncidentDetailsCommand(incidentId, Details("changed")))));
+        AmendmentRequired(await Assert.ThrowsAsync<DomainException>(() => Send(new SaveIncidentOffenseCommand(incidentId, null, "290",
+            new IncidentOffenseDetails { AttemptedCompleted = "C", OffenderSuspectedOfUsing = ["N"], BiasMotivations = ["88"], LocationType = "13" }))));
+        AmendmentRequired(await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new AddTexasSexOffenseCommand(incidentId, new TexasSexOffenseLine(1, 1, ["02"], null)))));
+    }
+
+    [Fact]
+    public async Task Sent_back_for_approval_by_an_amendment_the_report_keeps_its_narratives_and_cannot_close()
+    {
+        await SetAsync(ConfigurationKeys.ReportAmendmentMode, ReportAmendmentModes.RequiresReapproval);
+        var (incidentId, _) = await ApprovedRobberyWithArrestAsync(async id =>
+            await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, id, "Initial report", "Text")));
+        Guid narrativeId;
+        await using (var links = CreateDb())
+            narrativeId = await links.NarrativeLinks.AsNoTracking().IgnoreQueryFilters()
+                .Where(l => l.OwnerId == incidentId && l.OwnerType == NarrativeOwnerTypes.Incident).Select(l => l.NarrativeId).SingleAsync();
+
+        ActAsOfficer();
+        await Send(new StartIncidentAmendmentCommand(incidentId, "Add the cargo theft."));
+        await Send(new SetIncidentCargoTheftCommand(incidentId, true));
+        await using (var db = CreateDb())
+            Assert.Equal(ReviewStatuses.Amended, (await db.Incidents.IgnoreQueryFilters().AsNoTracking().SingleAsync(i => i.Id == incidentId)).ReviewStatus);
+
+        // Amended, it is back in review, but the narratives approved with it stay as approved.
+        await Send(new Modules.Records.Application.Narratives.Commands.AcquireNarrativeLock.AcquireNarrativeLockCommand(narrativeId));
+        var edited = await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new Modules.Records.Application.Narratives.Commands.UpdateNarrativeContent.UpdateNarrativeContentCommand(narrativeId, "Initial report", "Changed")));
+        Assert.Equal("incident.narrative.approved", edited.Code);
+        var added = await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incidentId, "Later", "More.")));
+        Assert.Equal("incident.narrative.approved", added.Code);
+
+        // It needs approval again before it closes.
+        await Assert.ThrowsAsync<DomainException>(() => Send(new Modules.Records.Application.Incidents.Commands.CloseIncident.CloseIncidentCommand(incidentId)));
+
+        await using var check = CreateDb();
+        Assert.Equal("Text", (await check.Narratives.IgnoreQueryFilters().AsNoTracking().SingleAsync(n => n.Id == narrativeId)).Content);
+        var stored = await check.Incidents.IgnoreQueryFilters().AsNoTracking().SingleAsync(i => i.Id == incidentId);
+        Assert.Equal(RecordStatus.Open, stored.Status);
+        // One move to Amended, audited once.
+        Assert.Single(await check.AuditLogReadModels.AsNoTracking()
+            .Where(a => a.AggregateId == incidentId && a.Message.StartsWith("Changed in an amendment after approval")).ToListAsync());
+    }
+
+    [Fact]
+    public async Task Re_approval_follows_the_setting_as_each_change_is_saved()
+    {
+        var (incidentId, _) = await ApprovedRobberyWithArrestAsync();
+        ActAsOfficer();
+        await Send(new StartIncidentAmendmentCommand(incidentId, "Add the cargo theft."));
+        await Send(new SetIncidentCargoTheftCommand(incidentId, true));
+
+        // The agency starts requiring re-approval while the amendment is open: its next change sends the report back.
+        await SetAsync(ConfigurationKeys.ReportAmendmentMode, ReportAmendmentModes.RequiresReapproval);
+        await Send(new SetTexasFamilyViolenceCommand(incidentId, true));
+
+        await using var db = CreateDb();
+        Assert.Equal(ReviewStatuses.Amended, (await db.Incidents.IgnoreQueryFilters().AsNoTracking().SingleAsync(i => i.Id == incidentId)).ReviewStatus);
+    }
+
+    [Fact]
+    public async Task Where_the_agency_no_longer_requires_approval_an_amendment_sends_nothing_back()
+    {
+        var (incidentId, _) = await ApprovedRobberyWithArrestAsync();
+        await SetAsync(ConfigurationKeys.ReportAmendmentMode, ReportAmendmentModes.RequiresReapproval);
+        await SetAsync(ConfigurationKeys.ReportApprovalRequired, ReportApprovalTypes.None);
+
+        ActAsOfficer();
+        await Send(new StartIncidentAmendmentCommand(incidentId, "Add the cargo theft."));
+        await Send(new SetIncidentCargoTheftCommand(incidentId, true));
+
+        // Nobody would review it: the change is recorded on the amendment, and the report stays approved.
+        await using var db = CreateDb();
+        var stored = await db.Incidents.IgnoreQueryFilters().AsNoTracking().SingleAsync(i => i.Id == incidentId);
+        Assert.Equal(ReviewStatuses.Approved, stored.ReviewStatus);
+        Assert.True(stored.ChangedAfterApproval);
+    }
+
+    [Fact]
+    public async Task An_approved_reports_narratives_stay_fixed_and_what_is_not_an_amendment_needs_none()
+    {
+        var (incidentId, arrestId) = await ApprovedRobberyWithArrestAsync(async id =>
+            await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, id, "Initial report", "Text")));
+        Guid narrativeId;
+        await using (var links = CreateDb())
+            narrativeId = await links.NarrativeLinks.AsNoTracking().IgnoreQueryFilters()
+                .Where(l => l.OwnerId == incidentId && l.OwnerType == NarrativeOwnerTypes.Incident).Select(l => l.NarrativeId).SingleAsync();
+
+        ActAsOfficer();
+        await Send(new StartIncidentAmendmentCommand(incidentId, "Correct the narrative."));
+        // Taking a narrative's lock changes nothing the report says; editing the narrative would, even in an amendment.
+        await Send(new Modules.Records.Application.Narratives.Commands.AcquireNarrativeLock.AcquireNarrativeLockCommand(narrativeId));
+        var edited = await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new Modules.Records.Application.Narratives.Commands.UpdateNarrativeContent.UpdateNarrativeContentCommand(narrativeId, "Initial report", "Changed")));
+        Assert.Equal("incident.narrative.approved", edited.Code);
+
+        // Whether a linked arrest is reported is the arrest link's, not what the report says. (An exceptional clearance,
+        // made through the report's case, is covered with the arrest link in IncidentReviewFlowTests.)
+        ActAsSergeant();
+        await Send(new SetArrestLinkReportingCommand(arrestId, incidentId, false));
+
+        await using var db = CreateDb();
+        var stored = await db.Incidents.IgnoreQueryFilters().AsNoTracking().SingleAsync(i => i.Id == incidentId);
+        Assert.Equal(ReviewStatuses.Approved, stored.ReviewStatus);
+        Assert.False((await db.IncidentArrestLinks.AsNoTracking().SingleAsync(l => l.ArrestId == arrestId)).ReportAsArrestee);
+        Assert.Equal("Text", (await db.Narratives.IgnoreQueryFilters().AsNoTracking().SingleAsync(n => n.Id == narrativeId)).Content);
+    }
+}

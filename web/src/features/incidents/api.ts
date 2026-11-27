@@ -224,6 +224,9 @@ export const saveIncident = (id: string, body: UpdateIncidentRequest) =>
 export const startAmendment = (id: string, reason: string) =>
   unwrap(() => api.POST('/api/v1/incidents/{id}/amendments', { params: { path: { id } }, body: { reason } }));
 
+/** A plain lock on an approved report, refused (1.1 PR 3c): editing it needs a reason (`startAmendment`). */
+export const amendmentRequiredCode = 'incident.amendment.required';
+
 export const incidentLockRoutes = (id: string) => ({
   acquire: () => unwrap(() => api.POST('/api/v1/incidents/{id}/lock', { params: { path: { id } } })),
   renew: () => unwrap(() => api.POST('/api/v1/incidents/{id}/lock/renew', { params: { path: { id } } })),
