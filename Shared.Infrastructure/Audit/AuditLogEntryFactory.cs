@@ -276,6 +276,29 @@ internal static class AuditLogEntryFactory
                 $"Module {name} switched {(module.IsEnabled ? "on" : "off")}.");
         }
 
+        // Picklist changes (roadmap 1.26): which item, of which picklist, and what it was before.
+        if (domainEvent is PicklistItemCreatedDomainEvent itemCreated)
+            return new AuditLogMetadata("Information", "Picklist", "Created",
+                $"Picklist {itemCreated.PicklistType}: item \"{itemCreated.Value}\" added as \"{itemCreated.Label}\".");
+        if (domainEvent is PicklistItemUpdatedDomainEvent itemUpdated)
+            return new AuditLogMetadata("Information", "Picklist", "Updated", itemUpdated.PicklistType is null
+                ? $"Picklist item relabelled \"{itemUpdated.Label}\", order {itemUpdated.SortOrder}."
+                : itemUpdated.PreviousLabel is not null
+                    ? $"Picklist {itemUpdated.PicklistType}: item \"{itemUpdated.Value}\" relabelled from \"{itemUpdated.PreviousLabel}\" to \"{itemUpdated.Label}\"."
+                    : $"Picklist {itemUpdated.PicklistType}: item \"{itemUpdated.Value}\" moved from order {itemUpdated.PreviousSortOrder} to {itemUpdated.SortOrder}.");
+        if (domainEvent is PicklistItemDeactivatedDomainEvent itemOff)
+            return new AuditLogMetadata("Warning", "Picklist", "Deactivated", itemOff.PicklistType is null
+                ? "Picklist item switched off."
+                : $"Picklist {itemOff.PicklistType}: item \"{itemOff.Value}\" (\"{itemOff.Label}\") switched off.");
+        if (domainEvent is PicklistItemActivatedDomainEvent itemOn)
+            return new AuditLogMetadata("Information", "Picklist", "Activated", itemOn.PicklistType is null
+                ? "Picklist item switched on."
+                : $"Picklist {itemOn.PicklistType}: item \"{itemOn.Value}\" (\"{itemOn.Label}\") switched on.");
+        if (domainEvent is PicklistSettingChangedDomainEvent required)
+            return new AuditLogMetadata("Warning", "Picklist", "Updated",
+                $"Picklist {required.PicklistType}: a value is {(required.IsRequired ? "now required" : "no longer required")}"
+                + $" (was {(required.PreviousIsRequired == true ? "required" : "optional")}).");
+
         // The agency's structure (1.3): units, shifts and assignments name what changed.
         if (domainEvent is OrgUnitChangedDomainEvent unit)
         {

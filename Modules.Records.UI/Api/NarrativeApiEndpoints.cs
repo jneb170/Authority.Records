@@ -41,6 +41,9 @@ public static class NarrativeApiEndpoints
         narratives.MapPost("/{id:guid}/restore", RestoreAsync).Produces<NarrativeDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Restore a deleted narrative");
 
+        narratives.MapGet("/{id:guid}/lock", GetLockAsync).Produces<RecordLockResponse>()
+            .WithSummary("The narrative's edit lock as it stands, without taking it")
+            .WithDescription("Who holds a live lock, whether you may take it over now, and who took your own lock over while they still hold it: the lock refusal's answers, read without taking, renewing or changing anything.");
         narratives.MapPost("/{id:guid}/lock", AcquireLockAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Acquire the narrative's edit lock");
         narratives.MapPost("/{id:guid}/lock/renew", RenewLockAsync).Produces(StatusCodes.Status204NoContent)
@@ -77,8 +80,11 @@ public static class NarrativeApiEndpoints
     private static Task<IResult> ReleaseLockAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
         ApiRecordWrites.SendAsync(new ReleaseNarrativeLockCommand(id), Locked(id, sender), sender, users, user, ct);
 
-    private static Task<IResult> TakeOverLockAsync(Guid id, ReasonRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
-        ApiRecordWrites.SendAsync(new TakeOverNarrativeLockCommand(id, request.Reason ?? string.Empty), Locked(id, sender), sender, users, user, ct);
+    private static Task<IResult> GetLockAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ApiRecordWrites.LockStatusAsync(Locked(id, sender), sender, users, user, ct);
+
+    private static Task<IResult> TakeOverLockAsync(Guid id, TakeOverRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ApiRecordWrites.SendAsync(new TakeOverNarrativeLockCommand(id, request.Reason ?? string.Empty, request.ExpectedHolderUserId), Locked(id, sender), sender, users, user, ct);
 
     /// <summary>A change, then the narrative read back (204 for a role that may change narratives but not read them).</summary>
     private static Task<IResult> ChangeAsync(IRequest command, Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>

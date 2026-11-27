@@ -45,8 +45,11 @@ internal static class LockTakeover
     /// takeover answers with. <c>CanTakeOverRecordLockQuery</c> runs the same checks, so the advice a lock refusal
     /// gives and the takeover itself agree. The take-over command's permission is the pipeline's, checked before.
     /// </summary>
+    /// <param name="expectedHolderUserId">The holder the caller was shown, if any (1.25 PR 7): refused as a conflict
+    /// (<see cref="ConflictCode"/>) when another user holds the lock by now, so a takeover offered for one holder
+    /// never takes the lock from another.</param>
     public static async Task<LockTakeoverGrant> EnsureAllowedAsync<T>(
-        T record, LockTakeoverServices services, CancellationToken cancellationToken)
+        T record, LockTakeoverServices services, Guid? expectedHolderUserId, CancellationToken cancellationToken)
         where T : LockableAggregateRoot<T>
     {
         var (db, tenant, _, currentUser, users) = services;
@@ -65,6 +68,14 @@ internal static class LockTakeover
             ? await LockTimeoutResolver.ResolveAsync(
                 db, agencyId, ConfigurationKeys.NarrativeLockTimeoutSeconds, ConfigurationKeys.DefaultNarrativeLockTimeoutSeconds, cancellationToken)
             : await LockTimeoutResolver.ResolveAsync(db, agencyId, cancellationToken);
+
+        // The holder the caller was shown, checked before the rules that depend on who holds the lock (their agency),
+        // so a screen that named another holder is told to reload, not refused for a holder it never showed. A lock
+        // that is free by now is left to the record's own rule (record.lock.takeover.free).
+        if (expectedHolderUserId is { } expected && record.GetActiveLockHolder(lockTimeout) is { } holderNow && holderNow != expected)
+            throw new DomainException(
+                ConflictCode,
+                "Someone else holds this lock now, not the user you were shown. Reload to see who holds it, then try again.");
 
         switch (record)
         {

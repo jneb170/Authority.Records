@@ -1,0 +1,110 @@
+@* The dashboard's report review queues (roadmap 1.1): reports waiting for this reviewer, and reports returned to this
+   author. Each is the query the API's queue routes send, so who sees which report is the server's answer. *@
+@using Modules.Records.Application.Incidents.Review.Queries
+@inject IIncidentReviewService Reviews
+@inject IAgencyClock Clock
+@inject ICurrentUserContext CurrentUser
+
+@if (_awaiting is { Items.Count: > 0 } || _returned is { Items.Count: > 0 } || _error is not null)
+{
+    <section class="dashboard-section mb-4 review-queues" aria-labelledby="review-queues-title">
+        <div class="dashboard-section-header">
+            <div>
+                <div class="dashboard-section-kicker">Report review</div>
+                <h5 id="review-queues-title" class="dashboard-section-title mb-0">Reports needing you</h5>
+            </div>
+        </div>
+        <div class="dashboard-section-body">
+            <StatusMessage Kind="error" Message="@_error" OnDismiss="() => _error = null" />
+
+            @if (_awaiting is { Items.Count: > 0 })
+            {
+                <h6 class="mt-1" id="review-awaiting-title">
+                    Awaiting my review <span class="badge text-bg-info">@_awaiting.TotalCount</span>
+                </h6>
+                <div class="table-responsive mb-3">
+                    <table class="table table-hover table-sm dashboard-table mb-0" aria-labelledby="review-awaiting-title">
+                        <thead class="table-light">
+                            <tr>
+                                <th scope="col">Report</th>
+                                <th scope="col">Description</th>
+                                <th scope="col">Submitted by</th>
+                                <th scope="col">Submitted</th>
+                                <th scope="col">NIBRS</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var item in _awaiting.Items)
+                            {
+                                <tr>
+                                    <td><a href="@($"incidents/{item.RecordNumber}")">@Identifier(item)</a></td>
+                                    <td class="text-truncate" style="max-width: 24rem;">@item.Description</td>
+                                    <td>@(item.SubmittedByName ?? "—")</td>
+                                    <td class="text-nowrap">@Clock.Format(item.SubmittedAtUtc, Clock.DateTimePattern, withZone: true)</td>
+                                    <td>@(item.NibrsErrorCount == 0 ? "No errors" : $"{item.NibrsErrorCount} error(s)")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+
+            @if (_returned is { Items.Count: > 0 })
+            {
+                <h6 class="mt-1" id="review-returned-title">
+                    Returned to me <span class="badge text-bg-warning">@_returned.TotalCount</span>
+                </h6>
+                <div class="table-responsive">
+                    <table class="table table-hover table-sm dashboard-table mb-0" aria-labelledby="review-returned-title">
+                        <thead class="table-light">
+                            <tr>
+                                <th scope="col">Report</th>
+                                <th scope="col">To fix</th>
+                                <th scope="col">Returned by</th>
+                                <th scope="col">Returned</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var item in _returned.Items)
+                            {
+                                <tr>
+                                    <td><a href="@($"incidents/{item.RecordNumber}")">@Identifier(item)</a></td>
+                                    <td>@(item.ReturnComments ?? "—")</td>
+                                    <td>@(item.ReturnedByName ?? "—")</td>
+                                    <td class="text-nowrap">@(item.ReturnedAtUtc is { } at ? Clock.Format(at, Clock.DateTimePattern, withZone: true) : "—")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+    </section>
+}
+
+@code {
+    private const int Shown = 10;
+
+    private Modules.Records.Application.Common.Paging.PagedResult<ReviewQueueItemDto>? _awaiting;
+    private Modules.Records.Application.Common.Paging.PagedResult<ReviewQueueItemDto>? _returned;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            // Each queue only for those its query allows, so a role without the permission isn't sent a refusal.
+            if (CurrentUser.HasPermission(Permissions.IncidentApprove))
+                _awaiting = await Reviews.GetAwaitingAsync(1, Shown);
+            if (CurrentUser.HasPermission(Permissions.IncidentWrite))
+                _returned = await Reviews.GetReturnedToMeAsync(1, Shown);
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private static string Identifier(ReviewQueueItemDto item) =>
+        string.IsNullOrWhiteSpace(item.IncidentNum) ? $"#{item.RecordNumber}" : item.IncidentNum;
+}

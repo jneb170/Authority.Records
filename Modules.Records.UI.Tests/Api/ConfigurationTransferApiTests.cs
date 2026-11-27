@@ -46,6 +46,9 @@ public sealed class ConfigurationTransferApiTests(ApiTestHost host) : IClassFixt
         var keys = document.GetProperty("settings").EnumerateArray().Select(s => s.GetProperty("key").GetString()).ToList();
         Assert.Contains(ConfigurationKeys.CaseStalledAfterDays, keys);
         Assert.Contains(ConfigurationKeys.AgencyState, keys); // required: always exported
+        // An administrator holds admin.picklists and admin.roles, so the file carries both sections.
+        var sections = document.GetProperty("sections").EnumerateArray().Select(s => s.GetString()).ToList();
+        Assert.Equal(["settings", "picklists", "roles"], sections);
 
         var preview = await ReadAsync(await b.PostAsync("/api/v1/configuration/import/preview", new { document }));
         Assert.True(preview.GetProperty("canImport").GetBoolean());
@@ -55,7 +58,6 @@ public sealed class ConfigurationTransferApiTests(ApiTestHost host) : IClassFixt
         var result = await ReadAsync(await b.PostAsync("/api/v1/configuration/import", new
         {
             document,
-            sections = new[] { "settings" },
             baseFingerprint = preview.GetProperty("baseFingerprint").GetString(),
         }));
         Assert.True(result.GetProperty("added").GetInt32() >= 1);
@@ -65,7 +67,6 @@ public sealed class ConfigurationTransferApiTests(ApiTestHost host) : IClassFixt
         var stale = await Problem.ReadAsync(await b.PostAsync("/api/v1/configuration/import", new
         {
             document,
-            sections = new[] { "settings" },
             baseFingerprint = preview.GetProperty("baseFingerprint").GetString(),
         }), HttpStatusCode.Conflict);
         Assert.Equal("configuration-changed", Problem.Code(stale));
@@ -88,7 +89,6 @@ public sealed class ConfigurationTransferApiTests(ApiTestHost host) : IClassFixt
         var refused = await Problem.ReadAsync(await admin.PostAsync("/api/v1/configuration/import", new
         {
             document,
-            sections = new[] { "settings" },
             baseFingerprint = preview.GetProperty("baseFingerprint").GetString(),
         }), HttpStatusCode.BadRequest);
         Assert.Contains("17", refused.GetProperty("errors").GetProperty(ConfigurationKeys.AdultCriminalAge)[0].GetString());
@@ -133,7 +133,6 @@ public sealed class ConfigurationTransferApiTests(ApiTestHost host) : IClassFixt
         await Problem.ReadAsync(await officer.PostAsync("/api/v1/configuration/import", new
         {
             document = new { format = "authority-records.agency-configuration", version = 1, sections = new[] { "settings" }, settings = Array.Empty<object>() },
-            sections = new[] { "settings" },
             baseFingerprint = "x",
         }), HttpStatusCode.Forbidden);
     }
