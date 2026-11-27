@@ -155,6 +155,25 @@ public sealed class RecordTimeBackfillTests : RecordTimeHarness
         Assert.Equal(("America/Phoenix", (short?)-420), (incident.TimeZoneId, incident.OccurredOnOffsetMinutes));
     }
 
+    // An agency whose setting predates IANA-only zones still holds a Windows id; the backfill stores the IANA id. (This
+    // was covered by the SQLite migration test that the 1.6D cutover deleted with the SQLite migration set.)
+    [Fact]
+    public async Task Backfill_StoresTheIanaZone_WhereTheAgencysSettingStillHoldsAWindowsId()
+    {
+        var arrest = await CreateArrestAsync(Local(2025, 7, 4, 14, 30));
+        await ForgetRecordTimesAsync();
+        await SetAgencyTimeZoneAsync("America/Chicago");
+        await Query(db => db.AgencyConfigurations.IgnoreQueryFilters()
+            .Where(c => c.Key == ConfigurationKeys.TimeZoneId)
+            .ExecuteUpdateAsync(s => s.SetProperty(c => c.Value, "Central Standard Time")));
+
+        await BackfillAsync();
+
+        arrest = await ArrestAsync(arrest.Id);
+        Assert.Equal(("America/Chicago", (short?)-300), (arrest.TimeZoneId, arrest.ArrestedAtOffsetMinutes));
+        Assert.Equal(Utc(2025, 7, 4, 19, 30), DateTime.SpecifyKind(arrest.ArrestedAtUtc!.Value, DateTimeKind.Utc));
+    }
+
     [Fact]
     public async Task Backfill_DoesNotTouchTheOldColumnsOrTheAuditStamps()
     {

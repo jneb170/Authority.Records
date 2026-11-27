@@ -185,6 +185,39 @@ public sealed class PostgresDatabaseStartupTests
         Assert.Equal("0", await host.UsersAsync());
     }
 
+    // A database EnsureCreated built before the cutover has every table but no history: migrating it would fail half way
+    // on the first CREATE TABLE. The start refuses it, and creates nothing in it (no history table).
+    [PostgresFact]
+    public async Task ADatabaseBuiltFromTheModel_BeforeTheCutover_IsRefused_AndLeftAsItWas()
+    {
+        await using var host = new ImportingStart();
+        await host.BuildFromTheModelAsync();
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(host.StartAsync);
+
+        Assert.Contains($"'{host.AppName}' (AppDbContext) has tables but no applied migrations", error.Message);
+        Assert.Equal("none", await host.ScalarAsync(host.AppName,
+            "SELECT coalesce(to_regclass('public.\"__EFMigrationsHistory\"')::text, 'none')"));
+    }
+
+    // Both contexts keep their history under one table name, so two connection strings that reach one database under
+    // different names (localhost and 127.0.0.1) show as the records' migration in the accounts' history. Stood in for
+    // here by writing that row, since the test server has one spelling.
+    [PostgresFact]
+    public async Task AnAccountsDatabase_HoldingTheRecordsMigrations_IsRefused_AsOneDatabaseUnderTwoNames()
+    {
+        await using var host = new ImportingStart();
+        await host.StartAsync();
+        var records = await host.ScalarAsync(host.AppName, "SELECT \"MigrationId\" FROM \"__EFMigrationsHistory\"");
+        await host.ExecuteAsync(host.AuthName,
+            $"INSERT INTO \"__EFMigrationsHistory\" VALUES ('{records}', '10.0.15')");
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(host.StartAsync);
+
+        Assert.Contains($"'{host.AuthName}' (AuthDbContext) holds AppDbContext's migrations", error.Message);
+        Assert.Contains("PostgresAuthConnection", error.Message);
+    }
+
     private sealed class ErrorLog : ILoggerProvider
     {
         public List<string> Messages { get; } = [];
@@ -252,6 +285,14 @@ public sealed class PostgresDatabaseStartupTests
         public string AuthName { get; }
 
         public Task StartAsync() => PostgresDatabaseStartup.PrepareAsync(_services, _configuration, NullLogger.Instance);
+
+        /// <summary>Both databases as a start before the cutover left them: built from the model, with no history.</summary>
+        public async Task BuildFromTheModelAsync()
+        {
+            using var scope = _services.CreateScope();
+            await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.EnsureCreatedAsync();
+            await scope.ServiceProvider.GetRequiredService<AuthDbContext>().Database.EnsureCreatedAsync();
+        }
 
         public async Task WriteFileAsync(string sql)
         {

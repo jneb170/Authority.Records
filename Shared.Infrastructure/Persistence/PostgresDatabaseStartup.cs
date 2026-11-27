@@ -13,7 +13,7 @@ namespace Shared.Infrastructure.Persistence;
 /// <summary>
 /// Brings both PostgreSQL databases to the model before the host serves anything (roadmap 1.6D,
 /// <c>Documents/specs/1.6D-postgresql.md</c>). Called from <c>Program</c> when
-/// <c>DefaultDatabaseProvider</c> is PostgreSQL, where the SQLite provider runs its migrations.
+/// <c>DefaultDatabaseProvider</c> is PostgreSQL; a SQLite test host builds its schema from the model instead.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -22,11 +22,12 @@ namespace Shared.Infrastructure.Persistence;
 /// image must start without it), so the two may start together.
 /// </para>
 /// <para>
-/// Then, for each context: while the PostgreSQL migration set is empty, which it is until the cutover,
-/// the schema is built from the model with <c>EnsureCreated</c>, as in the tests; once the set exists,
-/// <c>Migrate</c> applies it. Either creates a database that does not exist, so the role needs CREATEDB.
-/// A database that <c>EnsureCreated</c> built is refused once migrations exist (see
-/// <see cref="CreateOrMigrateAsync"/>): migrating it would fail half way.
+/// Then, for each context, it creates the database if it does not exist (so the role needs CREATEDB) and EF's empty
+/// history table, and <c>Migrate</c> applies the context's PostgreSQL migration set, which starts at the 1.6D cutover
+/// (<c>InitialPostgres</c>, <c>InitialPostgresAuth</c>). It refuses a database that <c>EnsureCreated</c> built before
+/// the cutover, since migrating it would fail half way, and one that holds the other context's migrations, which is one
+/// database reached under two names (see <see cref="CreateOrMigrateAsync"/>). Last, it checks that every table and
+/// column of the model is there.
 /// </para>
 /// <para>Errors and log lines name the setting, never the connection string, which carries the password.</para>
 /// </remarks>
@@ -49,8 +50,8 @@ public static class PostgresDatabaseStartup
         var app = Parse(configuration, isAuth: false);
         var auth = Parse(configuration, isAuth: true);
 
-        // Decision 2: two databases, as SQLite has two files. One database would give both contexts one
-        // migration history table, and EnsureCreated would skip the second context's tables.
+        // Decision 2: two databases, as SQLite had two files. One database would give both contexts one migration
+        // history table. Names that differ but reach one database are caught in CreateOrMigrateAsync.
         if (string.Equals(app.Host, auth.Host, StringComparison.OrdinalIgnoreCase)
             && app.Port == auth.Port
             && string.Equals(app.Database, auth.Database, StringComparison.Ordinal))
@@ -70,8 +71,8 @@ public static class PostgresDatabaseStartup
         var records = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var accounts = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
 
-        await CreateOrMigrateAsync(records, app.Database!, logger, cancellationToken);
-        await CreateOrMigrateAsync(accounts, auth.Database!, logger, cancellationToken);
+        await CreateOrMigrateAsync(records, app.Database!, accounts, logger, cancellationToken);
+        await CreateOrMigrateAsync(accounts, auth.Database!, records, logger, cancellationToken);
 
         // The demo's accounts, once, from its SQLite file (PR 4), and only while neither database holds a row: at the
         // cutover, or on any start after one that failed before the seeder ran, since a failed import commits nothing
@@ -238,12 +239,21 @@ public static class PostgresDatabaseStartup
         _ => false,
     };
 
-    private static async Task CreateOrMigrateAsync(DbContext db, string database, ILogger logger, CancellationToken cancellationToken)
+    private static async Task CreateOrMigrateAsync(
+        DbContext db, string database, DbContext other, ILogger logger, CancellationToken cancellationToken)
     {
         var context = db.GetType().Name;
-        if (db.Database.GetMigrations().Any())
+        if (!db.Database.GetMigrations().Any())
         {
-            if (!await IsNewAsync(db, cancellationToken) && !(await db.Database.GetAppliedMigrationsAsync(cancellationToken)).Any())
+            // Both contexts have had a PostgreSQL migration set since the 1.6D cutover; PostgresProviderWiringTests
+            // fails the build without one.
+            throw new InvalidOperationException($"{context} has no PostgreSQL migrations, so its database cannot be built.");
+        }
+
+        if (!await IsNewAsync(db, cancellationToken))
+        {
+            var applied = (await db.Database.GetAppliedMigrationsAsync(cancellationToken)).ToList();
+            if (applied.Count == 0)
             {
                 throw new InvalidOperationException(
                     $"The PostgreSQL database '{database}' ({context}) has tables but no applied migrations: it was built " +
@@ -251,44 +261,39 @@ public static class PostgresDatabaseStartup
                     "it and start again (on the demo, deploy.sh does this when it rolls back a cutover).");
             }
 
-            // EF's migrator learns whether its history table exists by reading it, and logs the read that fails on a
-            // new database as a failed command (an error) on every first start: the smoke job fails on any, and at the
-            // cutover it reads as a fault. So the database and the empty table come first, as Migrate would make
-            // them, and its read finds them.
-            var creator = db.GetService<IRelationalDatabaseCreator>();
-            if (!await creator.ExistsAsync(cancellationToken))
-                await creator.CreateAsync(cancellationToken);
-            await db.GetService<IHistoryRepository>().CreateIfNotExistsAsync(cancellationToken);
-
-            await db.Database.MigrateAsync(cancellationToken);
-            await RequireTheModelsTablesAsync(db, database, cancellationToken);
-            logger.LogInformation("PostgreSQL database {Database} ({Context}) is migrated.", database, context);
-            return;
+            // Both contexts keep their history in the same table name, so the two connection strings reaching one
+            // database (localhost and 127.0.0.1, say) shows as the other context's migrations here. Migrating would put
+            // this context's tables into the other's database.
+            if (applied.Intersect(other.Database.GetMigrations(), StringComparer.Ordinal).Any())
+            {
+                throw new InvalidOperationException(
+                    $"The PostgreSQL database '{database}' ({context}) holds {other.GetType().Name}'s migrations: " +
+                    $"ConnectionStrings:{DatabaseProviderResolver.PostgresAppConnectionStringName} and " +
+                    $"ConnectionStrings:{DatabaseProviderResolver.PostgresAuthConnectionStringName} reach one database " +
+                    "under different names. The records and the accounts need a database each " +
+                    "(Documents/specs/1.6D-postgresql.md, decision 2).");
+            }
         }
 
-        // Until the cutover there is no PostgreSQL migration set, so the schema comes from the model, as
-        // in the tests (Documents/specs/1.6D-postgresql.md, section 5). No database outside a test or a
-        // local demo runs PostgreSQL before then.
-        // EnsureCreated adds nothing to a database that already has tables, so a schema built by an earlier commit
-        // stays as it was; the check below refuses one that lacks a table or a column. That only happens to a local or
-        // test database, which is dropped and built again.
-        var created = await db.Database.EnsureCreatedAsync(cancellationToken);
+        // EF's migrator learns whether its history table exists by reading it, and logs the read that fails on a new
+        // database as a failed command (an error) on every first start: the smoke job fails on any, and at the cutover
+        // it reads as a fault. So the database and the empty table come first, as Migrate would make them, and its read
+        // finds them.
+        var creator = db.GetService<IRelationalDatabaseCreator>();
+        if (!await creator.ExistsAsync(cancellationToken))
+            await creator.CreateAsync(cancellationToken);
+        await db.GetService<IHistoryRepository>().CreateIfNotExistsAsync(cancellationToken);
+
+        await db.Database.MigrateAsync(cancellationToken);
         await RequireTheModelsTablesAsync(db, database, cancellationToken);
-        logger.LogWarning(
-            "PostgreSQL database {Database} ({Context}): {Outcome}. There is no PostgreSQL migration set yet (roadmap 1.6D).",
-            database, context,
-            created
-                ? "schema created from the model"
-                : "schema already present, with every table and column of the model; types and indexes are not " +
-                  "compared, so after a model change drop the database (run-local-demo.sh --fresh)");
+        logger.LogInformation("PostgreSQL database {Database} ({Context}) is migrated.", database, context);
     }
 
     /// <summary>
-    /// Refuses to start unless every table and column of the context's model is in the database. <c>EnsureCreated</c>
-    /// leaves a database that already has tables as it is, so without this the host would start on a schema built by an
-    /// earlier commit's model, on a database that belongs to something else, or, when the two connection strings name
-    /// one database in different words (<c>localhost</c> and <c>127.0.0.1</c>), with the records' tables and none of the
-    /// accounts', and fail only when a page reads what is missing. Column types are not compared.
+    /// Refuses to start unless every table and column of the context's model is in the database, after migrating: a
+    /// migration set that does not build the model (an empty migration regenerated on top of a snapshot that already held
+    /// the change, see the runbook's "Regenerating a migration"), or a database that belongs to something else, would
+    /// otherwise fail only when a page reads what is missing. Column types are not compared.
     /// </summary>
     public static async Task RequireTheModelsTablesAsync(DbContext db, string database, CancellationToken cancellationToken = default)
     {

@@ -368,15 +368,19 @@ dc stop app >/dev/null 2>&1
 TEST_DB_IMAGE="$busybox_image" dc up -d --no-deps db >/dev/null 2>&1 || true
 run_step deploy.yml deploy "Roll back (the visitor check failed)" TEST_DB_IMAGE="$busybox_image" DB_TRIES=5 || fail "rollback"
 check "$(revision)" s2 "s2 answers without a database"
-check_has "$(cat "$host/deploy-rollback.log")" "::warning::The PostgreSQL databases could not be returned" "the rollback warns about the databases"
+check_has "$(cat "$host/deploy-rollback.log")" "::error::The PostgreSQL databases could not be returned" "the rollback reports the databases as an error"
 check "$(app_db)" "$sqlite_before_cutover" "SQLite files as before"
+check "$(grep -v "^cluster " "$host/postgres-stale" 2>/dev/null | tr '\n' '|')" "authority_app|authority_auth|" "the databases the failed cutover created are noted"
 dc up -d --no-deps db >/dev/null 2>&1
 for i in $(seq 1 30); do psql_su 'SELECT 1' >/dev/null 2>&1 && break; sleep 1; done
-psql_su "DROP DATABASE authority_app WITH (FORCE)" >/dev/null
-psql_su "DROP DATABASE authority_auth WITH (FORCE)" >/dev/null
+check "$(databases)" "authority_app authority_auth" "they are still there"
+# What the failed cutover's accounts would be: kept, they would stand in for auth.db.
+psql_su "INSERT INTO note VALUES ('stale account')" authority_auth >/dev/null
 
-say "8. Cutover again, re-run, then the rollback of the re-run"
+say "8. Cutover again (dropping the failed one's databases first), re-run, then the rollback of the re-run"
 deploy p1 || fail "cutover"
+check_lacks "$(notes authority_auth)" "stale account" "the failed cutover's accounts are gone, so the import runs again"
+check "$([ -e "$host/postgres-stale" ] && echo kept || echo removed)" removed "the note of them is removed"
 psql_su "INSERT INTO note VALUES ('visitor account')" authority_auth >/dev/null
 deploy p1 || fail "re-run of the cutover"
 check "$(cat "$host/previous-image")" "$app_repo:s2" "a re-run keeps the SQLite image as the rollback target"

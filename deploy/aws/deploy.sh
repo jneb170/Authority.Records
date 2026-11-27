@@ -519,6 +519,47 @@ restore_postgres() {
   done < predeploy-postgres
 }
 
+# Databases a failed deploy created and a rollback to a SQLite image could not drop, one name a line
+# after the cluster they are on. Until they are dropped, a PostgreSQL image would start on them and
+# keep the failed attempt's accounts, older than auth.db, instead of importing auth.db again
+# (LegacyAuthImport copies only into empty databases). The next deploy of a PostgreSQL image drops
+# them before it starts (drop_stale_postgres).
+STALE_POSTGRES=postgres-stale
+
+note_stale_postgres() {
+  local dbs db
+  [ -f predeploy-postgres ] || return 0
+  dbs="$(awk '$1 != "cluster" && $2 == "absent" { print $1 }' predeploy-postgres)"
+  [ -n "$dbs" ] || return 0
+  { sed -n '/^cluster /p' predeploy-postgres
+    for db in $dbs; do printf '%s\n' "$db"; done
+  } > "$STALE_POSTGRES.tmp" && mv "$STALE_POSTGRES.tmp" "$STALE_POSTGRES"
+}
+
+# Drops the databases $STALE_POSTGRES names, on the cluster it names only, then removes it.
+drop_stale_postgres() {
+  local recorded current db
+  [ -f "$STALE_POSTGRES" ] || return 0
+  recorded="$(sed -n 's/^cluster //p' "$STALE_POSTGRES")"
+  current="$(pg_cluster_id)" || { log "Could not read the PostgreSQL cluster's identifier."; return 1; }
+  if [ "$recorded" != "$current" ]; then
+    log "$STALE_POSTGRES was written on another cluster; the databases of this one are left as they are."
+    rm -f "$STALE_POSTGRES"
+    return 0
+  fi
+  while read -r db; do
+    case "$db" in '' | 'cluster '*) continue ;; esac
+    case " $PG_DATABASES " in
+      *" $db "*) ;;
+      *) log "$STALE_POSTGRES names a database this script does not manage; nothing dropped."; return 1 ;;
+    esac
+    pg_drop "$db" || return 1
+    pg_drop "${db}_replaced" || return 1
+    log "Dropped the database $db, which a deploy rolled back to SQLite had created."
+  done < "$STALE_POSTGRES"
+  rm -f "$STALE_POSTGRES"
+}
+
 # Restores the snapshot taken for <failed image>, for an image of <kind> to start on.
 restore_snapshot_for() {
   local failed_image="$1" kind="$2" status=0
@@ -530,9 +571,11 @@ restore_snapshot_for() {
   case "$kind" in
     sqlite)
       restore_sqlite "$failed_image" || status=1
-      # The SQLite image does not need these, so a failure is a warning, not a failed rollback.
+      # The SQLite image does not need these, so a failure does not fail the rollback. The databases the
+      # failed deploy created are noted, and the next deploy of a PostgreSQL image drops them first.
       if ! restore_postgres; then
-        echo "::warning::The PostgreSQL databases could not be returned to their state before the deploy. The app does not use them; the next deploy of a PostgreSQL image may find them as the failed deploy left them."
+        note_stale_postgres
+        echo "::error::The PostgreSQL databases could not be returned to their state before the deploy. The SQLite app does not use them. The next deploy of a PostgreSQL image drops the ones the failed deploy created ($STALE_POSTGRES) before it starts, so that the account import runs again; a database that existed before is left as the failed deploy left it."
       fi ;;
     postgres)
       restore_postgres || status=1 ;;
@@ -776,6 +819,16 @@ do_deploy() {
     exit 1
   fi
 
+  # Databases a cutover created and its rollback to SQLite could not drop (restore_snapshot_for): dropped
+  # before a PostgreSQL image starts, never while one runs on them.
+  if [ -f "$STALE_POSTGRES" ] && [ "$(image_kind "$new_image")" = postgres ]; then
+    if [ "$(running_kind)" = postgres ] || ! drop_stale_postgres; then
+      echo "::error::$STALE_POSTGRES names PostgreSQL databases a rolled-back deploy created, and they could not be dropped (or a PostgreSQL image is running on them). Starting a PostgreSQL image on them would keep that deploy's accounts instead of importing auth.db, so the deploy stops here; nothing was changed${prev:+ and $prev keeps running}. See the runbook's \"Roll back\"."
+      abandon_deploy "$prev"
+      exit 1
+    fi
+  fi
+
   if [ -n "$prev" ]; then
     docker compose stop app
     if ! snapshot_databases "$new_image"; then
@@ -804,6 +857,13 @@ do_deploy() {
   if wait_until_up "/health" "$revision"; then
     printf '%s\n' "$new_image" > current-image
     compose_file_came_up
+    # The cutover's account import is recorded only in this container's log, which the next deploy replaces.
+    if [ -n "$prev" ] && [ "$(image_kind "$prev")" = sqlite ] && [ "$(image_kind "$new_image")" = postgres ]; then
+      log "The account import at this cutover, from the app's log:"
+      docker compose logs --no-log-prefix app 2>/dev/null \
+        | grep -E 'Importing the accounts|Copied [0-9]+ row|accounts import is committed|SQLite accounts|SQLite file' \
+        || log "(no lines about the import)"
+    fi
     prune_images "$new_image" "$(cat previous-image 2>/dev/null || echo none)"
     reload_caddy
     docker compose ps
