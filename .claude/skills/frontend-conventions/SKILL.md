@@ -109,8 +109,13 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
   screen while another user saves the record; when this user takes the lock again and saves, every field they did not
   edit must go back as the newest read has it, or the other user's change is silently reverted (the save request
   carries no version, so the server cannot refuse it). Refresh the form from each new read with
-  `reset(latest, { keepDirtyValues: true })` and build the body from the dirty fields over the newest read
-  (`withLatest` in `web/src/features/incidents/incidentForm.ts`, used in `IncidentScreen.tsx`).
+  `useRefreshFromRead(reset, latest)` (`web/src/components/formRefresh.ts`) and build the body from the dirty fields
+  over the newest read (`withLatest` in `web/src/features/incidents/incidentForm.ts`, used in `IncidentScreen.tsx`).
+- **A form refreshed from a read resets with both `keepDirtyValues` and `keepDirty`**; never gate the reset on a
+  render-time `formState.isDirty`. With `keepDirtyValues` alone react-hook-form 7.66 renders once with `isDirty`
+  false, and in that render the leave guard lets go and the record version the edit began from follows the newer read,
+  so a stale save is no longer refused. `useRefreshFromRead` does it, and `useEditBaseVersion` keeps the version
+  (`formRefresh.test.tsx`).
 - **The server is the authority.** After a 400 `validation`, `applyServerErrors` puts each error on the field it
   names, through one map from the validator's property names (`serverFields` in `IncidentScreen.tsx`); the rest go
   to the summary. Any other problem is a `ProblemMessage`, never a field error.
