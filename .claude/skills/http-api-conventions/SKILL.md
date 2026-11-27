@@ -72,6 +72,12 @@ Wiring is in `Modules.Records.UI/Api/RecordsApi.cs`: `AddRecordsApi` (services, 
   handler runs. Its `UnauthorizedAccessException` becomes 403 `forbidden`. The endpoint
   adds no role or permission check of its own, and no `[Authorize(Roles = ...)]`: a
   second check drifts from the first the day an agency edits its roles.
+- **A switched-off module, or one limited to units** (1.3, #284), takes its permissions away
+  from everyone it does not cover, so its routes answer 403 `forbidden`, as for a missing
+  permission: no special code, and nothing says whether the record exists. Its records leave
+  every other list and related-record view, and a count of them is `null` (withheld), never
+  0 ("Withheld counts" in the sprint rules). A client reads which modules are on from
+  `GET /api/v1/auth/me` (the permissions) and hides what it cannot use.
 - Agencies edit what their roles hold (roadmap 1.3R), so a role may write a record but
   not read it. After a write, read the record back with `ApiRecordWrites.ReadBackAsync`
   and answer success without the body (201 with `CreatedRecordResponse`, or 204) rather
@@ -189,15 +195,27 @@ tighten or loosen that.
   client shows the button from it and copies none of the rules. The query itself needs
   `records.read`, which every default role holds; a role an agency left without it is told
   no, though its takeover would go through.
-- **Takeover** (issue #127) is `POST /{id}/lock/take-over` with `{ "reason": "..." }`,
-  sending the type's `TakeOver*LockCommand`. A role the agency's setting leaves out is a
-  403; a missing reason a 400; a free lock or the caller's own a 422
-  (`record.lock.takeover.free`, `.own`); losing a race to another takeover or save a 409
-  (`record.lock.takeover.conflict`).
+- **Takeover** (issue #127) is `POST /{id}/lock/take-over` with `{ "reason": "...",
+  "expectedHolderUserId": "..." }` (`TakeOverRequest`), sending the type's
+  `TakeOver*LockCommand`. A role the agency's setting leaves out is a 403; a missing reason
+  a 400; a free lock or the caller's own a 422 (`record.lock.takeover.free`, `.own`);
+  losing a race to another takeover or save a 409 (`record.lock.takeover.conflict`), and
+  so is a takeover whose `expectedHolderUserId` (the holder the client showed; optional)
+  no longer holds the lock (1.25 PR 7), so a takeover never takes a lock from a user the
+  screen did not name. The Blazor button sends the holder its page shows.
+- **Reading the lock** is `GET /{id}/lock` (`RecordLockResponse`, 1.25 PR 7): `isLocked`,
+  `lockedBy`, `canTakeOver` and `takenOver`, from the same code as the lock refusal
+  (`ApiRecordWrites.LockStatusAsync`), without taking, renewing or writing anything (the
+  version does not move). A screen offers a takeover, or explains a lost lock, as it
+  opens, instead of waiting for a refusal. A record the caller cannot see is a 404.
 - **The former holder** meets a lock-loss refusal (`record.lock.ownership`,
   `record.lock.required`, `record.lock.release.denied`) on their next save, renew or
   release; the 409 then carries `takenOver` (who, `takenAt` in UTC, the reason they gave)
-  from `GetLockTakeoverNoticeQuery`, which answers only the user the lock was taken from.
+  from `GetLockTakeoverNoticeQuery`, which answers only the user the lock was taken from,
+  until they lock the record again by acquiring it or taking it over in turn. Their
+  attempt to lock it again (`record.locked`) and the lock read carry `takenOver` too,
+  but only while the user who took it still holds it: once that user lets it go, an old
+  takeover explains nothing.
 
 ## Record versions (optimistic concurrency)
 
