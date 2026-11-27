@@ -989,3 +989,22 @@ what other decisions are needed: none block the sprint (theme pick, required che
 - 01:19 Names (web) adds a run-demo skill line: `Demo__Visitors__MaxNewAccountsPerHour=0 DEMO_CREATE_LIMIT=1000` for repeated multi-user runs (120 new visitor accounts an hour).
 - #323 is the open state PR (draft, unsubscribed).
 - 01:24 **#300 found a real conflict with #303** (protection orders gave Supervisor/Records permissions Admin lacks, so under D37 no default Admin could assign those roles; nobody could assign Records). Fix on `ab784933`: Admin holds by default every agency permission another default role holds except `RolePermissions.RestrictedAccess` (now `protection-order.confidential`); `AdminRoleDefaultsTests`; assigning a role with a restricted permission the administrator lacks follows D27's mode (default Warn: allowed, never to oneself or outside one's agencies, logged; PR 7 Enforce refuses); role edits stay strict. **Conductor accepted as sprint default; owner's list: D37 refinement.** Asked Permissions to confirm the warning is an access-audit row, the refusals have tests, and the RestrictedAccess rule is written where 1.19/1.20 find it. Diagnostics are on #300's branch.
+
+## 2026-11-27 01:42
+
+- 01:28 to 01:40 merged: #316 (1.19 spec), #274 (Locations web, `b8eb14a8`; sends `expectedVersion`), #324 (React review slot, 1.1 PR 5b, `3481d2b1`; new `web/e2e/incident-review.spec.ts` uses seeded draft #10007).
+- 01:29 1.19 spec: Records holds all release permissions, Admin none: clashes with #300's `AdminRoleDefaultsTests`. Told Data to settle with Permissions (my recommendation: restrict only issuing and withheld-content permissions). Pseudonyms (CCP 58.103(d)(1)) must show on all records: **owed** to Incidents, Names and front-end tracks when 1.19 PR 2 (`GET /api/v1/incidents/{id}/pseudonyms`) merges. Data narrows the `[Rr]elease/` ignore rule.
+- 01:31 #300 head `92c58220`: restricted grant now writes an access-audit row (`Account` / `RestrictedAccessGiven`, Warning), written before the save, fail closed; refusals tested. Merges on first green crawl.
+- 01:34 picker failure: sessions cannot read e2e-report artifacts (proxy 403 on the blob host); QA puts failure evidence into the job log via a shared afterEach (small web/e2e PR, first). Pattern: the failing picker is the second `SearchComboBox` of the test. Latency alone does not reproduce. Separate test race: `chooseFirst(page,'Location','Ave')` matches the "New location from..." action when results are slow (QA fixes; check whether Enter-before-results is also a product defect). NIBRS reproduced locally 1 in 12 on #275, 0 in 8 on master. Dispatch-cancel session released from the hunt; finishes #322.
+- 01:40 **Ruling, amendments (1.1 PR 3):** three PRs by the Approval track: 3a server endpoint + flag, nothing enforced; 3b Blazor and React Modify switch to it (Incidents web reviews the React part), e2e helpers updated; 3c enforcement. Spec to settle: links to an Approved incident (my default: not an amendment, audited), every child write path frozen in 3c, reason text masked in audit.
+- API-1 can make `expectedVersion` required once #315 (names) merges: incidents, arrests, locations already send it.
+- 01:40 #312 merged (1.6D PR 3, host can start on PostgreSQL, `2a2439a3`; demo still SQLite;
+  new non-required "PostgreSQL smoke" workflow). EF warning 10102 is NOT a picker search
+  (`CreateNameHandler.cs:234` `.Take(2)` uniqueness check): that lead is closed. Persistence
+  reproduced the picker failure once locally, on the first run straight after `--fresh`.
+- 01:41 The owner was shown a network-access prompt from a child session (not from me),
+  almost certainly the Actions artifact blob host. Told the owner it is safe to decline:
+  QA's job-log evidence makes it unnecessary. If it was approved, remove the host at
+  close-down.
+- Rule book: four rules added (D37 and RestrictedAccess; forms that refresh from a read;
+  a context per call in circuit-lived services; e2e failures explain themselves in the log).
