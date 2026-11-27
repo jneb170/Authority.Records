@@ -154,4 +154,58 @@ internal static class VehicleReasonRules
         if (vehicle.VinState == VehicleVinStates.Known && RepeatsVin(reason, vehicle.Vin))
             throw new Modules.Records.Domain.Common.Exceptions.DomainException("vehicle.reason.vin", Message);
     }
+
+    public const string NumbersMessage =
+        "Leave VINs, plates and owner-applied numbers out of the reason: the reason is kept in the audit trail as written.";
+
+    /// <summary>
+    /// The fewest letters and digits a plate or owner-applied number must have to be looked for in a reason. Shorter ones
+    /// turn up inside ordinary words, and identify little.
+    /// </summary>
+    internal const int MinimumNumberLength = 4;
+
+    /// <summary>
+    /// The handler's check, once it knows the candidates (D21): the reason may not repeat any VIN, plate or owner-applied
+    /// number of the vehicle (before and after the save) or of a vehicle it matched. The VIN the validator already checks
+    /// is among them, and the user quoting the matched plate is the case this is for.
+    /// </summary>
+    internal static void EnsureNumbersLeftOut(string? reason, IEnumerable<string?> numbers)
+    {
+        var text = PropertyNumbers.Normalize(reason);
+        if (text is null)
+            return;
+        string? foldedText = null;
+        foreach (var number in numbers)
+        {
+            if (number is not { Length: >= MinimumNumberLength })
+                continue;
+            if (text.Contains(number, StringComparison.Ordinal))
+                throw new Modules.Records.Domain.Common.Exceptions.DomainException("vehicle.reason.number", NumbersMessage);
+            if (number.Length < Modules.Records.Domain.Matching.VehicleMatcher.UncheckedVinMinLength)
+                continue;
+
+            // A VIN (no plate is this long): also its other reading, which a reason explaining a VIN warning naturally
+            // gives (the letter O for the digit 0), and its serial part, the last characters that police quote and the
+            // VIN search takes. Folded keys this long do not turn up in ordinary words.
+            foldedText ??= VehicleNumbers.LookAlikeKey(text)!;
+            var serial = number[^Queries.VehicleVinSearch.MinimumSuffixLength..];
+            if (foldedText.Contains(VehicleNumbers.LookAlikeKey(number)!, StringComparison.Ordinal)
+                || foldedText.Contains(VehicleNumbers.LookAlikeKey(serial)!, StringComparison.Ordinal))
+                throw new Modules.Records.Domain.Common.Exceptions.DomainException("vehicle.reason.number", NumbersMessage);
+        }
+    }
+
+    /// <summary>The vehicle's VIN, owner-applied number and plates, in their normal forms.</summary>
+    internal static IEnumerable<string?> NumbersOf(Vehicle vehicle) =>
+        new[] { vehicle.VinState == VehicleVinStates.Known ? vehicle.Vin : null, vehicle.OwnerAppliedNumber }
+            .Concat(vehicle.Plates.Select(p => p.Number));
+
+    /// <summary>The matched vehicles' VINs, owner-applied numbers and current plates.</summary>
+    internal static IEnumerable<string?> NumbersOf(IEnumerable<ScoredVehicleCandidate> candidates) =>
+        candidates.SelectMany(c => new[]
+        {
+            c.Candidate.VinState == VehicleVinStates.Known ? c.Candidate.Vin : null,
+            c.Candidate.OwnerAppliedNumber,
+            c.Candidate.CurrentPlateNumber
+        });
 }

@@ -5,6 +5,7 @@ using Modules.Records.Application.Vehicles;
 using Modules.Records.Application.Vehicles.Commands;
 using Modules.Records.Application.Vehicles.Queries;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Matching;
 
@@ -203,8 +204,115 @@ public sealed class VehicleMatchingFlowTests : MasterIndexHarness
         Assert.Equal(first.Id, reference.VehicleId);
         Assert.True(reference.HasConflicts); // a different make and year: the plate moved, or one entry is wrong
 
-        // As the same vehicle, though, they are not candidates: two different conforming VINs are two vehicles.
-        Assert.Empty((await Send(new GetVehicleCrossReferencesQuery(first.Id)))!);
+        // Two different conforming VINs are two vehicles, so as cross-references they are listed with the conflict, at
+        // supporting strength, never as possible duplicates.
+        var back = Assert.Single((await Send(new GetVehicleCrossReferencesQuery(first.Id)))!);
+        Assert.Equal(second.Id, back.VehicleId);
+        Assert.Equal(MatchStrength.Supporting, back.Strength);
+        Assert.True(back.HasConflicts);
+    }
+
+    [Fact]
+    public async Task APlateCurrentOnAVehicleWithAnotherVin_IsListed_ButNeverStopsTheCreate()
+    {
+        ActAs(UserA, AgencyA);
+        var first = await Send(new CreateVehicleCommand(Accord(), Plate()));
+
+        // The plate moved to a new car (D4): the create goes through under Confirm and says where else the plate is.
+        ActAs(UserB, AgencyB);
+        var created = await Send(new CreateVehicleCommand(Accord(OtherVin, make: "FORD", year: 2019), Plate()));
+        var reference = Assert.Single(created.CrossReferences);
+        Assert.Equal(first.Id, reference.VehicleId);
+        Assert.Equal(MatchStrength.Supporting, reference.Strength);
+        Assert.True(reference.HasConflicts);
+        Assert.Contains(reference.Evidence, e => e.Code == VehicleMatchEvidence.SamePlateCurrent.Code);
+
+        Assert.Equal(created.Id, Assert.Single((await Send(new GetVehicleCrossReferencesQuery(first.Id)))!).VehicleId);
+        Assert.Contains(await Send(new FindVehicleMatchesQuery(Vin: OtherVin, PlateNumber: "ABC1234", PlateStateCode: "TX")),
+            c => c.VehicleId == first.Id);
+        Assert.Empty(await OverrideAuditActionsAsync());
+    }
+
+    [Fact]
+    public async Task AMakeOrYearChange_MeetsTheVinRuleAgain_SoBlockCannotBeWalkedAround()
+    {
+        ActAs(UserA, AgencyA);
+        var first = await Send(new CreateVehicleCommand(Accord()));
+        var clone = await Send(new CreateVehicleCommand(Accord(make: "TOYT"),
+            ReviewedMatchVehicleIds: [first.Id], NotDuplicateReason: "Cloned VIN on a stolen car"));
+
+        // Saving the make that lifts the contradiction leaves two vehicles with one conforming VIN: refused.
+        var refused = await Assert.ThrowsAsync<PossibleDuplicateVehicleException>(
+            () => Send(new UpdateVehicleDetailsCommand(clone.Id, Accord(make: "HOND"))));
+        Assert.True(refused.Blocked);
+        Assert.Equal(first.Id, Assert.Single(refused.Matches).VehicleId);
+
+        // A year change that leaves the make contradicting it needs the review and a reason again.
+        var again = await Assert.ThrowsAsync<PossibleDuplicateVehicleException>(
+            () => Send(new UpdateVehicleDetailsCommand(clone.Id, Accord(make: "TOYT", year: 2004))));
+        Assert.False(again.Blocked);
+        Assert.True(again.ReasonRequired);
+        await Send(new UpdateVehicleDetailsCommand(clone.Id, Accord(make: "TOYT", year: 2004),
+            ReviewedMatchVehicleIds: [first.Id], NotDuplicateReason: "Still the cloned car"));
+
+        // A change to anything else is not matched.
+        await Send(new UpdateVehicleDetailsCommand(clone.Id, Accord(make: "TOYT", year: 2004) with { Model = "Camry" }));
+        Assert.Equal(
+            [VehicleDuplicateOverrideAudit.Actions.Created, VehicleDuplicateOverrideAudit.Actions.MakeOrYearChanged],
+            (await OverrideAuditActionsAsync()).Order());
+    }
+
+    [Fact]
+    public async Task AVinSavedPastAMatch_UnderRequireReason_IsAuditedAsAVinChange()
+    {
+        await SetAsync(AgencyA, ConfigurationKeys.VehicleDuplicateVinMatch, VehicleDuplicateVinMatchModes.RequireReason);
+        ActAs(UserA, AgencyA);
+        var first = await Send(new CreateVehicleCommand(Accord()));
+        var second = await Send(new CreateVehicleCommand(Accord(null, make: "FORD"), Plate("XYZ987")));
+
+        var refused = await Assert.ThrowsAsync<PossibleDuplicateVehicleException>(
+            () => Send(new UpdateVehicleDetailsCommand(second.Id, Accord())));
+        Assert.False(refused.Blocked);
+        Assert.True(refused.ReasonRequired);
+        await Send(new UpdateVehicleDetailsCommand(second.Id, Accord(),
+            ReviewedMatchVehicleIds: [first.Id], NotDuplicateReason: "Rebuilt title; both records are kept"));
+
+        Assert.Equal([VehicleDuplicateOverrideAudit.Actions.VinChanged], await OverrideAuditActionsAsync());
+        await using var db = CreateDb();
+        var payload = JsonDocument.Parse((await db.AuditLogReadModels
+            .Where(a => a.EventType == VehicleDuplicateOverrideAudit.EventType).Select(a => a.Payload).SingleAsync())!).RootElement;
+        Assert.Equal(1, payload.GetProperty("MatchCount").GetInt32());
+        Assert.Equal(first.Id, payload.GetProperty("Matches")[0].GetProperty("VehicleId").GetGuid());
+    }
+
+    [Fact]
+    public async Task AReason_MayNotRepeatAPlate_OrTheMatchedVehiclesVin()
+    {
+        ActAs(UserA, AgencyA);
+        var existing = await Send(new CreateVehicleCommand(Accord(), Plate()));
+
+        ActAs(UserB, AgencyB);
+        foreach (var reason in new[]
+                 {
+                     "Plate ABC-1234 moved from the Honda",
+                     $"The Honda is {Vin.ToLowerInvariant()}",
+                     $"The Honda reads {Vin.Replace('0', 'O')} on its title", // the other reading of a VIN
+                     "Last eight of the Honda: 3A004352",                     // its serial part
+                 })
+        {
+            var refused = await Assert.ThrowsAsync<DomainException>(() => Send(new CreateVehicleCommand(
+                Accord(null, make: "FORD"), Plate(), ReviewedMatchVehicleIds: [existing.Id], NotDuplicateReason: reason)));
+            Assert.Equal("vehicle.reason.number", refused.Code);
+            Assert.DoesNotContain("1234", refused.Message);
+        }
+
+        await Send(new CreateVehicleCommand(Accord(null, make: "FORD"), Plate(),
+            ReviewedMatchVehicleIds: [existing.Id], NotDuplicateReason: "The plate moved from the Honda"));
+        await using var db = CreateDb();
+        var audit = string.Join("\n", await db.AuditLogReadModels.Select(a => a.Payload + " " + a.Message).ToListAsync());
+        Assert.DoesNotContain("ABC1234", audit);
+        Assert.DoesNotContain("ABC-1234", audit);
+        Assert.DoesNotContain(Vin, audit);
     }
 
     [Fact]
@@ -249,6 +357,12 @@ public sealed class VehicleMatchingFlowTests : MasterIndexHarness
         Assert.Equal(accord.Id, Assert.Single((await Send(new SearchVehiclesByVinQuery("004352"))).Items).Id);
         Assert.Empty((await Send(new SearchVehiclesByVinQuery("A004352X"))).Items);
         await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => Send(new SearchVehiclesByVinQuery("4352")));
+
+        // A VIN may be as short as five characters (an old serial or hull number); searched whole, it is found.
+        ActAs(UserA, AgencyA);
+        var hull = await Send(new CreateVehicleCommand(Accord("KB417", make: "TOYT"), VinOverrideReason: "Hull number of a kit car"));
+        ActAs(UserB, AgencyB);
+        Assert.Equal(hull.Id, Assert.Single((await Send(new SearchVehiclesByVinQuery("kb-417"))).Items).Id);
     }
 
     [Fact]

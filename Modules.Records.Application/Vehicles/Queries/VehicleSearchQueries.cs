@@ -242,7 +242,7 @@ public sealed class SearchVehiclesByPlateHandler : IRequestHandler<SearchVehicle
 }
 
 /// <summary>
-/// Vehicles by VIN (roadmap 1.9): the whole VIN, or its last
+/// Vehicles by VIN (roadmap 1.9): the whole VIN (from 5 characters, as short as a VIN may be), or its last
 /// <see cref="VehicleVinSearch.MinimumSuffixLength"/> to <see cref="VehicleVinSearch.MaximumSuffixLength"/>
 /// characters (the serial part, as read off a partly hidden plate on the dash). Normalised first. Newest first, paged
 /// and capped as the plate search is. The VIN stays out of logs and URLs.
@@ -274,8 +274,9 @@ public sealed class SearchVehiclesByVinQueryValidator : AbstractValidator<Search
         this.AddPagingRules(x => x.PageNumber, x => x.PageSize);
         RuleFor(x => x.Vin)
             .MaximumLength(40)
-            .Must(v => VehicleNumbers.NormalizeVin(v) is { Length: >= VehicleVinSearch.MinimumSuffixLength and <= VehicleNumbers.VinMaxLength })
-            .WithMessage($"Enter the VIN, or at least its last {VehicleVinSearch.MinimumSuffixLength} letters and digits.");
+            // A whole VIN may be as short as a VIN can be; a shorter one than a suffix is looked up whole only.
+            .Must(v => VehicleNumbers.NormalizeVin(v) is { Length: >= VehicleNumbers.VinMinLength and <= VehicleNumbers.VinMaxLength })
+            .WithMessage($"Enter the whole VIN, or at least its last {VehicleVinSearch.MinimumSuffixLength} letters and digits.");
     }
 }
 

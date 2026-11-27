@@ -74,13 +74,24 @@ public sealed class VehicleMatcherTests
     }
 
     [Fact]
-    public void TwoDifferentConformingVins_Conflict()
+    public void TwoDifferentConformingVins_AreACrossReference_NeverADuplicate()
     {
         var result = Compare(Vehicle(ValidVin, plate: "ABC1234"), Vehicle(OtherValidVin, plate: "ABC1234"));
 
         Assert.Contains(VehicleMatchEvidence.DifferentVin, result.Evidence);
         Assert.Contains(VehicleMatchEvidence.SamePlateCurrent, result.Evidence);
-        Assert.False(result.IsCandidate); // the plate moved to another car: strong evidence cancelled out
+        // The plate moved to another car, or one entry is wrong: shown so the user can end it there, but at most
+        // supporting, so it never stops a save as a possible duplicate.
+        Assert.True(result.IsCandidate);
+        Assert.Equal(0, result.Score);
+        Assert.Equal(MatchStrength.Supporting, result.Strength);
+
+        var oan = Compare(Vehicle(ValidVin, oan: "TX12345"), Vehicle(OtherValidVin, oan: "TX12345"));
+        Assert.True(oan.IsCandidate);
+        Assert.Equal(MatchStrength.Supporting, oan.Strength);
+
+        // Different VINs and nothing else in common are no candidate at all.
+        Assert.False(Compare(Vehicle(ValidVin), Vehicle(OtherValidVin)).IsCandidate);
     }
 
     [Fact]
