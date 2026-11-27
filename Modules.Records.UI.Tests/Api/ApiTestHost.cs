@@ -508,6 +508,17 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
     }
 
     /// <summary>The output log rows (1.7) an agency holds, of one output type.</summary>
+    /// <summary>How many times a filing's packet was exported (the classic page, the JSON export and the PDF alike).</summary>
+    public async Task<long> FilingExportCountAsync(Guid filingId)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT COUNT(*) FROM CaseFilingExports WHERE upper(FilingId) = upper($filing)";
+        command.Parameters.AddWithValue("$filing", filingId.ToString());
+        return (long)(await command.ExecuteScalarAsync())!;
+    }
+
     public async Task<long> RecordOutputCountAsync(Guid agencyId, string outputType, string outcome = "Completed")
     {
         await using var connection = new SqliteConnection(AppConnection);

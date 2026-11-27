@@ -110,6 +110,33 @@ export function PrintReportButton({
   );
 }
 
+export interface DownloadPdfButtonProps {
+  /** What the button says: "Preview packet (PDF)". */
+  label: string;
+  busyLabel: string;
+  failure: string;
+  /** The file's route, e.g. `() => api.POST('/api/v1/filings/{filingId}/packet/pdf', { ..., parseAs: 'blob' })`. */
+  send: Send;
+  fallbackName: string;
+}
+
+/**
+ * Downloads another file the server prints (the case filing packet): the caller decides who sees it, as the server
+ * does, and the server still refuses as it words it.
+ */
+export function DownloadPdfButton({ label, busyLabel, failure, send, fallbackName }: DownloadPdfButtonProps) {
+  return (
+    <DownloadButton
+      label={label}
+      icon={<Printer aria-hidden="true" />}
+      busyLabel={busyLabel}
+      failure={failure}
+      send={send}
+      fallbackName={fallbackName}
+    />
+  );
+}
+
 export interface ExportCsvButtonProps {
   user: CurrentUser;
   /** The list's read permission (incident.read, arrest.read, name.read…). */
