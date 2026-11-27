@@ -7,7 +7,7 @@ import { useController, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useBlocker, useNavigate } from '@tanstack/react-router';
-import { ExternalLink, MapPin, Plus } from 'lucide-react';
+import { ExternalLink, MapPin } from 'lucide-react';
 import { useAgencySettings, type AgencySettings } from '../../api/agency';
 import { ApiProblem, ProblemCodes } from '../../api/problems';
 import { Permissions } from '../../auth/permissions';
@@ -51,6 +51,7 @@ import { lifecycleActions, readinessStep } from './lifecycle';
 import { NarrativesSection } from '../../components/NarrativesSection';
 import { incidentNarrativeOwner } from './incidentNarratives';
 import { IncidentPropertySection } from '../property/IncidentPropertySection';
+import { IncidentArrestsSection, IncidentCitationsSection } from './LinkedRecordsSections';
 import { incidentApproval, reviewGates } from './review/approval';
 import { ReadinessPanel } from './ReadinessPanel';
 import { ReviewSlot } from './review/ReviewSlot';
@@ -743,6 +744,31 @@ function IncidentEditor({
               <IncidentPropertySection incident={incident} settings={settings} headingId="sec-property" />
             </section>
           )}
+
+          {/* The people on the report are read and changed in the classic view until 1.25 slice F gives them an API
+              (spec web-incidents, PR 5): the card says where they are rather than leaving them out. */}
+          {hasPermission(user, Permissions.recordsRead) && !incident.isDeleted && (
+            <section className={styles.card} aria-labelledby="sec-people">
+              <h2 id="sec-people" className={styles.cardTitle}>
+                People
+              </h2>
+              <p className={styles.muted}>
+                The victims, witnesses, suspects and other people on this report are listed and changed in the classic
+                view for now.
+              </p>
+              <a className={styles.secondaryLink} href={`/incidents/${incident.recordNumber}`}>
+                <ExternalLink aria-hidden="true" />
+                People on this report (classic view)
+              </a>
+            </section>
+          )}
+
+          {hasPermission(user, Permissions.arrestRead) && !incident.isDeleted && (
+            <IncidentArrestsSection incident={incident} user={user} settings={settings} headingId="sec-arrests" />
+          )}
+          {hasPermission(user, Permissions.citationRead) && !incident.isDeleted && (
+            <IncidentCitationsSection incident={incident} user={user} settings={settings} headingId="sec-citations" />
+          )}
         </div>
 
         <aside className={styles.card} aria-labelledby="facts-title">
@@ -768,25 +794,6 @@ function IncidentEditor({
             <dt>Updated</dt>
             <dd>{formatInstant(utcInstant(incident.updatedAtUtc), zone, clock)}</dd>
           </dl>
-          {/* A new arrest from this report (/app/arrests/new?incident=, #311): it starts with this report as the primary
-              incident and comes back here. Offered with arrest.write; not on a deleted report (not found). A voided or
-              archived report takes no new arrest link (incident.link.voided, incident.link.archived, #317; the
-              conductor's ruling of 2026-11-27), nor one waiting for review (IncidentReviewFreeze,
-              incident.review.pending): the card says so instead of offering a form that cannot be saved. */}
-          {hasPermission(user, Permissions.arrestWrite) &&
-            !incident.isDeleted &&
-            (incident.isVoided ? (
-              <p className={styles.muted}>A voided report takes no new arrests.</p>
-            ) : incident.status === 'Archived' ? (
-              <p className={styles.muted}>An archived report takes no new arrests.</p>
-            ) : incident.reviewStatus === 'Pending' ? (
-              <p className={styles.muted}>An arrest can be added to this report once its review is decided.</p>
-            ) : (
-              <Link className={styles.secondaryLink} to="/arrests/new" search={{ incident: incident.id }}>
-                <Plus aria-hidden="true" />
-                Add arrest
-              </Link>
-            ))}
           {/* The related records view moves here with 1.25 slice F; until then it is the classic page's. */}
           <a className={styles.secondaryLink} href={`/incidents/${incident.recordNumber}/relationships`}>
             <ExternalLink aria-hidden="true" />

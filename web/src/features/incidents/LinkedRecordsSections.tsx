@@ -1,0 +1,224 @@
+// The arrests and citations linked to a report (spec web-incidents, PR 5), as the classic page lists them: each row
+// opens the record, and "Add arrest" or "Add citation" starts one linked to this report. A section for a record type
+// the user cannot read is not rendered at all (the caller withholds it), never shown empty: "No arrests" would be
+// false (rule of 2026-11-26). Neither needs the report's lock: a link is saved with the arrest or citation.
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
+import { ExternalLink, Plus } from 'lucide-react';
+import type { ReactNode } from 'react';
+import type { AgencySettings } from '../../api/agency';
+import { unlessDeleted } from '../../api/deletedRecords';
+import { displayNamesQuery } from '../../api/users';
+import { Permissions } from '../../auth/permissions';
+import { hasPermission, type CurrentUser } from '../../auth/session';
+import { DataTable, type DataColumn } from '../../components/DataTable';
+import { LockBadge } from '../../components/LockBadge';
+import { ProblemMessage } from '../../components/ProblemMessage';
+import { StatusBadge } from '../../components/StatusBadge';
+import { formatWallClock } from '../../time/wallClock';
+import {
+  incidentArrestsQuery,
+  incidentCitationsQuery,
+  incidentKeys,
+  type Incident,
+  type LinkedArrest,
+  type LinkedCitation,
+} from './api';
+import styles from './incidents.module.css';
+
+/**
+ * Why no arrest or citation can be linked to the report now, or undefined when one can. The server refuses a link to
+ * a voided or archived report (incident.link.voided, incident.link.archived, IncidentLinkRules) and any change while a
+ * review is pending (IncidentReviewFreeze, incident.review.pending): the section says so instead of offering a form
+ * that cannot be saved. An approved report takes links without an amendment (a link is not a change to what it says).
+ */
+export function linkRefusal(incident: Incident, noun: 'arrest' | 'citation'): string | undefined {
+  if (incident.isVoided) return `A voided report takes no new ${noun}s.`;
+  if (incident.status === 'Archived') return `An archived report takes no new ${noun}s.`;
+  if (incident.reviewStatus === 'Pending')
+    return `${noun === 'arrest' ? 'An arrest' : 'A citation'} can be added to this report once its review is decided.`;
+  return undefined;
+}
+
+interface SectionProps {
+  incident: Incident;
+  user: CurrentUser;
+  settings: AgencySettings;
+  headingId: string;
+}
+
+/** Lock holders' names, read only with records.read (the display-names route's permission). */
+function useHolderNames(user: CurrentUser, ids: readonly (string | null | undefined)[]) {
+  const query = displayNamesQuery(ids);
+  const { data } = useQuery({
+    ...query,
+    enabled: query.enabled !== false && hasPermission(user, Permissions.recordsRead),
+  });
+  return data;
+}
+
+function lockCell(user: CurrentUser, names: Record<string, string> | undefined) {
+  return (r: { isLocked: boolean; lockedByUserId?: string | null }) =>
+    r.isLocked ? (
+      <LockBadge
+        isYou={r.lockedByUserId === user.userId}
+        holder={r.lockedByUserId ? names?.[r.lockedByUserId] : undefined}
+      />
+    ) : (
+      <span className={styles.muted}>Not locked</span>
+    );
+}
+
+function Section<T>({
+  title,
+  headingId,
+  error,
+  rows,
+  columns,
+  rowKey,
+  rowHref,
+  emptyText,
+  loadingText,
+  add,
+}: {
+  title: string;
+  headingId: string;
+  error: unknown;
+  rows: T[] | undefined;
+  columns: DataColumn<T>[];
+  rowKey: (row: T) => string;
+  rowHref: (row: T) => string;
+  emptyText: string;
+  loadingText: string;
+  add: ReactNode;
+}) {
+  return (
+    <section className={styles.card} aria-labelledby={headingId}>
+      <h2 id={headingId} tabIndex={-1} className={`${styles.cardTitle} ${styles.anchorTarget}`}>
+        {title}
+      </h2>
+      {error ? (
+        <ProblemMessage error={error} action={`Could not load the ${title.toLowerCase()} on this report`} />
+      ) : null}
+      {!error && !rows && (
+        <p aria-busy="true" className={styles.muted}>
+          {loadingText}
+        </p>
+      )}
+      {rows && rows.length === 0 && <p className={styles.muted}>{emptyText}</p>}
+      {rows && rows.length > 0 && (
+        <DataTable label={title} columns={columns} rows={rows} rowKey={rowKey} rowHref={rowHref} />
+      )}
+      {add}
+    </section>
+  );
+}
+
+export function IncidentArrestsSection({ incident, user, settings, headingId }: SectionProps) {
+  const queryClient = useQueryClient();
+  const { data, error } = useQuery({
+    ...incidentArrestsQuery(incident.id),
+    enabled: unlessDeleted(queryClient, incidentKeys.detail(incident.id)),
+  });
+  const names = useHolderNames(
+    user,
+    (data ?? []).map((a) => a.lockedByUserId),
+  );
+  const clock = settings.timeDisplayFormat;
+  const columns: DataColumn<LinkedArrest>[] = [
+    { id: 'number', header: 'Arrest number', isRowHeader: true, phone: 'title', cell: (a) => a.arrestNum },
+    { id: 'suspect', header: 'Suspect', cell: (a) => a.suspectName || '—' },
+    {
+      id: 'arrestedAt',
+      header: 'Arrested',
+      cell: (a) => formatWallClock(a.arrestedAt, a.arrestedAtZone, clock, a.arrestedAtTimeUnknown),
+    },
+    { id: 'status', header: 'Status', phone: 'badge', cell: (a) => <StatusBadge status={a.status} /> },
+    { id: 'lock', header: 'Lock', cell: lockCell(user, names) },
+  ];
+  const refusal = linkRefusal(incident, 'arrest');
+  const add =
+    hasPermission(user, Permissions.arrestWrite) && !incident.isDeleted ? (
+      refusal ? (
+        <p className={styles.muted}>{refusal}</p>
+      ) : (
+        // A new arrest from this report (/app/arrests/new?incident=, #311) starts with it as the primary incident
+        // and comes back here.
+        <Link className={styles.secondaryLink} to="/arrests/new" search={{ incident: incident.id }}>
+          <Plus aria-hidden="true" />
+          Add arrest
+        </Link>
+      )
+    ) : null;
+  return (
+    <Section
+      title="Arrests"
+      headingId={headingId}
+      error={error}
+      rows={data}
+      columns={columns}
+      rowKey={(a) => a.id}
+      rowHref={(a) => `/app/arrests/${a.id}`}
+      emptyText="No arrests are linked to this report."
+      loadingText="Loading the arrests…"
+      add={add}
+    />
+  );
+}
+
+export function IncidentCitationsSection({ incident, user, settings, headingId }: SectionProps) {
+  const queryClient = useQueryClient();
+  const { data, error } = useQuery({
+    ...incidentCitationsQuery(incident.id),
+    enabled: unlessDeleted(queryClient, incidentKeys.detail(incident.id)),
+  });
+  const names = useHolderNames(
+    user,
+    (data ?? []).map((c) => c.lockedByUserId),
+  );
+  const clock = settings.timeDisplayFormat;
+  const columns: DataColumn<LinkedCitation>[] = [
+    { id: 'number', header: 'Citation number', isRowHeader: true, phone: 'title', cell: (c) => c.citationNum },
+    { id: 'defendant', header: 'Defendant', cell: (c) => c.defendantName || '—' },
+    {
+      id: 'issueDate',
+      header: 'Issued on',
+      cell: (c) => formatWallClock(c.issueDate, c.issuedAtZone, clock, c.issuedAtTimeUnknown),
+    },
+    {
+      id: 'issued',
+      header: 'Issued',
+      phone: 'badge',
+      cell: (c) => (c.isIssued ? 'Issued' : 'Not yet issued'),
+    },
+    { id: 'lock', header: 'Lock', cell: lockCell(user, names) },
+  ];
+  const refusal = linkRefusal(incident, 'citation');
+  const add =
+    hasPermission(user, Permissions.citationWrite) && !incident.isDeleted ? (
+      refusal ? (
+        <p className={styles.muted}>{refusal}</p>
+      ) : (
+        // Citations are created in the classic view until the React create screen lands; it links the new citation
+        // to this report as the classic incident page's "Add Citation" does.
+        <a className={styles.secondaryLink} href={`/incidents/${incident.recordNumber}/citations/create`}>
+          <ExternalLink aria-hidden="true" />
+          Add citation (classic view)
+        </a>
+      )
+    ) : null;
+  return (
+    <Section
+      title="Citations"
+      headingId={headingId}
+      error={error}
+      rows={data}
+      columns={columns}
+      rowKey={(c) => c.id}
+      rowHref={(c) => `/app/citations/${c.id}`}
+      emptyText="No citations are linked to this report."
+      loadingText="Loading the citations…"
+      add={add}
+    />
+  );
+}

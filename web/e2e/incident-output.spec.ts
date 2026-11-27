@@ -55,6 +55,31 @@ test('a report starts a new arrest from itself, as its primary incident', async 
   check();
 });
 
+test('a report lists its linked arrests and citations, and each row opens its record', async ({ page }) => {
+  const check = watchForErrors(page);
+  await signInAsVisitor(page);
+  // The seeded report with the most arrests, from the list sorted by arrest count.
+  const list = await page.request.get('/api/v1/incidents?Sort=arrests&Descending=true&PageSize=1');
+  expect(list.status()).toBe(200);
+  const top = ((await list.json()) as { page: { items: { id: string; arrestCount: number | null }[] } }).page.items[0];
+  if (!top || !top.arrestCount) throw new Error('The demo has no report with a linked arrest.');
+  await page.goto(`/app/incidents/${top.id}`);
+
+  const arrests = page.getByRole('region', { name: 'Arrests' });
+  const table = arrests.getByRole('grid', { name: 'Arrests' });
+  // Header row plus one row per linked arrest, as many as the report's own count.
+  await expect(table.getByRole('row')).toHaveCount(top.arrestCount + 1);
+  await expect(page.getByRole('region', { name: 'Citations' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'People' }).getByRole('link')).toHaveAttribute(
+    'href',
+    /^\/incidents\/\d+$/,
+  );
+
+  await table.getByRole('row').nth(1).click();
+  await expect(page).toHaveURL(/\/app\/arrests\/[0-9a-f-]{36}$/);
+  check();
+});
+
 /** The file's rows as fields: quoted fields may hold commas; the marking line at the end is a row of its own. */
 function csvRows(text: string): string[][] {
   const rows: string[][] = [];
