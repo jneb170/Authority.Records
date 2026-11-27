@@ -329,10 +329,37 @@ between (1.25 PR 5).
   `arrest.archive.not-final`). Do not ask for the caller's own lock
   where the record's state leaves none to take: a closed arrest cannot be locked, so an
   archive that needed the lock became impossible once the closer's lock lapsed (1.25 PR 6).
+- **Allowed actions are `GET /{id}/actions`** (1.25 PR 10: incidents and arrests; citations
+  and cases come with their slices). Each lifecycle action is `{ allowed, code, reason }`,
+  asked of the action's own command:
+  - its `[RequiresPermission]` first (`forbidden`), then its handler's own checks, run on a
+    handler and database context of their own that are never saved (`ITransitionCheck`,
+    `TransitionChecks`). Nothing else of the pipeline runs: there is no change to audit;
+  - a refusal carries the code and message the command would answer with (`record.locked`,
+    `incident.review.required`, `record.invalid.transition` and the rest);
+  - `action.no-change` where the command would go through and change nothing (closing a
+    closed record), and `record.deleted` for a deleted record's actions other than restore,
+    whose commands answer 404;
+  - a void's or reopen's reason is not asked for: the answer says whether it would go
+    through with one;
+  - an incident's also carry the review's `submit`, `withdraw`, `approve` and `return`, from
+    `GET /review`'s flags (code `refused`: the review gives reasons, not codes).
+
+  It is a route of its own, not a field of the record: the record's DTO is also what lists,
+  saves and transitions answer, and the actions run a dozen checks. A screen reads it with
+  the record and again after each change. It is audited as reference data, like the lock
+  state: it carries none of the record's contents. A deleted arrest's actions still answer,
+  so a deleted list can offer its restore.
+
+  **A new lifecycle command** implements `ITransitionCheck<TCommand>` explicitly: `Handle`
+  and the check share one `RunAsync(request, save, ct)` that returns before the save (and
+  before anything else that writes, such as an incident's case intake on open) when `save`
+  is false. Then add it to its record's actions query.
 - **Soft delete is `DELETE /{id}`** (204), restore `POST /{id}/restore`, under the type's
   delete permission. A deleted incident still reads, with `isDeleted` set, because the
   incident page shows it read-only and its read model keeps it; a deleted arrest, name,
-  location, property item or narrative is a 404 on every route but restore until restored. A deleted list is offered only through a paged
+  location, property item or narrative is a 404 on every route but restore (and an arrest's
+  `actions`) until restored. A deleted list is offered only through a paged
   query (`GET /incidents/deleted`).
 - **Read by record number** is `GET /{type}/by-number/{recordNumber:long}`, because the
   pages' addresses use record numbers and a client router will too.

@@ -1,0 +1,60 @@
+using System.Reflection;
+using FluentValidation;
+using MediatR;
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Audit;
+using Modules.Records.Domain.Common.Exceptions;
+
+namespace Modules.Records.Application.Common.Actions;
+
+/// <summary>
+/// Asks a lifecycle command whether it would go through now (1.25 PR 10), by running its own handler's checks
+/// (<see cref="ITransitionCheck{TRequest}"/>) on a handler and database context of its own, which is never saved. The
+/// command's permission is checked first, as <c>AuditBehavior</c>'s neighbour <c>AuthorizationBehavior</c> checks it.
+/// Nothing else of the pipeline runs: there is no change to audit, and a reason the command needs is the caller's to
+/// type later, so the request carries a placeholder (<see cref="PlaceholderReason"/>).
+/// </summary>
+internal static class TransitionChecks
+{
+    /// <summary>The reason a void or reopen is checked with: the answer is whether it would go through with one.</summary>
+    public const string PlaceholderReason = "Asked whether this action is allowed.";
+
+    public static async Task<RecordActionDto> CheckAsync<TRequest>(
+        IServiceProvider services, ICurrentUserContext currentUser, TRequest request, CancellationToken cancellationToken)
+        where TRequest : IRequest
+    {
+        if (typeof(TRequest).GetCustomAttribute<RequiresPermissionAttribute>() is { } required &&
+            !currentUser.HasPermission(required.Permission))
+            return RecordActionDto.No("forbidden", "You don't have permission to do this.");
+
+        // Handlers are transient, so this one, and the database context it is given, are its own.
+        var check = services.GetRequiredService<IRequestHandler<TRequest>>() as ITransitionCheck<TRequest>
+                    ?? throw new InvalidOperationException($"The handler of {typeof(TRequest).Name} cannot be asked whether it would go through.");
+        try
+        {
+            await check.CheckAsync(request, cancellationToken);
+            return RecordActionDto.Yes;
+        }
+        catch (Exception exception) when (Refusal(exception) is { } refused)
+        {
+            return refused;
+        }
+    }
+
+    /// <summary>
+    /// The refusal a command's exception stands for, with the code the HTTP API would answer it with
+    /// (<c>ApiProblems.ForException</c>); null for anything that is not a refusal, which is not swallowed.
+    /// </summary>
+    public static RecordActionDto? Refusal(Exception exception) => exception switch
+    {
+        UnauthorizedAccessException denied when RequestExceptionClassifier.IsOurs(denied) => RecordActionDto.No("forbidden", denied.Message),
+        AggregateDomainException many => RecordActionDto.No(many.Code, string.Join(" ", many.Errors.Select(e => e.Message))),
+        DomainException domain => RecordActionDto.No(domain.Code, domain.Message),
+        ValidationException validation => RecordActionDto.No("validation",
+            string.Join(" ", validation.Errors.Select(e => e.ErrorMessage).Distinct())),
+        InvalidOperationException invalid when RequestExceptionClassifier.IsOurs(invalid) && !RequestExceptionClassifier.IsNotFound(invalid.Message) =>
+            RecordActionDto.No("refused", invalid.Message),
+        _ => null,
+    };
+}

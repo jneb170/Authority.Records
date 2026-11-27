@@ -19,6 +19,7 @@ using Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
 using Modules.Records.Application.Incidents.Commands.TakeOverIncidentLock;
 using Modules.Records.Application.Incidents.Commands.VoidIncident;
 using Modules.Records.Application.Incidents.Queries.FindPossibleDuplicateIncidents;
+using Modules.Records.Application.Incidents.Queries.GetIncidentActions;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.Incidents.Queries.GetIncidentByRecordNumber;
 using Modules.Records.Application.Incidents.Queries.GetIncidentReadiness;
@@ -85,6 +86,11 @@ public static class IncidentApiEndpoints
         incidents.MapPost("/{id:guid}/restore", RestoreAsync).Produces<IncidentDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Restore a deleted incident");
 
+        incidents.MapGet("/{id:guid}/actions", GetActionsAsync).Produces<IncidentActionsDto>()
+            .WithSummary("What you may do with the incident now: each lifecycle and review action, allowed or with the refusal its command would give")
+            .WithDescription("Each action is { allowed, code, reason }, asked of the action's own command without saving. The code is the one "
+                + "the command would refuse with (record.locked, incident.review.required, forbidden...), action.no-change where it would change "
+                + "nothing, or record.deleted for a deleted incident's actions other than restore. Read it with the incident and after each change.");
         incidents.MapGet("/{id:guid}/readiness", GetReadinessAsync)
             .WithSummary("What the incident still needs before it can be opened or closed, under the agency's required-fields setting");
         incidents.MapPost("/{id:guid}/open", OpenAsync).Produces<IncidentDto>().Produces(StatusCodes.Status204NoContent)
@@ -187,6 +193,11 @@ public static class IncidentApiEndpoints
     private static Task<IReadOnlyList<PossibleDuplicateIncidentDto>> FindPossibleDuplicatesAsync(
         PossibleDuplicateIncidentsRequest request, ISender sender, CancellationToken ct) =>
         sender.Send(request.ToQuery(), ct);
+
+    private static async Task<IResult> GetActionsAsync(Guid id, ISender sender, CancellationToken ct) =>
+        await sender.Send(new GetIncidentActionsQuery(id), ct) is { } actions
+            ? TypedResults.Ok(actions)
+            : ApiProblems.NotFound("incident");
 
     private static Task<IncidentReadinessDto> GetReadinessAsync(Guid id, ISender sender, CancellationToken ct) =>
         sender.Send(new GetIncidentReadinessQuery(id), ct);
