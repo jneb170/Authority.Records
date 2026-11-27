@@ -27,6 +27,7 @@ using Modules.Records.Application.Picklists.Queries.GetPicklistItems;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.Mugshots.Queries.GetMugshotContent;
 using Modules.Records.Application.Names.Queries.SearchNames;
+using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.Tests.Authorization;
@@ -252,22 +253,60 @@ public sealed class AuthorizationBehaviorTests
         Assert.True(delete.Validate(new DeleteAgencyConfigurationCommand(ConfigurationKeys.AdultCriminalAge)).IsValid);
     }
 
-    private static async Task<bool> Run(IRequest request, string role, bool demo = true)
+    [Fact]
+    public async Task A_refusal_in_a_module_the_agency_switched_off_says_so_and_names_the_module()
+    {
+        // An Officer cannot void an incident whatever the modules; with incidents switched off, the refusal says that.
+        var off = await Assert.ThrowsAsync<ModuleSwitchedOffException>(() =>
+            Run(new VoidIncidentCommand(Guid.NewGuid(), "Duplicate"), RoleNames.Officer, demo: false,
+                modules: new SwitchedOff(ModuleCatalog.Incidents)));
+        Assert.Equal(ModuleCatalog.Incidents, off.Module.Key);
+        Assert.Equal(ModuleCatalog.Incidents, off.Cause.Key);
+        Assert.Equal("Incidents is switched off for this agency.", off.Message);
+        Assert.IsAssignableFrom<UnauthorizedAccessException>(off);
+    }
+
+    [Fact]
+    public async Task A_refusal_is_the_role_message_when_the_module_is_on_core_or_there_is_no_agency()
+    {
+        static async Task RoleRefusal(Func<Task> run) =>
+            Assert.Equal("You don't have permission to do this.",
+                (await Assert.ThrowsAsync<UnauthorizedAccessException>(run)).Message); // exactly this type, not the module's
+
+        // The module is on: the user's role lacks the permission.
+        await RoleRefusal(() => Run(new VoidIncidentCommand(Guid.NewGuid(), "Duplicate"), RoleNames.Officer, demo: false));
+        // A core module (names) is never switched off, whatever is stored for it.
+        await RoleRefusal(() => Run(new SoftDeleteNameCommand(Guid.NewGuid()), RoleNames.Records, demo: false,
+            modules: new SwitchedOff(ModuleCatalog.Names)));
+        // No active agency (Super, or before one is chosen): no agency switched anything off.
+        await RoleRefusal(() => Run(new VoidIncidentCommand(Guid.NewGuid(), "Duplicate"), RoleNames.Super, demo: false,
+            modules: new SwitchedOff(ModuleCatalog.Incidents), tenant: new NoAgency()));
+    }
+
+    private static readonly Guid Agency = Guid.NewGuid();
+
+    private static object[] Arguments(string role, bool demo, IAgencyModules? modules, ITenantProvider? tenant) =>
+        [new UserInRole(role), Options.Create(new DemoModeOptions { Enabled = demo }), modules ?? new SwitchedOff(),
+            tenant ?? new FixedAgency(Agency)];
+
+    private static async Task<bool> Run(
+        IRequest request, string role, bool demo = true, IAgencyModules? modules = null, ITenantProvider? tenant = null)
     {
         var reached = false;
         var behaviorType = typeof(AuthorizationBehavior<,>).MakeGenericType(request.GetType(), typeof(Unit));
-        dynamic behavior = Activator.CreateInstance(behaviorType, new UserInRole(role), Options.Create(new DemoModeOptions { Enabled = demo }))!;
+        dynamic behavior = Activator.CreateInstance(behaviorType, Arguments(role, demo, modules, tenant))!;
         RequestHandlerDelegate<Unit> next = _ => { reached = true; return Task.FromResult(Unit.Value); };
         await behavior.Handle((dynamic)request, next, CancellationToken.None);
         return reached;
     }
 
     /// <summary>Runs the behavior; returns true when it let the request through to the handler.</summary>
-    private static async Task<bool> Run<TResponse>(IRequest<TResponse> request, string role, bool demo = true)
+    private static async Task<bool> Run<TResponse>(
+        IRequest<TResponse> request, string role, bool demo = true, IAgencyModules? modules = null, ITenantProvider? tenant = null)
     {
         var reached = false;
         var behaviorType = typeof(AuthorizationBehavior<,>).MakeGenericType(request.GetType(), typeof(TResponse));
-        dynamic behavior = Activator.CreateInstance(behaviorType, new UserInRole(role), Options.Create(new DemoModeOptions { Enabled = demo }))!;
+        dynamic behavior = Activator.CreateInstance(behaviorType, Arguments(role, demo, modules, tenant))!;
         RequestHandlerDelegate<TResponse> next = _ => { reached = true; return Task.FromResult(default(TResponse)!); };
         await behavior.Handle((dynamic)request, next, CancellationToken.None);
         return reached;
@@ -277,5 +316,34 @@ public sealed class AuthorizationBehaviorTests
     {
         public bool IsInRole(string roleName) => roleName == role;
         public bool IsDemoUser => false;
+    }
+
+    /// <summary>The agency's module switches: every module on but <paramref name="off"/>.</summary>
+    private sealed class SwitchedOff(params string[] off) : IAgencyModules
+    {
+        public bool IsSwitchedOn(Guid agencyId, string moduleKey) => !off.Contains(moduleKey);
+        public bool IsEnabled(Guid agencyId, string moduleKey) =>
+            IsSwitchedOn(agencyId, moduleKey) && ModuleCatalog.DependenciesOf(moduleKey).All(d => IsSwitchedOn(agencyId, d));
+        public bool Allows(Guid agencyId, string permission) => true;
+        public bool Allows(Guid agencyId, Guid userId, string permission) => true;
+        public IReadOnlySet<Guid>? LimitedTo(Guid agencyId, string moduleKey) => null;
+        public void Invalidate(Guid agencyId) { }
+    }
+
+    private sealed class FixedAgency(Guid agencyId) : ITenantProvider
+    {
+        public Guid GetJurisdictionId() => Guid.Empty;
+        public Guid GetAgencyId() => agencyId;
+        public Guid GetUserId() => Guid.Empty;
+        public void SetJurisdictionId(Guid jurisdictionId) { }
+    }
+
+    /// <summary>As the HTTP tenant provider answers a principal with no agency claim.</summary>
+    private sealed class NoAgency : ITenantProvider
+    {
+        public Guid GetJurisdictionId() => Guid.Empty;
+        public Guid GetAgencyId() => throw new InvalidOperationException("Missing required claim: agency");
+        public Guid GetUserId() => Guid.Empty;
+        public void SetJurisdictionId(Guid jurisdictionId) { }
     }
 }

@@ -432,8 +432,10 @@ public sealed class OrganizationApiTests(ApiTestHost host) : IClassFixture<ApiTe
         {
             Assert.Equal(HttpStatusCode.OK, (await insideClient.GetAsync("/api/v1/incidents")).StatusCode);
             Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(await outsideClient.GetAsync("/api/v1/incidents"), HttpStatusCode.Forbidden)));
-            var permissions = (await JsonAsync(await outsideClient.GetAsync("/api/v1/auth/me"))).GetProperty("permissions")
-                .EnumerateArray().Select(p => p.GetString()).ToList();
+            var me = await JsonAsync(await outsideClient.GetAsync("/api/v1/auth/me"));
+            var permissions = me.GetProperty("permissions").EnumerateArray().Select(p => p.GetString()).ToList();
+            // Limited to units, not switched off: the refusal stays forbidden and the module is not listed as off (1.3).
+            Assert.Empty(me.GetProperty("switchedOffModules").EnumerateArray());
             Assert.DoesNotContain(Permissions.IncidentRead, permissions);
             Assert.DoesNotContain(Permissions.CaseRead, permissions); // cases depend on incidents
             Assert.Contains(Permissions.ArrestRead, permissions);
