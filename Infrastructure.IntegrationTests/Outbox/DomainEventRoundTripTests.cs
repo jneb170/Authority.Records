@@ -33,7 +33,7 @@ public sealed class DomainEventRoundTripTests
     public void Every_property_of_a_domain_event_survives_the_outbox(string typeName)
     {
         var type = Type.GetType(typeName, throwOnError: true)!;
-        var sent = (IDomainEvent)Sample(type, depth: 0)!;
+        var sent = (IDomainEvent)new Samples().Of(type, depth: 0)!;
 
         var message = new OutboxMessage(sent, Guid.NewGuid());
         // As OutboxProcessor reads it back.
@@ -52,12 +52,15 @@ public sealed class DomainEventRoundTripTests
     [Fact]
     public void The_round_trip_covers_every_domain_event_type()
     {
-        // A guard on the test itself: it must find the event types (a generic one closed over a record type).
+        // A guard on the test itself: it finds the event types, and closes every generic one over a record type.
         Assert.True(ConcreteEventTypes().Count() > 100);
+        Assert.Empty(EventDefinitions().Where(t => t.IsGenericTypeDefinition && Close(t) is null).Select(t => t.Name));
     }
 
-    private static IEnumerable<Type> ConcreteEventTypes() => typeof(IDomainEvent).Assembly.GetTypes()
-        .Where(t => typeof(IDomainEvent).IsAssignableFrom(t) && t is { IsAbstract: false, IsClass: true })
+    private static IEnumerable<Type> EventDefinitions() => typeof(IDomainEvent).Assembly.GetTypes()
+        .Where(t => typeof(IDomainEvent).IsAssignableFrom(t) && t is { IsAbstract: false, IsClass: true });
+
+    private static IEnumerable<Type> ConcreteEventTypes() => EventDefinitions()
         .Select(t => t.IsGenericTypeDefinition ? Close(t) : t)
         .Where(t => t is not null)
         .Select(t => t!)
@@ -80,62 +83,70 @@ public sealed class DomainEventRoundTripTests
         return null;
     }
 
-    /// <summary>A value of <paramref name="type"/> that is not its default, so a property that comes back empty shows.</summary>
-    private static object? Sample(Type type, int depth)
+    /// <summary>
+    /// Values that are not their type's default, so a property that comes back empty shows, and each different from
+    /// the last, so a constructor that puts one parameter into another property of the same type shows too.
+    /// </summary>
+    private sealed class Samples
     {
-        if (Nullable.GetUnderlyingType(type) is { } underlying)
-            return Sample(underlying, depth);
-        if (type == typeof(string)) return "sample";
-        if (type == typeof(Guid)) return Guid.Parse("6f1e2d3c-4b5a-4968-8776-655443322110");
-        if (type == typeof(bool)) return true;
-        if (type == typeof(DateTime)) return new DateTime(2026, 11, 27, 5, 30, 15, DateTimeKind.Utc);
-        if (type == typeof(DateTimeOffset)) return new DateTimeOffset(2026, 11, 27, 5, 30, 15, TimeSpan.FromHours(-6));
-        if (type == typeof(DateOnly)) return new DateOnly(2026, 11, 27);
-        if (type == typeof(TimeOnly)) return new TimeOnly(5, 30, 15);
-        if (type == typeof(TimeSpan)) return TimeSpan.FromMinutes(90);
-        if (type.IsEnum)
-        {
-            var values = Enum.GetValues(type);
-            return values.Length > 0 ? values.GetValue(values.Length - 1) : Activator.CreateInstance(type);
-        }
-        if (type.IsPrimitive || type == typeof(decimal))
-            return Convert.ChangeType(7, type);
-        if (type.IsArray)
-        {
-            var array = Array.CreateInstance(type.GetElementType()!, 1);
-            array.SetValue(Sample(type.GetElementType()!, depth + 1), 0);
-            return array;
-        }
-        if (type.IsGenericType && typeof(IEnumerable).IsAssignableFrom(type))
-        {
-            var arguments = type.GetGenericArguments();
-            if (arguments.Length == 2)
-            {
-                var dictionary = (IDictionary)Activator.CreateInstance(typeof(Dictionary<,>).MakeGenericType(arguments))!;
-                dictionary.Add(Sample(arguments[0], depth + 1)!, Sample(arguments[1], depth + 1));
-                return dictionary;
-            }
-            var list = (IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(arguments[0]))!;
-            list.Add(Sample(arguments[0], depth + 1));
-            return list;
-        }
-        if (depth > 3)
-            return null;
+        private int _next;
 
-        // A record or class: every property it has, set past its constructor (positional parameters, init-only and
-        // non-public setters, or the compiler's backing field of a get-only one).
-        var instance = RuntimeHelpers.GetUninitializedObject(type);
-        foreach (var property in type.GetProperties(BindingFlags.Public | BindingFlags.Instance))
+        public object? Of(Type type, int depth)
         {
-            if (property.GetIndexParameters().Length > 0 || property.Name == "EqualityContract")
-                continue;
-            var value = Sample(property.PropertyType, depth + 1);
-            if (property.GetSetMethod(nonPublic: true) is { } setter)
-                setter.Invoke(instance, [value]);
-            else if (BackingField(type, property.Name) is { } field)
-                field.SetValue(instance, value);
+            if (Nullable.GetUnderlyingType(type) is { } underlying)
+                return Of(underlying, depth);
+            if (type == typeof(string)) return $"sample-{++_next}";
+            if (type == typeof(Guid)) return new Guid(++_next, 0x4b5a, 0x4968, 0x87, 0x76, 0x65, 0x54, 0x43, 0x32, 0x21, 0x10);
+            if (type == typeof(bool)) return true;
+            if (type == typeof(DateTime)) return new DateTime(2026, 11, 27, 5, 30, 15, DateTimeKind.Utc).AddMinutes(++_next);
+            if (type == typeof(DateTimeOffset)) return new DateTimeOffset(2026, 11, 27, 5, 30, 15, TimeSpan.FromHours(-6)).AddMinutes(++_next);
+            if (type == typeof(DateOnly)) return new DateOnly(2026, 11, 27).AddDays(++_next);
+            if (type == typeof(TimeOnly)) return new TimeOnly(5, 30, 15).Add(TimeSpan.FromSeconds(++_next));
+            if (type == typeof(TimeSpan)) return TimeSpan.FromMinutes(++_next);
+            if (type.IsEnum)
+            {
+                var values = Enum.GetValues(type).Cast<object>().Where(v => Convert.ToInt64(v) != 0).ToList();
+                return values.Count > 0 ? values[++_next % values.Count] : Activator.CreateInstance(type);
+            }
+            if (type.IsPrimitive || type == typeof(decimal))
+                return Convert.ChangeType(++_next % 100 + 1, type);
+            if (type.IsArray)
+            {
+                var array = Array.CreateInstance(type.GetElementType()!, 1);
+                array.SetValue(Of(type.GetElementType()!, depth + 1), 0);
+                return array;
+            }
+            if (type.IsGenericType && typeof(IEnumerable).IsAssignableFrom(type))
+            {
+                var arguments = type.GetGenericArguments();
+                if (arguments.Length == 2)
+                {
+                    var dictionary = (IDictionary)Activator.CreateInstance(typeof(Dictionary<,>).MakeGenericType(arguments))!;
+                    dictionary.Add(Of(arguments[0], depth + 1)!, Of(arguments[1], depth + 1));
+                    return dictionary;
+                }
+                var list = (IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(arguments[0]))!;
+                list.Add(Of(arguments[0], depth + 1));
+                return list;
+            }
+            if (depth > 3)
+                return null;
+
+            // A record or class: every property it has, set past its constructor (positional parameters, init-only and
+            // non-public setters, or the compiler's backing field of a get-only one).
+            var instance = RuntimeHelpers.GetUninitializedObject(type);
+            foreach (var property in type.GetProperties(BindingFlags.Public | BindingFlags.Instance))
+            {
+                if (property.GetIndexParameters().Length > 0 || property.Name == "EqualityContract")
+                    continue;
+                var value = Of(property.PropertyType, depth + 1);
+                if (property.GetSetMethod(nonPublic: true) is { } setter)
+                    setter.Invoke(instance, [value]);
+                else if (BackingField(type, property.Name) is { } field)
+                    field.SetValue(instance, value);
+            }
+            return instance;
         }
-        return instance;
     }
 
     private static FieldInfo? BackingField(Type type, string propertyName)

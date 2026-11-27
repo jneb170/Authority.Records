@@ -111,7 +111,9 @@ public sealed class RebuildReadModelsHandler
         var nameMatchKeys = names.Where(n => !n.IsRetired).SelectMany(n => NameMatchKeyReadModel.KeysFor(n, stateIdTypeIds)).ToList();
         // A name's keys are one set, written whole by its projection (NameMatchKeyProjectionHandler) from the name as
         // it stands, so a name a projection gave keys again since the clear keeps that set, and the rebuild's keys for
-        // it (from its earlier read) are not added.
+        // it (from its earlier read) are not added. A projection that writes between that check and this save, for a
+        // name renamed meanwhile, can still leave both surnames' keys (they don't collide), until the outbox's second
+        // delivery of the rename rewrites the set whole.
         await AddRebuiltRowsAsync(_db.NameMatchKeyReadModels, nameMatchKeys, key => key.NameId, jid, cancellationToken,
             keyColumn: nameof(NameMatchKeyReadModel.NameId));
         // The keys were cleared and rebuilt (new kinds of key included after an upgrade), and a
@@ -384,6 +386,9 @@ public sealed class RebuildReadModelsHandler
         if (replacePresent && keyColumn != "Id")
             throw new ArgumentException("Only a row told by its Id can be overwritten.", nameof(keyColumn));
 
+        // Rows the rebuild saw present and went to overwrite, which a projection removed in between.
+        var removed = new HashSet<TRow>(ReferenceEqualityComparer.Instance);
+
         for (var attempt = 1; ; attempt++)
         {
             var present = (await InJurisdiction(rows, jurisdictionId)
@@ -394,11 +399,13 @@ public sealed class RebuildReadModelsHandler
             var staged = new List<TRow>(rebuilt.Count);
             foreach (var row in rebuilt)
             {
+                if (removed.Contains(row))
+                    continue;
                 if (!present.Contains(keyOf(row)))
                     rows.Add(row);
                 else if (replacePresent)
-                    // Overwrites the present row by its key, in the same save: a row removed meanwhile makes the save
-                    // fail (no row updated), and the next attempt adds it instead.
+                    // Overwrites the present row by its key, in the same save. A row its projection removed meanwhile
+                    // (an unlink) makes the save fail, no row having been updated; it is then left out, not added back.
                     rows.Update(row);
                 else
                     continue;
@@ -409,9 +416,17 @@ public sealed class RebuildReadModelsHandler
                 await _db.SaveChangesAsync(cancellationToken);
                 return;
             }
-            catch (DbUpdateException) when (attempt < MaxAddAttempts)
+            catch (DbUpdateException ex) when (attempt < MaxAddAttempts)
             {
                 // Nothing of this save was written. Forget its rows and read again which are present.
+                if (ex is DbUpdateConcurrencyException)
+                {
+                    foreach (var entry in ex.Entries)
+                    {
+                        if (entry.Entity is TRow gone && entry.State == EntityState.Modified)
+                            removed.Add(gone);
+                    }
+                }
                 foreach (var row in staged)
                     _db.Detach(row);
             }

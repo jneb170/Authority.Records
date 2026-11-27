@@ -31,7 +31,9 @@ The conductor's split (2026-11-27 01:50 UTC): PR A changes no model; PR B carrie
         written after the clear, is kept; the incident–arrest and incident–citation link rows are overwritten with the
         rebuild's, since a link copied while the incident rows were cleared names no incident number and nothing
         rewrites it. The present rows are read before each attempt, so a name renamed meanwhile keeps only its new
-        keys, and the mugshots and their links are read again just before they are written (round 4).
+        keys unless its projection writes between that read and the save (then both until the rename's second
+        delivery), and the mugshots and their links are read again just before they are written (round 4). A link row
+        removed between the read and the save is left out, not added back (round 5).
 - [ ] **PR B** (migration: one new column per record read model; existing columns untouched):
   - `ContentVersion` on each row, copied with its content by the sync and by the rebuild. `RecordVersionBehavior`
     stamps the row's version, and the aggregate's only where the row has `Guid.Empty` (a row from before the

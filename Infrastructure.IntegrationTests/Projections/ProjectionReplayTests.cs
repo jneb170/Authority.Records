@@ -594,6 +594,48 @@ public sealed class ProjectionReplayTests : IDisposable
         Assert.Equal(1, await ArrestCountAsync(incident.Id));
     }
 
+    [Fact]
+    public async Task A_link_removed_while_the_rebuild_overwrites_its_row_is_not_added_back()
+    {
+        var incident = NewIncident("Unlinked meanwhile");
+        var name = NewName("Unlinked");
+        var arrest = new ArrestFactory().Create(_jurisdictionId, _agencyId, name.Id, ArrestedAt, "AR-UNLINKED");
+        await SaveAsync(db => { db.Incidents.Add(incident); db.Names.Add(name); db.Arrests.Add(arrest); });
+        var link = new IncidentArrestLink(_jurisdictionId, incident.Id, arrest.Id, _userId);
+        await SaveAsync(db => db.IncidentArrestLinks.Add(link));
+
+        // While the arrests are added, the link event is delivered again and its projection adds the link row, so the
+        // rebuild finds it present and goes to overwrite it. Just before that save, the link is removed, and with it
+        // the row: the overwrite then matches nothing.
+        var removedMeanwhile = false;
+        _beforeReadModelWrite.Arm(
+            context => context.ChangeTracker.Entries<ArrestReadModel>()
+                .Any(e => e.State == EntityState.Added && e.Entity.Id == arrest.Id),
+            async () =>
+            {
+                await RedeliverAsync<ArrestLinkedToIncidentDomainEvent>(link.Id, nth: 0);
+                _beforeReadModelWrite.Arm(
+                    context => context.ChangeTracker.Entries<IncidentArrestLinkReadModel>()
+                        .Any(e => e.State == EntityState.Modified && e.Entity.Id == link.Id),
+                    async () =>
+                    {
+                        await SaveAsync(async db =>
+                        {
+                            var removed = await db.IncidentArrestLinks.SingleAsync(l => l.Id == link.Id);
+                            removed.Unlink(_userId);
+                            db.IncidentArrestLinks.Remove(removed);
+                        });
+                        removedMeanwhile = true;
+                    });
+            });
+        await RebuildAsync();
+
+        Assert.True(removedMeanwhile, "the link was removed while the rebuild overwrote its row");
+        Assert.False(await ReadAsync(db => db.IncidentArrestLinks.AnyAsync(l => l.Id == link.Id)));
+        Assert.False(await ReadAsync(db => db.IncidentArrestLinkReadModels.AnyAsync(r => r.Id == link.Id)));
+        Assert.Equal(0, await ArrestCountAsync(incident.Id));
+    }
+
     // ── A name's and an arrest's photo ───────────────────────────────────────────────────────────────────────────
 
     [Fact]
