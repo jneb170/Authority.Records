@@ -15,6 +15,9 @@ export interface ProblemDetails {
   traceId?: string;
   /** Validation errors keyed by the validator's property names, such as `Details.Description`. */
   errors?: Record<string, string[]>;
+  /** With a link refused because of its incident (422 `incident.link.voided`, `.archived`), the incident's id and number. */
+  incidentId?: string;
+  incidentRecordNumber?: number;
   /** With a lock conflict (409 `record.lock*`), who holds the lock. */
   lockedBy?: LockHolder | null;
   /**

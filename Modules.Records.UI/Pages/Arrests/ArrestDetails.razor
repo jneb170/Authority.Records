@@ -117,10 +117,10 @@ else if (_arrest is not null)
     <!-- Action Bar (only in modify mode) -->
     @if (_modifyMode)
     {
-        @* Status changes and Delete are kept apart, and each asks for confirmation (#132). *@
+        @* Status changes and Delete are kept apart, and each asks for confirmation (#132). Only a draft is deleted. *@
         <RecordActionBar StatusLabel="Arrest status"
                          ShowStatusActions="@(_arrest.Status is "Draft" or "Open" or "Closed")"
-                         ShowDeleteActions="@_canDelete">
+                         ShowDeleteActions="@(_canDelete && _arrest.Status == "Draft")">
             <StatusActions>
                 @if (_arrest.Status == "Draft")
                 {
@@ -1046,9 +1046,15 @@ else if (_arrest is not null)
         _saveSuccessMessage = null;
         try
         {
+            // The edit version moves on with this page's own change only when nothing else moved it first (found by the
+            // citations session's review). If another user saved after the form was filled (this user's lock lapsed
+            // and was retaken), the form still holds the older fields, so its next Save must stay refused.
+            var nothingElseMoved = _editVersion is not { } editVersion
+                || (await ArrestService.GetByIdAsync(_arrestId))?.Version == editVersion;
             await action();
             await LoadAsync();
-            _editVersion = _arrest?.Version;
+            if (nothingElseMoved)
+                _editVersion = _arrest?.Version;
             _saveSuccessMessage = successMessage;
         }
         catch (Exception ex)

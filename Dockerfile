@@ -53,6 +53,10 @@ FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app
 COPY --from=build /app/publish .
 
+# LegacyAuthImport__SqlitePath (roadmap 1.6D, until PR 8): on PostgreSQL, while neither database holds a row (the
+# cutover), the first start copies the accounts from this SQLite file into the accounts database. Inert on SQLite, where
+# the file does not exist, and once the databases hold rows.
+#
 # Persistent state lives on Docker volumes mounted at these paths:
 #   /data/db              SQLite databases (app.db, auth.db)
 #   /data/keys            ASP.NET Core Data Protection keys (auth cookies, antiforgery)
@@ -69,7 +73,8 @@ ENV ASPNETCORE_ENVIRONMENT=Production \
     ConnectionStrings__SqliteAppConnection="Data Source=/data/db/app.db;Cache=Shared;Foreign Keys=True" \
     ConnectionStrings__SqliteAuthConnection="Data Source=/data/db/auth.db;Cache=Shared;Foreign Keys=True" \
     DataProtection__KeysPath=/data/keys \
-    Mugshots__StoragePath=/data/uploads/mugshots
+    Mugshots__StoragePath=/data/uploads/mugshots \
+    LegacyAuthImport__SqlitePath=/data/db/auth.db
 
 # The commit the image was built from, reported by GET /health so the deploy can confirm
 # the new version is the one answering. Last, so a new commit does not invalidate the
