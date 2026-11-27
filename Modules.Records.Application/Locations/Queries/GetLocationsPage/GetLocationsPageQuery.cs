@@ -21,9 +21,9 @@ public sealed record GetLocationsPageQuery(
     [property: AuditRedact(AuditMask.FreeText)] string? AddressContains = null,
     [property: AuditRedact(AuditMask.FreeText)] string? City = null,
     Guid? StateId = null,
-    string? Zip = null,
+    [property: AuditRedact(AuditMask.FreeText)] string? Zip = null,
     [property: AuditRedact(AuditMask.FreeText)] string? CommonPlaceName = null,
-    string SortField = LocationListSortFields.RecordNumber,
+    [property: AuditKeep] string SortField = LocationListSortFields.RecordNumber,
     bool SortDescending = true,
     int PageNumber = 1,
     int PageSize = ListPaging.DefaultPageSize)
