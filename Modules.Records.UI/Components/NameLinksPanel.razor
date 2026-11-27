@@ -1,5 +1,6 @@
 @inject INameIndexReviewService ReviewService
 @inject IAgencyClock Clock
+@inject ICurrentUserContext CurrentUser
 
 @*
     For reviewers: the user's agency's records that point at this name (arrests, citations,
@@ -10,6 +11,10 @@
     previous person take the new person's values, so that move needs edit rights on the incident.
 *@
 
+@* Only the record types the reviewer can read are listed (roadmap 1.3); with none of them readable the panel is not
+   shown, and an empty list names only those types, so it never says "none" of a type withheld from them. *@
+@if (ReadableKinds.Count > 0)
+{
 <div class="card record-content-card mb-4">
     <div class="card-body">
         <div class="d-flex flex-wrap align-items-baseline justify-content-between gap-2 mb-2">
@@ -28,7 +33,7 @@
         }
         else if (_links.Count == 0)
         {
-            <p class="text-muted small mb-0">No arrests, citations, filings, report involvements or NIBRS victims or offenders in your agency point at this name.</p>
+            <p class="text-muted small mb-0">No @JoinKinds(ReadableKinds) in your agency point at this name.</p>
         }
         else
         {
@@ -86,6 +91,8 @@
     </div>
 </div>
 
+}
+
 <NameSearchModal Visible="_showSearch"
                  AllowClear="false"
                  OnSelected="OnTargetSelected"
@@ -104,8 +111,33 @@
     private bool _messageIsError;
     private Guid _loadedFor;
 
+    /// <summary>
+    /// The kinds of record the reviewer can read, as the empty list names them: each needs its record type's read
+    /// permission (a filing the case's, an involvement any report's, a NIBRS victim or offender the incident's).
+    /// </summary>
+    private IReadOnlyList<string> ReadableKinds
+    {
+        get
+        {
+            bool Can(string permission) => CurrentUser.HasPermission(permission);
+            var kinds = new List<string>();
+            if (Can(Permissions.ArrestRead)) kinds.Add("arrests");
+            if (Can(Permissions.CitationRead)) kinds.Add("citations");
+            if (Can(Permissions.CaseRead) && Can(Permissions.IncidentRead)) kinds.Add("filings");
+            if (Can(Permissions.IncidentRead) || Can(Permissions.ArrestRead) || Can(Permissions.CitationRead)) kinds.Add("report involvements");
+            if (Can(Permissions.IncidentRead)) kinds.Add("NIBRS victims or offenders");
+            return kinds;
+        }
+    }
+
+    /// <summary>"arrests, citations or filings".</summary>
+    internal static string JoinKinds(IReadOnlyList<string> kinds) =>
+        kinds.Count <= 1 ? string.Join("", kinds) : $"{string.Join(", ", kinds.Take(kinds.Count - 1))} or {kinds[^1]}";
+
     protected override async Task OnParametersSetAsync()
     {
+        if (ReadableKinds.Count == 0)
+            return;
         if (_loadedFor == NameId)
             return;
         _loadedFor = NameId;

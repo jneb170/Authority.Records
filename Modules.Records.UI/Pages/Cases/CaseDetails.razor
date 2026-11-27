@@ -43,6 +43,8 @@ else
         @if (_case is not null)
         {
             <div class="d-flex gap-2 record-header-meta">
+                <PrintReportButton ReadPolicy="@Modules.Records.Application.Abstractions.Permissions.CaseRead" Title="case report" Sections="@PrintSections.CaseReport"
+                                   Command="@((sections, recipient) => new Modules.Records.Application.Printing.Reports.PrintCaseReportCommand(_case.Summary.Id, null, sections, recipient))" />
                 <CaseStatusBadge Status="@_case.Summary.Status" />
                 @if (_case.Approval?.Pending is not null)
                 {
@@ -51,6 +53,8 @@ else
             </div>
         }
     </div>
+
+    <PrintUseReportNotice RecordName="case" />
 
     <StatusMessage Kind="error" Message="@_actionError" OnDismiss="() => _actionError = null" />
     <StatusMessage Kind="success" Message="@_successMessage" OnDismiss="() => _successMessage = null" />
@@ -321,7 +325,7 @@ else
                                 </select>
                             </FormField>
                             <FormField Label="Unit" For="case-unit">
-                                <PicklistSelect Id="case-unit" PicklistType="@PicklistTypes.InvestigativeUnit" @bind-Value="_unitId" />
+                                <OrgUnitSelect Id="case-unit" @bind-Value="_unitId" />
                             </FormField>
                         }
                         @if (_action == CaseAction.ChangeStatus)
@@ -352,7 +356,7 @@ else
                                 </select>
                             </FormField>
                             <FormField Label="Unit" For="case-unit">
-                                <PicklistSelect Id="case-unit" PicklistType="@PicklistTypes.InvestigativeUnit" @bind-Value="_unitId" />
+                                <OrgUnitSelect Id="case-unit" @bind-Value="_unitId" />
                             </FormField>
                         }
                         @if (_action == CaseAction.ScreenOut)
@@ -1483,7 +1487,8 @@ else
         CaseAction.ReturnRequest => "The case stays open with its investigator. Say what still has to be done; they see your note on the case and can ask again.",
         CaseAction.Withdraw     => "Takes back the request. The case carries on as it is.",
         CaseAction.Suspend      => "Stops work on a case with no workable leads. It leaves the caseload and returns to the same investigator if reopened. Record the victim notification in the explanation.",
-        CaseAction.Close        => _case?.IncidentHasLinkedArrest == true
+        // A reader who cannot read arrests is not told one could be linked (roadmap 1.3): arrests are withheld from them.
+        CaseAction.Close        => _case?.IncidentHasLinkedArrest == true || !CurrentUser.HasPermission(Permissions.ArrestRead)
             ? "Ends the case. The disposition is the agency's record; it does not report a NIBRS clearance."
             : "Ends the case. \"Cleared by arrest\" is available once an arrest is linked to the incident.",
         CaseAction.Reopen       => "Returns the case to its last investigator, or to the unassigned queue if they can no longer hold cases.",

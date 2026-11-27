@@ -111,6 +111,7 @@ builder.Services.AddScoped<
 builder.Services.AddScoped<IIncidentService, IncidentService>();
 builder.Services.AddScoped<NameAutoLinkNotice>();
 builder.Services.AddScoped<ICaseService, CaseService>();
+builder.Services.AddScoped<IOrganizationService, OrganizationService>();
 builder.Services.AddScoped<IArrestService, ArrestService>();
 builder.Services.AddScoped<ICitationService, CitationService>();
 builder.Services.AddScoped<IActiveAgencyContext, ActiveAgencyContext>();
@@ -120,6 +121,7 @@ builder.Services.AddScoped<IAgencyConfigurationService, AgencyConfigurationServi
 builder.Services.AddScoped<IPicklistService, PicklistService>();
 builder.Services.AddScoped<IChargeService, ChargeService>();
 builder.Services.AddScoped<INameService, NameService>();
+builder.Services.AddScoped<IRecordOutputService, RecordOutputService>();
 builder.Services.AddScoped<INameProfileService, NameProfileService>();
 builder.Services.AddScoped<INameIndexReviewService, NameIndexReviewService>();
 builder.Services.AddScoped<ILocationService, LocationService>();

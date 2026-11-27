@@ -443,6 +443,48 @@ public sealed record SetAgencyModuleRequest(bool Enabled, long ExpectedVersion);
 /// <summary>The module's version after the change, for the next change.</summary>
 public sealed record SetAgencyModuleResponse(string Key, long Version);
 
+/// <summary>Body of <c>POST /api/v1/units</c>.</summary>
+public sealed record CreateOrgUnitRequest(
+    string? Name, string? Code, Modules.Records.Domain.Entities.Organization.OrgUnitKind? Kind, string? TypeLabel, Guid? ParentId);
+
+/// <summary>Body of <c>PUT /api/v1/units/{id}</c>: every field, and the version the list returned.</summary>
+public sealed record UpdateOrgUnitRequest(
+    string? Name, string? Code, Modules.Records.Domain.Entities.Organization.OrgUnitKind? Kind, string? TypeLabel, Guid? ParentId, long ExpectedVersion);
+
+/// <summary>Body of <c>POST /api/v1/shifts</c>: agency-local times (<c>HH:mm:ss</c>).</summary>
+public sealed record ShiftRequest(string? Name, TimeOnly? StartsAt, TimeOnly? EndsAt);
+
+/// <summary>Body of <c>PUT /api/v1/shifts/{id}</c>.</summary>
+public sealed record UpdateShiftRequest(string? Name, TimeOnly? StartsAt, TimeOnly? EndsAt, long ExpectedVersion);
+
+/// <summary>Body of <c>POST /api/v1/personnel/{userId}/assignments</c>: agency-local dates; <c>endsOn</c> is the last day.</summary>
+public sealed record AssignUserRequest(
+    Guid UnitId,
+    Modules.Records.Domain.Entities.Organization.AssignmentPosition? Position,
+    Modules.Records.Domain.Entities.Organization.AssignmentKind? Kind,
+    Guid? ShiftId,
+    DateOnly? StartsOn,
+    DateOnly? EndsOn);
+
+/// <summary>Body of <c>POST /api/v1/assignments/{id}/end</c>.</summary>
+public sealed record EndAssignmentRequest(DateOnly? EndsOn);
+
+/// <summary>Body of <c>PUT /api/v1/modules/{key}/units</c>.</summary>
+public sealed record SetModuleUnitsRequest(bool? Limited, IReadOnlyList<Guid>? UnitIds, long ExpectedVersion);
+
+/// <summary>The unit to move a record to (roadmap 1.3).</summary>
+public sealed record SetOwningUnitRequest(Guid UnitId);
+
+/// <summary>The id of a record just created.</summary>
+public sealed record CreatedIdResponse(Guid Id);
+
+/// <summary>A record's version after a change, for the next change.</summary>
+public sealed record VersionResponse(long Version);
+
+/// <summary>How many records a seeding step created.</summary>
+public sealed record SeededResponse(int Created);
+
+
 /// <summary>
 /// Reads a time as the arrest and citation screens enter it: the time on the clock (<c>2026-11-26T14:30:00</c>, with or
 /// without seconds, or a date alone), read in the zone named beside it (<c>entryTimeZoneId</c>, else the agency's).
@@ -510,7 +552,7 @@ public sealed record CreateArrestRequest(
 /// <param name="AtTimeOfName">The arrestee as they were at the arrest. Left out, it is copied from the linked name when
 /// the name changes or the arrest has none yet, and otherwise kept.</param>
 /// <param name="ArrestedAtChoice">For a time that happened twice as the clocks went back: 0 the second (standard time), 1 the first (daylight time).</param>
-/// <param name="ArrestedAtTimeUnknown">Only the date is known, as on create (1.25 PR 8): true keeps a date-only arrest date-only when its date is corrected; false records the time as known. Left out, what the arrest says is kept.</param>
+/// <param name="ArrestedAtTimeUnknown">Only the date is known, as on create (1.25 PR 8): true keeps a date-only arrest date-only when its date is corrected; false records the time as known. Left out, as before the field existed: a time changed in this save is known, and an arrest whose time is not changed keeps what it says.</param>
 /// <param name="RefreshAtTimeOfName">Copy the arrestee as they were afresh from the linked name ("Copy current Name", 1.25 PR 8). Not with atTimeOfName.</param>
 public sealed record UpdateArrestRequest(
     Guid NameId,

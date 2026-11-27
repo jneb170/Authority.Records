@@ -80,6 +80,17 @@ Wiring is in `Modules.Records.UI/Api/RecordsApi.cs`: `AddRecordsApi` (services, 
   handler runs. Its `UnauthorizedAccessException` becomes 403 `forbidden`. The endpoint
   adds no role or permission check of its own, and no `[Authorize(Roles = ...)]`: a
   second check drifts from the first the day an agency edits its roles.
+- **A switched-off module, or one limited to units** (1.3, #284), takes its permissions away
+  from everyone it does not cover. Its pages answer as not found, with "{Module} is switched
+  off for this agency" (the rule book). Its API routes answer 403 `forbidden` today, as for a
+  missing permission (`ModuleApiTests`), which a screen cannot tell from a role without the
+  permission (QA's report). **This is about to change:** the Permissions track is giving
+  them a problem code of their own that names the module, and listing the modules not
+  enabled on `/auth/me`. Its PR updates `ApiProblems`, `ModuleApiTests` and this note
+  together. Until then a client reads the enabled modules from `/auth/me`'s permissions. Its records leave
+  every other list and related-record view, and a count of them is `null` (withheld), never
+  0 ("Withheld counts" in the sprint rules). A client reads which modules are on from
+  `GET /api/v1/auth/me` (the permissions) and hides what it cannot use.
 - Agencies edit what their roles hold (roadmap 1.3R), so a role may write a record but
   not read it. After a write, read the record back with `ApiRecordWrites.ReadBackAsync`
   and answer success without the body (201 with `CreatedRecordResponse`, or 204) rather
@@ -222,11 +233,15 @@ tighten or loosen that.
 ## Arrests: what a screen sends and reads (1.25 PR 8)
 
 - **A create is one save:** `POST /arrests` takes `arrestTypeId` and `chargeIds` with the
-  rest, under the save's rules (one of the agency's active arrest types; active charges
-  offered to the agency), so a refused type or charge creates nothing.
-- **Date only:** a save's `arrestedAtTimeUnknown` (true, false, or left out to keep what the
-  arrest says) keeps a date-only arrest date-only when its date is corrected, as the create's
-  does.
+  rest. The type is one of the agency's active arrest types; each charge is one the charge
+  picker would offer for the arrest's date (the agency's own catalog, active, its state's,
+  and in effect that day). Both are checked before the arrest number is taken, so a refused
+  type or charge creates nothing and leaves no gap in the numbers.
+- **Date only:** a save's `arrestedAtTimeUnknown: true` keeps a date-only arrest date-only
+  when its date is corrected, as the create's does; `false` records the time as known. Left
+  out, the save behaves as before the field existed: a time changed in the save (or sent with
+  an ambiguous-time choice) is known, and an unchanged time keeps the arrest's flag. A client
+  correcting the date of a date-only arrest sends `true`.
 - **"Copy current Name"** is `refreshAtTimeOfName: true` on the save, which copies the
   arrestee afresh from the linked name; with `atTimeOfName` as well it is a 400.
 - **Times:** an arrest answers `arrestedAt` (the time on the clock), `arrestedAtZone` (its

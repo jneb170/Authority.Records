@@ -65,7 +65,8 @@ public static class PermissionCatalog
         new(Permissions.AdminMaintenance, "Administration", "Rebuild the read models"),
         new(Permissions.AdminUsers, "Administration", "Manage users and their roles"),
         new(Permissions.AdminAgencies, "Administration", "Manage agencies"),
-        new(Permissions.AdminRoles, "Administration", "Change which permissions each role holds"),
+        new(Permissions.AdminRoles, "Administration", "Change which permissions each role holds, and which modules the agency uses"),
+        new(Permissions.AdminOrg, "Administration", "Manage units, shifts and who is assigned where"),
         new(Permissions.AuditRead, "Administration", "Read the audit log"),
         new(Permissions.DemoTestData, "Administration", "Generate test records (demo only)"),
     ];

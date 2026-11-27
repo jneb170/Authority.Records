@@ -119,6 +119,8 @@ public sealed class SettingsCatalogTests
     [InlineData(ConfigurationKeys.CaseClosureApproval)]
     [InlineData(ConfigurationKeys.CaseFilingChecklistMode)]
     [InlineData(ConfigurationKeys.PropertyDuplicateMatch)]
+    [InlineData(ConfigurationKeys.PropertyStolenNotice)]
+    [InlineData(ConfigurationKeys.OrganizationScope)]
     [InlineData(ConfigurationKeys.ReportApprovalMode)]
     [InlineData(ConfigurationKeys.ReportApprovalNibrsErrors)]
     public void A_choice_offers_exactly_its_modes(string key)
@@ -133,6 +135,8 @@ public sealed class SettingsCatalogTests
             ConfigurationKeys.CaseIntakeMode => CaseIntakeModes.All,
             ConfigurationKeys.CaseClosureApproval => CaseClosureApprovalModes.All,
             ConfigurationKeys.PropertyDuplicateMatch => PropertyDuplicateMatchModes.All,
+            ConfigurationKeys.PropertyStolenNotice => PropertyStolenNoticeModes.All,
+            ConfigurationKeys.OrganizationScope => OrganizationScopes.All,
             ConfigurationKeys.ReportApprovalMode => ReportApprovalModes.All,
             ConfigurationKeys.ReportApprovalNibrsErrors => ReportApprovalNibrsModes.All,
             _ => CaseFilingChecklistModes.All,
@@ -201,6 +205,7 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.CaseFilingInCustodyDays, null }, { ConfigurationKeys.CaseFilingInCustodyDays, "3" }, { ConfigurationKeys.CaseFilingInCustodyDays, "31" },
         { ConfigurationKeys.CaseSolvabilityThreshold, null }, { ConfigurationKeys.CaseSolvabilityThreshold, "5" }, { ConfigurationKeys.CaseSolvabilityThreshold, "-1" },
         { ConfigurationKeys.CaseClosureApproval, null }, { ConfigurationKeys.CaseClosureApproval, "SelfApproval" }, { ConfigurationKeys.CaseClosureApproval, "Anyone" },
+        { ConfigurationKeys.OrganizationScope, null }, { ConfigurationKeys.OrganizationScope, " Units " }, { ConfigurationKeys.OrganizationScope, "Divisions" },
         { ConfigurationKeys.IncidentRequiredFields, null }, { ConfigurationKeys.IncidentRequiredFields, "charge,location" }, { ConfigurationKeys.IncidentRequiredFields, "None" }, { ConfigurationKeys.IncidentRequiredFields, "Weather" },
         { ConfigurationKeys.CitationIssueRequiredFields, null }, { ConfigurationKeys.CitationIssueRequiredFields, "VehiclePlate" }, { ConfigurationKeys.CitationIssueRequiredFields, "None" }, { ConfigurationKeys.CitationIssueRequiredFields, "Weather" },
         { ConfigurationKeys.CitationMinimumDaysToAppearance, null }, { ConfigurationKeys.CitationMinimumDaysToAppearance, "21" }, { ConfigurationKeys.CitationMinimumDaysToAppearance, "3" }, { ConfigurationKeys.CitationMinimumDaysToAppearance, "90" },
@@ -332,6 +337,7 @@ public sealed class SettingsCatalogTests
                 return List((await Modules.Records.Application.Printing.PrintSettings.ReadAsync(db, new NoNameDirectory(), agencyId, ct)).CaseSections, PrintSections.None);
             case ConfigurationKeys.ExportMaxRows:
                 return (await Modules.Records.Application.Printing.PrintSettings.ReadAsync(db, new NoNameDirectory(), agencyId, ct)).ExportMaxRows.ToString();
+            case ConfigurationKeys.OrganizationScope: return await Modules.Records.Application.Organization.OrganizationSettings.GetScopeAsync(db, agencyId, ct);
             case ConfigurationKeys.ReportApprovalRequired:
             {
                 var required = new List<string>();
@@ -361,6 +367,7 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.NameDuplicateStrongMatch, "RequireReason" }, { ConfigurationKeys.NameDuplicateStrongMatch, "Skip" },
         { ConfigurationKeys.CaseFilingChecklistMode, "Block" }, { ConfigurationKeys.CaseFilingChecklistMode, "Stop" },
         { ConfigurationKeys.PropertyDuplicateMatch, null }, { ConfigurationKeys.PropertyDuplicateMatch, " Advise " }, { ConfigurationKeys.PropertyDuplicateMatch, "Block" },
+        { ConfigurationKeys.PropertyStolenNotice, null }, { ConfigurationKeys.PropertyStolenNotice, " AgencyName " }, { ConfigurationKeys.PropertyStolenNotice, "Everything" },
         { ConfigurationKeys.MapStartCoordinates, null }, { ConfigurationKeys.MapStartCoordinates, "30.1,-97.5" },
         { ConfigurationKeys.MapStartCoordinates, "130.1,-97.5" }, { ConfigurationKeys.MapStartCoordinates, "Austin" },
         { ConfigurationKeys.CaseSolvabilityWeights, null }, { ConfigurationKeys.CaseSolvabilityWeights, "WitnessExists=3" }, { ConfigurationKeys.CaseSolvabilityWeights, "Luck=9" },
@@ -383,6 +390,7 @@ public sealed class SettingsCatalogTests
                 Assert.Equal(NameDuplicateStrongMatchModes.RequiresReason(stored), resolved == NameDuplicateStrongMatchModes.RequireReason); break;
             case ConfigurationKeys.CaseFilingChecklistMode: Assert.Equal(CaseFilingChecklistModes.Blocks(stored), resolved == CaseFilingChecklistModes.Block); break;
             case ConfigurationKeys.PropertyDuplicateMatch: Assert.Equal(PropertyDuplicateMatchModes.Resolve(stored), resolved); break;
+            case ConfigurationKeys.PropertyStolenNotice: Assert.Equal(PropertyStolenNoticeModes.Resolve(stored), resolved); break;
             case ConfigurationKeys.MapStartCoordinates: Assert.Equal(MapCoordinates.FromConfigValue(stored), MapCoordinates.FromConfigValue(resolved)); break;
             case ConfigurationKeys.CaseSolvabilityWeights:
                 Assert.Equal(SolvabilityWeights.TryParse(stored, out _, out _) && stored is not null, resolved is not null); break;

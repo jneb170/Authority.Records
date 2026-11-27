@@ -402,6 +402,21 @@ public static class SettingsCatalog
             ToCanonical = Trim,
             Check = ChoiceCheck(ConfigurationKeys.PropertyDuplicateMatch, PropertyDuplicateMatchModes.All),
         },
+        new()
+        {
+            Key = ConfigurationKeys.PropertyStolenNotice,
+            Area = SettingAreas.Property,
+            Title = "Tell other agencies about this agency's thefts",
+            Description = "Whether other agencies in the jurisdiction, viewing a shared property item or a match to it, see that this agency " +
+                          "reported it stolen. AgencyName shows this agency's name until it records the recovery; never the report, its " +
+                          "number, date, owner, value or remarks. None tells them nothing.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((PropertyStolenNoticeModes.None, "Tell them nothing"),
+                                    (PropertyStolenNoticeModes.AgencyName, "Show this agency's name on the item")),
+            DefaultFor = _ => PropertyStolenNoticeModes.Default,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.PropertyStolenNotice, PropertyStolenNoticeModes.All),
+        },
 
         // ---- Cases ----
         new()
@@ -473,6 +488,21 @@ public static class SettingsCatalog
             DefaultFor = _ => ConfigurationKeys.DefaultCaseSolvabilityThreshold.ToString(),
             ToCanonical = WholeNumber,
             Check = WholeNumberCheck(0, 1000, "CaseSolvabilityThreshold must be a whole number between 0 (off) and 1000."),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.OrganizationScope,
+            Area = SettingAreas.AgencyAndState,
+            Title = "What unit and division scope cover",
+            Description = "AgencyWide: a permission given at unit or division scope covers the whole agency, for an agency with no " +
+                          "structure yet. Units: it covers the records owned by the user's units (or division), once people are " +
+                          "assigned to units (roadmap 1.3).",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((OrganizationScopes.AgencyWide, "The whole agency"),
+                                    (OrganizationScopes.Units, "The user's units")),
+            DefaultFor = _ => OrganizationScopes.AgencyWide,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.OrganizationScope, OrganizationScopes.All),
         },
         new()
         {

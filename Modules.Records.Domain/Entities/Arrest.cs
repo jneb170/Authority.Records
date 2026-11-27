@@ -8,10 +8,33 @@ using Modules.Records.Domain.DomainEvents;
 
 namespace Modules.Records.Domain.Entities
 {
-    public sealed class Arrest : LockableAggregateRoot<Arrest>, IMultiTenant, IAgencyOwned
+    public sealed class Arrest : LockableAggregateRoot<Arrest>, IMultiTenant, IUnitOwned
     {
         public Guid JurisdictionId { get; private set; }
         public Guid AgencyId { get; private set; }
+
+        /// <summary>The unit the record belongs to: its author's primary unit on the day it was created (roadmap 1.3).</summary>
+        public Guid? OwningUnitId { get; private set; }
+
+        void IUnitOwned.StampOwningUnit(Guid unitId) => OwningUnitId ??= unitId;
+
+        /// <summary>
+        /// Moves the record to another of the agency's units (roadmap 1.3). It changes nothing the record says, so it needs no
+        /// lock, but it is refused while another user has the record open, so their save cannot race it.
+        /// </summary>
+        public void ChangeOwningUnit(Guid unitId, string unitName, IModificationContext context, TimeSpan lockTimeout, string? previousUnitName = null)
+        {
+            if (OwningUnitId == unitId)
+                return;
+            // An archived record is the permanent record; it stays where it was when it was archived.
+            if (Status == RecordStatus.Archived)
+                throw new DomainException("record.archived", "An archived arrest cannot be moved to another unit.");
+            EnsureNotLockedByAnother(context.UserId, lockTimeout, $"Arrest {RecordNumber}");
+
+            var previous = OwningUnitId;
+            OwningUnitId = unitId;
+            AddDomainEvent(new RecordOwningUnitChangedDomainEvent(Id, JurisdictionId, AgencyId, InvolvementOwnerTypes.Arrest, RecordNumber, previous, unitId, unitName, previousUnitName));
+        }
         public Guid? NameId { get; private set; }
         /// <summary>When the arrest was made, as the wall-clock time in the arrest's own zone (<see cref="TimeZoneId"/>). Kept beside the #134 columns until step 5 drops it; readers use <see cref="ArrestedAtUtc"/> and its offset, which name the same time.</summary>
         public DateTime ArrestedAt { get; private set; }
@@ -78,8 +101,10 @@ namespace Modules.Records.Domain.Entities
         /// The agency's zone at save time, which the arrest keeps as its own (#134). Without it the UTC columns
         /// stay empty until the startup backfill fills them.
         /// </param>
-        public Arrest(Guid jurisdictionId, Guid agencyId, Guid? nameId, DateTime arrestedAt, string arrestNum, Guid? primaryIncidentId, TimeZoneInfo? agencyTimeZone = null)
-            : this(jurisdictionId, agencyId, nameId, arrestedAt, arrestNum, primaryIncidentId, agencyTimeZone, enteredTime: null, timeUnknown: null)
+        /// <param name="arrestTypeId">The arrest type given with the create (1.25 PR 8), if any.</param>
+        public Arrest(Guid jurisdictionId, Guid agencyId, Guid? nameId, DateTime arrestedAt, string arrestNum, Guid? primaryIncidentId, TimeZoneInfo? agencyTimeZone = null,
+            Guid? arrestTypeId = null)
+            : this(jurisdictionId, agencyId, nameId, arrestedAt, arrestNum, primaryIncidentId, agencyTimeZone, enteredTime: null, timeUnknown: null, arrestTypeId)
         {
         }
 
@@ -87,15 +112,17 @@ namespace Modules.Records.Domain.Entities
         /// An arrest whose time the entry screen has already read (#134 step 4): <paramref name="arrestedAt"/> holds the
         /// instant, its offset and the zone it was entered in, with any ambiguous or nonexistent wall-clock time settled
         /// under the agency's policy. <paramref name="timeUnknown"/> records that the officer entered a date with no
-        /// time of day, which is then midnight in the zone.
+        /// time of day, which is then midnight in the zone. <paramref name="arrestTypeId"/> is the arrest type given with
+        /// the create (1.25 PR 8), if any, recorded on the created event so the change trail shows it.
         /// </summary>
-        public Arrest(Guid jurisdictionId, Guid agencyId, Guid? nameId, AgencyLocalTime arrestedAt, bool timeUnknown, string arrestNum, Guid? primaryIncidentId)
-            : this(jurisdictionId, agencyId, nameId, arrestedAt.Local, arrestNum, primaryIncidentId, agencyTimeZone: null, enteredTime: arrestedAt, timeUnknown: timeUnknown)
+        public Arrest(Guid jurisdictionId, Guid agencyId, Guid? nameId, AgencyLocalTime arrestedAt, bool timeUnknown, string arrestNum, Guid? primaryIncidentId,
+            Guid? arrestTypeId = null)
+            : this(jurisdictionId, agencyId, nameId, arrestedAt.Local, arrestNum, primaryIncidentId, agencyTimeZone: null, enteredTime: arrestedAt, timeUnknown: timeUnknown, arrestTypeId)
         {
         }
 
         private Arrest(Guid jurisdictionId, Guid agencyId, Guid? nameId, DateTime arrestedAt, string arrestNum, Guid? primaryIncidentId,
-            TimeZoneInfo? agencyTimeZone, AgencyLocalTime? enteredTime, bool? timeUnknown)
+            TimeZoneInfo? agencyTimeZone, AgencyLocalTime? enteredTime, bool? timeUnknown, Guid? arrestTypeId)
         {
             Id = Guid.NewGuid();
             JurisdictionId = jurisdictionId;
@@ -104,13 +131,14 @@ namespace Modules.Records.Domain.Entities
             ArrestedAt = arrestedAt;
             ArrestNum  = arrestNum;
             PrimaryIncidentId = primaryIncidentId;
+            ArrestTypeId = arrestTypeId;
 
             Status = RecordStatus.Draft;
             RecordArrestTime(agencyTimeZone, timeEntered: true, enteredTime, timeUnknown);
 
             AddDomainEvent(new ArrestCreatedDomainEvent(
                 Id, JurisdictionId, NameId, ArrestedAt, ArrestNum, PrimaryIncidentId,
-                ArrestedAtUtc, ArrestedAtOffsetMinutes, TimeZoneId, ArrestedAtTimeUnknown));
+                ArrestedAtUtc, ArrestedAtOffsetMinutes, TimeZoneId, ArrestedAtTimeUnknown, ArrestTypeId));
         }
 
         // ----------------------------------------------------
@@ -267,17 +295,6 @@ namespace Modules.Records.Domain.Entities
         public void SetLocation(Guid? locationId, IModificationContext context)
         {
             LocationId = locationId;
-        }
-
-        /// <summary>
-        /// The arrest type of a new arrest, given with the create (1.25 PR 8), so a create is one save. Only on a draft
-        /// no one has saved yet: afterwards the type changes with the arrest's details (<see cref="UpdateDetails"/>).
-        /// </summary>
-        public void SetArrestTypeOnCreate(Guid? arrestTypeId)
-        {
-            if (Status != RecordStatus.Draft || DomainEvents.OfType<ArrestCreatedDomainEvent>().Count() != 1)
-                throw new InvalidOperationException("An arrest's type is set this way only as it is created.");
-            ArrestTypeId = arrestTypeId;
         }
 
         // -------------------------------------------------------

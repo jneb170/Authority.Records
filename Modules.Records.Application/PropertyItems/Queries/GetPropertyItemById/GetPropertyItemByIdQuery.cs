@@ -19,11 +19,13 @@ public sealed class GetPropertyItemByIdHandler : IRequestHandler<GetPropertyItem
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly ICaseAssigneeDirectory _directory;
 
-    public GetPropertyItemByIdHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider)
+    public GetPropertyItemByIdHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICaseAssigneeDirectory directory)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
+        _directory = directory;
     }
 
     public async Task<PropertyItemDto?> Handle(GetPropertyItemByIdQuery request, CancellationToken cancellationToken)
@@ -45,7 +47,11 @@ public sealed class GetPropertyItemByIdHandler : IRequestHandler<GetPropertyItem
              (PicklistTypes.GunMake, item.GunMakeCode)],
             cancellationToken);
 
-        return ToDto(item, agencyId, item.GetActiveLockHolder(lockTimeout), labels);
+        var notices = await PropertyStolenNotices.ForItemsAsync(_dbContext, _directory, [item.Id], agencyId, cancellationToken);
+        return ToDto(item, agencyId, item.GetActiveLockHolder(lockTimeout), labels) with
+        {
+            ReportedStolenBy = notices.GetValueOrDefault(item.Id) ?? []
+        };
     }
 
     internal static PropertyItemDto ToDto(

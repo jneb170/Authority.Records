@@ -1,12 +1,11 @@
-// What the arrest links to: its charges, its incidents and its narratives, read here. Each section is rendered only
+// What the arrest links to: its charges and its narratives, read here (its incidents: IncidentLinks.tsx). Each section is rendered only
 // for a user who may read that record type (ArrestScreen decides); none says "none" for what it cannot see. Adding and removing charges and
 // incidents (in the save) and the narratives' own edits come in later slices (Documents/specs/web-arrests.md,
 // Progress); until then the section says where to do it.
 import { useQuery } from '@tanstack/react-query';
-import { Link } from '@tanstack/react-router';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
-import { arrestChargesQuery, arrestIncidentsQuery, arrestNarrativesQuery, type Arrest, type RecordCharge } from './api';
+import { arrestChargesQuery, arrestNarrativesQuery, type Arrest, type RecordCharge } from './api';
 import styles from './arrests.module.css';
 
 interface Clock {
@@ -58,43 +57,6 @@ export function ChargesSection({ arrest, classicHref, time }: { arrest: Arrest; 
       )}
       <p className={styles.asideNote}>
         To add or remove charges for now, use <a href={classicHref}>the classic view</a>.
-      </p>
-    </section>
-  );
-}
-
-export function IncidentsSection({ arrest, classicHref, time }: { arrest: Arrest; classicHref: string; time: Clock }) {
-  const { data, error, isPending } = useQuery(arrestIncidentsQuery(arrest.id));
-  return (
-    <section className={styles.card} aria-labelledby="arrest-sec-incidents">
-      <h2 id="arrest-sec-incidents" className={styles.cardTitle}>
-        Incidents
-      </h2>
-      {error ? (
-        <ProblemMessage error={error} action="Could not load the incidents" />
-      ) : isPending ? (
-        <p aria-busy="true">Loading the incidents…</p>
-      ) : data.length === 0 ? (
-        <p className={styles.muted}>Not linked to an incident.</p>
-      ) : (
-        <ul className={styles.rows} aria-label="Incidents this arrest is linked to">
-          {data.map((l) => (
-            <li key={l.linkId}>
-              <span className={styles.rowTitle}>
-                <Link to="/incidents/$incidentId" params={{ incidentId: l.incidentId }}>
-                  {l.incidentNum || `Incident ${l.incidentRecordNumber}`}
-                </Link>
-                {l.incidentId === arrest.primaryIncidentId && <span className={styles.tag}>Primary</span>}
-              </span>
-              <span className={styles.rowMeta}>
-                ID {l.incidentRecordNumber} · linked {formatInstant(utcInstant(l.linkedAtUtc), time.zone, time.clock)}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-      <p className={styles.asideNote}>
-        To link or unlink incidents for now, use <a href={classicHref}>the classic view</a>.
       </p>
     </section>
   );

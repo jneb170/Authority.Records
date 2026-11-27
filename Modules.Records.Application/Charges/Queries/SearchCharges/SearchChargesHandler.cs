@@ -50,11 +50,9 @@ public sealed partial class SearchChargesHandler : IRequestHandler<SearchCharges
         if (request.EffectiveOn is { } requested)
         {
             // Before the oldest DPS list loaded there is nothing better than that list, so an older
-            // offense date is served from it rather than from agency rows alone.
-            var oldest = await catalog
-                .Where(c => c.EffectiveFrom != null)
-                .MinAsync(c => c.EffectiveFrom, cancellationToken);
-            var on = oldest is { } o && requested < o ? o : requested;
+            // offense date is served from it rather than from agency rows alone. A create's charges are held to the
+            // same date (ChargeAvailability.EnsureLinkableToNewRecordAsync).
+            var on = await ChargeAvailability.EffectiveDateAsync(catalog, requested, cancellationToken);
 
             query = query.Where(c => (c.EffectiveFrom == null || c.EffectiveFrom <= on) &&
                                      (c.EffectiveTo == null || c.EffectiveTo >= on));
@@ -68,23 +66,26 @@ public sealed partial class SearchChargesHandler : IRequestHandler<SearchCharges
         {
             // "PC 30.02" or "HSC 481.121(b)": statute abbreviation plus the start of the section.
             var code = statute.Groups["code"].Value.ToUpperInvariant();
-            var section = $"{statute.Groups["section"].Value}%";
-            var byStatute = query.Where(c => c.StatuteCode == code && EF.Functions.Like(c.StatuteCitation!, section));
+            // The section is literal text: "30._2" must not match "30.02". Both sides are lower-cased so the
+            // match ignores case on PostgreSQL as it does on SQLite (production-operations, postgresql.md).
+            var section = $"{EscapeLike(LowerAscii(statute.Groups["section"].Value))}%";
+            var byStatute = query.Where(c => c.StatuteCode == code &&
+                                             EF.Functions.Like(c.StatuteCitation!.ToLower(), section, "\\"));
             if (await byStatute.AnyAsync(cancellationToken))
                 return await ToListAsync(byStatute, cancellationToken);
         }
 
         foreach (var word in term.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
-            var pattern = $"%{EscapeLike(word)}%";
+            var pattern = $"%{EscapeLike(LowerAscii(word))}%";
             query = query.Where(c =>
-                EF.Functions.Like(c.OffenseName, pattern, "\\") ||
-                EF.Functions.Like(c.UcrCode, pattern, "\\") ||
-                EF.Functions.Like(c.ChargeLevel, pattern, "\\") ||
-                EF.Functions.Like(c.CrimeAgainst, pattern, "\\") ||
-                (c.StatuteCitation != null && EF.Functions.Like(c.StatuteCitation, pattern, "\\")) ||
-                (c.DpsOffenseCode != null && EF.Functions.Like(c.DpsOffenseCode, pattern, "\\")) ||
-                (c.NibrsCandidateCodes != null && EF.Functions.Like(c.NibrsCandidateCodes, pattern, "\\")));
+                EF.Functions.Like(c.OffenseName.ToLower(), pattern, "\\") ||
+                EF.Functions.Like(c.UcrCode.ToLower(), pattern, "\\") ||
+                EF.Functions.Like(c.ChargeLevel.ToLower(), pattern, "\\") ||
+                EF.Functions.Like(c.CrimeAgainst.ToLower(), pattern, "\\") ||
+                (c.StatuteCitation != null && EF.Functions.Like(c.StatuteCitation.ToLower(), pattern, "\\")) ||
+                (c.DpsOffenseCode != null && EF.Functions.Like(c.DpsOffenseCode.ToLower(), pattern, "\\")) ||
+                (c.NibrsCandidateCodes != null && EF.Functions.Like(c.NibrsCandidateCodes.ToLower(), pattern, "\\")));
         }
 
         return await ToListAsync(query, cancellationToken);
@@ -102,6 +103,17 @@ public sealed partial class SearchChargesHandler : IRequestHandler<SearchCharges
 
         return charges.Select(c => c.ToDto()).ToList();
     }
+
+    /// <summary>
+    /// Lower-cases A to Z only, as SQLite's lower() does, so a term typed exactly as stored still matches a name
+    /// with a letter such as Ñ (SQLite leaves it upper-case in lower(OffenseName)).
+    /// </summary>
+    private static string LowerAscii(string value) =>
+        string.Create(value.Length, value, static (span, source) =>
+        {
+            for (var i = 0; i < source.Length; i++)
+                span[i] = source[i] is >= 'A' and <= 'Z' ? (char)(source[i] + 32) : source[i];
+        });
 
     /// <summary>Literal search: "<$100" must not treat % or _ as wildcards.</summary>
     private static string EscapeLike(string value) =>
