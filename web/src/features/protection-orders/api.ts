@@ -7,6 +7,7 @@ import type { LockRoutes } from '../../locks/useRecordLock';
 import { api, unwrap } from '../../api/client';
 import type { components } from '../../api/schema.gen';
 import type { OrderSource, StatusFilter } from './labels';
+import type { ConfidentialBody } from './confidentialForm';
 import type { CreateOrderBody, OrderDetails } from './orderForm';
 
 export type ProtectionOrder = components['schemas']['ProtectionOrderDto'];
@@ -129,3 +130,27 @@ export const protectionOrderLockRoutes = (id: string): LockRoutes => ({
   release: () => unwrap(() => api.DELETE('/api/v1/protection-orders/{id}/lock', { params: { path: { id } } })),
   releaseUrl: `/api/v1/protection-orders/${encodeURIComponent(id)}/lock`,
 });
+
+/**
+ * The order's confidential details (D11), read only when a holder of protection-order.confidential asks for them: each
+ * read is its own entry in the access audit. Its key is outside protectionOrderKeys.all, so a write to the order never
+ * reads them again unasked; nothing refetches them on focus or reconnect, and they leave the cache once no screen shows
+ * them.
+ */
+export const protectionOrderConfidentialKey = (id: string) => ['protection-order-confidential', id] as const;
+
+export const protectionOrderConfidentialQuery = (id: string) =>
+  queryOptions({
+    queryKey: protectionOrderConfidentialKey(id),
+    queryFn: ({ signal }) =>
+      unwrap(() => api.GET('/api/v1/protection-orders/{id}/confidential', { signal, params: { path: { id } } })),
+    staleTime: Infinity,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    retry: false,
+  });
+
+/** Saves the confidential details under the order's lock (204). Replaces every contact and description of the order. */
+export const saveProtectionOrderConfidential = (id: string, body: ConfidentialBody) =>
+  unwrap(() => api.PUT('/api/v1/protection-orders/{id}/confidential', { params: { path: { id } }, body }));

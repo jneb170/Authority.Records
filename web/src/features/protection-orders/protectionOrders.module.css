@@ -227,3 +227,11 @@
   width: 1.125em;
   height: 1.125em;
 }
+
+.titleIcon {
+  width: 1.1em;
+  height: 1.1em;
+  margin-inline-end: var(--space-2);
+  vertical-align: -0.15em;
+  color: var(--color-warning, currentColor);
+}

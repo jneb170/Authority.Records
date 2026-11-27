@@ -32,6 +32,9 @@ const options: ProtectionOrderOptions = {
 };
 
 const saveProtectionOrder = vi.fn();
+const saveProtectionOrderConfidential = vi.fn();
+// Each read of the confidential details (each one an entry in the access audit).
+const readConfidential = vi.fn();
 const stopEditing = vi.fn();
 
 vi.mock('@tanstack/react-router', () => ({
@@ -85,6 +88,14 @@ vi.mock('./api', async (original) => ({
     queryFn: () => Promise.resolve(options),
   }),
   saveProtectionOrder: (...args: unknown[]) => saveProtectionOrder(...args) as unknown,
+  protectionOrderConfidentialQuery: (id: string) => ({
+    queryKey: ['protection-order-confidential', id],
+    queryFn: () => readConfidential() as unknown,
+    staleTime: Infinity,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+  }),
+  saveProtectionOrderConfidential: (...args: unknown[]) => saveProtectionOrderConfidential(...args) as unknown,
 }));
 vi.mock('../locations/api', () => ({
   displayNamesQuery: () => ({ queryKey: ['users'], queryFn: () => Promise.resolve({}) }),
@@ -105,6 +116,42 @@ async function show() {
 }
 
 const judge = () => screen.getByRole('textbox', { name: 'Judge or magistrate' });
+const phone = () => screen.getByRole('textbox', { name: 'Phone' });
+
+const confidential = {
+  protectionOrderId: 'o1',
+  contacts: [
+    {
+      partyId: 'p2',
+      address: {
+        street: '9 Hidden Way',
+        city: 'Springfield',
+        state: 'TX',
+        zip: '75002',
+        county: null,
+        countyCode: null,
+        isEmpty: false,
+      },
+      phone: '555-0100',
+      workplaceName: null,
+      workplaceAddress: null,
+      childCareOrSchool: null,
+    },
+  ],
+  places: [{ placeId: 'pl1', description: 'Her office, 4th floor' }],
+  advisories: [],
+  restrainedAddress: null,
+  servicePlaces: [],
+};
+const holder = [...writer, 'protection-order.confidential'];
+const place = {
+  id: 'pl1',
+  kind: 'WorkplaceOrBusiness',
+  minimumDistance: 200,
+  distanceUnit: 'Feet',
+  descriptionOmittedByCourt: false,
+  hasDescription: true,
+} satisfies ProtectionOrder['places'][number];
 
 beforeEach(() => {
   record = anOrder({
@@ -120,6 +167,9 @@ beforeEach(() => {
     ],
   });
   saveProtectionOrder.mockReset();
+  saveProtectionOrderConfidential.mockReset();
+  readConfidential.mockReset();
+  readConfidential.mockResolvedValue(confidential);
   stopEditing.mockReset();
   user.permissions = writer;
 });
@@ -182,5 +232,97 @@ describe('correcting an order', () => {
     expect(await screen.findByRole('heading', { name: 'Conditions and protected places' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Modify/ })).toBeNull();
     expect(screen.queryByRole('form', { name: 'Correct the protection order' })).toBeNull();
+  });
+
+  it('shows a holder no confidential detail until asked, reads them once, and forgets them on Hide', async () => {
+    user.permissions = holder;
+    record = { ...record, places: [place] };
+    await show();
+    const u = userEvent.setup();
+    expect(await screen.findByRole('heading', { name: 'Confidential details' })).toBeInTheDocument();
+    expect(readConfidential).not.toHaveBeenCalled();
+    expect(screen.queryByText(/9 Hidden Way/)).toBeNull();
+
+    await u.click(screen.getByRole('button', { name: 'Show confidential details' }));
+    expect(await screen.findByText(/9 Hidden Way, Springfield, TX 75002/)).toBeInTheDocument();
+    expect(screen.getByText('555-0100')).toBeInTheDocument();
+    expect(screen.getByText(/Her office, 4th floor/)).toBeInTheDocument();
+    expect(readConfidential).toHaveBeenCalledTimes(1);
+
+    await u.click(screen.getByRole('button', { name: /Hide confidential details/ }));
+    expect(screen.queryByText(/9 Hidden Way/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Show confidential details' })).toBeInTheDocument();
+    expect(readConfidential).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers no confidential details to a reader without the permission, and reads none', async () => {
+    await show();
+    expect(await screen.findByRole('heading', { name: 'Conditions and protected places' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Confidential details' })).toBeNull();
+    expect(readConfidential).not.toHaveBeenCalled();
+  });
+
+  it('saves a change to the confidential details alone, for every protected person and place, under the lock', async () => {
+    user.permissions = holder;
+    record = { ...record, places: [place] };
+    saveProtectionOrderConfidential.mockResolvedValue(undefined);
+    await show();
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole('button', { name: 'Show confidential details' }));
+    await screen.findByText('555-0100');
+    await u.click(screen.getByRole('button', { name: /^Modify/ }));
+    await u.clear(phone());
+    await u.type(phone(), '555-0199');
+    await u.click(screen.getByRole('button', { name: /^Save/ }));
+
+    await waitFor(() => expect(saveProtectionOrderConfidential).toHaveBeenCalledTimes(1));
+    // Nothing else was changed, so the correction itself is not sent.
+    expect(saveProtectionOrder).not.toHaveBeenCalled();
+    const [id, body] = saveProtectionOrderConfidential.mock.calls[0] as [string, Record<string, unknown>];
+    expect(id).toBe('o1');
+    expect(body).toEqual({
+      contacts: [
+        {
+          partyId: 'p2',
+          address: {
+            street: '9 Hidden Way',
+            city: 'Springfield',
+            state: 'TX',
+            zip: '75002',
+            county: null,
+            countyCode: null,
+          },
+          phone: '555-0199',
+          workplaceName: null,
+          workplaceAddress: null,
+          childCareOrSchool: null,
+        },
+      ],
+      places: [{ placeId: 'pl1', description: 'Her office, 4th floor' }],
+    });
+    expect(await screen.findByText('Correction saved.')).toBeInTheDocument();
+    expect(stopEditing).toHaveBeenCalled();
+  });
+
+  it('keeps the lock and the typing when the confidential save is refused, with the error on its field', async () => {
+    user.permissions = holder;
+    saveProtectionOrderConfidential.mockRejectedValue(
+      new ApiProblem(400, {
+        code: 'validation',
+        errors: { 'Contacts[0].Phone': ['That phone is not valid.'] },
+      } as never),
+    );
+    await show();
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole('button', { name: 'Show confidential details' }));
+    await screen.findByText('555-0100');
+    await u.click(screen.getByRole('button', { name: /^Modify/ }));
+    await u.clear(phone());
+    await u.type(phone(), 'call her');
+    await u.click(screen.getByRole('button', { name: /^Save/ }));
+    expect(await screen.findByText('That phone is not valid.')).toBeInTheDocument();
+    expect(phone()).toHaveValue('call her');
+    expect(stopEditing).not.toHaveBeenCalled();
+    expect(screen.queryByText('Correction saved.')).toBeNull();
   });
 });

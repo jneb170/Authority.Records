@@ -70,7 +70,10 @@ function addressValues(a: PostalAddress | null | undefined): AddressValues {
 }
 
 /** The form as loaded: one row per protected person and per place on the order, in the order's own sequence. */
-export function confidentialValues(order: ProtectionOrder, details: ConfidentialDetails | undefined): ConfidentialFormValues {
+export function confidentialValues(
+  order: ProtectionOrder,
+  details: ConfidentialDetails | undefined,
+): ConfidentialFormValues {
   return {
     contacts: order.parties
       .filter((p) => p.role === 'Protected')
@@ -140,6 +143,7 @@ export function confidentialServerField(name: string): string | undefined {
   const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
   if (field === 'Address' && sub) return `contacts.${index}.home.${lower(sub)}`;
   if (field === 'WorkplaceAddress' && sub) return `contacts.${index}.work.${lower(sub)}`;
-  if (['Phone', 'WorkplaceName', 'ChildCareOrSchool'].includes(field ?? '')) return `contacts.${index}.${lower(field ?? '')}`;
+  if (['Phone', 'WorkplaceName', 'ChildCareOrSchool'].includes(field ?? ''))
+    return `contacts.${index}.${lower(field ?? '')}`;
   return undefined;
 }
