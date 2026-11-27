@@ -474,11 +474,6 @@ public sealed partial class Incident
     // -------------------------------------------------------
     // Locking Overrides to enforce additional rules if needed
     // -------------------------------------------------------
-    public override void AcquireLock(IModificationContext context, TimeSpan lockTimeout)
-    {
-        base.AcquireLock(context, lockTimeout);
-    }
-    
     protected override void EnsureCanModify(IModificationContext context)
     {
         base.EnsureCanModify(context);

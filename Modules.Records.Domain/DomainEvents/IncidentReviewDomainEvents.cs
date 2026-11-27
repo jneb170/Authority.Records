@@ -40,3 +40,24 @@ public sealed record IncidentReviewReturnedDomainEvent(
     Guid UserId,
     Guid SubmittedByUserId)
     : DomainEvent;
+
+/// <summary>
+/// An approved report was taken for editing in an amendment (PR 3). The reason is the one free text an amendment
+/// carries, and it is in the audit trail as the void and reopen reasons are.
+/// </summary>
+public sealed record IncidentAmendmentStartedDomainEvent(
+    Guid IncidentId,
+    Guid AmendmentId,
+    Guid UserId,
+    string Reason)
+    : DomainEvent;
+
+/// <summary>
+/// The first change in an amendment sent the approved report back for approval, where the agency requires
+/// re-approval after an amendment (<see cref="Common.ReviewStatuses.Amended"/>).
+/// </summary>
+public sealed record IncidentAmendedDomainEvent(
+    Guid IncidentId,
+    Guid AmendmentId,
+    Guid UserId)
+    : DomainEvent;
