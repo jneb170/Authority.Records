@@ -153,8 +153,9 @@ public sealed class WarrantFlowTests : MasterIndexHarness
     }
 
     [Fact]
-    public async Task A_sealed_warrant_is_absent_for_readers_without_the_sealed_permission()
+    public async Task Under_the_hidden_mode_a_sealed_warrant_is_absent_for_readers_without_the_sealed_permission()
     {
+        await SetAgencySettingAsync(AgencyA, ConfigurationKeys.SealedWarrantNotice, SealedWarrantNoticeModes.Hidden);
         var subject = await CreateNameAsync("Sample", "Sealed");
         var other = await CreateNameAsync("Sample", "Other");
         var created = await CreateWarrantAsync(subject);
@@ -182,9 +183,8 @@ public sealed class WarrantFlowTests : MasterIndexHarness
     }
 
     [Fact]
-    public async Task Under_the_restricted_notice_an_officer_learns_only_that_a_restricted_warrant_exists()
+    public async Task By_default_an_officer_learns_only_that_a_restricted_warrant_exists()
     {
-        await SetAgencySettingAsync(AgencyA, ConfigurationKeys.SealedWarrantNotice, SealedWarrantNoticeModes.RestrictedNotice);
         var subject = await CreateNameAsync("Sample", "Notice");
         var created = await CreateWarrantAsync(subject);
         ActWith(RecordsClerk);
@@ -199,7 +199,7 @@ public sealed class WarrantFlowTests : MasterIndexHarness
         Assert.Null(item.IssuingCourtName);
         Assert.Empty(item.Offenses);
         Assert.Empty(item.Cautions);
-        Assert.Contains("restricted", item.StatusSentence);
+        Assert.StartsWith("Restricted warrant on file: do not release", item.StatusSentence);
         var marker = Assert.Single(await Send(new GetActiveWarrantsForNamesQuery([subject])));
         Assert.True(marker.Restricted);
         Assert.Equal(0, marker.ActiveCount);

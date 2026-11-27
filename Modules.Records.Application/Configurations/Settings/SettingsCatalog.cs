@@ -291,13 +291,14 @@ public static class SettingsCatalog
             Key = ConfigurationKeys.SealedWarrantNotice,
             Area = SettingAreas.Warrants,
             Title = "Sealed warrants: what other readers see",
-            Description = "A sealed warrant's details are seen only by users who may read sealed warrants. Hidden: everyone else sees " +
-                          "nothing of it. Restricted notice: officers see that a restricted warrant exists on the person, with no " +
-                          "details, and are told to contact the warrants unit before release.",
+            Description = "A sealed warrant's details are seen only by users who may read sealed warrants. Restricted notice (recommended): " +
+                          "anyone who may read warrants sees that a restricted warrant is on file for the person, with no offense, court " +
+                          "or case details, and is told not to release them and to contact the warrants unit. Hidden: everyone else sees " +
+                          "nothing of it, so an officer can release a wanted person because the file showed no warrant.",
             Kind = SettingKind.Choice,
             AllowedValues = Choices(
-                (SealedWarrantNoticeModes.Hidden, "Hidden"),
-                (SealedWarrantNoticeModes.RestrictedNotice, "Restricted notice")),
+                (SealedWarrantNoticeModes.RestrictedNotice, "Restricted notice"),
+                (SealedWarrantNoticeModes.Hidden, "Hidden")),
             DefaultFor = _ => SealedWarrantNoticeModes.Default,
             ToCanonical = Trim,
             Check = ChoiceCheck(ConfigurationKeys.SealedWarrantNotice, SealedWarrantNoticeModes.All),

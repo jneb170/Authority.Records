@@ -150,7 +150,8 @@ public static class SealedWarrantNoticeModes
 {
     public const string Hidden = "Hidden";
     public const string RestrictedNotice = "RestrictedNotice";
-    public const string Default = Hidden;
+    /// <summary>The conductor's ruling of 2026-11-27 (spec D21): an officer must never release a wanted person because the file showed nothing.</summary>
+    public const string Default = RestrictedNotice;
     public static readonly IReadOnlyList<string> All = [Hidden, RestrictedNotice];
 }
 

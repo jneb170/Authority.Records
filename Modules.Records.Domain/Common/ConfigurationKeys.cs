@@ -285,7 +285,7 @@ public static class ConfigurationKeys
 
     /// <summary>
     /// What a reader of warrants without the sealed-warrant permission learns of a sealed warrant (roadmap 1.16, D21):
-    /// <c>Hidden</c> (nothing, the default) or <c>RestrictedNotice</c> (that a restricted warrant exists, no details).
+    /// <c>RestrictedNotice</c> (the default: that a restricted warrant exists, no details) or <c>Hidden</c> (nothing).
     /// </summary>
     public const string SealedWarrantNotice = "SealedWarrantNotice";
 

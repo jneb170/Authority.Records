@@ -416,7 +416,7 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.WarrantValidationMonths, null }, { ConfigurationKeys.WarrantValidationMonths, "6" },
         { ConfigurationKeys.WarrantValidationMonths, "0" }, { ConfigurationKeys.WarrantValidationMonths, "13" },
         { ConfigurationKeys.SealedWarrantNotice, null }, { ConfigurationKeys.SealedWarrantNotice, " RestrictedNotice " },
-        { ConfigurationKeys.SealedWarrantNotice, "Shown" },
+        { ConfigurationKeys.SealedWarrantNotice, " Hidden " }, { ConfigurationKeys.SealedWarrantNotice, "Shown" },
         { ConfigurationKeys.MapStartCoordinates, null }, { ConfigurationKeys.MapStartCoordinates, "30.1,-97.5" },
         { ConfigurationKeys.MapStartCoordinates, "130.1,-97.5" }, { ConfigurationKeys.MapStartCoordinates, "Austin" },
         { ConfigurationKeys.CaseSolvabilityWeights, null }, { ConfigurationKeys.CaseSolvabilityWeights, "WitnessExists=3" }, { ConfigurationKeys.CaseSolvabilityWeights, "Luck=9" },

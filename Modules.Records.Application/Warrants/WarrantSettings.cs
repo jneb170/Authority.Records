@@ -18,9 +18,9 @@ public static class WarrantSettings
             ? months
             : ConfigurationKeys.DefaultWarrantValidationMonths;
 
-    /// <summary>The sealed-warrant notice mode (D21): <c>RestrictedNotice</c> only when stored exactly so, otherwise hidden.</summary>
+    /// <summary>The sealed-warrant notice mode (D21): <c>Hidden</c> only when stored exactly so, otherwise the restricted notice.</summary>
     public static string SealedNotice(string? stored) =>
-        stored?.Trim() == SealedWarrantNoticeModes.RestrictedNotice ? SealedWarrantNoticeModes.RestrictedNotice : SealedWarrantNoticeModes.Hidden;
+        stored?.Trim() == SealedWarrantNoticeModes.Hidden ? SealedWarrantNoticeModes.Hidden : SealedWarrantNoticeModes.RestrictedNotice;
 }
 
 /// <summary>

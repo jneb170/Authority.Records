@@ -238,7 +238,7 @@ internal sealed class WarrantPresenter
     /// <summary>A sealed active warrant under <c>RestrictedNotice</c> (D21): that it exists, nothing more.</summary>
     public static WarrantOnNameDto Restricted(Guid warrantId) => new(
         null, null, Restricted: true, WarrantStatus.Active, IsActive: true,
-        "Active warrant: details restricted. Contact the warrants unit before release. Per this agency's records: confirm before acting.",
+        "Restricted warrant on file: do not release; contact the warrants unit. Per this agency's records: confirm before acting.",
         null, null, null, null, [], [], null, null, null)
     {
         AuditWarrantId = warrantId,
