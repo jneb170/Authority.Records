@@ -24,7 +24,8 @@ namespace Modules.Records.UI.Tests.Architecture;
 /// <item>a component lives as long as it is shown, so none injects either.</item>
 /// </list>
 /// Take a context per call instead: <see cref="AccountsContextLease"/> or <see cref="IApplicationDbContextFactory"/>.
-/// Checked from the host's own registrations, on SQLite, so it needs no PostgreSQL.
+/// Checked from the host's own registrations, on SQLite, so it needs no PostgreSQL. A service registered through a
+/// factory (<c>AddScoped&lt;IFoo&gt;(sp =&gt; ...)</c>) cannot be inspected this way: keep contexts out of factories.
 /// </summary>
 public sealed class ScopedContextHolderTests
 {
@@ -60,11 +61,20 @@ public sealed class ScopedContextHolderTests
     };
 
     [Fact]
-    public void No_registered_service_keeps_a_context_that_requests_share()
+    public async Task No_registered_service_keeps_a_context_that_requests_share()
     {
-        using var host = new RegistrationCapturingHost();
-        _ = host.Services;
-        var registrations = host.Registrations!;
+        var host = new RegistrationCapturingHost();
+        List<ServiceDescriptor> registrations;
+        try
+        {
+            _ = host.Services;
+            registrations = host.Registrations!;
+        }
+        finally
+        {
+            await ((IAsyncLifetime)host).DisposeAsync(); // closes the in-memory databases too
+        }
+
         var byService = registrations
             .GroupBy(d => d.ServiceType)
             .ToDictionary(g => g.Key, g => g.Last());
@@ -80,6 +90,9 @@ public sealed class ScopedContextHolderTests
                 continue;
 
             var held = Held(implementation, byService, []);
+            held.AddRange(Constructors(implementation).SelectMany(c => c.GetParameters())
+                .Where(p => IsOneRequestHolder(p.ParameterType, byService))
+                .Select(p => (typeof(UserManager<ApplicationUser>), $" through {Name(p.ParameterType)}, allowed only for one request")));
             var accounts = held.Where(h => ScopeAccounts.Contains(h.Type)).ToList();
             var records = descriptor.Lifetime == ServiceLifetime.Scoped
                 ? held.Where(h => RecordsContexts.Contains(h.Type)).ToList()
@@ -103,7 +116,8 @@ public sealed class ScopedContextHolderTests
             .Where(t => typeof(ComponentBase).IsAssignableFrom(t))
             .SelectMany(t => t.GetProperties(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
                 .Where(p => p.GetCustomAttribute<InjectAttribute>() is not null
-                            && (ScopeAccounts.Contains(p.PropertyType) || RecordsContexts.Contains(p.PropertyType)))
+                            && (ScopeAccounts.Contains(p.PropertyType) || RecordsContexts.Contains(p.PropertyType)
+                                || Allowed.ContainsKey(p.PropertyType)))
                 .Select(p => $"{t.FullName}.{p.Name} ({Name(p.PropertyType)})"))
             .ToList();
 
@@ -149,6 +163,13 @@ public sealed class ScopedContextHolderTests
         visiting.Remove(implementation);
         return held;
     }
+
+    // An allowed holder (or a service it is registered as) is fine in its one request, but whoever keeps it shares its
+    // context: a circuit-scoped service that took the sign-in audit recorder would share the scope's user manager.
+    private static bool IsOneRequestHolder(Type type, IReadOnlyDictionary<Type, ServiceDescriptor> byService) =>
+        Allowed.ContainsKey(type)
+        || (byService.TryGetValue(type, out var registered) && registered.ImplementationType is { } implementation
+            && Allowed.ContainsKey(implementation));
 
     private static ConstructorInfo[] Constructors(Type type) =>
         type.GetConstructors(BindingFlags.Instance | BindingFlags.Public);
