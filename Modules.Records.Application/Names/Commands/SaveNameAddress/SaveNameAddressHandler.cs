@@ -26,7 +26,10 @@ public sealed class SaveNameAddressHandler : IRequestHandler<SaveNameAddressComm
     {
         var name = await NameProfileRules.LoadAsync(_dbContext, _tenantProvider, request.NameId, NameProfileItemKinds.Address, cancellationToken);
         var existing = name.Addresses.FirstOrDefault(i => i.Id == request.ItemId);
-        await NameProfileRules.EnsureLocationExistsAsync(_dbContext, _tenantProvider, request.LocationId, cancellationToken);
+        NameProfileRules.EnsureItemOnName(request.ItemId, existing, NameProfileItemKinds.Address);
+        // A location the name already has at an address is kept without location.read (1.25 PR 12a).
+        await NameProfileRules.EnsureLocationExistsAsync(_dbContext, _tenantProvider, request.LocationId, cancellationToken,
+            held: name.Addresses.Where(a => !a.IsRemoved).Select(a => a.LocationId).ToHashSet());
         await NameProfileRules.EnsurePicklistItemAsync(_dbContext, _tenantProvider, PicklistTypes.NameAddressType,
             request.AddressTypeId, existing?.AddressTypeId, "address type", cancellationToken);
         var source = await NameProfileRules.ResolveSourceAsync(_dbContext, request.SourceOwnerType, request.SourceOwnerId, cancellationToken);

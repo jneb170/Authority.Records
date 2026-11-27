@@ -29,9 +29,10 @@ public sealed class GetNameMergesHandler : IRequestHandler<GetNameMergesQuery, I
             .OrderByDescending(m => m.MergedAtUtc)
             .Select(m => new
             {
+                // No count of what the merge moved: it spans every agency's records, which a name.read holder of one
+                // agency is not told (1.25 PR 12c review; protection order parties were already left out, D28).
                 m.Id, m.SurvivorNameId, m.RetiredNameId, m.MergedAtUtc, m.MergedByUserId, m.Reason, m.EvidenceCodes,
-                // Protection order parties are left out (roadmap 1.18, D28).
-                EntryCount = m.Entries.Count(e => e.Kind != NameMergeEntryKinds.ProtectionOrderParty), m.UnmergedAtUtc, m.UnmergedByUserId, m.UnmergeReason
+                m.UnmergedAtUtc, m.UnmergedByUserId, m.UnmergeReason
             })
             .ToListAsync(cancellationToken);
         if (merges.Count == 0)
@@ -65,7 +66,6 @@ public sealed class GetNameMergesHandler : IRequestHandler<GetNameMergesQuery, I
                     m.MergedByUserId,
                     m.Reason,
                     NameMergeLoading.Evidence(m.EvidenceCodes).Select(MatchEvidenceDto.From).ToList(),
-                    m.EntryCount,
                     m.UnmergedAtUtc,
                     m.UnmergedByUserId,
                     m.UnmergeReason,

@@ -3,6 +3,7 @@ import { Lock, Pencil, RotateCw, Save, Unlock, UserRoundCog } from 'lucide-react
 import { useAgencySettings } from '../api/agency';
 import type { LockHolder, LockTakenOver } from '../api/problems';
 import { Button } from '../components/Button';
+import { firstEditableField } from '../components/focusAfterDialog';
 import { LockBadge } from '../components/LockBadge';
 import { ProblemMessage } from '../components/ProblemMessage';
 import { StatusMessage } from '../components/StatusMessage';
@@ -27,7 +28,7 @@ export interface LockBannerProps {
   isSaving?: boolean;
   /**
    * The same record in the classic interface, linked for taking over a lock where the API has no take-over route
-   * for this record type. Where it has one (incidents, arrests, names, locations, narratives) the banner takes over itself
+   * for this record type. Where it has one (incidents, arrests, names, locations, narratives, property items) the banner takes over itself
    * and the link is not shown.
    */
   classicHref?: string;
@@ -38,6 +39,11 @@ export interface LockBannerProps {
    * and puts the newest values back in the form.
    */
   onRelease?: () => void;
+  /**
+   * Modify, where the record needs more than taking its lock (an approved incident report asks for a reason first,
+   * 1.1 PR 3). Defaults to `lock.startEditing()`.
+   */
+  onModify?: () => void;
 }
 
 /** How long a take-over waits for the screen to show the record read again before it lets the lock go. */
@@ -67,6 +73,7 @@ export function LockBanner({
   classicHref,
   shortcuts = {},
   onRelease,
+  onModify,
   form,
 }: LockBannerProps & { form: string }) {
   const { mode } = lock;
@@ -258,7 +265,8 @@ export function LockBanner({
         variant="primary"
         onPress={() => {
           focusRefusalAfterTakeOver.current = false;
-          void lock.startEditing();
+          if (onModify) onModify();
+          else void lock.startEditing();
         }}
         isDisabled={mode === 'acquiring'}
       >
@@ -402,15 +410,5 @@ function TakenOverNotice({ takenOver, actions }: { takenOver: LockTakenOver; act
         again, show the newest version first.
       </p>
     </StatusMessage>
-  );
-}
-
-function firstEditableField(formId: string): HTMLElement | null {
-  return (
-    document
-      .getElementById(formId)
-      ?.querySelector<HTMLElement>(
-        'input:not([type="hidden"]):not([readonly]):not([disabled]), textarea:not([readonly]):not([disabled]), select:not([disabled])',
-      ) ?? null
   );
 }

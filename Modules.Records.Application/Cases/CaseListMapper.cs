@@ -47,7 +47,7 @@ internal static class CaseListMapper
             UnfiledArrestAtUtc = null,
             FilingInCustodySinceUtc = null,
             DaysInCustodyUnfiled = null,
-            IsInCustodyFilingOverdue = false,
+            IsInCustodyFilingOverdue = null,
         };
 
     public static CaseListItemDto Map(

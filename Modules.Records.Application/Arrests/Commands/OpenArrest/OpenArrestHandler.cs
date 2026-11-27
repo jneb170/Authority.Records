@@ -1,3 +1,4 @@
+using Modules.Records.Application.Common.Actions;
 using MediatR;
 using Modules.Records.Application.Common.Locks;
 using Modules.Records.Application.Common;
@@ -8,7 +9,7 @@ using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.Arrests.Commands.OpenArrest;
 
-public sealed class OpenArrestHandler : IRequestHandler<OpenArrestCommand>
+public sealed class OpenArrestHandler : IRequestHandler<OpenArrestCommand>, ITransitionCheck<OpenArrestCommand>
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
@@ -27,7 +28,13 @@ public sealed class OpenArrestHandler : IRequestHandler<OpenArrestCommand>
         _lifecyclePolicy = lifecyclePolicy;
     }
 
-    public async Task Handle(OpenArrestCommand request, CancellationToken cancellationToken)
+    public Task Handle(OpenArrestCommand request, CancellationToken cancellationToken) => RunAsync(request, save: true, cancellationToken);
+
+    /// <summary>Every check the command makes, and the transition on the loaded record, without saving (1.25 PR 10).</summary>
+    Task ITransitionCheck<OpenArrestCommand>.CheckAsync(OpenArrestCommand request, CancellationToken cancellationToken) =>
+        RunAsync(request, save: false, cancellationToken);
+
+    private async Task RunAsync(OpenArrestCommand request, bool save, CancellationToken cancellationToken)
     {
         var arrest = await _dbContext.Arrests
             .FirstOrDefaultAsync(a =>
@@ -41,6 +48,9 @@ public sealed class OpenArrestHandler : IRequestHandler<OpenArrestCommand>
         RecordLockRules.EnsureNotBeingEditedByAnother(arrest, _tenantProvider.GetUserId(), lockTimeout, "arrest", "opened");
 
         arrest.Open(_modificationContext, _lifecyclePolicy);
+
+        if (!save)
+            return;
 
         await _dbContext.SaveChangesAsync(cancellationToken);
     }

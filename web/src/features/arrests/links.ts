@@ -16,14 +16,8 @@ export interface IncidentRef {
   awaitingReview?: boolean | undefined;
 }
 
-/** A charge from the catalogue search, with the arrest date it was searched for. */
-export type StagedCharge = Charge & {
-  /**
-   * The search's effectiveOn. The server chose this charge for that date (an older date than its oldest code list is
-   * served from that list), so it is not called "not in effect" then; only once the arrest date changes.
-   */
-  foundOn?: string | undefined;
-};
+/** A charge from the catalogue search, staged to be added on save. */
+export type StagedCharge = Charge;
 
 export interface StagedLinks {
   /** Another arrestee, chosen in the name search. The server copies the snapshot from them on save. */
@@ -172,17 +166,3 @@ export const undoChargeRemove = (s: StagedLinks, chargeId: string): StagedLinks 
   ...s,
   removeChargeIds: s.removeChargeIds.filter((id) => id !== chargeId),
 });
-
-/**
- * Whether a charge is in effect on a date (yyyy-mm-dd). Undefined when either is unknown: the linked charges carry no
- * dates (RecordChargeDto), only the catalogue's do. The save does not check this; it is a warning.
- */
-export function chargeInEffectOn(
-  c: { effectiveFrom?: string | null | undefined; effectiveTo?: string | null | undefined },
-  date: string | undefined,
-): boolean | undefined {
-  if (!date || (!c.effectiveFrom && !c.effectiveTo)) return undefined;
-  if (c.effectiveFrom && date < c.effectiveFrom.slice(0, 10)) return false;
-  if (c.effectiveTo && date > c.effectiveTo.slice(0, 10)) return false;
-  return true;
-}

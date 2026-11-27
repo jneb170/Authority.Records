@@ -39,6 +39,9 @@ public static class AuditSubjects
     /// <summary>A merge of two names, by its id, which an unmerge reverses.</summary>
     public const string NameMerge = "NameMerge";
 
+    /// <summary>A possible duplicate pair on the name index's review queue, by its id (1.25 PR 12c).</summary>
+    public const string NameDuplicate = "NameDuplicate";
+
     /// <summary>A protection order (roadmap 1.18), by its id or record number.</summary>
     public const string ProtectionOrder = "ProtectionOrder";
 
@@ -60,7 +63,7 @@ public static class AuditSubjects
     public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal)
     {
         Incident, Arrest, Citation, Name, Location, Narrative, Case, Mugshot, Involvement, Charge, User, Role,
-        CaseFiling, NameMerge, PropertyItem, Vehicle, ProtectionOrder, Agency, Jurisdiction, ReleaseRequest, ReleaseCopy,
+        CaseFiling, NameMerge, NameDuplicate, PropertyItem, Vehicle, ProtectionOrder, Agency, Jurisdiction, ReleaseRequest, ReleaseCopy,
         VictimPseudonym,
     };
 

@@ -194,6 +194,9 @@ public sealed record CreateNameRequest(
 /// <param name="PrimaryLocationId">The name's home address in the Master Location Index.</param>
 /// <param name="SocialSecurityNumber">A new number, or the masked value a read returned (<c>***-**-1234</c>) to keep
 /// the stored one. Left out, the stored number is cleared.</param>
+/// <param name="SocialSecurityNumberProposalId">With the masked SSN of a proposed update on this name (as
+/// <c>GET /names/{id}/proposed-updates</c> answers it), take that proposal's number (1.25 PR 12a), which never leaves
+/// the server in full. Otherwise ignored.</param>
 public sealed record UpdateNameRequest(
     string? NameType,
     string? LastOrBusinessName,
@@ -230,7 +233,8 @@ public sealed record UpdateNameRequest(
     string? ModusOperandi = null,
     IReadOnlyList<Guid>? ReviewedMatchNameIds = null,
     string? NotDuplicateReason = null,
-    Guid? ExpectedVersion = null)
+    Guid? ExpectedVersion = null,
+    Guid? SocialSecurityNumberProposalId = null)
 {
     public UpdateNameDetailsCommand ToCommand(Guid id) => new(
         id, NameType ?? string.Empty, LastOrBusinessName ?? string.Empty, FirstName, MiddleName,
@@ -835,12 +839,13 @@ public sealed record ImportConfigurationRequest(
 /// A save of a property item (roadmap 1.10), sent while holding its lock when someone else may hold it. Like every
 /// save it replaces every field of <see cref="Details"/>: a field left out is cleared (<c>serialNumberState</c> left
 /// out is <c>Unknown</c>), and <c>isIdentifiable</c> is required, as on a create. Errors are keyed
-/// <c>Details.SerialNumber</c>, as the body nests them.
+/// <c>Details.SerialNumber</c>, as the body nests them. <see cref="ExpectedVersion"/> is the item's <c>version</c> as
+/// read when the edit began: a save over a newer version is a 409 <c>concurrency</c>; left out, it is not checked.
 /// </summary>
-public sealed record UpdatePropertyItemRequest(PropertyItemDetailsInput? Details)
+public sealed record UpdatePropertyItemRequest(PropertyItemDetailsInput? Details, Guid? ExpectedVersion = null)
 {
     // Details left out: the command's validator answers it, keyed Details.
-    public UpdatePropertyItemDetailsCommand ToCommand(Guid propertyItemId) => new(propertyItemId, Details!);
+    public UpdatePropertyItemDetailsCommand ToCommand(Guid propertyItemId) => new(propertyItemId, Details!, ExpectedVersion);
 
     // The serial and owner-applied numbers stay out of logs.
     public override string ToString() => nameof(UpdatePropertyItemRequest);
@@ -917,3 +922,145 @@ public sealed record InvolvementIdResponse(Guid InvolvementId);
 /// applied. Save them with <c>PUT .../property/{involvementId}</c>.
 /// </summary>
 public sealed record LinkPropertyResponse(Guid InvolvementId, bool LinkedToExisting);
+
+// ---- Cases (1.25 slice D) ----
+
+/// <summary>The filters of <c>GET /api/v1/cases</c>, which carry no typed text.</summary>
+/// <param name="Queue">The Cases page's queue (default Open), by its number, as the cases export takes it.</param>
+/// <param name="InvestigatorUserId">Only the cases whose primary investigator this user is.</param>
+public sealed record CaseListParameters(
+    Modules.Records.Application.Cases.Queries.GetCases.CaseQueue? Queue = null,
+    Guid? InvestigatorUserId = null,
+    int? Page = null,
+    int? PageSize = null);
+
+/// <summary>The body of <c>POST /api/v1/cases/search</c>: the list's filters with the typed search, kept out of the URL.</summary>
+/// <param name="Queue">The Cases page's queue (default Open), by its number, as the cases export takes it.</param>
+/// <param name="Search">Contains, on the incident number and the incident's summary.</param>
+public sealed record CaseSearchRequest(
+    Modules.Records.Application.Cases.Queries.GetCases.CaseQueue? Queue = null,
+    Guid? InvestigatorUserId = null,
+    string? Search = null,
+    int? Page = null,
+    int? PageSize = null);
+
+/// <summary>A case status by its name only: its numbers are not a contract.</summary>
+public sealed class CaseStatusJsonConverter() : JsonStringEnumConverter<Modules.Records.Domain.Common.CaseStatus>(namingPolicy: null, allowIntegerValues: false);
+
+/// <summary>An item a request created under a case (an activity entry, a task, a filing): its id.</summary>
+public sealed record CreatedItemResponse(Guid Id);
+
+/// <summary>The disclosure a filing or a later disclosure sent the prosecutor, numbered from 1 on the filing.</summary>
+public sealed record FilingDisclosureResponse(int DisclosureNumber);
+
+/// <summary>
+/// A supervisor's decision on the suspension or closure request waiting on a case (approve or return it).
+/// </summary>
+/// <param name="RequestId">The request decided, as read (<c>approval.pending.id</c> on the case). Required: when another
+/// request is waiting now (the one read was withdrawn and asked again), the decision is a 409 <c>concurrency</c>, so a
+/// supervisor never approves a request they did not see.</param>
+/// <param name="Note">A note for the investigator: optional on an approval, required on a return.</param>
+public sealed record ClosureDecisionRequest(Guid RequestId, string? Note = null);
+
+/// <summary>Assign the case to an investigator, optionally in a unit (<c>AssignCaseCommand</c>).</summary>
+public sealed record AssignCaseRequest(Guid? InvestigatorUserId, Guid? UnitId = null, string? Reason = null);
+
+/// <summary>Move a worked case between its working statuses (<c>ChangeCaseStatusCommand</c>).</summary>
+/// <param name="Status">Active, PendingLab, PendingWarrant or PendingProsecution, by name. Suspend, close and reopen have their own routes.</param>
+public sealed record ChangeCaseStatusRequest(
+    [property: JsonConverter(typeof(CaseStatusJsonConverter))] Modules.Records.Domain.Common.CaseStatus? Status,
+    string? Reason = null);
+
+/// <summary>Suspend the case, or ask a supervisor to (<c>SuspendCaseCommand</c>, <c>RequestCaseSuspensionCommand</c>).</summary>
+/// <param name="SuspensionReason">A suspension reason code (the case page's list).</param>
+public sealed record SuspendCaseRequest(string? SuspensionReason, string? Reason);
+
+/// <summary>Close the case, or ask a supervisor to (<c>CloseCaseCommand</c>, <c>RequestCaseClosureCommand</c>).</summary>
+/// <param name="Disposition">A disposition code (the case page's list).</param>
+/// <param name="ExceptionalClearance">Required with the ClearedExceptionally disposition and refused with any other: the NIBRS
+/// exceptional clearance code, its date (<c>2026-11-20</c>) and the confirmation that its conditions are met.</param>
+public sealed record CloseCaseRequest(
+    string? Disposition,
+    string? Reason,
+    Modules.Records.Application.Cases.CaseClearanceInput? ExceptionalClearance = null);
+
+/// <summary>Screen the case in for follow-up (<c>ScreenInCaseCommand</c>), to a unit and optionally an investigator.</summary>
+public sealed record ScreenInCaseRequest(Guid? UnitId, Guid? InvestigatorUserId = null, string? Reason = null);
+
+/// <summary>Screen the case out: not assigned for follow-up (<c>ScreenOutCaseCommand</c>).</summary>
+/// <param name="DeclineReason">A screening decline reason code.</param>
+/// <param name="VictimNotifiedBy">How the victim was told, when they were.</param>
+public sealed record ScreenOutCaseRequest(string? DeclineReason, string? Explanation, string? VictimNotifiedBy = null);
+
+/// <summary>Record the solvability factors present (<c>AssessCaseSolvabilityCommand</c>); the others are absent.</summary>
+public sealed record AssessCaseSolvabilityRequest(IReadOnlyList<string>? PresentFactors);
+
+/// <summary>Log an entry in the case's activity log (<c>LogCaseActivityCommand</c>).</summary>
+/// <param name="TypeCode">An activity type code (the agency's list).</param>
+/// <param name="PerformedAt">When the work was done: an instant with its offset (<c>2026-11-20T14:30:00-06:00</c>).</param>
+/// <param name="NarrativeId">A narrative on the case's incident that records the work.</param>
+public sealed record LogCaseActivityRequest(string? TypeCode, DateTimeOffset? PerformedAt, string? Summary, Guid? NarrativeId = null);
+
+/// <summary>Assign a task on the case (<c>AssignCaseTaskCommand</c>).</summary>
+/// <param name="TypeCode">A task type code (the agency's list).</param>
+/// <param name="DueOn">The agency date it is due (<c>2026-11-30</c>).</param>
+public sealed record AssignCaseTaskRequest(string? TypeCode, string? Instructions, Guid? AssigneeUserId, DateOnly? DueOn);
+
+/// <summary>Give a task to another assignee or a new due date (<c>ChangeCaseTaskCommand</c>).</summary>
+public sealed record ChangeCaseTaskRequest(Guid? AssigneeUserId, DateOnly? DueOn);
+
+/// <summary>Complete a task, logging the work as an activity entry (<c>CompleteCaseTaskCommand</c>).</summary>
+/// <param name="PerformedAt">When the work was done: an instant with its offset.</param>
+public sealed record CompleteCaseTaskRequest(DateTimeOffset? PerformedAt, string? Summary, Guid? NarrativeId = null);
+
+/// <summary>Start a filing with the prosecutor (<c>StartCaseFilingCommand</c>), as a draft.</summary>
+/// <param name="DefendantNameId">A person on the incident, or the subject of an arrest linked to it.</param>
+/// <param name="ArrestId">An arrest linked to the incident, of that defendant.</param>
+/// <param name="ProsecutorOfficeId">One of the agency's prosecutor offices.</param>
+/// <param name="CustodyStatus">The defendant's custody status code.</param>
+/// <param name="RefilesFilingId">The returned filing this one refiles.</param>
+public sealed record StartCaseFilingRequest(
+    Guid? DefendantNameId,
+    Guid? ArrestId,
+    Guid? ProsecutorOfficeId,
+    string? CustodyStatus,
+    IReadOnlyList<Modules.Records.Application.Cases.Filing.FilingChargeInput>? Charges,
+    Guid? RefilesFilingId = null);
+
+/// <summary>Replace a draft filing's defendant, arrest, office, custody, charges and checklist (<c>UpdateCaseFilingCommand</c>).</summary>
+/// <param name="Checklist">The checklist answers; left out, the stored answers are kept.</param>
+public sealed record UpdateCaseFilingRequest(
+    Guid? DefendantNameId,
+    Guid? ArrestId,
+    Guid? ProsecutorOfficeId,
+    string? CustodyStatus,
+    IReadOnlyList<Modules.Records.Application.Cases.Filing.FilingChargeInput>? Charges,
+    IReadOnlyList<Modules.Records.Application.Cases.Filing.FilingChecklistInput>? Checklist = null);
+
+/// <summary>Send the filing to the prosecutor (<c>FileCaseCommand</c>).</summary>
+/// <param name="Method">How it was sent (the filing method code).</param>
+/// <param name="Certified">The filer certifies the disclosure is complete, as the page's checkbox asks.</param>
+public sealed record FileCaseRequest(string? Method, bool Certified = false, string? ProsecutorCaseNumber = null);
+
+/// <summary>Send the prosecutor what they have not received yet (<c>DiscloseToProsecutorCommand</c>).</summary>
+public sealed record DiscloseToProsecutorRequest(bool Certified = false);
+
+/// <summary>Record the prosecutor's decision on a filing (<c>RecordFilingDecisionCommand</c>).</summary>
+/// <param name="Decision">The decision code.</param>
+/// <param name="AcceptedCharges">The charges the prosecutor accepted, when not all.</param>
+/// <param name="TaskTypeCode">A follow-up task the decision asks for, with <paramref name="TaskDueOn"/>.</param>
+public sealed record RecordFilingDecisionRequest(
+    string? Decision,
+    string? DeclineReason = null,
+    string? Note = null,
+    string? ProsecutorCaseNumber = null,
+    IReadOnlyList<Modules.Records.Application.Cases.Filing.FilingChargeInput>? AcceptedCharges = null,
+    string? TaskTypeCode = null,
+    DateOnly? TaskDueOn = null);
+
+/// <summary>The prosecutor's own number for the filing (<c>SetFilingCaseNumberCommand</c>); null clears it.</summary>
+public sealed record FilingCaseNumberRequest(string? ProsecutorCaseNumber);
+
+/// <summary>Which packet to export (<c>ExportFilingPacketCommand</c>).</summary>
+/// <param name="DisclosureNumber">A disclosure already sent, exported as it was; left out on a draft, a preview of what filing would send.</param>
+public sealed record FilingPacketRequest(int? DisclosureNumber = null);
