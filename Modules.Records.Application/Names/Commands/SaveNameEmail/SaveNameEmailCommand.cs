@@ -15,6 +15,6 @@ namespace Modules.Records.Application.Names.Commands.SaveNameEmail;
 public sealed record SaveNameEmailCommand(
     Guid NameId,
     Guid? ItemId,
-    string Address,
+    [property: AuditRedact(AuditMask.Token, AuditIdentifier.Email)] string Address,
     string? SourceOwnerType = null,
     Guid? SourceOwnerId = null) : IRequest<Guid>, INameProfileCommand;

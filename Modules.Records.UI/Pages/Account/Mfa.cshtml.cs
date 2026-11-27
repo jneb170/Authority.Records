@@ -166,7 +166,9 @@ public class MfaModel : PageModel
         if (!await _userManager.GetTwoFactorEnabledAsync(user) || SignInSecurityOptions.IsMultiFactorSession(User))
             return null;
 
-        await _signInManager.SignOutAsync();
+        // The server ends this session, not the user (roadmap 1.4).
+        using (AuditingSignInManager.EndingSession("the account's second factor was not presented in this session"))
+            await _signInManager.SignOutAsync();
         return RedirectToPage("./Login", new { returnUrl = ReturnUrl });
     }
 
