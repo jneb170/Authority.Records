@@ -5,6 +5,12 @@ data and every record read model.
 
 ## Progress
 
+- [x] Rows written from the record, for all six types (branch `rm-order-impl`): every projection handler of a record
+      type calls its one `XReadModelSync.SyncAsync`, which writes the whole row through `XReadModel.From`/`Refresh`,
+      the mapping `RebuildReadModelsHandler` uses too; the incident's counts come from its link rows, a name's and an
+      arrest's photo from its mugshot links. `ProjectionReplayTests` covers each type, a delete after the restore, a
+      lock taken after the release, the link count and the rebuild. Still to do from PR A: `SourceVersion` and
+      `ContentVersion` on the rows (never backwards, the race) and the version from the row.
 - [ ] PR A: the mechanism, names and incidents, the shared replay test for them, versions from the read model
 - [ ] PR B: arrests, citations, locations, narratives
 - [ ] PR C: the link read models (incident–arrest, incident–citation, narrative links, mugshot links), if PR A and B
