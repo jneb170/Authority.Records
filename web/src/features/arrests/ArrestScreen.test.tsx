@@ -190,8 +190,21 @@ const place = (id: string, street: string, recordNumber: number) => ({
   city: 'Plano',
   zip: '75074',
 });
+/** The in-effect requests (GET /charges/in-effect), as { on, ids }. */
+const inEffectAsked: { on: string; ids: readonly string[] }[] = [];
+/** When set, the in-effect request fails. */
+let inEffectFails = false;
 vi.mock('../../api/lookups', async (original) => ({
   ...(await original<typeof import('../../api/lookups')>()),
+  // The server's rule, not the raw dates: Theft (c2) was not in effect on Nov 21, 2026 only; Robbery (c1) always was.
+  chargesInEffectQuery: (on: string, ids: readonly string[]) => ({
+    queryKey: ['charges', 'in-effect', on, [...ids]],
+    queryFn: () => {
+      inEffectAsked.push({ on, ids: [...ids] });
+      if (inEffectFails) return Promise.reject(new Error('in-effect failed'));
+      return Promise.resolve(ids.map((id) => ({ chargeId: id, inEffect: !(id === 'c2' && on === '2026-11-21') })));
+    },
+  }),
   chargeSearchQuery: (q: string, effectiveOn: string | undefined) => ({
     queryKey: ['charges', 'search', q, effectiveOn ?? null],
     queryFn: () =>
@@ -203,7 +216,7 @@ vi.mock('../../api/lookups', async (original) => ({
           statuteCitation: 'PC 31.03',
           isActive: true,
           isCitationEligible: false,
-          // Repealed before the arrest date: offered by the search mock to show the warning.
+          // Its raw dates say repealed before the arrest date; only the server's answer decides the warning.
           effectiveFrom: '2020-01-01',
           effectiveTo: '2026-01-01',
         },
@@ -1059,14 +1072,27 @@ describe('the arrest record', () => {
     await screen.findByRole('option', { name: /Theft/ });
     await userEvent.keyboard('{ArrowDown}{Enter}');
     expect(await screen.findByText('To be added on save')).toBeInTheDocument();
-    // Offered by the search for the arrest date, so not questioned for it (the server chose it for that date).
+    // The server says it was in effect on the arrest date, whatever its raw dates say: no warning.
+    await waitFor(() => expect(inEffectAsked).toContainEqual({ on: '2026-11-20', ids: ['c1', 'c2'] }));
     expect(screen.queryByText(/Not in effect/)).toBeNull();
-    // The date changes: its dates say it was repealed before then, so it is marked, not refused.
+    // The date changes and the server says it was not in effect then: it is marked, not refused.
     fireEvent.change(screen.getByLabelText(/^Arrested at/), { target: { value: '2026-11-21T10:00' } });
     expect(await screen.findByText(/Not in effect on Nov 21, 2026/)).toBeInTheDocument();
+    expect(screen.getAllByText(/Not in effect/)).toHaveLength(1);
     await userEvent.click(firstSave());
     await waitFor(() => expect(saved).toHaveLength(1));
     expect(saved[0]).toMatchObject({ chargeIdsToAdd: ['c2'], chargeIdsToRemove: ['c1'] });
+  });
+
+  it('warns about no charge when the in-effect check fails, and says the charges went unchecked', async () => {
+    inEffectFails = true;
+    try {
+      mount();
+      expect(await screen.findByText('Could not check the charges against the arrest date.')).toBeInTheDocument();
+      expect(screen.queryByText(/Not in effect/)).toBeNull();
+    } finally {
+      inEffectFails = false;
+    }
   });
 
   it('without charge.read there is no Charges section and the save sends no charge changes', async () => {

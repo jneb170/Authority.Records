@@ -1,7 +1,7 @@
 // The new-arrest screen with its API replaced: what is sent, and that nothing is ever created twice.
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
@@ -93,6 +93,37 @@ vi.mock('./api', async (original) => ({
     saved.push(body);
     return saveAnswer instanceof Error ? Promise.reject(saveAnswer) : Promise.resolve(saveAnswer);
   },
+}));
+
+/** The in-effect requests (GET /charges/in-effect), as { on, ids }. */
+const inEffectAsked: { on: string; ids: readonly string[] }[] = [];
+vi.mock('../../api/lookups', async (original) => ({
+  ...(await original<typeof import('../../api/lookups')>()),
+  chargeSearchQuery: (q: string, effectiveOn: string | undefined) => ({
+    queryKey: ['charges', 'search', q, effectiveOn ?? null],
+    queryFn: () =>
+      Promise.resolve([
+        {
+          id: 'c2',
+          offenseName: 'Theft',
+          levelLabel: 'Misdemeanor A',
+          statuteCitation: 'PC 31.03',
+          isActive: true,
+          isCitationEligible: false,
+          // A first-list row: its raw dates start after the arrest, but the server counts it as in effect.
+          effectiveFrom: '2027-09-01',
+          effectiveTo: null,
+        },
+      ]),
+  }),
+  // The server's rule: Theft (c2) was not in effect on Nov 21, 2026 only.
+  chargesInEffectQuery: (on: string, ids: readonly string[]) => ({
+    queryKey: ['charges', 'in-effect', on, [...ids]],
+    queryFn: () => {
+      inEffectAsked.push({ on, ids: [...ids] });
+      return Promise.resolve(ids.map((id) => ({ chargeId: id, inEffect: !(id === 'c2' && on === '2026-11-21') })));
+    },
+  }),
 }));
 
 const { ArrestCreateScreen } = await import('./ArrestCreateScreen');
@@ -210,6 +241,21 @@ describe('a new arrest', () => {
     expect(peekHandover(client, created.id)?.unsaved).toMatchObject({ arrestTypeId: 't1' });
     // The arrest exists: it is never created again.
     expect(posted).toHaveLength(1);
+  });
+
+  it('asks the server whether each charge was in effect on the arrest date, and warns only when it says no', async () => {
+    mount();
+    const at = screen.getByLabelText(/^Arrested at/);
+    fireEvent.change(at, { target: { value: '2026-11-20T10:00' } });
+    await userEvent.type(screen.getByRole('combobox', { name: 'Add a charge' }), 'theft');
+    await screen.findByRole('option', { name: /Theft/ });
+    await userEvent.keyboard('{ArrowDown}{Enter}');
+    expect(await screen.findByText('Theft')).toBeInTheDocument();
+    // Its raw dates would say not yet in effect; the server says it was, so there is no warning.
+    await waitFor(() => expect(inEffectAsked).toContainEqual({ on: '2026-11-20', ids: ['c2'] }));
+    expect(screen.queryByText(/Not in effect/)).toBeNull();
+    fireEvent.change(at, { target: { value: '2026-11-21T10:00' } });
+    expect(await screen.findByText(/Not in effect on Nov 21, 2026/)).toBeInTheDocument();
   });
 
   it('never sends the create again when it gets no answer, and says how to check', async () => {
