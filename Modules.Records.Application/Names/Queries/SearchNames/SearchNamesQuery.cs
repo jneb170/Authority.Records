@@ -12,7 +12,7 @@ namespace Modules.Records.Application.Names.Queries.SearchNames;
 [RequiresPermission(Permissions.NameRead)]
 [Audited(AuditKind.Search)]
 public sealed record SearchNamesQuery(
-    string? NameType             = null,
+    [property: AuditKeep] string? NameType             = null,
     [property: AuditRedact(AuditMask.FreeText)] string? NameContains         = null,
     Guid?   SexId                = null,
     Guid?   RaceId               = null,

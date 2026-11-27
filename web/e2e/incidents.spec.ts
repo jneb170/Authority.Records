@@ -1,5 +1,5 @@
 import { expect, test } from './test';
-import { openFreeIncident, signInAsVisitor, watchForErrors } from './helpers';
+import { openFreeIncident, pressModify, signInAsVisitor, watchForErrors } from './helpers';
 
 test('the list sorts and pages in the URL, so Back restores it', async ({ page }) => {
   const noErrors = watchForErrors(page);
@@ -55,7 +55,7 @@ test('a record another user is editing is read only and says who when Modify is 
   await signInAsVisitor(a);
   await openFreeIncident(a, 1);
   const url = a.url();
-  await a.getByRole('button', { name: /^Modify/ }).click();
+  await pressModify(a);
   await expect(a.getByText('You are editing')).toBeVisible();
 
   await signInAsVisitor(b);
@@ -63,7 +63,7 @@ test('a record another user is editing is read only and says who when Modify is 
   await expect(b.getByText(/Read only while/)).toBeVisible();
   await expect(b.getByRole('textbox', { name: 'Description' })).toHaveAttribute('readonly', '');
   // Modify asks the server, which refuses and names the holder (take-over: lock-takeover.spec.ts).
-  await b.getByRole('button', { name: /^Modify/ }).click();
+  await pressModify(b);
   await expect(b.getByRole('alert').filter({ hasText: /is editing this incident/ })).toBeVisible();
   await expect(b.getByRole('textbox', { name: 'Description' })).toHaveAttribute('readonly', '');
 
@@ -74,7 +74,7 @@ test('a record another user is editing is read only and says who when Modify is 
 test('releasing with unsaved changes asks first, and Cancel keeps them', async ({ page }) => {
   await signInAsVisitor(page);
   await openFreeIncident(page, 2);
-  await page.getByRole('button', { name: /^Modify/ }).click();
+  await pressModify(page);
   const description = page.getByRole('textbox', { name: 'Description' });
   await description.fill('A change I have not saved');
   await page.getByRole('button', { name: /^Release/ }).click();
@@ -227,4 +227,61 @@ test('Save cannot be pressed again while the save is still refreshing the report
   expect(puts).toHaveLength(1);
   await expect(page.getByText('Someone else changed this record')).toHaveCount(0);
   noErrors();
+});
+
+test('a list too tall for a short window scrolls inside its popover, and the click that opens it chooses nothing', async ({
+  page,
+}) => {
+  const check = watchForErrors(page);
+  await signInAsVisitor(page);
+  await page.goto('/app/incidents');
+  const trigger = page.getByRole('button', { name: /Status$/ });
+  await expect(trigger).toContainText('All statuses');
+  // A window too short for the six statuses above or below the field: 300 pixels, the field about 120 from the top.
+  await page.setViewportSize({ width: 1280, height: 300 });
+  await trigger.evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - 120));
+  const placed = await trigger.boundingBox();
+  if (!placed) throw new Error('The Status field has no box.');
+  expect(Math.abs(placed.y - 120)).toBeLessThan(5);
+
+  // An ordinary mouse click: down, a human pause, up, all over the field.
+  await page.mouse.move(placed.x + placed.width / 2, placed.y + placed.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(120);
+  await page.mouse.up();
+
+  const list = page.getByRole('listbox');
+  await expect(list).toBeVisible();
+  // The popover keeps inside the height it was given and scrolls: no option is painted, or can be clicked, outside
+  // it, so the list never spreads over its own field or the page.
+  const popover = page.locator('[data-trigger="Select"]', { has: list });
+  const fits = await popover.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    const options = el.querySelectorAll('[role="option"]');
+    const last = options[options.length - 1]?.getBoundingClientRect();
+    if (!last) throw new Error('The list has no options.');
+    // Just below the popover, where the rest of the list lies when it is not clipped.
+    const spilled = last.bottom > box.bottom + 2;
+    if (spilled && box.bottom + 2 >= innerHeight) throw new Error('No room below the popover to look.');
+    const under = spilled ? document.elementFromPoint(last.left + last.width / 2, box.bottom + 2) : null;
+    el.scrollTop = el.scrollHeight;
+    return {
+      withinWindow: box.top >= -1 && box.bottom <= innerHeight + 1,
+      tallerThanItsBox: el.scrollHeight > el.clientHeight,
+      nothingClickableOutside: !spilled || !el.contains(under),
+      scrolls: el.scrollTop > 0,
+    };
+  });
+  expect(fits).toEqual({ withinWindow: true, tallerThanItsBox: true, nothingClickableOutside: true, scrolls: true });
+  const field = await trigger.boundingBox();
+  const pop = await popover.boundingBox();
+  if (!field || !pop) throw new Error('No boxes to compare.');
+  expect(pop.y >= field.y + field.height - 1 || pop.y + pop.height <= field.y + 1).toBe(true);
+
+  // Nothing was chosen: Escape closes the list and the filter is unchanged.
+  await page.keyboard.press('Escape');
+  await expect(list).toBeHidden();
+  await expect(trigger).toContainText('All statuses');
+  await expect(page).not.toHaveURL(/status=/);
+  check();
 });

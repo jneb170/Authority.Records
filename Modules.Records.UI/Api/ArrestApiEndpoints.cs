@@ -12,6 +12,7 @@ using Modules.Records.Application.Arrests.Commands.RenewArrestLock;
 using Modules.Records.Application.Arrests.Commands.RestoreArrest;
 using Modules.Records.Application.Arrests.Commands.SoftDeleteArrest;
 using Modules.Records.Application.Arrests.Commands.TakeOverArrestLock;
+using Modules.Records.Application.Arrests.Queries.GetArrestActions;
 using Modules.Records.Application.Arrests.Queries.GetArrestById;
 using Modules.Records.Application.Arrests.Queries.GetArrestByRecordNumber;
 using Modules.Records.Application.Arrests.Queries.GetArrestsByIncident;
@@ -42,7 +43,8 @@ namespace Modules.Records.UI.Api;
 /// see <see cref="WallClockDateTimeJsonConverter"/>. An arrest's incidents are linked and unlinked through the save, as
 /// on the page, which does so under the arrest's lock: the stand-alone link commands, which check neither the lock nor
 /// the arrest's status, are not exposed.</para>
-/// <para>A deleted arrest leaves the arrest read model, so every route but restore answers 404 for it.</para>
+/// <para>A deleted arrest leaves the arrest read model, so every route but restore answers 404 for it, and <c>actions</c> but for a
+/// caller who may restore it.</para>
 /// <para>The arrestee snapshot's SSN is masked in every answer (<c>***-**-1234</c>); a save that sends the mask back
 /// keeps the stored number.</para>
 /// </remarks>
@@ -54,6 +56,11 @@ public static class ArrestApiEndpoints
 
         arrests.MapGet("/", ListAsync).Produces<PagedResult<ArrestDto>>()
             .WithSummary("One page of the agency's arrests, filtered and sorted as on the Arrests list");
+        arrests.MapPost("/search", (ArrestListParameters? filters, ISender sender, CancellationToken ct) => ListAsync(filters ?? new(), sender, ct))
+            .Produces<PagedResult<ArrestDto>>()
+            .WithSummary("The Arrests list, with its filters in the body: what to send when a filter holds what a person typed")
+            .WithDescription("The same filters, limits and answer as GET /arrests. A POST so that a suspect's name never travels in a URL, "
+                + "which proxy logs and browser history keep. Nothing is changed.");
         arrests.MapGet("/{id:guid}", GetAsync).WithName(GetRouteName).Produces<ArrestDto>()
             .WithSummary("One arrest");
         arrests.MapGet("/by-number/{recordNumber:long}", GetByRecordNumberAsync).Produces<ArrestDto>()
@@ -70,6 +77,9 @@ public static class ArrestApiEndpoints
         arrests.MapPost("/{id:guid}/restore", RestoreAsync).Produces<ArrestDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Restore a deleted arrest");
 
+        arrests.MapGet("/{id:guid}/actions", GetActionsAsync).Produces<ArrestActionsDto>()
+            .WithSummary("What you may do with the arrest now: each lifecycle action, allowed or with the refusal its command would give")
+            .WithDescription("Each action is { allowed, code, reason }, as for incidents (GET /incidents/{id}/actions).");
         arrests.MapPost("/{id:guid}/open", OpenAsync).Produces<ArrestDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Open a draft arrest");
         arrests.MapPost("/{id:guid}/finalize", FinalizeAsync).Produces<ArrestDto>().Produces(StatusCodes.Status204NoContent)
@@ -128,6 +138,11 @@ public static class ArrestApiEndpoints
             parameters.PageSize ?? ListPaging.DefaultPageSize), ct);
         return page with { Items = page.Items.Select(ApiSnapshots.Mask).ToList() };
     }
+
+    private static async Task<IResult> GetActionsAsync(Guid id, ISender sender, CancellationToken ct) =>
+        await sender.Send(new GetArrestActionsQuery(id), ct) is { } actions
+            ? TypedResults.Ok(actions)
+            : ApiProblems.NotFound("arrest");
 
     private static async Task<IResult> GetAsync(Guid id, ISender sender, CancellationToken ct) =>
         await sender.Send(new GetArrestByIdQuery(id), ct) is { } arrest
@@ -259,7 +274,10 @@ public static class ArrestApiEndpoints
     private static string? NullIfBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
 }
 
-/// <summary>The Arrests list's filters, sort and page as query string values. Every one is optional.</summary>
+/// <summary>
+/// The Arrests list's filters, sort and page: query string values for <c>GET /arrests</c>, or the JSON body of
+/// <c>POST /arrests/search</c>, which a client uses when a filter holds what a person typed. Every one is optional.
+/// </summary>
 /// <param name="SuspectContains">Contained in the arrestee's last or business name, first name, or "Last, First", ignoring case.</param>
 /// <param name="ArrestedFrom">Arrested on or after this date (<c>2026-11-01</c>).</param>
 /// <param name="ArrestedTo">Arrested on or before this date (the whole day).</param>

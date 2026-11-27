@@ -42,6 +42,10 @@ public static class NameApiEndpoints
             .WithSummary("One page of the jurisdiction's names, filtered and sorted as on the Names list")
             .WithDescription($"Every filter is optional; nameContains matches the last or business, first and middle names. "
                 + $"pageSize defaults to {ListPaging.DefaultPageSize}; over {ListPaging.MaxPageSize} is a 400. Names merged into another record are left out.");
+        names.MapPost("/search", (NameListParameters? filters, ISender sender, CancellationToken ct) => ListAsync(filters ?? new(), sender, ct))
+            .WithSummary("The Names list, with its filters in the body: what to send when a filter holds a name or a date of birth")
+            .WithDescription("The same filters, limits and answer as GET /names. A POST so that a person's name and date of birth never travel in a URL, "
+                + "which proxy logs and browser history keep. Nothing is changed.");
         names.MapGet("/{id:guid}", GetAsync).WithName(GetRouteName).Produces<NameDto>()
             .WithSummary("One name. A name merged into another still opens and says which (mergedIntoNameId)");
         names.MapGet("/by-number/{recordNumber:long}", GetByRecordNumberAsync).Produces<NameDto>()
@@ -186,9 +190,11 @@ public static class NameApiEndpoints
 }
 
 /// <summary>
-/// The Names list's filters, sort and page as query string values. Every one is optional. The list's licence number
-/// filter is left out on purpose: an identifier never travels in a URL, where proxy logs and browser history keep it.
-/// Look a licence up with <c>POST /api/v1/names/matches</c>.
+/// The Names list's filters, sort and page: query string values for <c>GET /names</c>, or the JSON body of
+/// <c>POST /names/search</c>, which a client uses when a filter holds a name or a date of birth a person typed. Every
+/// one is optional. The list's licence number filter is left out on purpose, as the GET takes these too: an identifier
+/// never travels in a URL, where proxy logs and browser history keep it. Look a licence up with
+/// <c>POST /api/v1/names/matches</c>.
 /// </summary>
 /// <param name="NameType"><c>Person</c> or <c>Business</c>.</param>
 /// <param name="NameContains">Contained in the last or business, first or middle name, ignoring case.</param>

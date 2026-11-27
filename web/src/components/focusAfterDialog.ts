@@ -5,3 +5,14 @@
 export function focusAfterDialog(target: () => HTMLElement | null | undefined) {
   requestAnimationFrame(() => requestAnimationFrame(() => target()?.focus()));
 }
+
+/** The first field of the form `formId` that takes input, to focus when editing starts from a dialog. */
+export function firstEditableField(formId: string): HTMLElement | null {
+  return (
+    document
+      .getElementById(formId)
+      ?.querySelector<HTMLElement>(
+        'input:not([type="hidden"]):not([readonly]):not([disabled]), textarea:not([readonly]):not([disabled]), select:not([disabled])',
+      ) ?? null
+  );
+}

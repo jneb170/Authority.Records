@@ -19,6 +19,7 @@ public sealed class TakeOverNarrativeLockHandler(
 {
     public async Task Handle(TakeOverNarrativeLockCommand request, CancellationToken cancellationToken)
     {
+        LockTakeover.EnsureMayTakeOver(currentUser);
         var record = await LockTakeover.FindAsync(dbContext.Narratives, request.NarrativeId, tenantProvider, cancellationToken)
             ?? throw new InvalidOperationException("Narrative record not found.");
 

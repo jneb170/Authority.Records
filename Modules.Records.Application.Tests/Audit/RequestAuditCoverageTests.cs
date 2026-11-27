@@ -75,6 +75,21 @@ public sealed partial class RequestAuditCoverageTests
 
     [Theory]
     [MemberData(nameof(Requests))]
+    public void Lists_say_which_records_they_showed(Type request)
+    {
+        // D12: a list names the records of the page it showed, so "who saw this record in a list" can be answered.
+        var audited = request.GetCustomAttribute<AuditedAttribute>(inherit: false);
+        if (audited?.Kind is not AuditKind.List)
+            return;
+
+        var response = ResponseType(request);
+        Assert.True(response is not null && YieldsSubjects(response),
+            $"{request.Name} is a List whose response names no records: its items implement IAuditSubject, or the " +
+            "response implements IAuditSubjects.");
+    }
+
+    [Theory]
+    [MemberData(nameof(Requests))]
     public void Searches_and_exports_say_which_records_they_returned(Type request)
     {
         var audited = request.GetCustomAttribute<AuditedAttribute>(inherit: false);
@@ -208,6 +223,28 @@ public sealed partial class RequestAuditCoverageTests
 
         Assert.True(unmarked.Count == 0,
             $"These hold typed search text: {string.Join(", ", unmarked)}. Mark each [property: AuditRedact(AuditMask.FreeText)].");
+    }
+
+    [Theory]
+    [MemberData(nameof(Requests))]
+    public void Every_text_of_a_search_is_masked_or_kept_on_purpose(Type request)
+    {
+        // The free-text rule fails closed: a filter's name cannot be trusted to say whether a user typed into it. Every
+        // text property of a Search or List request, at any depth, says how it is written.
+        var audited = request.GetCustomAttribute<AuditedAttribute>(inherit: false);
+        if (audited?.Kind is not (AuditKind.Search or AuditKind.List))
+            return;
+
+        var unmarked = CriteriaProperties(request, request.Name, depth: 0, seen: [])
+            .Where(p => AuditCriteria.HoldsText(p.Property.PropertyType))
+            .Where(p => p.Property.GetCustomAttribute<AuditRedactAttribute>(inherit: true) is null
+                && p.Property.GetCustomAttribute<AuditKeepAttribute>(inherit: true) is null)
+            .Select(p => p.Path)
+            .ToList();
+
+        Assert.True(unmarked.Count == 0,
+            $"Say how each is written: {string.Join(", ", unmarked)}. Typed text is [property: AuditRedact(AuditMask.FreeText)]; " +
+            "a code, a sort field or a choice from a fixed list is [property: AuditKeep].");
     }
 
     [Theory]

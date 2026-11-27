@@ -428,6 +428,42 @@
         ],
         "type": "object"
       },
+      "ArrestActionsDto": {
+        "properties": {
+          "archive": {
+            "$ref": "#/components/schemas/RecordActionDto"
+          },
+          "arrestId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "close": {
+            "$ref": "#/components/schemas/RecordActionDto"
+          },
+          "delete": {
+            "$ref": "#/components/schemas/RecordActionDto"
+          },
+          "finalize": {
+            "$ref": "#/components/schemas/RecordActionDto"
+          },
+          "open": {
+            "$ref": "#/components/schemas/RecordActionDto"
+          },
+          "restore": {
+            "$ref": "#/components/schemas/RecordActionDto"
+          }
+        },
+        "required": [
+          "arrestId",
+          "open",
+          "finalize",
+          "close",
+          "archive",
+          "delete",
+          "restore"
+        ],
+        "type": "object"
+      },
       "ArrestDto": {
         "properties": {
           "agencyId": {
@@ -658,6 +694,63 @@
         },
         "type": "object"
       },
+      "ArrestListParameters": {
+        "properties": {
+          "arrestedFrom": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "arrestedTo": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "descending": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "page": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "sort": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "suspectContains": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "AssignUserRequest": {
         "properties": {
           "endsOn": {
@@ -722,6 +815,14 @@
       "AssignmentPosition": {
         "type": "integer"
       },
+      "BradyIndicator": {
+        "enum": [
+          "NotDetermined",
+          "Yes",
+          "No",
+          "Unknown"
+        ]
+      },
       "CaseExportRequest": {
         "properties": {
           "investigatorUserId": {
@@ -772,6 +873,24 @@
         },
         "required": [
           "roleId"
+        ],
+        "type": "object"
+      },
+      "ChangeProtectionOrderExpiryRequest": {
+        "properties": {
+          "change": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProtectionOrderExpiryChangeInput"
+              }
+            ]
+          }
+        },
+        "required": [
+          "change"
         ],
         "type": "object"
       },
@@ -1896,6 +2015,14 @@
         ],
         "type": "object"
       },
+      "ConditionAppliesTo": {
+        "default": "RestrainedPerson",
+        "enum": [
+          "RestrainedPerson",
+          "AllParties",
+          "ProtectedPerson"
+        ]
+      },
       "ConfigurationImportPreview": {
         "properties": {
           "baseFingerprint": {
@@ -2568,6 +2695,21 @@
         ],
         "type": "object"
       },
+      "CreateProtectionOrderCommand": {
+        "properties": {
+          "details": {
+            "$ref": "#/components/schemas/ProtectionOrderDetails"
+          },
+          "expiry": {
+            "$ref": "#/components/schemas/ProtectionOrderExpiry"
+          }
+        },
+        "required": [
+          "details",
+          "expiry"
+        ],
+        "type": "object"
+      },
       "CreateRecordNarrativeRequest": {
         "properties": {
           "content": {
@@ -2598,6 +2740,18 @@
         },
         "required": [
           "id"
+        ],
+        "type": "object"
+      },
+      "CreatedRecordResponse": {
+        "properties": {
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "recordNumber"
         ],
         "type": "object"
       },
@@ -2667,6 +2821,14 @@
           "switchedOffModules"
         ],
         "type": "object"
+      },
+      "DistanceUnit": {
+        "enum": [
+          "Feet",
+          "Yards",
+          "Miles",
+          null
+        ]
       },
       "EndAssignmentRequest": {
         "properties": {
@@ -3014,6 +3176,62 @@
           "Skipped",
           "Refused"
         ]
+      },
+      "IncidentActionsDto": {
+        "properties": {
+          "approve": {
+            "$ref": "#/components/schemas/RecordActionDto"
+          },
+          "archive": {
+            "$ref": "#/components/schemas/RecordActionDto"
+          },
+          "close": {
+            "$ref": "#/components/schemas/RecordActionDto"
+          },
+          "delete": {
+            "$ref": "#/components/schemas/RecordActionDto"
+          },
+          "incidentId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "open": {
+            "$ref": "#/components/schemas/RecordActionDto"
+          },
+          "reopen": {
+            "$ref": "#/components/schemas/RecordActionDto"
+          },
+          "restore": {
+            "$ref": "#/components/schemas/RecordActionDto"
+          },
+          "return": {
+            "$ref": "#/components/schemas/RecordActionDto"
+          },
+          "submit": {
+            "$ref": "#/components/schemas/RecordActionDto"
+          },
+          "void": {
+            "$ref": "#/components/schemas/RecordActionDto"
+          },
+          "withdraw": {
+            "$ref": "#/components/schemas/RecordActionDto"
+          }
+        },
+        "required": [
+          "incidentId",
+          "open",
+          "close",
+          "archive",
+          "void",
+          "reopen",
+          "delete",
+          "restore",
+          "submit",
+          "withdraw",
+          "approve",
+          "return"
+        ],
+        "type": "object"
       },
       "IncidentAmendmentDto": {
         "properties": {
@@ -3656,6 +3874,37 @@
         ],
         "type": "object"
       },
+      "IncidentSearchParameters": {
+        "properties": {
+          "excludeVoidedAndArchived": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "page": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "q": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "IncidentsPage": {
         "properties": {
           "hiddenArchivedCount": {
@@ -3819,6 +4068,47 @@
         "required": [
           "involvementId",
           "linkedToExisting"
+        ],
+        "type": "object"
+      },
+      "LinkProtectionOrderRecordsRequest": {
+        "properties": {
+          "arrestId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "incidentId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "incidentId",
+          "arrestId"
+        ],
+        "type": "object"
+      },
+      "LinkRelatedProtectionOrderRequest": {
+        "properties": {
+          "link": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProtectionOrderRelatedOrderInput"
+              }
+            ]
+          }
+        },
+        "required": [
+          "link"
         ],
         "type": "object"
       },
@@ -5542,6 +5832,47 @@
         ],
         "type": "object"
       },
+      "PagedResultOfProtectionOrderListItemDto": {
+        "properties": {
+          "firstItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ProtectionOrderListItemDto"
+            },
+            "type": "array"
+          },
+          "lastItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalPages": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "totalCount",
+          "pageNumber",
+          "pageSize"
+        ],
+        "type": "object"
+      },
       "PagedResultOfReviewQueueItemDto": {
         "properties": {
           "firstItemNumber": {
@@ -5784,6 +6115,58 @@
             ]
           }
         },
+        "type": "object"
+      },
+      "PostalAddress": {
+        "properties": {
+          "city": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "county": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "countyCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isEmpty": {
+            "type": "boolean"
+          },
+          "state": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "street": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "zip": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "street",
+          "city",
+          "state",
+          "zip",
+          "county",
+          "countyCode"
+        ],
         "type": "object"
       },
       "PreviewConfigurationImportRequest": {
@@ -6105,6 +6488,10 @@
               "null",
               "string"
             ]
+          },
+          "version": {
+            "format": "uuid",
+            "type": "string"
           }
         },
         "required": [
@@ -6308,6 +6695,2041 @@
         ],
         "type": "object"
       },
+      "ProtectedContactDto": {
+        "properties": {
+          "address": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PostalAddress"
+              }
+            ]
+          },
+          "childCareOrSchool": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "partyId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "phone": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "workplaceAddress": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PostalAddress"
+              }
+            ]
+          },
+          "workplaceName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "partyId",
+          "address",
+          "phone",
+          "workplaceName",
+          "workplaceAddress",
+          "childCareOrSchool"
+        ],
+        "type": "object"
+      },
+      "ProtectedContactInput": {
+        "properties": {
+          "address": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PostalAddress"
+              }
+            ]
+          },
+          "childCareOrSchool": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "partyId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "phone": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "workplaceAddress": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PostalAddress"
+              }
+            ]
+          },
+          "workplaceName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "partyId",
+          "address",
+          "phone",
+          "workplaceName",
+          "workplaceAddress",
+          "childCareOrSchool"
+        ],
+        "type": "object"
+      },
+      "ProtectedPlaceDescriptionDto": {
+        "properties": {
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "placeId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "placeId",
+          "description"
+        ],
+        "type": "object"
+      },
+      "ProtectedPlaceDescriptionInput": {
+        "properties": {
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "placeId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "placeId",
+          "description"
+        ],
+        "type": "object"
+      },
+      "ProtectedServicePlaceDto": {
+        "properties": {
+          "place": {
+            "type": "string"
+          },
+          "serviceEntryId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "serviceEntryId",
+          "place"
+        ],
+        "type": "object"
+      },
+      "ProtectionOrderAdvisoryDto": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "type": "object"
+      },
+      "ProtectionOrderConditionDto": {
+        "properties": {
+          "appliesTo": {
+            "$ref": "#/components/schemas/ConditionAppliesTo"
+          },
+          "conditionId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "details": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "label": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ncicCode": {
+            "type": "string"
+          },
+          "value": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "conditionId",
+          "label",
+          "value",
+          "ncicCode",
+          "appliesTo",
+          "details"
+        ],
+        "type": "object"
+      },
+      "ProtectionOrderConditionInput": {
+        "properties": {
+          "appliesTo": {
+            "$ref": "#/components/schemas/ConditionAppliesTo"
+          },
+          "conditionId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "details": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "conditionId"
+        ],
+        "type": "object"
+      },
+      "ProtectionOrderConfidentialDetailsDto": {
+        "properties": {
+          "advisories": {
+            "items": {
+              "$ref": "#/components/schemas/ProtectionOrderAdvisoryDto"
+            },
+            "type": "array"
+          },
+          "contacts": {
+            "items": {
+              "$ref": "#/components/schemas/ProtectedContactDto"
+            },
+            "type": "array"
+          },
+          "places": {
+            "items": {
+              "$ref": "#/components/schemas/ProtectedPlaceDescriptionDto"
+            },
+            "type": "array"
+          },
+          "protectionOrderId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "restrainedAddress": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PostalAddress"
+              }
+            ]
+          },
+          "servicePlaces": {
+            "items": {
+              "$ref": "#/components/schemas/ProtectedServicePlaceDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "protectionOrderId",
+          "contacts",
+          "places",
+          "advisories",
+          "restrainedAddress",
+          "servicePlaces"
+        ],
+        "type": "object"
+      },
+      "ProtectionOrderConfidentialDetailsRequest": {
+        "properties": {
+          "contacts": {
+            "items": {
+              "$ref": "#/components/schemas/ProtectedContactInput"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "places": {
+            "items": {
+              "$ref": "#/components/schemas/ProtectedPlaceDescriptionInput"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "contacts",
+          "places"
+        ],
+        "type": "object"
+      },
+      "ProtectionOrderCustodyKind": {
+        "enum": [
+          "Confined",
+          "Released"
+        ]
+      },
+      "ProtectionOrderCustodyNoticeDto": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ProtectionOrderCustodyKind"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "occurredOn": {
+            "format": "date",
+            "type": "string"
+          },
+          "receivedFrom": {
+            "$ref": "#/components/schemas/ProtectionOrderSource"
+          },
+          "receivedOn": {
+            "format": "date",
+            "type": "string"
+          },
+          "recordedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "recordedByUserId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "withdrawal": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProtectionOrderWithdrawalDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "occurredOn",
+          "receivedOn",
+          "receivedFrom",
+          "note",
+          "recordedByUserId",
+          "recordedAtUtc",
+          "withdrawal"
+        ],
+        "type": "object"
+      },
+      "ProtectionOrderCustodyNoticeInput": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/ProtectionOrderCustodyKind"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "occurredOn": {
+            "format": "date",
+            "type": "string"
+          },
+          "receivedFrom": {
+            "$ref": "#/components/schemas/ProtectionOrderSource"
+          },
+          "receivedOn": {
+            "format": "date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "occurredOn",
+          "receivedOn",
+          "receivedFrom"
+        ],
+        "type": "object"
+      },
+      "ProtectionOrderDetails": {
+        "properties": {
+          "bradyIndicator": {
+            "$ref": "#/components/schemas/BradyIndicator"
+          },
+          "conditions": {
+            "items": {
+              "$ref": "#/components/schemas/ProtectionOrderConditionInput"
+            },
+            "type": "array"
+          },
+          "courtCaseNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "effectiveOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "issuedOn": {
+            "format": "date",
+            "type": "string"
+          },
+          "issuingCourtName": {
+            "type": "string"
+          },
+          "issuingCourtOri": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "issuingState": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "judgeName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "otherTerms": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "parties": {
+            "items": {
+              "$ref": "#/components/schemas/ProtectionOrderPartyInput"
+            },
+            "type": "array"
+          },
+          "places": {
+            "items": {
+              "$ref": "#/components/schemas/ProtectionOrderPlaceInput"
+            },
+            "type": "array"
+          },
+          "receivedFrom": {
+            "$ref": "#/components/schemas/ProtectionOrderSource"
+          },
+          "receivedOn": {
+            "format": "date",
+            "type": "string"
+          },
+          "restrainedAddress": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PostalAddress"
+              }
+            ]
+          },
+          "typeId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "ProtectionOrderDto": {
+        "properties": {
+          "advisories": {
+            "items": {
+              "$ref": "#/components/schemas/ProtectionOrderAdvisoryDto"
+            },
+            "type": "array"
+          },
+          "bradyIndicator": {
+            "$ref": "#/components/schemas/BradyIndicator"
+          },
+          "conditions": {
+            "items": {
+              "$ref": "#/components/schemas/ProtectionOrderConditionDto"
+            },
+            "type": "array"
+          },
+          "courtCaseNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "createdAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "effectiveOn": {
+            "format": "date",
+            "type": "string"
+          },
+          "expiresAtTime": {
+            "format": "time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expiresOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expiringSoon": {
+            "type": "boolean"
+          },
+          "expiryKind": {
+            "$ref": "#/components/schemas/ProtectionOrderExpiryKind"
+          },
+          "hasConfidentialDetails": {
+            "type": "boolean"
+          },
+          "history": {
+            "$ref": "#/components/schemas/ProtectionOrderHistoryDto"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "inForce": {
+            "type": "boolean"
+          },
+          "isLocked": {
+            "type": "boolean"
+          },
+          "issuedOn": {
+            "format": "date",
+            "type": "string"
+          },
+          "issuingCourtName": {
+            "type": "string"
+          },
+          "issuingCourtOri": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "issuingState": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "judgeName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "linkedArrest": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProtectionOrderLinkedRecordDto"
+              }
+            ]
+          },
+          "linkedIncident": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProtectionOrderLinkedRecordDto"
+              }
+            ]
+          },
+          "lockedByUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "otherTerms": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "parties": {
+            "items": {
+              "$ref": "#/components/schemas/ProtectionOrderPartyDto"
+            },
+            "type": "array"
+          },
+          "places": {
+            "items": {
+              "$ref": "#/components/schemas/ProtectionOrderPlaceDto"
+            },
+            "type": "array"
+          },
+          "receivedFrom": {
+            "$ref": "#/components/schemas/ProtectionOrderSource"
+          },
+          "receivedOn": {
+            "format": "date",
+            "type": "string"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "restrainedAddress": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PostalAddress"
+              }
+            ]
+          },
+          "restrainedAddressWithheld": {
+            "type": "boolean"
+          },
+          "serviceState": {
+            "$ref": "#/components/schemas/ProtectionOrderServiceState"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ProtectionOrderStatus"
+          },
+          "statusSentence": {
+            "type": "string"
+          },
+          "typeId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "typeLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "version": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "recordNumber",
+          "typeId",
+          "typeLabel",
+          "issuingCourtName",
+          "issuingCourtOri",
+          "issuingState",
+          "judgeName",
+          "courtCaseNumber",
+          "issuedOn",
+          "effectiveOn",
+          "expiryKind",
+          "expiresOn",
+          "expiresAtTime",
+          "receivedOn",
+          "receivedFrom",
+          "bradyIndicator",
+          "restrainedAddress",
+          "restrainedAddressWithheld",
+          "otherTerms",
+          "status",
+          "expiringSoon",
+          "inForce",
+          "statusSentence",
+          "parties",
+          "conditions",
+          "places",
+          "advisories",
+          "hasConfidentialDetails",
+          "isLocked",
+          "lockedByUserId",
+          "createdAtUtc",
+          "version",
+          "serviceState",
+          "history",
+          "linkedIncident",
+          "linkedArrest"
+        ],
+        "type": "object"
+      },
+      "ProtectionOrderEntryResponse": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "ProtectionOrderExpiry": {
+        "properties": {
+          "expiresAtTime": {
+            "format": "time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expiresOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ProtectionOrderExpiryKind"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      },
+      "ProtectionOrderExpiryChangeDto": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "newExpiresAtTime": {
+            "format": "time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "newExpiresOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "newKind": {
+            "$ref": "#/components/schemas/ProtectionOrderExpiryKind"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "previousExpiresAtTime": {
+            "format": "time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "previousExpiresOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "previousKind": {
+            "$ref": "#/components/schemas/ProtectionOrderExpiryKind"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/ProtectionOrderExpiryChangeReason"
+          },
+          "receivedFrom": {
+            "$ref": "#/components/schemas/ProtectionOrderSource"
+          },
+          "receivedOn": {
+            "format": "date",
+            "type": "string"
+          },
+          "recordedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "recordedByUserId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "previousKind",
+          "previousExpiresOn",
+          "previousExpiresAtTime",
+          "newKind",
+          "newExpiresOn",
+          "newExpiresAtTime",
+          "reason",
+          "receivedOn",
+          "receivedFrom",
+          "note",
+          "recordedByUserId",
+          "recordedAtUtc"
+        ],
+        "type": "object"
+      },
+      "ProtectionOrderExpiryChangeInput": {
+        "properties": {
+          "expiry": {
+            "$ref": "#/components/schemas/ProtectionOrderExpiry"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "$ref": "#/components/schemas/ProtectionOrderExpiryChangeReason"
+          },
+          "receivedFrom": {
+            "$ref": "#/components/schemas/ProtectionOrderSource"
+          },
+          "receivedOn": {
+            "format": "date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expiry",
+          "reason",
+          "receivedOn",
+          "receivedFrom"
+        ],
+        "type": "object"
+      },
+      "ProtectionOrderExpiryChangeReason": {
+        "enum": [
+          "CourtExtended",
+          "ReleasedFromConfinement",
+          "CourtSetDate",
+          "Correction",
+          "Other"
+        ]
+      },
+      "ProtectionOrderExpiryKind": {
+        "enum": [
+          "Date",
+          "NonExpiring",
+          "NotStated"
+        ]
+      },
+      "ProtectionOrderHistoryDto": {
+        "properties": {
+          "custodyNotices": {
+            "items": {
+              "$ref": "#/components/schemas/ProtectionOrderCustodyNoticeDto"
+            },
+            "type": "array"
+          },
+          "expiryChanges": {
+            "items": {
+              "$ref": "#/components/schemas/ProtectionOrderExpiryChangeDto"
+            },
+            "type": "array"
+          },
+          "modifications": {
+            "items": {
+              "$ref": "#/components/schemas/ProtectionOrderModificationDto"
+            },
+            "type": "array"
+          },
+          "relatedOrders": {
+            "items": {
+              "$ref": "#/components/schemas/ProtectionOrderRelatedOrderDto"
+            },
+            "type": "array"
+          },
+          "service": {
+            "items": {
+              "$ref": "#/components/schemas/ProtectionOrderServiceEntryDto"
+            },
+            "type": "array"
+          },
+          "terminations": {
+            "items": {
+              "$ref": "#/components/schemas/ProtectionOrderTerminationDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "service",
+          "modifications",
+          "expiryChanges",
+          "custodyNotices",
+          "terminations",
+          "relatedOrders"
+        ],
+        "type": "object"
+      },
+      "ProtectionOrderLinkedRecordDto": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "recordNumber"
+        ],
+        "type": "object"
+      },
+      "ProtectionOrderListItemDto": {
+        "properties": {
+          "courtCaseNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expiresOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expiringSoon": {
+            "type": "boolean"
+          },
+          "expiryKind": {
+            "$ref": "#/components/schemas/ProtectionOrderExpiryKind"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "inForce": {
+            "type": "boolean"
+          },
+          "issuedOn": {
+            "format": "date",
+            "type": "string"
+          },
+          "issuingCourtName": {
+            "type": "string"
+          },
+          "protectedPersons": {
+            "items": {
+              "$ref": "#/components/schemas/ProtectionOrderNameSummaryDto"
+            },
+            "type": "array"
+          },
+          "receivedFrom": {
+            "$ref": "#/components/schemas/ProtectionOrderSource"
+          },
+          "receivedOn": {
+            "format": "date",
+            "type": "string"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "restrainedPerson": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProtectionOrderNameSummaryDto"
+              }
+            ]
+          },
+          "serviceState": {
+            "$ref": "#/components/schemas/ProtectionOrderServiceState"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ProtectionOrderStatus"
+          },
+          "typeId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "typeLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "recordNumber",
+          "typeId",
+          "typeLabel",
+          "issuingCourtName",
+          "courtCaseNumber",
+          "issuedOn",
+          "receivedOn",
+          "receivedFrom",
+          "expiryKind",
+          "expiresOn",
+          "status",
+          "expiringSoon",
+          "inForce",
+          "restrainedPerson",
+          "protectedPersons",
+          "serviceState"
+        ],
+        "type": "object"
+      },
+      "ProtectionOrderModificationDto": {
+        "properties": {
+          "courtText": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "modifiedOn": {
+            "format": "date",
+            "type": "string"
+          },
+          "receivedFrom": {
+            "$ref": "#/components/schemas/ProtectionOrderSource"
+          },
+          "receivedOn": {
+            "format": "date",
+            "type": "string"
+          },
+          "recordedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "recordedByUserId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "summary": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "withdrawal": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProtectionOrderWithdrawalDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "modifiedOn",
+          "receivedOn",
+          "receivedFrom",
+          "courtText",
+          "summary",
+          "recordedByUserId",
+          "recordedAtUtc",
+          "withdrawal"
+        ],
+        "type": "object"
+      },
+      "ProtectionOrderModificationInput": {
+        "properties": {
+          "courtText": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "modifiedOn": {
+            "format": "date",
+            "type": "string"
+          },
+          "receivedFrom": {
+            "$ref": "#/components/schemas/ProtectionOrderSource"
+          },
+          "receivedOn": {
+            "format": "date",
+            "type": "string"
+          },
+          "summary": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "modifiedOn",
+          "receivedOn",
+          "receivedFrom"
+        ],
+        "type": "object"
+      },
+      "ProtectionOrderNameSummaryDto": {
+        "properties": {
+          "displayName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nameId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "nameRecordNumber": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "nameId",
+          "nameRecordNumber",
+          "displayName"
+        ],
+        "type": "object"
+      },
+      "ProtectionOrderOnNameDto": {
+        "properties": {
+          "advisories": {
+            "items": {
+              "$ref": "#/components/schemas/ProtectionOrderAdvisoryDto"
+            },
+            "type": "array"
+          },
+          "conditions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "custody": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProtectionOrderCustodyNoticeDto"
+              }
+            ]
+          },
+          "expiresAtTime": {
+            "format": "time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expiresOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expiringSoon": {
+            "type": "boolean"
+          },
+          "expiryKind": {
+            "$ref": "#/components/schemas/ProtectionOrderExpiryKind"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "inForce": {
+            "type": "boolean"
+          },
+          "otherParties": {
+            "items": {
+              "$ref": "#/components/schemas/ProtectionOrderNameSummaryDto"
+            },
+            "type": "array"
+          },
+          "places": {
+            "items": {
+              "$ref": "#/components/schemas/ProtectionOrderPlaceDto"
+            },
+            "type": "array"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "role": {
+            "$ref": "#/components/schemas/ProtectionOrderPartyRole"
+          },
+          "serviceState": {
+            "$ref": "#/components/schemas/ProtectionOrderServiceState"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ProtectionOrderStatus"
+          },
+          "statusSentence": {
+            "type": "string"
+          },
+          "typeLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "recordNumber",
+          "role",
+          "typeLabel",
+          "status",
+          "expiringSoon",
+          "inForce",
+          "statusSentence",
+          "expiryKind",
+          "expiresOn",
+          "expiresAtTime",
+          "otherParties",
+          "conditions",
+          "places",
+          "advisories",
+          "serviceState",
+          "custody"
+        ],
+        "type": "object"
+      },
+      "ProtectionOrderOptionDto": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "ncicCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "value",
+          "label",
+          "ncicCode"
+        ],
+        "type": "object"
+      },
+      "ProtectionOrderOptionsDto": {
+        "properties": {
+          "conditions": {
+            "items": {
+              "$ref": "#/components/schemas/ProtectionOrderOptionDto"
+            },
+            "type": "array"
+          },
+          "expiringSoonDays": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "relationships": {
+            "items": {
+              "$ref": "#/components/schemas/ProtectionOrderOptionDto"
+            },
+            "type": "array"
+          },
+          "serviceMethods": {
+            "items": {
+              "$ref": "#/components/schemas/ProtectionOrderOptionDto"
+            },
+            "type": "array"
+          },
+          "types": {
+            "items": {
+              "$ref": "#/components/schemas/ProtectionOrderOptionDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "types",
+          "conditions",
+          "relationships",
+          "serviceMethods",
+          "expiringSoonDays"
+        ],
+        "type": "object"
+      },
+      "ProtectionOrderPartyDto": {
+        "properties": {
+          "addressConfidentialityParticipant": {
+            "type": "boolean"
+          },
+          "applicantAddressProtected": {
+            "type": "boolean"
+          },
+          "courtExcludedDetails": {
+            "type": "boolean"
+          },
+          "dateOfBirth": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "displayName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "nameAsOnOrder": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nameId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "nameRecordNumber": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "pseudonymOnFile": {
+            "type": "boolean"
+          },
+          "relationshipId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "relationshipLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "role": {
+            "$ref": "#/components/schemas/ProtectionOrderPartyRole"
+          }
+        },
+        "required": [
+          "id",
+          "role",
+          "nameId",
+          "nameRecordNumber",
+          "displayName",
+          "dateOfBirth",
+          "nameAsOnOrder",
+          "relationshipId",
+          "relationshipLabel",
+          "courtExcludedDetails",
+          "applicantAddressProtected",
+          "pseudonymOnFile",
+          "addressConfidentialityParticipant"
+        ],
+        "type": "object"
+      },
+      "ProtectionOrderPartyInput": {
+        "properties": {
+          "addressConfidentialityParticipant": {
+            "default": false,
+            "type": "boolean"
+          },
+          "applicantAddressProtected": {
+            "default": false,
+            "type": "boolean"
+          },
+          "courtExcludedDetails": {
+            "default": false,
+            "type": "boolean"
+          },
+          "nameAsOnOrder": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nameId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "partyId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "pseudonymOnFile": {
+            "default": false,
+            "type": "boolean"
+          },
+          "relationshipId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "role": {
+            "$ref": "#/components/schemas/ProtectionOrderPartyRole"
+          }
+        },
+        "required": [
+          "partyId",
+          "role",
+          "nameId"
+        ],
+        "type": "object"
+      },
+      "ProtectionOrderPartyRole": {
+        "enum": [
+          "Restrained",
+          "Protected"
+        ]
+      },
+      "ProtectionOrderPlaceDto": {
+        "properties": {
+          "descriptionOmittedByCourt": {
+            "type": "boolean"
+          },
+          "distanceUnit": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DistanceUnit"
+              }
+            ]
+          },
+          "hasDescription": {
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ProtectionOrderPlaceKind"
+          },
+          "minimumDistance": {
+            "format": "double",
+            "type": [
+              "null",
+              "number"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "minimumDistance",
+          "distanceUnit",
+          "descriptionOmittedByCourt",
+          "hasDescription"
+        ],
+        "type": "object"
+      },
+      "ProtectionOrderPlaceInput": {
+        "properties": {
+          "descriptionOmittedByCourt": {
+            "default": false,
+            "type": "boolean"
+          },
+          "distanceUnit": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DistanceUnit"
+              }
+            ]
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ProtectionOrderPlaceKind"
+          },
+          "minimumDistance": {
+            "format": "double",
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "placeId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "placeId",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "ProtectionOrderPlaceKind": {
+        "enum": [
+          "Residence",
+          "WorkplaceOrBusiness",
+          "ChildCareFacility",
+          "School",
+          "Other"
+        ]
+      },
+      "ProtectionOrderRelatedOrderDto": {
+        "properties": {
+          "incoming": {
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ProtectionOrderRelationKind"
+          },
+          "linkId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "otherOrderId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "otherRecordNumber": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "linkId",
+          "otherOrderId",
+          "otherRecordNumber",
+          "kind",
+          "incoming",
+          "note"
+        ],
+        "type": "object"
+      },
+      "ProtectionOrderRelatedOrderInput": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/ProtectionOrderRelationKind"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "otherOrderId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "otherOrderId",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "ProtectionOrderRelationKind": {
+        "enum": [
+          "PartlySupersededBy",
+          "Supersedes",
+          "OtherSideOf",
+          "Related"
+        ]
+      },
+      "ProtectionOrderServiceEntryDto": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "methodId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "methodLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "modificationId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "notes": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/ProtectionOrderServiceOutcome"
+          },
+          "place": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "placeWithheld": {
+            "type": "boolean"
+          },
+          "recordedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "recordedByUserId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "servedAtTime": {
+            "format": "time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "servedByText": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "servedByUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "servedOn": {
+            "format": "date",
+            "type": "string"
+          },
+          "withdrawal": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProtectionOrderWithdrawalDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "modificationId",
+          "outcome",
+          "servedOn",
+          "servedAtTime",
+          "methodId",
+          "methodLabel",
+          "servedByUserId",
+          "servedByText",
+          "place",
+          "placeWithheld",
+          "notes",
+          "recordedByUserId",
+          "recordedAtUtc",
+          "withdrawal"
+        ],
+        "type": "object"
+      },
+      "ProtectionOrderServiceInput": {
+        "properties": {
+          "methodId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "modificationId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "notes": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/ProtectionOrderServiceOutcome"
+          },
+          "place": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "servedAtTime": {
+            "format": "time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "servedByText": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "servedByUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "servedOn": {
+            "format": "date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "modificationId",
+          "outcome",
+          "servedOn"
+        ],
+        "type": "object"
+      },
+      "ProtectionOrderServiceOutcome": {
+        "enum": [
+          "Served",
+          "NotServed"
+        ]
+      },
+      "ProtectionOrderServiceState": {
+        "enum": [
+          "NoServiceRecorded",
+          "NotServed",
+          "ModificationNotServed",
+          "Served"
+        ]
+      },
+      "ProtectionOrderSource": {
+        "enum": [
+          "CourtOrClerk",
+          "Magistrate",
+          "ProtectedPerson",
+          "OtherAgency",
+          "State",
+          "Other"
+        ]
+      },
+      "ProtectionOrderStatus": {
+        "enum": [
+          "Terminated",
+          "PastStatedExpiry",
+          "Expired",
+          "NotYetInEffect",
+          "ExpiresToday",
+          "ExpiryNotRecorded",
+          "InEffect"
+        ]
+      },
+      "ProtectionOrderStatusFilter": {
+        "enum": [
+          "InForce",
+          "ExpiringSoon",
+          "InEffect",
+          "ExpiresToday",
+          "ExpiryNotRecorded",
+          "PastStatedExpiry",
+          "Expired",
+          "NotYetInEffect",
+          "Terminated"
+        ]
+      },
+      "ProtectionOrderTerminationDto": {
+        "properties": {
+          "courtText": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "effectiveOn": {
+            "format": "date",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ProtectionOrderTerminationKind"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "receivedFrom": {
+            "$ref": "#/components/schemas/ProtectionOrderSource"
+          },
+          "receivedOn": {
+            "format": "date",
+            "type": "string"
+          },
+          "recordedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "recordedByUserId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "supersedingOrderId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "supersedingOrderRecordNumber": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "withdrawal": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProtectionOrderWithdrawalDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "effectiveOn",
+          "receivedOn",
+          "receivedFrom",
+          "courtText",
+          "supersedingOrderId",
+          "supersedingOrderRecordNumber",
+          "note",
+          "recordedByUserId",
+          "recordedAtUtc",
+          "withdrawal"
+        ],
+        "type": "object"
+      },
+      "ProtectionOrderTerminationInput": {
+        "properties": {
+          "courtText": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "effectiveOn": {
+            "format": "date",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ProtectionOrderTerminationKind"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "receivedFrom": {
+            "$ref": "#/components/schemas/ProtectionOrderSource"
+          },
+          "receivedOn": {
+            "format": "date",
+            "type": "string"
+          },
+          "supersedingOrderId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "effectiveOn",
+          "receivedOn",
+          "receivedFrom"
+        ],
+        "type": "object"
+      },
+      "ProtectionOrderTerminationKind": {
+        "enum": [
+          "Vacated",
+          "Dismissed",
+          "Rescinded",
+          "Superseded",
+          "Other"
+        ]
+      },
+      "ProtectionOrderWithdrawalDto": {
+        "properties": {
+          "atUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "byUserId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "byUserId",
+          "atUtc",
+          "reason"
+        ],
+        "type": "object"
+      },
       "ReasonRequest": {
         "properties": {
           "reason": {
@@ -6318,6 +8740,31 @@
           }
         },
         "required": [
+          "reason"
+        ],
+        "type": "object"
+      },
+      "RecordActionDto": {
+        "properties": {
+          "allowed": {
+            "type": "boolean"
+          },
+          "code": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "allowed",
+          "code",
           "reason"
         ],
         "type": "object"
@@ -6462,6 +8909,60 @@
           "lockedBy",
           "canTakeOver",
           "takenOver"
+        ],
+        "type": "object"
+      },
+      "RecordProtectionOrderCustodyNoticeRequest": {
+        "properties": {
+          "notice": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProtectionOrderCustodyNoticeInput"
+              }
+            ]
+          }
+        },
+        "required": [
+          "notice"
+        ],
+        "type": "object"
+      },
+      "RecordProtectionOrderModificationRequest": {
+        "properties": {
+          "modification": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProtectionOrderModificationInput"
+              }
+            ]
+          }
+        },
+        "required": [
+          "modification"
+        ],
+        "type": "object"
+      },
+      "RecordProtectionOrderServiceRequest": {
+        "properties": {
+          "entry": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProtectionOrderServiceInput"
+              }
+            ]
+          }
+        },
+        "required": [
+          "entry"
         ],
         "type": "object"
       },
@@ -7337,6 +9838,24 @@
         },
         "required": [
           "reason"
+        ],
+        "type": "object"
+      },
+      "TerminateProtectionOrderRequest": {
+        "properties": {
+          "termination": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProtectionOrderTerminationInput"
+              }
+            ]
+          }
+        },
+        "required": [
+          "termination"
         ],
         "type": "object"
       },
@@ -8280,6 +10799,38 @@
                 "$ref": "#/components/schemas/PropertyItemDetailsInput"
               }
             ]
+          },
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "details"
+        ],
+        "type": "object"
+      },
+      "UpdateProtectionOrderRequest": {
+        "properties": {
+          "details": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProtectionOrderDetails"
+              }
+            ]
+          },
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
@@ -8743,6 +11294,43 @@
         ]
       }
     },
+    "/api/v1/arrests/search": {
+      "post": {
+        "description": "The same filters, limits and answer as GET /arrests. A POST so that a suspect's name never travels in a URL, which proxy logs and browser history keep. Nothing is changed.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ArrestListParameters"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfArrestDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The Arrests list, with its filters in the body: what to send when a filter holds what a person typed",
+        "tags": [
+          "Arrests"
+        ]
+      }
+    },
     "/api/v1/arrests/{id}": {
       "delete": {
         "parameters": [
@@ -8835,6 +11423,38 @@
           }
         },
         "summary": "Save the arrest's fields, its arrestee snapshot, and its incident and charge links (requires the lock)",
+        "tags": [
+          "Arrests"
+        ]
+      }
+    },
+    "/api/v1/arrests/{id}/actions": {
+      "get": {
+        "description": "Each action is { allowed, code, reason }, as for incidents (GET /incidents/{id}/actions).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArrestActionsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "What you may do with the arrest now: each lifecycle action, allowed or with the refusal its command would give",
         "tags": [
           "Arrests"
         ]
@@ -11119,7 +13739,7 @@
     },
     "/api/v1/incidents/search": {
       "get": {
-        "description": "An empty q lists the agency's newest incidents; q is at most 100 characters. pageSize defaults to 50; over 200 is a 400. Archived reports are included, so hiddenArchivedCount is always 0.",
+        "description": "An empty q lists the agency's newest incidents; q is at most 100 characters. pageSize defaults to 50; over 200 is a 400. Archived and voided reports are included unless excludeVoidedAndArchived is true, as a picker that links an arrest or a citation sends; hiddenArchivedCount is always 0.",
         "parameters": [
           {
             "in": "query",
@@ -11143,6 +13763,13 @@
               "format": "int32",
               "type": "integer"
             }
+          },
+          {
+            "in": "query",
+            "name": "ExcludeVoidedAndArchived",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -11158,6 +13785,41 @@
           }
         },
         "summary": "One page of the incidents whose record number, incident number, description, CFS or local number contain q, newest first",
+        "tags": [
+          "Incidents"
+        ]
+      },
+      "post": {
+        "description": "The same search, limits and answer as GET /incidents/search. A POST so that what a person types (which may be the start of an SSN) never travels in a URL, which proxy logs and browser history keep. Nothing is changed.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/IncidentSearchParameters"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentsPage"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The incident search, with the term in the body: what to send for anything a person typed",
         "tags": [
           "Incidents"
         ]
@@ -11254,6 +13916,38 @@
           }
         },
         "summary": "Save the incident's fields and charge links (requires the lock)",
+        "tags": [
+          "Incidents"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/actions": {
+      "get": {
+        "description": "Each action is { allowed, code, reason }, asked of the action's own command without saving. The code is the one the command would refuse with (record.locked, incident.review.required, forbidden...), action.no-change where it would change nothing, or record.deleted for a deleted incident's actions other than restore. Read it with the incident and after each change.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentActionsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "What you may do with the incident now: each lifecycle and review action, allowed or with the refusal its command would give",
         "tags": [
           "Incidents"
         ]
@@ -12572,6 +15266,43 @@
         ]
       }
     },
+    "/api/v1/locations/search": {
+      "post": {
+        "description": "The same filters, limits and answer as GET /locations. A POST so that an address never travels in a URL, which proxy logs and browser history keep. Nothing is changed.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/LocationListParameters"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfLocationDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The Locations list, with its filters in the body: what to send when a filter holds what a person typed",
+        "tags": [
+          "Locations"
+        ]
+      }
+    },
     "/api/v1/locations/{id}": {
       "delete": {
         "parameters": [
@@ -13233,6 +15964,43 @@
         ]
       }
     },
+    "/api/v1/names/search": {
+      "post": {
+        "description": "The same filters, limits and answer as GET /names. A POST so that a person's name and date of birth never travel in a URL, which proxy logs and browser history keep. Nothing is changed.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/NameListParameters"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfNameDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The Names list, with its filters in the body: what to send when a filter holds a name or a date of birth",
+        "tags": [
+          "Names"
+        ]
+      }
+    },
     "/api/v1/names/{id}": {
       "delete": {
         "parameters": [
@@ -13462,6 +16230,41 @@
         "summary": "Take over another user's live lock on the name, with the reason",
         "tags": [
           "Names"
+        ]
+      }
+    },
+    "/api/v1/names/{id}/protection-orders": {
+      "get": {
+        "description": "Needs protection-order.read and name.read. Follows the person's merges. Nothing confidential.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ProtectionOrderOnNameDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The agency's orders naming the person, for their name record: in force first, with their side of each",
+        "tags": [
+          "Protection orders"
         ]
       }
     },
@@ -14521,6 +17324,1052 @@
         ]
       }
     },
+    "/api/v1/protection-orders": {
+      "get": {
+        "description": "Every filter is optional. status may be given more than once (any of them), worked out on today's date in the agency's calendar. search matches the record number or the court's case number, ignoring case. nameId lists the orders naming that person on either side. sort is expires (the default), issued, received or num. pageSize defaults to 50; over 200 is a 400.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "Status",
+            "schema": {
+              "items": {
+                "$ref": "#/components/schemas/ProtectionOrderStatusFilter"
+              },
+              "type": "array"
+            }
+          },
+          {
+            "in": "query",
+            "name": "TypeId",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ReceivedFrom",
+            "schema": {
+              "$ref": "#/components/schemas/ProtectionOrderSource"
+            }
+          },
+          {
+            "in": "query",
+            "name": "NameId",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "IssuedFrom",
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "IssuedTo",
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ReceivedFromDate",
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ReceivedToDate",
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Search",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Descending",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Page",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "PageSize",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfProtectionOrderListItemDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "One page of the agency's protection orders, filtered and sorted",
+        "tags": [
+          "Protection orders"
+        ]
+      },
+      "post": {
+        "description": "details.typeId is an item of the agency's ProtectionOrderType picklist offered for its state; the parties' nameIds are names in the jurisdiction. The confidential details are saved afterwards with PUT .../confidential. Advisories are things to check, never a refusal. A role that may enter orders but not read them gets the record number only.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateProtectionOrderCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedRecordResponse"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Enter a protection order (201 with its id, record number and the state rule's advisories)",
+        "tags": [
+          "Protection orders"
+        ]
+      }
+    },
+    "/api/v1/protection-orders/by-number/{recordNumber}": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "recordNumber",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProtectionOrderDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "One protection order by its record number",
+        "tags": [
+          "Protection orders"
+        ]
+      }
+    },
+    "/api/v1/protection-orders/options": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProtectionOrderOptionsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The lists an order form offers the agency (types for its state, conditions, relationships, service methods) and the expiring-soon window",
+        "tags": [
+          "Protection orders"
+        ]
+      }
+    },
+    "/api/v1/protection-orders/{id}": {
+      "delete": {
+        "description": "Refused while another user is editing it. It leaves every list and name record.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Delete an order entered in error, with the reason (it can be restored)",
+        "tags": [
+          "Protection orders"
+        ]
+      },
+      "get": {
+        "description": "status and statusSentence are worked out from the facts and today's date in the agency's calendar. The restrained person's address is withheld (restrainedAddressWithheld) when it is a protected person's, and a place of service that names a protected address is withheld (placeWithheld): both are read with the confidential details. linkedIncident and linkedArrest are null when none is recorded or your roles may not read that kind of record.",
+        "operationId": "api.v1.protection-orders.get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProtectionOrderDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "One protection order, without its confidential details",
+        "tags": [
+          "Protection orders"
+        ]
+      },
+      "put": {
+        "description": "Replaces every field in details; a field left out is cleared. Keeps the expiry (POST .../expiry changes it) and every confidential detail of a party or place that remains (name it by partyId or placeId). A party cannot become another person. expectedVersion is the version you read; a save over a newer one is a 409 (concurrency). A role that may correct orders but not read them gets a 204.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateProtectionOrderRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProtectionOrderDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Correct the order's facts, parties, conditions and places (requires the lock while someone else may hold it); 200 with the order",
+        "tags": [
+          "Protection orders"
+        ]
+      }
+    },
+    "/api/v1/protection-orders/{id}/confidential": {
+      "get": {
+        "description": "Needs protection-order.confidential. Each read is its own audit entry.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProtectionOrderConfidentialDetailsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The order's confidential details: the protected people's contact details and the protected places' descriptions",
+        "tags": [
+          "Protection orders"
+        ]
+      },
+      "put": {
+        "description": "Needs protection-order.confidential and protection-order.write. Replaces every contact and description: both lists are required (send [] to clear one; a list left out is a 400, so a misspelt body clears nothing). Each contact names a protected party of the order, each description a place of the order. Not checked against the order's version: the details are kept apart from the order's facts.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProtectionOrderConfidentialDetailsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Save the confidential details (requires the lock while someone else may hold it)",
+        "tags": [
+          "Protection orders"
+        ]
+      }
+    },
+    "/api/v1/protection-orders/{id}/custody-notices": {
+      "post": {
+        "description": "Where the state's law moves an expiry for confinement, the order's advisories say so; the expiry itself changes only through POST .../expiry.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordProtectionOrderCustodyNoticeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProtectionOrderEntryResponse"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Record that the restrained person was confined or released on a date; 201 with the notice's id",
+        "tags": [
+          "Protection orders"
+        ]
+      }
+    },
+    "/api/v1/protection-orders/{id}/custody-notices/{noticeId}/withdraw": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "noticeId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Withdraw a custody notice recorded in error, with the reason",
+        "tags": [
+          "Protection orders"
+        ]
+      }
+    },
+    "/api/v1/protection-orders/{id}/expiry": {
+      "post": {
+        "description": "The only way the expiry moves. Each change is kept in the order's history; a change recorded in error is corrected by another change.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeProtectionOrderExpiryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ProtectionOrderAdvisoryDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Change the order's expiry, with why and when the agency learned of it; 200 with the state rule's advisories",
+        "tags": [
+          "Protection orders"
+        ]
+      }
+    },
+    "/api/v1/protection-orders/{id}/links": {
+      "put": {
+        "description": "Replaces both links; one left out is cleared. Each is a record of the agency you may read; one that is not there is a 422. Naming one of a kind your roles may not read is a 403, and its link, if any, is kept.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkProtectionOrderRecordsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Set the incident and the arrest the order arose from, either one or neither",
+        "tags": [
+          "Protection orders"
+        ]
+      }
+    },
+    "/api/v1/protection-orders/{id}/lock": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Release the edit lock you hold",
+        "tags": [
+          "Protection orders"
+        ]
+      },
+      "get": {
+        "description": "Who holds a live lock, whether you may take it over now, and who took your own lock over while they still hold it: the lock refusal's answers, read without taking, renewing or changing anything.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordLockResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The order's edit lock as it stands, without taking it",
+        "tags": [
+          "Protection orders"
+        ]
+      },
+      "post": {
+        "description": "Needs protection-order.write or protection-order.serve.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Acquire the order's edit lock",
+        "tags": [
+          "Protection orders"
+        ]
+      }
+    },
+    "/api/v1/protection-orders/{id}/lock/renew": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Renew the edit lock you hold",
+        "tags": [
+          "Protection orders"
+        ]
+      }
+    },
+    "/api/v1/protection-orders/{id}/lock/take-over": {
+      "post": {
+        "description": "Allowed where the agency's lock takeover setting includes one of your roles and you may correct orders.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TakeOverRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Take over another user's live lock on the order, with the reason",
+        "tags": [
+          "Protection orders"
+        ]
+      }
+    },
+    "/api/v1/protection-orders/{id}/modifications": {
+      "post": {
+        "description": "A modification changes the order's terms; correct the facts with PUT, and record its service as its own entry.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordProtectionOrderModificationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProtectionOrderEntryResponse"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Record a court modification of the order; 201 with its id",
+        "tags": [
+          "Protection orders"
+        ]
+      }
+    },
+    "/api/v1/protection-orders/{id}/modifications/{modificationId}/withdraw": {
+      "post": {
+        "description": "Refused while a service entry of that modification stands: withdraw it first.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "modificationId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Withdraw a modification recorded in error, with the reason",
+        "tags": [
+          "Protection orders"
+        ]
+      }
+    },
+    "/api/v1/protection-orders/{id}/related": {
+      "post": {
+        "description": "link.otherOrderId is another order of the agency; one you cannot see is a 422. The other order shows the link as incoming.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkRelatedProtectionOrderRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProtectionOrderEntryResponse"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Link another order of the agency that bears on this one; 201 with the link's id",
+        "tags": [
+          "Protection orders"
+        ]
+      }
+    },
+    "/api/v1/protection-orders/{id}/related/{linkId}": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "linkId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Remove a link to another order",
+        "tags": [
+          "Protection orders"
+        ]
+      }
+    },
+    "/api/v1/protection-orders/{id}/restore": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProtectionOrderDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Restore a deleted order; 200 with the order",
+        "tags": [
+          "Protection orders"
+        ]
+      }
+    },
+    "/api/v1/protection-orders/{id}/service": {
+      "post": {
+        "description": "Needs protection-order.serve. entry.modificationId names the court modification served; null is the original order. entry.servedByUserId is a user of the agency (you, usually), or servedByText names another agency or person. Refused only while another user is editing the order.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordProtectionOrderServiceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProtectionOrderEntryResponse"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Record that the order was served, or an attempt to serve it; 201 with the entry's id",
+        "tags": [
+          "Protection orders"
+        ]
+      }
+    },
+    "/api/v1/protection-orders/{id}/service/{entryId}/withdraw": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "entryId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Withdraw a service entry recorded in error, with the reason (it stays on the order, marked)",
+        "tags": [
+          "Protection orders"
+        ]
+      }
+    },
+    "/api/v1/protection-orders/{id}/terminations": {
+      "post": {
+        "description": "One standing termination at a time. termination.supersedingOrderId names another order of the agency, only when the order was superseded; one you cannot see is a 422.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TerminateProtectionOrderRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProtectionOrderEntryResponse"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Record how and from when the court ended the order; 201 with the termination's id",
+        "tags": [
+          "Protection orders"
+        ]
+      }
+    },
+    "/api/v1/protection-orders/{id}/terminations/{terminationId}/withdraw": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "terminationId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Withdraw a termination recorded in error, with the reason",
+        "tags": [
+          "Protection orders"
+        ]
+      }
+    },
     "/api/v1/records/{type}/{id}/owning-unit": {
       "put": {
         "description": "type is incidents, arrests or citations. Needs records.write and the record type's write permission; refused (409) while another user has the record open. Audited on the record.",
@@ -15003,6 +18852,9 @@
     },
     {
       "name": "Property"
+    },
+    {
+      "name": "Protection orders"
     },
     {
       "name": "Lookups"
