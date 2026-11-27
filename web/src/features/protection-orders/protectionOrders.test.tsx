@@ -44,112 +44,11 @@ const { ProtectionOrdersOnName } = await import('./ProtectionOrdersOnName');
 const { ProtectionOrderScreen } = await import('./ProtectionOrderScreen');
 const { protectionOrderListSearch, withDefaults } = await import('./listSearch');
 const { expiryText, relationLabel, serviceLabel, statusLabel } = await import('./labels');
+const { anOrder, sentence } = await import('./testOrder');
 
 function mount(children: ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(<QueryClientProvider client={client}>{children}</QueryClientProvider>);
-}
-
-const sentence =
-  "In effect. Served 2026-11-20 in person. Expires 2027-01-15. Per this agency's records: confirm in TCIC.";
-
-function anOrder(overrides: Partial<ProtectionOrder> = {}): ProtectionOrder {
-  return {
-    id: 'o1',
-    recordNumber: 1042,
-    typeId: 't1',
-    typeLabel: 'Magistrate’s order for emergency protection',
-    issuingCourtName: 'Magistrate, Precinct 2',
-    issuingCourtOri: null,
-    issuingState: 'TX',
-    judgeName: null,
-    courtCaseNumber: 'MAG-2026-0099',
-    issuedOn: '2026-11-19',
-    effectiveOn: '2026-11-19',
-    expiryKind: 'Date',
-    expiresOn: '2027-01-15',
-    expiresAtTime: null,
-    receivedOn: '2026-11-20',
-    receivedFrom: 'Magistrate',
-    bradyIndicator: 'NotDetermined',
-    restrainedAddress: null,
-    restrainedAddressWithheld: true,
-    otherTerms: null,
-    status: 'InEffect',
-    expiringSoon: false,
-    inForce: true,
-    statusSentence: sentence,
-    parties: [
-      {
-        id: 'p1',
-        role: 'Restrained',
-        nameId: 'n1',
-        nameRecordNumber: 7,
-        displayName: 'ROE, RAY',
-        dateOfBirth: null,
-        nameAsOnOrder: null,
-        relationshipId: null,
-        relationshipLabel: null,
-        courtExcludedDetails: false,
-        applicantAddressProtected: false,
-        pseudonymOnFile: false,
-        addressConfidentialityParticipant: false,
-      },
-      {
-        id: 'p2',
-        role: 'Protected',
-        nameId: 'n2',
-        nameRecordNumber: null,
-        displayName: null,
-        dateOfBirth: null,
-        nameAsOnOrder: null,
-        relationshipId: null,
-        relationshipLabel: null,
-        courtExcludedDetails: false,
-        applicantAddressProtected: false,
-        pseudonymOnFile: false,
-        addressConfidentialityParticipant: false,
-      },
-    ],
-    conditions: [],
-    places: [],
-    advisories: [{ code: 'confirm', message: 'Confirm the expiry with the court.' }],
-    hasConfidentialDetails: true,
-    isLocked: false,
-    lockedByUserId: null,
-    createdAtUtc: null,
-    version: 'v1',
-    serviceState: 'Served',
-    history: {
-      service: [
-        {
-          id: 's1',
-          modificationId: null,
-          outcome: 'Served',
-          servedOn: '2026-11-20',
-          servedAtTime: null,
-          methodId: null,
-          methodLabel: null,
-          servedByUserId: null,
-          servedByText: 'Constable, Precinct 2',
-          place: null,
-          placeWithheld: true,
-          notes: null,
-          recordedByUserId: 'u1',
-          recordedAtUtc: '2026-11-20T15:00:00',
-          withdrawal: null,
-        },
-      ],
-      modifications: [],
-      expiryChanges: [],
-      custodyNotices: [],
-      terminations: [],
-      relatedOrders: [],
-    },
-    linkedIncident: null,
-    linkedArrest: null,
-    ...overrides,
-  };
 }
 
 describe('the list URL', () => {

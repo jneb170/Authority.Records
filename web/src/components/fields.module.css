@@ -89,8 +89,11 @@
   color: var(--color-danger);
 }
 
+/* Scrolls within the height React Aria allows it: a long list that spilled past it would cover the field, and the
+   mouse release that opened the list would choose whichever option lay under the pointer. */
 .popover {
   min-width: var(--trigger-width);
+  overflow-y: auto;
   border: var(--border-width) solid var(--color-border-strong);
   border-radius: var(--radius-md);
   background: var(--color-surface-raised);

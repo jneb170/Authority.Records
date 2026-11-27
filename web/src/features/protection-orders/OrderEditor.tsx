@@ -78,6 +78,16 @@ export function OrderEditor({
   const [outdated, setOutdated] = useState(false);
   const leaving = useRef(false);
 
+  // A new editing session starts clean: no "Correction saved." from the last one, no error from a save it did not send.
+  const [wasEditing, setWasEditing] = useState(editing);
+  if (editing !== wasEditing) {
+    setWasEditing(editing);
+    if (editing) {
+      setSaved(false);
+      setSaveError(undefined);
+    }
+  }
+
   // Renew the lock on input (the skill: on the user's input, never on a timer).
   useEffect(() => {
     const subscription = watch(() => lock.noteActivity());
