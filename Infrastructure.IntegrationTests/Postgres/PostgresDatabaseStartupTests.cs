@@ -1,9 +1,11 @@
 using Infrastructure.IntegrationTests.Common;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
+using Shared.Infrastructure.Identity;
 using Shared.Infrastructure.Persistence;
 
 namespace Infrastructure.IntegrationTests.Postgres;
@@ -100,6 +102,167 @@ public sealed class PostgresDatabaseStartupTests
 
         await PostgresDatabaseStartup.RequireTheModelsTablesAsync(app, database.Name);
     }
+
+    /// <summary>
+    /// A start whose account import fails (here the file is not an accounts file) leaves both databases built but empty,
+    /// since a failed copy commits nothing. The next start, which the container makes by itself, finds them empty and
+    /// imports, instead of letting the seeder fill the accounts (roadmap 1.6D, PR 4).
+    /// </summary>
+    [PostgresFact]
+    public async Task AFailedImport_IsTriedAgain_ByTheNextStart()
+    {
+        await using var host = new ImportingStart();
+        await host.WriteFileAsync("CREATE TABLE \"Incidents\" (\"Id\" TEXT PRIMARY KEY)");
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(host.StartAsync);
+        Assert.Contains("no AspNetUsers table", error.Message);
+        Assert.Equal("0", await host.UsersAsync());
+
+        await host.WriteAccountsFileAsync();
+        await host.StartAsync();
+
+        Assert.Equal("1", await host.UsersAsync());
+    }
+
+    /// <summary>
+    /// After the cutover the records hold rows. An accounts database emptied then (every account deleted, the tables
+    /// truncated) is not filled again from the file, which holds the accounts as they were on the day of the cutover.
+    /// </summary>
+    [PostgresFact]
+    public async Task AnEmptiedAccountsDatabase_BesideRecordsThatHoldRows_IsNotFilledAgain()
+    {
+        await using var host = new ImportingStart();
+        await host.WriteAccountsFileAsync();
+        await host.StartAsync();
+        Assert.Equal("1", await host.UsersAsync());
+
+        await host.ExecuteAsync(host.AppName,
+            "INSERT INTO \"NameDuplicateScanStates\" (\"Id\", \"JurisdictionId\", \"LastNamesScanned\", \"LastPairsFound\", \"LastPairsClosed\") " +
+            "VALUES (gen_random_uuid(), gen_random_uuid(), 0, 0, 0)");
+        await host.ExecuteAsync(host.AuthName,
+            "TRUNCATE auth.\"AspNetUserTokens\", auth.\"AspNetUserLogins\", auth.\"AspNetUserClaims\", auth.\"AspNetUserRoles\", " +
+            "auth.\"UserAgencies\", auth.\"AspNetUsers\", auth.\"AspNetRoleClaims\", auth.\"AspNetRoles\", auth.\"Agencies\", auth.\"Jurisdictions\" CASCADE");
+
+        await host.StartAsync();
+
+        Assert.Equal("0", await host.UsersAsync());
+    }
+
+    /// <summary>The host's startup path with its real provider options, on two new databases and an import file.</summary>
+    private sealed class ImportingStart : IAsyncDisposable
+    {
+        private readonly NpgsqlConnectionStringBuilder _server = new(PostgresTestServer.ConnectionString!) { Pooling = false };
+        private readonly string _file = Path.Combine(Path.GetTempPath(), $"import-{Guid.NewGuid():N}.db");
+        private readonly IConfiguration _configuration;
+        private readonly ServiceProvider _services;
+
+        public ImportingStart()
+        {
+            var suffix = Guid.NewGuid().ToString("N");
+            AppName = $"authority_test_{suffix}_app";
+            AuthName = $"authority_test_{suffix}_auth";
+            _configuration = new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["DefaultDatabaseProvider"] = "Postgres",
+                    ["ConnectionStrings:PostgresAppConnection"] = On(AppName),
+                    ["ConnectionStrings:PostgresAuthConnection"] = On(AuthName),
+                    [PostgresDatabaseStartup.WaitSecondsKey] = "5",
+                    [LegacyAuthImport.SqlitePathKey] = _file,
+                })
+                .Build();
+            var services = new ServiceCollection();
+            services.AddScoped(_ =>
+            {
+                var options = new DbContextOptionsBuilder<AppDbContext>();
+                Shared.Infrastructure.DependencyInjection.ConfigureProvider(options, DatabaseProvider.Postgres, isAuth: false, _configuration);
+                return new AppDbContext(options.Options, new TestTenantProvider(Guid.NewGuid(), Guid.NewGuid()), new TestDomainEventDispatcher());
+            });
+            services.AddScoped(_ =>
+            {
+                var options = new DbContextOptionsBuilder<AuthDbContext>();
+                Shared.Infrastructure.DependencyInjection.ConfigureProvider(options, DatabaseProvider.Postgres, isAuth: true, _configuration);
+                return new AuthDbContext(options.Options);
+            });
+            _services = services.BuildServiceProvider();
+        }
+
+        public string AppName { get; }
+
+        public string AuthName { get; }
+
+        public Task StartAsync() => PostgresDatabaseStartup.PrepareAsync(_services, _configuration, NullLogger.Instance);
+
+        public async Task WriteFileAsync(string sql)
+        {
+            SqliteConnection.ClearAllPools();
+            File.Delete(_file);
+            await using var sqlite = new SqliteConnection($"Data Source={_file};Pooling=False");
+            await sqlite.OpenAsync();
+            await using var command = sqlite.CreateCommand();
+            command.CommandText = sql;
+            await command.ExecuteNonQueryAsync();
+        }
+
+        /// <summary>An accounts file with one user, as the demo's auth.db holds.</summary>
+        public async Task WriteAccountsFileAsync()
+        {
+            SqliteConnection.ClearAllPools();
+            File.Delete(_file);
+            await using var sqlite = new AuthDbContext(new DbContextOptionsBuilder<AuthDbContext>()
+                .UseSqlite($"Data Source={_file};Pooling=False").Options);
+            await sqlite.Database.EnsureCreatedAsync();
+            sqlite.Users.Add(new ApplicationUser
+            {
+                UserName = "kept@example.test",
+                NormalizedUserName = "KEPT@EXAMPLE.TEST",
+                Email = "kept@example.test",
+                NormalizedEmail = "KEPT@EXAMPLE.TEST",
+                SecurityStamp = Guid.NewGuid().ToString(),
+                FirstName = "Kept",
+                LastName = "Account",
+            });
+            await sqlite.SaveChangesAsync();
+        }
+
+        public async Task<string?> UsersAsync()
+        {
+            await using var connection = new NpgsqlConnection(On(AuthName));
+            await connection.OpenAsync();
+            await using var count = new NpgsqlCommand("SELECT count(*)::text FROM auth.\"AspNetUsers\"", connection);
+            return (string?)await count.ExecuteScalarAsync();
+        }
+
+        public async Task ExecuteAsync(string database, string sql)
+        {
+            await using var connection = new NpgsqlConnection(On(database));
+            await connection.OpenAsync();
+            await using var command = new NpgsqlCommand(sql, connection);
+            await command.ExecuteNonQueryAsync();
+        }
+
+        private string On(string database) => new NpgsqlConnectionStringBuilder(_server.ConnectionString) { Database = database }.ConnectionString;
+
+        public async ValueTask DisposeAsync()
+        {
+            await _services.DisposeAsync();
+            await using (var connection = new NpgsqlConnection(Maintenance(_server)))
+            {
+                await connection.OpenAsync();
+                foreach (var name in new[] { AppName, AuthName })
+                {
+                    await using var drop = new NpgsqlCommand($"DROP DATABASE IF EXISTS \"{name}\" WITH (FORCE)", connection);
+                    await drop.ExecuteNonQueryAsync();
+                }
+            }
+
+            SqliteConnection.ClearAllPools();
+            File.Delete(_file);
+        }
+    }
+
+    private static string Maintenance(NpgsqlConnectionStringBuilder server) =>
+        new NpgsqlConnectionStringBuilder(server.ConnectionString) { Database = "postgres" }.ConnectionString;
 
     /// <summary>
     /// The accounts' setting names a database that already has a table of something else, as when both settings reach

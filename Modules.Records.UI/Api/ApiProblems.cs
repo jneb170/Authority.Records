@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Common.Exceptions;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Incidents;
 using Modules.Records.Application.Configurations.Transfer;
 using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
@@ -41,9 +42,11 @@ namespace Modules.Records.UI.Api;
 /// <item><term>413</term><description>A body over the route's size limit (<c>too-large</c>), such as a configuration
 /// file over 1 MB.</description></item>
 /// <item><term>422</term><description>Any other domain rule refusal (the domain's code, e.g.
-/// <c>incident.narrative.closed</c>), or a refusal the application layer raised with a message for the user. A citation
-/// that cannot be issued yet is <c>citation.issue.incomplete</c>, with the <c>problems</c> that block it (each a
-/// <c>code</c> and a <c>message</c>).</description></item>
+/// <c>incident.narrative.closed</c>), or a refusal the application layer raised with a message for the user. A link
+/// refused because of its incident (<c>incident.link.voided</c>, <c>incident.link.archived</c>) also carries
+/// <c>incidentId</c> and <c>incidentRecordNumber</c>. A citation that cannot be issued yet is
+/// <c>citation.issue.incomplete</c>, with the <c>problems</c> that block it (each a <c>code</c> and a
+/// <c>message</c>).</description></item>
 /// <item><term>429</term><description>The per-visitor demo quota (<c>demo-limit</c>) or the sign-in rate limit
 /// (<c>rate-limited</c>).</description></item>
 /// <item><term>500</term><description>Anything else (<c>server-error</c>), logged with the trace id.</description></item>
@@ -173,6 +176,10 @@ public static class ApiProblems
         // The agency's configuration changed between an import's preview and the import: preview again.
         DomainException { Code: ConfigurationChangedCode } changed =>
             Problem(StatusCodes.Status409Conflict, changed.Code, "Configuration changed", changed.Message),
+
+        // A link refused because of the incident (1.25 PR 8): which one, so a screen puts the message on that link.
+        IncidentLinkRefusedException link => Problem(StatusCodes.Status422UnprocessableEntity, link.Code, "Refused", link.Message,
+            new Dictionary<string, object?> { ["incidentId"] = link.IncidentId, ["incidentRecordNumber"] = link.IncidentRecordNumber }),
 
         AggregateDomainException many => Problem(StatusCodes.Status422UnprocessableEntity, many.Code, "Refused",
             string.Join(" ", many.Errors.Select(e => e.Message))),

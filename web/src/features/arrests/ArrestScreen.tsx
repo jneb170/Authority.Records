@@ -70,11 +70,10 @@ import styles from './arrests.module.css';
 /**
  * A save refused for one of its incident links, shown on the Incidents section with everything staged kept: an
  * incident waiting for review (#250), or a link added or removed to a voided or archived incident (the API track's
- * arrests-to-parity rule; a link already there stays). `record.voided` and `record.archived` also refuse a save of a
- * voided or archived arrest itself, so they go to the Incidents section only when incident links were staged.
+ * arrests-to-parity rule; a link already there stays). The last two have codes of their own, with the incident in the
+ * problem's `incidentId`, so `record.voided` and `record.archived` are only ever about the arrest itself.
  */
-const linkOnlyCodes = ['incident.review.pending'];
-const linkOrRecordCodes = ['record.voided', 'record.archived'];
+const linkOnlyCodes = ['incident.review.pending', 'incident.link.voided', 'incident.link.archived'];
 
 const formId = 'arrest';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -433,13 +432,11 @@ function ArrestEditor({
       // An incident waiting for supervisor review refuses link changes (#250), and so may a voided or archived one:
       // shown on the incidents, all kept. Elsewhere (the arrest itself, or no Incidents section to show it on) it is
       // the save's own error.
-      const incidentsStaged =
-        links.primaryIncidentId !== undefined || links.addIncidents.length > 0 || links.removeIncidentIds.length > 0;
       if (
         e instanceof ApiProblem &&
         e.code !== undefined &&
         hasPermission(user, Permissions.incidentRead) &&
-        (linkOnlyCodes.includes(e.code) || (incidentsStaged && linkOrRecordCodes.includes(e.code)))
+        linkOnlyCodes.includes(e.code)
       ) {
         setLinkRefusal(e);
         return;

@@ -93,7 +93,7 @@ export function IncidentLinks({
           error={refusal}
           action={
             !(refusal instanceof ApiProblem && refusal.code === 'incident.review.pending')
-              ? // A voided or archived incident (record.voided, record.archived): the server's words name it.
+              ? // A voided or archived incident (incident.link.voided, incident.link.archived): the server's words name it.
                 'The incident links were not saved'
               : awaiting.length > 0
                 ? `The incident links were not saved. Waiting for review: ${awaiting.join(', ')}`
