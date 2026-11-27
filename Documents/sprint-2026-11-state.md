@@ -824,3 +824,22 @@ what other decisions are needed: none block the sprint (theme pick, required che
   readiness and review queries while their observers are mounted. Incidents (web) fixing
   it now on #308 (20 local runs first); QA carries it if #308 cannot merge in half an
   hour. Told all tracks at 00:25: a red crawl check on that test alone gets one re-run.
+- 00:23 Names (web) #287 merged (89bc535): create a name with search before create. Its
+  closing PR is next (record versions, the `profileSections` slot, docs).
+- **00:27 #281 merged (f2f82c56)**: 1.6D PR 5, deploy plumbing. **The 03:30 deploy is the
+  first through the new `deploy.sh`** (the image is still SQLite; no data moves). What to
+  do at the checkpoint, from the Persistence track:
+  - If the db container comes up, the Deploy step's log shows "The database is ready:
+    16.x", the snapshot, "/health reports ...", and a block "Memory on the host (MB) and
+    per container:" (`free -m` and `docker stats`). **Send Persistence that block** (gate 1
+    of the cutover). Memory floor, read from the "available" column of the `Mem:` row:
+    600 MB or more, go; 300 to 600, tell Persistence before the cutover; below 300, stop.
+  - If it does not come up, the log shows "Starting the database container.", "The
+    database did not become ready. Recent logs ...", "The database is not ready, so the
+    deploy stops here.", a second attempt and a warning (expected on this first deploy),
+    the memory block, and the step fails. Safe if there is no "Container
+    authority-records-app-1 Stopping" line, no snapshot lines, and `/health` still reports
+    the previous commit. Nothing to do on the host; send Persistence the step's log.
+  - **After a successful deploy, hand-start "Demo reset" once** (`demo-reset.yml`,
+    `workflow_dispatch`) and send Persistence pass or fail and the `free -m` block.
+  - Persistence next: PR 3 (host on PostgreSQL), reviewed; then PR 4.
