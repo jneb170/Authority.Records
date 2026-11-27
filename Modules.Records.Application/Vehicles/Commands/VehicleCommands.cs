@@ -24,7 +24,8 @@ namespace Modules.Records.Application.Vehicles.Commands;
 [Audited(AuditKind.Change)]
 public sealed record CreateVehicleCommand(
     VehicleDetailsInput Details,
-    VehiclePlateInput? Plate = null,
+    // The plate is a whole object: its number is a token, and nothing else of it is worth an audit criterion.
+    [property: AuditRedact(AuditMask.Omit)] VehiclePlateInput? Plate = null,
     string? VinOverrideReason = null,
     string? CreatedFromOwnerType = null,
     Guid? CreatedFromOwnerId = null) : IRequest<CreateVehicleResult>, IRateLimitedCommand
@@ -169,7 +170,9 @@ public sealed class UpdateVehicleDetailsHandler : IRequestHandler<UpdateVehicleD
 /// <summary>Records a plate seen on a vehicle (D4). A plate current on another vehicle is accepted.</summary>
 [RequiresPermission(Permissions.VehicleWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Vehicle, SubjectKey = nameof(VehicleId))]
-public sealed record RecordVehiclePlateCommand(Guid VehicleId, VehiclePlateInput Plate) : IRequest<Guid>, IRateLimitedCommand
+public sealed record RecordVehiclePlateCommand(
+    Guid VehicleId,
+    [property: AuditRedact(AuditMask.Omit)] VehiclePlateInput Plate) : IRequest<Guid>, IRateLimitedCommand
 {
     public override string ToString() => $"{nameof(RecordVehiclePlateCommand)} {{ VehicleId = {VehicleId} }}";
 }

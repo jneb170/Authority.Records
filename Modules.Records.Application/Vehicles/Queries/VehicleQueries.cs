@@ -72,7 +72,7 @@ public sealed record GetVehiclesPageQuery(
     int PageNumber = 1,
     int PageSize = ListPaging.DefaultPageSize,
     string? MakeCode = null,
-    string? Model = null,
+    [property: AuditRedact(AuditMask.FreeText)] string? Model = null,
     string? StyleCode = null,
     string? ColorCode = null,
     string? VehicleTypeCode = null,
