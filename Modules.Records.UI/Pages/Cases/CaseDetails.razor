@@ -794,6 +794,7 @@ else
                            Help="The original report and every supplement on the incident. A supplement written here counts as activity on the case."
                            CanEditItem="CanEditNarrative"
                            AllowDelete="false"
+                           ReviewIncidentId="_incident.Id"
                            OnChanged="LoadAsync" />
 
         <CaseFilingsSection @ref="_filings"

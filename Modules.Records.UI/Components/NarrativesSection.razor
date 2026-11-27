@@ -84,8 +84,13 @@
                                 </div>
                                 <div class="small text-muted" style="white-space: pre-wrap;">@n.Content</div>
                                 <div class="small text-muted mt-1">#@n.RecordNumber · updated @Clock.Format(n.UpdatedAtUtc, Clock.DateTimePattern, withZone: true)</div>
+                                @if (ReviewIncidentId is { } incidentId && n.IsSupplement && n.SupplementReviewStatus is { } status && status != ReviewStatuses.NotRequired)
+                                {
+                                    <SupplementReviewActions IncidentId="incidentId" NarrativeId="n.Id" Title="@n.Title" Status="@status"
+                                                             Editing="@(_editingId is not null)" OnChanged="ReviewChangedAsync" />
+                                }
                             </div>
-                            @if (CanModify && _editingId is null && !_adding && (CanEditItem?.Invoke(n) ?? true))
+                            @if (CanModify && _editingId is null && !_adding && !ReviewHoldsText(n) && (CanEditItem?.Invoke(n) ?? true))
                             {
                                 <div class="d-flex gap-1 ms-2">
                                     <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => StartEditAsync(n)">Edit</button>
@@ -127,6 +132,12 @@
     /// <summary>New narratives are saved as supplements to the incident (the case page; issue #123).</summary>
     [Parameter] public bool AsSupplement { get; set; }
 
+    /// <summary>
+    /// The incident whose supplements go through review here (the case page; roadmap 1.1 PR 6): each reviewed supplement
+    /// shows its review and actions, and isn't offered for editing while it waits or once it is approved.
+    /// </summary>
+    [Parameter] public Guid? ReviewIncidentId { get; set; }
+
     /// <summary>Raised after a narrative is added, edited or deleted.</summary>
     [Parameter] public EventCallback OnChanged { get; set; }
 
@@ -163,6 +174,16 @@
     }
 
     private (string, Guid, bool)? _loadedFor;
+
+    /// <summary>A supplement waiting for review, or approved, can't change (the server refuses it too).</summary>
+    private static bool ReviewHoldsText(NarrativeDto n) =>
+        n.IsSupplement && n.SupplementReviewStatus is ReviewStatuses.Pending or ReviewStatuses.Approved;
+
+    private async Task ReviewChangedAsync(string _)
+    {
+        await LoadAsync();
+        await OnChanged.InvokeAsync();
+    }
 
     private async Task LoadAsync()
     {
