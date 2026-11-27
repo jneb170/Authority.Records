@@ -436,6 +436,17 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         return (long)(await command.ExecuteScalarAsync())!;
     }
 
+    /// <summary>How many lock entries (acquired, released, taken over, expired) a record's audit trail has.</summary>
+    public async Task<long> LockAuditCountAsync(Guid recordId)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT COUNT(*) FROM AuditTrailEntries WHERE upper(AggregateId) = upper($id) AND ActionType LIKE 'Lock%'";
+        command.Parameters.AddWithValue("$id", recordId.ToString());
+        return (long)(await command.ExecuteScalarAsync())!;
+    }
+
     /// <summary>
     /// Test arrangement only: moves a record's lock back to the year 2000, so it has lapsed under any agency's lock
     /// timeout while still naming its holder, as a lock left behind by a closed browser does.

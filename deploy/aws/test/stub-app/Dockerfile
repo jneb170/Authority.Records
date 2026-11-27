@@ -1,0 +1,23 @@
+# A stand-in for the app image, used only by deploy/aws/test-deploy.sh. It keeps its records
+# the way the real image does, as far as deploy.sh can see: SQLite files on /data/db, or the
+# two PostgreSQL databases in the db container, created at startup as the app's role. It
+# answers /health with its revision and /account/login, as the real app does.
+ARG BASE=mirror.gcr.io/library/postgres:16-bookworm
+# The musl build: statically linked, so it runs on the Debian base whatever its glibc.
+ARG BUSYBOX=mirror.gcr.io/library/busybox:1.37-musl
+FROM ${BUSYBOX} AS busybox
+FROM ${BASE}
+COPY --from=busybox /bin/busybox /usr/local/bin/busybox
+COPY stub-app.sh /usr/local/bin/stub-app
+ARG PROVIDER=Sqlite
+ARG REVISION=unknown
+ARG FAIL=
+ENV DefaultDatabaseProvider=$PROVIDER \
+    App__Revision=$REVISION \
+    STUB_FAIL=$FAIL
+# As the real image: the data directories belong to a non-root user, so new named volumes do too,
+# and the snippets deploy.sh runs in one-off app containers run as that user.
+RUN mkdir -p /data/db /data/keys /data/uploads/mugshots /www \
+ && chown -R 1654 /data /www
+USER 1654
+ENTRYPOINT ["/usr/local/bin/stub-app"]

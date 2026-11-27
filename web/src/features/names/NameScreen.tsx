@@ -5,10 +5,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useBlocker, useNavigate } from '@tanstack/react-router';
+import { Link, useBlocker, useNavigate, useRouterState } from '@tanstack/react-router';
 import { ExternalLink, Trash2 } from 'lucide-react';
 import { useAgencySettings, type AgencySettings } from '../../api/agency';
-import { isProblem, ProblemCodes } from '../../api/problems';
+import { ApiProblem, isProblem, ProblemCodes } from '../../api/problems';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
@@ -62,7 +62,8 @@ export function NameScreen({ id }: { id: string }) {
   if (error) return <ProblemMessage error={error} action="Could not load the name" />;
   if (settingsError) return <ProblemMessage error={settingsError} action="Could not load your agency's settings" />;
   if (!name || !settings) return <p aria-busy="true">Loading the name…</p>;
-  return <NameProfile name={name} settings={settings} />;
+  // Keyed on the record, so nothing of one name's screen (its notice, its form) carries over to another.
+  return <NameProfile key={name.id} name={name} settings={settings} />;
 }
 
 function NameNotFound() {
@@ -91,9 +92,10 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
   const today = todayIn(settings.timeZoneId);
   // Set once the name is deleted: the lock ending then must not read the deleted record again (a 404).
   const deleted = useRef(false);
-  const lock = useRecordLock(`name:${name.id}`, settings.lockTimeoutSeconds, nameLockRoutes(name.id), () => {
-    if (!deleted.current) void queryClient.invalidateQueries({ queryKey: nameKeys.all });
-  });
+  // The read again is returned, so that after a lock take-over editing starts from the newest read.
+  const lock = useRecordLock(`name:${name.id}`, settings.lockTimeoutSeconds, nameLockRoutes(name.id), () =>
+    deleted.current ? undefined : queryClient.invalidateQueries({ queryKey: nameKeys.all }),
+  );
   const editing = lock.mode === 'editing';
 
   const defaults = useMemo(() => valuesOf(name), [name]);
@@ -124,6 +126,18 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
   const [confirmBusiness, setConfirmBusiness] = useState(false);
   const [confirmRelease, setConfirmRelease] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // From the new-name form: created, or an existing record used by automatic linking (notice.ts). Shown once: the
+  // history entry's state is cleared, so Back or a reload does not say it again.
+  const noticeInState = useRouterState({ select: (s) => s.location.state.nameNotice });
+  const [notice, setNotice] = useState(noticeInState);
+  // It takes focus once shown (after the heading has), so a screen reader reads it rather than passing it by.
+  const noticeRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (noticeInState !== undefined)
+      void navigate({ to: '/names/$nameId', params: { nameId: name.id }, state: {}, replace: true }).then(() =>
+        noticeRef.current?.focus(),
+      );
+  }, [noticeInState, navigate, name.id]);
   const [deleteError, setDeleteError] = useState<unknown>();
   const canDelete = hasPermission(user, Permissions.nameDelete);
 
@@ -174,8 +188,10 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
     : [];
   const { data: holderNames } = useQuery(displayNamesQuery(peopleIds));
   const holderName = name.lockedByUserId ? holderNames?.[name.lockedByUserId] : undefined;
+  // The banner names the holder from a refused Modify, and offers take-over, only while that refusal names the holder
+  // the record shows (`userId`).
   const holder = name.isLocked
-    ? { isYou: name.lockedByUserId === user.userId, name: lock.problem?.problem.lockedBy?.displayName ?? holderName }
+    ? { isYou: name.lockedByUserId === user.userId, name: holderName, userId: name.lockedByUserId }
     : undefined;
 
   const send = async (values: NameFormValues, review?: DuplicateReview) => {
@@ -206,7 +222,8 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
       if (handled) {
         setUnplaced(rest);
         setFailedSubmits((n) => n + 1);
-      } else {
+      } else if (!(e instanceof ApiProblem && e.isLockConflict)) {
+        // A lock refusal is the banner's to show: it says who took the lock, when and why, and keeps the edits.
         setSaveError(e);
       }
     }
@@ -223,7 +240,8 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
   };
 
   const bindings = useShortcuts({
-    modify: canEdit && !editing && !heldByOther ? () => void lock.startEditing() : undefined,
+    // Also on a record someone else holds: the refusal names them and says whether this user may take over.
+    modify: canEdit && !editing && !lock.takenOver ? () => void lock.startEditing() : undefined,
     save: editing && !formState.isSubmitting ? () => void submit() : undefined,
     release: editing ? () => void release() : undefined,
   });
@@ -311,6 +329,26 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
           cannot be changed.
         </StatusMessage>
       )}
+      <div ref={noticeRef} tabIndex={-1}>
+        {notice?.kind === 'created' && !saved && (
+          <StatusMessage kind="success" dismissible onDismiss={() => setNotice(undefined)}>
+            Created.
+          </StatusMessage>
+        )}
+        {notice?.kind === 'linked' && (
+          <StatusMessage
+            kind="info"
+            title="This one was already in the index"
+            dismissible
+            onDismiss={() => setNotice(undefined)}
+          >
+            Your agency links a new entry to an existing record when they clearly match, so this record was used instead
+            of a new one.
+            {notice.detailsProposed.length > 0 &&
+              ` The details you entered that differ were proposed as updates to it: ${notice.detailsProposed.join(', ')}. Review them in the classic view.`}
+          </StatusMessage>
+        )}
+      </div>
       {saved && !editing && (
         <StatusMessage kind="success" dismissible>
           Saved.
@@ -348,7 +386,6 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
           holder={holder}
           canEdit={canEdit}
           isSaving={formState.isSubmitting}
-          classicHref={heldByOther ? classic : undefined}
           onRelease={() => void release()}
           shortcuts={{
             modify: showBinding(bindings?.modify),
@@ -472,7 +509,7 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
       <ConfirmDialog
         isOpen={confirmRelease}
         title="Discard your changes?"
-        confirmLabel="Discard and release"
+        confirmLabel={editing ? 'Discard and release' : 'Discard and show the newest version'}
         onCancel={() => setConfirmRelease(false)}
         onConfirm={() => {
           setConfirmRelease(false);
@@ -481,7 +518,9 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
           void lock.stopEditing().catch(() => undefined);
         }}
       >
-        Releasing the lock without saving loses the changes you made.
+        {editing
+          ? 'Releasing the lock without saving loses the changes you made.'
+          : 'These changes were not saved. Copy anything you need first: the form then shows the newest saved version.'}
       </ConfirmDialog>
       <ConfirmDialog
         isOpen={blocker.status === 'blocked'}

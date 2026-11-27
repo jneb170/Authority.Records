@@ -1,3 +1,4 @@
+using Modules.Records.Application.PropertyItems;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Incidents.Nibrs;
@@ -60,7 +61,7 @@ internal static class DemoProperty
                 var stolen = await RoleAsync("7", incident);
                 var owner = await PicklistIdAsync(PicklistTypes.PropertyValueSource, "Owner", incident.AgencyId);
                 var alvarez = await NameAsync("Alvarez", "Sofia");
-                var laptop = await CreateAsync(new PropertyItemDetails
+                var laptop = await CreateAsync(new PropertyItemDetailsInput
                 {
                     PropertyDescriptionCode = "07",
                     Make = "Dell",
@@ -83,7 +84,7 @@ internal static class DemoProperty
                 var owner = await PicklistIdAsync(PicklistTypes.PropertyValueSource, "Owner", incident.AgencyId);
                 var kim = await NameAsync("Kim", "Jason");
                 // A pickup is a truck in NIBRS (37), not an automobile.
-                var truck = await CreateAsync(new PropertyItemDetails
+                var truck = await CreateAsync(new PropertyItemDetailsInput
                 {
                     PropertyDescriptionCode = "37",
                     Make = "Ford",
@@ -108,7 +109,7 @@ internal static class DemoProperty
                 // Recovered the same day, from the suspect detained two blocks away.
                 var recoveredOn = await IncidentNibrsSupport.IncidentLocalDateAsync(db, incident, CancellationToken.None)
                     ?? DateTime.UtcNow.Date;
-                var cash = await CreateAsync(new PropertyItemDetails
+                var cash = await CreateAsync(new PropertyItemDetailsInput
                 {
                     PropertyDescriptionCode = "20",
                     IsIdentifiable = false,
@@ -127,7 +128,7 @@ internal static class DemoProperty
                 var seized = await RoleAsync("6", incident);
                 var marijuana = await PicklistIdAsync(PicklistTypes.DrugType, "E", incident.AgencyId);
                 var ounces = await PicklistIdAsync(PicklistTypes.DrugMeasurement, "OZ", incident.AgencyId);
-                var drugs = await CreateAsync(new PropertyItemDetails
+                var drugs = await CreateAsync(new PropertyItemDetailsInput
                 {
                     PropertyDescriptionCode = "10",
                     IsIdentifiable = false,
@@ -144,7 +145,7 @@ internal static class DemoProperty
             await TryAsync(logger, "26-004512", "the duffel bag", async incident =>
             {
                 var evidence = await RoleAsync("EVIDENCE", incident);
-                var bag = await CreateAsync(new PropertyItemDetails
+                var bag = await CreateAsync(new PropertyItemDetailsInput
                 {
                     PropertyDescriptionCode = "25",
                     SerialNumberState = PropertySerialStates.None,
@@ -174,7 +175,7 @@ internal static class DemoProperty
             }
         }
 
-        private async Task<Guid> CreateAsync(PropertyItemDetails details) =>
+        private async Task<Guid> CreateAsync(PropertyItemDetailsInput details) =>
             (await sender.Send(new CreatePropertyItemCommand(details))).Id;
 
         private Task<Guid> RoleAsync(string value, Incident incident) =>

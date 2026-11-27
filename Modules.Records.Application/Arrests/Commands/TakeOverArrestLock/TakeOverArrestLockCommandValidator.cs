@@ -9,5 +9,8 @@ public sealed class TakeOverArrestLockCommandValidator : AbstractValidator<TakeO
     {
         RuleFor(x => x.ArrestId).NotEmpty();
         RuleFor(x => x.Reason).LockTakeoverReason();
+
+        RuleFor(x => x.ExpectedHolderUserId)
+            .NotEqual(Guid.Empty).WithMessage("The expected holder must be a user, or left out.");
     }
 }

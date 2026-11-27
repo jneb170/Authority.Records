@@ -17,7 +17,7 @@ namespace Modules.Records.Application.PropertyItems.Commands.UpdatePropertyItemD
 /// </summary>
 [RequiresPermission(Permissions.PropertyWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.PropertyItem, SubjectKey = nameof(PropertyItemId))]
-public sealed record UpdatePropertyItemDetailsCommand(Guid PropertyItemId, PropertyItemDetails Details)
+public sealed record UpdatePropertyItemDetailsCommand(Guid PropertyItemId, PropertyItemDetailsInput Details)
     : IRequest<UpdatePropertyItemDetailsResult>
 {
     public override string ToString() =>
@@ -64,16 +64,17 @@ public sealed class UpdatePropertyItemDetailsHandler
         UpdatePropertyItemDetailsCommand request, CancellationToken cancellationToken)
     {
         var item = await PropertyItemRules.FindAsync(_dbContext, _tenantProvider, request.PropertyItemId, cancellationToken);
-        await PropertyItemRules.EnsureNcicCodesAsync(_dbContext, _tenantProvider, request.Details, item, cancellationToken);
+        var details = request.Details.ToDetails();
+        await PropertyItemRules.EnsureNcicCodesAsync(_dbContext, _tenantProvider, details, item, cancellationToken);
 
         // An item that cannot be told apart is the entering agency's only (D6), so only that agency
         // may make a shared item one: another agency would hide the item from itself and its neighbours.
-        if (item.IsIdentifiable && !request.Details.IsIdentifiable && item.AgencyId != _tenantProvider.GetAgencyId())
+        if (item.IsIdentifiable && !details.IsIdentifiable && item.AgencyId != _tenantProvider.GetAgencyId())
             throw new InvalidOperationException(
                 "Only the agency that entered this item can record it as one that cannot be told apart from others.");
-        await PropertyItemRules.EnsureCorrectionFitsReportsAsync(_dbContext, item, request.Details, cancellationToken);
+        await PropertyItemRules.EnsureCorrectionFitsReportsAsync(_dbContext, item, details, cancellationToken);
 
-        var changed = item.UpdateDetails(request.Details, _modificationContext);
+        var changed = item.UpdateDetails(details, _modificationContext);
         await _dbContext.SaveChangesAsync(cancellationToken);
 
         if (!changed.Any(PropertyItem.MatchFields.Contains))

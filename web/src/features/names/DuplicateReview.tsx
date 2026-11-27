@@ -98,7 +98,8 @@ export interface DuplicateReviewProps {
   /** "save" on the profile, "create" on the new-name form: only the wording differs. */
   mode: 'save' | 'create';
   isSending: boolean;
-  onOpen: (nameId: string) => void;
+  /** Opens a candidate; absent for a user who cannot read names, who gets no "Open this record". */
+  onOpen?: ((nameId: string) => void) | undefined;
   onConfirm: (review: Review) => void;
 }
 
@@ -166,7 +167,7 @@ export function DuplicateReviewPanel({ problem, mode, isSending, onOpen, onConfi
           <MatchCard
             key={m.candidate.nameId}
             candidate={m.candidate}
-            actions={<Button onPress={() => onOpen(m.candidate.nameId)}>Open this record</Button>}
+            actions={onOpen && <Button onPress={() => onOpen(m.candidate.nameId)}>Open this record</Button>}
           />
         ))}
       </ul>

@@ -52,6 +52,13 @@ installed on the runner image, started by the composite action
 `.github/actions/test-postgres`. The host itself refuses to start on PostgreSQL until PR 3 adds its startup path
 (`PostgresStartupGuardTests`, which PR 3 replaces).
 
+**PR 5 (built before PR 3).** The demo's compose file has a `db` container
+(`postgres:16-bookworm`, volume `pg-data`, on an internal network only the app shares), and
+`deploy/aws/deploy.sh` snapshots, rolls back and resets both SQLite files and PostgreSQL
+databases, reading which one an image uses from its `DefaultDatabaseProvider`. The image
+still selects SQLite, so the container runs empty. `deploy/aws/test-deploy.sh`
+(`.github/workflows/deploy-script.yml`) rehearses every path with stand-in images.
+
 **If a PostgreSQL test, or the model itself, fails on your pull request,** the message
 names one of these:
 
@@ -365,9 +372,9 @@ The existing suites build a SQLite schema with `EnsureCreated()` and cannot see:
 | `scripts/run-local-demo.sh` | Publishes, sets the `Dockerfile`'s environment by hand, SQLite files under `DEMO_WORK_DIR/data/db`; `--fresh` deletes them | Uses `DEMO_POSTGRES` or the machine's cluster; `--fresh` drops and re-creates two databases |
 | Cloud session | .NET SDK from the environment's setup script or the script above | PostgreSQL 16 is already installed and stopped in the image used on 2026-11-26: `pg_lsclusters` shows `16 main … down`, and `service postgresql start` starts it **[run]**. Whether every environment's image has it is **[unverified]**, so the script installs it when missing |
 | `Dockerfile` | `DefaultDatabaseProvider=Sqlite` and two SQLite connection strings | `DefaultDatabaseProvider=Postgres`; connection strings come from `postgres.env` on the host |
-| `deploy/aws/docker-compose.yml` | `app` and `caddy`; volumes `app-db`, `app-keys`, `app-uploads`, `caddy-data`, `caddy-config` | Adds `db` and `pg-data`; no existing volume is renamed or removed |
-| `deploy/aws/deploy.sh` | Copies `*.db*` to `/data/db/predeploy`; requires non-empty `app.db` and `auth.db`; reset moves `app.db` aside | Works on databases; see the specification, section 8 |
-| Nightly reset (`.github/workflows/demo-reset.yml`) | Runs the `deploy.sh` **already on the host** through `run-detached.sh` from `master`. Its undo step (line 103) has an unbalanced quote and cannot run | The same workflow with that line fixed; the host's script is the one uploaded by the last deploy. A deploy whose image pull failed leaves `.env` naming an image that never started (`deploy.sh:276` has no handler), and the reset reads `.env` (`deploy.sh:375`); the specification's PR 5 closes that |
+| `deploy/aws/docker-compose.yml` | Since PR 5: `app`, `db` and `caddy`; volumes `app-db`, `app-keys`, `app-uploads`, `caddy-data`, `caddy-config` and `pg-data`; `db` only on the internal network `data` with `app` | Unchanged |
+| `deploy/aws/deploy.sh` | Since PR 5: both kinds (specification, section 8). Snapshot copies the SQLite files that exist and each PostgreSQL database that exists; rollback restores the target image's storage; reset sets aside `app.db` or `authority_app`; markers `predeploy-for`, `predeploy-postgres`, `prereset-complete` beside the script **[run]** (`deploy/aws/test-deploy.sh`) | The SQLite half goes in PR 8 |
+| Nightly reset (`.github/workflows/demo-reset.yml`) | Runs the `deploy.sh` **already on the host** through `run-detached.sh` from `master`; the undo step's quote was fixed in PR 2. Since PR 5 the reset reads the image from the running container and sets `.env` back to it, and a failed pull puts `.env` back | Unchanged |
 | Development (`dotnet run`) | SQLite files from `appsettings.Development.defaults.json`; SQL Server is the default in `Shared.Infrastructure/appsettings.json` | PostgreSQL through user secrets or environment variables |
 
 The app started in the Production configuration on PostgreSQL with `EnsureCreated()`,
@@ -395,6 +402,30 @@ For the design see the specification, section 8. Facts it relies on:
   **[unverified]**; the demo sets it lower than the server's limit.
 - Memory on the 2 GB instance has not been measured **[unverified]**. `deploy.sh` prints
   it after each deploy.
+- `ALTER DATABASE … RENAME` runs inside a transaction block, so two renames commit
+  together; `CREATE DATABASE` and `DROP DATABASE` do not **[run]** (16.16). `deploy.sh`
+  swaps a database and its copy that way.
+- A database made by `CREATE DATABASE … TEMPLATE` belongs to the role that ran it, unless
+  `OWNER` says otherwise. Since PostgreSQL 15 the `public` schema belongs to the database's
+  owner (`pg_database_owner`), so a copy made by the superuser and renamed into place would
+  stop the app's role creating tables. `deploy.sh` copies with the original's owner
+  **[run]**. Database-level grants (`datacl`, such as a `REVOKE CONNECT … FROM PUBLIC`) and
+  `ALTER DATABASE … SET` settings are not copied by the template, so a restore loses them
+  **[run]** (PR 5's access review). Nothing sets either today; whoever adds one (1.6I) must
+  reapply it after a restore.
+- The image's `pg_hba.conf` trusts the socket and `127.0.0.1` inside the container and asks
+  every other address for a password (`scram-sha-256`) **[run]**. With the superuser's
+  password set to `NULL`, it cannot sign in from another container at all **[run]**
+  (`test-deploy.sh` checks it from the data network).
+- During its first start the image runs a temporary server on the socket only; a socket
+  `pg_isready` can pass before the real server listens. `deploy.sh` and the compose health
+  check ask over TCP **[run]**.
+- `--locale-provider=icu --icu-locale=en-US` in `POSTGRES_INITDB_ARGS` gives `template1`
+  and every database created later `datlocprovider = i`, `daticulocale = en-US` **[run]**.
+- An anonymous pull of `public.ecr.aws/docker/library/postgres:16-bookworm` from a cloud
+  session was refused with "Data limit exceeded" and worked again twenty minutes later
+  **[run]**; Docker Hub answered 429 to the same session. `mirror.gcr.io/library/…` served
+  the same official images both times. `test-deploy.sh` falls back to it.
 - A consistent backup of a running server is `pg_dump -Fc` per database
   **[unverified]**; unlike SQLite it needs no stop and no special handling of
   write-ahead files. The runbook's "Back up" and "Restore" sections are rewritten in the
