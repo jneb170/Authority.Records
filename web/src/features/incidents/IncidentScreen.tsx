@@ -760,7 +760,9 @@ function IncidentEditor({
                 settings={settings}
                 headingId="sec-people"
                 rules={peopleRules(incident, user, {
-                  amendmentOpen: hasOpenAmendment(review, user),
+                  // Editing an approved report is its amendment (a plain lock is refused): steadier than the review,
+                  // which may still be loading; the review covers a lock that has lapsed.
+                  amendmentOpen: editing || hasOpenAmendment(review, user),
                   canModify: canEdit,
                 })}
                 onActivity={() => lock.noteActivity()}

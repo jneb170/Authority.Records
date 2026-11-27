@@ -165,8 +165,10 @@ describe('the person’s row', () => {
 
   it('says what the server’s validator says', () => {
     expect(personRowIssues(values({ roleId: '' }), true)).toEqual({ roleId: 'Role is required.' });
-    expect(personRowIssues(values({ ageLow: '121' }), true).ageLow).toMatch(/between 0 and 120/);
-    expect(personRowIssues(values({ ageHigh: 'thirty' }), true).ageHigh).toMatch(/whole number/);
+    expect(personRowIssues(values({ ageLow: '121' }), true).ageLow).toBe('An estimated age must be between 0 and 120.');
+    expect(personRowIssues(values({ ageHigh: 'thirty' }), true).ageHigh).toBe(
+      'An estimated age must be a whole number of years.',
+    );
     expect(personRowIssues(values({ ageLow: '40', ageHigh: '30' }), true)).toEqual({
       ageLow: 'The lower estimated age cannot be above the higher one.',
     });

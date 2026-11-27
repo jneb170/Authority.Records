@@ -17,7 +17,7 @@ import { hasPermission, type CurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { SelectField, TextField } from '../../components/fields';
-import { Form, fieldId } from '../../components/form';
+import { ErrorSummary, Form, fieldId } from '../../components/form';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
@@ -318,7 +318,8 @@ function PersonCard({
           onDismiss={() => setProblem(undefined)}
         />
       )}
-      {editing ? (
+      {/* The row and the question go as soon as the rules no longer allow them (an amendment ended, say). */}
+      {editing && rules.canEdit ? (
         <PersonRowForm
           person={p}
           incidentId={incidentId}
@@ -388,7 +389,7 @@ function PersonCard({
         </div>
       )}
       <ConfirmDialog
-        isOpen={confirmRemove}
+        isOpen={confirmRemove && rules.canRemove}
         title={`Remove ${personName(p)} (${roleText(p)}) from the report?`}
         confirmLabel="Remove"
         onCancel={() => setConfirmRemove(false)}
@@ -406,6 +407,14 @@ function PersonCard({
     </li>
   );
 }
+
+const rowLabels: Record<PersonRowField, string> = {
+  roleId: 'Role',
+  statement: 'Statement taken',
+  ageLow: 'Estimated age, from',
+  ageHigh: 'Estimated age, to',
+  description: 'Description and clothing at the time',
+};
 
 const statementOptions = [
   { id: '', label: 'Not recorded' },
@@ -434,6 +443,10 @@ function PersonRowForm({
   const roles = useQuery({ ...picklistQuery(personRolePicklist), enabled: canChooseRole });
   const [values, setValues] = useState<PersonRowValues>(() => personRowValues(p));
   const [issues, setIssues] = useState<Partial<Record<PersonRowField, string>>>({});
+  // The server's validation messages that name no field of the row, listed in the summary.
+  const [unplaced, setUnplaced] = useState<string[]>([]);
+  // Each failed save moves focus to the error summary (frontend-conventions, "Forms").
+  const [failedSaves, setFailedSaves] = useState(0);
   const [problem, setProblem] = useState<unknown>();
   const [sending, setSending] = useState(false);
   const title = useRef<HTMLHeadingElement>(null);
@@ -444,20 +457,22 @@ function PersonRowForm({
     setValues((v) => ({ ...v, [field]: value }));
     setIssues((i) => ({ ...i, [field]: undefined }));
   };
-  const focusFirst = (found: Partial<Record<PersonRowField, string>>) => {
-    const first = (['roleId', 'statement', 'ageLow', 'ageHigh', 'description'] as const).find((f) => found[f]);
-    if (first) requestAnimationFrame(() => document.getElementById(fieldId(formId, first))?.focus());
+  const fail = (found: Partial<Record<PersonRowField, string>>, other: string[] = []) => {
+    setIssues(found);
+    setUnplaced(other);
+    setFailedSaves((n) => n + 1);
   };
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (sending) return;
     const found = personRowIssues(values, takesAge);
-    setIssues(found);
     if (Object.values(found).some(Boolean)) {
-      focusFirst(found);
+      fail(found);
       return;
     }
+    setIssues({});
+    setUnplaced([]);
     setProblem(undefined);
     setSending(true);
     try {
@@ -473,9 +488,8 @@ function PersonRowForm({
           if (field) placed[field] = messages.join(' ');
           else unplaced.push(messages.join(' '));
         }
-        setIssues(placed);
-        if (unplaced.length > 0 || Object.keys(placed).length === 0) setProblem(err);
-        focusFirst(placed);
+        if (Object.keys(placed).length === 0 && unplaced.length === 0) setProblem(err);
+        else fail(placed, unplaced);
       } else {
         setProblem(err);
       }
@@ -493,6 +507,17 @@ function PersonRowForm({
       {problem !== undefined && (
         <ProblemMessage error={problem} action="Could not save the person" onDismiss={() => setProblem(undefined)} />
       )}
+      <ErrorSummary
+        formId={formId}
+        errors={Object.fromEntries(
+          Object.entries(issues)
+            .filter(([, message]) => message)
+            .map(([field, message]) => [field, { type: 'check', message }]),
+        )}
+        labels={rowLabels}
+        other={unplaced}
+        submitCount={failedSaves}
+      />
       <Form id={formId} label={`Edit ${roleText(p)}`} onSubmit={(e) => void submit(e)} className={styles.stack}>
         <div className={styles.fieldGrid}>
           {canChooseRole ? (

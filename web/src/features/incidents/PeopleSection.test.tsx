@@ -134,7 +134,7 @@ const person = (over: Partial<ReportPerson> = {}) =>
 function show(rules: PeopleRules, permissions = ['records.read', 'records.write', 'name.read', 'picklist.read']) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const onActivity = vi.fn();
-  render(
+  const ui = (r: PeopleRules) => (
     <QueryClientProvider client={client}>
       <h2 id="sec-people" tabIndex={-1}>
         People
@@ -144,12 +144,13 @@ function show(rules: PeopleRules, permissions = ['records.read', 'records.write'
         user={user(...permissions)}
         settings={settings}
         headingId="sec-people"
-        rules={rules}
+        rules={r}
         onActivity={onActivity}
       />
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
-  return { onActivity };
+  const { rerender } = render(ui(rules));
+  return { onActivity, withRules: (r: PeopleRules) => rerender(ui(r)) };
 }
 
 beforeEach(() => {
@@ -350,10 +351,66 @@ describe('changing the people', () => {
       estimatedAgeHigh: 35,
       descriptionAtTime: 'Red hooded sweatshirt',
     });
-    expect(await screen.findByText('The lower estimated age cannot be above the higher one.')).toBeInTheDocument();
+    // On the field, and in the summary, which takes focus.
+    const summary = await screen.findByRole('alert', { name: '1 field needs attention' });
+    await waitFor(() => expect(summary).toHaveFocus());
+    expect(
+      within(summary).getByRole('link', {
+        name: 'Estimated age, from: The lower estimated age cannot be above the higher one.',
+      }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: /Estimated age, from/ })).toHaveAccessibleDescription(
+      /cannot be above the higher one/,
+    );
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Lee, Ann saved.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+  });
+
+  it('says what is wrong with the row before sending it, in the summary', async () => {
+    persons = {
+      people: [
+        person({ snapshot: { ...(person().snapshot as ReportPersonSnapshot), dateOfBirth: null }, ageAtTime: null }),
+      ],
+      arrestees: [],
+    };
+    show(all);
+    await userEvent.click(await screen.findByRole('button', { name: /^Edit Victim 1/ }));
+    await userEvent.type(screen.getByRole('textbox', { name: /Estimated age, from/ }), '130');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    const summary = await screen.findByRole('alert', { name: '1 field needs attention' });
+    await waitFor(() => expect(summary).toHaveFocus());
+    expect(summary).toHaveTextContent('An estimated age must be between 0 and 120.');
+    expect(updatePerson).not.toHaveBeenCalled();
+  });
+
+  it('follows a change of role to the person’s new entry', async () => {
+    persons = { people: [person()], arrestees: [] };
+    updatePerson.mockImplementation(async () => {
+      persons = {
+        people: [person({ involvementId: 'inv-7', roleId: 'role-witness', roleLabel: 'Witness', sequenceNumber: 3 })],
+        arrestees: [],
+      };
+      return { involvementId: 'inv-7' };
+    });
+    show(all);
+    await userEvent.click(await screen.findByRole('button', { name: /^Edit Victim 1/ }));
+    await userEvent.click(screen.getByRole('button', { name: /Role/ }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Witness' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(updatePerson).toHaveBeenCalledWith('inc-1', 'inv-1', expect.objectContaining({ roleId: 'role-witness' }));
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Witness 3: Lee, Ann' })).toHaveFocus());
+  });
+
+  it('takes the row and the question away once the rules no longer allow them', async () => {
+    persons = { people: [person()], arrestees: [] };
+    const { withRules } = show(all);
+    await userEvent.click(await screen.findByRole('button', { name: /^Edit Victim 1/ }));
+    expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
+    // The amendment ended (Release, a take-over): an approved report takes no change now.
+    withRules({ ...none, reason: 'This report is approved. To change its people, press Modify and say why.' });
+    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+    expect(screen.getByText(/press Modify and say why/)).toBeInTheDocument();
   });
 
   it('checks the row before it is sent, and offers no estimated age for someone with a date of birth', async () => {

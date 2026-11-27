@@ -242,11 +242,17 @@ export function personRowIssues(v: PersonRowValues, takesAge: boolean): Partial<
   const issues: Partial<Record<PersonRowField, string>> = {};
   if (!v.roleId) issues.roleId = 'Role is required.';
   if (takesAge) {
-    const range = `An estimated age must be a whole number between 0 and ${personLimits.age}.`;
+    const range = `An estimated age must be between 0 and ${personLimits.age}.`;
+    // Not a number at all never reaches the server's validator: said here in words of the same kind.
+    const notYears = 'An estimated age must be a whole number of years.';
     const low = years(v.ageLow);
     const high = years(v.ageHigh);
-    if (v.ageLow.trim() && (low === undefined || low > personLimits.age)) issues.ageLow = range;
-    if (v.ageHigh.trim() && (high === undefined || high > personLimits.age)) issues.ageHigh = range;
+    const ageIssue = (text: string, age: number | undefined) =>
+      !text.trim() ? undefined : age === undefined ? notYears : age > personLimits.age ? range : undefined;
+    const lowIssue = ageIssue(v.ageLow, low);
+    const highIssue = ageIssue(v.ageHigh, high);
+    if (lowIssue) issues.ageLow = lowIssue;
+    if (highIssue) issues.ageHigh = highIssue;
     if (!issues.ageLow && !issues.ageHigh && low !== undefined && high !== undefined && low > high)
       issues.ageLow = 'The lower estimated age cannot be above the higher one.';
   }
