@@ -324,6 +324,19 @@
             "default": false,
             "type": "boolean"
           },
+          "arrestedAtTimeZoneId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "arrestedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "arrestedAtZone": {
             "type": [
               "null",
@@ -365,6 +378,13 @@
           },
           "locationId": {
             "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lockExpiresAtUtc": {
+            "format": "date-time",
             "type": [
               "null",
               "string"
@@ -1087,6 +1107,13 @@
               "string"
             ]
           },
+          "arrestTypeId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "arrestedAt": {
             "description": "The time on the clock, with no offset or Z (2026-11-26T14:30:00), in the zone named by entryTimeZoneId.",
             "pattern": "^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,7})?)?)?$",
@@ -1105,6 +1132,16 @@
           "arrestedAtTimeUnknown": {
             "default": false,
             "type": "boolean"
+          },
+          "chargeIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
           },
           "entryTimeZoneId": {
             "type": [
@@ -8486,6 +8523,12 @@
               }
             ]
           },
+          "arrestedAtTimeUnknown": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "atTimeOfName": {
             "oneOf": [
               {
@@ -8566,6 +8609,10 @@
               "null",
               "string"
             ]
+          },
+          "refreshAtTimeOfName": {
+            "default": false,
+            "type": "boolean"
           }
         },
         "required": [
