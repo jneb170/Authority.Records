@@ -2,7 +2,6 @@ using System.Text.Json;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.Names.Queries.FindNameMatches;
-using Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 
@@ -19,7 +18,8 @@ public sealed class AuditCriteriaTests
     public void A_domain_record_inside_a_request_is_not_recorded()
     {
         // PropertyItemDetails is a Domain record, which cannot carry [AuditRedact]: its serial number must not come out.
-        var command = new CreatePropertyItemCommand(new PropertyItemDetails
+        // (The property commands now take an Application input with tokens; any request holding a Domain record is meant.)
+        var command = new HoldsADomainRecord(new PropertyItemDetails
         {
             PropertyDescriptionCode = "13",
             SerialNumberState = PropertySerialStates.Known,
@@ -139,6 +139,8 @@ public sealed class AuditCriteriaTests
     }
 
     private sealed record Unmarked(string HomePhone, string Email, string LastName);
+
+    private sealed record HoldsADomainRecord(PropertyItemDetails Details);
 
     private sealed class RecordingTokenizer : IAuditIdentifierTokenizer
     {
