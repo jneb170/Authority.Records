@@ -30,7 +30,25 @@ public sealed record IncidentReviewDto(
     bool ApprovalWasSelf,
     Guid? PendingReviewId,
     IReadOnlyList<IncidentReviewEntryDto> History,
-    IncidentReviewActionsDto Actions);
+    IncidentReviewActionsDto Actions,
+    /// <summary>What a change to an approved report needs: one of <c>ReportAmendmentModes</c> (only Audited acts until PR 3c).</summary>
+    string AmendmentMode,
+    /// <summary>A change was saved in an amendment since the last approval: "changed after approval".</summary>
+    bool ChangedAfterApproval,
+    /// <summary>Every amendment of the approved report, newest first.</summary>
+    IReadOnlyList<IncidentAmendmentDto> Amendments);
+
+/// <summary>An approved report taken for editing (PR 3): who, when and why, and whether anything was changed in it.</summary>
+public sealed record IncidentAmendmentDto(
+    Guid AmendmentId,
+    Guid UserId,
+    string? UserName,
+    DateTime StartedAtUtc,
+    DateTime? EndedAtUtc,
+    DateTime? FirstChangedAtUtc,
+    string Reason,
+    /// <summary>Its user still holds the report's lock in it.</summary>
+    bool IsOpen);
 
 public sealed record IncidentReviewEntryDto(
     Guid ReviewId,
@@ -60,7 +78,14 @@ public sealed record IncidentReviewActionsDto(
     /// <summary>Only an approval opens this draft: offer Submit, not Open (Open is refused with incident.review.required).</summary>
     bool OpenNeedsApproval,
     /// <summary>The report must be approved, or its pending review decided, before it closes (Close is refused).</summary>
-    bool CloseNeedsApproval);
+    bool CloseNeedsApproval,
+    /// <summary>
+    /// The report is approved, so Modify asks why and starts an amendment (<c>POST /incidents/{id}/amendments</c>). False
+    /// while this user holds it in an open amendment, whose lock they may simply take again. Not yet enforced (1.1 PR 3c):
+    /// a plain lock on an approved report still works.
+    /// </summary>
+    bool ModifyNeedsAmendment,
+    bool CanAmend, string? CannotAmendReason);
 
 public sealed class GetIncidentReviewValidator : AbstractValidator<GetIncidentReviewQuery>
 {
@@ -136,6 +161,14 @@ public sealed class GetIncidentReviewHandler(
         var canApproveNow = cannotSubmit is null && policy.AllowsSelfApproval && canApprove && isWriter &&
                             await reviewerScope.MayReviewAsync(me, incident.AgencyId, authors.Append(me).ToHashSet(), incident.CreatedAt, cancellationToken);
 
+        var amending = incident.OpenAmendmentOf(me) is not null;
+        string? cannotAmend =
+            !incident.EditingNeedsAmendment ? "Only an approved report is amended."
+            : !canWrite ? "You can't change incident reports."
+            : incident.IsDeleted || incident.Status != RecordStatus.Open ? "Only an open report can be changed. Reopen it first."
+            : amending ? "You are already changing this report in an amendment."
+            : null;
+
         var actions = new IncidentReviewActionsDto(
             CanSubmit: cannotSubmit is null, CannotSubmitReason: cannotSubmit,
             CanApproveNow: canApproveNow,
@@ -144,11 +177,14 @@ public sealed class GetIncidentReviewHandler(
             CanReturn: cannotReturn is null, CannotReturnReason: cannotReturn,
             IsAuthor: isAuthor,
             OpenNeedsApproval: incident.OpenNeedsApproval(policy.ApprovalRequired),
-            CloseNeedsApproval: incident.CloseNeedsApproval(policy.ApprovalRequired));
+            CloseNeedsApproval: incident.CloseNeedsApproval(policy.ApprovalRequired),
+            ModifyNeedsAmendment: incident.EditingNeedsAmendment && !amending,
+            CanAmend: cannotAmend is null, CannotAmendReason: cannotAmend);
 
         var userIds = incident.Reviews.Select(r => r.SubmittedByUserId)
             .Concat(incident.Reviews.Where(r => r.DecidedByUserId.HasValue).Select(r => r.DecidedByUserId!.Value))
             .Concat(incident.ApprovedByUserId is { } a ? [a] : [])
+            .Concat(incident.Amendments.Select(x => x.UserId))
             .Distinct().ToList();
         // Names only, of users in the jurisdiction: never the e-mail address a user without a name falls back to.
         var names = userIds.Count == 0 ? new Dictionary<Guid, string>() : await users.GetNamesInJurisdictionAsync(userIds, incident.JurisdictionId, cancellationToken);
@@ -169,6 +205,13 @@ public sealed class GetIncidentReviewHandler(
             incident.Id, incident.ReviewStatus, ReviewStatuses.Label(incident.ReviewStatus),
             policy.ApprovalRequired, policy.Mode,
             incident.ApprovedAtUtc, incident.ApprovedByUserId, NameOf(incident.ApprovedByUserId), incident.ApprovalWasSelf,
-            pending?.Id, history, actions);
+            pending?.Id, history, actions,
+            policy.AmendmentMode, incident.ChangedAfterApproval,
+            incident.Amendments
+                .OrderByDescending(x => x.StartedAtUtc)
+                .Select(x => new IncidentAmendmentDto(
+                    x.Id, x.UserId, NameOf(x.UserId), x.StartedAtUtc, x.EndedAtUtc, x.FirstChangedAtUtc, x.Reason,
+                    IsOpen: !x.IsEnded && incident.LockedByUserId == x.UserId))
+                .ToList());
     }
 }
