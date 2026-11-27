@@ -81,6 +81,12 @@ public static class DeletedRecordCatalog
         new("NameMerge", Kind.PartOf, null, null, "Name", "A name merge; undone, never deleted."),
 
         // Deleted for everyone.
+        new("ReleaseRequest", Kind.RemovedForEveryone, null, null, null,
+            "A public information request (1.19) is kept, never deleted; were one deleted, no one would see it. A delete added later joins the record types."),
+        new("ReleaseCopy", Kind.RemovedForEveryone, null, null, null,
+            "A release copy (1.19) is kept with its request, never deleted; were one deleted, no one would see it."),
+        new("VictimPseudonym", Kind.RemovedForEveryone, null, null, null,
+            "A victim's pseudonym (1.19) is kept so every release names them the same way, never deleted; were one deleted, no one would see it."),
         new("Mugshot", Kind.RemovedForEveryone, null, null, null,
             "A photo is deleted when its last link is removed (records.write), and its stored file with it; nothing restores it, so nobody sees a deleted one."),
 
