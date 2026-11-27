@@ -84,12 +84,13 @@ UI service or /api endpoint → MediatR command/query → domain aggregate(s) vi
   - incidents
   - narratives
   - arrests
+  - citations
   - names
   - locations
   - property
   - picklists
   - charges
-  - agency settings (1.26), and the settings and user names the React screens read
+  - agency settings (1.26) and the settings and user names the React screens read
   - the agency's modules
   - the record prints and list exports
 

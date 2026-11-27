@@ -53,7 +53,9 @@ public interface ICitationService
         IReadOnlyCollection<Guid>? chargeIdsToAdd = null,
         IReadOnlyCollection<Guid>? chargeIdsToRemove = null,
         string? entryTimeZoneId = null,
-        AmbiguousTimeChoice? issueDateChoice = null);
+        AmbiguousTimeChoice? issueDateChoice = null,
+        // 1.25 slice C: the version the page loaded the record with; a save over a newer one is refused.
+        Guid? expectedVersion = null);
     Task AcquireLockAsync(Guid id);
     Task RenewLockAsync(Guid id);
     Task ReleaseLockAsync(Guid id);

@@ -14,6 +14,7 @@ import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ErrorSummary, Form, applyServerErrors, serverFieldKey } from '../../components/form';
+import { useEditBaseVersion, useRefreshFromRead } from '../../components/formRefresh';
 import { LockBadge } from '../../components/LockBadge';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
@@ -26,11 +27,13 @@ import {
   LocationPicklists,
   deleteLocation,
   displayNamesQuery,
+  locationDeletion,
   locationKeys,
   locationLockRoutes,
   locationQuery,
   picklistQuery,
   saveLocation,
+  unlessDeleted,
   type Location,
   type LocationsPage,
 } from './api';
@@ -54,7 +57,8 @@ export function LocationScreen({ id }: { id: string }) {
   const { data: location, error } = useQuery({
     ...locationQuery(id),
     refetchOnWindowFocus: true,
-    enabled: uuid.test(id),
+    // Decided when a fetch would start: while a delete runs, no re-read goes out to answer 404.
+    enabled: uuid.test(id) ? unlessDeleted(id) : false,
   });
   // The lock timeout, zone and clock are the agency's: the screen waits for them rather than guess.
   const { data: settings, error: settingsError } = useAgencySettings();
@@ -108,15 +112,17 @@ function LocationEditor({
   });
   const { control, handleSubmit, reset, formState, watch } = form;
 
-  // A fresh read of the record (after a save, on focus) replaces the values unless the user has unsaved edits. The
-  // version of the read the values come from is what a save expects to replace (expectedVersion): once the user has
-  // typed, a newer read no longer moves it, so a change someone else saved meanwhile is refused, not overwritten.
-  const baseVersion = useRef<string | null>(location.version ?? null);
-  useEffect(() => {
-    if (formState.isDirty) return;
-    reset(defaults);
-    baseVersion.current = location.version ?? null;
-  }, [defaults, formState.isDirty, reset, location.version]);
+  // Whether a save is under way, from the PUT until the lock is let go: Save, Release, Delete and Alt+S wait for it, and
+  // a second submit (Enter in a field) is dropped. The refresh is paused meanwhile: the save puts its answer in the
+  // cache before it is done, and a reset then would end the form's submitting state (components/formRefresh.ts).
+  const [saving, setSaving] = useState(false);
+  const savingNow = useRef(false);
+  // A fresh read of the record (after a save, on focus) replaces every value the user has not edited, and keeps the
+  // edits, the dirty state and the errors (toUpdateLocationRequest does the same for the save itself).
+  useRefreshFromRead(form, defaults, { paused: saving });
+  // The version the edits on screen began from (#278), sent with the save as expectedVersion: once the user has typed,
+  // a newer read no longer moves it, so a change someone else saved meanwhile is refused, not overwritten.
+  const baseVersion = useEditBaseVersion(location.version, formState.isDirty);
   // Someone else saved the record after this edit began (409 concurrency): what was typed stays on screen, read only,
   // until the user asks for the newest version. Until then Modify is not offered: it would start from stale values.
   const [outdated, setOutdated] = useState(false);
@@ -150,13 +156,21 @@ function LocationEditor({
 
   const submit = handleSubmit(
     async (values) => {
+      if (savingNow.current) return;
+      savingNow.current = true;
+      setSaving(true);
       setSaveError(undefined);
       setUnplaced([]);
       setSaved(false);
       try {
         const updated = await saveLocation(
           location.id,
-          toUpdateLocationRequest(values, location, (f) => Boolean(formState.dirtyFields[f]), baseVersion.current),
+          toUpdateLocationRequest(
+            values,
+            location,
+            (f) => Boolean(formState.dirtyFields[f]),
+            baseVersion.current ?? null,
+          ),
         );
         if (updated) queryClient.setQueryData(locationKeys.detail(location.id), updated);
         await queryClient.invalidateQueries({ queryKey: locationKeys.all });
@@ -181,6 +195,9 @@ function LocationEditor({
           // A lock refusal is the banner's to show: it says who took the lock, when and why, and keeps the edits.
           setSaveError(e);
         }
+      } finally {
+        savingNow.current = false;
+        setSaving(false);
       }
     },
     () => setFailedSubmits((n) => n + 1),
@@ -223,7 +240,11 @@ function LocationEditor({
     await sendDelete();
   };
   const sendDelete = async () => {
+    // From here no read of this location starts, and one already on its way (the lock's release re-reads the record)
+    // is cancelled, so none reaches the server after the delete.
     try {
+      locationDeletion.begin(location.id);
+      await queryClient.cancelQueries({ queryKey: locationKeys.detail(location.id) });
       await deleteLocation(location.id);
       leaving.current = true;
       setDeletedNotice({ id: location.id, recordNumber: location.recordNumber });
@@ -234,15 +255,19 @@ function LocationEditor({
       // Leave first: dropping the detail query while this screen still observes it would refetch the deleted record.
       await navigate({ to: '/locations', search: {} });
       queryClient.removeQueries({ queryKey: locationKeys.detail(location.id) });
+      // The screen has left and its query is gone: a later visit (or Undo) reads the location afresh.
+      locationDeletion.end(location.id);
       await queryClient.invalidateQueries({ queryKey: locationKeys.all });
     } catch (e) {
       // Refused (another user took the lock in the meantime, a changed role, already deleted, no connection): say so
       // as a failed delete, put the record back as the server has it (the user chose to discard the edits, and the
       // lock is no longer theirs) and re-read it, so its lock and Delete are shown as they now are.
+      locationDeletion.end(location.id);
       setDeleteError(e);
       reset(defaults);
       await queryClient.invalidateQueries({ queryKey: locationKeys.detail(location.id) });
     } finally {
+      locationDeletion.end(location.id);
       setDeleting(false);
     }
   };
@@ -265,7 +290,7 @@ function LocationEditor({
     new: canEdit && !editing ? () => void navigate({ to: '/locations/new' }) : undefined,
     // Also on a record someone else holds: the refusal names them and says whether this user may take over.
     modify: canModify && !editing && !lock.takenOver ? () => void lock.startEditing() : undefined,
-    save: editing && !formState.isSubmitting ? () => void submit() : undefined,
+    save: editing && !saving ? () => void submit() : undefined,
     release: editing ? () => void release() : undefined,
   });
 
@@ -384,7 +409,7 @@ function LocationEditor({
         lock={lock}
         holder={holder}
         canEdit={canModify}
-        isSaving={formState.isSubmitting}
+        isSaving={saving}
         // Take-over is the banner's own (POST /locations/{id}/lock/take-over): it offers it after a refused Modify,
         // when the server says this user's roles may.
         onRelease={() => void release()}
@@ -445,7 +470,7 @@ function LocationEditor({
             <Button
               variant="danger"
               className={styles.asideAction}
-              isDisabled={deleting || formState.isSubmitting}
+              isDisabled={deleting || saving}
               onPress={() => setConfirmDelete(true)}
             >
               <Trash2 aria-hidden="true" />
