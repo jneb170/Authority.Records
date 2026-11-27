@@ -23,6 +23,12 @@ public enum ReleaseProtection
 
     /// <summary>Cannot be included until the clerk confirms it is not a protected person's residence or a shelter (D14).</summary>
     NeedsLocationConfirmation,
+
+    /// <summary>
+    /// The person preparing the copy cannot read this part of the record (D22): they cannot decide it, a decision someone
+    /// else made stays, and it blocks issue until someone who can read it decides it.
+    /// </summary>
+    Unreadable,
 }
 
 /// <summary>What the domain needs to know about one element to accept a decision on it.</summary>
@@ -65,7 +71,7 @@ public sealed class ReleaseCopyDecision
 
     public bool IsIncluded => Decision == ReleaseCopies.Included;
 
-    public IReadOnlyList<ReleaseClerkSpan> ClerkSpans => ReleaseCopies.ParseSpans(SpansText);
+    public IReadOnlyList<ReleaseClerkSpan> ClerkSpans() => ReleaseCopies.ParseSpans(SpansText);
 
     private ReleaseCopyDecision() { }
 
@@ -225,7 +231,8 @@ public sealed class ReleaseCopy : AggregateRoot, IMultiTenant, IAgencyOwned, ICo
         };
         foreach (var (key, reason, fingerprint, included) in initial)
         {
-            if (!elements.TryGetValue(key, out var facts) || (!included && reason is not { IsSystem: false }))
+            if (!elements.TryGetValue(key, out var facts) || facts.Protection == ReleaseProtection.Unreadable
+                || (!included && reason is not { IsSystem: false }))
                 continue;
             var decision = new ReleaseCopyDecision(copy.Id, key);
             // An inclusion carried from an earlier copy keeps that copy's fingerprint, so content changed since starts
@@ -250,7 +257,7 @@ public sealed class ReleaseCopy : AggregateRoot, IMultiTenant, IAgencyOwned, ICo
         IReadOnlyCollection<ReleaseDecisionInput> inputs,
         IReadOnlyCollection<(string Kind, string Key)> confirmations,
         IReadOnlyDictionary<string, ReleaseElementFacts> elements,
-        StateProfile state, Guid byUserId, DateTime nowUtc)
+        StateProfile state, Guid byUserId, DateTime nowUtc, IReadOnlyCollection<string>? confirmableKeys = null)
     {
         EnsureDraft();
         ArgumentNullException.ThrowIfNull(inputs);
@@ -261,7 +268,11 @@ public sealed class ReleaseCopy : AggregateRoot, IMultiTenant, IAgencyOwned, ICo
         {
             if (kind is not (ReleaseCopies.AgeConfirmation or ReleaseCopies.LocationConfirmation))
                 throw new DomainException("release.confirmation", $"'{kind}' is not something a clerk confirms.");
-            if (elements.Values.All(e => e.ConfirmationKey != key))
+            // An element's confirmation, or one the copy needs for a person who has no element of their own (a cited
+            // person, whose citation is never in a copy, D12(c)).
+            var waits = kind == ReleaseCopies.AgeConfirmation ? ReleaseProtection.NeedsAgeConfirmation : ReleaseProtection.NeedsLocationConfirmation;
+            if (elements.Values.All(e => e.ConfirmationKey != key || e.Protection != waits)
+                && !(kind == ReleaseCopies.AgeConfirmation && confirmableKeys?.Contains(key) == true))
                 throw new DomainException("release.confirmation", "Nothing on this copy waits for that confirmation.");
             if (_confirmations.All(c => (c.Kind, c.Key) != (kind, key)))
                 _confirmations.Add(new ReleaseCopyConfirmation(Id, kind, key, byUserId, nowUtc));
@@ -271,6 +282,8 @@ public sealed class ReleaseCopy : AggregateRoot, IMultiTenant, IAgencyOwned, ICo
         {
             if (!elements.TryGetValue(input.Key, out var facts))
                 throw new DomainException("release.element", "That item is not on this copy.");
+            if (facts.Protection == ReleaseProtection.Unreadable)
+                throw new DomainException("release.unreadable", "You cannot read this part of the record; someone who can must decide it.");
 
             string? spans = null;
             ReleaseReason? reason = null;
@@ -357,11 +370,29 @@ public sealed class ReleaseCopy : AggregateRoot, IMultiTenant, IAgencyOwned, ICo
             decision.Set(ReleaseCopies.Withheld, protectedReason, null, reviewed: false, null, null, byUserId, nowUtc);
         }
 
-        _decisions.RemoveAll(d => d.IsIncluded && (!elements.TryGetValue(d.ElementKey, out var facts)
-            || d.Fingerprint != facts.Fingerprint
-            || (facts.IsFreeText && !d.Reviewed)
-            || (facts.Protection is ReleaseProtection.NeedsAgeConfirmation or ReleaseProtection.NeedsLocationConfirmation && !IsConfirmed(facts))));
+        // A decision on an element this caller cannot read (the element is Unreadable, or it sits in a section shown to
+        // them as one Unreadable element) is left as it is: the issue rebuilds the elements with the issuer's
+        // permissions and checks every one. An inclusion of an element no longer on the record is dropped.
+        _decisions.RemoveAll(d => d.IsIncluded && (elements.TryGetValue(d.ElementKey, out var facts)
+            ? InclusionLapsed(d, facts)
+            : !HiddenBySection(d.ElementKey, elements)));
     }
+
+    /// <summary>
+    /// An inclusion the element no longer allows: its content changed, it is now protected, its free text was not
+    /// reviewed, or the confirmation it now waits for is not made. Unknown for an element the caller cannot read.
+    /// </summary>
+    public bool InclusionLapsed(ReleaseCopyDecision decision, ReleaseElementFacts facts) =>
+        decision.IsIncluded && facts.Protection != ReleaseProtection.Unreadable
+        && (facts.Protection == ReleaseProtection.Withheld
+            || decision.Fingerprint != facts.Fingerprint
+            || (facts.IsFreeText && !decision.Reviewed)
+            || (facts.Protection is ReleaseProtection.NeedsAgeConfirmation or ReleaseProtection.NeedsLocationConfirmation && !IsConfirmed(facts)));
+
+    private static bool HiddenBySection(string key, IReadOnlyDictionary<string, ReleaseElementFacts> elements) =>
+        ReleaseCopies.SectionOf(key) is { } section
+        && elements.TryGetValue(section, out var placeholder)
+        && placeholder.Protection == ReleaseProtection.Unreadable;
 
     /// <summary>True when the confirmation an element waits for was made.</summary>
     public bool IsConfirmed(ReleaseElementFacts facts) =>
