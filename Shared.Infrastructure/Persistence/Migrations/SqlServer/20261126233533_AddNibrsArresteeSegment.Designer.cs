@@ -12,7 +12,7 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261126231236_AddNibrsArresteeSegment")]
+    [Migration("20261126233533_AddNibrsArresteeSegment")]
     partial class AddNibrsArresteeSegment
     {
         /// <inheritdoc />
@@ -5615,6 +5615,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                     b.Property<Guid>("OwnerId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<Guid?>("OwnerNameId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<string>("OwnerType")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -5656,6 +5659,8 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                         .HasColumnType("bigint");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("OwnerNameId");
 
                     b.HasIndex("PropertyItemId");
 
@@ -7138,6 +7143,11 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.PropertyInvolvement", b =>
                 {
+                    b.HasOne("Modules.Records.Domain.Entities.Name", null)
+                        .WithMany()
+                        .HasForeignKey("OwnerNameId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("Modules.Records.Domain.Entities.PropertyItem", null)
                         .WithMany()
                         .HasForeignKey("PropertyItemId")
