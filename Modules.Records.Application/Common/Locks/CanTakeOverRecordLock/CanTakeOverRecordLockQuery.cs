@@ -8,11 +8,10 @@ using Modules.Records.Application.Incidents.Commands.TakeOverIncidentLock;
 using Modules.Records.Application.Locations.Commands.TakeOverLocationLock;
 using Modules.Records.Application.Names.Commands.TakeOverNameLock;
 using Modules.Records.Application.Narratives.Commands.TakeOverNarrativeLock;
+using Modules.Records.Application.PropertyItems.Commands.PropertyItemLocks;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Primitives;
-
-using Modules.Records.Application.PropertyItems.Commands.PropertyItemLocks;
 
 namespace Modules.Records.Application.Common.Locks.CanTakeOverRecordLock;
 

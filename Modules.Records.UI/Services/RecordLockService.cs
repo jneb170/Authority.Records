@@ -1,4 +1,3 @@
-using Modules.Records.Application.PropertyItems.Commands.PropertyItemLocks;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Arrests.Commands.TakeOverArrestLock;
@@ -10,6 +9,7 @@ using Modules.Records.Application.Incidents.Commands.TakeOverIncidentLock;
 using Modules.Records.Application.Locations.Commands.TakeOverLocationLock;
 using Modules.Records.Application.Names.Commands.TakeOverNameLock;
 using Modules.Records.Application.Narratives.Commands.TakeOverNarrativeLock;
+using Modules.Records.Application.PropertyItems.Commands.PropertyItemLocks;
 using Modules.Records.Domain.Common.Exceptions;
 
 namespace Modules.Records.UI.Services;
