@@ -657,17 +657,21 @@ function IncidentEditor({
             <dd>{formatInstant(utcInstant(incident.updatedAtUtc), zone, clock)}</dd>
           </dl>
           {/* A new arrest from this report (/app/arrests/new?incident=, #311): it starts with this report as the primary
-              incident and comes back here. Offered with arrest.write only, and not on a report the server refuses a
-              new link to (voided, archived, deleted: record.voided, record.archived). */}
+              incident and comes back here. Offered with arrest.write; not on a deleted report (not found), nor a voided
+              one (the conductor's ruling of 2026-11-27, as the arrest's incident picker does). While the report waits
+              for review the link is refused (IncidentReviewFreeze, incident.review.pending), so the card says when it
+              can be added instead of offering a form that cannot be saved. */}
           {hasPermission(user, Permissions.arrestWrite) &&
             !incident.isDeleted &&
             !incident.isVoided &&
-            incident.status !== 'Archived' && (
+            (incident.reviewStatus === 'Pending' ? (
+              <p className={styles.muted}>An arrest can be added to this report once its review is decided.</p>
+            ) : (
               <Link className={styles.secondaryLink} to="/arrests/new" search={{ incident: incident.id }}>
                 <Plus aria-hidden="true" />
                 Add arrest
               </Link>
-            )}
+            ))}
           {/* The related records view moves here with 1.25 slice F; until then it is the classic page's. */}
           <a className={styles.secondaryLink} href={`/incidents/${incident.recordNumber}/relationships`}>
             <ExternalLink aria-hidden="true" />

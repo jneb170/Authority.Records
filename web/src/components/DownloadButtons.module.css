@@ -14,10 +14,6 @@
   text-align: end;
 }
 
-.outcome:empty {
-  display: none;
-}
-
 .problem {
   width: 100%;
   text-align: start;

@@ -4,7 +4,7 @@
 // permission. /auth/me leaves out the permissions of a module the agency has switched off, so neither button shows
 // for one. The server still decides each file (a section the user may not read is left out of a print and named on
 // its front page; an export over the agency's ExportMaxRows is refused), and a refusal is shown as the server words it.
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { FileDown, Printer } from 'lucide-react';
 import { fetchFile, saveFile, type DownloadedFile } from '../api/download';
 import { Permissions } from '../auth/permissions';
@@ -30,8 +30,10 @@ interface DownloadButtonProps {
 
 function DownloadButton({ label, icon, busyLabel, failure, send, fallbackName, note }: DownloadButtonProps) {
   const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState<DownloadedFile>();
+  // What came of the last download, as said when it finished: the note belongs to that file, not to later edits.
+  const [done, setDone] = useState<{ file: DownloadedFile; note: string | undefined }>();
   const [problem, setProblem] = useState<unknown>();
+  const buttonRef = useRef<HTMLButtonElement>(null);
   const download = async () => {
     setBusy(true);
     setDone(undefined);
@@ -39,7 +41,7 @@ function DownloadButton({ label, icon, busyLabel, failure, send, fallbackName, n
     try {
       const file = await fetchFile(send, fallbackName);
       saveFile(file);
-      setDone(file);
+      setDone({ file, note });
     } catch (e) {
       setProblem(e);
     } finally {
@@ -48,16 +50,26 @@ function DownloadButton({ label, icon, busyLabel, failure, send, fallbackName, n
   };
   return (
     <div className={styles.download}>
-      <Button onPress={() => void download()} isPending={busy}>
+      <Button ref={buttonRef} onPress={() => void download()} isPending={busy}>
         {icon}
         {busy ? busyLabel : label}
       </Button>
+      {/* Always rendered and shown (an empty paragraph takes no space): a live region added or shown together with its
+          text is often not announced. */}
       <p className={styles.outcome} role="status">
-        {done && `Downloaded ${done.fileName}.${note ? ` ${note}` : ''}`}
+        {done && `Downloaded ${done.file.fileName}.${done.note ? ` ${done.note}` : ''}`}
       </p>
       {problem !== undefined && (
         <div className={styles.problem}>
-          <ProblemMessage error={problem} action={failure} onDismiss={() => setProblem(undefined)} />
+          <ProblemMessage
+            error={problem}
+            action={failure}
+            onDismiss={() => {
+              setProblem(undefined);
+              // The message's Dismiss goes away with it: the focus goes back to the button it came from.
+              buttonRef.current?.focus();
+            }}
+          />
         </div>
       )}
     </div>

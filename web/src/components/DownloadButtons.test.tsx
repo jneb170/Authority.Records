@@ -114,3 +114,53 @@ describe('a download', () => {
     click.mockRestore();
   });
 });
+
+describe('after a download', () => {
+  it('keeps the note of the file it downloaded, whatever is typed or saved later', async () => {
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    const props = {
+      user: user('records.print', 'incident.read'),
+      readPermission: 'incident.read',
+      print: pdf,
+      fallbackName: 'x.pdf',
+    };
+    const { rerender } = render(<PrintReportButton {...props} hasUnsavedChanges={false} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Print report' }));
+    const status = await screen.findByText('Downloaded incident-7.pdf.');
+    rerender(<PrintReportButton {...props} hasUnsavedChanges />);
+    expect(status).toHaveTextContent(/^Downloaded incident-7\.pdf\.$/);
+    click.mockRestore();
+  });
+
+  it('gives the focus back to the button when a refusal is dismissed', async () => {
+    const refused = () =>
+      Promise.resolve({
+        error: { code: 'forbidden', title: 'Forbidden' },
+        response: new Response(null, { status: 403 }),
+      });
+    render(
+      <ExportCsvButton
+        user={user('records.export', 'incident.read')}
+        readPermission="incident.read"
+        exportList={refused}
+        fallbackName="x.csv"
+      />,
+    );
+    const button = screen.getByRole('button', { name: 'Export to CSV' });
+    await userEvent.click(button);
+    await userEvent.click(await screen.findByRole('button', { name: 'Dismiss message' }));
+    expect(button).toHaveFocus();
+  });
+
+  it('keeps its live region in the page before anything is downloaded', () => {
+    render(
+      <PrintReportButton
+        user={user('records.print', 'incident.read')}
+        readPermission="incident.read"
+        print={pdf}
+        fallbackName="x.pdf"
+      />,
+    );
+    expect(screen.getByRole('status')).toBeInTheDocument();
+  });
+});
