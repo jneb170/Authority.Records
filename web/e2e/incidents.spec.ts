@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './test';
 import { openFreeIncident, signInAsVisitor, watchForErrors } from './helpers';
 
 test('the list sorts and pages in the URL, so Back restores it', async ({ page }) => {

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './test';
 import { displayNameOf, signInAsVisitor, watchForErrors } from './helpers';
 
 test('search by part of a name, refine, and open the profile; Back restores the search', async ({ page }) => {
