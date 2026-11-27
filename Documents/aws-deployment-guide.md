@@ -9,18 +9,26 @@ GitHub push (master)
         ├── Publish Image ──────────► ghcr.io/<owner>/<repo>:<sha>
         └── Deploy (SSH) ───────────► Lightsail instance  /opt/authority-records
                                         ├── caddy  :80/:443  Let's Encrypt TLS, HTTP→HTTPS, WebSockets
-                                        └── app    :8080     Blazor Server UI (Modules.Records.UI)
-                                              ├── volume app-db       → /data/db       (app.db, auth.db — SQLite)
-                                              ├── volume app-keys     → /data/keys     (Data Protection keys)
-                                              └── volume app-uploads  → /data/uploads  (mugshots; served only via /mugshots/{id})
+                                        ├── app    :8080     Blazor Server UI (Modules.Records.UI)
+                                        │     ├── volume app-db       → /data/db       (app.db, auth.db — SQLite)
+                                        │     ├── volume app-keys     → /data/keys     (Data Protection keys)
+                                        │     └── volume app-uploads  → /data/uploads  (mugshots; served only via /mugshots/{id})
+                                        └── db     :5432     PostgreSQL 16, reachable from app only (roadmap 1.6D)
+                                              └── volume pg-data      → databases authority_app, authority_auth
 ```
+
+Until the 1.6D cutover the app image keeps its records in the SQLite files and the `db`
+container runs empty beside it; from the cutover the image uses PostgreSQL
+(`Documents/specs/1.6D-postgresql.md`). Which of the two an image uses is fixed in the image.
 
 | File | Purpose |
 |------|---------|
 | `Dockerfile` | Multi-stage build of the UI host image |
 | `deploy/aws/provision-lightsail.ps1` | One-time script: key pair, instance, static IP, firewall, snapshots |
 | `deploy/aws/cloud-init.sh` | First-boot setup on the instance (Docker, swap, deploy dir) |
-| `deploy/aws/docker-compose.yml` | Production stack (app + Caddy) |
+| `deploy/aws/docker-compose.yml` | Production stack (app, PostgreSQL, Caddy) |
+| `deploy/aws/deploy.sh` | Run on the host by the workflows: deploy, rollback, reset, undo-reset |
+| `deploy/aws/test-deploy.sh` | Rehearses `deploy.sh` on a CI runner with stand-in images (`.github/workflows/deploy-script.yml`) |
 | `deploy/aws/Caddyfile` | Reverse proxy / TLS config |
 | `deploy/aws/app.env.example` | Optional app settings (replaces Azure "Application settings") |
 | `.github/workflows/deploy.yml` | Build → push image → deploy over SSH |
@@ -224,7 +232,7 @@ in `/opt/authority-records`.
 | App logs (live) | `docker compose logs -f app` |
 | Proxy / TLS logs | `docker compose logs -f caddy` |
 | Restart | `docker compose restart app` |
-| Apply `app.env` changes | `docker compose up -d` |
+| Apply `app.env` changes | `docker compose up -d --no-deps app` (a changed `postgres.env` needs a deploy or a reset instead, which also set the database role's password) |
 | Health | `curl -s https://authorityrecords.dev/health` (`{"status":"Healthy","revision":"<commit>"}`) |
 | Roll back the last deploy | `bash deploy.sh rollback` (previous image and the pre-deploy database snapshot) |
 | Reset the demo data now | **Actions → Demo reset → Run workflow**, or `bash deploy.sh reset` on the host |
@@ -236,13 +244,23 @@ in `/opt/authority-records`.
 The demo is public and can be opened at any time, so three things guard it, and a nightly
 reset keeps its data in the seeded state.
 
-**Automatic rollback.** `deploy/aws/deploy.sh deploy` records the running image in
-`previous-image`, stops the app, copies the SQLite files to `/data/db/predeploy` on the
-`app-db` volume, and starts the new image. If `/health` does not report the new commit
-within about three minutes, it starts the previous image again and copies the snapshot back.
-The deploy job then opens the site from a GitHub runner, signs in with **Explore the live
-demo** and opens an incident (`scripts/demo-browser/check-deploy.js`). If that fails, the
-job runs `deploy.sh rollback`. Either way the workflow run fails and GitHub emails you.
+**Automatic rollback.** `deploy/aws/deploy.sh deploy` pulls, starts the `db` container and
+waits for it (if it does not come up, the compose file of the last deploy that came up is
+put back and `db` restarted with it), stops the app, takes a
+snapshot of both kinds of storage (the SQLite files are copied to `/data/db/predeploy` on the
+`app-db` volume; each PostgreSQL database that exists is copied to `<name>_predeploy`, and
+one that does not is recorded as absent), records the running image in `previous-image`,
+and starts the new image. If `/health` does not
+report the new commit within about three minutes, it starts the previous image again and
+restores that image's storage from the snapshot: for a SQLite image the files, and the
+PostgreSQL databases as recorded (one that did not exist before is dropped); for a
+PostgreSQL image the databases, after putting back the compose file from before the deploy.
+A failed pull, or a database that does not become ready, stops the deploy before the running
+app is stopped, with `.env` naming the running image again. The deploy job then opens the site from a GitHub runner, signs in with **Explore the
+live demo** and opens an incident (`scripts/demo-browser/check-deploy.js`). If that fails,
+the job runs `deploy.sh rollback`, detached from the SSH session so a cancelled run cannot
+stop it half way (its log is `deploy-rollback.log` on the host). Either way the workflow run
+fails and GitHub emails you. Each deploy prints `free -m` and `docker stats` at the end.
 
 The snapshot is restored because migrations apply at startup and the older image may not
 run against the newer schema. Records visitors created between the deploy and the
@@ -258,16 +276,20 @@ after 60 days without repository activity; turn it back on from the same page.
 
 **Nightly reset.** `.github/workflows/demo-reset.yml` runs `deploy.sh reset` on the host
 at 09:07 UTC (03:07 in Texas in winter, 04:07 in summer), then runs the visitor check.
-The script stops the app, moves `app.db` to `/data/db/prereset` and the uploaded mugshots
-to `/data/uploads/prereset`, and starts the app, whose migrations and demo seeder build
-the dataset again with dates relative to that day. `auth.db` is kept, so accounts,
+The script stops the app, sets the records aside (`app.db` to `/data/db/prereset` for an
+image on SQLite, the database `authority_app` renamed to `authority_app_prereset` for one on
+PostgreSQL) and the uploaded mugshots to `/data/uploads/prereset`, and starts the app, whose
+migrations and demo seeder build the dataset again with dates relative to that day. Which
+kind is reset is read from the image the app container runs, not from `.env`. The accounts
+(`auth.db`, or the database `authority_auth`) are kept, so accounts,
 passwords, MFA enrolments and the roles you set in Admin, Users stay; any other change to
 the demo agency (records, settings, picklists) goes back to the seeded set. The app is down
 for under a minute. If it does not come back healthy, or the visitor check afterwards
 fails, the earlier files are moved back (`deploy.sh undo-reset`) and the run fails, which
-emails you. The set-aside files stay until the next reset. If putting them back fails,
+emails you. The set-aside data stays until the next reset. If putting it back fails,
 the script leaves `reset-undo-failed` in `/opt/authority-records` and refuses later resets
-until you recover the data from `/data/db/prereset` and remove that file. The script refuses
+until you recover the data from `/data/db/prereset` (or the database
+`authority_app_prereset`) and remove that file. The script refuses
 to run when the app is not healthy beforehand or when the running app's environment turns
 the demo off (`Demo__Enabled=false`). A reset and a deploy never run at the same time on
 the host: both take the lock in `deploy.sh`. To stop the nightly reset, set the repository
@@ -295,7 +317,34 @@ Anything previously set as an Azure App Service *Application setting* goes in
 nested keys, e.g. `Demo__RateLimit__WindowMinutes=60`. Deploys never overwrite this file.
 
 The database provider and paths are fixed in the image (`DefaultDatabaseProvider=Sqlite`,
-`/data/db/app.db`, `/data/db/auth.db`, `DataProtection__KeysPath=/data/keys`).
+`/data/db/app.db`, `/data/db/auth.db`, `DataProtection__KeysPath=/data/keys`). Do not set
+`DefaultDatabaseProvider` in `app.env`: `deploy.sh` reads it from the image to decide what
+to snapshot, restore and reset.
+
+**PostgreSQL passwords.** The first deploy that starts the `db` container creates two files
+beside `app.env`, mode 600, and never overwrites them:
+
+- `postgres.env`, read by the app: `ConnectionStrings__PostgresAppConnection` and
+  `ConnectionStrings__PostgresAuthConnection`, both as the role `authority` (it may sign in
+  and create databases; it is not a superuser), with one random 32-character password.
+  `deploy.sh` sets the role's password from this file on every deploy, reset and rollback,
+  so to change it, edit both lines (letters and digits only, 16 to 128 characters, inside the
+  single quotes) and run a deploy or a reset straight away. Each of those commands refuses to
+  start while a line of either file is not `KEY='value'`, and names only the line number.
+- `postgres-init.env`, read by the `db` container: the superuser password the PostgreSQL
+  image needs to initialise an empty data directory. `deploy.sh` then removes the
+  superuser's password, so it cannot sign in over the network at all; `deploy.sh` reaches
+  it over the socket inside the container (`docker compose exec db psql -U postgres`).
+
+Neither password is in the repository, a workflow log or a GitHub secret. The `db`
+container is on a network only the app shares (Caddy is not on it) and publishes no port.
+
+Who can act as the database superuser: anyone with a shell on the host as `ubuntu` (a member
+of the `docker` group, so `docker compose exec db psql -U postgres` works), which today means
+whoever holds the `LIGHTSAIL_SSH_KEY` secret, and so every run of the deploy, reset and check
+workflows in the `production` environment. That is the privileged-access list a CJIS audit
+asks for. The superuser's initialisation password also stays in the `db` container's
+environment (`docker inspect`), readable by the same people.
 
 ### Public demo
 
@@ -335,6 +384,12 @@ The dataset is seeded once and skipped once any Name exists in the demo jurisdic
   then `scp` `db-backup.tgz` down. (Stopping the app guarantees the SQLite WAL is
   checkpointed; snapshots of the running instance are crash-consistent, which SQLite
   recovers from automatically.)
+- **PostgreSQL** (once the app uses it, from the 1.6D cutover): the daily instance
+  snapshot includes the `pg-data` volume. A dump of one database, without stopping
+  anything: `(umask 077; docker compose exec -T db pg_dump -U postgres -Fc authority_app > app.dump)`
+  (and the same for `authority_auth`, whose dump holds every password hash and authenticator
+  key: keep it mode 600 and off shared storage, and delete it when done). This section is rewritten for PostgreSQL by the
+  item's last pull request.
 
 ### Scaling
 

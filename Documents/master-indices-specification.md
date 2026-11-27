@@ -233,7 +233,23 @@ One record per vehicle or other conveyance, identified by VIN when known.
 - Vehicles with no VIN and no plate are legitimate (a witness saw "a red pickup"). They
   are recorded on the report and are not candidates for cross-report matching.
 
-### 5.3 Current state
+### 5.3 As specified for roadmap 1.9
+
+`Documents/specs/1.9-vehicle-index.md` refines 5.1 and 5.2:
+
+- Colour and features are plain columns on the vehicle, not dated rows: each report's copy
+  of the vehicle keeps what that report saw, and the audit log keeps every change.
+- Commercial and hazardous-material indicators are event facts (the report's involvement and
+  the citation), not fields of the vehicle.
+- Persons are fixed roles (registered owner, lienholder, lessee, known user) with the basis
+  of each link (a registration record, a report, the owner's statement); a driver or
+  passenger on one report stays on that report.
+- A stolen, recovered or damaged vehicle is one property row on the report whose item names
+  the vehicle; the NIBRS loss facts live there, the identity on the vehicle.
+- Boat identifiers (hull number, registration) are a follow-up.
+- A vehicle with no VIN, plate or owner-applied number is kept to the agency that entered it.
+
+### 5.4 State before 1.9
 
 `CitationVehicle` holds plate, plate state and year, model year, and free-text make,
 style and colour. It has no VIN and no model. When the MVI is built, it becomes the

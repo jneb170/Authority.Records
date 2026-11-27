@@ -10,7 +10,7 @@ namespace Modules.Records.Application.PropertyItems;
 /// same and more (firearm fields, identifiable); these give each field its own message, keyed by
 /// field, before anything is loaded.
 /// </summary>
-public sealed class PropertyItemDetailsValidator : AbstractValidator<PropertyItemDetails>
+public sealed class PropertyItemDetailsValidator : AbstractValidator<PropertyItemDetailsInput>
 {
     public PropertyItemDetailsValidator()
     {
@@ -78,7 +78,7 @@ public sealed class PropertyItemDetailsValidator : AbstractValidator<PropertyIte
             .WithMessage("Firearm details are recorded only on an item described as firearms (13).");
     }
 
-    private static bool HasFirearmFields(PropertyItemDetails x) =>
+    private static bool HasFirearmFields(PropertyItemDetailsInput x) =>
         !string.IsNullOrWhiteSpace(x.GunTypeCode) || !string.IsNullOrWhiteSpace(x.GunMakeCode)
         || !string.IsNullOrWhiteSpace(x.Caliber) || x.BarrelLength is not null
         || !string.IsNullOrWhiteSpace(x.Finish) || !string.IsNullOrWhiteSpace(x.Importer);
