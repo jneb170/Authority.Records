@@ -26,7 +26,7 @@ public sealed record GetCitationsPageQuery(
     DateTime? IssuedFrom = null,
     DateTime? IssuedTo = null,
     bool? IsIssued = null,
-    string SortField = CitationListSortFields.RecordNumber,
+    [property: AuditKeep] string SortField = CitationListSortFields.RecordNumber,
     bool SortDescending = true,
     int PageNumber = 1,
     int PageSize = ListPaging.DefaultPageSize,

@@ -21,7 +21,7 @@ public sealed record GetArrestsPageQuery(
     DateTime? ArrestedFrom = null,
     DateTime? ArrestedTo = null,
     [property: AuditRedact(AuditMask.FreeText)] string? StatusContains = null,
-    string SortField = ArrestListSortFields.RecordNumber,
+    [property: AuditKeep] string SortField = ArrestListSortFields.RecordNumber,
     bool SortDescending = true,
     int PageNumber = 1,
     int PageSize = ListPaging.DefaultPageSize)

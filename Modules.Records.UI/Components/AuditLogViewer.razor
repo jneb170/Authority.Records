@@ -336,16 +336,21 @@ else if (_result is not null)
     {
         try
         {
-            if (IsSuperView)
+            // Recorded as part of reading the audit log, hidden like its own rows (D20): an Admin row here would show
+            // every audit.read holder when someone opened the log.
+            using (Modules.Records.Application.Common.Audit.AdminCallAuditRecorder.RecordAsAuditRead())
             {
-                _jurisdictions = await JurisdictionService.GetAllAsync();
-                _users = await UserService.GetAllAsync();
-            }
-            else
-            {
-                var jurisdictionId = TenantProvider.GetJurisdictionId();
-                _users = await UserService.GetManageableUsersAsync(jurisdictionId);
-                _scope = AuditLogScopes.Jurisdiction;
+                if (IsSuperView)
+                {
+                    _jurisdictions = await JurisdictionService.GetAllAsync();
+                    _users = await UserService.GetAllAsync();
+                }
+                else
+                {
+                    var jurisdictionId = TenantProvider.GetJurisdictionId();
+                    _users = await UserService.GetManageableUsersAsync(jurisdictionId);
+                    _scope = AuditLogScopes.Jurisdiction;
+                }
             }
 
             await LoadAsync();

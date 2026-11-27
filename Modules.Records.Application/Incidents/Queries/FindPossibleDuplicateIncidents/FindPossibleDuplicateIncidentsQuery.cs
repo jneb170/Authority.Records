@@ -15,7 +15,7 @@ namespace Modules.Records.Application.Incidents.Queries.FindPossibleDuplicateInc
 [RequiresPermission(Permissions.IncidentRead)]
 [Audited(AuditKind.Search)]
 public sealed record FindPossibleDuplicateIncidentsQuery(
-    string? CfsNumber,
+    [property: AuditRedact(AuditMask.FreeText)] string? CfsNumber,
     Guid? LocationId = null,
     DateTime? OccurredOnUtc = null,
     Guid? ExcludeIncidentId = null) : IRequest<IReadOnlyList<PossibleDuplicateIncidentDto>>
