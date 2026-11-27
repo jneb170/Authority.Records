@@ -40,3 +40,14 @@ test('an incident prints its report as a PDF', async ({ page }) => {
   await expect(page.getByRole('status').filter({ hasText: 'Downloaded' })).toBeVisible();
   check();
 });
+
+test('a report starts a new arrest from itself, as its primary incident', async ({ page }) => {
+  const check = watchForErrors(page);
+  await signInAsVisitor(page);
+  await openFreeIncident(page, 3);
+  const id = new URL(page.url()).pathname.split('/').pop() ?? '';
+  await page.getByRole('link', { name: 'Add arrest' }).click();
+  await expect(page).toHaveURL(new RegExp(`/app/arrests/new\\?incident=${id}$`));
+  await expect(page.getByRole('heading', { level: 1, name: 'New arrest' })).toBeVisible();
+  check();
+});
