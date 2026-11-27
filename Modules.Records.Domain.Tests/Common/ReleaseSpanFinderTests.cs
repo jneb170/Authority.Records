@@ -155,4 +155,22 @@ public sealed class ReleaseSpanFinderTests
             Assert.Equal(!noRuling.Contains(reason.Code), reason.NeedsRuling);
         Assert.True(ReleaseReasons.Find(Texas, ReleaseReasons.TexasEmail)!.NeedsRuling);
     }
+
+    [Theory]
+    [InlineData("Ref 10000000. 4111 1111 1111 1111")]
+    [InlineData("Ref 10000000 4111 1111 1111 1111")]
+    [InlineData("Case 260001  4111-1111-1111-1111")]
+    public void A_card_number_after_another_number_is_withheld_whole(string text)
+    {
+        var redacted = Redact(text);
+
+        Assert.DoesNotContain("4111", redacted);
+        Assert.DoesNotContain("1111", redacted);
+    }
+
+    [Fact]
+    public void A_social_security_number_written_with_double_spaces_is_found_by_its_pattern()
+    {
+        Assert.DoesNotContain("6789", Redact("SSN 123  45  6789 on file."));
+    }
 }

@@ -142,7 +142,8 @@ public sealed class ReleaseCopyTests
     public void A_copy_starts_with_every_protected_element_withheld_whatever_it_was_started_with()
     {
         var copy = ReleaseCopy.Create(Request(), 2, ReleaseCopies.Report, Guid.NewGuid(), 10023,
-            [("person.1.name", null, true), ("incident.description", null, true), ("person.3.name", null, true), ("incident.number", null, true)],
+            [("person.1.name", null, null, true), ("incident.description", null, null, true), ("person.3.name", null, null, true),
+             ("incident.number", null, null, true), ("person.2.name", null, "f-pseudonym-before", true)],
             Elements, Texas, Clerk, Now);
 
         var child = Assert.Single(copy.Decisions, d => d.ElementKey == "person.1.name");
@@ -151,6 +152,8 @@ public sealed class ReleaseCopyTests
         // Free text not reviewed on this copy and an age not confirmed start undecided; a plain element keeps its start.
         Assert.DoesNotContain(copy.Decisions, d => d.ElementKey is "incident.description" or "person.3.name");
         Assert.True(Assert.Single(copy.Decisions, d => d.ElementKey == "incident.number").IsIncluded);
+        // Carried from an earlier copy whose content has changed since: undecided again (D11).
+        Assert.DoesNotContain(copy.Decisions, d => d.ElementKey == "person.2.name");
     }
 
     [Fact]

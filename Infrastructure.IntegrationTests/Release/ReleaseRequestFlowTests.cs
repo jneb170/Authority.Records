@@ -208,23 +208,43 @@ public sealed class ReleaseRequestFlowTests : MasterIndexHarness
         Assert.All(queue.Items, i => Assert.Equal(ReleaseDueWindows.Overdue, i.Flag));
         Assert.All(queue.Items, i => Assert.Equal("Due", i.NextDateKind));
 
-        // A ruling asked for in time: the next date is the ruling submission, then nothing once the information is sent.
+        // A ruling asked for in time: the requester's notice is due by the 10th business day (552.301(d)), then the ruling
+        // submission, then nothing once the information is sent.
         await Send(new RecordReleaseRequestStepCommand(ruling.Id, null, ReleaseRequests.RulingRequestedEntry, new DateOnly(2026, 11, 20), null));
         var asked = (await Send(new GetReleaseRequestQuery(ruling.Id)))!.Dates;
-        Assert.Equal("RulingSubmission", asked.NextDateKind);
-        Assert.Equal(new DateOnly(2026, 12, 3), asked.NextDate);
+        Assert.Equal("RequesterNotice", asked.NextDateKind);
+        Assert.Equal(new DateOnly(2026, 11, 24), asked.NextDate);
+        await Send(new RecordReleaseRequestStepCommand(ruling.Id, null, ReleaseRequests.RequesterNotified, new DateOnly(2026, 11, 20), null));
+        var notified = (await Send(new GetReleaseRequestQuery(ruling.Id)))!.Dates;
+        Assert.Equal("RulingSubmission", notified.NextDateKind);
+        Assert.Equal(new DateOnly(2026, 12, 3), notified.NextDate);
         await Send(new RecordReleaseRequestStepCommand(ruling.Id, null, ReleaseRequests.RulingSubmitted, new DateOnly(2026, 11, 25), null));
         var sent = (await Send(new GetReleaseRequestQuery(ruling.Id)))!.Dates;
         Assert.Null(sent.NextDate);
         Assert.Null(sent.Flag);
 
-        // A later production date certified: that date counts instead of the due date.
+        // A later production date certified after the 10th business day has passed: the last day to ask for a ruling is
+        // gone (withholding now needs D8's warning), so the certified date counts.
         await Send(new RecordReleaseRequestStepCommand(promised.Id, null, ReleaseRequests.ProductionDateCertified, new DateOnly(2027, 1, 15),
             "10 a.m. at the records counter."));
         var certified = (await Send(new GetReleaseRequestQuery(promised.Id)))!.Dates;
         Assert.Equal("ProductionPromised", certified.NextDateKind);
         Assert.Equal(new DateOnly(2027, 1, 15), certified.NextDate);
         Assert.NotEqual(ReleaseDueWindows.Overdue, certified.Flag);
+    }
+
+    [Fact]
+    public async Task A_production_date_certified_early_leaves_the_last_day_to_ask_for_a_ruling_in_the_queue()
+    {
+        // Received now, so its 10th business day is ahead whenever the test runs.
+        var logged = await LogAsync(DateTime.UtcNow.AddMinutes(-1));
+        var statutory = (await Send(new GetReleaseRequestQuery(logged.Id)))!.Dates.StatutoryDueOn;
+        await Send(new RecordReleaseRequestStepCommand(logged.Id, null, ReleaseRequests.ProductionDateCertified,
+            statutory!.Value.AddDays(30), "10 a.m. at the records counter."));
+
+        var dates = (await Send(new GetReleaseRequestQuery(logged.Id)))!.Dates;
+        Assert.Equal("Decision", dates.NextDateKind); // 552.221(d) does not move 552.301(b)
+        Assert.Equal(statutory, dates.NextDate);
     }
 
     [Fact]

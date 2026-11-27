@@ -92,12 +92,13 @@ public sealed class VictimPseudonymTests
     [InlineData("ANA R.")]
     [InlineData("Lucía")] // the middle name, accents aside
     [InlineData("Nana Pérez")] // an alias's last name
+    [InlineData("AnaRivera")] // written without its space
     public void A_pseudonym_cannot_be_or_contain_a_recorded_name(string pseudonym)
     {
         var error = Assert.Throws<DomainException>(() =>
             VictimPseudonym.Record(Jurisdiction, Agency, Guid.NewGuid(), InvolvementOwnerTypes.Incident, Guid.NewGuid(), Guid.NewGuid(),
                 pseudonym, VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20), Today, VictimPseudonyms.Texas,
-                ["Rivera", "Ana", "Lucia", "Perez"], User, Now));
+                ["Rivera", "Ana", "Lucia", "Perez", "Ana Rivera"], User, Now)); // the handler adds the full names
         Assert.Equal("pseudonym.same-as-name", error.Code);
     }
 

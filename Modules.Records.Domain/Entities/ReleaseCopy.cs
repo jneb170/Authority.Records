@@ -198,7 +198,7 @@ public sealed class ReleaseCopy : AggregateRoot, IMultiTenant, IAgencyOwned, ICo
     /// </summary>
     public static ReleaseCopy Create(
         ReleaseRequest request, int sequence, string kind, Guid recordId, long recordNumber,
-        IReadOnlyCollection<(string Key, ReleaseReason? Reason, bool Included)> initial,
+        IReadOnlyCollection<(string Key, ReleaseReason? Reason, string? Fingerprint, bool Included)> initial,
         IReadOnlyDictionary<string, ReleaseElementFacts> elements, StateProfile state, Guid byUserId, DateTime nowUtc)
     {
         ArgumentNullException.ThrowIfNull(elements);
@@ -223,13 +223,15 @@ public sealed class ReleaseCopy : AggregateRoot, IMultiTenant, IAgencyOwned, ICo
             CreatedAtUtc = nowUtc,
             CreatedByUserId = byUserId,
         };
-        foreach (var (key, reason, included) in initial)
+        foreach (var (key, reason, fingerprint, included) in initial)
         {
             if (!elements.TryGetValue(key, out var facts) || (!included && reason is not { IsSystem: false }))
                 continue;
             var decision = new ReleaseCopyDecision(copy.Id, key);
+            // An inclusion carried from an earlier copy keeps that copy's fingerprint, so content changed since starts
+            // undecided again (D11); a default inclusion takes today's.
             decision.Set(included ? ReleaseCopies.Included : ReleaseCopies.Withheld, included ? null : reason, null, reviewed: false,
-                null, included ? facts.Fingerprint : null, byUserId, nowUtc);
+                null, included ? fingerprint ?? facts.Fingerprint : null, byUserId, nowUtc);
             copy._decisions.Add(decision);
         }
         copy.Recheck(elements, state, byUserId, nowUtc);

@@ -69,8 +69,9 @@ public sealed class ReleaseRequestTests
     [Fact]
     public void A_mailed_request_with_no_receipt_date_counts_from_the_third_business_day_after_the_postmark()
     {
-        // Postmarked Monday 23 November 2026: the third business day after is Monday 30 (26 and 27 are holidays).
-        var request = Log(via: ReleaseRequests.Mail, postmark: new DateOnly(2026, 11, 23));
+        // Postmarked Monday 23 November 2026: the third business day after is Monday 30 (26 and 27 are holidays). Found in
+        // the mail room and recorded on 3 December, after the deemed date.
+        var request = Log(via: ReleaseRequests.Mail, postmark: new DateOnly(2026, 11, 23), receivedOn: new DateOnly(2026, 12, 3));
 
         Assert.Equal(new DateOnly(2026, 11, 30), request.ReceivedOn);
         Assert.Equal(new DateOnly(2026, 11, 23), request.PostmarkedOn);
@@ -225,7 +226,42 @@ public sealed class ReleaseRequestTests
             "Offense report 26-000123", [], null, TexasPolicy(), Today, Clerk, Now);
 
         Assert.Equal(new DateOnly(2026, 12, 3), request.ClockStartsOn);
-        Assert.Equal(new DateOnly(2026, 12, 14), request.OriginalStatutoryDueOn);
+        // Recorded in hand on Wednesday 25 November, before the deemed 30th, so it counts from the 25th; the correction
+        // repeated the postmark, so nothing was worked out again.
+        Assert.Equal(new DateOnly(2026, 11, 25), request.ReceivedOn);
+        Assert.Equal(new DateOnly(2026, 12, 11), request.OriginalStatutoryDueOn);
+    }
+
+    [Fact]
+    public void Correcting_a_detail_of_a_mailed_request_days_later_moves_none_of_its_dates()
+    {
+        // Postmarked Tuesday 1 December and logged on the 2nd, before its deemed date (the 4th): it counts from the 2nd.
+        var request = ReleaseRequest.Log(Jurisdiction, Agency, 2026, 1, Requester,
+            new ReleaseReceipt(Now, new DateOnly(2026, 12, 2), ReleaseRequests.Mail, new DateOnly(2026, 12, 1)), "x", [], null,
+            TexasPolicy(), new DateOnly(2026, 12, 2), Clerk, Now);
+        var (received, statutory, target) = (request.ReceivedOn, request.StatutoryDueOn, request.TargetDueOn);
+
+        // On the 7th the clerk corrects the organisation; the screen sends the same receipt back.
+        request.Correct(Requester with { Organization = "Another paper" },
+            new ReleaseReceipt(Now, new DateOnly(2026, 12, 2), ReleaseRequests.Mail, new DateOnly(2026, 12, 1)), "x", [], null,
+            TexasPolicy(), new DateOnly(2026, 12, 7), Clerk, Now);
+
+        Assert.Equal(received, request.ReceivedOn);
+        Assert.Equal(statutory, request.StatutoryDueOn);
+        Assert.Equal(target, request.TargetDueOn);
+    }
+
+    [Fact]
+    public void A_corrected_channel_takes_away_an_emailed_clarifications_withdrawal_date()
+    {
+        var request = Log(via: ReleaseRequests.Email);
+        request.RecordClarificationSent(new DateOnly(2026, 11, 30), ReleaseRequests.EmailToRequester, consequenceStated: true, null, TexasPolicy(), Today, Clerk, Now);
+        Assert.NotNull(request.ClarificationWithdrawalOn);
+
+        request.Correct(Requester, new ReleaseReceipt(Now, Wednesday, ReleaseRequests.Portal, null), "Offense report 26-000123", [], null,
+            TexasPolicy(), Today, Clerk, Now);
+
+        Assert.Null(request.ClarificationWithdrawalOn); // 552.222(g): the request did not come by e-mail
     }
 
     [Fact]

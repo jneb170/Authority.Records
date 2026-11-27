@@ -42,8 +42,9 @@ public sealed record GetReleaseRequestsQuery(
 /// <summary>One request in the queue.</summary>
 /// <param name="NextDate">The earliest date that applies now: due, ruling submission, promised production or clarification withdrawal.</param>
 /// <param name="NextDateKind">
-/// What <paramref name="NextDate"/> is: <c>Due</c> (until a response is recorded), <c>RulingSubmission</c>,
-/// <c>ProductionPromised</c> or <c>ClarificationWithdrawal</c>, each counting until the step that meets it (D9).
+/// What <paramref name="NextDate"/> is: <c>Due</c> (until a response), <c>Decision</c> (the last day to ask for a ruling,
+/// after a response that did not), <c>RequesterNotice</c>, <c>RulingSubmission</c>, <c>ProductionPromised</c> or
+/// <c>ClarificationWithdrawal</c>, each counting until the step that meets it (D9).
 /// </param>
 /// <param name="BusinessDaysLeft">Business days from today to <paramref name="NextDate"/>; negative when overdue.</param>
 /// <param name="Flag"><c>Overdue</c>, <c>DueSoon</c> or null.</param>
@@ -157,28 +158,41 @@ public sealed class GetReleaseCalendarValidator : AbstractValidator<GetReleaseCa
 /// <summary>The dates of a request as they stand today (D6, D9).</summary>
 internal static class ReleaseRequestClock
 {
-    /// <summary>The request's due date: the earliest of the law's dates, the agency's target and the clerk's date.</summary>
+    /// <summary>The request's due date until a response: the earliest of the law's dates, the agency's target and the clerk's date.</summary>
     public const string Due = "Due";
+    /// <summary>After a response that did not ask for a ruling, the law's last day to ask for one (Texas: 552.301(b)), while it lasts.</summary>
+    public const string Decision = "Decision";
+    /// <summary>After a ruling request, the written notice to the requester (Texas: by the 10th business day, 552.301(d)).</summary>
+    public const string RequesterNotice = "RequesterNotice";
     public const string RulingSubmission = "RulingSubmission";
     public const string ProductionPromised = "ProductionPromised";
     public const string ClarificationWithdrawal = "ClarificationWithdrawal";
 
-    /// <summary>The earlier of a stored date and the same date worked out on today's calendar.</summary>
-    private static DateOnly? Earlier(DateOnly? stored, DateOnly? now) =>
-        stored is null ? now : now is null ? stored : stored < now ? stored : now;
+    /// <summary>The earlier of two dates, either of which may be missing.</summary>
+    private static DateOnly? Earlier(DateOnly? a, DateOnly? b) =>
+        a is null ? b : b is null ? a : a < b ? a : b;
 
     /// <summary>
     /// The request's dates today, and the next one still to be met: each date counts until the step that meets it is
-    /// recorded (D9). The due date is met by a response: a ruling requested, a previous determination relied on, a later
-    /// production date certified, a copy issued or a no-records notice (withholding without a timely ruling request is
-    /// D8's warning, not the queue's). Information sent for the ruling meets its submission date; a copy issued after
-    /// the certification meets the certified date; an answer ends the clarification's withdrawal date.
+    /// recorded (D9). The law's dates are the earlier of the stored date and the same date on today's calendar; the
+    /// agency's target and the clerk's date are as stored, so a later settings change moves nothing.
+    /// <list type="bullet">
+    /// <item>Until a response (a ruling requested, a previous determination, a later production date certified, a copy
+    /// issued or a no-records notice), the due date.</item>
+    /// <item>After a response that did not ask for a ruling, the law's last day to ask for one, until it passes (after
+    /// it, withholding needs D8's warning, not the queue).</item>
+    /// <item>After a ruling request, the notice to the requester until it is recorded, and the ruling submission date
+    /// until the information is sent.</item>
+    /// <item>A certified date until a copy is issued after it; a clarification's withdrawal date while it waits.</item>
+    /// </list>
     /// </summary>
     public static (DateOnly? DueOn, DateOnly? RulingDueOn, DateOnly? NextDate, string? Kind, int? DaysLeft, string? Flag) Now(
         ReleaseRequest r, ReleaseSettings settings, DateOnly today)
     {
         var policy = settings.Policy;
-        var due = Earlier(r.DueOn, policy.DueOn(r.ClockStartsOn, r.EarliestReceipt, r.DueOnSetByHand));
+        var lawDue = Earlier(r.StatutoryDueOn, r.StatutoryDueOn is null ? null : policy.StatutoryDueOn(r.ClockStartsOn));
+        var production = Earlier(r.ProductionDueOn, r.ProductionDueOn is null ? null : policy.ProductionDueOn(r.EarliestReceipt));
+        var due = Earlier(r.DueOn, Earlier(Earlier(lawDue, production), Earlier(r.TargetDueOn, r.DueOnSetByHand)));
         var ruling = r.RulingSubmissionDueOn is null ? null : Earlier(r.RulingSubmissionDueOn, policy.RulingSubmissionDueOn(r.ClockStartsOn));
         if (r.IsClosed)
             return (due, ruling, null, null, null, null);
@@ -187,12 +201,16 @@ internal static class ReleaseRequestClock
         var rulingAsked = r.RulingWasRequested;
         var responded = rulingAsked || Has(ReleaseRequests.PreviousDetermination, ReleaseRequests.ProductionDateCertified,
             ReleaseRequests.CopyIssued, ReleaseRequests.NoRecordsNotice);
+        var decisionStillOpen = !rulingAsked && responded && !Has(ReleaseRequests.PreviousDetermination, ReleaseRequests.NoRecordsNotice)
+            && lawDue is { } last && last >= today;
         var certifiedAt = r.Entries.Where(e => e.Kind == ReleaseRequests.ProductionDateCertified).Select(e => (DateTime?)e.AtUtc).Max();
         var promiseKept = certifiedAt is { } at && r.Entries.Any(e => e.Kind == ReleaseRequests.CopyIssued && e.AtUtc > at);
 
         var candidates = new List<(DateOnly? Date, string Kind)>
         {
             (responded ? null : due, Due),
+            (decisionStillOpen ? lawDue : null, Decision),
+            (rulingAsked && !Has(ReleaseRequests.RequesterNotified) ? lawDue : null, RequesterNotice),
             (rulingAsked && !Has(ReleaseRequests.RulingSubmitted) ? ruling : null, RulingSubmission),
             (promiseKept ? null : r.ProductionPromisedOn, ProductionPromised),
             (r.Status == ReleaseRequests.AwaitingClarification ? r.ClarificationWithdrawalOn : null, ClarificationWithdrawal),

@@ -219,6 +219,11 @@ public sealed class ReleaseRequest : AggregateRoot, IMultiTenant, IAgencyOwned, 
         // Recomputes the stored dates only when the received date or the postmark changed; a new channel or time of day
         // on the same date moves nothing, and a clock restarted on a clarification answer stays restarted.
         SetReceipt(receipt, policy, today, nowUtc);
+        // A corrected channel changes whether an e-mailed clarification counts toward withdrawal (552.222(g)). A date
+        // was given only when the consequence was stated, so it is worked out again; none is added.
+        if (Status == ReleaseRequests.AwaitingClarification && ClarificationWithdrawalOn is not null
+            && ClarificationSentOn is { } sent && ClarificationMethod is { } method)
+            ClarificationWithdrawalOn = policy.ClarificationWithdrawalOn(sent, method, consequenceStated: true, ReceivedVia);
         SetLinks(recordLinks);
         SetDueOnByHand(dueOnSetByHand);
 
@@ -425,25 +430,33 @@ public sealed class ReleaseRequest : AggregateRoot, IMultiTenant, IAgencyOwned, 
         if (receivedAt > nowUtc + ReleaseRequests.ClockSkew)
             throw new DomainException("release.date.future", "A request cannot be received at a time that has not come yet.");
 
-        // 552.301(a-1): a mailed request whose receipt date cannot be established counts from the postmark.
-        var receivedOn = receipt.PostmarkedOn is { } postmark ? policy.ReceivedOnFromPostmark(postmark) : receipt.ReceivedOn;
-        // The agency holds the request today, so it was received by today at the latest: a deemed date after today
-        // would push the deadlines past the law's.
-        if (receipt.PostmarkedOn is not null && receivedOn > today)
-            receivedOn = today;
         if (receipt.PostmarkedOn is { } p)
             EnsureDay(p, today, "postmarked");
         else
-            EnsureDay(receivedOn, today, "received");
+            EnsureDay(receipt.ReceivedOn, today, "received");
 
+        // Only a new postmark, or for a request without one a new received date, moves the dates: a postmarked request's
+        // deemed date depends on the calendar and on when it was in hand, neither of which a correction should re-read.
         var logging = ReceivedOn == default;
-        var datesChanged = logging || receivedOn != ReceivedOn || receipt.PostmarkedOn != PostmarkedOn;
+        var datesChanged = logging || receipt.PostmarkedOn != PostmarkedOn
+            || (receipt.PostmarkedOn is null && receipt.ReceivedOn != ReceivedOn);
         var restarted = !logging && ClockStartsOn != ReceivedOn;
 
         ReceivedAtUtc = receivedAt;
         ReceivedVia = receipt.Via;
         if (!datesChanged)
             return;
+
+        // 552.301(a-1): a mailed request whose receipt date cannot be established counts from the third business day after
+        // the postmark. It was in hand on the day it was recorded as received (and today at the latest), so a deemed date
+        // after that would push the deadlines past the law's.
+        var receivedOn = receipt.PostmarkedOn is { } postmark ? policy.ReceivedOnFromPostmark(postmark) : receipt.ReceivedOn;
+        if (receipt.PostmarkedOn is not null)
+        {
+            var inHand = receipt.ReceivedOn < today ? receipt.ReceivedOn : today;
+            if (receivedOn > inHand)
+                receivedOn = inHand;
+        }
         if (restarted && receivedOn > ClockStartsOn)
             throw new DomainException("release.received.after-restart",
                 $"The request cannot have arrived after the clarification answer the deadlines count from ({ClockStartsOn:MM/dd/yyyy}).");

@@ -30,7 +30,7 @@ public static class ReleaseSpanFinder
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(2);
 
-    private static readonly Regex SocialSecurityPattern = new(@"(?<!\d)\d{3}[- .]?\d{2}[- .]?\d{4}(?!\d)", RegexOptions.CultureInvariant, Timeout);
+    private static readonly Regex SocialSecurityPattern = new(@"(?<!\d)\d{3}[- .]{0,2}\d{2}[- .]{0,2}\d{4}(?!\d)", RegexOptions.CultureInvariant, Timeout);
     private static readonly Regex EmailPattern = new(@"[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,}", RegexOptions.CultureInvariant, Timeout);
     // A run of digits with up to two spaces, hyphens or dots between them; card numbers are looked for inside it (CardSpans).
     private static readonly Regex DigitRun = new(@"(?<!\d)\d(?:[ .\-]{0,2}\d)*(?!\d)", RegexOptions.CultureInvariant, Timeout);
@@ -188,9 +188,10 @@ public static class ReleaseSpanFinder
     }
 
     /// <summary>
-    /// The card numbers in a run of digits: each 13 to 19 digits passing the Luhn check that starts and ends at the run's
-    /// ends or next to a separator. So a card written next to its security code or expiry ("4111 1111 1111 1111 123") is
-    /// still found, which a match on the whole run would miss.
+    /// The card numbers in a run of digits: from every start at the run's start or after a separator, the longest 13 to
+    /// 19 digits passing the Luhn check that end at the run's end or before a separator. Every start is tried, so a card
+    /// written next to its security code or expiry ("4111 1111 1111 1111 123"), or after another number that happens to
+    /// pass the check with part of it, is still found whole; overlapping finds are merged, withholding more, not less.
     /// </summary>
     private static IEnumerable<(int Start, int Length)> CardSpans(Match run)
     {
@@ -212,7 +213,6 @@ public static class ReleaseSpanFinder
                 if (!CanEnd(last) || !PassesLuhn(digits.AsSpan(first, count)))
                     continue;
                 yield return (run.Index + positions[first], positions[last] - positions[first] + 1);
-                first = last; // the loop's increment moves past this card
                 break;
             }
         }

@@ -88,8 +88,10 @@ public static class VictimPseudonyms
         var whole = Normalise(pseudonym);
         if (names.Any(n => Normalise(n) == whole))
             return true;
-        var nameWords = names.SelectMany(Words).Where(w => w.Length >= 2).ToHashSet();
-        return Words(pseudonym).Any(nameWords.Contains);
+        // Each name's words, and each name written without its apostrophes, hyphens and spaces ("OBrien", "AnnLee").
+        var nameWords = names.SelectMany(Words).Concat(names.Select(n => string.Concat(Words(n))))
+            .Where(w => w.Length >= 2).ToHashSet();
+        return Words(pseudonym).Any(nameWords.Contains) || nameWords.Contains(string.Concat(Words(pseudonym)));
     }
 
     private static string Normalise(string value) => string.Join(' ', Words(value));
