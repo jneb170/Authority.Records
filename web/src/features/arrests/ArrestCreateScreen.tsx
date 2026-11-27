@@ -122,22 +122,31 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
   const [arrestee, setArrestee] = useState<{ id: string; label: string }>();
   const [nameTyped, setNameTyped] = useState('');
   const [creatingName, setCreatingName] = useState(false);
+  const [primary, setPrimary] = useState<IncidentRef>();
+  const [others, setOthers] = useState<IncidentRef[]>([]);
+  const [charges, setCharges] = useState<StagedCharge[]>([]);
+  const [announcement, say] = useAnnouncement();
   const chooseArrestee = (n: { id: string; label: string }) => {
     setArrestee(n);
     setValue('nameId', n.id, { shouldDirty: true, shouldValidate: formState.isSubmitted });
     say(`${n.label} is the arrestee.`);
   };
-  const [primary, setPrimary] = useState<IncidentRef>();
-  const [others, setOthers] = useState<IncidentRef[]>([]);
-  const [charges, setCharges] = useState<StagedCharge[]>([]);
-  const [announcement, say] = useAnnouncement();
-  const seeded = useRef(false);
-  useEffect(() => {
-    const i = fromIncident.data;
-    if (!i || seeded.current) return;
-    seeded.current = true;
-    setPrimary({ id: i.id, recordNumber: i.recordNumber, incidentNum: i.details.incidentNum ?? '' });
-  }, [fromIncident.data]);
+  // A voided or archived incident cannot have an arrest linked (incident.link.voided, incident.link.archived): it is
+  // not made the primary, and the section says why, before anything is filled in.
+  const fromIncidentStatus = fromIncident.data?.status;
+  const fromIncidentClosedTo = fromIncidentStatus === 'Voided' || fromIncidentStatus === 'Archived';
+  // Seeded once, when the incident is first read (state adjusted while rendering, not in an effect).
+  const [seededFrom, setSeededFrom] = useState<string>();
+  const fromData = fromIncident.data;
+  if (fromData && seededFrom === undefined) {
+    setSeededFrom(fromData.id);
+    if (!fromIncidentClosedTo)
+      setPrimary({
+        id: fromData.id,
+        recordNumber: fromData.recordNumber,
+        incidentNum: fromData.details.incidentNum ?? '',
+      });
+  }
 
   const picks: NewArrestPicks = { primary, others, charges: can.charges && can.followUp ? charges : [] };
   const entered =
@@ -495,6 +504,12 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
             <h2 id={`${formId}-sec-incidents`} className={styles.cardTitle}>
               Incidents
             </h2>
+            {fromIncidentClosedTo && fromIncident.data && (
+              <StatusMessage kind="warning" title="Not linked to the incident you came from">
+                {fromIncident.data.details.incidentNum || `Incident ${fromIncident.data.recordNumber}`} is{' '}
+                {fromIncidentStatus === 'Voided' ? 'voided' : 'archived'}, so an arrest cannot be linked to it.
+              </StatusMessage>
+            )}
             {fromIncident.error && (
               <ProblemMessage
                 error={fromIncident.error}

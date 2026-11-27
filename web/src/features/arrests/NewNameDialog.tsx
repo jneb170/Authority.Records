@@ -4,7 +4,7 @@
 // The create then carries the reviewed matches; the server's own duplicate check (409 name.possible-duplicate or
 // name.duplicate-blocked) is shown with the Names screens' review panel. The full name record is completed on the
 // Names screens later. The server decides; nothing here creates a name it refuses.
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
 import { ApiProblem, ProblemCodes } from '../../api/problems';
@@ -46,17 +46,51 @@ export interface NewNameDialogProps {
   onChosen: (name: { id: string; label: string }) => void;
 }
 
+/**
+ * What was typed in the arrestee search, as a starting point: "Last, First Middle", or "First Middle Last", or one
+ * word, taken as the last name. The user checks the fields before anything is searched or created.
+ */
+export function namePartsFromTyped(typed: string): { last: string; first: string; middle: string } {
+  const text = typed.trim().replace(/\s+/g, ' ');
+  if (text.includes(',')) {
+    const [last = '', rest = ''] = text.split(',', 2).map((p) => p.trim());
+    const [first = '', ...middle] = rest.split(' ').filter(Boolean);
+    return { last, first, middle: middle.join(' ') };
+  }
+  const words = text.split(' ').filter(Boolean);
+  if (words.length < 2) return { last: words[0] ?? '', first: '', middle: '' };
+  return { last: words[words.length - 1] ?? '', first: words[0] ?? '', middle: words.slice(1, -1).join(' ') };
+}
+
 export function NewNameDialog({ typed, onCancel, onChosen }: NewNameDialogProps) {
   const queryClient = useQueryClient();
+  const start = namePartsFromTyped(typed);
   const [values, setValues] = useState<Record<Field, string>>({
-    lastOrBusinessName: typed.split(',')[0]?.trim() ?? '',
-    firstName: typed.split(',')[1]?.trim() ?? '',
-    middleName: '',
+    lastOrBusinessName: start.last,
+    firstName: start.first,
+    middleName: start.middle,
     dateOfBirth: '',
     sexId: '',
     raceId: '',
   });
-  const set = (f: Field) => (v: string) => setValues((s) => ({ ...s, [f]: v }));
+  // Once the dialog is closed or a person chosen, an answer still on its way changes nothing.
+  const done = useRef(false);
+  const finish = (name: { id: string; label: string }) => {
+    if (done.current) return;
+    done.current = true;
+    onChosen(name);
+  };
+  const cancel = () => {
+    if (done.current) return;
+    done.current = true;
+    onCancel();
+  };
+  // An edit makes the last search and the server's duplicate check out of date: the next press searches again.
+  const set = (f: Field) => (v: string) => {
+    setValues((s) => ({ ...s, [f]: v }));
+    setMatches(undefined);
+    setDuplicate(undefined);
+  };
   const [errors, setErrors] = useState<Partial<Record<Field, string>>>({});
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<unknown>();
@@ -92,7 +126,7 @@ export function NewNameDialog({ typed, onCancel, onChosen }: NewNameDialogProps)
     void queryClient.invalidateQueries({ queryKey: ['names'] });
     // 201 or 200 (the agency's automatic linking chose an existing record): either way, the name the server returned.
     const name = (created as { name?: { id?: string } & Parameters<typeof nameLabel>[0] } | undefined)?.name;
-    if (name?.id) onChosen({ id: name.id, label: nameLabel(name) });
+    if (name?.id) finish({ id: name.id, label: nameLabel(name) });
     else setUnreadable((created as { recordNumber?: number } | undefined)?.recordNumber ?? 0);
   };
 
@@ -170,7 +204,14 @@ export function NewNameDialog({ typed, onCancel, onChosen }: NewNameDialogProps)
   );
 
   return (
-    <ModalOverlay isOpen onOpenChange={(open) => !open && onCancel()} isDismissable className={dialogStyles.overlay}>
+    // Not dismissed while a search or create is out: its answer would arrive after the choice was made.
+    <ModalOverlay
+      isOpen
+      onOpenChange={(open) => !open && cancel()}
+      isDismissable={!busy}
+      isKeyboardDismissDisabled={busy}
+      className={dialogStyles.overlay}
+    >
       <Modal className={dialogStyles.modal}>
         <Dialog className={dialogStyles.dialog}>
           <Heading slot="title" className={dialogStyles.title}>
@@ -196,7 +237,7 @@ export function NewNameDialog({ typed, onCancel, onChosen }: NewNameDialogProps)
                       key={m.nameId}
                       candidate={m}
                       actions={
-                        <Button onPress={() => onChosen({ id: m.nameId, label: nameLabel(m) })}>
+                        <Button isDisabled={busy} onPress={() => finish({ id: m.nameId, label: nameLabel(m) })}>
                           Choose {nameLabel(m)}
                         </Button>
                       }
@@ -212,7 +253,7 @@ export function NewNameDialog({ typed, onCancel, onChosen }: NewNameDialogProps)
                 isSending={busy}
                 onOpen={(nameId) => {
                   const m = duplicate.matches.find((x) => x.candidate.nameId === nameId)?.candidate;
-                  onChosen({ id: nameId, label: m ? nameLabel(m) : 'The chosen name' });
+                  finish({ id: nameId, label: m ? nameLabel(m) : 'The chosen name' });
                 }}
                 onConfirm={(review) => void run(() => create(review))}
               />
@@ -229,7 +270,9 @@ export function NewNameDialog({ typed, onCancel, onChosen }: NewNameDialogProps)
               </StatusMessage>
             )}
             <div className={dialogStyles.actions}>
-              <Button onPress={onCancel}>{unreadable !== undefined ? 'Close' : 'Cancel'}</Button>
+              <Button isDisabled={busy} onPress={cancel}>
+                {unreadable !== undefined ? 'Close' : 'Cancel'}
+              </Button>
               {!duplicate && (
                 <Button type="submit" variant="primary" isDisabled={busy || unreadable !== undefined}>
                   {matches && matches.length > 0 ? 'None of these: create the name' : 'Find or create the name'}

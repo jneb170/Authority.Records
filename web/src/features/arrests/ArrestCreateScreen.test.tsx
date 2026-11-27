@@ -56,7 +56,13 @@ vi.mock('./api', async (original) => ({
   fromIncidentQuery: (id: string) => ({
     queryKey: ['incidents', 'detail', id],
     queryFn: () =>
-      Promise.resolve({ id, recordNumber: 10011, details: { incidentNum: '26-000111' }, reviewStatus: 'None' }),
+      Promise.resolve({
+        id,
+        recordNumber: 10011,
+        status: fromIncidentStatus,
+        details: { incidentNum: '26-000111' },
+        reviewStatus: 'None',
+      }),
   }),
   nameSearchQuery: (term: string) => ({
     queryKey: ['names', 'search', term],
@@ -93,6 +99,9 @@ const { ArrestCreateScreen } = await import('./ArrestCreateScreen');
 const { peekHandover } = await import('./handover');
 
 let client: QueryClient;
+/** The status of the incident a new arrest starts from. */
+let fromIncidentStatus = 'Open';
+
 function mount(incidentId?: string) {
   client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   return render(
@@ -111,6 +120,7 @@ async function chooseArrestee() {
 
 describe('a new arrest', () => {
   beforeEach(() => {
+    fromIncidentStatus = 'Open';
     posted.length = 0;
     saved.length = 0;
     navigate.mockClear();
@@ -159,6 +169,15 @@ describe('a new arrest', () => {
     });
     // The arrest exists: the navigation that follows is not held up by the unsaved-changes guard.
     expect(blocker?.shouldBlockFn()).toBe(false);
+  });
+
+  it('does not make an archived incident the primary, and says why, before anything is filled in', async () => {
+    fromIncidentStatus = 'Archived';
+    mount(created.primaryIncidentId);
+    expect(await screen.findByText('Not linked to the incident you came from')).toBeInTheDocument();
+    expect(screen.getByText(/26-000111 is archived, so an arrest cannot be linked to it\./)).toBeInTheDocument();
+    expect(screen.queryByText('Primary')).toBeNull();
+    expect(screen.getByText('Not linked to an incident yet.')).toBeInTheDocument();
   });
 
   it('saves the arrest type in a second step; when that fails, opens the arrest with it staged', async () => {

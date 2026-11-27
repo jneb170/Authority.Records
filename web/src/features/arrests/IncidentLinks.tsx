@@ -80,9 +80,19 @@ export function IncidentLinks({
   const refusedLink =
     refusal instanceof ApiProblem &&
     (refusal.code === 'incident.link.voided' || refusal.code === 'incident.link.archived')
-      ? { id: refusal.problem.incidentId, why: refusal.code === 'incident.link.voided' ? 'Voided' : 'Archived' }
+      ? {
+          id: refusal.problem.incidentId,
+          recordNumber: refusal.problem.incidentRecordNumber,
+          why: refusal.code === 'incident.link.voided' ? 'Voided' : 'Archived',
+        }
       : undefined;
   const refusedRow = refusedLink && rows.find((r) => r.id === refusedLink.id);
+  // Named from the row, or from the number the refusal carries when the incident is not one of them.
+  const refusedName = refusedRow
+    ? label(refusedRow)
+    : refusedLink?.recordNumber !== undefined
+      ? `Incident ${refusedLink.recordNumber}`
+      : undefined;
 
   const act = (next: StagedLinks, id: string, said: string) => {
     onStage(next);
@@ -100,7 +110,7 @@ export function IncidentLinks({
           error={refusal}
           action={
             refusedLink
-              ? `The incident links were not saved${refusedRow ? `: ${label(refusedRow)} is ${refusedLink.why.toLowerCase()}` : ''}`
+              ? `The incident links were not saved${refusedName ? `: ${refusedName} is ${refusedLink.why.toLowerCase()}` : ''}`
               : !(refusal instanceof ApiProblem && refusal.code === 'incident.review.pending')
                 ? 'The incident links were not saved'
                 : awaiting.length > 0
@@ -239,10 +249,9 @@ export function IncidentSearch({
   // A voided or archived incident is not offered: the server refuses a link to one (incident.link.voided,
   // incident.link.archived, #317). Until the search can leave them out itself, this filter does; a refusal still shows
   // on the section, against the incident it names.
-  const items: IncidentResult[] =
-    text.trim() && !blocked
-      ? (data?.page.items ?? []).filter((i) => i.status !== 'Voided' && i.status !== 'Archived')
-      : [];
+  const found = text.trim() && !blocked ? (data?.page.items ?? []) : [];
+  const items: IncidentResult[] = found.filter((i) => i.status !== 'Voided' && i.status !== 'Archived');
+  const leftOut = found.length - items.length;
   const name = (i: IncidentResult) => i.details.incidentNum || `Incident ${i.recordNumber}`;
   return (
     <>
@@ -298,7 +307,11 @@ export function IncidentSearch({
         }}
         // Still loading while the typed text waits out the pause, so "none" is never said before the search ran.
         isLoading={isFetching || term !== (blocked ? '' : text.trim())}
-        emptyText="No incidents match."
+        emptyText={
+          leftOut > 0
+            ? `No incident that can be linked matches. ${leftOut === 1 ? 'One voided or archived incident is' : `${leftOut} voided or archived incidents are`} not offered.`
+            : 'No incidents match.'
+        }
         // A held-back term was never searched: the list stays closed rather than say nothing matched.
         minLength={blocked ? Number.POSITIVE_INFINITY : 1}
       />

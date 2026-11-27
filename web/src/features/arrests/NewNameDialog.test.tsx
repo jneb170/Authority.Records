@@ -8,6 +8,8 @@ import { ApiProblem } from '../../api/problems';
 
 let matchAnswer: unknown[] = [];
 let createAnswer: unknown;
+/** When set, the create waits for it. */
+let createPending: Promise<unknown> | undefined;
 const matched: unknown[] = [];
 const createdBodies: unknown[] = [];
 
@@ -19,6 +21,7 @@ vi.mock('../../api/names', async (original) => ({
   },
   createName: (body: unknown) => {
     createdBodies.push(body);
+    if (createPending) return createPending;
     return createAnswer instanceof Error ? Promise.reject(createAnswer) : Promise.resolve(createAnswer);
   },
 }));
@@ -30,14 +33,15 @@ vi.mock('./api', async (original) => ({
   }),
 }));
 
-const { NewNameDialog } = await import('./NewNameDialog');
+const { NewNameDialog, namePartsFromTyped } = await import('./NewNameDialog');
 
 const onChosen = vi.fn();
+const onCancel = vi.fn();
 function mount(typed = 'Doe, Jane') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <NewNameDialog typed={typed} onCancel={vi.fn()} onChosen={onChosen} />
+      <NewNameDialog typed={typed} onCancel={onCancel} onChosen={onChosen} />
     </QueryClientProvider>,
   );
 }
@@ -62,6 +66,8 @@ describe('a new name from the new-arrest form', () => {
     matched.length = 0;
     createdBodies.length = 0;
     onChosen.mockClear();
+    onCancel.mockClear();
+    createPending = undefined;
     createAnswer = {
       recordNumber: 10100,
       linkedToExisting: false,
@@ -115,5 +121,50 @@ describe('a new name from the new-arrest form', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Find or create the name' }));
     expect(await screen.findByText('Enter the last name.')).toBeInTheDocument();
     expect(matched).toHaveLength(0);
+  });
+
+  it('takes the typed name as last, first and middle, whichever way it was typed', () => {
+    expect(namePartsFromTyped('Doe, Jane Q')).toEqual({ last: 'Doe', first: 'Jane', middle: 'Q' });
+    expect(namePartsFromTyped('Pat Smith')).toEqual({ last: 'Smith', first: 'Pat', middle: '' });
+    expect(namePartsFromTyped('Jane  Quinn   Doe')).toEqual({ last: 'Doe', first: 'Jane', middle: 'Quinn' });
+    expect(namePartsFromTyped('Doe')).toEqual({ last: 'Doe', first: '', middle: '' });
+    expect(namePartsFromTyped('')).toEqual({ last: '', first: '', middle: '' });
+  });
+
+  it('searches again after the name is changed, rather than create against matches for the old one', async () => {
+    matchAnswer = [doe];
+    mount();
+    await userEvent.click(screen.getByRole('button', { name: 'Find or create the name' }));
+    expect(await screen.findByText('These people are already in the name index')).toBeInTheDocument();
+    const last = screen.getByRole('textbox', { name: /^Last name/ });
+    await userEvent.clear(last);
+    await userEvent.type(last, 'Dow');
+    expect(screen.queryByText('These people are already in the name index')).toBeNull();
+    matchAnswer = [];
+    await userEvent.click(screen.getByRole('button', { name: 'Find or create the name' }));
+    await waitFor(() => expect(createdBodies).toHaveLength(1));
+    expect(matched).toHaveLength(2);
+    expect(matched[1]).toMatchObject({ lastOrBusinessName: 'Dow' });
+    expect(createdBodies[0]).toMatchObject({ lastOrBusinessName: 'Dow', reviewedMatchNameIds: [] });
+  });
+
+  it('cannot be cancelled or a match chosen while the create is out, so its answer never lands after a choice', async () => {
+    matchAnswer = [doe];
+    let answer: (v: unknown) => void = () => undefined;
+    createAnswer = undefined;
+    mount();
+    await userEvent.click(screen.getByRole('button', { name: 'Find or create the name' }));
+    await screen.findByText('These people are already in the name index');
+    createPending = new Promise((r) => {
+      answer = r;
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'None of these: create the name' }));
+    await waitFor(() => expect(createdBodies).toHaveLength(1));
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Choose Doe, Jane' })).toBeDisabled();
+    answer({ recordNumber: 10100, name: { id: 'n-new', lastOrBusinessName: 'Doe', firstName: 'Jane' } });
+    await waitFor(() => expect(onChosen).toHaveBeenCalledTimes(1));
+    expect(onChosen).toHaveBeenCalledWith({ id: 'n-new', label: 'Doe, Jane' });
+    expect(onCancel).not.toHaveBeenCalled();
   });
 });
