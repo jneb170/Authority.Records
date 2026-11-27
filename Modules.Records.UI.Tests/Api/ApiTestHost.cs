@@ -326,6 +326,60 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         return await command.ExecuteScalarAsync() as string;
     }
 
+    /// <summary>A citation's id by its record number, read from the table: for a role that may create but not read.</summary>
+    public async Task<Guid> CitationIdAsync(long recordNumber)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT Id FROM Citations WHERE RecordNumber = $n";
+        command.Parameters.AddWithValue("$n", recordNumber);
+        return Guid.Parse((string)(await command.ExecuteScalarAsync())!);
+    }
+
+    /// <summary>The SSN a citation's defendant snapshot stores, read from the table: what the API never answers in full.</summary>
+    public async Task<string?> StoredCitationSnapshotSsnAsync(Guid citationId)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT SocialSecurityNumber FROM CitationNameSnapshots WHERE upper(CitationId) = upper($id)";
+        command.Parameters.AddWithValue("$id", citationId.ToString());
+        return await command.ExecuteScalarAsync() as string;
+    }
+
+    /// <summary>The docket number a citation's Texas details store, read from the table (null when it has none).</summary>
+    public async Task<string?> StoredCitationDocketNumberAsync(Guid citationId)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT DocketNumber FROM CitationTexasDetails WHERE upper(CitationId) = upper($id)";
+        command.Parameters.AddWithValue("$id", citationId.ToString());
+        return await command.ExecuteScalarAsync() as string;
+    }
+
+    /// <summary>
+    /// Test arrangement only: adds an active citation-eligible Texas charge with a statute section to an agency's
+    /// catalogue; its id.
+    /// </summary>
+    public async Task<Guid> AddCitationChargeAsync(Guid agencyId, string statuteCode, string statuteCitation, string description = "Test citation charge")
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var db = new global::Shared.Infrastructure.Persistence.AppDbContext(
+            new Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<global::Shared.Infrastructure.Persistence.AppDbContext>()
+                .UseSqlite(connection).Options,
+            new FixedTenant(JurisdictionId, agencyId),
+            new NoDispatch());
+        var charge = new Modules.Records.Domain.Entities.Charge(JurisdictionId, agencyId, Modules.Records.Domain.Common.UsStates.Texas,
+            description, "Cat", "Group", "Person", $"{Random.Shared.Next(100, 999)}", Modules.Records.Domain.Common.OffenseLevel.MisdemeanorUnspecified,
+            isCitationEligible: true, statuteCode: statuteCode, statuteCitation: statuteCitation);
+        db.Charges.Add(charge);
+        await db.SaveChangesAsync();
+        return charge.Id;
+    }
+
     /// <summary>Test arrangement only: adds an active Texas charge to an agency's catalogue; its id.</summary>
     public async Task<Guid> AddChargeAsync(Guid agencyId, string description = "Test charge", bool active = true)
     {
@@ -439,6 +493,32 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         command.CommandText = $"UPDATE {table} SET LockedAtUtc = '2000-01-01 00:00:00' WHERE upper(Id) = upper($id) AND LockedByUserId IS NOT NULL";
         command.Parameters.AddWithValue("$id", recordId.ToString());
         Assert.Equal(1, await command.ExecuteNonQueryAsync());
+    }
+
+    /// <summary>Test arrangement only: gives a name a home address in the Master Location Index.</summary>
+    public async Task SetNamePrimaryLocationAsync(Guid nameId, Guid locationId)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE Names SET PrimaryLocationId = upper($location) WHERE upper(Id) = upper($id)";
+        command.Parameters.AddWithValue("$id", nameId.ToString());
+        command.Parameters.AddWithValue("$location", locationId.ToString());
+        Assert.Equal(1, await command.ExecuteNonQueryAsync());
+    }
+
+    /// <summary>
+    /// Test arrangement only: soft-deletes a citation's row directly, as a delete made before only drafts could be
+    /// deleted left an issued one, and takes it out of the citation list's read model, as the delete's projection does.
+    /// </summary>
+    public async Task SoftDeleteCitationRowAsync(Guid citationId)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE Citations SET IsDeleted = 1 WHERE upper(Id) = upper($id); DELETE FROM CitationReadModels WHERE upper(Id) = upper($id)";
+        command.Parameters.AddWithValue("$id", citationId.ToString());
+        Assert.True(await command.ExecuteNonQueryAsync() >= 1);
     }
 
     /// <summary>Test arrangement only: soft-deletes a location in the table, as the delete command would.</summary>

@@ -49,7 +49,7 @@ public static class NibrsRules
 {
     private const NibrsFindingSeverity E = NibrsFindingSeverity.Error;
     private const NibrsFindingSeverity W = NibrsFindingSeverity.Warning;
-    private const NibrsRuleSource Rms = NibrsRuleSource.Rms;
+    private const NibrsRuleSource Rms = NibrsRuleSource.Rms, Dps = NibrsRuleSource.TexasDps;
 
     public static readonly IReadOnlyList<NibrsRule> All =
     [
@@ -159,6 +159,61 @@ public static class NibrsRules
         new("1741", W, "Group B", "DE 47", "Age 99 means over 98, not unknown."),
         new("1751", W, "Group B", "DE 47", "An age range of 01 to 98 or 99 says nothing."),
         new("RMS-003", W, "Group B", "DE 45, Segment 6", "The arrest offense is Group A, but no linked incident reports a Group A offense yet.", Rms),
+
+        // Texas DPS addendum (roadmap 1.2, specification section 3): only when the agency's state
+        // profile has the Texas NIBRS addendum (StateProfile.HasTexasNibrsAddendum).
+        new("T-203", E, "Offense", "DE 6", "36B Statutory Rape is not reportable in Texas.", Dps),
+        new("T-208", E, "Offense", "DE 9", "Every offense in a Texas incident has the same location type.", Dps),
+        new("T-221", E, "Offense", "DE 13", "The weapon cannot be 99 = None for this offense.", Dps),
+        new("T-285", E, "Offense", "DE 13", "Extortion/Blackmail (210) is reported with weapon 99 = None.", Dps),
+        new("T-451", E, "Victim", "DE 6, 26", "An incest (36A) victim cannot be under 17.", Dps),
+        new("T-473", E, "Victim", "DE 35", "VO = Victim Was Offender is not used for 11A, 11B, 11C or 11D.", Dps),
+        new("T-484", E, "Victim", "DE 6, 13, 33", "13A with personal weapons (40) cannot have injury N or M.", Dps),
+        new("T-486", E, "Victim", "DE 6, 35", "The relationship for incest (36A) is PA, SP, SB, CH, SC, GP, GC or OF.", Dps),
+        new("T-487", E, "Victim", "DE 6, 25", "A robbery (120) has at least one individual victim.", Dps),
+        new("T-551", E, "Offender", "DE 6, 37", "An incest (36A) offender cannot be under 17.", Dps),
+        new("T-1920", W, "Offense", "DE 8A", "Bias 99 = Unknown is resubmitted after investigation as 88 or a bias code.", Dps),
+        new("T-1921", W, "Offense", "DE 8A", "More than one bias code: check they are right.", Dps),
+
+        // Texas Segment 8: family violence (T2).
+        new("T-844", E, "Family violence", "T2, DE 35", "Family violence is Y, but no victim has a family relationship to an offender.", Dps),
+        new("T-845", E, "Family violence", "T2, DE 35", "Family violence is N, but a relationship is a family relationship.", Dps),
+        new("T-846", E, "Family violence", "T2, DE 6", "Family violence is Y, but no offense is one DPS collects for family violence.", Dps),
+        new("T-850", E, "Family violence", "T2, DE 35", "A relationship is OK (or CO): say whether this is family violence.", Dps),
+        new("T-1863", W, "Family violence", "T2, DE 35", "OK with family violence Y is only for roommates.", Dps),
+
+        // Texas Segment 9: sexual assault.
+        new("RMS-010", E, "Sexual assault", "Seg 9 victim, DE 23, 25", "A line without 03, 06 or 08 names a victim that is not an individual victim of this incident.", Rms),
+        new("RMS-011", E, "Sexual assault", "Seg 9 offender, DE 36", "A line without 03, 06 or 08 names an offender that is not on this incident.", Rms),
+        new("T-915", E, "Sexual assault", "Seg 9, DE 26", "Indecency with a child (02, 03): the victim is under 17.", Dps),
+        new("T-916", E, "Sexual assault", "Seg 9, DE 26", "Sexual performance by a child (06): the victim is under 18.", Dps),
+        new("T-928", E, "Sexual assault", "Seg 9, DE 6", "Sexual assault or aggravated sexual assault (04, 05) needs 11A, 11B or 11C on the incident.", Dps),
+        new("T-929", E, "Sexual assault", "Seg 9, DE 6", "Sexual performance by a child (06) needs 370 on the incident.", Dps),
+        new("T-939", E, "Sexual assault", "Seg 9 extended", "03, 06, 08: the victim's and offender's age, sex and race are required.", Dps),
+        new("T-940", E, "Sexual assault", "Seg 9 extended", "03, 06, 08: the weapon is required.", Dps),
+        new("T-942", E, "Sexual assault", "Seg 9", "With no Group A offense on the incident, the only codes allowed are 03 and 08.", Dps),
+        new("T-951", E, "Sexual assault", "Seg 9", "07 and 08 cannot both be on one line.", Dps),
+        new("T-952", E, "Sexual assault", "Seg 9 extended", "03, 06, 08: the injury is required.", Dps),
+        new("T-953", E, "Sexual assault", "Seg 9 extended", "03, 06, 08: the location is required.", Dps),
+        new("T-954", E, "Sexual assault", "Seg 9 extended", "03, 06, 08: offender suspected of using is required.", Dps),
+        new("T-955", E, "Sexual assault", "Seg 9 extended", "03, 06, 08: the bias motivation is required.", Dps),
+        new("T-958", E, "Sexual assault", "Seg 9, DE 35", "Each line has a relationship between its victim and offender.", Dps),
+        new("T-980", E, "Sexual assault", "Seg 9, DE 6", "A victim of 11A, 11B or 11C needs a line with 01, 04 or 05.", Dps),
+        new("T-981", E, "Sexual assault", "Seg 9, DE 6, 26", "A victim of 11D under 17 needs a line with 01, 02 or 07.", Dps),
+        new("T-982", E, "Sexual assault", "Seg 9, DE 6, 26", "A victim of 11D aged 17 or older needs a line with 01 or 07.", Dps),
+        new("T-983", E, "Sexual assault", "Seg 9, DE 6", "A victim of 11C needs a line with 01, 04, 05 or 09.", Dps),
+        new("T-985", E, "Sexual assault", "Seg 9 extended, DE 9", "The extended location matches the offenses' location type.", Dps),
+        new("T-990", E, "Sexual assault", "Seg 9 extended, DE 8A", "The extended bias matches the bias on the related Group A offense.", Dps),
+        new("T-1864", W, "Sexual assault", "Seg 9", "The victim is the offender's parent and less than 15 years older.", Dps),
+        new("T-1865", W, "Sexual assault", "Seg 9", "The victim is the offender's child and less than 15 years younger.", Dps),
+        new("T-1866", W, "Sexual assault", "Seg 9", "The victim is the offender's spouse or ex-spouse and under 14.", Dps),
+        new("T-1867", W, "Sexual assault", "Seg 9", "The victim is the offender's sibling or stepsibling with an age difference of 18 years or more.", Dps),
+        new("T-1868", W, "Sexual assault", "Seg 9", "The victim is the offender's grandchild or stepchild and older than the offender.", Dps),
+        new("T-1869", W, "Sexual assault", "Seg 9", "The victim is the offender's grandparent or stepparent and younger than the offender.", Dps),
+        new("T-1870", W, "Sexual assault", "Seg 9", "The offender is 10 or younger.", Dps),
+        new("T-1873", W, "Sexual assault", "DE 6, 26", "Human trafficking (64A) with a victim under 14 may also be continuous sexual abuse (01).", Dps),
+        new("T-1923", W, "Sexual assault", "Seg 9", "The offender is 00 = Unknown or has unknown demographics.", Dps),
+        new("T-1924", W, "Sexual assault", "Seg 9", "Continuous sexual abuse (01) needs a victim under 14 or a disabled person.", Dps),
     ];
 
     private static readonly Dictionary<string, NibrsRule> ByNumber = All.ToDictionary(r => r.Number);

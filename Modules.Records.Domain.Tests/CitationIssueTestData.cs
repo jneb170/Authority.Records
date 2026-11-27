@@ -26,6 +26,9 @@ internal static class CitationIssueTestData
     /// <summary>Gives the citation a court and issues it with complete facts under the default policy.</summary>
     public static void IssueComplete(this Citation citation, IModificationContext context)
     {
+        // Issuing needs the citation's lock (1.25 slice C).
+        if (!citation.IsLocked)
+            citation.AcquireLock(context, TimeSpan.FromMinutes(15));
         if (citation.CourtId is null)
             citation.UpdateDetails(citation.Description, citation.IssueDate, Guid.NewGuid(), citation.CitationNum, citation.DefendantNameId, context);
 
