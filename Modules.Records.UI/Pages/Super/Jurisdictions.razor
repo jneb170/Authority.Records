@@ -147,7 +147,14 @@ else
         if (string.IsNullOrWhiteSpace(_formName)) { _error = "Name is required."; return; }
 
         if (_editId.HasValue)
-            await JurisdictionService.UpdateAsync(_editId.Value, _formName.Trim(), _formState.Trim(), _formCode.Trim());
+        {
+            var (updated, error) = await JurisdictionService.UpdateAsync(_editId.Value, _formName.Trim(), _formState.Trim(), _formCode.Trim());
+            if (!updated)
+            {
+                _error = error;
+                return;
+            }
+        }
         else
             await JurisdictionService.CreateAsync(_formName.Trim(), _formState.Trim(), _formCode.Trim());
 
