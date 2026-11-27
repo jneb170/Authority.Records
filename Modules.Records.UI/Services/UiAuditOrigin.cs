@@ -30,7 +30,7 @@ public sealed class UiAuditOrigin(
     AuthenticationStateProvider? authentication = null) : IAuditOrigin
 {
     /// <summary>The claim naming the signed-in session (issued at sign-in, roadmap 1.4 D16).</summary>
-    public const string SessionIdClaim = "sid";
+    public const string SessionIdClaim = AuditClaims.SessionId;
 
     private (string Source, string? Address, string? Session)? _captured;
 

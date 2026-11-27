@@ -22,7 +22,7 @@ public sealed class LinkChargeToIncidentHandler : IRequestHandler<LinkChargeToIn
         var jurisdictionId = _tenantProvider.GetJurisdictionId();
         var userId = _tenantProvider.GetUserId();
 
-        _ = await _dbContext.Incidents.FirstOrDefaultAsync(i => i.Id == request.IncidentId, cancellationToken)
+        var incident = await _dbContext.Incidents.AsNoTracking().FirstOrDefaultAsync(i => i.Id == request.IncidentId, cancellationToken)
             ?? throw new InvalidOperationException("Incident not found.");
 
         var charge = await _dbContext.Charges.FirstOrDefaultAsync(c => c.Id == request.ChargeId, cancellationToken)
@@ -39,6 +39,7 @@ public sealed class LinkChargeToIncidentHandler : IRequestHandler<LinkChargeToIn
             return;
 
         await ChargeAvailability.EnsureOfferedAsync(_dbContext, _tenantProvider.GetAgencyId(), [charge], cancellationToken);
+        await ChargeAvailability.EnsureInEffectAsync(_dbContext, incident, [charge], cancellationToken);
 
         _dbContext.IncidentChargeLinks.Add(new IncidentChargeLink(jurisdictionId, request.IncidentId, request.ChargeId, userId));
         await _dbContext.SaveChangesAsync(cancellationToken);

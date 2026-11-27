@@ -603,6 +603,28 @@
       "CaseQueue": {
         "type": "integer"
       },
+      "ChangeInvolvementRoleRequest": {
+        "properties": {
+          "involvedOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "roleId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "roleId"
+        ],
+        "type": "object"
+      },
       "ChargeDto": {
         "properties": {
           "agencyId": {
@@ -2312,6 +2334,57 @@
         ],
         "type": "object"
       },
+      "CreatePropertyItemCommand": {
+        "properties": {
+          "details": {
+            "$ref": "#/components/schemas/PropertyItemDetailsInput"
+          },
+          "notDuplicateReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reviewedMatchItemIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "details"
+        ],
+        "type": "object"
+      },
+      "CreatePropertyItemResult": {
+        "properties": {
+          "crossReferences": {
+            "items": {
+              "$ref": "#/components/schemas/PropertyMatchCandidateDto"
+            },
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "recordNumber",
+          "crossReferences"
+        ],
+        "type": "object"
+      },
       "CreateRecordNarrativeRequest": {
         "properties": {
           "content": {
@@ -2607,6 +2680,48 @@
           "nameType",
           "lastOrBusinessName"
         ],
+        "type": "object"
+      },
+      "FindPropertyMatchesQuery": {
+        "properties": {
+          "excludePropertyItemId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "gunMakeCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "make": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ownerAppliedNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "propertyDescriptionCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "serialNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
         "type": "object"
       },
       "IFormFile": {
@@ -3281,6 +3396,156 @@
         "required": [
           "page",
           "hiddenArchivedCount"
+        ],
+        "type": "object"
+      },
+      "InvolvementDto": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "indexEntryId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "indexType": {
+            "type": "string"
+          },
+          "involvedOn": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "linkedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "ownerId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "ownerNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ownerRecordNumber": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "ownerType": {
+            "type": "string"
+          },
+          "roleId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "roleLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "roleValue": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sequenceNumber": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "indexType",
+          "indexEntryId",
+          "ownerType",
+          "ownerId",
+          "ownerRecordNumber",
+          "ownerNumber",
+          "roleId",
+          "roleValue",
+          "roleLabel",
+          "sequenceNumber",
+          "involvedOn",
+          "linkedAtUtc"
+        ],
+        "type": "object"
+      },
+      "InvolvementIdResponse": {
+        "properties": {
+          "involvementId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "involvementId"
+        ],
+        "type": "object"
+      },
+      "LinkPropertyRequest": {
+        "properties": {
+          "facts": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReportPropertyFactsInput"
+              }
+            ]
+          },
+          "involvedOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "propertyItemId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "roleId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "propertyItemId",
+          "roleId"
+        ],
+        "type": "object"
+      },
+      "LinkPropertyResponse": {
+        "properties": {
+          "involvementId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "linkedToExisting": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "involvementId",
+          "linkedToExisting"
         ],
         "type": "object"
       },
@@ -4963,6 +5228,47 @@
         ],
         "type": "object"
       },
+      "PagedResultOfPropertyItemListItemDto": {
+        "properties": {
+          "firstItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PropertyItemListItemDto"
+            },
+            "type": "array"
+          },
+          "lastItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalPages": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "totalCount",
+          "pageNumber",
+          "pageSize"
+        ],
+        "type": "object"
+      },
       "PagedResultOfReviewQueueItemDto": {
         "properties": {
           "firstItemNumber": {
@@ -5258,6 +5564,477 @@
         },
         "type": "object"
       },
+      "PropertyItemDetailsInput": {
+        "properties": {
+          "articleTypeCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "barrelLength": {
+            "format": "double",
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "caliber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "color": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "finish": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "gunMakeCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "gunTypeCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "importer": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isIdentifiable": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "make": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "model": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ownerAppliedNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "propertyDescriptionCode": {
+            "type": "string"
+          },
+          "serialNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "serialNumberState": {
+            "type": "string"
+          },
+          "size": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "PropertyItemDto": {
+        "properties": {
+          "articleTypeCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "articleTypeLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "barrelLength": {
+            "format": "double",
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "caliber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "color": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "createdAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "createdBy": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "enteredByYourAgency": {
+            "type": "boolean"
+          },
+          "finish": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "gunMakeCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "gunMakeLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "gunTypeCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "gunTypeLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "importer": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isIdentifiable": {
+            "type": "boolean"
+          },
+          "isLocked": {
+            "type": "boolean"
+          },
+          "lockedByUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "make": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "model": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ownerAppliedNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "propertyDescriptionCode": {
+            "type": "string"
+          },
+          "propertyDescriptionLabel": {
+            "type": "string"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "reportedStolenBy": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "serialNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "serialNumberNormalized": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "serialNumberState": {
+            "type": "string"
+          },
+          "size": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "recordNumber",
+          "propertyDescriptionCode",
+          "propertyDescriptionLabel",
+          "isIdentifiable",
+          "articleTypeCode",
+          "articleTypeLabel",
+          "make",
+          "model",
+          "serialNumberState",
+          "serialNumber",
+          "serialNumberNormalized",
+          "ownerAppliedNumber",
+          "color",
+          "size",
+          "description",
+          "gunTypeCode",
+          "gunTypeLabel",
+          "gunMakeCode",
+          "gunMakeLabel",
+          "caliber",
+          "barrelLength",
+          "finish",
+          "importer",
+          "isLocked",
+          "lockedByUserId",
+          "enteredByYourAgency",
+          "createdBy",
+          "createdAtUtc"
+        ],
+        "type": "object"
+      },
+      "PropertyItemListItemDto": {
+        "properties": {
+          "articleTypeCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "color": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "isIdentifiable": {
+            "type": "boolean"
+          },
+          "isLocked": {
+            "type": "boolean"
+          },
+          "make": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "model": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "propertyDescriptionCode": {
+            "type": "string"
+          },
+          "propertyDescriptionLabel": {
+            "type": "string"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "serialNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "serialNumberState": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "recordNumber",
+          "propertyDescriptionCode",
+          "propertyDescriptionLabel",
+          "isIdentifiable",
+          "articleTypeCode",
+          "make",
+          "model",
+          "serialNumberState",
+          "serialNumber",
+          "color",
+          "isLocked"
+        ],
+        "type": "object"
+      },
+      "PropertyMatchCandidateDto": {
+        "properties": {
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/MatchEvidenceDto"
+            },
+            "type": "array"
+          },
+          "hasConflicts": {
+            "type": "boolean"
+          },
+          "make": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "model": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "propertyDescriptionCode": {
+            "type": "string"
+          },
+          "propertyDescriptionLabel": {
+            "type": "string"
+          },
+          "propertyItemId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "reportedStolenBy": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "score": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "strength": {
+            "$ref": "#/components/schemas/MatchStrength"
+          }
+        },
+        "required": [
+          "propertyItemId",
+          "recordNumber",
+          "propertyDescriptionCode",
+          "propertyDescriptionLabel",
+          "make",
+          "model",
+          "score",
+          "strength",
+          "hasConflicts",
+          "evidence"
+        ],
+        "type": "object"
+      },
+      "PropertySerialSearchRequest": {
+        "properties": {
+          "fragment": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "page": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "fragment"
+        ],
+        "type": "object"
+      },
       "ReasonRequest": {
         "properties": {
           "reason": {
@@ -5413,6 +6190,327 @@
           "canTakeOver",
           "takenOver"
         ],
+        "type": "object"
+      },
+      "ReportPropertyDrugLineDto": {
+        "properties": {
+          "drugTypeCode": {
+            "type": "string"
+          },
+          "drugTypeId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "measurementCode": {
+            "type": "string"
+          },
+          "measurementId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "quantity": {
+            "format": "double",
+            "type": [
+              "null",
+              "number"
+            ]
+          }
+        },
+        "required": [
+          "drugTypeId",
+          "drugTypeCode",
+          "quantity",
+          "measurementId",
+          "measurementCode"
+        ],
+        "type": "object"
+      },
+      "ReportPropertyDrugLineInput": {
+        "properties": {
+          "drugTypeId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "measurementId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "quantity": {
+            "format": "double",
+            "type": [
+              "null",
+              "number"
+            ]
+          }
+        },
+        "required": [
+          "drugTypeId",
+          "quantity",
+          "measurementId"
+        ],
+        "type": "object"
+      },
+      "ReportPropertyDto": {
+        "properties": {
+          "articleTypeCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "caliber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "color": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "copiedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "drugLines": {
+            "items": {
+              "$ref": "#/components/schemas/ReportPropertyDrugLineDto"
+            },
+            "type": "array"
+          },
+          "gunMakeCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "involvedOn": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "involvementId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "isIdentifiable": {
+            "type": "boolean"
+          },
+          "isValueUnknown": {
+            "type": "boolean"
+          },
+          "itemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "itemRecordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "locationId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "make": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "model": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nibrsLossType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ownerAppliedNumberAsMarked": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ownerNameId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "propertyDescriptionCode": {
+            "type": "string"
+          },
+          "propertyDescriptionLabel": {
+            "type": "string"
+          },
+          "propertyItemId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "quantity": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "remarks": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "roleId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "roleLabel": {
+            "type": "string"
+          },
+          "roleValue": {
+            "type": "string"
+          },
+          "sequenceNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "serialNumberAsMarked": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "serialNumberState": {
+            "type": "string"
+          },
+          "value": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "valueSourceId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "involvementId",
+          "propertyItemId",
+          "itemRecordNumber",
+          "itemNumber",
+          "roleId",
+          "roleValue",
+          "roleLabel",
+          "nibrsLossType",
+          "sequenceNumber",
+          "involvedOn",
+          "propertyDescriptionCode",
+          "propertyDescriptionLabel",
+          "isIdentifiable",
+          "articleTypeCode",
+          "make",
+          "model",
+          "serialNumberState",
+          "serialNumberAsMarked",
+          "ownerAppliedNumberAsMarked",
+          "color",
+          "description",
+          "gunMakeCode",
+          "caliber",
+          "quantity",
+          "value",
+          "isValueUnknown",
+          "valueSourceId",
+          "locationId",
+          "ownerNameId",
+          "remarks",
+          "drugLines",
+          "copiedAtUtc"
+        ],
+        "type": "object"
+      },
+      "ReportPropertyFactsInput": {
+        "properties": {
+          "drugLines": {
+            "items": {
+              "$ref": "#/components/schemas/ReportPropertyDrugLineInput"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "isValueUnknown": {
+            "type": "boolean"
+          },
+          "locationId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ownerNameId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "quantity": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "remarks": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "value": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "valueSourceId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
         "type": "object"
       },
       "ReturnReviewRequest": {
@@ -6776,6 +7874,63 @@
           "typeLabel",
           "parentId",
           "expectedVersion"
+        ],
+        "type": "object"
+      },
+      "UpdatePropertyItemDetailsResult": {
+        "properties": {
+          "changedFields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "crossReferences": {
+            "items": {
+              "$ref": "#/components/schemas/PropertyMatchCandidateDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "changedFields",
+          "crossReferences"
+        ],
+        "type": "object"
+      },
+      "UpdatePropertyItemRequest": {
+        "properties": {
+          "details": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PropertyItemDetailsInput"
+              }
+            ]
+          }
+        },
+        "required": [
+          "details"
+        ],
+        "type": "object"
+      },
+      "UpdateReportPropertyRequest": {
+        "properties": {
+          "facts": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReportPropertyFactsInput"
+              }
+            ]
+          }
+        },
+        "required": [
+          "facts"
         ],
         "type": "object"
       },
@@ -9954,6 +11109,250 @@
         ]
       }
     },
+    "/api/v1/incidents/{id}/property": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ReportPropertyDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The property on the incident, by item number then role: the report's copy of each item and what the report says about it",
+        "tags": [
+          "Property"
+        ]
+      },
+      "post": {
+        "description": "roleId is an item of the agency's PropertyInvolvementRole picklist. The same item in the same role again is a 200 with the existing entry's id and linkedToExisting, the entry unchanged and the facts sent not applied. An id in the body that is not there (the item, facts.locationId, facts.ownerNameId) is a 422. A stolen item later recovered is a second entry, in the Recovered role, with the date recovered. Refused on a voided incident; on an archived one only a recovery can be added.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkPropertyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkPropertyResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkPropertyResponse"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Put a property item on the incident in a role, with the report's facts; 201 with the entry's id",
+        "tags": [
+          "Property"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/property/{involvementId}": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "involvementId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Take the item off the incident (kept as history)",
+        "tags": [
+          "Property"
+        ]
+      },
+      "put": {
+        "description": "Replaces every fact in facts, drug lines included; a fact left out is cleared, and facts itself is required. An id in facts that is not there is a 422. The role and date change through PUT .../role.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "involvementId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateReportPropertyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Save what the incident says about the item: quantity, value, value source, place, owner, remarks, drug lines",
+        "tags": [
+          "Property"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/property/{involvementId}/refresh": {
+      "post": {
+        "description": "Refused once the incident is closed: it keeps what it was closed with.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "involvementId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Replace the incident's copy of the item with the item as it is now",
+        "tags": [
+          "Property"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/property/{involvementId}/role": {
+      "put": {
+        "description": "A role change moves the entry, with its facts and item number, to a new entry in the new role (a new id); a date change alone keeps the id. Stolen property cannot be moved to recovered: record the recovery as its own entry.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "involvementId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeInvolvementRoleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvolvementIdResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Change the item's role or date on the incident; 200 with the id of the entry that now holds it",
+        "tags": [
+          "Property"
+        ]
+      }
+    },
     "/api/v1/incidents/{id}/readiness": {
       "get": {
         "parameters": [
@@ -11978,6 +13377,544 @@
         ]
       }
     },
+    "/api/v1/property": {
+      "get": {
+        "description": "Every filter is optional. propertyDescriptionCode (NIBRS DE 15) and articleTypeCode (NCIC) are exact; make, model and descriptionContains are contains, ignoring case. ownerNameId lists the items your agency's reports name that owner on. identifiableOnly (default true) false adds your agency's own items that cannot be told apart, as an ownerNameId search always does. No serial or owner-applied number filter: search those with POST /property/matches or /property/serial-search. pageSize defaults to 50; over 200 is a 400.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "PropertyDescriptionCode",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ArticleTypeCode",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Make",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Model",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "DescriptionContains",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "IdentifiableOnly",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "OwnerNameId",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Descending",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Page",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "PageSize",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfPropertyItemListItemDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "One page of the jurisdiction's property index, filtered and sorted",
+        "tags": [
+          "Property"
+        ]
+      },
+      "post": {
+        "description": "A strong match with an existing item is a 409 (property.possible-duplicate) listing the candidates, under the agency's PropertyDuplicateMatch setting; send again naming every candidate in reviewedMatchItemIds, and with notDuplicateReason when reasonRequired. A role that may add property but not read the index gets the record number only, and a 409 with no candidates: someone who may read the index reviews the matches.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePropertyItemCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatePropertyItemResult"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Add an item to the property index (201 with its id, record number and cross-references)",
+        "tags": [
+          "Property"
+        ]
+      }
+    },
+    "/api/v1/property/matches": {
+      "post": {
+        "description": "A POST so that a serial or owner-applied number never travels in a URL. Needs a serial or owner-applied number of at least 4 letters and digits. Nothing is created or changed.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FindPropertyMatchesQuery"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PropertyMatchCandidateDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Search before create: existing items that may be the item described, best first, with the evidence",
+        "tags": [
+          "Property"
+        ]
+      }
+    },
+    "/api/v1/property/serial-search": {
+      "post": {
+        "description": "A POST so that the number never travels in a URL. Identifiable items only.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PropertySerialSearchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfPropertyItemListItemDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Items whose serial or owner-applied number contains a fragment (at least 4 letters and digits), newest first, paged",
+        "tags": [
+          "Property"
+        ]
+      }
+    },
+    "/api/v1/property/{id}": {
+      "delete": {
+        "description": "Refused while the item is on any agency's report.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Delete the item (it can be restored)",
+        "tags": [
+          "Property"
+        ]
+      },
+      "get": {
+        "description": "Who entered the item and when is given to the entering agency only. reportedStolenBy names the agencies that tell their neighbours they reported the item stolen.",
+        "operationId": "api.v1.property.get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PropertyItemDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "One property item",
+        "tags": [
+          "Property"
+        ]
+      },
+      "put": {
+        "description": "Replaces every field in details; a field left out is cleared. A match never refuses a save: when the serial, owner-applied number, make or description changed, the item's candidates come back as crossReferences. isIdentifiable is required. A role that may edit property but not read the index gets a 204.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePropertyItemRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdatePropertyItemDetailsResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Save the item's details (requires the lock while someone else may hold it); 200 with the fields that changed and the cross-references",
+        "tags": [
+          "Property"
+        ]
+      }
+    },
+    "/api/v1/property/{id}/cross-references": {
+      "get": {
+        "description": "Worked out now from the index, so a correction to either item shows at once. The candidates carry no numbers.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PropertyMatchCandidateDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The items in the index that may be the same item as this one, best first, with the evidence",
+        "tags": [
+          "Property"
+        ]
+      }
+    },
+    "/api/v1/property/{id}/lock": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Release the edit lock you hold",
+        "tags": [
+          "Property"
+        ]
+      },
+      "get": {
+        "description": "Who holds a live lock, whether you may take it over now, and who took your own lock over while they still hold it: the lock refusal's answers, read without taking, renewing or changing anything.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordLockResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The item's edit lock as it stands, without taking it",
+        "tags": [
+          "Property"
+        ]
+      },
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Acquire the item's edit lock",
+        "tags": [
+          "Property"
+        ]
+      }
+    },
+    "/api/v1/property/{id}/lock/renew": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Renew the edit lock you hold",
+        "tags": [
+          "Property"
+        ]
+      }
+    },
+    "/api/v1/property/{id}/lock/take-over": {
+      "post": {
+        "description": "Allowed where the agency's lock takeover setting includes one of your roles and you may edit property.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TakeOverRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Take over another user's live lock on the item, with the reason",
+        "tags": [
+          "Property"
+        ]
+      }
+    },
+    "/api/v1/property/{id}/reports": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/InvolvementDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Your agency's reports the item is on, newest first, with its role on each",
+        "tags": [
+          "Property"
+        ]
+      }
+    },
+    "/api/v1/property/{id}/restore": {
+      "post": {
+        "description": "While it was deleted the same item may have been entered again; the candidates say so. A role that may delete property but not read the index gets a 204.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PropertyMatchCandidateDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Restore a deleted item; 200 with its cross-references",
+        "tags": [
+          "Property"
+        ]
+      }
+    },
     "/api/v1/records/{type}/{id}/owning-unit": {
       "put": {
         "description": "type is incidents, arrests or citations. Needs records.write and the record type's write permission; refused (409) while another user has the record open. Audited on the record.",
@@ -12457,6 +14394,9 @@
     },
     {
       "name": "Locations"
+    },
+    {
+      "name": "Property"
     },
     {
       "name": "Lookups"

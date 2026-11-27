@@ -199,14 +199,17 @@ export function IncidentLinks({
   );
 }
 
-function IncidentSearch({
+/** The incident search (also the new-arrest screen's). */
+export function IncidentSearch({
   onChoose,
   isOnArrest,
   onActivity,
+  id = searchId,
 }: {
   onChoose: (i: IncidentRef) => void;
   isOnArrest: (id: string) => boolean;
   onActivity?: (() => void) | undefined;
+  id?: string;
 }) {
   const [text, setText] = useState('');
   // An SSN-shaped term is never sent: it would travel in the search's URL (searchTerm.ts).
@@ -214,12 +217,15 @@ function IncidentSearch({
   const term = useDebounced(blocked ? '' : text.trim());
   const { data, isFetching, error } = useQuery(incidentSearchQuery(term));
   // No results once the box is cleared (after a choice): the last search's results would reopen the list.
-  const items: IncidentResult[] = text.trim() && !blocked ? (data?.page.items ?? []) : [];
+  // A Voided incident is not offered: linking an arrest to one is refused (the conductor's ruling, 2026-11-27; the
+  // API track adds the domain rule and a search filter, which replaces this one). A refusal still shows on the section.
+  const items: IncidentResult[] =
+    text.trim() && !blocked ? (data?.page.items ?? []).filter((i) => i.status !== 'Voided') : [];
   const name = (i: IncidentResult) => i.details.incidentNum || `Incident ${i.recordNumber}`;
   return (
     <>
       <SearchComboBox<IncidentResult>
-        id={searchId}
+        id={id}
         label="Link an incident"
         description={
           blocked

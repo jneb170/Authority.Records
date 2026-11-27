@@ -202,6 +202,29 @@ public sealed class CitationIssueRequirementsTests
     }
 
     [Fact]
+    public void OnlyADraftThatWasNotIssued_IsDeleted_AndARestoreIsNotLimited()
+    {
+        // The owner's rule (2026-11-26): only a draft citation can be deleted, as only a draft incident can. A citation
+        // stays a draft once issued, so an issued one is refused too.
+        var draft = NewCitation();
+        draft.SoftDelete(Guid.NewGuid());
+        Assert.True(draft.IsDeleted);
+        Assert.Single(draft.DomainEvents.OfType<CitationSoftDeletedDomainEvent>());
+
+        var issued = NewCitation();
+        var holder = new UserModificationContext(Guid.NewGuid());
+        issued.UpdateDetails(issued.Description, IssuedAt, Guid.NewGuid(), issued.CitationNum, null, holder);
+        issued.AcquireLock(holder, TimeSpan.FromMinutes(15));
+        issued.Issue(holder, CitationIssueTestData.CompleteFacts(IssuedAt), CitationIssuePolicy.Default);
+        Assert.Equal("citation.delete.not-draft", Assert.Throws<DomainException>(() => issued.SoftDelete(holder.UserId)).Code);
+        Assert.False(issued.IsDeleted);
+        Assert.Empty(issued.DomainEvents.OfType<CitationSoftDeletedDomainEvent>());
+
+        draft.Restore(Guid.NewGuid());
+        Assert.False(draft.IsDeleted);
+    }
+
+    [Fact]
     public void Issue_Twice_IsRefused()
     {
         var citation = NewCitation();

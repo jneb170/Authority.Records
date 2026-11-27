@@ -42,7 +42,7 @@ public sealed class AuditBehavior<TRequest, TResponse>(
     where TRequest : notnull
 {
     /// <summary>How long an audit write may take before the read it records is refused.</summary>
-    public static readonly TimeSpan WriteTimeout = TimeSpan.FromSeconds(5);
+    public static readonly TimeSpan WriteTimeout = AuditWriteLimits.WriteTimeout;
 
     /// <summary>The most records one row lists: the largest export an agency may allow, so an export is named whole.</summary>
     public const int MaxSubjects = Modules.Records.Domain.Common.ConfigurationKeys.MaxExportMaxRows;

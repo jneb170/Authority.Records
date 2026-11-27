@@ -2,7 +2,7 @@
 
 This started as a proposal. **Steps 1 to 6 of the build order are now built** (see "What is
 built" below), and so are the NIBRS offense, victim and offender segments that clearance (7)
-waited for. Exceptional clearance (7) is built through roadmap 1.2 (`Documents/specs/1.2-nibrs-completion.md`); clearance by arrest through arrestee segments follows in that item. Check the repository before relying on any name in this file, and
+waited for. Exceptional clearance (7) is built through roadmap 1.2 (`Documents/specs/1.2-nibrs-completion.md`); so is clearance by arrest, derived from the arrestee segments of linked arrests and citations. Check the repository before relying on any name in this file, and
 follow `Documents/records-module-blueprint.md` and `Documents/feature-template.md` when
 turning a slice of it into a feature.
 
@@ -187,8 +187,9 @@ them (owned by the `nibrs-ucr-reporting` skill; see its "Applying this in Author
   never blocks a save. `NibrsOffenseFields` tells the screen which fields an offense uses.
 - Built for NIBRS since (roadmap 1.2): the Administrative Segment's exceptional clearance (DE 4,
   DE 5) on the incident, with errors 155, 557 and 558, and the closing disposition "Cleared by
-  exceptional means" that sets it. Not built yet: property (DE 14 to 22), arrestees (DE 40 to 52),
-  the export file, and running the check at approval.
+  exceptional means" that sets it; the arrestee segment (DE 40 to 52) from linked arrests and
+  citations, which clears the incident by arrest; and Group B arrest reports. Not built yet:
+  property (DE 14 to 22), the export file, and running the check at approval.
 
 ## Contents
 

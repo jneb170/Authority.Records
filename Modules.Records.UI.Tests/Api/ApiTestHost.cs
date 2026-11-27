@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -188,6 +189,21 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
             new NoDispatch());
         return await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.ToListAsync(
             db.AuditLogReadModels.Where(a => a.UserId == userId).OrderBy(a => a.OccurredOnUtc));
+    }
+
+    /// <summary>Test check only: every sign-in row (roadmap 1.4), any agency or none, oldest first.</summary>
+    public async Task<List<Modules.Records.Application.ReadModels.AuditLogReadModel>> AuthenticationRowsAsync()
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var db = new global::Shared.Infrastructure.Persistence.AppDbContext(
+            new Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<global::Shared.Infrastructure.Persistence.AppDbContext>()
+                .UseSqlite(connection).Options,
+            new FixedTenant(JurisdictionId, AgencyA),
+            new NoDispatch());
+        return await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.ToListAsync(
+            Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.IgnoreQueryFilters(db.AuditLogReadModels)
+                .Where(a => a.Category == AuditCategories.Authentication).OrderBy(a => a.OccurredOnUtc));
     }
 
     /// <summary>
@@ -472,6 +488,20 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         command.Parameters.AddWithValue("$id", nameId.ToString());
         command.Parameters.AddWithValue("$location", locationId.ToString());
         Assert.Equal(1, await command.ExecuteNonQueryAsync());
+    }
+
+    /// <summary>
+    /// Test arrangement only: soft-deletes a citation's row directly, as a delete made before only drafts could be
+    /// deleted left an issued one, and takes it out of the citation list's read model, as the delete's projection does.
+    /// </summary>
+    public async Task SoftDeleteCitationRowAsync(Guid citationId)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE Citations SET IsDeleted = 1 WHERE upper(Id) = upper($id); DELETE FROM CitationReadModels WHERE upper(Id) = upper($id)";
+        command.Parameters.AddWithValue("$id", citationId.ToString());
+        Assert.True(await command.ExecuteNonQueryAsync() >= 1);
     }
 
     /// <summary>Test arrangement only: soft-deletes a location in the table, as the delete command would.</summary>

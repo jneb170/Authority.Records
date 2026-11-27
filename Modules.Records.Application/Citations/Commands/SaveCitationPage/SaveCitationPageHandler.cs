@@ -1,3 +1,4 @@
+using Modules.Records.Application.Nibrs.Arrestees;
 using Modules.Records.Domain.Common;
 using Modules.Records.Application.Names.Merging;
 using Modules.Records.Application.Names.Profile;
@@ -62,6 +63,9 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
         // asks for it, and the save copies the name's details into the snapshot the citation then shows.
         if (request.DefendantNameId is { } newDefendant && newDefendant != citation.DefendantNameId && !_dbContext.Access.CanReadNames)
             throw new InvalidOperationException("Linked name not found.");
+
+        // Roadmap 1.2: the NIBRS arrestee fields follow this save's person, type and charges.
+        var nibrsRefill = await NibrsArresteeRefill.CaptureAsync(_dbContext, citation, cancellationToken);
 
         Name? name = null;
         if (request.DefendantNameId.HasValue)
@@ -297,6 +301,7 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
         if (besideChanged)
             citation.MarkContentChanged();
 
+        await nibrsRefill.ApplyAsync(_dbContext, citation, _modificationContext, cancellationToken, chargeIdsToAdd, chargeIdsToRemove);
         await _dbContext.SaveChangesAsync(cancellationToken);
     }
 

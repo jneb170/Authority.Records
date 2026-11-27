@@ -813,6 +813,17 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         var blank = await Problem.ReadAsync(await supervisor.PutAsync($"/api/v1/citations/{id}", complete), HttpStatusCode.BadRequest);
         Assert.Equal("An issued citation keeps its citation number.", blank.GetProperty("errors").GetProperty("CitationNum")[0].GetString());
         Assert.Equal(citationNum, (await JsonAsync(await supervisor.GetAsync($"/api/v1/citations/{id}"))).GetProperty("citationNum").GetString());
+
+        // Only a draft that was not issued is deleted (the owner's rule, as for incidents), whoever holds the lock.
+        Assert.Equal("citation.delete.not-draft", Problem.Code(await Problem.ReadAsync(
+            await supervisor.DeleteAsync($"/api/v1/citations/{id}"), HttpStatusCode.UnprocessableEntity)));
+        Assert.Equal(HttpStatusCode.OK, (await supervisor.GetAsync($"/api/v1/citations/{id}")).StatusCode);
+
+        // One deleted before the rule can still be brought back.
+        await host.SoftDeleteCitationRowAsync(id);
+        Assert.Equal(HttpStatusCode.NotFound, (await supervisor.GetAsync($"/api/v1/citations/{id}")).StatusCode);
+        var restored = await JsonAsync(await supervisor.PostAsync($"/api/v1/citations/{id}/restore"));
+        Assert.True(restored.GetProperty("isIssued").GetBoolean());
     }
 
     [Fact]

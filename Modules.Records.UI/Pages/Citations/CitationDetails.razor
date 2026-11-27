@@ -171,7 +171,7 @@ else if (_citation is not null)
     @if (_modifyMode)
     {
         @* Issuing and Delete are kept apart, and each asks for confirmation (#132). *@
-        <RecordActionBar StatusLabel="Citation status" ShowStatusActions="@(!_citation.IsIssued)" ShowDeleteActions="@_canDelete">
+        <RecordActionBar StatusLabel="Citation status" ShowStatusActions="@(!_citation.IsIssued)" ShowDeleteActions="@(_canDelete && !_citation.IsIssued)">
             <StatusActions>
                 <button class="btn btn-success btn-sm" @onclick="() => _showIssueConfirm = true">Issue Citation</button>
             </StatusActions>

@@ -19,6 +19,7 @@ public sealed class PropertyAuditRedactionTests
     private static PropertyItemDetailsInput Laptop() => new()
     {
         PropertyDescriptionCode = "07",
+        IsIdentifiable = true,
         Make = "Apple",
         SerialNumberState = PropertySerialStates.Known,
         SerialNumber = Serial,
