@@ -142,6 +142,10 @@ describe('LocationScreen', () => {
     await waitFor(() => expect(client.getQueryData(detail)).toEqual(newer));
 
     expect(street).toHaveValue('Main Street');
+    // The field the user did not touch shows what the other user saved.
+    await waitFor(() =>
+      expect(screen.getByRole('textbox', { name: /Common place name/ })).toHaveValue('Municipal Building'),
+    );
     expect(blocker.shouldBlock()).toBe(true);
 
     saveLocation.mockResolvedValue({ ...newer, streetAddress: 'Main Street', version: 'v3' });

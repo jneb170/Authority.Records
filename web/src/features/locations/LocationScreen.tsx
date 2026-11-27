@@ -14,6 +14,7 @@ import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ErrorSummary, Form, applyServerErrors, serverFieldKey } from '../../components/form';
+import { useEditBaseVersion, useRefreshFromRead } from '../../components/formRefresh';
 import { LockBadge } from '../../components/LockBadge';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
@@ -111,15 +112,12 @@ function LocationEditor({
   });
   const { control, handleSubmit, reset, formState, watch } = form;
 
-  // A fresh read of the record (after a save, on focus) replaces the values unless the user has unsaved edits. The
-  // version of the read the values come from is what a save expects to replace (expectedVersion): once the user has
-  // typed, a newer read no longer moves it, so a change someone else saved meanwhile is refused, not overwritten.
-  const baseVersion = useRef<string | null>(location.version ?? null);
-  useEffect(() => {
-    if (formState.isDirty) return;
-    reset(defaults);
-    baseVersion.current = location.version ?? null;
-  }, [defaults, formState.isDirty, reset, location.version]);
+  // A fresh read of the record (after a save, on focus) replaces every value the user has not edited, and keeps the
+  // edits and the dirty state (components/formRefresh.ts; toUpdateLocationRequest does the same for the save itself).
+  useRefreshFromRead(form, defaults);
+  // The version the edits on screen began from (#278), sent with the save as expectedVersion: once the user has typed,
+  // a newer read no longer moves it, so a change someone else saved meanwhile is refused, not overwritten.
+  const baseVersion = useEditBaseVersion(location.version, formState.isDirty);
   // Someone else saved the record after this edit began (409 concurrency): what was typed stays on screen, read only,
   // until the user asks for the newest version. Until then Modify is not offered: it would start from stale values.
   const [outdated, setOutdated] = useState(false);
@@ -159,7 +157,12 @@ function LocationEditor({
       try {
         const updated = await saveLocation(
           location.id,
-          toUpdateLocationRequest(values, location, (f) => Boolean(formState.dirtyFields[f]), baseVersion.current),
+          toUpdateLocationRequest(
+            values,
+            location,
+            (f) => Boolean(formState.dirtyFields[f]),
+            baseVersion.current ?? null,
+          ),
         );
         if (updated) queryClient.setQueryData(locationKeys.detail(location.id), updated);
         await queryClient.invalidateQueries({ queryKey: locationKeys.all });
