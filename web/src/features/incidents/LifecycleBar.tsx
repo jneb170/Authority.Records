@@ -68,13 +68,15 @@ export function LifecycleBar({
       const updated = await runLifecycle(incident.id, action.request, reason);
       if (updated) queryClient.setQueryData(incidentKeys.detail(incident.id), updated);
       // A deleted report has no readiness or review (the routes answer 404): show it deleted at once, so the readiness
-      // list unmounts, and drop those queries rather than refetch them.
+      // list unmounts and the review query turns off (both are enabled only for a report that is not deleted). They are
+      // not removed: removing a query that still has a mounted observer refetches it at once, before the re-render,
+      // and that request answers 404. In-flight reads are cancelled, and the invalidation below leaves both alone.
       if (action.id === 'delete') {
         queryClient.setQueryData(incidentKeys.detail(incident.id), (old: Incident | undefined) =>
           old ? { ...old, isDeleted: true } : old,
         );
-        queryClient.removeQueries({ queryKey: incidentKeys.readiness(incident.id) });
-        queryClient.removeQueries({ queryKey: incidentKeys.review(incident.id) });
+        await queryClient.cancelQueries({ queryKey: incidentKeys.readiness(incident.id) });
+        await queryClient.cancelQueries({ queryKey: incidentKeys.review(incident.id) });
       }
       if (['close', 'void', 'delete'].includes(action.id)) await onEditingEnded(action);
       await queryClient.invalidateQueries({
