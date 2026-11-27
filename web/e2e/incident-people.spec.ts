@@ -51,7 +51,7 @@ async function choosePersonAndRole(page: Page) {
   await people.getByRole('combobox', { name: /Person \(required\)/ }).focus();
   await page.keyboard.type('Reyes');
   const option = page.getByRole('option', { name: /Reyes/ }).first();
-  const chosen = ((await option.textContent()) ?? '').split('·')[0]!.trim();
+  const chosen = (((await option.textContent()) ?? '').split('·')[0] ?? '').trim();
   await option.click();
   await people.getByRole('button', { name: /Role/ }).click();
   const role = page.getByRole('option').first();
@@ -76,7 +76,7 @@ test('a person is added from the name index in a role, their row saved and read 
   await expect(search).toBeFocused();
   await page.keyboard.type('Reyes');
   const option = page.getByRole('option', { name: /Reyes/ }).first();
-  const chosen = ((await option.textContent()) ?? '').split('·')[0]!.trim();
+  const chosen = (((await option.textContent()) ?? '').split('·')[0] ?? '').trim();
   await option.click();
   await expect(people.getByText(`Person: ${chosen}`)).toBeVisible();
   await people.getByRole('button', { name: /Role/ }).click();

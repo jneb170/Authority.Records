@@ -10,7 +10,7 @@ import type { AgencySettings } from '../../api/agency';
 import { ApiProblem } from '../../api/problems';
 import type { CurrentUser } from '../../auth/session';
 import type { Incident } from './api';
-import type { PeopleRules, ReportPerson, ReportPersons } from './people';
+import type { PeopleRules, ReportPerson, ReportPersonSnapshot, ReportPersons } from './people';
 import { PeopleSection } from './PeopleSection';
 
 let persons: ReportPersons = { people: [], arrestees: [] };
@@ -161,7 +161,7 @@ describe('the people on the report', () => {
   it('lists each person by role and number, as the report copied them, opening their name record', async () => {
     persons = { people: [person()], arrestees: [] };
     show(none);
-    const card = (await screen.findByRole('heading', { name: 'Victim 1: Lee, Ann' })).closest('li')!;
+    const card = (await screen.findByRole('heading', { name: 'Victim 1: Lee, Ann' })).closest('li') as HTMLElement;
     expect(card).toHaveTextContent('Nov 20, 1990 (36)');
     expect(card).toHaveTextContent('Female / Asian');
     expect(card).toHaveTextContent('Statement takenYes');
@@ -267,7 +267,7 @@ describe('changing the people', () => {
             roleId: 'role-witness',
             roleLabel: 'Witness',
             sequenceNumber: 2,
-            snapshot: { ...person().snapshot!, displayName: 'Doe, John' },
+            snapshot: { ...(person().snapshot as ReportPersonSnapshot), displayName: 'Doe, John' },
           }),
         ],
         arrestees: [],
@@ -323,7 +323,9 @@ describe('changing the people', () => {
 
   it('saves the whole row, the server’s field errors on their fields', async () => {
     persons = {
-      people: [person({ snapshot: { ...person().snapshot!, dateOfBirth: null }, ageAtTime: null })],
+      people: [
+        person({ snapshot: { ...(person().snapshot as ReportPersonSnapshot), dateOfBirth: null }, ageAtTime: null }),
+      ],
       arrestees: [],
     };
     updatePerson
@@ -389,7 +391,7 @@ describe('changing the people', () => {
     await screen.findByRole('heading', { name: 'Victim 2: Lee, Ann' });
     const refresh = screen.getAllByRole('button', { name: /Refresh from the name record/ });
     expect(refresh).toHaveLength(1);
-    await userEvent.click(refresh[0]!);
+    await userEvent.click(refresh[0] as HTMLElement);
     expect(refreshPerson).toHaveBeenCalledWith('inc-1', 'inv-2');
     expect(await screen.findByText("The report's copy of Lee, Ann now matches the name record.")).toBeInTheDocument();
   });
