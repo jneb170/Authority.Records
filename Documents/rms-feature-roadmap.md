@@ -524,7 +524,7 @@ recorded as the agency's responsibility.
 
 ### 1.6D PostgreSQL for production and the demo
 
-Effort M · Value 5 · Status: in progress, see the Progress checklist in `Documents/specs/1.6D-postgresql.md`. Done: the Npgsql provider can be selected (`DefaultDatabaseProvider=Postgres`), the model builds for PostgreSQL, and `Build & Test` runs it on a real server; the demo host has a PostgreSQL container beside the app, and `deploy/aws/deploy.sh` snapshots, rolls back and resets both SQLite files and PostgreSQL databases (rehearsed by `deploy/aws/test-deploy.sh`); the host starts on PostgreSQL (startup path, host tests and a query sweep, `scripts/run-local-demo.sh --postgres`, a browser smoke workflow). Still to do: the account import; SQLite in the demo; SQL Server supported; two SQLite-only branches in `AppDbContext` and `SqliteRecordNumberRepair` · Depends on: builds on decision D2
+Effort M · Value 5 · Status: in progress, see the Progress checklist in `Documents/specs/1.6D-postgresql.md`. Done: the Npgsql provider can be selected (`DefaultDatabaseProvider=Postgres`), the model builds for PostgreSQL, and `Build & Test` runs it on a real server; the demo host has a PostgreSQL container beside the app, and `deploy/aws/deploy.sh` snapshots, rolls back and resets both SQLite files and PostgreSQL databases (rehearsed by `deploy/aws/test-deploy.sh`); the host starts on PostgreSQL (startup path, host tests and a query sweep, `scripts/run-local-demo.sh --postgres`, a browser smoke workflow); the account import from `auth.db` at the cutover (`LegacyAuthImport`). Still to do: SQLite in the demo; SQL Server supported; two SQLite-only branches in `AppDbContext` and `SqliteRecordNumberRepair` · Depends on: builds on decision D2
 
 **Plan.** `Documents/specs/1.6D-postgresql.md` has the pull requests in order with a
 Progress checklist, and the decisions taken.
@@ -764,7 +764,7 @@ searchable from the name index. Keep the data separable for intelligence retenti
 
 ### 1.18 Protection orders
 
-Effort M · Value 3 · Status: specified in `Documents/specs/1.18-protection-orders.md`; the order, its parties, status, confidential details and name merges built in the application layer (PR 2); history, HTTP API and React screens to come in the 2026-11 sprint · Depends on: none
+Effort M · Value 3 · Status: specified in `Documents/specs/1.18-protection-orders.md`; the order, its parties, status, confidential details and name merges (PR 2, #303) and its history (service, modifications, expiry changes, custody notices, terminations, related orders, demo data; PR 3) built in the application layer; HTTP API and React screens to come in the 2026-11 sprint · Depends on: none
 
 Protective orders and Texas magistrate's orders for emergency protection: protected and
 restrained persons, conditions, issuing court, dates, service, and expiry. Shown on both
@@ -874,7 +874,7 @@ as the Blazor UI.
 
 ### 1.26 Agency configuration and setup
 
-Effort L · Value 5 · Status: in progress (`Documents/specs/1.26-agency-configuration.md`). The settings catalog is built: every setting is declared once with its type, default, range and legal floor, unknown keys are refused, and a setting can be reset to its default. The Agency Settings page lists every setting by area with Default, Changed and reset, and `/api/v1/configuration/settings` serves the same. The settings export to a file and import from one, previewed row by row and applied all or nothing (`/api/v1/configuration/export` and `/import`), picklists and customised roles included (official code tables never imported; no role gains a permission its importer lacks); new-agency setup is next. Editable picklists. · Depends on: nothing to build; later stage with 1.3R (the setup gains the roles and units steps)
+Effort L · Value 5 · Status: in progress (`Documents/specs/1.26-agency-configuration.md`). The settings catalog is built: every setting is declared once with its type, default, range and legal floor, unknown keys are refused, and a setting can be reset to its default. The Agency Settings page lists every setting by area with Default, Changed and reset, and `/api/v1/configuration/settings` serves the same. The settings export to a file and import from one, previewed row by row and applied all or nothing (`/api/v1/configuration/export` and `/import`), picklists and customised roles included (official code tables never imported; no role gains a permission its importer lacks). A jurisdiction admin sets up a new agency from the defaults on the Agencies page or `POST /api/v1/agencies` (state, time zone, clock and number formats checked against the state's rules; non-official picklists seeded; audited under the new agency); an agency's own Admin no longer can. The React setup wizard is next. Editable picklists. · Depends on: nothing to build; later stage with 1.3R (the setup gains the roles and units steps)
 
 **Why.** Configurability is only useful if an agency can find the settings, see the
 recommended value, and get started without configuring everything first. This item turns

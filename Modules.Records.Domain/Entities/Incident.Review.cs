@@ -65,6 +65,8 @@ public sealed partial class Incident
             LockedAtUtc    = null;
             AddDomainEvent(new LockReleasedDomainEvent<Incident>(Id, context.UserId));
         }
+        // An amended report is submitted for re-approval: the amendment it was changed under ends with the lock.
+        EndOpenAmendments(Clock.UtcNow);
 
         var review = new IncidentReview(Id, context.UserId, Clock.UtcNow, nibrsErrors, nibrsWarnings);
         _reviews.Add(review);
@@ -242,7 +244,12 @@ public sealed partial class Incident
             .MaxBy(r => r.SubmittedAtUtc);
         if (previous?.Outcome == ReviewOutcomes.Returned)
             return ReviewStatuses.Returned;
-        return Status == RecordStatus.Draft ? ReviewStatuses.NotSubmitted : ReviewStatuses.Reopened;
+        if (Status == RecordStatus.Draft)
+            return ReviewStatuses.NotSubmitted;
+        // An opened report in review was either reopened or amended after its last approval (PR 3): whichever came last.
+        return ApprovedAtUtc is { } approved && (ReopenedAtUtc is not { } reopened || approved > reopened)
+            ? ReviewStatuses.Amended
+            : ReviewStatuses.Reopened;
     }
 
     private void EnsureDecidable()

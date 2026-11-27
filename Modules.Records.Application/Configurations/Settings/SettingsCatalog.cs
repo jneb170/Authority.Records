@@ -384,6 +384,21 @@ public static class SettingsCatalog
             ToCanonical = Trim,
             Check = ChoiceCheck(ConfigurationKeys.ReportApprovalNibrsErrors, ReportApprovalNibrsModes.All),
         },
+        new()
+        {
+            Key = ConfigurationKeys.ReportAmendmentMode,
+            Area = SettingAreas.Incidents,
+            Title = "Changes after approval",
+            Description = "Changing an approved report records who changed it, when and why, with every change in the audit trail, " +
+                          "and the report stays approved. Sending an amended report back for approval comes with a later release.",
+            Kind = SettingKind.Choice,
+            // RequiresReapproval is offered once it acts (1.1 PR 3c): a setting that looks on but does nothing would be
+            // looser than the agency chose.
+            AllowedValues = Choices((ReportAmendmentModes.Audited, "Keep it approved; the audit trail records the change")),
+            DefaultFor = _ => ReportAmendmentModes.Default,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.ReportAmendmentMode, [ReportAmendmentModes.Audited]),
+        },
 
         // ---- Names ----
         new()
@@ -792,7 +807,9 @@ public static class SettingsCatalog
         Area = SettingAreas.Numbering,
         Title = title,
         Description = "How new numbers are written: yyyy or yy is the year, mm the month, dd the day, and one run of x the sequence, " +
-                      "zero-padded to its length. The year is required because the sequence restarts every year. Existing numbers never change.",
+                      "zero-padded to its length. The year is required because the sequence restarts every year. Existing numbers never change. " +
+                      "Keep a prefix or a separator such as a dash: a number of nine or ten bare digits looks like a social security or " +
+                      "telephone number, so the audit trail masks it wherever someone searches for it.",
         Kind = SettingKind.NumberFormat,
         DefaultFor = _ => defaultFormat,
         // Surrounding spaces would be written into every number (" 2026-000001").

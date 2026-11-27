@@ -94,6 +94,21 @@ public sealed class IncidentConfiguration : IEntityTypeConfiguration<Incident>
             r.Ignore(x => x.IsPending);
         });
         builder.Navigation(x => x.Reviews).HasField("_reviews").UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        // Amendments after approval (1.1 PR 3): who took the approved report for editing, when and why.
+        builder.Ignore(x => x.EditingNeedsAmendment);
+        builder.Ignore(x => x.ChangedAfterApproval);
+        builder.OwnsMany(x => x.Amendments, a =>
+        {
+            a.ToTable("IncidentAmendments");
+            a.WithOwner().HasForeignKey(x => x.IncidentId);
+            a.HasKey(x => x.Id);
+            a.Property(x => x.Id).ValueGeneratedNever();
+            a.HasIndex(x => new { x.IncidentId, x.StartedAtUtc });
+            a.Property(x => x.Reason).HasMaxLength(ReportReviewRules.MaxAmendmentReasonLength).IsRequired();
+            a.Ignore(x => x.IsEnded);
+        });
+        builder.Navigation(x => x.Amendments).HasField("_amendments").UsePropertyAccessMode(PropertyAccessMode.Field);
     }
 
     /// <summary>

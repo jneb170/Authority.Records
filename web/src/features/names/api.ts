@@ -1,7 +1,7 @@
 // Names over /api/v1/names (Modules.Records.UI/Api/NameApiEndpoints.cs). One query-key factory, so every mutation
 // invalidates exactly what it changed. A name in a response carries its SSN masked (***-**-1234); nothing here
 // unmasks or stores it.
-import { keepPreviousData, queryOptions } from '@tanstack/react-query';
+import { keepPreviousData, queryOptions, type QueryClient } from '@tanstack/react-query';
 import { api, unwrap } from '../../api/client';
 import type { components } from '../../api/schema.gen';
 
@@ -46,7 +46,24 @@ export const nameKeys = {
   list: (params: NameListParams, dobFrom: string | undefined, dobTo: string | undefined) =>
     ['names', 'list', params, dobFrom, dobTo] as const,
   detail: (id: string) => ['names', 'detail', id] as const,
+  /** Set once this screen deleted the name (`markNameDeleted`); never fetched. */
+  deleted: (id: string) => ['names', 'deleted', id] as const,
 };
+
+/** Records that this session deleted the name, before anything reads it again (`unlessDeleted`). */
+export const markNameDeleted = (queryClient: QueryClient, id: string) => {
+  // Kept for the session, never garbage-collected: a visit after leaving still says "Name not found" with no read.
+  queryClient.setQueryDefaults(nameKeys.deleted(id), { gcTime: Infinity });
+  queryClient.setQueryData(nameKeys.deleted(id), true);
+};
+
+/**
+ * For a read of one name that a deleted name answers with 404: `enabled` evaluated when a fetch is decided, from the
+ * cache, so a read set off in the same tick as the delete (an invalidation, a focus) is skipped too, where an
+ * `enabled` from the last render would let it through.
+ */
+export const unlessDeleted = (queryClient: QueryClient, id: string) => () =>
+  queryClient.getQueryData<boolean>(nameKeys.deleted(id)) !== true;
 
 /**
  * One page of names. `dobFrom` and `dobTo` are the date-of-birth bounds after the ages were turned into dates
@@ -84,10 +101,14 @@ export const nameListQuery = (params: NameListParams, dobFrom: string | undefine
     placeholderData: keepPreviousData,
   });
 
+/** One name, read outside the query cache (the profile's "Show the newest version"; `nameQuery` for the cache). */
+export const readName = (id: string, signal?: AbortSignal) =>
+  unwrap(() => api.GET('/api/v1/names/{id}', { signal, params: { path: { id } } }));
+
 export const nameQuery = (id: string) =>
   queryOptions({
     queryKey: nameKeys.detail(id),
-    queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/names/{id}', { signal, params: { path: { id } } })),
+    queryFn: ({ signal }) => readName(id, signal),
   });
 
 export type UpdateNameRequest = components['schemas']['UpdateNameRequest'];
@@ -99,19 +120,14 @@ export const saveName = (id: string, body: UpdateNameRequest) =>
 /** Deletes the name (it can be restored). Refused under another user's live lock (409). */
 export const deleteName = (id: string) => unwrap(() => api.DELETE('/api/v1/names/{id}', { params: { path: { id } } }));
 
-export type CreateNameRequest = components['schemas']['CreateNameRequest'];
-export type CreateNameResponse = components['schemas']['CreateNameResponse'];
-export type FindNameMatchesRequest = components['schemas']['FindNameMatchesRequest'];
-
-/** Creates a name: 201 with the new record, or 200 when the agency's automatic linking used an existing one. */
-export const createName = (body: CreateNameRequest) => unwrap(() => api.POST('/api/v1/names', { body }));
-
-/**
- * Search before create. A POST, so an SSN or licence number never travels in a URL; and not a query, so nothing of
- * it becomes a query-cache key or stays in the cache.
- */
-export const findMatches = (body: FindNameMatchesRequest, signal: AbortSignal) =>
-  unwrap(() => api.POST('/api/v1/names/matches', { body, signal }));
+// Create and the search before create are shared with other areas' "New name" dialogs.
+export {
+  createName,
+  findMatches,
+  type CreateNameRequest,
+  type CreateNameResponse,
+  type FindNameMatchesRequest,
+} from '../../api/names';
 
 export const nameLockRoutes = (id: string) => ({
   acquire: () => unwrap(() => api.POST('/api/v1/names/{id}/lock', { params: { path: { id } } })),

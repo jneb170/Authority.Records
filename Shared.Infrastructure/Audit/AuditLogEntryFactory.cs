@@ -5,6 +5,7 @@ using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Primitives;
 using Modules.Records.Domain.DomainEvents;
+using Modules.Records.Domain.ProtectionOrders;
 using Modules.Records.Domain.Entities;
 
 namespace Shared.Infrastructure.Audit;
@@ -220,6 +221,10 @@ internal static class AuditLogEntryFactory
             case IncidentReviewReturnedDomainEvent:
                 return new AuditLogMetadata("Information", "Incident", "ReviewReturned",
                     "Returned to the author with comments.");
+            // Amendments after approval (PR 3): the reason is the one text an amendment carries, as a void's is.
+            case IncidentAmendmentStartedDomainEvent started:
+                return new AuditLogMetadata("Information", "Incident", "AmendmentStarted",
+                    Truncate($"Amendment of the approved report started. Reason: {started.Reason}", AuditMessageMaxLength));
         }
 
         // The court appearance and the earlier-hearing demand live on the offense details, which raise no events of
@@ -232,6 +237,21 @@ internal static class AuditLogEntryFactory
         }
 
         // Settings changes name the key and both values, e.g. TimeZoneId (#125).
+        // Roadmap 1.26: setup lists what it applied, so the new agency's trail starts with it.
+        if (domainEvent is AgencySetUpDomainEvent setUp)
+        {
+            var agency = setUp.AgencyName is null ? "the agency" : $"{setUp.AgencyName} ({setUp.AgencyCode})";
+            var what = setUp.NewAgency
+                ? $"Agency {(setUp.AgencyName is null ? string.Empty : agency + " ")}set up from the defaults; the person who set it up was made a member"
+                : $"Missing defaults applied to {agency}";
+            var settings = setUp.SettingsWritten.Count == 0 ? "none" : string.Join(", ", setUp.SettingsWritten);
+            // A count, not the names: some forty picklists would run past the message's length.
+            return new AuditLogMetadata("Warning", "Configuration", "Created", Truncate(
+                $"{what}: state {setUp.State}, time zone {setUp.TimeZoneId}. Settings stored: {settings}. " +
+                $"{setUp.PicklistsSeeded.Count} picklist(s) given their default items. Every other setting follows its default.",
+                AuditMessageMaxLength));
+        }
+
         if (domainEvent is AgencyConfigurationSetDomainEvent set)
         {
             // Roadmap 1.26: a change made by importing a configuration file says so.
@@ -577,6 +597,25 @@ internal static class AuditLogEntryFactory
             case ProtectionOrderPartyNameMovedDomainEvent:
                 return new AuditLogMetadata("Information", "ProtectionOrder", "PartyNameMoved",
                     "Protection order party moved to another name by a name merge, unmerge or relink.");
+            case ProtectionOrderHistoryRecordedDomainEvent history:
+                var what = history.Kind switch
+                {
+                    ProtectionOrderHistoryKind.Service => "service entry",
+                    ProtectionOrderHistoryKind.Modification => "court modification",
+                    ProtectionOrderHistoryKind.ExpiryChange => "expiry change",
+                    ProtectionOrderHistoryKind.CustodyNotice => "custody notice",
+                    ProtectionOrderHistoryKind.Termination => "termination",
+                    ProtectionOrderHistoryKind.RelatedOrder => "related order link",
+                    _ => "incident and arrest links",
+                };
+                var done = history.Action switch
+                {
+                    ProtectionOrderHistoryAction.Withdrawn => "withdrawn",
+                    ProtectionOrderHistoryAction.Removed => "removed",
+                    _ => "recorded",
+                };
+                return new AuditLogMetadata("Information", "ProtectionOrder", $"{history.Kind}{history.Action}",
+                    $"Protection order {what} {done}.");
         }
 
         var eventName = type.Name.EndsWith("DomainEvent", StringComparison.Ordinal)

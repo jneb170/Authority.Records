@@ -193,6 +193,7 @@ internal static partial class DemoDataset
             await CompleteSeededCitationsSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             await DemoNibrs.EnsureSafelyAsync(sp, db, jurisdictionId, logger);
             await DemoProperty.EnsureSafelyAsync(sp, db, jurisdictionId, logger);
+            await DemoProtectionOrders.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             await ApplyDemoModulesSafelyAsync(sp, logger);
             return;
         }
@@ -213,9 +214,14 @@ internal static partial class DemoDataset
                 logger.LogWarning(ex, "Demo dataset: could not continue the incident number sequence.");
             }
 
-            await EnsureCasesSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
+            // The NIBRS segments and the property are part of the original reports, so they go in while the reports are
+            // drafts: an approved report changes only in an amendment (roadmap 1.1 PR 3), and the demo shows none. Then
+            // the reports are approved, closed or submitted, and the opened ones get their cases.
             await DemoNibrs.EnsureSafelyAsync(sp, db, jurisdictionId, logger);
             await DemoProperty.EnsureSafelyAsync(sp, db, jurisdictionId, logger);
+            await seeder.FinishAsync();
+            await EnsureCasesSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
+            await DemoProtectionOrders.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
 
             logger.LogInformation(
                 "Demo dataset seeded for agency {AgencyId}: {Locations} locations, {Names} names, {Incidents} incidents, {Arrests} arrests, {Citations} citations ({Failures} step(s) failed).",
@@ -765,6 +771,15 @@ internal static partial class DemoDataset
                 await Step($"citation {citation.Key}", () => CreateCitationAsync(citation));
 
             await ApplyLifecycleAsync();
+        }
+
+        /// <summary>
+        /// After the reports' content is in: approves, closes or submits them (<see cref="ApplyIncidentReviewAsync"/>),
+        /// then spreads the timestamps, so the approvals don't stamp every report with the start-up time (issue #99).
+        /// </summary>
+        public async Task FinishAsync()
+        {
+            await ApplyIncidentReviewAsync();
             await Step("backdate records", BackdateAsync);
             await Step("remove legacy sample records", RemoveLegacySampleRecordsAsync);
         }
@@ -1082,9 +1097,15 @@ internal static partial class DemoDataset
                 await Step($"finalize arrest {s.Key}", () => _sender.Send(new FinalizeArrestCommand(id)));
                 await Step($"close arrest {s.Key}", () => _sender.Send(new CloseArrestCommand(id)));
             }
+        }
 
-            // The demo agency reviews incident reports and allows self-approval (roadmap 1.1), so a seeded report
-            // is opened by submitting and approving it in one action; two drafts wait for a visitor's review.
+        /// <summary>
+        /// The demo agency reviews incident reports and allows self-approval (roadmap 1.1), so a seeded report is opened
+        /// by submitting and approving it in one action; two drafts wait for a visitor's review. Run once the reports'
+        /// content is in (the NIBRS segments and property), since an approved report changes only in an amendment.
+        /// </summary>
+        private async Task ApplyIncidentReviewAsync()
+        {
             foreach (var s in IncidentSeeds.Where(i => Incidents.ContainsKey(i.Key) && i.Status != RecordStatus.Draft))
             {
                 var id = Incidents[s.Key].Id;
