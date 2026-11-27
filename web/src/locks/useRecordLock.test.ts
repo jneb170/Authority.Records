@@ -282,10 +282,10 @@ describe('useRecordLock', () => {
         useRecordLock('incident:1', 600, { ...routes(), releaseUrl: '/api/v1/incidents/1/lock' }),
       );
       expect(incidents.result.current.takeOver).toBeTypeOf('function');
-      const citations = renderHook(() =>
-        useRecordLock('citation:1', 600, { ...routes(), releaseUrl: '/api/v1/citations/1/lock' }),
+      const cases = renderHook(() =>
+        useRecordLock('case:1', 600, { ...routes(), releaseUrl: '/api/v1/cases/1/lock' }),
       );
-      expect(citations.result.current.takeOver).toBeUndefined();
+      expect(cases.result.current.takeOver).toBeUndefined();
     });
 
     it('edits only after the record is read again, and releases on leaving like a lock it acquired', async () => {

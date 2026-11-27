@@ -9,6 +9,12 @@ public static class IncidentNibrsSegments
 
     /// <summary>The Administrative Segment's own fields, such as DE 2A Cargo Theft.</summary>
     public const string Administrative = "Administrative";
+
+    /// <summary>Texas DPS Segment 8's family violence indicator (T2), roadmap 1.2.</summary>
+    public const string TexasFamilyViolence = "TexasFamilyViolence";
+
+    /// <summary>A Texas DPS Segment 9 (sexual assault) line, roadmap 1.2.</summary>
+    public const string TexasSexualAssault = "TexasSexualAssault";
 }
 
 /// <summary>How a NIBRS segment of an incident changed.</summary>

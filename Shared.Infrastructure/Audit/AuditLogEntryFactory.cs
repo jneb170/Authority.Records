@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
@@ -266,6 +267,25 @@ internal static class AuditLogEntryFactory
         // A print or export of records (1.7): what, how, and the output number printed on the paper.
         if (domainEvent is RecordOutputRecordedDomainEvent output)
             return DescribeOutput(output);
+
+        // Records release (1.19): the request number and dates, never the requester's details or a victim's name.
+        switch (domainEvent)
+        {
+            case ReleaseRequestLoggedDomainEvent logged:
+                return new AuditLogMetadata("Information", "ReleaseRequest", "Logged",
+                    $"Records request {ReleaseRequests.FormatNumber(logged.Year, logged.Number)} logged, received {logged.ReceivedOn:MM/dd/yyyy}" +
+                    (logged.DueOn is { } due ? $", due {due:MM/dd/yyyy}." : "."));
+            case ReleaseRequestChangedDomainEvent changed:
+                return new AuditLogMetadata("Information", "ReleaseRequest", "Changed",
+                    Truncate($"Records request {ReleaseRequests.FormatNumber(changed.Year, changed.Number)}: {changed.What}.", AuditMessageMaxLength));
+            case VictimPseudonymRecordedDomainEvent recorded:
+                return new AuditLogMetadata("Warning", AuditSubjects.VictimPseudonym, "PseudonymRecorded",
+                    $"Victim pseudonym recorded ({VictimPseudonyms.Label(recorded.Basis)}; form received {recorded.FormReceivedOn:MM/dd/yyyy}).");
+            case VictimPseudonymWithdrawnDomainEvent:
+                return new AuditLogMetadata("Warning", AuditSubjects.VictimPseudonym, "PseudonymWithdrawn", "Victim pseudonym withdrawn.");
+            case VictimPseudonymChangedDomainEvent duty:
+                return new AuditLogMetadata("Information", AuditSubjects.VictimPseudonym, "PseudonymDuty", Truncate($"Victim pseudonym: {duty.What}.", AuditMessageMaxLength));
+        }
 
         if (domainEvent is AgencyPrintLogoChangedDomainEvent logo)
         {

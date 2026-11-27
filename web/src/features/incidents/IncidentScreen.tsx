@@ -49,7 +49,7 @@ import { LifecycleBar } from './LifecycleBar';
 import { lifecycleActions, readinessStep } from './lifecycle';
 import { NarrativesSection } from '../../components/NarrativesSection';
 import { incidentNarrativeOwner } from './incidentNarratives';
-import { incidentApproval } from './review/approval';
+import { incidentApproval, reviewGates } from './review/approval';
 import { ReadinessPanel } from './ReadinessPanel';
 import { ReviewSlot } from './review/ReviewSlot';
 import { StateBanners } from './StateBanners';
@@ -301,7 +301,8 @@ function IncidentEditor({
     retry: false,
   });
   const approval = incidentApproval(review);
-  const actions = lifecycleActions(incident, user, editing, heldByOther, approval);
+  const gates = reviewGates(review, incident);
+  const actions = lifecycleActions(incident, user, editing, heldByOther, gates);
 
   // Modify on an approved report asks why first (1.1 PR 3): the server says so (`modifyNeedsAmendment`), and the reason
   // opens an amendment that takes the lock in place of the plain acquire. The banner's Modify and the shortcut both go
@@ -530,7 +531,7 @@ function IncidentEditor({
         <ReadinessPanel
           ref={readinessRef}
           incidentId={incident.id}
-          next={readinessStep(incident, approval)}
+          next={readinessStep(incident, gates, editing)}
           targets={{
             OccurredOn: [fieldId(formId, 'occurredOn')],
             Location: [fieldId(formId, 'locationId'), 'incident-location'],
@@ -737,14 +738,17 @@ function IncidentEditor({
             <dd>{formatInstant(utcInstant(incident.updatedAtUtc), zone, clock)}</dd>
           </dl>
           {/* A new arrest from this report (/app/arrests/new?incident=, #311): it starts with this report as the primary
-              incident and comes back here. Offered with arrest.write; not on a deleted report (not found), nor a voided
-              one (the conductor's ruling of 2026-11-27, as the arrest's incident picker does). While the report waits
-              for review the link is refused (IncidentReviewFreeze, incident.review.pending), so the card says when it
-              can be added instead of offering a form that cannot be saved. */}
+              incident and comes back here. Offered with arrest.write; not on a deleted report (not found). A voided or
+              archived report takes no new arrest link (incident.link.voided, incident.link.archived, #317; the
+              conductor's ruling of 2026-11-27), nor one waiting for review (IncidentReviewFreeze,
+              incident.review.pending): the card says so instead of offering a form that cannot be saved. */}
           {hasPermission(user, Permissions.arrestWrite) &&
             !incident.isDeleted &&
-            !incident.isVoided &&
-            (incident.reviewStatus === 'Pending' ? (
+            (incident.isVoided ? (
+              <p className={styles.muted}>A voided report takes no new arrests.</p>
+            ) : incident.status === 'Archived' ? (
+              <p className={styles.muted}>An archived report takes no new arrests.</p>
+            ) : incident.reviewStatus === 'Pending' ? (
               <p className={styles.muted}>An arrest can be added to this report once its review is decided.</p>
             ) : (
               <Link className={styles.secondaryLink} to="/arrests/new" search={{ incident: incident.id }}>
