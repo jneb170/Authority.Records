@@ -6527,6 +6527,43 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                     b.ToTable("ReleaseCopies", (string)null);
                 });
 
+            modelBuilder.Entity("Modules.Records.Domain.Entities.ReleaseCopyFile", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("Content")
+                        .IsRequired()
+                        .HasColumnType("varbinary(max)");
+
+                    b.Property<Guid>("CopyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Length")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Sha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CopyId")
+                        .IsUnique();
+
+                    b.ToTable("ReleaseCopyFiles", (string)null);
+                });
+
             modelBuilder.Entity("Modules.Records.Domain.Entities.ReleaseRequest", b =>
                 {
                     b.Property<Guid>("Id")

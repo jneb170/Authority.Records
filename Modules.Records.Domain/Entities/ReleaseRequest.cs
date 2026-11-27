@@ -338,6 +338,8 @@ public sealed class ReleaseRequest : AggregateRoot, IMultiTenant, IAgencyOwned, 
     /// <summary>Notes on the request that a release copy was issued under it (written by the issue command).</summary>
     public void RecordCopyIssued(int copySequence, string outputNumber, DateOnly today, Guid byUserId, DateTime nowUtc)
     {
+        // A close that committed while the copy was being drawn wins: the copy is not saved under a closed request.
+        EnsureNotClosed();
         AddEntry(ReleaseRequests.CopyIssued, today, $"Release copy {copySequence}, output {outputNumber}.", byUserId, nowUtc);
         Changed($"release copy {copySequence} issued");
     }
@@ -350,12 +352,38 @@ public sealed class ReleaseRequest : AggregateRoot, IMultiTenant, IAgencyOwned, 
         Changed(userId is null ? "unassigned" : "assigned");
     }
 
-    /// <summary>Closes the request with its disposition and a summary of what was released.</summary>
-    public void Close(string disposition, string summary, Guid byUserId, DateTime nowUtc)
+    /// <summary>
+    /// A ruling is needed and not yet asked for (D8): an issued copy withholds something under a code that needs one,
+    /// and neither a ruling request nor a previous determination is recorded.
+    /// </summary>
+    public bool RulingOutstanding(bool issuedCopiesWithholdUnderRuling) =>
+        issuedCopiesWithholdUnderRuling && !RulingWasRequested && _entries.All(e => e.Kind != ReleaseRequests.PreviousDetermination);
+
+    /// <summary>The ruling was asked for after the law's date (Texas: the 10th business day, 552.301(b)), if one was.</summary>
+    public bool RulingRequestedLate =>
+        StatutoryDueOn is { } due && _entries.Any(e => e.Kind == ReleaseRequests.RulingRequestedEntry && e.OnDate > due);
+
+    /// <summary>
+    /// Closes the request with its disposition and a summary of what was released (D8). A request whose issued copies
+    /// withheld anything is not closed as released in full; while a ruling is outstanding it is closed only as
+    /// withdrawn; and where the state's law requires a ruling to withhold (Texas: Gov't Code 552.301(a)), closing as
+    /// withheld needs a ruling request or a previous determination on record. Withholding without one presumes the
+    /// information public (552.302).
+    /// </summary>
+    public void Close(string disposition, string summary, Guid byUserId, DateTime nowUtc, ReleaseClosingFacts facts = default)
     {
         EnsureNotClosed();
         if (!ReleaseRequests.Dispositions.Contains(disposition))
             throw new DomainException("release.disposition", $"'{disposition}' is not a disposition.");
+        if (disposition == ReleaseRequests.ReleasedInFull && facts.CopiesWithholdAnything)
+            throw new DomainException("release.disposition.withheld",
+                "An issued copy withholds information. Close the request as released in part.");
+        var rulingOnRecord = RulingWasRequested || _entries.Any(e => e.Kind == ReleaseRequests.PreviousDetermination);
+        if (disposition != ReleaseRequests.Withdrawn
+            && (RulingOutstanding(facts.CopiesWithholdUnderRuling)
+                || (disposition == ReleaseRequests.Withheld && facts.RulingRequiredToWithhold && !rulingOnRecord)))
+            throw new DomainException("release.ruling.needed",
+                "Information is withheld under an exception that needs a ruling. Record the ruling request or the previous determination relied on first.");
         var trimmed = Trim(summary, ReleaseRequests.SummaryMaxLength)
             ?? throw new DomainException("release.summary", "Say what was released or why nothing was.");
 

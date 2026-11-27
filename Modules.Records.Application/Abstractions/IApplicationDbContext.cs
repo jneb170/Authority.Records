@@ -63,6 +63,8 @@ public interface IApplicationDbContext
     /// <summary>Victim pseudonyms on incidents (1.19, CCP ch. 58).</summary>
     DbSet<VictimPseudonym> VictimPseudonyms { get; }
     DbSet<ReleaseCopy> ReleaseCopies { get; }
+    /// <summary>Issued release copies' files, stored as issued (1.19, D21).</summary>
+    DbSet<ReleaseCopyFile> ReleaseCopyFiles { get; }
     DbSet<NameInvolvement> NameInvolvements { get; }
     DbSet<LocationInvolvement> LocationInvolvements { get; }
     DbSet<PropertyInvolvement> PropertyInvolvements { get; }

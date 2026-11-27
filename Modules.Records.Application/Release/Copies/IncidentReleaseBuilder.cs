@@ -648,9 +648,10 @@ internal sealed class ReleaseProtections
             {
                 Guard.Pseudonym => new((ReleaseProtection.Withheld, null, "A victim pseudonym is on file: identifying details are withheld."), pseudonym),
                 Guard.Child => new((ReleaseProtection.Withheld, null, "A child at the time: identifying details are withheld."), null),
-                // An offender's own unknown age is already set above; a protected person's unknown age asks for the same.
-                _ => result._byInvolvement.GetValueOrDefault(x.Id)
-                     ?? new((ReleaseProtection.NeedsAgeConfirmation, key, "This person's age at the time is unknown: confirm they were not a child."), null),
+                // On the report in a role that protects a child, with no age known: the stricter question, with its own
+                // key, so a "not a juvenile" answer for an offender role (person.{id}) never answers it.
+                _ => new((ReleaseProtection.NeedsAgeConfirmation, key + ".child",
+                    "This person's age at the time is unknown: confirm they were not a child."), null),
             };
             result.AddPersonTerms(x.Snapshot?.LastOrBusinessName, x.Snapshot?.FirstName, x.Snapshot?.MiddleName, pseudonym);
             result.AddPhone(x.Snapshot?.Phone);

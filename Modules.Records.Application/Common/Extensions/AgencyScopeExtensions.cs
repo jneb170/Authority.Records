@@ -155,6 +155,16 @@ internal static class AgencyScopeExtensions
         => query.IgnoreQueryFilters([QueryFilterNames.SoftDelete]);
 
     /// <summary>
+    /// The active agency's release copies, read only to decide (roadmap 1.19, D8): whether an issued copy under a request
+    /// withholds under an exception that needs a ruling, whatever incidents the caller can see.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">Without an active agency: an empty read would look like no copy.</exception>
+    public static IQueryable<ReleaseCopy> ReadToDecide(this IQueryable<ReleaseCopy> query, RecordAccess access)
+        => access.AgencyId == Guid.Empty
+            ? throw new InvalidOperationException("Protections cannot be read without an active agency.")
+            : query.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).Where(x => x.AgencyId == access.AgencyId);
+
+    /// <summary>
     /// The active agency's victim pseudonyms in force or withdrawn, read only to decide a protection (roadmap 1.19):
     /// a pseudonym victim's name is substituted whatever the caller can read. Filter to those in force.
     /// </summary>
