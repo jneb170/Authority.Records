@@ -21,13 +21,36 @@ public sealed class PostgresProviderWiringTests
     [InlineData("postgres", DatabaseProvider.Postgres)]
     [InlineData("PostgreSQL", DatabaseProvider.Postgres)]
     [InlineData("Npgsql", DatabaseProvider.Postgres)]
-    [InlineData("", DatabaseProvider.SqlServer)]
-    [InlineData("Oracle", DatabaseProvider.SqlServer)]
+    [InlineData(" Postgres ", DatabaseProvider.Postgres)]
+    [InlineData("", DatabaseProvider.Postgres)]
+    [InlineData(null, DatabaseProvider.Postgres)]
     [InlineData("Sqlite", DatabaseProvider.Sqlite)]
-    [InlineData("SqlServer", DatabaseProvider.SqlServer)]
-    [InlineData(null, DatabaseProvider.SqlServer)]
+    [InlineData("sqlite", DatabaseProvider.Sqlite)]
     public void TheProvider_ComesFromDefaultDatabaseProvider(string? value, DatabaseProvider expected) =>
         Assert.Equal(expected, DatabaseProviderResolver.Resolve(Configuration(("DefaultDatabaseProvider", value))));
+
+    // SQL Server has no migration set since the cutover, so nothing would build or check its schema: refused, naming
+    // the item, rather than started on (spec section 9). Before the cutover an unknown value meant SQL Server too.
+    [Theory]
+    [InlineData("SqlServer")]
+    [InlineData("sqlserver")]
+    public void SqlServer_IsRefused_NamingTheRoadmapItem(string value)
+    {
+        var error = Assert.Throws<InvalidOperationException>(
+            () => DatabaseProviderResolver.Resolve(Configuration(("DefaultDatabaseProvider", value))));
+        Assert.Contains("1.6D", error.Message);
+        Assert.Contains("PostgresAppConnection", error.Message);
+    }
+
+    [Theory]
+    [InlineData("Oracle")]
+    [InlineData("MySql")]
+    public void AnUnknownProvider_IsRefused(string value)
+    {
+        var error = Assert.Throws<InvalidOperationException>(
+            () => DatabaseProviderResolver.Resolve(Configuration(("DefaultDatabaseProvider", value))));
+        Assert.Contains(value, error.Message);
+    }
 
     [Fact]
     public void EachContext_HasItsOwnConnectionString()

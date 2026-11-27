@@ -217,19 +217,11 @@ if (dbProvider == DatabaseProvider.Sqlite)
     using var scope = app.Services.CreateScope();
     await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.EnsureCreatedAsync();
     await scope.ServiceProvider.GetRequiredService<AuthDbContext>().Database.EnsureCreatedAsync();
-
-    // One-time, idempotent: renumber any records that were created with random
-    // RecordNumbers during the original SQLite cutover (ABS(RANDOM())) back into the
-    // short sequential range, then rebuild affected read models. No-op once clean.
-    var repairLogger = app.Services.GetRequiredService<ILoggerFactory>()
-        .CreateLogger(nameof(SqliteRecordNumberRepair));
-    await SqliteRecordNumberRepair.RepairAsync(app.Services, repairLogger);
 }
 else if (dbProvider == DatabaseProvider.Postgres)
 {
     // Roadmap 1.6D (Documents/specs/1.6D-postgresql.md). Waits for the server (on the demo host the app does not
-    // depend on the database container), then creates or migrates both databases: from the model until the
-    // PostgreSQL migration set exists at the cutover, by migrations from then on.
+    // depend on the database container), then creates the databases if they are missing and migrates both.
     await PostgresDatabaseStartup.PrepareAsync(
         app.Services,
         app.Configuration,
