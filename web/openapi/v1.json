@@ -9529,7 +9529,7 @@
         ]
       },
       "post": {
-        "description": "multipart/form-data with one file (JPEG, PNG or WebP, at most 5 MB, whose bytes are that type of image), makePrimary and capturedAt (an instant with its offset; now when left out). The first photo is the primary one. Answers the new photo's id and the gallery read back.",
+        "description": "multipart/form-data with one file (JPEG, PNG or WebP, at most 5 MB; stored as the type its bytes are), makePrimary and capturedAt (an instant with its offset; now when left out). The first photo is the primary one. Answers the new photo's id and the gallery read back. Needs the record's write permission (name.write or arrest.write).",
         "parameters": [
           {
             "in": "path",
@@ -14039,7 +14039,7 @@
     },
     "/api/v1/names/{id}/licence-address": {
       "post": {
-        "description": "A location already in the index with that street, unit, city and ZIP is used; otherwise one is created (locationCreated). State and country are the agency's picklist items, as the scan answers them.",
+        "description": "A location already in the index with that street, unit, city and ZIP is used; otherwise one is created (locationCreated), so it needs location.read and location.write too. State and country are the agency's picklist items, as the scan answers them.",
         "parameters": [
           {
             "in": "path",
@@ -14249,7 +14249,7 @@
         ]
       },
       "post": {
-        "description": "multipart/form-data with one file (JPEG, PNG or WebP, at most 5 MB, whose bytes are that type of image), makePrimary and capturedAt (an instant with its offset; now when left out). The first photo is the primary one. Answers the new photo's id and the gallery read back.",
+        "description": "multipart/form-data with one file (JPEG, PNG or WebP, at most 5 MB; stored as the type its bytes are), makePrimary and capturedAt (an instant with its offset; now when left out). The first photo is the primary one. Answers the new photo's id and the gallery read back. Needs the record's write permission (name.write or arrest.write).",
         "parameters": [
           {
             "in": "path",

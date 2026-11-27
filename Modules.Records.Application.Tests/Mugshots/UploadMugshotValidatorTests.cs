@@ -41,24 +41,34 @@ public sealed class UploadMugshotValidatorTests
     }
 
     /// <summary>
-    /// 1.25 PR 12b: the declared type is the client's word. A file that is not an image, or is another type than it
-    /// says (a PNG sent as a JPEG, an HTML page sent as a PNG), is refused, so nothing stored and served as an image is
-    /// anything else.
+    /// 1.25 PR 12b: the declared type is the client's word. A file that is not a JPEG, PNG or WebP image (an HTML page
+    /// sent as a PNG, a WAVE file in a RIFF wrapper) is refused, so nothing stored and served as an image is anything else.
     /// </summary>
     [Fact]
-    public void Validate_AFileThatDoesNotBeginAsItsDeclaredTypeDoes_IsInvalid()
+    public void Validate_AFileThatIsNotAnImage_IsInvalid()
     {
         foreach (var (contentType, content) in new (string, byte[])[]
                  {
                      ("image/jpeg", [1, 2, 3, 4]),
-                     ("image/jpeg", Png),
                      ("image/png", "<html><script>alert(1)</script></html>"u8.ToArray()),
+                     ("image/jpeg", "<svg xmlns=\"http://www.w3.org/2000/svg\"/>"u8.ToArray()),
                      ("image/webp", [.."RIFF"u8, 0, 0, 0, 0, .."WAVE"u8]),
                  })
         {
             var result = _validator.Validate(new UploadMugshotCommand(MugshotOwnerTypes.Name, Guid.NewGuid(), "photo", contentType, content));
             Assert.Contains(result.Errors, e => e.PropertyName == nameof(UploadMugshotCommand.Content));
         }
+    }
+
+    /// <summary>
+    /// A browser declares the type its file name says, which can be wrong: a PNG saved as .jpg is still an image, taken
+    /// and stored as the type its bytes are (the handler's <c>MugshotImages.DetectContentType</c>), 1.25 PR 12b review.
+    /// </summary>
+    [Fact]
+    public void Validate_AnImageDeclaredAsAnotherSupportedType_IsValid()
+    {
+        var result = _validator.Validate(new UploadMugshotCommand(MugshotOwnerTypes.Name, Guid.NewGuid(), "photo.jpg", "image/jpeg", Png));
+        Assert.True(result.IsValid, string.Join("; ", result.Errors));
     }
 
     [Fact]

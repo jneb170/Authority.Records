@@ -81,6 +81,44 @@ public sealed class NameLicenceApiTests(ApiTestHost host) : IClassFixture<ApiTes
         var again = await JsonAsync(await officer.PostAsync(path, new { street1 = street, city = "Austin", stateId = texas, postalCode = "78701" }));
         Assert.False(again.GetProperty("locationCreated").GetBoolean());
         Assert.Equal(added.GetProperty("locationRecordNumber").GetInt64(), again.GetProperty("locationRecordNumber").GetInt64());
+
+        // Only a card's capitals are cased: what someone typed in mixed case is kept as typed.
+        var typed = await JsonAsync(await officer.PostAsync(path, new { street1 = $"{Random.Shared.Next(100, 9999)} Elm St", city = "DeSoto", stateId = texas }));
+        var typedRow = Assert.Single(typed.GetProperty("profile").GetProperty("addresses").EnumerateArray(),
+            a => a.GetProperty("id").GetGuid() == typed.GetProperty("addressId").GetGuid());
+        Assert.Contains("DeSoto", typedRow.GetProperty("addressText").GetString());
+    }
+
+    /// <summary>
+    /// The card's address is found in the location index, or added to it (1.25 PR 12b review): a role without
+    /// location.read and location.write is refused before anything is looked up, for any name, and nothing is added.
+    /// </summary>
+    [Fact]
+    public async Task TheCardsAddress_NeedsTheLocationsPermissions()
+    {
+        var agency = Guid.NewGuid();
+        const string withoutWrite = RoleNames.Analyst;
+        const string withoutRead = RoleNames.Command;
+        await host.SetAgencyRolePermissionsAsync(agency, withoutWrite,
+            [Permissions.RecordsRead, Permissions.RecordsWrite, Permissions.NameRead, Permissions.NameWrite, Permissions.LocationRead]);
+        await host.SetAgencyRolePermissionsAsync(agency, withoutRead,
+            [Permissions.RecordsRead, Permissions.RecordsWrite, Permissions.NameRead, Permissions.NameWrite, Permissions.LocationWrite]);
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var nameId = await CreatePersonAsync(officer);
+
+        foreach (var role in new[] { withoutWrite, withoutRead })
+        {
+            using var clerk = await host.SignedInAsync(await host.CreateUserAsync(role, agency));
+            foreach (var target in new[] { nameId, Guid.NewGuid() })
+            {
+                var refused = await Problem.ReadAsync(await clerk.PostAsync($"/api/v1/names/{target}/licence-address",
+                    new { street1 = "123 MAIN ST", city = "AUSTIN" }), HttpStatusCode.Forbidden);
+                Assert.Contains(Permissions.LocationWrite, refused.GetProperty("detail").GetString());
+            }
+        }
+
+        var profile = await JsonAsync(await officer.GetAsync($"/api/v1/names/{nameId}/profile"));
+        Assert.Empty(profile.GetProperty("addresses").EnumerateArray());
     }
 
     [Fact]

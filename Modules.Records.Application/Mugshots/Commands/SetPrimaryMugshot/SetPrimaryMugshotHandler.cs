@@ -10,15 +10,18 @@ public sealed class SetPrimaryMugshotHandler : IRequestHandler<SetPrimaryMugshot
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly IModificationContext _modificationContext;
+    private readonly ICurrentUserContext _currentUser;
 
-    public SetPrimaryMugshotHandler(IApplicationDbContext dbContext, IModificationContext modificationContext)
+    public SetPrimaryMugshotHandler(IApplicationDbContext dbContext, IModificationContext modificationContext, ICurrentUserContext currentUser)
     {
         _dbContext = dbContext;
         _modificationContext = modificationContext;
+        _currentUser = currentUser;
     }
 
     public async Task Handle(SetPrimaryMugshotCommand request, CancellationToken cancellationToken)
     {
+        MugshotOwnerRules.EnsureMayWritePhotos(_currentUser, request.OwnerType);
         await AgencyRecordAccess.EnsureCanAccessOwnerAsync(
             _dbContext, request.OwnerType, request.OwnerId, cancellationToken);
         await MugshotOwnerRules.EnsureMayChangePhotosAsync(_dbContext, request.OwnerType, request.OwnerId, _modificationContext, cancellationToken);

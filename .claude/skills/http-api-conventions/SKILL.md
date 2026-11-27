@@ -291,20 +291,27 @@ tighten or loosen that.
 - **An upload is `multipart/form-data`**: one `file`, `makePrimary`, `capturedAt` (an instant with
   its offset). The endpoint refuses a body over `MugshotImages.MaxBytes` (5 MB, the validator's
   limit) before reading it: 413 `too-large`, and Kestrel's `RequestSizeLimit` stops a larger body
-  sooner. The antiforgery token goes in the header, as for JSON: the host's own antiforgery
-  check (`UseAntiforgery`, which a form binding asks for) reads the same header. A file whose
-  bytes do not begin as its declared type's (JPEG, PNG, WebP) is a 400 on `Content`: the
-  validator, so the page is held to it too.
-- **Photos change under the record's own edit rules** (`MugshotOwnerRules`): a name's while
-  nobody else edits it, an arrest's freely as a draft, under the editor's lock once open, never
-  once closed (it cannot be locked, so 409 `record.lock.required`).
+  sooner. The antiforgery token goes in the header, as for JSON, and a missing one is the same
+  400 `antiforgery`: the route turns off the framework's own check for a form-bound endpoint
+  (`DisableAntiforgery`), which answered first with a plain bad request, and leaves the check to
+  the group's `ApiAntiforgeryFilter`. A file that is not a JPEG, PNG or WebP image by its bytes is
+  a 400 on `Content` (the validator, so the page is held to it too); one declared as another of
+  the three (a PNG saved as .jpg) is taken and stored as the type its bytes are.
+- **Photos change under the record's own rules** (`MugshotOwnerRules`): first its write
+  permission, `name.write` or `arrest.write` (403 for any id; the commands' own is only
+  `records.write`, and the page's gallery changes photos only in edit mode, which needs the
+  record's). Then its edit rules: a name's while nobody else edits it and not once retired
+  (`name.merged`), an arrest's freely as a draft, under the editor's lock once open, never once
+  closed (it cannot be locked, so 409 `record.lock.required`). A primary or removal's audit row
+  names the photo and its record.
 - **The licence scan** is `POST /names/licence-scan` with `{ payload }` (`name.write`): the
   scanner's text never travels in a URL or reaches the audit trail. A scan that cannot be read
   answers `success: false` with an `error`. Names and the address come back in ordinary case, as
   the page fills them in (the card prints capitals), with the card's codes as the agency's
   picklist items. `POST /names/{id}/licence-address` adds the card's address (a location found or
-  created, `locationCreated`); the handler cases it and holds the state and country to the
-  agency's picklists.
+  created, `locationCreated`), so it also needs `location.read` and `location.write`, asked before
+  anything is looked up. The handler cases a line in capitals (a line in mixed case is someone's
+  typing, kept) and holds the state and country to the agency's picklists.
 
 ## Arrests: what a screen sends and reads (1.25 PR 8)
 

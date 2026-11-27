@@ -28,9 +28,10 @@ public sealed class UploadMugshotValidator : AbstractValidator<UploadMugshotComm
             .WithMessage("Mugshot content is required.")
             .Must(content => content.Length <= MugshotImages.MaxBytes)
             .WithMessage("Mugshot uploads must be 5 MB or smaller.")
-            // The declared type is the client's word: the file must begin as that type of image does (1.25 PR 12b), so
-            // what is stored and later served as an image is one.
-            .Must((command, content) => string.Equals(MugshotImages.DetectContentType(content), command.ContentType, StringComparison.OrdinalIgnoreCase))
-            .WithMessage("The file is not a JPEG, PNG or WebP image of the type it says it is.");
+            // The declared type is the client's word: the file must begin as a JPEG, PNG or WebP image does (1.25 PR 12b), so
+            // what is stored and later served as an image is one. The handler stores the type the bytes are, so a photo
+            // whose file extension is wrong (a JPEG saved as .png) is still taken.
+            .Must(content => MugshotImages.DetectContentType(content) is not null)
+            .WithMessage("The file is not a JPEG, PNG or WebP image.");
     }
 }

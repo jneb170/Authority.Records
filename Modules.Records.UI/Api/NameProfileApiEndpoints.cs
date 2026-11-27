@@ -87,7 +87,7 @@ internal static class NameProfileApiEndpoints
         names.MapPost("/{id:guid}/licence-address", AddLicenceAddressAsync).Produces<LicenceAddressResponse>()
             .WithSummary("Add the address a scanned card printed to the name, from the card's issue date")
             .WithDescription("A location already in the index with that street, unit, city and ZIP is used; otherwise one is created "
-                + "(locationCreated). State and country are the agency's picklist items, as the scan answers them.");
+                + "(locationCreated), so it needs location.read and location.write too. State and country are the agency's picklist items, as the scan answers them.");
 
         names.MapGet("/{id:guid}/proposed-updates", GetProposedUpdatesAsync).Produces<IReadOnlyList<NameProposedUpdateDto>>()
             .WithSummary("Details other records proposed for the name, waiting to be applied or dismissed, oldest first")

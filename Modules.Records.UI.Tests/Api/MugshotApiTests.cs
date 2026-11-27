@@ -61,11 +61,12 @@ public sealed class MugshotApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
     }
 
     /// <summary>
-    /// The file must be the image it says (1.25 PR 12b): bytes that are not an image, or another type than declared,
-    /// are refused on the field; a file over 5 MB is a 413; only JPEG, PNG and WebP are taken.
+    /// The file must be an image (1.25 PR 12b): bytes that are not a JPEG, PNG or WebP image are refused on the field,
+    /// whatever type they are declared; a file over 5 MB is a 413; only those three types are taken. A photo whose
+    /// declared type is wrong (a PNG saved as .jpg) is taken, and stored and served as what its bytes are.
     /// </summary>
     [Fact]
-    public async Task AnUploadThatIsNotTheImageItSays_IsRefused_AndNothingIsStored()
+    public async Task AnUploadThatIsNotAnImage_IsRefused_AndOneMislabelled_IsStoredAsWhatItIs()
     {
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
         var path = $"/api/v1/names/{await CreatePersonAsync(officer)}/mugshots";
@@ -73,7 +74,8 @@ public sealed class MugshotApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
         foreach (var (content, type) in new (byte[], string)[]
                  {
                      ("<html><script>alert(1)</script></html>"u8.ToArray(), "image/png"),
-                     (Png, "image/jpeg"),
+                     ("<svg xmlns=\"http://www.w3.org/2000/svg\"/>"u8.ToArray(), "image/jpeg"),
+                     ("GIF89a\u0001\u0000\u0001\u0000"u8.ToArray(), "image/webp"),
                      (Jpeg, "image/gif"),
                  })
         {
@@ -87,6 +89,53 @@ public sealed class MugshotApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
             HttpStatusCode.RequestEntityTooLarge)));
 
         Assert.Empty((await JsonAsync(await officer.GetAsync(path))).EnumerateArray());
+
+        var mislabelled = await JsonAsync(await UploadAsync(officer, path, Png, "image/jpeg", "front.jpg"), HttpStatusCode.Created);
+        var stored = Single(mislabelled.GetProperty("mugshots"), mislabelled.GetProperty("mugshotId").GetGuid());
+        Assert.Equal("image/png", stored.GetProperty("contentType").GetString());
+        var image = await officer.GetAsync(stored.GetProperty("publicUrl").GetString()!);
+        Assert.Equal("image/png", image.Content.Headers.ContentType?.MediaType);
+    }
+
+    /// <summary>
+    /// The record's own write permission (1.25 PR 12b review): the commands need only records.write, and the page's
+    /// gallery changes photos only in edit mode, which needs name.write or arrest.write. A role an agency gave
+    /// records.write but not those is refused, for any id, and the photos are unchanged.
+    /// </summary>
+    [Fact]
+    public async Task ARoleWithoutTheRecordsWritePermission_ChangesNoPhotos()
+    {
+        var agency = Guid.NewGuid();
+        const string role = RoleNames.Analyst;
+        await host.SetAgencyRolePermissionsAsync(agency, role,
+            [Permissions.RecordsRead, Permissions.RecordsWrite, Permissions.NameRead, Permissions.ArrestRead]);
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        using var writer = await host.SignedInAsync(await host.CreateUserAsync(role, agency));
+
+        foreach (var path in new[]
+                 {
+                     $"/api/v1/names/{await CreatePersonAsync(officer)}/mugshots",
+                     $"/api/v1/arrests/{await CreateArrestAsync(officer)}/mugshots", // a draft: no lock needed
+                 })
+        {
+            var photo = (await JsonAsync(await UploadAsync(officer, path, Png, "image/png", "a.png"), HttpStatusCode.Created))
+                .GetProperty("mugshotId").GetGuid();
+            foreach (var refused in new[]
+                     {
+                         await UploadAsync(writer, path, Jpeg, "image/jpeg", "b.jpg"),
+                         await writer.PostAsync($"{path}/{photo}/primary"),
+                         await writer.DeleteAsync($"{path}/{photo}"),
+                         await writer.DeleteAsync($"{path}/{Guid.NewGuid()}"),
+                     })
+            {
+                var problem = await Problem.ReadAsync(refused, HttpStatusCode.Forbidden);
+                Assert.Contains(path.Contains("/names/") ? Permissions.NameWrite : Permissions.ArrestWrite, problem.GetProperty("detail").GetString());
+            }
+
+            var gallery = Assert.Single((await JsonAsync(await writer.GetAsync(path))).EnumerateArray());
+            Assert.Equal(photo, gallery.GetProperty("id").GetGuid());
+            Assert.True(gallery.GetProperty("isPrimary").GetBoolean());
+        }
     }
 
     /// <summary>
@@ -143,8 +192,11 @@ public sealed class MugshotApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
         using var reader = await host.SignedInAsync(await host.CreateUserAsync(role, agency));
         using var elsewhere = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, Guid.NewGuid()));
+        using var otherJurisdiction = await host.SignedInAsync(
+            await host.CreateUserAsync(RoleNames.Officer, Guid.NewGuid(), jurisdictionId: Guid.NewGuid()));
         var name = $"/api/v1/names/{await CreatePersonAsync(officer)}/mugshots";
         var arrest = $"/api/v1/arrests/{await CreateArrestAsync(officer)}/mugshots";
+        var theirs = $"/api/v1/names/{await CreatePersonAsync(otherJurisdiction)}/mugshots";
 
         await JsonAsync(await reader.GetAsync(name));
         Assert.Equal(HttpStatusCode.Forbidden, (await UploadAsync(reader, name, Png, "image/png", "a.png")).StatusCode);
@@ -152,12 +204,16 @@ public sealed class MugshotApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
         // An arrest is its agency's; a name is the jurisdiction's, so another jurisdiction's is not there.
         await Problem.ReadAsync(await elsewhere.GetAsync(arrest), HttpStatusCode.NotFound);
         await Problem.ReadAsync(await UploadAsync(elsewhere, arrest, Png, "image/png", "a.png"), HttpStatusCode.NotFound);
-        await Problem.ReadAsync(await officer.GetAsync($"/api/v1/names/{Guid.NewGuid()}/mugshots"), HttpStatusCode.NotFound);
+        await JsonAsync(await elsewhere.GetAsync(name)); // another agency of the jurisdiction reads its names
+        await Problem.ReadAsync(await officer.GetAsync(theirs), HttpStatusCode.NotFound);
+        await Problem.ReadAsync(await UploadAsync(officer, theirs, Png, "image/png", "a.png"), HttpStatusCode.NotFound);
+        Assert.Empty((await JsonAsync(await otherJurisdiction.GetAsync(theirs))).EnumerateArray());
 
+        // The upload, a form, answers a missing token as every other route does, so a client knows to fetch a new one.
         var token = officer.AntiforgeryToken;
         officer.AntiforgeryToken = null;
         var unsigned = await UploadAsync(officer, name, Png, "image/png", "a.png");
-        Assert.Equal(HttpStatusCode.BadRequest, unsigned.StatusCode);
+        Assert.Equal("antiforgery", Problem.Code(await Problem.ReadAsync(unsigned, HttpStatusCode.BadRequest)));
         officer.AntiforgeryToken = token;
         Assert.Empty((await JsonAsync(await officer.GetAsync(name))).EnumerateArray());
     }

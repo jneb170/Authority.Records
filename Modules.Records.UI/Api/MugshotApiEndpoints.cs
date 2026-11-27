@@ -22,11 +22,11 @@ namespace Modules.Records.UI.Api;
 /// </summary>
 /// <remarks>
 /// <para>An upload is <c>multipart/form-data</c>: one <c>file</c> (JPEG, PNG or WebP, at most
-/// <see cref="MugshotImages.MaxBytes"/>, whose bytes must begin as its declared type's do), <c>makePrimary</c> and
+/// <see cref="MugshotImages.MaxBytes"/>, whose bytes must be one of those images, stored as the type they are), <c>makePrimary</c> and
 /// <c>capturedAt</c> (an instant with its offset). A larger body is refused before it is read (413 <c>too-large</c>).</para>
-/// <para>Photos change under the record's own edit rules (<c>MugshotOwnerRules</c>): a name's while nobody else edits
-/// it; an arrest's freely as a draft, under the editor's lock afterwards, never once closed. A refusal for the lock is
-/// the lock conflict, naming the holder.</para>
+/// <para>Photos change under the record's write permission (<c>name.write</c>, <c>arrest.write</c>) and its own edit rules
+/// (<c>MugshotOwnerRules</c>): a name's while nobody else edits it; an arrest's freely as a draft, under the editor's lock
+/// afterwards, never once closed. A refusal for the lock is the lock conflict, naming the holder.</para>
 /// </remarks>
 internal static class MugshotApiEndpoints
 {
@@ -71,7 +71,7 @@ internal static class MugshotApiEndpoints
                         makePrimary ?? false, capturedAt?.UtcDateTime);
 
                     var mugshotId = Guid.Empty;
-                    if (await WriteAsync(async c => mugshotId = await sender.Send(command, c), locked(id, sender), sender, users, user, ct) is { } refused)
+                    if (await WriteAsync(async c => mugshotId = await sender.Send(command, c), locked(id, sender), what, scope, sender, users, user, ct) is { } refused)
                         return refused;
 
                     var gallery = await ApiRecordWrites.ReadBackAsync(() => sender.Send(new GetMugshotsByOwnerQuery(ownerType, id), ct));
@@ -79,32 +79,38 @@ internal static class MugshotApiEndpoints
                 })
             .Produces<MugshotUploadResponse>(StatusCodes.Status201Created)
             .WithMetadata(new RequestSizeLimitAttribute(MaxUploadBodyBytes))
+            // The group's ApiAntiforgeryFilter checks the token, as on every other route, and answers its antiforgery
+            // problem. Left on, the framework's own check for a form-bound endpoint refused a missing token first, as a
+            // bad request a client would not know to fetch a new token for (1.25 PR 12b review).
+            .DisableAntiforgery()
             .WithSummary($"Upload a photo of the {what}")
-            .WithDescription("multipart/form-data with one file (JPEG, PNG or WebP, at most 5 MB, whose bytes are that type of image), makePrimary "
+            .WithDescription("multipart/form-data with one file (JPEG, PNG or WebP, at most 5 MB; stored as the type its bytes are), makePrimary "
                 + "and capturedAt (an instant with its offset; now when left out). The first photo is the primary one. Answers the new photo's id "
-                + "and the gallery read back.");
+                + "and the gallery read back. Needs the record's write permission (name.write or arrest.write).");
 
         group.MapPost("/{id:guid}/mugshots/{mugshotId:guid}/primary",
                 (Guid id, Guid mugshotId, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
-                    PhotoAsync(new SetPrimaryMugshotCommand(mugshotId, ownerType, id), locked(id, sender), sender, users, user, ct))
+                    PhotoAsync(new SetPrimaryMugshotCommand(mugshotId, ownerType, id), locked(id, sender), what, scope, sender, users, user, ct))
             .Produces(StatusCodes.Status204NoContent)
             .WithSummary($"Make a photo the {what}'s primary one");
 
         group.MapDelete("/{id:guid}/mugshots/{mugshotId:guid}",
                 (Guid id, Guid mugshotId, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
-                    PhotoAsync(new UnlinkMugshotFromOwnerCommand(mugshotId, ownerType, id), locked(id, sender), sender, users, user, ct))
+                    PhotoAsync(new UnlinkMugshotFromOwnerCommand(mugshotId, ownerType, id), locked(id, sender), what, scope, sender, users, user, ct))
             .Produces(StatusCodes.Status204NoContent)
             .WithSummary($"Remove a photo from the {what}")
             .WithDescription("Another photo becomes the primary one if this was. A photo on no other record is deleted.");
     }
 
     private static async Task<IResult> PhotoAsync(
-        IRequest command, LockedRecord record, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
-        await WriteAsync(c => sender.Send(command, c), record, sender, users, user, ct) ?? TypedResults.NoContent();
+        IRequest command, LockedRecord record, string what, string scope, ISender sender, IUserLookupService users, ClaimsPrincipal user,
+        CancellationToken ct) =>
+        await WriteAsync(c => sender.Send(command, c), record, what, scope, sender, users, user, ct) ?? TypedResults.NoContent();
 
     /// <summary>Runs a write; null when it went through, else the answer for its refusal.</summary>
     private static async Task<IResult?> WriteAsync(
-        Func<CancellationToken, Task> write, LockedRecord record, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct)
+        Func<CancellationToken, Task> write, LockedRecord record, string what, string scope, ISender sender, IUserLookupService users,
+        ClaimsPrincipal user, CancellationToken ct)
     {
         try
         {
@@ -119,7 +125,7 @@ internal static class MugshotApiEndpoints
         // "Name record not found." pattern does not read as a record).
         catch (InvalidOperationException ex) when (ex.Message is MugshotLinkNotFound or OwnerNotFound)
         {
-            return ApiProblems.NotFound(ex.Message == MugshotLinkNotFound ? "photo on this record" : "record", "agency");
+            return ex.Message == MugshotLinkNotFound ? ApiProblems.NotFound($"photo on this {what}", scope) : ApiProblems.NotFound(what, scope);
         }
     }
 

@@ -5,8 +5,14 @@ using Modules.Records.Application.Abstractions;
 namespace Modules.Records.Application.Mugshots.Commands.SetPrimaryMugshot;
 
 [RequiresPermission(Permissions.RecordsWrite)]
-[Audited(AuditKind.Change, Subject = AuditSubjects.Mugshot, SubjectKey = nameof(MugshotId))]
+[Audited(AuditKind.Change)]
 public sealed record SetPrimaryMugshotCommand(
     Guid MugshotId,
     string OwnerType,
-    Guid OwnerId) : IRequest;
+    Guid OwnerId) : IRequest, IAuditSubjectSource
+{
+    /// <summary>The photo and the record it is on, so a row says which record's photo changed, refused or not (1.25 PR 12b
+    /// review): a removed photo's link is deleted, and the photo alone no longer says whose it was.</summary>
+    public IEnumerable<AuditSubject> GetAuditSubjects() =>
+        [AuditSubject.ById(AuditSubjects.Mugshot, MugshotId), AuditSubject.ById(AuditSubjects.FromOwnerType(OwnerType), OwnerId)];
+}

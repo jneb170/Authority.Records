@@ -13,33 +13,40 @@ public sealed class UploadMugshotHandler : IRequestHandler<UploadMugshotCommand,
     private readonly ITenantProvider _tenantProvider;
     private readonly IMugshotStorageService _storageService;
     private readonly IModificationContext _modificationContext;
+    private readonly ICurrentUserContext _currentUser;
 
     public UploadMugshotHandler(
         IApplicationDbContext dbContext,
         ITenantProvider tenantProvider,
         IMugshotStorageService storageService,
-        IModificationContext modificationContext)
+        IModificationContext modificationContext,
+        ICurrentUserContext currentUser)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
         _storageService = storageService;
         _modificationContext = modificationContext;
+        _currentUser = currentUser;
     }
 
     public async Task<Guid> Handle(UploadMugshotCommand request, CancellationToken cancellationToken)
     {
+        MugshotOwnerRules.EnsureMayWritePhotos(_currentUser, request.OwnerType);
         await EnsureOwnerExistsAsync(request.OwnerType, request.OwnerId, cancellationToken);
         await MugshotOwnerRules.EnsureMayChangePhotosAsync(_dbContext, request.OwnerType, request.OwnerId, _modificationContext, cancellationToken);
 
         var jurisdictionId = _tenantProvider.GetJurisdictionId();
         var agencyId = _tenantProvider.GetAgencyId();
         var mugshotId = Guid.NewGuid();
+        // The type the bytes are, which the validator held to an image the gallery serves; a browser's declared type
+        // follows the file's extension, which can be wrong.
+        var contentType = MugshotImages.DetectContentType(request.Content) ?? request.ContentType;
         var saveResult = await _storageService.SaveAsync(
             jurisdictionId,
             mugshotId,
             request.Content,
             request.FileName,
-            request.ContentType,
+            contentType,
             cancellationToken);
 
         try
@@ -49,7 +56,7 @@ public sealed class UploadMugshotHandler : IRequestHandler<UploadMugshotCommand,
                 jurisdictionId,
                 agencyId,
                 request.FileName,
-                request.ContentType,
+                contentType,
                 saveResult.FileSizeBytes,
                 saveResult.StoragePath,
                 MugshotUrls.For(mugshotId),
@@ -99,7 +106,8 @@ public sealed class UploadMugshotHandler : IRequestHandler<UploadMugshotCommand,
         // The owner's read permission too (roadmap 1.3): no photos on a record the user cannot read.
         var exists = _dbContext.Access.CanReadOwner(ownerType) && ownerType switch
         {
-            MugshotOwnerTypes.Name => await _dbContext.Names.AnyAsync(n => n.Id == ownerId && n.MergedIntoNameId == null, cancellationToken),
+            // A retired (merged) name is there: its edit rules refuse it with name.merged, as primary and remove do.
+            MugshotOwnerTypes.Name => await _dbContext.Names.AnyAsync(n => n.Id == ownerId, cancellationToken),
             MugshotOwnerTypes.Arrest => await _dbContext.Arrests.AnyAsync(a => a.Id == ownerId, cancellationToken),
             _ => false
         };

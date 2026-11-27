@@ -13,6 +13,23 @@ namespace Modules.Records.Application.Mugshots;
 /// </summary>
 internal static class MugshotOwnerRules
 {
+    /// <summary>
+    /// The record's own write permission (1.25 PR 12b review): the commands need only <c>records.write</c>, and the pages
+    /// offered the gallery's buttons only in edit mode, which takes <c>name.write</c> or <c>arrest.write</c>. Asked before
+    /// the record is looked up, so the refusal is the same for any id.
+    /// </summary>
+    public static void EnsureMayWritePhotos(ICurrentUserContext currentUser, string ownerType)
+    {
+        var write = ownerType switch
+        {
+            MugshotOwnerTypes.Name => Permissions.NameWrite,
+            MugshotOwnerTypes.Arrest => Permissions.ArrestWrite,
+            _ => null,
+        };
+        if (write is not null && !currentUser.HasPermission(write))
+            throw new UnauthorizedAccessException($"You need {write} to change this record's photos.");
+    }
+
     public static async Task EnsureMayChangePhotosAsync(
         IApplicationDbContext db, string ownerType, Guid ownerId, IModificationContext context, CancellationToken cancellationToken)
     {
