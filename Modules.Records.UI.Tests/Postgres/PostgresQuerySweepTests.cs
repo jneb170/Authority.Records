@@ -742,9 +742,8 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
     /// entry should be removed. Key: "route field".
     /// </summary>
     /// <remarks>
-    /// Only the <c>/api/v1</c> create endpoints are swept. Commands that only the Blazor pages send are not: the one such
-    /// gap found by reading them, <c>Citation.CitationNum</c>, is refused by its validators since roadmap 1.6D and covered
-    /// by <c>CitationNumberLengthValidatorTests</c>.
+    /// Only the <c>/api/v1</c> create endpoints are swept. Commands that only the Blazor pages send are not: their widths,
+    /// such as <c>Arrest.ArrestNum</c> and <c>Citation.CitationNum</c>, are covered by <c>RecordTextWidthValidationTests</c>.
     /// </remarks>
     private static readonly IReadOnlySet<string> FieldsWithNoLengthValidator = new HashSet<string>(StringComparer.Ordinal)
     {

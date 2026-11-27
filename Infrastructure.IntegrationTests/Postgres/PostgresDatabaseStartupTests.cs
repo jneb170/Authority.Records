@@ -1,6 +1,9 @@
+using Infrastructure.IntegrationTests.Common;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Npgsql;
 using Shared.Infrastructure.Persistence;
 
 namespace Infrastructure.IntegrationTests.Postgres;
@@ -73,6 +76,29 @@ public sealed class PostgresDatabaseStartupTests
         await using var auth = accounts.CreateAuthContext();
         Assert.True(await auth.Database.EnsureCreatedAsync());
         await PostgresDatabaseStartup.RequireTheModelsTablesAsync(auth, accounts.Name);
+    }
+
+    /// <summary>
+    /// A connection whose search path starts with another schema (set on the role, or with <c>Search Path</c> in the
+    /// connection string) builds the records' tables there: the check looks for them in the current schema, not in
+    /// <c>public</c>.
+    /// </summary>
+    [PostgresFact]
+    public async Task TablesBuiltInTheConnectionsCurrentSchema_PassTheSchemaCheck()
+    {
+        using var database = new PostgresTestDatabase();
+        database.Query("CREATE SCHEMA records");
+        var connectionString = new NpgsqlConnectionStringBuilder(database.ConnectionString) { SearchPath = "records" }.ConnectionString;
+        await using var app = new AppDbContext(
+            new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(connectionString).Options,
+            new TestTenantProvider(database.TenantId, database.AgencyId),
+            new TestDomainEventDispatcher());
+
+        Assert.True(await app.Database.EnsureCreatedAsync());
+        Assert.NotEmpty(database.Query("SELECT 1 FROM pg_tables WHERE schemaname = 'records' AND tablename = 'Incidents'"));
+        Assert.Empty(database.Query("SELECT 1 FROM pg_tables WHERE schemaname = 'public' AND tablename = 'Incidents'"));
+
+        await PostgresDatabaseStartup.RequireTheModelsTablesAsync(app, database.Name);
     }
 
     /// <summary>

@@ -72,7 +72,7 @@ jobs:
       - name: No server errors in the app log
         if: success() || failure()
         run: |
-          if grep -nE '^fail: ' "$DEMO_WORK_DIR/app.log"; then
+          if grep -nE '^(fail|crit): ' "$DEMO_WORK_DIR/app.log"; then
             echo "::error::The app logged errors during the crawl (above)."
             exit 1
           fi

@@ -122,6 +122,7 @@ fi
 # Private to this user: it holds the PostgreSQL password, the Data Protection keys and the published app.
 [[ -d "$WORK" ]] || install -d -m 700 "$WORK"
 [[ -O "$WORK" ]] || { echo "$WORK belongs to another user; set DEMO_WORK_DIR to a directory of your own." >&2; exit 1; }
+chmod 700 "$WORK"   # one made by an earlier run may be readable by others
 echo "Publishing Modules.Records.UI to $WORK/pub…"
 dotnet publish "$ROOT/Modules.Records.UI" -c Release -o "$WORK/pub" -nologo -v quiet >/dev/null
 
@@ -186,7 +187,8 @@ if [[ "$POSTGRES" == 1 ]]; then
     for _ in $(seq 1 30); do pg_admin -c 'SELECT 1' >/dev/null 2>&1 && break; sleep 1; done
     PG_OWNER=authority_demo
     # 32 hex digits, made here; anything else in the file is replaced, since it goes into SQL run as postgres.
-    if ! grep -qxE '[0-9a-f]{32}' "$WORK/postgres-password" 2>/dev/null; then
+    if [[ ! -f "$WORK/postgres-password" || ! "$(<"$WORK/postgres-password")" =~ ^[0-9a-f]{32}$ ]]; then
+      rm -f "$WORK/postgres-password"   # so the new file gets the umask's mode, not the old one's
       (umask 077; od -An -tx1 -N16 /dev/urandom | tr -d ' \n' > "$WORK/postgres-password")
     fi
     # On standard input, so the password is on no command line. No CREATEDB: this script creates both databases.

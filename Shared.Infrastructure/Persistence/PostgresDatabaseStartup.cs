@@ -222,17 +222,19 @@ public static class PostgresDatabaseStartup
     {
         // The design-time model: the runtime one does not keep which tables migrations leave out.
         var model = db.GetService<IDesignTimeModel>().Model;
-        var defaultSchema = model.GetDefaultSchema() ?? "public";
-        var expected = model.GetRelationalModel().Tables
-            .Where(t => !t.IsExcludedFromMigrations)
-            .SelectMany(t => t.Columns.Select(c => (Schema: t.Schema ?? defaultSchema, Table: t.Name, Column: c.Name)))
-            .ToList();
+        var tables = model.GetRelationalModel().Tables.Where(t => !t.IsExcludedFromMigrations).ToList();
 
         var present = new HashSet<(string, string, string)>();
+        string currentSchema;
         var connection = (NpgsqlConnection)db.Database.GetDbConnection();
         await db.Database.OpenConnectionAsync(cancellationToken);
         try
         {
+            // A table the model gives no schema is created in the connection's current schema, the first on its
+            // search path that exists: public by default, but not when the role or the connection string sets it.
+            await using (var schema = new NpgsqlCommand("SELECT current_schema()", connection))
+                currentSchema = await schema.ExecuteScalarAsync(cancellationToken) as string ?? "public";
+
             await using var command = new NpgsqlCommand(
                 "SELECT n.nspname, c.relname, a.attname FROM pg_catalog.pg_attribute a " +
                 "JOIN pg_catalog.pg_class c ON c.oid = a.attrelid " +
@@ -249,9 +251,13 @@ public static class PostgresDatabaseStartup
             await db.Database.CloseConnectionAsync();
         }
 
-        var tables = present.Select(p => (p.Item1, p.Item2)).ToHashSet();
-        var missingTables = expected.Select(e => (e.Schema, e.Table)).Distinct().Where(t => !tables.Contains(t)).ToList();
-        var missingColumns = expected.Where(e => tables.Contains((e.Schema, e.Table)) && !present.Contains(e)).ToList();
+        var defaultSchema = model.GetDefaultSchema() ?? currentSchema;
+        var expected = tables
+            .SelectMany(t => t.Columns.Select(c => (Schema: t.Schema ?? defaultSchema, Table: t.Name, Column: c.Name)))
+            .ToList();
+        var presentTables = present.Select(p => (p.Item1, p.Item2)).ToHashSet();
+        var missingTables = expected.Select(e => (e.Schema, e.Table)).Distinct().Where(t => !presentTables.Contains(t)).ToList();
+        var missingColumns = expected.Where(e => presentTables.Contains((e.Schema, e.Table)) && !present.Contains(e)).ToList();
         if (missingTables.Count == 0 && missingColumns.Count == 0)
             return;
 
