@@ -4,7 +4,8 @@ namespace Modules.Records.Domain.Common.Nibrs;
 
 /// <summary>
 /// A problem the NIBRS check found: the FBI error number, where it is and what to do.
-/// <paramref name="ItemId"/> is the offense, victim or offender, or null for the incident.
+/// <paramref name="ItemId"/> is the offense, victim or offender, the arrest or citation that supplies
+/// an arrestee, or null for the incident.
 /// <paramref name="ErrorNumber"/> is the rule's number in <see cref="NibrsRules"/> (an RMS check
 /// is numbered "RMS-001" and so on), or empty for a finding no rule numbers.
 /// </summary>
@@ -23,7 +24,7 @@ public sealed record NibrsFinding(
 /// left. The intended points to run it are when a report is submitted for approval and again at
 /// export (nibrs-ucr-reporting skill, working method 4).
 /// </summary>
-public static class NibrsIncidentCheck
+public static partial class NibrsIncidentCheck
 {
     /// <summary>DE 2 is 12 characters.</summary>
     public const int IncidentNumberMaxLength = 12;
@@ -100,6 +101,8 @@ public static class NibrsIncidentCheck
             CheckVictim(victim, offenses, offenders, victims.Count, findings);
 
         CheckRelationshipsAcrossVictims(victims, offenders, findings);
+
+        CheckArrestees(incident, offenses, offenders, context, findings);
 
         return findings;
     }
@@ -587,10 +590,10 @@ public static class NibrsIncidentCheck
 
     private static string OffenseLabel(IncidentOffense offense) => $"{offense.OffenseCode} {offense.Offense.Name}";
 
-    private static void Add(List<NibrsFinding> findings, string number, string segment, Guid? itemId, string itemLabel, string message) =>
+    internal static void Add(List<NibrsFinding> findings, string number, string segment, Guid? itemId, string itemLabel, string message) =>
         findings.Add(new NibrsFinding(number, NibrsRules.Get(number).Severity, segment, itemId, itemLabel, message));
 
-    private static string Missing(params object[] pairs)
+    internal static string Missing(params object[] pairs)
     {
         var names = new List<string>();
         for (var i = 0; i < pairs.Length; i += 2)

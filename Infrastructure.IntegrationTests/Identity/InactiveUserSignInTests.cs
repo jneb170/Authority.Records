@@ -1,3 +1,5 @@
+using Modules.Records.Application.Abstractions.Audit;
+using Infrastructure.IntegrationTests.TestInfrastructure;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -35,6 +37,8 @@ public sealed class InactiveUserSignInTests : IDisposable
         services.AddHttpContextAccessor();
         services.AddDbContext<AuthDbContext>(o => o.UseSqlite(_connection));
         services.AddRecordsIdentity();
+        // Sign-ins are audit rows (roadmap 1.4); SignInAuditTests checks them.
+        services.AddSingleton<IAuditWriter>(new CapturingAuditWriter());
 
         _provider = services.BuildServiceProvider();
 
