@@ -5,16 +5,31 @@ data and every record read model.
 
 ## Progress
 
-- [x] Rows written from the record, for all six types (branch `rm-order-impl`): every projection handler of a record
-      type calls its one `XReadModelSync.SyncAsync`, which writes the whole row through `XReadModel.From`/`Refresh`,
-      the mapping `RebuildReadModelsHandler` uses too; the incident's counts come from its link rows, a name's and an
-      arrest's photo from its mugshot links. `ProjectionReplayTests` covers each type, a delete after the restore, a
-      lock taken after the release, the link count and the rebuild. Still to do from PR A: `SourceVersion` and
-      `ContentVersion` on the rows (never backwards, the race) and the version from the row.
-- [ ] PR A: the mechanism, names and incidents, the shared replay test for them, versions from the read model
-- [ ] PR B: arrests, citations, locations, narratives
-- [ ] PR C: the link read models (incident–arrest, incident–citation, narrative links, mugshot links), if PR A and B
-      leave them order-unsafe
+The conductor's split (2026-11-27 01:50 UTC): PR A changes no model; PR B carries the migration.
+
+- [ ] **PR A** (no migration):
+  - [x] (a) Rows written from the record, for names, incidents, arrests, citations, locations and narratives. Every
+        projection handler of a record type calls its one `XReadModelSync.SyncAsync`, which writes the whole row
+        through `XReadModel.From`/`Refresh`, the mapping `RebuildReadModelsHandler` uses too. The incident's counts
+        come from its link rows, and a name's and an arrest's photo from its mugshot links. Cases, property items,
+        involvements and the vehicle index (#313) already worked this way.
+  - [x] (c) An event the immediate dispatch delivered has its outbox row marked processed, so the processor delivers
+        only what the immediate dispatch could not (`AppDbContext.MarkDeliveredAsync`).
+  - [x] `ProjectionReplayTests` for each type: a content replay, a delete after the restore, a lock taken after the
+        release, the link count, and the rebuild. `PostCommitCancellationTests` covers (c).
+- [ ] **PR B** (migration: one new column per record read model; existing columns untouched):
+  - `ContentVersion` on each row, copied with its content by the sync and by the rebuild. `RecordVersionBehavior`
+    stamps the row's version, and the aggregate's only where the row has `Guid.Empty` (a row from before the
+    migration). Columns saved separately (`IsSavedSeparately`) do not move it. Agreed with the API track
+    (2026-11-27 02:16 UTC), which drops "Record versions from the read models" from the 1.25 list.
+  - `SourceVersion` with a concurrency check, so of two syncs racing on one record the older state never wins.
+  - Check citations: #296 and `CitationDtoMapper` are not stamped today.
+  - Tell the Incidents (web) track: the narrative editor takes its base version from the list, so a lagging list row
+    will get 409 `concurrency`, which its screen should word as "someone saved meanwhile".
+  - The Persistence track has been told the migration is coming.
+- [ ] **Later:** the link read models (incident–arrest, incident–citation, narrative links, mugshot links) still copy
+      their event. A link event delivered after its unlink can bring a stale link row back; the incident's counts stay
+      right. Protection orders (#303, #321) have no read model: they are read from their own tables.
 
 ## The defect
 
