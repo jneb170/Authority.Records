@@ -271,7 +271,7 @@ public sealed class ReleaseRequestFlowTests : MasterIndexHarness
 
     private async Task<(Guid IncidentId, Guid InvolvementId)> VictimOnIncidentAsync(string role = "Victim")
     {
-        var incidentId = await CreateIncidentAsync(number: $"26-PSEU{Random.Shared.Next(1000, 9999)}");
+        var incidentId = await CreateIncidentAsync(number: $"26-PSEU{Guid.NewGuid():N}");
         var nameId = await CreateNameAsync("Pseudovictim", "Alma", new DateTime(1990, 4, 2));
         var roleId = await RoleAsync(PicklistTypes.NameInvolvementRole, role);
         var involvementId = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, nameId, roleId));
