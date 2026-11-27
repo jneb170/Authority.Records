@@ -11,7 +11,9 @@ namespace Modules.Records.Application.Configurations.Transfer;
 /// stored, and the required ones always, at their effective value. An optional setting left at its default is absent, so
 /// the other agency follows the default too. Holds nothing sensitive: no ids, users, records, System settings,
 /// jurisdiction settings (the map key is a secret) or keys that are not settings; nor the settings that identify the agency
-/// (<see cref="SettingDefinition.IdentifiesAgency"/>: its ORI, its report heading).
+/// (<see cref="SettingDefinition.IdentifiesAgency"/>: its ORI, its report heading). With <see cref="Permissions.AdminPicklists"/>
+/// it holds every picklist the agency has, official code tables marked as such; with <see cref="Permissions.AdminRoles"/>,
+/// the roles the agency changed from their defaults. A section the caller may not change is left out.
 /// </summary>
 /// <remarks>
 /// A stored value the rules now refuse (shown as Refused on the settings page) is left out, so the file holds only
@@ -28,12 +30,14 @@ public sealed class ExportAgencyConfigurationHandler : IRequestHandler<ExportAge
     private readonly ITenantProvider _tenantProvider;
     private readonly IAgencyRolePermissions _agencyRoles;
     private readonly IAgencyNameLookup _agencyNames;
+    private readonly ICurrentUserContext? _currentUser;
     private readonly TimeProvider _clock;
 
     public ExportAgencyConfigurationHandler(
         IApplicationDbContext dbContext, ITenantProvider tenantProvider, IAgencyRolePermissions agencyRoles,
-        IAgencyNameLookup agencyNames, TimeProvider? clock = null)
+        IAgencyNameLookup agencyNames, ICurrentUserContext? currentUser = null, TimeProvider? clock = null)
     {
+        _currentUser = currentUser;
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
         _agencyRoles = agencyRoles;
@@ -44,7 +48,8 @@ public sealed class ExportAgencyConfigurationHandler : IRequestHandler<ExportAge
     public async Task<AgencyConfigurationDocument> Handle(ExportAgencyConfigurationQuery request, CancellationToken cancellationToken)
     {
         var agencyId = _tenantProvider.GetAgencyId();
-        var settings = await AgencySettings.ReadAsync(_dbContext, agencyId, cancellationToken);
+        var configuration = await ConfigurationTarget.ReadAsync(_dbContext, agencyId, cancellationToken);
+        var settings = configuration.Settings;
         var context = new SettingContext(settings.State, agencyId, _agencyRoles);
 
         var exported = new List<ExportedSetting>();
@@ -62,12 +67,47 @@ public sealed class ExportAgencyConfigurationHandler : IRequestHandler<ExportAge
             }
         }
 
+        var sections = new List<string> { ConfigurationSections.Settings };
+        List<ExportedPicklist>? picklists = null;
+        if (May(ConfigurationSections.Picklists))
+        {
+            sections.Add(ConfigurationSections.Picklists);
+            picklists = configuration.PicklistItems.Select(i => i.Type)
+                .Concat(configuration.PicklistRequired.Keys)
+                .Distinct(StringComparer.Ordinal)
+                .Order(StringComparer.Ordinal)
+                .Select(type => new ExportedPicklist(
+                    type,
+                    configuration.PicklistRequired.TryGetValue(type, out var required) ? required : null,
+                    OfficialPicklists.Contains(type),
+                    // An official code table is named, not copied: it is never imported, and a loaded NCIC table runs to
+                    // thousands of codes.
+                    OfficialPicklists.Contains(type)
+                        ? []
+                        : configuration.PicklistItems.Where(i => i.Type == type)
+                            .Select(i => new ExportedPicklistItem(i.Value, i.Label, i.SortOrder, i.IsActive)).ToList()))
+                .ToList();
+        }
+        List<ExportedRole>? roles = null;
+        if (May(ConfigurationSections.Roles))
+        {
+            sections.Add(ConfigurationSections.Roles);
+            roles = configuration.CustomizedRoles.OrderBy(r => r.Key, StringComparer.Ordinal)
+                .Select(r => new ExportedRole(r.Key, r.Value.Order(StringComparer.Ordinal).ToList()))
+                .ToList();
+        }
+
         return new AgencyConfigurationDocument(
             AgencyConfigurationDocument.FormatName,
             AgencyConfigurationDocument.CurrentVersion,
             _clock.GetUtcNow().UtcDateTime,
             new ConfigurationSource(await _agencyNames.GetNameAsync(agencyId, cancellationToken), settings.State.Code),
-            [ConfigurationSections.Settings],
-            exported);
+            sections,
+            exported,
+            picklists,
+            roles);
     }
+
+    private bool May(string section) =>
+        ConfigurationSections.PermissionFor(section) is not { } permission || _currentUser?.HasPermission(permission) == true;
 }

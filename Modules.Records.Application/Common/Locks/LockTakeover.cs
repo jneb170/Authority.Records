@@ -40,13 +40,16 @@ internal static class LockTakeover
     /// <summary>
     /// Every check a TakeOver*Lock handler makes before it moves the lock, in its order: for a narrative, that the
     /// caller may reach and change it; the agency's takeover roles; for a shared record (a name, a location, a
-    /// narrative), that the holder works for the caller's agency; and the record's own rules
+    /// narrative, a property item), that the holder works for the caller's agency; and the record's own rules
     /// (<see cref="LockableAggregateRoot{TAggregate}.EnsureCanTakeOverLock"/>). Each refusal is the exception the
     /// takeover answers with. <c>CanTakeOverRecordLockQuery</c> runs the same checks, so the advice a lock refusal
     /// gives and the takeover itself agree. The take-over command's permission is the pipeline's, checked before.
     /// </summary>
+    /// <param name="expectedHolderUserId">The holder the caller was shown, if any (1.25 PR 7): refused as a conflict
+    /// (<see cref="ConflictCode"/>) when another user holds the lock by now, so a takeover offered for one holder
+    /// never takes the lock from another.</param>
     public static async Task<LockTakeoverGrant> EnsureAllowedAsync<T>(
-        T record, LockTakeoverServices services, CancellationToken cancellationToken)
+        T record, LockTakeoverServices services, Guid? expectedHolderUserId, CancellationToken cancellationToken)
         where T : LockableAggregateRoot<T>
     {
         var (db, tenant, _, currentUser, users) = services;
@@ -60,11 +63,24 @@ internal static class LockTakeover
         var agencyId = tenant.GetAgencyId();
         var context = await AuthorizeAsync(db, currentUser, services.Modification, agencyId, cancellationToken);
 
-        // Narratives use their own, much longer timeout, as AcquireNarrativeLock does.
-        var lockTimeout = record is Narrative
-            ? await LockTimeoutResolver.ResolveAsync(
-                db, agencyId, ConfigurationKeys.NarrativeLockTimeoutSeconds, ConfigurationKeys.DefaultNarrativeLockTimeoutSeconds, cancellationToken)
-            : await LockTimeoutResolver.ResolveAsync(db, agencyId, cancellationToken);
+        // Narratives use their own, much longer timeout, as AcquireNarrativeLock does. A held property item's lock
+        // runs on its holder's agency's timeout, as TakeOverPropertyItemLock reads it.
+        var lockTimeout = record switch
+        {
+            Narrative => await LockTimeoutResolver.ResolveAsync(
+                db, agencyId, ConfigurationKeys.NarrativeLockTimeoutSeconds, ConfigurationKeys.DefaultNarrativeLockTimeoutSeconds, cancellationToken),
+            PropertyItem { LockedByUserId: not null, LockedByAgencyId: { } holder } =>
+                await LockTimeoutResolver.ResolveAsync(db, holder, cancellationToken),
+            _ => await LockTimeoutResolver.ResolveAsync(db, agencyId, cancellationToken),
+        };
+
+        // The holder the caller was shown, checked before the rules that depend on who holds the lock (their agency),
+        // so a screen that named another holder is told to reload, not refused for a holder it never showed. A lock
+        // that is free by now is left to the record's own rule (record.lock.takeover.free).
+        if (expectedHolderUserId is { } expected && record.GetActiveLockHolder(lockTimeout) is { } holderNow && holderNow != expected)
+            throw new DomainException(
+                ConflictCode,
+                "Someone else holds this lock now, not the user you were shown. Reload to see who holds it, then try again.");
 
         switch (record)
         {
@@ -76,6 +92,9 @@ internal static class LockTakeover
                 break;
             case Narrative shared when shared.IsLockActive(lockTimeout):
                 EnsureHolderInAgency(shared.LockedByAgencyId, agencyId);
+                break;
+            case PropertyItem item when item.IsLockActive(lockTimeout):
+                EnsureHolderInAgency(item.LockedByAgencyId, agencyId);
                 break;
         }
 

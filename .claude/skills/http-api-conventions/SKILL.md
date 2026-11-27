@@ -72,6 +72,17 @@ Wiring is in `Modules.Records.UI/Api/RecordsApi.cs`: `AddRecordsApi` (services, 
   handler runs. Its `UnauthorizedAccessException` becomes 403 `forbidden`. The endpoint
   adds no role or permission check of its own, and no `[Authorize(Roles = ...)]`: a
   second check drifts from the first the day an agency edits its roles.
+- **A switched-off module, or one limited to units** (1.3, #284), takes its permissions away
+  from everyone it does not cover. Its pages answer as not found, with "{Module} is switched
+  off for this agency" (the rule book). Its API routes answer 403 `forbidden` today, as for a
+  missing permission (`ModuleApiTests`), which a screen cannot tell from a role without the
+  permission (QA's report). **This is about to change:** the Permissions track is giving
+  them a problem code of their own that names the module, and listing the modules not
+  enabled on `/auth/me`. Its PR updates `ApiProblems`, `ModuleApiTests` and this note
+  together. Until then a client reads the enabled modules from `/auth/me`'s permissions. Its records leave
+  every other list and related-record view, and a count of them is `null` (withheld), never
+  0 ("Withheld counts" in the sprint rules). A client reads which modules are on from
+  `GET /api/v1/auth/me` (the permissions) and hides what it cannot use.
 - Agencies edit what their roles hold (roadmap 1.3R), so a role may write a record but
   not read it. After a write, read the record back with `ApiRecordWrites.ReadBackAsync`
   and answer success without the body (201 with `CreatedRecordResponse`, or 204) rather
@@ -107,8 +118,9 @@ Wiring is in `Modules.Records.UI/Api/RecordsApi.cs`: `AddRecordsApi` (services, 
   jurisdiction. Do not add an `agencyId` parameter. A multi-agency user acts in their
   primary agency through the API.
 - The EF Core query filters do the scoping. Incidents, arrests and citations belong to
-  one agency; names and locations are shared by the jurisdiction's agencies (issue
-  #118). A record outside the caller's scope does not exist for the query, so it is a
+  one agency; names, locations and identifiable property items are shared by the
+  jurisdiction's agencies (issue #118), and a property item that cannot be told apart is its
+  entering agency's only (1.10, D6). A record outside the caller's scope does not exist for the query, so it is a
   404, never a 403: the API cannot tell "missing" from "not yours" and must not try.
   When a list query would answer an empty list for a parent the caller cannot see, read
   the parent first and answer 404 (`IncidentApiEndpoints.ListNarrativesAsync`).
@@ -128,12 +140,13 @@ in the remarks on `ApiProblems`:
 | 400 | `bad-request`, `antiforgery` | A body that is not valid JSON or does not bind; a missing or bad token |
 | 401 | `unauthenticated` | Not signed in |
 | 403 | `forbidden`, `mfa-required` | `AuthorizationBehavior` (and a lock takeover the agency's `LockTakeoverRoles` does not allow); a session without a second factor |
-| 404 | `not-found` | `ApiProblems.NotFound("incident")` (scope "agency"), `NotFound("name", "jurisdiction")` for the shared indices, or a handler's "Name record not found.", whose first word gives the record and the scope |
+| 404 | `not-found` | `ApiProblems.NotFound("incident")` (scope "agency"), `NotFound("name", "jurisdiction")` for the shared indices, or a handler's "Name record not found.", whose first word (or "Property item") gives the record and the scope |
 | 409 | the domain's `record.lock*` code | A lock refusal, with `lockedBy` and `canTakeOver` when another user holds it, and `takenOver` when the caller's own lock was taken over |
 | 409 | `record.lock.takeover.conflict` | A lock takeover that lost a race with another takeover or a save |
 | 409 | `concurrency` | `DbUpdateConcurrencyException` |
 | 409 | `configuration-changed` | A configuration import whose agency changed after its preview (`ImportAgencyConfigurationCommand.ConfigurationChangedCode`) |
 | 409 | `name.possible-duplicate`, `name.duplicate-blocked` | The name duplicate check (issue #128), with `matches`, `blocked`, `reasonRequired`, `reasonMissing` |
+| 409 | `property.possible-duplicate` | The property item duplicate check (1.10, D9), with `matches`, `reasonRequired`, `reasonMissing` |
 | 413 | `too-large` | A body over the route's `RequestSizeLimit`, which Kestrel applies (the configuration import's 1 MB); the test server does not, so test the endpoint's metadata |
 | 422 | the domain's code, or `refused` | Any other `DomainException`; an `InvalidOperationException` a handler wrote for the user |
 | 429 | `demo-limit`, `rate-limited` | The demo quota; the sign-in limit |
@@ -189,15 +202,27 @@ tighten or loosen that.
   client shows the button from it and copies none of the rules. The query itself needs
   `records.read`, which every default role holds; a role an agency left without it is told
   no, though its takeover would go through.
-- **Takeover** (issue #127) is `POST /{id}/lock/take-over` with `{ "reason": "..." }`,
-  sending the type's `TakeOver*LockCommand`. A role the agency's setting leaves out is a
-  403; a missing reason a 400; a free lock or the caller's own a 422
-  (`record.lock.takeover.free`, `.own`); losing a race to another takeover or save a 409
-  (`record.lock.takeover.conflict`).
+- **Takeover** (issue #127) is `POST /{id}/lock/take-over` with `{ "reason": "...",
+  "expectedHolderUserId": "..." }` (`TakeOverRequest`), sending the type's
+  `TakeOver*LockCommand`. A role the agency's setting leaves out is a 403; a missing reason
+  a 400; a free lock or the caller's own a 422 (`record.lock.takeover.free`, `.own`);
+  losing a race to another takeover or save a 409 (`record.lock.takeover.conflict`), and
+  so is a takeover whose `expectedHolderUserId` (the holder the client showed; optional)
+  no longer holds the lock (1.25 PR 7), so a takeover never takes a lock from a user the
+  screen did not name. The Blazor button sends the holder its page shows.
+- **Reading the lock** is `GET /{id}/lock` (`RecordLockResponse`, 1.25 PR 7): `isLocked`,
+  `lockedBy`, `canTakeOver` and `takenOver`, from the same code as the lock refusal
+  (`ApiRecordWrites.LockStatusAsync`), without taking, renewing or writing anything (the
+  version does not move). A screen offers a takeover, or explains a lost lock, as it
+  opens, instead of waiting for a refusal. A record the caller cannot see is a 404.
 - **The former holder** meets a lock-loss refusal (`record.lock.ownership`,
   `record.lock.required`, `record.lock.release.denied`) on their next save, renew or
   release; the 409 then carries `takenOver` (who, `takenAt` in UTC, the reason they gave)
-  from `GetLockTakeoverNoticeQuery`, which answers only the user the lock was taken from.
+  from `GetLockTakeoverNoticeQuery`, which answers only the user the lock was taken from,
+  until they lock the record again by acquiring it or taking it over in turn. Their
+  attempt to lock it again (`record.locked`) and the lock read carry `takenOver` too,
+  but only while the user who took it still holds it: once that user lets it go, an old
+  takeover explains nothing.
 
 ## Record versions (optimistic concurrency)
 
@@ -258,7 +283,7 @@ between (1.25 PR 5).
 - **Soft delete is `DELETE /{id}`** (204), restore `POST /{id}/restore`, under the type's
   delete permission. A deleted incident still reads, with `isDeleted` set, because the
   incident page shows it read-only and its read model keeps it; a deleted arrest, name,
-  location or narrative is a 404 on every route but restore until restored. A deleted list is offered only through a paged
+  location, property item or narrative is a 404 on every route but restore until restored. A deleted list is offered only through a paged
   query (`GET /incidents/deleted`).
 - **Read by record number** is `GET /{type}/by-number/{recordNumber:long}`, because the
   pages' addresses use record numbers and a client router will too.
@@ -268,7 +293,13 @@ between (1.25 PR 5).
   request before exposing it, and say in the PR which ones were fixed.
 - **Route on the command's own key.** The route carries the id the command is keyed on, so
   neither the body nor an ignored parent id chooses the record. A command keyed by a child
-  id gets the child's own route.
+  id gets the child's own route. Where the specification nests the child under its parent
+  instead (an entry of the property on an incident,
+  `/incidents/{id}/property/{involvementId}`), the endpoint reads the parent's list first and
+  answers 404 for a child that is not on the parent the route names
+  (`PropertyApiEndpoints.NotOnIncidentAsync`), so the parent id is never ignored. Once the
+  route's records are known to be there, a handler's "Location record not found." is about an
+  id in the body, not the route: `ApiProblems.ForReferencedRecord` answers it as a 422.
 
 ## Contracts
 
