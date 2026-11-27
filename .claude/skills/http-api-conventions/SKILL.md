@@ -315,21 +315,28 @@ tighten or loosen that.
 
 ## The name index's tools (1.25 PR 12c)
 
-- **Merging** (`name.merge`): `POST /names/merge-preview` with two record numbers (404 when
-  either is not a name in the jurisdiction), `POST /names/merge` with the survivor, the retired
-  name, `fieldsFromRetired`, a `reason` and the `duplicateCandidateId` it resolves, and
-  `POST /name-merges/{mergeId}/unmerge` with a `reason`. A merge moves every agency's records in
-  the jurisdiction; a lock another user holds on one of them is the 409. A merge or possible
-  duplicate in the route that is not there is a 404; a name or candidate in the body, a 422.
+- **Merging** (`name.merge`): `POST /names/merge-preview` with two record numbers (both
+  required, 400; 404 when either is not a name in the jurisdiction), `POST /names/merge` with the
+  survivor, the retired name, `fieldsFromRetired`, a `reason` and the `duplicateCandidateId` it
+  resolves, and `POST /name-merges/{mergeId}/unmerge` with a `reason`. A merge moves every
+  agency's records in the jurisdiction; a lock another user holds on one of them is the 409. A
+  merge or possible duplicate in the route that is not there is a 404; a name or candidate in the
+  body, or a name of the merge since deleted, a 422.
 - **A name's merges** (`GET /names/{id}/merges`, `name.read`) and **its links**
-  (`GET /names/{id}/links`, `name.merge`: your agency's records that point at it) read the
-  name first, so an unknown one is a 404, not an empty list. `POST /names/relink` moves one
-  record (`recordType` as the links give it) from one name to another, with a `reason`; its
-  audit row names the record and both names.
-- **The duplicate queue**: `GET /names/duplicates?status=&page=&pageSize=` (Open by default,
-  at most 100 a page) answers the queue page's `NameDuplicatePageDto`, with when the scan last
-  ran. `POST /names/duplicates/{candidateId}/dismiss` and `/reopen`, and
-  `POST /names/duplicates/scan`, whose `FullScan` is the page's `false` (decision 3).
+  (`GET /names/{id}/links`, `name.merge` and `name.read`: your agency's records that point at
+  it) read the name first, so an unknown one is a 404, not an empty list. The merges carry no
+  count of what a merge moved: it spans every agency's records.
+- **`POST /names/relink`** moves one of your agency's records (`recordType` as the links give it)
+  from one name to another, with a `reason`. It needs `name.read` (403 for any record; the page
+  offers it on the name's page) and is refused from a retired name (`name.merged`). Another
+  agency's record, or one not there, is a 422 `name.link.not-found`. Its audit row is filed under
+  the name moved from, and names the other name and the record.
+- **The duplicate queue**: `GET /names/duplicates?status=&page=&pageSize=` (Open by default; also
+  Dismissed, Closed, Merged; 25 a page, at most 100; a page or size out of range is a 400)
+  answers the queue page's `NameDuplicatePageDto`, with when the scan last ran, and its audit
+  row names both names of each pair. `POST /names/duplicates/{candidateId}/dismiss` and
+  `/reopen` (audited under the pair), and `POST /names/duplicates/scan`, whose `FullScan` is the
+  page's `false` (decision 3).
 
 ## Arrests: what a screen sends and reads (1.25 PR 8)
 

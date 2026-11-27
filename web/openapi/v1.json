@@ -5392,10 +5392,6 @@
           "canUndo": {
             "type": "boolean"
           },
-          "entryCount": {
-            "format": "int32",
-            "type": "integer"
-          },
           "evidence": {
             "items": {
               "$ref": "#/components/schemas/MatchEvidenceDto"
@@ -5473,7 +5469,6 @@
           "mergedByUserId",
           "reason",
           "evidence",
-          "entryCount",
           "unmergedAtUtc",
           "unmergedByUserId",
           "unmergeReason",
@@ -13778,7 +13773,7 @@
     },
     "/api/v1/names/duplicates": {
       "get": {
-        "description": "status is Open (the default), Dismissed or Closed. The evidence says what matched, never the values.",
+        "description": "status is Open (the default), Dismissed, Closed or Merged. page is 1-based; pageSize defaults to 25, at most 100. The evidence says what matched, never the values.",
         "parameters": [
           {
             "in": "query",
@@ -14026,7 +14021,7 @@
     },
     "/api/v1/names/merge-preview": {
       "post": {
-        "description": "Who they are, what is linked to each in your agency, the fields where they differ, the match evidence, and anything that stops the merge. The SSN is masked. 404 when either number is not a name in your jurisdiction.",
+        "description": "Who they are, what is linked to each in your agency, the fields where they differ, the match evidence, and anything that stops the merge. The SSN is masked. Both numbers are required (400); 404 when either is not a name in your jurisdiction.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -14057,7 +14052,7 @@
     },
     "/api/v1/names/relink": {
       "post": {
-        "description": "recordType is one of the links' recordType values (Arrest, Citation, CaseFiling, Involvement, IncidentVictim, IncidentOffender). The report's snapshot of the person is kept; a NIBRS victim's or offender's age, sex, race and ethnicity become the new person's.",
+        "description": "recordType is one of the links' recordType values (Arrest, Citation, CaseFiling, Involvement, IncidentVictim, IncidentOffender, PropertyOwner, ProtectionOrderParty; a party also needs protection-order.write). Needs name.read. The report's snapshot of the person is kept; a NIBRS victim's or offender's age, sex, race and ethnicity become the new person's. Not from a retired name (422 name.merged).",
         "requestBody": {
           "content": {
             "application/json": {
@@ -15056,7 +15051,7 @@
     },
     "/api/v1/names/{id}/links": {
       "get": {
-        "description": "Arrests, citations, prosecutor filings, report involvements and NIBRS victims and offenders. Needs name.merge.",
+        "description": "Arrests, citations, prosecutor filings, report involvements, NIBRS victims and offenders, property owners and protection order parties, each of a type you may read. Needs name.read (the name is read first) and name.merge.",
         "parameters": [
           {
             "in": "path",

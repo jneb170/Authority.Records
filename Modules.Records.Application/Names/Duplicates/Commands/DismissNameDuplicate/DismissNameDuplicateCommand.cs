@@ -9,5 +9,5 @@ namespace Modules.Records.Application.Names.Duplicates.Commands.DismissNameDupli
 /// queue and later scans leave it alone.
 /// </summary>
 [RequiresPermission(Permissions.NameMerge)]
-[Audited(AuditKind.Change)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.NameDuplicate, SubjectKey = nameof(CandidateId))]
 public sealed record DismissNameDuplicateCommand(Guid CandidateId) : IRequest;

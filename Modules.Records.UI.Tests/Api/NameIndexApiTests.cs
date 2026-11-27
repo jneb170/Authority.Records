@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using static Modules.Records.UI.Tests.Api.ApiRecords;
 
 namespace Modules.Records.UI.Tests.Api;
@@ -27,6 +28,8 @@ public sealed class NameIndexApiTests(ApiTestHost host) : IClassFixture<ApiTestH
         Assert.Equal(survivor, preview.GetProperty("first").GetProperty("nameId").GetGuid());
         await Problem.ReadAsync(await reviewer.PostAsync("/api/v1/names/merge-preview",
             new { firstRecordNumber = survivorNumber, secondRecordNumber = long.MaxValue }), HttpStatusCode.NotFound);
+        Assert.Contains("firstRecordNumber", (await Problem.ReadAsync(await reviewer.PostAsync("/api/v1/names/merge-preview", new { }),
+            HttpStatusCode.BadRequest)).GetProperty("errors").EnumerateObject().Select(e => e.Name));
 
         // A merge needs its reason, as the page asks.
         Assert.Contains("Reason", (await Problem.ReadAsync(await reviewer.PostAsync("/api/v1/names/merge",
@@ -44,6 +47,8 @@ public sealed class NameIndexApiTests(ApiTestHost host) : IClassFixture<ApiTestH
             var merge = Assert.Single((await JsonAsync(await reviewer.GetAsync($"/api/v1/names/{name}/merges"))).EnumerateArray());
             Assert.Equal(mergeId, merge.GetProperty("mergeId").GetGuid());
             Assert.True(merge.GetProperty("canUndo").GetBoolean());
+            // No count of what the merge moved: it spans other agencies' records (1.25 PR 12c review).
+            Assert.False(merge.TryGetProperty("entryCount", out _));
         }
         await JsonAsync(await reviewer.GetAsync($"/api/v1/names/{retired}"));
         // A retired name takes no merge again.
@@ -61,6 +66,26 @@ public sealed class NameIndexApiTests(ApiTestHost host) : IClassFixture<ApiTestH
             HttpStatusCode.UnprocessableEntity);
         await Problem.ReadAsync(await reviewer.PostAsync($"/api/v1/name-merges/{Guid.NewGuid()}/unmerge", new { reason = "Which?" }),
             HttpStatusCode.NotFound);
+    }
+
+    /// <summary>
+    /// A merge whose survivor was deleted since is still there: the unmerge is refused for the name (422), not answered
+    /// as a merge that does not exist (1.25 PR 12c review).
+    /// </summary>
+    [Fact]
+    public async Task UndoingAMergeWhoseSurvivorWasDeleted_IsRefused_NotAMergeNotFound()
+    {
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, Guid.NewGuid()));
+        var last = $"Gone{Guid.NewGuid():N}"[..20];
+        var (survivor, _) = await CreateLookalikeAsync(supervisor, last);
+        var (retired, _) = await CreateLookalikeAsync(supervisor, last);
+        var mergeId = (await JsonAsync(await supervisor.PostAsync("/api/v1/names/merge",
+            new { survivorNameId = survivor, retiredNameId = retired, fieldsFromRetired = Array.Empty<string>(), reason = "Same person" })))
+            .GetProperty("mergeId").GetGuid();
+        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.DeleteAsync($"/api/v1/names/{survivor}")).StatusCode);
+
+        await Problem.ReadAsync(await supervisor.PostAsync($"/api/v1/name-merges/{mergeId}/unmerge", new { reason = "Two people" }),
+            HttpStatusCode.UnprocessableEntity);
     }
 
     [Fact]
@@ -88,12 +113,59 @@ public sealed class NameIndexApiTests(ApiTestHost host) : IClassFixture<ApiTestH
             body with { recordType = "Mugshot" }), HttpStatusCode.BadRequest)).GetProperty("errors").EnumerateObject().Select(e => e.Name));
     }
 
+    /// <summary>
+    /// A relink moves the reviewer's own agency's records only, needs name.read (the page offers it on the name's page),
+    /// is not made from a retired name, and its audit row is filed under the names, refused or not (1.25 PR 12c review).
+    /// </summary>
+    [Fact]
+    public async Task ARelink_StaysInTheAgency_NeedsNameRead_NotFromARetiredName_AndIsAuditedUnderTheNames()
+    {
+        var agency = Guid.NewGuid();
+        const string role = RoleNames.Analyst;
+        await host.SetAgencyRolePermissionsAsync(agency, role,
+            [Permissions.RecordsRead, Permissions.RecordsWrite, Permissions.NameMerge, Permissions.ArrestRead, Permissions.ArrestWrite]);
+        var reviewerAccount = await host.CreateUserAsync(RoleNames.Records, agency);
+        using var reviewer = await host.SignedInAsync(reviewerAccount);
+        using var withoutNameRead = await host.SignedInAsync(await host.CreateUserAsync(role, agency));
+        using var otherAgency = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records, Guid.NewGuid()));
+        var from = await CreatePersonAsync(reviewer);
+        var to = await CreatePersonAsync(reviewer);
+
+        // Another agency's arrest of the same name (names are the jurisdiction's) is not moved, and is untouched.
+        var theirs = await CreateArrestAsync(otherAgency, from);
+        var refused = await Problem.ReadAsync(await reviewer.PostAsync("/api/v1/names/relink",
+            new { recordType = "Arrest", recordId = theirs, fromNameId = from, toNameId = to, reason = "Not ours" }), HttpStatusCode.UnprocessableEntity);
+        Assert.Equal("name.link.not-found", Problem.Code(refused));
+        Assert.Equal(from, (await JsonAsync(await otherAgency.GetAsync($"/api/v1/arrests/{theirs}"))).GetProperty("nameId").GetGuid());
+        var row = Assert.Single(await host.AuditRowsForAsync(reviewerAccount.UserId), r => r.RequestName == "RelinkNameRecordCommand");
+        Assert.Equal(("Name", from), (row.RecordType, row.AggregateId));
+
+        var ours = await CreateArrestAsync(reviewer, from);
+        var body = new { recordType = "Arrest", recordId = ours, fromNameId = from, toNameId = to, reason = "The wrong person was chosen" };
+        Assert.Contains(Permissions.NameRead, (await Problem.ReadAsync(await withoutNameRead.PostAsync("/api/v1/names/relink", body),
+            HttpStatusCode.Forbidden)).GetProperty("detail").GetString());
+
+        // A name merged into another is read only: nothing is moved from it.
+        var last = $"Ret{Guid.NewGuid():N}"[..18];
+        var (survivor, _) = await CreateLookalikeAsync(reviewer, last);
+        var (retired, _) = await CreateLookalikeAsync(reviewer, last);
+        var left = await CreateArrestAsync(reviewer, retired);
+        await JsonAsync(await reviewer.PostAsync("/api/v1/names/merge",
+            new { survivorNameId = survivor, retiredNameId = retired, fieldsFromRetired = Array.Empty<string>(), reason = "Same person" }));
+        Assert.Equal("name.merged", Problem.Code(await Problem.ReadAsync(await reviewer.PostAsync("/api/v1/names/relink",
+            new { recordType = "Arrest", recordId = left, fromNameId = retired, toNameId = to, reason = "From the retired one" }),
+            HttpStatusCode.UnprocessableEntity)));
+
+        Assert.Equal(from, (await JsonAsync(await reviewer.GetAsync($"/api/v1/arrests/{ours}"))).GetProperty("nameId").GetGuid());
+    }
+
     [Fact]
     public async Task ThePossibleDuplicates_AreScanned_Listed_Dismissed_AndReopened()
     {
         // A jurisdiction of its own, so the scan and the queue hold only this test's names.
         var jurisdiction = Guid.NewGuid();
-        using var reviewer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records, Guid.NewGuid(), jurisdictionId: jurisdiction));
+        var reviewerAccount = await host.CreateUserAsync(RoleNames.Records, Guid.NewGuid(), jurisdictionId: jurisdiction);
+        using var reviewer = await host.SignedInAsync(reviewerAccount);
         var last = $"Dup{Guid.NewGuid():N}"[..18];
         var (first, _) = await CreateLookalikeAsync(reviewer, last);
         var (second, _) = await CreateLookalikeAsync(reviewer, last);
@@ -116,9 +188,21 @@ public sealed class NameIndexApiTests(ApiTestHost host) : IClassFixture<ApiTestH
         Assert.Equal(candidate, Assert.Single((await JsonAsync(await reviewer.GetAsync("/api/v1/names/duplicates?page=1&pageSize=10")))
             .GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid());
 
-        await Problem.ReadAsync(await reviewer.PostAsync($"/api/v1/names/duplicates/{Guid.NewGuid()}/dismiss"), HttpStatusCode.NotFound);
+        var unknown = Guid.NewGuid();
+        await Problem.ReadAsync(await reviewer.PostAsync($"/api/v1/names/duplicates/{unknown}/dismiss"), HttpStatusCode.NotFound);
         await Problem.ReadAsync(await reviewer.GetAsync("/api/v1/names/duplicates?status=Pending"), HttpStatusCode.BadRequest);
-        await Problem.ReadAsync(await reviewer.GetAsync("/api/v1/names/duplicates?pageSize=101"), HttpStatusCode.BadRequest);
+        foreach (var (query, field) in new[] { ("pageSize=101", "pageSize"), ("pageSize=0", "pageSize"), ("page=0", "page"), ("page=2147483647", "page") })
+            Assert.Contains(field, (await Problem.ReadAsync(await reviewer.GetAsync($"/api/v1/names/duplicates?{query}"), HttpStatusCode.BadRequest))
+                .GetProperty("errors").EnumerateObject().Select(e => e.Name));
+        Assert.Empty((await JsonAsync(await reviewer.GetAsync("/api/v1/names/duplicates?status=Merged"))).GetProperty("items").EnumerateArray());
+        Assert.Empty((await JsonAsync(await reviewer.GetAsync("/api/v1/names/duplicates?page=2&pageSize=1"))).GetProperty("items").EnumerateArray());
+
+        // The audit trail names the pair a refused dismiss was for, and the names a page of the queue showed (1.25 PR 12c
+        // review): before, neither row named any record.
+        var rows = await host.AuditRowsForAsync(reviewerAccount.UserId);
+        Assert.Contains(rows, r => r.RequestName == "DismissNameDuplicateCommand" && r.Outcome == AuditOutcomes.Rejected
+                                   && (r.RecordType, r.AggregateId) == ("NameDuplicate", unknown));
+        Assert.Contains(rows, r => r.RequestName == "GetNameDuplicateCandidatesQuery" && r.RecordType == "Name" && r.SubjectCount == 2);
 
         // Another jurisdiction's reviewer sees none of it.
         using var elsewhere = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records, Guid.NewGuid()));

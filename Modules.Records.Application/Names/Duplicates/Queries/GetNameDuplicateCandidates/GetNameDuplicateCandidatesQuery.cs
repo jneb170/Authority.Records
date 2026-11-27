@@ -30,7 +30,12 @@ public sealed record NameDuplicatePageDto(
     DateTime? LastScanCompletedAtUtc,
     int LastNamesScanned,
     int LastPairsFound,
-    int LastPairsClosed);
+    int LastPairsClosed) : IAuditSubjects
+{
+    /// <summary>Both names of each pair the page returned, as a names list records its names (1.25 PR 12c review).</summary>
+    public IEnumerable<AuditSubject> GetAuditSubjects() =>
+        Items.SelectMany(pair => new[] { AuditSubject.ById(AuditSubjects.Name, pair.First.NameId), AuditSubject.ById(AuditSubjects.Name, pair.Second.NameId) });
+}
 
 public sealed record NameDuplicateCandidateDto(
     Guid Id,

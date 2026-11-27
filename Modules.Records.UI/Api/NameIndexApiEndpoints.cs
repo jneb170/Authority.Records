@@ -41,12 +41,14 @@ internal static class NameIndexApiEndpoints
             .WithDescription("canUndo says whether the merge can still be undone (POST /name-merges/{mergeId}/unmerge).");
         names.MapGet("/{id:guid}/links", LinksAsync).Produces<IReadOnlyList<NameLinkDto>>()
             .WithSummary("Your agency's records that point at the name and can be moved to another name")
-            .WithDescription("Arrests, citations, prosecutor filings, report involvements and NIBRS victims and offenders. Needs name.merge.");
+            .WithDescription("Arrests, citations, prosecutor filings, report involvements, NIBRS victims and offenders, property owners and "
+                + "protection order parties, each of a type you may read. Needs name.read (the name is read first) and name.merge.");
 
         names.MapPost("/merge-preview", MergePreviewAsync).Produces<NameMergePreviewDto>()
             .WithSummary("Two names, by record number, compared for a merge")
             .WithDescription("Who they are, what is linked to each in your agency, the fields where they differ, the match evidence, "
-                + "and anything that stops the merge. The SSN is masked. 404 when either number is not a name in your jurisdiction.");
+                + "and anything that stops the merge. The SSN is masked. Both numbers are required (400); 404 when either is not a name "
+                + "in your jurisdiction.");
         names.MapPost("/merge", MergeAsync).Produces<MergeNamesResult>()
             .WithSummary("Merge the retired name into the survivor, with a reason")
             .WithDescription("Every record that points at the retired name moves to the survivor, in every agency of the jurisdiction; "
@@ -60,12 +62,15 @@ internal static class NameIndexApiEndpoints
         names.MapPost("/relink", RelinkAsync).Produces<RelinkNameRecordResult>()
             .WithSummary("Move one of your agency's records from one name to another, with a reason")
             .WithDescription("recordType is one of the links' recordType values (Arrest, Citation, CaseFiling, Involvement, "
-                + "IncidentVictim, IncidentOffender). The report's snapshot of the person is kept; a NIBRS victim's or offender's "
-                + "age, sex, race and ethnicity become the new person's.");
+                + "IncidentVictim, IncidentOffender, PropertyOwner, ProtectionOrderParty; a party also needs protection-order.write). "
+                + "Needs name.read. The report's snapshot of the person is kept; a NIBRS victim's or offender's age, sex, race and "
+                + "ethnicity become the new person's. Not from a retired name (422 name.merged).");
 
         names.MapGet("/duplicates", DuplicatesAsync).Produces<NameDuplicatePageDto>()
             .WithSummary("A page of the possible duplicate queue, strongest first, with when the scan last ran")
-            .WithDescription("status is Open (the default), Dismissed or Closed. The evidence says what matched, never the values.");
+            .WithDescription($"status is Open (the default), Dismissed, Closed or Merged. page is 1-based; pageSize defaults to "
+                + $"{GetNameDuplicateCandidatesQuery.DefaultPageSize}, at most {GetNameDuplicateCandidatesQuery.MaxPageSize}. "
+                + "The evidence says what matched, never the values.");
         names.MapPost("/duplicates/{candidateId:guid}/dismiss", DismissAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Mark a possible duplicate as two different people or businesses");
         names.MapPost("/duplicates/{candidateId:guid}/reopen", ReopenAsync).Produces(StatusCodes.Status204NoContent)
@@ -89,10 +94,18 @@ internal static class NameIndexApiEndpoints
             ? ApiProblems.NotFound("name", "jurisdiction")
             : TypedResults.Ok(await sender.Send(new GetNameLinksQuery(id), ct));
 
-    private static async Task<IResult> MergePreviewAsync(NameMergePreviewRequest request, ISender sender, CancellationToken ct) =>
-        await sender.Send(new GetNameMergePreviewQuery(request.FirstRecordNumber ?? 0, request.SecondRecordNumber ?? 0), ct) is { } preview
+    private static async Task<IResult> MergePreviewAsync(NameMergePreviewRequest request, ISender sender, CancellationToken ct)
+    {
+        if (request.FirstRecordNumber is not { } first)
+            return ApiProblems.Invalid("firstRecordNumber", "Give the record number of the first name.");
+        if (request.SecondRecordNumber is not { } second)
+            return ApiProblems.Invalid("secondRecordNumber", "Give the record number of the second name.");
+
+        return await sender.Send(new GetNameMergePreviewQuery(first, second), ct) is { } preview
             ? TypedResults.Ok(preview)
-            : ApiProblems.NotFound("name with one of those record numbers", "jurisdiction");
+            : ApiProblems.Problem(StatusCodes.Status404NotFound, ApiProblems.NotFoundCode, "Not found",
+                "One of the record numbers is not a name in your jurisdiction.");
+    }
 
     private static async Task<IResult> MergeAsync(MergeNamesRequest request, ISender sender, CancellationToken ct) =>
         TypedResults.Ok(await sender.Send(new MergeNamesCommand(
@@ -108,7 +121,8 @@ internal static class NameIndexApiEndpoints
         {
             return TypedResults.Ok(await sender.Send(new UnmergeNameCommand(mergeId, request.Reason ?? string.Empty), ct));
         }
-        catch (DomainException ex) when (ex.Code == MergeNotFoundCode)
+        // Only the merge itself: a name of the merge not found (one since deleted) is the 422 the command answers.
+        catch (DomainException ex) when (ex.Message == UnmergeNameHandler.MergeNotFoundMessage)
         {
             return ApiProblems.NotFound("merge", "jurisdiction");
         }
@@ -122,13 +136,21 @@ internal static class NameIndexApiEndpoints
             request.ToNameId ?? Guid.Empty,
             request.Reason ?? string.Empty), ct));
 
-    private static Task<NameDuplicatePageDto> DuplicatesAsync([AsParameters] NameDuplicateParameters parameters, ISender sender, CancellationToken ct)
+    /// <summary>The queue page reads by skip and take; the API pages by page and pageSize, refused as other lists refuse them.</summary>
+    private static async Task<IResult> DuplicatesAsync([AsParameters] NameDuplicateParameters parameters, ISender sender, CancellationToken ct)
     {
+        var page = parameters.Page ?? 1;
         var pageSize = parameters.PageSize ?? GetNameDuplicateCandidatesQuery.DefaultPageSize;
-        var page = Math.Max(1, parameters.Page ?? 1);
-        // The query refuses a page size outside 1..100 (400); the skip is the page's start, as the queue page counts it.
-        return sender.Send(new GetNameDuplicateCandidatesQuery(
-            parameters.Status ?? NameDuplicateStatuses.Open, (page - 1) * Math.Max(1, pageSize), pageSize), ct);
+        if (page < 1)
+            return ApiProblems.Invalid("page", "The page is 1 or more.");
+        if (pageSize is < 1 or > GetNameDuplicateCandidatesQuery.MaxPageSize)
+            return ApiProblems.Invalid("pageSize", $"The page size is between 1 and {GetNameDuplicateCandidatesQuery.MaxPageSize}.");
+        var skip = (long)(page - 1) * pageSize;
+        if (skip > int.MaxValue)
+            return ApiProblems.Invalid("page", "There is no page that far.");
+
+        return TypedResults.Ok(await sender.Send(
+            new GetNameDuplicateCandidatesQuery(parameters.Status ?? NameDuplicateStatuses.Open, (int)skip, pageSize), ct));
     }
 
     private static Task<IResult> DismissAsync(Guid candidateId, ISender sender, CancellationToken ct) =>
@@ -154,7 +176,6 @@ internal static class NameIndexApiEndpoints
     private static async Task<NameDuplicateScanResult> ScanAsync(ISender sender, CancellationToken ct) =>
         await sender.Send(new ScanNameDuplicatesCommand(FullScan: false), ct);
 
-    private const string MergeNotFoundCode = "name.merge.not-found";
     private const string DuplicateNotFoundCode = "duplicate.not-found";
 }
 
