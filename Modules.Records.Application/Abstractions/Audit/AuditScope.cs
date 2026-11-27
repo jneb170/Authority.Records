@@ -11,6 +11,8 @@ public sealed class AuditScope
     private static readonly AsyncLocal<AuditScope?> CurrentScope = new();
 
     private int _changeRowsWritten;
+    private int _ownRefusalRecorded;
+    private readonly List<Guid> _outputsToConfirm = [];
 
     internal AuditScope(Guid correlationId, string source, string? clientAddress, string? sessionId)
     {
@@ -33,6 +35,40 @@ public sealed class AuditScope
 
     /// <summary>Called by <c>AppDbContext</c> after a save that committed change rows.</summary>
     public void MarkChangeRowsWritten() => Interlocked.Exchange(ref _changeRowsWritten, 1);
+
+    /// <summary>
+    /// True when the request recorded its own refusal as a change row (an export over the agency's cap, logged as
+    /// refused, then refused). Its change rows say what was refused, not a change that went through, so its access row
+    /// does not say a change was saved.
+    /// </summary>
+    public bool OwnRefusalRecorded => Volatile.Read(ref _ownRefusalRecorded) == 1;
+
+    /// <summary>Called by <c>RecordOutputLog</c> when it records a refused export.</summary>
+    public void MarkOwnRefusalRecorded() => Interlocked.Exchange(ref _ownRefusalRecorded, 1);
+
+    /// <summary>
+    /// The outputs (1.7's output log) this request prepared, which its access row confirms as handed over: the audit
+    /// writer sets each from <c>Prepared</c> to <c>Completed</c> in the access row's own transaction, and only when the
+    /// row says the request succeeded.
+    /// </summary>
+    public IReadOnlyList<Guid> OutputsToConfirm
+    {
+        get
+        {
+            lock (_outputsToConfirm)
+                return [.. _outputsToConfirm];
+        }
+    }
+
+    /// <summary>
+    /// Called by <c>RecordOutputLog</c> for an output it writes as <c>Prepared</c>. The request's access row is then
+    /// written even where it would otherwise not be (a change whose change rows record it), so the output is confirmed.
+    /// </summary>
+    public void ConfirmOutput(Guid outputId)
+    {
+        lock (_outputsToConfirm)
+            _outputsToConfirm.Add(outputId);
+    }
 
     /// <summary>Makes <paramref name="scope"/> current until the returned handle is disposed.</summary>
     internal static IDisposable Enter(AuditScope scope)
