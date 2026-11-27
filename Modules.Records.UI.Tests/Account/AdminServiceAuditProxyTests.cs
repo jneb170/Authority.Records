@@ -306,11 +306,10 @@ public sealed class AdminServiceAuditProxyTests : IDisposable
         host ??= _host;
         var scope = host.Provider.CreateScope();
         var service = new UserManagementService(
-            scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>(),
-            scope.ServiceProvider.GetRequiredService<AuthDbContext>(),
             scope.ServiceProvider.GetRequiredService<IServiceScopeFactory>(),
             host.Configuration,
             new FixedAuthState(caller),
+            new Origin(),
             NullLogger<UserManagementService>.Instance);
         var recorder = new AdminCallAuditRecorder(
             _rows, new Origin(), new Tenant(actor ?? AdminUser), new NoAuditIdentifierTokenizer(), NullLogger<AdminCallAuditRecorder>.Instance);
@@ -321,8 +320,7 @@ public sealed class AdminServiceAuditProxyTests : IDisposable
     {
         var scope = _host.Provider.CreateScope();
         var service = new AgencyManagementService(
-            scope.ServiceProvider.GetRequiredService<AuthDbContext>(),
-            scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>(),
+            scope.ServiceProvider.GetRequiredService<IServiceScopeFactory>(),
             new FixedAuthState(caller));
         var recorder = new AdminCallAuditRecorder(
             _rows, new Origin(), new Tenant(AdminUser), new NoAuditIdentifierTokenizer(), NullLogger<AdminCallAuditRecorder>.Instance);

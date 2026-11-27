@@ -239,9 +239,7 @@ describe('useRecordLock', () => {
         useRecordLock('incident:1', 600, { ...routes(), releaseUrl: '/api/v1/incidents/1/lock' }),
       );
       expect(incidents.result.current.takeOver).toBeTypeOf('function');
-      const cases = renderHook(() =>
-        useRecordLock('case:1', 600, { ...routes(), releaseUrl: '/api/v1/cases/1/lock' }),
-      );
+      const cases = renderHook(() => useRecordLock('case:1', 600, { ...routes(), releaseUrl: '/api/v1/cases/1/lock' }));
       expect(cases.result.current.takeOver).toBeUndefined();
     });
 

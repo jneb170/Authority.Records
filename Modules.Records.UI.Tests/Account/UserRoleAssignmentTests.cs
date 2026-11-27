@@ -240,6 +240,8 @@ public sealed class UserRoleAssignmentTests : IDisposable
         Assert.Equal((AuditCategories.Account, UserRoleAssignmentRule.RestrictedAccessGivenAction, "Warning", AgencyA),
             (row.Category, row.ActionType, row.Severity, row.AgencyId!.Value));
         Assert.Equal(Guid.Parse(admin.Id), row.UserId);
+        // Where the administrator was: the caller's own origin, not System from a scope that knows no request (AU-3).
+        Assert.Equal((WebOrigin.Source, WebOrigin.ClientAddress, WebOrigin.SessionId), (row.Source, row.ClientAddress, row.SessionId));
         Assert.Contains(clerk.Id, row.Payload);
         Assert.Contains(Permissions.ProtectionOrderConfidential, row.Message);
         Assert.Contains(RoleNames.Records, row.Message);
@@ -394,15 +396,19 @@ public sealed class UserRoleAssignmentTests : IDisposable
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
             [new Claim(ClaimTypes.NameIdentifier, caller.Id), .. roles.Select(r => new Claim(ClaimTypes.Role, r))], "test"));
         return new UserManagementService(
-            users,
-            scope.ServiceProvider.GetRequiredService<AuthDbContext>(),
             scope.ServiceProvider.GetRequiredService<IServiceScopeFactory>(),
             _host.Configuration,
             new FixedAuthState(principal),
+            WebOrigin,
             NullLogger<UserManagementService>.Instance);
     }
 
     public void Dispose() => _host.Dispose();
+
+    /// <summary>The administrator's circuit, as <c>UiAuditOrigin</c> reports it.</summary>
+    private static readonly FixedAuditOrigin WebOrigin = new(AuditSources.Web, "203.0.113.7", "session-of-the-admin");
+
+    private sealed record FixedAuditOrigin(string Source, string? ClientAddress, string? SessionId) : IAuditOrigin;
 
     private sealed class CapturingAuditWriter : IAuditWriter
     {

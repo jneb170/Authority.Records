@@ -31,7 +31,8 @@ with the rule book's changes, and re-checks `web/openapi/v1.json` after every me
       (`features/incidents/incidentNarratives.ts`).
 - [x] **Print and Export** (#332, merged 2026-11-27, with the form refresh fixes). `PrintReportButton` and `ExportCsvButton` in `components/DownloadButtons.tsx`
       on the incident list and record; `unlessDeleted` in `api/deletedRecords.ts`; "Add arrest" on the record.
-- [ ] **Open and Close from the review's gates** (#285; in review), with Add arrest off on voided and archived reports.
+- [x] **Open and Close from the review's gates** (#349, merged 2026-11-27), with Add arrest off on voided and archived reports.
+- [ ] **The charge warning from the server** (in review): "Not in effect on the occurred-on date" from `GET /charges/in-effect` (#329).
 - [ ] **PR 5. People, arrests and citations on the report.** Report persons (find or create a name, role, the
       details at the time, refresh, remove); the linked arrests and citations with "Add arrest" and "Add citation".
       Needs 1.25 slices B, C and F; until each lands its section shows the count and links to the classic page.
