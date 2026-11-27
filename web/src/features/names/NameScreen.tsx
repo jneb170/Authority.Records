@@ -14,6 +14,7 @@ import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ErrorSummary, Form, applyServerErrors, serverFieldKey } from '../../components/form';
+import { useEditBaseVersion, useRefreshFromRead } from '../../components/formRefresh';
 import { LockBadge } from '../../components/LockBadge';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
@@ -124,16 +125,10 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
   const { control, handleSubmit, reset, formState, watch } = form;
 
   // A fresh read of the record (after a save, on focus) replaces every value the user has not changed; what they
-  // changed stays. `keepDirtyValues` asks the form's own state when the read lands, not the last render's: a read
-  // landing just as the user types (another window opened, focus came back) must not drop the keystrokes.
-  // `keepDirty` too: without it React Hook Form keeps the changed fields but says the form is clean, and the leave
-  // guard, the version the edit began with and the unsaved-changes notices all follow `isDirty`; `keepErrors`, so the
-  // errors the user is fixing stay. Not while a save is out (`sending`): a reset ends React Hook Form's
-  // `isSubmitting`, which would offer Save again before the save's own answer resets the form.
+  // changed, and the errors they are fixing, stay (formRefresh.ts). Not while a save is out (`sending`): a reset ends
+  // React Hook Form's `isSubmitting`, which would offer Save again before the save's own answer resets the form.
   const [sending, setSending] = useState(false);
-  useEffect(() => {
-    if (!sending) reset(defaults, { keepDirtyValues: true, keepDirty: true, keepErrors: true });
-  }, [defaults, reset, sending]);
+  useRefreshFromRead(form, defaults, { paused: sending });
 
   // Renew the lock on input, as the Blazor page does on activity.
   useEffect(() => {
@@ -165,6 +160,8 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
   // Someone saved a newer version after this edit began (409 `concurrency`, #278): shown as a lost lock. The changes
   // stay on screen read only, no Save or Modify is offered, and "Show the newest version" starts again from theirs.
   const [stale, setStale] = useState(false);
+  // The version the refused save began from: the newer one has been read once the record shows another.
+  const [staleOn, setStaleOn] = useState<string>();
   const staleRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (stale) staleRef.current?.focus();
@@ -242,10 +239,12 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
     setUnplaced([]);
     setSaved(false);
     setSending(true);
+    // The version the save says the edits began from: a refusal as stale means the server holds a newer one.
+    const sentVersion = baseVersion.current;
     try {
       const updated = await saveName(name.id, {
         ...toUpdateRequest(values, name, review, (f) => Boolean(formState.dirtyFields[f])),
-        expectedVersion: baseVersion.current ?? null,
+        expectedVersion: sentVersion ?? null,
       });
       setDuplicate(undefined);
       if (updated) queryClient.setQueryData(nameKeys.detail(name.id), updated);
@@ -270,8 +269,10 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
         // As a lost lock: editing ends (the lock is let go; saving again would be refused the same way), the record is
         // read again for "Show the newest version", and the message takes focus, since Save has gone.
         // With nothing changed there is nothing to keep: the refusal says why, and the newer read shows.
-        if (formState.isDirty) setStale(true);
-        else setSaveError(e);
+        if (formState.isDirty) {
+          setStale(true);
+          setStaleOn(sentVersion);
+        } else setSaveError(e);
         await lock.stopEditing().catch(() => undefined);
         void queryClient.invalidateQueries({ queryKey: nameKeys.all });
       } else if (!(e instanceof ApiProblem && e.isLockConflict)) {
@@ -316,13 +317,20 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
   // Unsaved edits stay on screen and leaving asks first, whatever happened to the lock: lapsed, lost, or not got back
   // (Modify again failed). Not once the name is deleted.
   const unsaved = formState.isDirty;
+  // The newer version, once read, holds exactly the refused edits (the refresh then resets the form fully): nothing is
+  // left to copy, so the stale message, and the "Discard your changes?" it may have opened, give way to the newest
+  // version, said and focused as "Show the newest version" would. Not before that read lands: edits typed back to the
+  // record as shown are not the newest version.
+  if (stale && !unsaved && name.version !== staleOn) {
+    setStale(false);
+    setConfirmRelease(false);
+    setNewestError(undefined);
+    setShowingNewest(true);
+  }
   // The version the edits on screen began from (#278): while nothing is changed it follows each read, which the form
   // then shows; from the first change it stays, so a save over a version someone saved meanwhile (after a lapse, or
   // a save made while nobody held the lock) is refused with `concurrency` rather than undoing their change.
-  const baseVersion = useRef(name.version);
-  useEffect(() => {
-    if (!unsaved) baseVersion.current = name.version;
-  });
+  const baseVersion = useEditBaseVersion(name.version, unsaved);
   const blocker = useBlocker({
     shouldBlockFn: () => unsaved && !deleted.current,
     enableBeforeUnload: () => unsaved && !deleted.current,

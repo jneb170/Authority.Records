@@ -36,6 +36,9 @@ Keep this list current. A restarted session picks up from the first unchecked li
   `ARCHITECTURE.md` and the conventions skill. No roadmap row tracks the React move of a
   module (step 4 of `Documents/frontend-stack-decision.md`), so the roadmap is unchanged.
   Then report to the conductor with "What the API cannot do yet".
+- [x] **Shared form refresh** (after #332): the editor's refresh from the newest read and
+  the version its edit began with use `useRefreshFromRead(form, latest, { paused: sending })`
+  and `useEditBaseVersion` (`web/src/components/formRefresh.ts`) in place of its own copies.
 
 ## Who it is for
 

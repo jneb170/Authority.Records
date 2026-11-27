@@ -25,10 +25,12 @@ on:
 permissions:
   contents: read
 
-# A pull request keeps one run, its newest. A push to master gets a run per commit, never cancelled, so every merge
-# has its own result.
+# A pull request keeps one run, its newest (a new push cancels the one in progress). Pushes to master share one group
+# that is never cancelled: one run goes on while the newest push waits, and the pushes in between are skipped. A
+# 14-minute crawl per merge kept four or five master runs going at once and starved the runners (2026-11-27), so
+# master now gets a result about every fifteen minutes, which still narrows a breaking merge to two or three commits.
 concurrency:
-  group: a11y-${{ github.event.pull_request.number || github.sha }}
+  group: a11y-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
