@@ -92,6 +92,7 @@ UI service or /api endpoint → MediatR command/query → domain aggregate(s) vi
   - names
   - locations
   - property
+  - persons on an incident
   - protection orders
   - picklists
   - charges

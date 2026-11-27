@@ -344,6 +344,24 @@ tighten or loosen that.
   `/reopen` (audited under the pair), and `POST /names/duplicates/scan`, whose `FullScan` is the
   page's `false` (decision 3).
 
+## Persons on an incident (1.25 slice F)
+
+- **The routes** are the incident page's persons section (`ReportPersonService`):
+  `GET /incidents/{id}/persons` (`ReportPersonsDto`: the people by role with the report's copy of
+  each, and the people of the incident's linked arrests and citations), `POST` the same path with
+  `{ nameId, roleId, involvedOn }` (201 with the entry's id, or 200 with `linkedToExisting` for the
+  same name in the same role), `PUT .../{involvementId}` (the whole row: role, statement taken,
+  estimated age, description at the time; a role change answers the new entry's id),
+  `POST .../{involvementId}/refresh` and `DELETE .../{involvementId}`.
+- **No lock**, as on the page: the report's links are records of their own. The report's status
+  rules are the commands' (a voided incident takes no change; a closed or archived one keeps its
+  copies).
+- **The routes name the incident**, read first: one not there, or deleted (it has no persons
+  section), is a 404, and so is an entry that is not a person on it. A name or role the body
+  names that is not there is a 422 (`ForReferencedRecord`).
+- **`name.read`** for what copies the name record into the report: a link without it is refused
+  as the name not being there (as an arrest's new name is), and a refresh with a 403.
+
 ## Arrests: what a screen sends and reads (1.25 PR 8)
 
 - **Without `name.read`** an arrest (read, list, save answer) names the person in its own words:
