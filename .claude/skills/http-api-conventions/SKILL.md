@@ -313,6 +313,24 @@ tighten or loosen that.
   anything is looked up. The handler cases a line in capitals (a line in mixed case is someone's
   typing, kept) and holds the state and country to the agency's picklists.
 
+## The name index's tools (1.25 PR 12c)
+
+- **Merging** (`name.merge`): `POST /names/merge-preview` with two record numbers (404 when
+  either is not a name in the jurisdiction), `POST /names/merge` with the survivor, the retired
+  name, `fieldsFromRetired`, a `reason` and the `duplicateCandidateId` it resolves, and
+  `POST /name-merges/{mergeId}/unmerge` with a `reason`. A merge moves every agency's records in
+  the jurisdiction; a lock another user holds on one of them is the 409. A merge or possible
+  duplicate in the route that is not there is a 404; a name or candidate in the body, a 422.
+- **A name's merges** (`GET /names/{id}/merges`, `name.read`) and **its links**
+  (`GET /names/{id}/links`, `name.merge`: your agency's records that point at it) read the
+  name first, so an unknown one is a 404, not an empty list. `POST /names/relink` moves one
+  record (`recordType` as the links give it) from one name to another, with a `reason`; its
+  audit row names the record and both names.
+- **The duplicate queue**: `GET /names/duplicates?status=&page=&pageSize=` (Open by default,
+  at most 100 a page) answers the queue page's `NameDuplicatePageDto`, with when the scan last
+  ran. `POST /names/duplicates/{candidateId}/dismiss` and `/reopen`, and
+  `POST /names/duplicates/scan`, whose `FullScan` is the page's `false` (decision 3).
+
 ## Arrests: what a screen sends and reads (1.25 PR 8)
 
 - **A create is one save:** `POST /arrests` takes `arrestTypeId` and `chargeIds` with the

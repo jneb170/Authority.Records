@@ -194,6 +194,7 @@ public static class RecordsApi
         api.MapNameApi();
         api.MapNameProfileApi();
         api.MapMugshotApi();
+        api.MapNameIndexApi();
         api.MapLocationApi();
         api.MapPropertyApi();
         api.MapLookupApi();

@@ -1,0 +1,183 @@
+using MediatR;
+using Microsoft.AspNetCore.Mvc;
+using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Names.Duplicates.Commands.DismissNameDuplicate;
+using Modules.Records.Application.Names.Duplicates.Commands.ReopenNameDuplicate;
+using Modules.Records.Application.Names.Duplicates.Commands.ScanNameDuplicates;
+using Modules.Records.Application.Names.Duplicates.Queries.GetNameDuplicateCandidates;
+using Modules.Records.Application.Names.Merging.Commands.MergeNames;
+using Modules.Records.Application.Names.Merging.Commands.RelinkNameRecord;
+using Modules.Records.Application.Names.Merging.Commands.UnmergeName;
+using Modules.Records.Application.Names.Merging.Queries.GetNameLinks;
+using Modules.Records.Application.Names.Merging.Queries.GetNameMergePreview;
+using Modules.Records.Application.Names.Merging.Queries.GetNameMerges;
+using Modules.Records.Application.Names.Queries.GetNameById;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Entities;
+
+namespace Modules.Records.UI.Api;
+
+/// <summary>
+/// The name index's tools over HTTP (1.25 PR 12c, slice E): the merge preview, merging two names and undoing a merge,
+/// a name's merges and the records that point at it, moving one record to another name, and the possible-duplicate
+/// queue. Each route sends the request the name index pages send (<c>NameIndexReviewService</c>), so the
+/// <c>name.merge</c> permission, the locks a merge takes, and the rules on what can be moved are the commands'.
+/// </summary>
+/// <remarks>
+/// <para>A merge moves every record that points at the retired name, in every agency of the jurisdiction, and keeps the
+/// retired name read only; its number then opens the survivor. An unmerge undoes it while the survivor has not been
+/// merged on. Both need a reason, kept with the merge.</para>
+/// <para>A record a body names that is not there (a name of a merge, the record or name of a move, a possible duplicate
+/// a merge resolves) is a 422; a merge or possible duplicate in the route that is not there is a 404.</para>
+/// </remarks>
+internal static class NameIndexApiEndpoints
+{
+    public static RouteGroupBuilder MapNameIndexApi(this RouteGroupBuilder api)
+    {
+        var names = api.MapGroup("/names").WithTags("Names");
+
+        names.MapGet("/{id:guid}/merges", MergesAsync).Produces<IReadOnlyList<NameMergeSummaryDto>>()
+            .WithSummary("The merges the name took part in, as survivor or as the retired record, newest first")
+            .WithDescription("canUndo says whether the merge can still be undone (POST /name-merges/{mergeId}/unmerge).");
+        names.MapGet("/{id:guid}/links", LinksAsync).Produces<IReadOnlyList<NameLinkDto>>()
+            .WithSummary("Your agency's records that point at the name and can be moved to another name")
+            .WithDescription("Arrests, citations, prosecutor filings, report involvements and NIBRS victims and offenders. Needs name.merge.");
+
+        names.MapPost("/merge-preview", MergePreviewAsync).Produces<NameMergePreviewDto>()
+            .WithSummary("Two names, by record number, compared for a merge")
+            .WithDescription("Who they are, what is linked to each in your agency, the fields where they differ, the match evidence, "
+                + "and anything that stops the merge. The SSN is masked. 404 when either number is not a name in your jurisdiction.");
+        names.MapPost("/merge", MergeAsync).Produces<MergeNamesResult>()
+            .WithSummary("Merge the retired name into the survivor, with a reason")
+            .WithDescription("Every record that points at the retired name moves to the survivor, in every agency of the jurisdiction; "
+                + "the retired name is kept read only. fieldsFromRetired lists the fields (the preview's differences) where the retired "
+                + "name's value is kept. duplicateCandidateId closes the possible duplicate the merge resolves.");
+        api.MapPost("/name-merges/{mergeId:guid}/unmerge", UnmergeAsync).Produces<UnmergeNameResult>()
+            .WithTags("Names")
+            .WithSummary("Undo a merge, with a reason")
+            .WithDescription("The retired name returns with what the merge moved from it; what changed since stays where it is, and the "
+                + "result says how much.");
+        names.MapPost("/relink", RelinkAsync).Produces<RelinkNameRecordResult>()
+            .WithSummary("Move one of your agency's records from one name to another, with a reason")
+            .WithDescription("recordType is one of the links' recordType values (Arrest, Citation, CaseFiling, Involvement, "
+                + "IncidentVictim, IncidentOffender). The report's snapshot of the person is kept; a NIBRS victim's or offender's "
+                + "age, sex, race and ethnicity become the new person's.");
+
+        names.MapGet("/duplicates", DuplicatesAsync).Produces<NameDuplicatePageDto>()
+            .WithSummary("A page of the possible duplicate queue, strongest first, with when the scan last ran")
+            .WithDescription("status is Open (the default), Dismissed or Closed. The evidence says what matched, never the values.");
+        names.MapPost("/duplicates/{candidateId:guid}/dismiss", DismissAsync).Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Mark a possible duplicate as two different people or businesses");
+        names.MapPost("/duplicates/{candidateId:guid}/reopen", ReopenAsync).Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Put a pair marked as different back on the queue, scored again");
+        names.MapPost("/duplicates/scan", ScanAsync).Produces<NameDuplicateScanResult>()
+            .WithSummary("Scan the names changed since the last scan for possible duplicates now")
+            .WithDescription("As the queue page's Scan now: the names created or changed since the previous scan started. "
+                + "alreadyRunning is true when another scan was running, so this one did nothing.");
+
+        return api;
+    }
+
+    /// <summary>The name first, so a name not in the jurisdiction is a 404 rather than an empty list.</summary>
+    private static async Task<IResult> MergesAsync(Guid id, ISender sender, CancellationToken ct) =>
+        await sender.Send(new GetNameByIdQuery(id), ct) is null
+            ? ApiProblems.NotFound("name", "jurisdiction")
+            : TypedResults.Ok(await sender.Send(new GetNameMergesQuery(id), ct));
+
+    private static async Task<IResult> LinksAsync(Guid id, ISender sender, CancellationToken ct) =>
+        await sender.Send(new GetNameByIdQuery(id), ct) is null
+            ? ApiProblems.NotFound("name", "jurisdiction")
+            : TypedResults.Ok(await sender.Send(new GetNameLinksQuery(id), ct));
+
+    private static async Task<IResult> MergePreviewAsync(NameMergePreviewRequest request, ISender sender, CancellationToken ct) =>
+        await sender.Send(new GetNameMergePreviewQuery(request.FirstRecordNumber ?? 0, request.SecondRecordNumber ?? 0), ct) is { } preview
+            ? TypedResults.Ok(preview)
+            : ApiProblems.NotFound("name with one of those record numbers", "jurisdiction");
+
+    private static async Task<IResult> MergeAsync(MergeNamesRequest request, ISender sender, CancellationToken ct) =>
+        TypedResults.Ok(await sender.Send(new MergeNamesCommand(
+            request.SurvivorNameId ?? Guid.Empty,
+            request.RetiredNameId ?? Guid.Empty,
+            request.FieldsFromRetired ?? [],
+            request.Reason ?? string.Empty,
+            request.DuplicateCandidateId), ct));
+
+    private static async Task<IResult> UnmergeAsync(Guid mergeId, UnmergeNameRequest request, ISender sender, CancellationToken ct)
+    {
+        try
+        {
+            return TypedResults.Ok(await sender.Send(new UnmergeNameCommand(mergeId, request.Reason ?? string.Empty), ct));
+        }
+        catch (DomainException ex) when (ex.Code == MergeNotFoundCode)
+        {
+            return ApiProblems.NotFound("merge", "jurisdiction");
+        }
+    }
+
+    private static async Task<IResult> RelinkAsync(RelinkNameRecordRequest request, ISender sender, CancellationToken ct) =>
+        TypedResults.Ok(await sender.Send(new RelinkNameRecordCommand(
+            request.RecordType ?? string.Empty,
+            request.RecordId ?? Guid.Empty,
+            request.FromNameId ?? Guid.Empty,
+            request.ToNameId ?? Guid.Empty,
+            request.Reason ?? string.Empty), ct));
+
+    private static Task<NameDuplicatePageDto> DuplicatesAsync([AsParameters] NameDuplicateParameters parameters, ISender sender, CancellationToken ct)
+    {
+        var pageSize = parameters.PageSize ?? GetNameDuplicateCandidatesQuery.DefaultPageSize;
+        var page = Math.Max(1, parameters.Page ?? 1);
+        // The query refuses a page size outside 1..100 (400); the skip is the page's start, as the queue page counts it.
+        return sender.Send(new GetNameDuplicateCandidatesQuery(
+            parameters.Status ?? NameDuplicateStatuses.Open, (page - 1) * Math.Max(1, pageSize), pageSize), ct);
+    }
+
+    private static Task<IResult> DismissAsync(Guid candidateId, ISender sender, CancellationToken ct) =>
+        DuplicateStepAsync(c => sender.Send(new DismissNameDuplicateCommand(candidateId), c), ct);
+
+    private static Task<IResult> ReopenAsync(Guid candidateId, ISender sender, CancellationToken ct) =>
+        DuplicateStepAsync(c => sender.Send(new ReopenNameDuplicateCommand(candidateId), c), ct);
+
+    private static async Task<IResult> DuplicateStepAsync(Func<CancellationToken, Task> step, CancellationToken ct)
+    {
+        try
+        {
+            await step(ct);
+            return TypedResults.NoContent();
+        }
+        catch (DomainException ex) when (ex.Code == DuplicateNotFoundCode)
+        {
+            return ApiProblems.NotFound("possible duplicate", "jurisdiction");
+        }
+    }
+
+    // What the page fixes, the endpoint fixes (the spec's decision 3): the queue page's Scan now looks at what changed.
+    private static async Task<NameDuplicateScanResult> ScanAsync(ISender sender, CancellationToken ct) =>
+        await sender.Send(new ScanNameDuplicatesCommand(FullScan: false), ct);
+
+    private const string MergeNotFoundCode = "name.merge.not-found";
+    private const string DuplicateNotFoundCode = "duplicate.not-found";
+}
+
+/// <summary>The two names to compare, by record number.</summary>
+public sealed record NameMergePreviewRequest(long? FirstRecordNumber, long? SecondRecordNumber);
+
+/// <summary>A merge: the reason is typed by the reviewer and kept with the merge.</summary>
+public sealed record MergeNamesRequest(
+    Guid? SurvivorNameId, Guid? RetiredNameId, IReadOnlyList<string>? FieldsFromRetired, string? Reason, Guid? DuplicateCandidateId)
+{
+    public override string ToString() => $"MergeNamesRequest {{ SurvivorNameId = {SurvivorNameId}, RetiredNameId = {RetiredNameId} }}";
+}
+
+public sealed record UnmergeNameRequest(string? Reason)
+{
+    public override string ToString() => "UnmergeNameRequest";
+}
+
+/// <summary>One record moved from one name to another.</summary>
+public sealed record RelinkNameRecordRequest(string? RecordType, Guid? RecordId, Guid? FromNameId, Guid? ToNameId, string? Reason)
+{
+    public override string ToString() =>
+        $"RelinkNameRecordRequest {{ RecordType = {RecordType}, RecordId = {RecordId}, FromNameId = {FromNameId}, ToNameId = {ToNameId} }}";
+}
+
+public sealed record NameDuplicateParameters(string? Status, int? Page, int? PageSize);

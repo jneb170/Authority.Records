@@ -24,7 +24,19 @@ public sealed record RelinkNameRecordCommand(
     Guid RecordId,
     Guid FromNameId,
     Guid ToNameId,
-    string Reason) : IRequest<RelinkNameRecordResult>;
+    string Reason) : IRequest<RelinkNameRecordResult>, IAuditSubjectSource
+{
+    /// <summary>
+    /// The record moved and both names, so a row says what was moved from whom to whom, refused or not (1.25 PR 12c: the
+    /// route lets a caller name any record). A NIBRS victim or offender is recorded by its segment's id.
+    /// </summary>
+    public IEnumerable<AuditSubject> GetAuditSubjects() =>
+    [
+        AuditSubject.ById(AuditSubjects.FromOwnerType(RecordType), RecordId),
+        AuditSubject.ById(AuditSubjects.Name, FromNameId),
+        AuditSubject.ById(AuditSubjects.Name, ToNameId),
+    ];
+}
 
 public sealed record RelinkNameRecordResult(long ToRecordNumber);
 

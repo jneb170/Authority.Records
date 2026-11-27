@@ -3650,6 +3650,101 @@
       "MatchStrength": {
         "type": "integer"
       },
+      "MergeNamesRequest": {
+        "properties": {
+          "duplicateCandidateId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fieldsFromRetired": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "retiredNameId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "survivorNameId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "survivorNameId",
+          "retiredNameId",
+          "fieldsFromRetired",
+          "reason",
+          "duplicateCandidateId"
+        ],
+        "type": "object"
+      },
+      "MergeNamesResult": {
+        "properties": {
+          "detailRowsMoved": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "fieldsTaken": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "involvementsLeft": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "mergeId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "photosMoved": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "reportLinksMoved": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "retiredRecordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "survivorRecordNumber": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "mergeId",
+          "survivorRecordNumber",
+          "retiredRecordNumber",
+          "fieldsTaken",
+          "detailRowsMoved",
+          "reportLinksMoved",
+          "photosMoved",
+          "involvementsLeft"
+        ],
+        "type": "object"
+      },
       "MugshotDto": {
         "properties": {
           "capturedAtUtc": {
@@ -4460,6 +4555,212 @@
         ],
         "type": "object"
       },
+      "NameDuplicateCandidateDto": {
+        "properties": {
+          "closedReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/MatchEvidenceDto"
+            },
+            "type": "array"
+          },
+          "first": {
+            "$ref": "#/components/schemas/NameDuplicateSideDto"
+          },
+          "firstFoundAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "lastFoundAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "reviewedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reviewedByUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "score": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "second": {
+            "$ref": "#/components/schemas/NameDuplicateSideDto"
+          },
+          "status": {
+            "type": "string"
+          },
+          "strength": {
+            "$ref": "#/components/schemas/MatchStrength"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "closedReason",
+          "score",
+          "strength",
+          "evidence",
+          "first",
+          "second",
+          "firstFoundAtUtc",
+          "lastFoundAtUtc",
+          "reviewedAtUtc",
+          "reviewedByUserId"
+        ],
+        "type": "object"
+      },
+      "NameDuplicatePageDto": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/NameDuplicateCandidateDto"
+            },
+            "type": "array"
+          },
+          "lastNamesScanned": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "lastPairsClosed": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "lastPairsFound": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "lastScanCompletedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "openCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalCount": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "totalCount",
+          "openCount",
+          "lastScanCompletedAtUtc",
+          "lastNamesScanned",
+          "lastPairsFound",
+          "lastPairsClosed"
+        ],
+        "type": "object"
+      },
+      "NameDuplicateScanResult": {
+        "properties": {
+          "alreadyRunning": {
+            "default": false,
+            "type": "boolean"
+          },
+          "namesScanned": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pairsClosed": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pairsFound": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "namesScanned",
+          "pairsFound",
+          "pairsClosed"
+        ],
+        "type": "object"
+      },
+      "NameDuplicateSideDto": {
+        "properties": {
+          "dateOfBirth": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "firstName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isAvailable": {
+            "type": "boolean"
+          },
+          "lastOrBusinessName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "middleName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nameId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "nameType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "nameId",
+          "recordNumber",
+          "nameType",
+          "lastOrBusinessName",
+          "firstName",
+          "middleName",
+          "dateOfBirth",
+          "isAvailable"
+        ],
+        "type": "object"
+      },
       "NameEmailDto": {
         "properties": {
           "address": {
@@ -4684,6 +4985,38 @@
         ],
         "type": "object"
       },
+      "NameLinkDto": {
+        "properties": {
+          "date": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "description": {
+            "type": "string"
+          },
+          "recordId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "recordType": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "recordType",
+          "recordId",
+          "description",
+          "url",
+          "date"
+        ],
+        "type": "object"
+      },
       "NameListParameters": {
         "properties": {
           "dateOfBirthFrom": {
@@ -4861,6 +5194,290 @@
           "strength",
           "hasConflicts",
           "evidence"
+        ],
+        "type": "object"
+      },
+      "NameMergeFieldDto": {
+        "properties": {
+          "firstDisplay": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "firstIsEmpty": {
+            "type": "boolean"
+          },
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "secondDisplay": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "secondIsEmpty": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "firstDisplay",
+          "secondDisplay",
+          "firstIsEmpty",
+          "secondIsEmpty"
+        ],
+        "type": "object"
+      },
+      "NameMergePreviewDto": {
+        "properties": {
+          "canMerge": {
+            "type": "boolean"
+          },
+          "duplicateCandidateId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/MatchEvidenceDto"
+            },
+            "type": "array"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/NameMergeFieldDto"
+            },
+            "type": "array"
+          },
+          "first": {
+            "$ref": "#/components/schemas/NameMergeSideDto"
+          },
+          "problems": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "score": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "second": {
+            "$ref": "#/components/schemas/NameMergeSideDto"
+          }
+        },
+        "required": [
+          "first",
+          "second",
+          "fields",
+          "duplicateCandidateId",
+          "score",
+          "evidence",
+          "problems"
+        ],
+        "type": "object"
+      },
+      "NameMergePreviewRequest": {
+        "properties": {
+          "firstRecordNumber": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "secondRecordNumber": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "firstRecordNumber",
+          "secondRecordNumber"
+        ],
+        "type": "object"
+      },
+      "NameMergeSideDto": {
+        "properties": {
+          "arrests": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "citations": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "dateOfBirth": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "detailRows": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "filings": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "involvements": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "nameId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "nameType": {
+            "type": "string"
+          },
+          "nibrsSegments": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "photos": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "protectionOrders": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "nameId",
+          "recordNumber",
+          "nameType",
+          "displayName",
+          "dateOfBirth",
+          "arrests",
+          "citations",
+          "filings",
+          "involvements",
+          "nibrsSegments",
+          "photos",
+          "detailRows"
+        ],
+        "type": "object"
+      },
+      "NameMergeSummaryDto": {
+        "properties": {
+          "canUndo": {
+            "type": "boolean"
+          },
+          "entryCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/MatchEvidenceDto"
+            },
+            "type": "array"
+          },
+          "isUndone": {
+            "type": "boolean"
+          },
+          "mergeId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "mergedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "mergedByUserId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "retiredNameId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "retiredRecordNumber": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "survivorNameId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "survivorRecordNumber": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "unmergeReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "unmergedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "unmergedByUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "mergeId",
+          "survivorNameId",
+          "survivorRecordNumber",
+          "retiredNameId",
+          "retiredRecordNumber",
+          "mergedAtUtc",
+          "mergedByUserId",
+          "reason",
+          "evidence",
+          "entryCount",
+          "unmergedAtUtc",
+          "unmergedByUserId",
+          "unmergeReason",
+          "canUndo"
         ],
         "type": "object"
       },
@@ -7110,6 +7727,63 @@
         ],
         "type": "object"
       },
+      "RelinkNameRecordRequest": {
+        "properties": {
+          "fromNameId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "toNameId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "recordType",
+          "recordId",
+          "fromNameId",
+          "toNameId",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "RelinkNameRecordResult": {
+        "properties": {
+          "toRecordNumber": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "toRecordNumber"
+        ],
+        "type": "object"
+      },
       "ReportPropertyDrugLineDto": {
         "properties": {
           "drugTypeCode": {
@@ -7998,6 +8672,57 @@
           "userId",
           "displayName",
           "assignment"
+        ],
+        "type": "object"
+      },
+      "UnmergeNameRequest": {
+        "properties": {
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object"
+      },
+      "UnmergeNameResult": {
+        "properties": {
+          "fieldsKept": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "fieldsRestored": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "itemsKept": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "itemsMovedBack": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "restoredRecordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "survivorRecordNumber": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "survivorRecordNumber",
+          "restoredRecordNumber",
+          "fieldsRestored",
+          "fieldsKept",
+          "itemsMovedBack",
+          "itemsKept"
         ],
         "type": "object"
       },
@@ -12757,6 +13482,48 @@
         ]
       }
     },
+    "/api/v1/name-merges/{mergeId}/unmerge": {
+      "post": {
+        "description": "The retired name returns with what the merge moved from it; what changed since stays where it is, and the result says how much.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "mergeId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnmergeNameRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnmergeNameResult"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Undo a merge, with a reason",
+        "tags": [
+          "Names"
+        ]
+      }
+    },
     "/api/v1/name-proposed-updates/{proposalId}/resolve": {
       "post": {
         "parameters": [
@@ -13009,6 +13776,121 @@
         ]
       }
     },
+    "/api/v1/names/duplicates": {
+      "get": {
+        "description": "status is Open (the default), Dismissed or Closed. The evidence says what matched, never the values.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "Status",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Page",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "PageSize",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NameDuplicatePageDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "A page of the possible duplicate queue, strongest first, with when the scan last ran",
+        "tags": [
+          "Names"
+        ]
+      }
+    },
+    "/api/v1/names/duplicates/scan": {
+      "post": {
+        "description": "As the queue page's Scan now: the names created or changed since the previous scan started. alreadyRunning is true when another scan was running, so this one did nothing.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NameDuplicateScanResult"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Scan the names changed since the last scan for possible duplicates now",
+        "tags": [
+          "Names"
+        ]
+      }
+    },
+    "/api/v1/names/duplicates/{candidateId}/dismiss": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "candidateId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Mark a possible duplicate as two different people or businesses",
+        "tags": [
+          "Names"
+        ]
+      }
+    },
+    "/api/v1/names/duplicates/{candidateId}/reopen": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "candidateId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Put a pair marked as different back on the queue, scored again",
+        "tags": [
+          "Names"
+        ]
+      }
+    },
     "/api/v1/names/export": {
       "post": {
         "description": "The names list's filters; like the list endpoint, no licence-number filter. No SSN or licence number is exported. Optional body: the list's filters and sort. Needs records.export and the list's read permission. Every matching row is exported, with only the columns the list shows; rows for a person under the agency's adult criminal age are withheld and counted in a note. A filter matching more rows than the agency's ExportMaxRows is a 422 `refused`, and the refusal is logged. The file ends with the agency's marking and the output number it is logged under. `page` and `pageSize` are ignored.",
@@ -13106,6 +13988,99 @@
           }
         },
         "summary": "Search before create: existing names that may be this person or business, best first, with the evidence",
+        "tags": [
+          "Names"
+        ]
+      }
+    },
+    "/api/v1/names/merge": {
+      "post": {
+        "description": "Every record that points at the retired name moves to the survivor, in every agency of the jurisdiction; the retired name is kept read only. fieldsFromRetired lists the fields (the preview's differences) where the retired name's value is kept. duplicateCandidateId closes the possible duplicate the merge resolves.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MergeNamesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MergeNamesResult"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Merge the retired name into the survivor, with a reason",
+        "tags": [
+          "Names"
+        ]
+      }
+    },
+    "/api/v1/names/merge-preview": {
+      "post": {
+        "description": "Who they are, what is linked to each in your agency, the fields where they differ, the match evidence, and anything that stops the merge. The SSN is masked. 404 when either number is not a name in your jurisdiction.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NameMergePreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NameMergePreviewDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Two names, by record number, compared for a merge",
+        "tags": [
+          "Names"
+        ]
+      }
+    },
+    "/api/v1/names/relink": {
+      "post": {
+        "description": "recordType is one of the links' recordType values (Arrest, Citation, CaseFiling, Involvement, IncidentVictim, IncidentOffender). The report's snapshot of the person is kept; a NIBRS victim's or offender's age, sex, race and ethnicity become the new person's.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RelinkNameRecordRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RelinkNameRecordResult"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Move one of your agency's records from one name to another, with a reason",
         "tags": [
           "Names"
         ]
@@ -14079,6 +15054,41 @@
         ]
       }
     },
+    "/api/v1/names/{id}/links": {
+      "get": {
+        "description": "Arrests, citations, prosecutor filings, report involvements and NIBRS victims and offenders. Needs name.merge.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/NameLinkDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Your agency's records that point at the name and can be moved to another name",
+        "tags": [
+          "Names"
+        ]
+      }
+    },
     "/api/v1/names/{id}/lock": {
       "delete": {
         "parameters": [
@@ -14209,6 +15219,41 @@
           }
         },
         "summary": "Take over another user's live lock on the name, with the reason",
+        "tags": [
+          "Names"
+        ]
+      }
+    },
+    "/api/v1/names/{id}/merges": {
+      "get": {
+        "description": "canUndo says whether the merge can still be undone (POST /name-merges/{mergeId}/unmerge).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/NameMergeSummaryDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The merges the name took part in, as survivor or as the retired record, newest first",
         "tags": [
           "Names"
         ]
