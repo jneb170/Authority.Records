@@ -5,6 +5,7 @@ import { StatusMessage } from './StatusMessage';
 /** Plain-language titles for the codes a user meets. Anything else shows the server's own title and detail. */
 const titles: Record<string, string> = {
   [ProblemCodes.forbidden]: 'You do not have permission to do that',
+  [ProblemCodes.moduleSwitchedOff]: 'Switched off for this agency',
   [ProblemCodes.notFound]: 'Not found',
   [ProblemCodes.concurrency]: 'Someone else changed this record',
   [ProblemCodes.demoLimit]: 'Demo limit reached',
