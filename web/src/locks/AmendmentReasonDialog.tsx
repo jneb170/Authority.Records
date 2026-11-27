@@ -20,7 +20,8 @@ export interface AmendmentReasonDialogProps {
   onCancel: () => void;
   /**
    * Starts the amendment with the reason and takes the lock. Resolves once that is settled either way (a refusal of
-   * the lock is the banner's to show); throws only a 400 `validation`, which belongs to the reason field.
+   * the lock is the banner's to show); throws a 400 `validation`, which belongs to the reason field, or a failure to
+   * reach the server (429, 5xx), which leaves the dialog open, with the reason, to try again.
    */
   onConfirm: (reason: string) => Promise<void>;
 }
@@ -78,7 +79,7 @@ function AmendmentForm({
       setError(
         e instanceof ApiProblem && e.code === ProblemCodes.validation
           ? (reasonError(e) ?? reasonRequired)
-          : reasonRequired,
+          : 'The server could not be reached, or is busy, so the report was not taken for editing. Try again.',
       );
       field.current?.focus();
     } finally {

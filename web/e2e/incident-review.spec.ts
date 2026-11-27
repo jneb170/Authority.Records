@@ -137,14 +137,17 @@ test('Modify on an approved report asks why, opens an amendment and edits, and t
   await dialog.getByRole('button', { name: 'Change the report' }).click();
 
   await expect(page.getByText('You are editing')).toBeVisible();
+  // The Modify button that opened the dialog is gone: focus goes to the form's first field.
+  await expect(page.locator('#incident :focus')).toHaveCount(1);
   // An approved report's own narratives are fixed, even in an amendment.
   await expect(page.getByText(/its narratives are fixed/)).toBeVisible();
   await review.getByText(/^Amendments after approval/).click();
-  await expect(review.getByText(reason)).toBeVisible();
-  await expect(review.getByText('(being changed now)')).toBeVisible();
+  // This test's own amendment: earlier runs and other specs leave theirs on the same report.
+  const amendment = review.getByRole('listitem').filter({ hasText: reason });
+  await expect(amendment).toContainText('(being changed now)');
 
   await page.getByRole('button', { name: /^Release/ }).click();
   await expect(page.getByText('You are editing')).toHaveCount(0);
-  await expect(review.getByText('(nothing changed)')).toBeVisible();
+  await expect(amendment).toContainText('(nothing changed)');
   noErrors();
 });

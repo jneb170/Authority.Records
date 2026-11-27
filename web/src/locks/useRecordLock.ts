@@ -29,6 +29,13 @@ export interface LockRoutes {
    * `releaseUrl` (takeOverRoutes.ts), where the API has one for the record type.
    */
   takeOver?: TakeOverRoute;
+  /**
+   * Takes the free lock with the reason the user gave, where taking it needs one (an approved incident report opens an
+   * amendment, roadmap 1.1). Optional: when set, a take-over that finds the lock free takes it this way, not plainly, so
+   * the reason the user typed is not dropped. Refused while someone holds the lock, it must answer as `acquire` does: the
+   * lock conflict naming the holder.
+   */
+  acquireWithReason?: (reason: string) => Promise<unknown>;
 }
 
 export type LockMode = 'view' | 'acquiring' | 'editing' | 'lapsed' | 'lost';
@@ -260,7 +267,8 @@ export function useRecordLock(
         changed();
         return true;
       } catch (error) {
-        setProblem(error instanceof ApiProblem ? error : undefined);
+        // A refused reason (a 400 `validation` from an acquire that takes one) belongs to the field that asked for it.
+        setProblem(error instanceof ApiProblem && error.code !== ProblemCodes.validation ? error : undefined);
         // Modify again after an edit that ended unsaved: stay there, so its values stay protected until the user
         // chooses to show the newest version. Take-over is offered only from a clean view.
         setMode(from === 'lapsed' || from === 'lost' ? from : 'view');
@@ -338,7 +346,7 @@ export function useRecordLock(
       const route = routesRef.current.takeOver ?? takeOverRouteFor(routesRef.current.releaseUrl);
       if (!route) throw new Error('This record type has no take-over route.');
       const forRecord = liveRecord.current;
-      const { acquire, release } = routesRef.current;
+      const { acquire, acquireWithReason, release } = routesRef.current;
       const refused = (error: unknown) => {
         // A refused reason is the dialog's; a transient failure (429, 5xx) leaves the dialog open to try again.
         if (error instanceof ApiProblem && error.code !== ProblemCodes.validation && !isTransient(error)) {
@@ -354,7 +362,8 @@ export function useRecordLock(
       // taking may have been released, or taken by someone else, since the refusal the dialog was opened from.
       let outcome: 'taken-over' | 'acquired' = 'taken-over';
       try {
-        await acquire();
+        // Where taking the lock needs a reason, the free lock is taken with the one given here.
+        await (acquireWithReason ? acquireWithReason(reason) : acquire());
         outcome = 'acquired'; // free after all: no one's lock to take over
       } catch (error) {
         const stillTheirs =

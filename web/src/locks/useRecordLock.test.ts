@@ -323,6 +323,26 @@ describe('useRecordLock', () => {
       expect(result.current.mode).toBe('editing');
     });
 
+    it('takes the free lock with the reason where taking it needs one, and takes over with it when held (1.1 PR 3)', async () => {
+      const r = heldByU2();
+      const withReason = vi.fn(async (reason: string) => void r.calls.push(`reason:${reason}`));
+      const { result } = renderHook(() => useRecordLock('thing:1', 600, { ...r, acquireWithReason: withReason }));
+
+      // Released since the refusal: the free lock is taken with the reason typed for the take-over, not plainly.
+      await act(async () => expect(await result.current.takeOver?.('Fix the address', 'u2')).toBe('acquired'));
+      expect(withReason).toHaveBeenCalledWith('Fix the address');
+      expect(r.acquire).not.toHaveBeenCalled();
+      expect(r.takeOver).not.toHaveBeenCalled();
+      expect(result.current.mode).toBe('editing');
+
+      // Still u2's: their lock is taken over with the reason, then locked again as the holder.
+      await act(async () => void (await result.current.stopEditing()));
+      withReason.mockRejectedValueOnce(heldBy('u2'));
+      await act(async () => expect(await result.current.takeOver?.('Fix the address', 'u2')).toBe('taken-over'));
+      expect(r.takeOver).toHaveBeenCalledWith('Fix the address');
+      expect(r.acquire).toHaveBeenCalledTimes(1);
+    });
+
     it('ends editing when the server refuses another request about this record for the lock', async () => {
       const r = { ...routes(), releaseUrl: '/api/v1/incidents/abc/lock' };
       const { result } = renderHook(() => useRecordLock('incident:abc', 600, r));

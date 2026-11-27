@@ -283,6 +283,9 @@ else if (_incident is not null)
                       Title="Change an approved report"
                       Message="@AmendmentMessage"
                       ConfirmLabel="Change the report"
+                      Subtitle="The report stays approved. Your reason and your changes are recorded."
+                      Placeholder="For example: correct the time it occurred"
+                      Danger="false"
                       MaxLength="Modules.Records.Domain.Common.ReportReviewRules.MaxAmendmentReasonLength"
                       OnConfirm="StartAmendmentAsync"
                       OnCancel="() => _showAmendmentDialog = false" />
@@ -864,16 +867,28 @@ else if (_incident is not null)
         }
     }
 
-    // Modify on an approved report asks why first (1.1 PR 3): the reason opens an amendment, which takes the lock.
-    private Task EnterModifyModeAsync()
+    // Modify on an approved report asks why first (1.1 PR 3): the reason opens an amendment, which takes the lock. The
+    // review is read again here rather than trusted from the page, which may be out of date (an amendment of this user's
+    // still open needs no new reason; one that lapsed does). If it cannot be read, an approved report asks all the same.
+    private async Task EnterModifyModeAsync()
     {
-        if (_review?.Actions.ModifyNeedsAmendment == true)
+        bool needsReason;
+        try
+        {
+            _review = await Reviews.GetAsync(_incidentId);
+            needsReason = _review.Actions.ModifyNeedsAmendment;
+        }
+        catch (Exception)
+        {
+            needsReason = _incident?.ReviewStatus == ReviewStatuses.Approved;
+        }
+        if (needsReason)
         {
             _actionError = null;
             _showAmendmentDialog = true;
-            return Task.CompletedTask;
+            return;
         }
-        return StartModifyModeAsync(acquireLock: true);
+        await StartModifyModeAsync(acquireLock: true);
     }
 
     private async Task StartAmendmentAsync(string reason)
@@ -886,6 +901,9 @@ else if (_incident is not null)
         }
         catch (Exception ex)
         {
+            // Read again, so the page shows who holds the report now (and offers take-over) or that it is no longer
+            // approved, rather than offer the same Modify that was just refused.
+            await LoadAsync();
             _actionError = ex.Message;
             return;
         }

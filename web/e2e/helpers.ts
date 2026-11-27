@@ -53,8 +53,9 @@ export async function openFreeIncident(page: Page, which = 0) {
 
 /**
  * Presses Modify on the incident on screen, as a user does: where the report is approved (roadmap 1.1 PR 3), Modify asks
- * why first, so the reason dialog is answered with `reason`. The review read says whether it will ask, so a Modify the
- * server then refuses (someone else holds the report) is pressed the same way and left to the banner.
+ * why first, so the reason dialog is answered with `reason`. The review read says whether it will ask (the screen reads
+ * it again when Modify is pressed), so a Modify the server then refuses (someone else holds the report) is pressed the
+ * same way and left to the banner.
  */
 export async function pressModify(page: Page, reason = 'Correcting the report in an end-to-end test.') {
   const id = new URL(page.url()).pathname.split('/').pop();
