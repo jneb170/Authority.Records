@@ -435,7 +435,7 @@ public sealed class Case : AggregateRoot, IMultiTenant, IAgencyOwned
         if (disposition == CaseDispositions.ClearedByArrest && !incidentHasLinkedArrest)
             throw new DomainException(
                 "case.close.no-arrest",
-                "\"Cleared by arrest\" needs an arrest linked to the incident.");
+                "\"Cleared by arrest\" needs an arrest linked to the incident and reported as its arrestee.");
 
         if (disposition == CaseDispositions.ClearedExceptionally && exceptionalClearance is null)
             throw new DomainException(

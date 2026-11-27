@@ -115,6 +115,19 @@ public static class SettingsCatalog
         },
         new()
         {
+            Key = ConfigurationKeys.NibrsArrestTypeMap,
+            Area = SettingAreas.Incidents,
+            Title = "Arrest types in NIBRS",
+            Description = "How the agency's arrest types report as NIBRS data element 43, Type of Arrest: pairs of an arrest type and O " +
+                          "(on-view), S (summoned or cited), T (taken into custody) or X (another agency reports the arrest, so this agency " +
+                          "does not), separated by semicolons. A type left out is chosen by the officer on each arrest.",
+            Kind = SettingKind.Structured,
+            DefaultFor = _ => NibrsArrestTypeMap.Default,
+            ToCanonical = v => NibrsArrestTypeMap.Canonical(v) ?? v.Trim(),
+            Check = v => NibrsArrestTypeMap.TryParse(v, out _, out var error) ? null : $"NibrsArrestTypeMap: {error}",
+        },
+        new()
+        {
             Key = ConfigurationKeys.AdultCriminalAge,
             Area = SettingAreas.AgencyAndState,
             Title = "Adult criminal age",

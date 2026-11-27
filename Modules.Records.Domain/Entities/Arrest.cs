@@ -1,6 +1,7 @@
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.Common.Policies;
 using Modules.Records.Domain.Common.Primitives;
@@ -286,6 +287,94 @@ namespace Modules.Records.Domain.Entities
         {
             LocationId = locationId;
         }
+
+
+        // -------------------------------------------------------
+        // NIBRS arrestee (roadmap 1.2): DE 43, 45 to 52 as at the arrest
+        // -------------------------------------------------------
+
+        /// <summary>NIBRS DE 43 (O, S, T, or X for another agency's arrest). See <see cref="NibrsArresteeDetails"/>.</summary>
+        public string? NibrsTypeOfArrest { get; private set; }
+
+        /// <summary>NIBRS DE 45, the most serious offense the person was arrested for.</summary>
+        public string? NibrsArrestOffenseCode { get; private set; }
+
+        /// <summary>NIBRS DE 46 as stored ("12,13A").</summary>
+        public string? NibrsArmedWith { get; private set; }
+
+        public string? NibrsAge { get; private set; }
+        public string? NibrsSex { get; private set; }
+        public string? NibrsRace { get; private set; }
+        public string? NibrsEthnicity { get; private set; }
+        public string? NibrsResidentStatus { get; private set; }
+        public string? NibrsJuvenileDisposition { get; private set; }
+
+        /// <summary>The NIBRS arrestee fields as one value.</summary>
+        public NibrsArresteeDetails NibrsArrestee => new()
+        {
+            TypeOfArrest = NibrsTypeOfArrest,
+            ArrestOffenseCode = NibrsArrestOffenseCode,
+            ArmedWith = NibrsArresteeDetails.ParseArmedWith(NibrsArmedWith),
+            Age = NibrsAge,
+            Sex = NibrsSex,
+            Race = NibrsRace,
+            Ethnicity = NibrsEthnicity,
+            ResidentStatus = NibrsResidentStatus,
+            JuvenileDisposition = NibrsJuvenileDisposition,
+        };
+
+        /// <summary>
+        /// The arrest's edit rules for its NIBRS data, which includes whether each incident link reports
+        /// it as the arrestee: free on a draft, the editor's lock afterwards, a supervisor's override
+        /// once closed.
+        /// </summary>
+        public void EnsureCanChangeNibrs(IModificationContext context)
+        {
+            EnsureCanModify(context);
+
+            if (Status != RecordStatus.Draft)
+                EnsureUserOwnsLock(context.UserId);
+        }
+
+        /// <summary>
+        /// Changes the NIBRS arrestee fields, under the arrest's own edit rules: free on a draft, the
+        /// editor's lock afterwards, a supervisor's override once closed. Refuses only what the FBI could
+        /// never accept (<see cref="NibrsArresteeDetails.Normalized"/>); blanks are the check's to report.
+        /// </summary>
+        public void UpdateNibrsArrestee(NibrsArresteeDetails details, IModificationContext context)
+        {
+            EnsureCanChangeNibrs(context);
+
+            var before = NibrsArrestee;
+            var normalized = details.Normalized(allowTypeOfArrest: true);
+            NibrsTypeOfArrest = normalized.TypeOfArrest;
+            NibrsArrestOffenseCode = normalized.ArrestOffenseCode;
+            NibrsArmedWith = normalized.ArmedWith.Count == 0 ? null : normalized.ArmedWithText;
+            NibrsAge = normalized.Age;
+            NibrsSex = normalized.Sex;
+            NibrsRace = normalized.Race;
+            NibrsEthnicity = normalized.Ethnicity;
+            NibrsResidentStatus = normalized.ResidentStatus;
+            NibrsJuvenileDisposition = normalized.JuvenileDisposition;
+
+            var changed = NibrsArresteeDetails.ChangedElements(before, NibrsArrestee);
+            if (changed.Count > 0)
+                AddDomainEvent(new ArrestNibrsArresteeUpdatedDomainEvent(Id, changed, context.UserId));
+        }
+
+        /// <summary>
+        /// The arrestee fields' columns: saved by their own command (the NIBRS section), or refilled by the page's
+        /// save along with the change that prompted it, so on their own they do not move the arrest's content
+        /// version (1.25 PR 5), as for the incident's administrative segment.
+        /// </summary>
+        private static readonly HashSet<string> NibrsArresteeColumns =
+        [
+            nameof(NibrsTypeOfArrest), nameof(NibrsArrestOffenseCode), nameof(NibrsArmedWith), nameof(NibrsAge), nameof(NibrsSex),
+            nameof(NibrsRace), nameof(NibrsEthnicity), nameof(NibrsResidentStatus), nameof(NibrsJuvenileDisposition),
+        ];
+
+        /// <inheritdoc />
+        public override bool IsSavedSeparately(string column) => NibrsArresteeColumns.Contains(column);
 
         // -------------------------------------------------------
         // Soft delete overrides
