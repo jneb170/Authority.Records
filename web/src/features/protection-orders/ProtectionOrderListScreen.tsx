@@ -87,7 +87,8 @@ export function ProtectionOrderListScreen({ params }: { params: ProtectionOrderL
         meta={total !== undefined ? `${total.toLocaleString()} protection orders` : 'Protection orders'}
       />
       <p className={styles.note}>
-        Per this agency's records. Confirm an order in TCIC or NCIC, or with the issuing court, before acting on it.
+        Per this agency's records. Confirm an order in your state's system or NCIC, or with the issuing court, before
+        acting on it.
       </p>
       <Filters
         key={formKey}

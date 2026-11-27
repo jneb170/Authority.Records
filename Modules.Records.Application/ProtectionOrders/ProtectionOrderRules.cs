@@ -214,8 +214,11 @@ internal static class ProtectionOrderRules
     public static string StatusSentence(
         ProtectionOrderStatus status, ProtectionOrderExpiryKind expiryKind, DateOnly? expiresOn, TimeOnly? expiresAtTime,
         DateOnly effectiveOn, DateOnly today, bool expiringSoon, ProtectionOrderTypeRule? rule,
-        ProtectionOrderServiceState serviceState = ProtectionOrderServiceState.Served, ProtectionOrderTermination? termination = null)
+        ProtectionOrderServiceState serviceState = ProtectionOrderServiceState.Served, ProtectionOrderTermination? termination = null,
+        string? stateSystem = null)
     {
+        // The state's system (TCIC in Texas, StateProfile.ProtectionOrderStateSystem) and NCIC; NCIC alone elsewhere.
+        var confirmIn = stateSystem is null ? "NCIC" : $"{stateSystem} or NCIC";
         static string Date(DateOnly d) => d.ToString("yyyy-MM-dd");
         var at = expiresAtTime is { } time ? $" at {time:HH:mm} as written on the order" : "";
         var sentence = status switch
@@ -224,7 +227,7 @@ internal static class ProtectionOrderRules
                 $"No longer in effect: {TerminationWord(termination.Kind)} from {Date(termination.EffectiveOn)}.",
             ProtectionOrderStatus.Terminated => "No longer in effect: terminated.",
             ProtectionOrderStatus.PastStatedExpiry =>
-                $"Past its stated expiry of {Date(expiresOn!.Value)}. {rule?.ExpiryMayMoveByLaw ?? "The law may extend it. Confirm in TCIC."}",
+                $"Past its stated expiry of {Date(expiresOn!.Value)}. {rule?.ExpiryMayMoveByLaw ?? $"The law may extend it. Confirm in {confirmIn}."}",
             ProtectionOrderStatus.Expired => expiresOn!.Value.AddDays(1) == today
                 ? $"Expired yesterday ({Date(expiresOn.Value)})."
                 : $"Expired on {Date(expiresOn!.Value)}.",
@@ -242,7 +245,7 @@ internal static class ProtectionOrderRules
         if (rule?.ServiceRequiredBeforeEnforcement is { } unserved && serviceState != ProtectionOrderServiceState.Served
             && ProtectionOrderStatusRules.IsInForce(status))
             sentence += " " + unserved;
-        return $"{sentence} Per this agency's records: confirm in TCIC or NCIC before acting.";
+        return $"{sentence} Per this agency's records: confirm in {confirmIn} before acting.";
     }
 
     private static string TerminationWord(ProtectionOrderTerminationKind kind) => kind switch

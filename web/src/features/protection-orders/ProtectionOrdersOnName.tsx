@@ -69,7 +69,8 @@ export function ProtectionOrdersOnName({ nameId }: { nameId: string }) {
         </ul>
       )}
       <p className={styles.note}>
-        Per this agency's records. Confirm an order in TCIC or NCIC, or with the issuing court, before acting on it.
+        Per this agency's records. Confirm an order in your state's system or NCIC, or with the issuing court, before
+        acting on it.
       </p>
     </section>
   );

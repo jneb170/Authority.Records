@@ -64,8 +64,8 @@ export function ProtectionOrderScreen({ id }: { id: string }) {
             </>
           )}
           <p className={styles.note}>
-            Per this agency's records. Confirm the order in TCIC or NCIC, or with the issuing court, before acting on
-            it.
+            Per this agency's records. Confirm the order in your state's system or NCIC, or with the issuing court,
+            before acting on it.
           </p>
         </section>
         <OrderFacts order={order} />
