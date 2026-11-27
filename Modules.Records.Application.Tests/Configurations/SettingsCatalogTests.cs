@@ -1,3 +1,4 @@
+using Modules.Records.Application.Vehicles;
 using System.Reflection;
 using System.Text.RegularExpressions;
 using Modules.Records.Application.Cases;
@@ -203,6 +204,7 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.NarrativeLockTimeoutSeconds, null }, { ConfigurationKeys.NarrativeLockTimeoutSeconds, "7200" }, { ConfigurationKeys.NarrativeLockTimeoutSeconds, "10" }, { ConfigurationKeys.NarrativeLockTimeoutSeconds, "x" },
         { ConfigurationKeys.LockTakeoverRoles, null }, { ConfigurationKeys.LockTakeoverRoles, "admin; Records" }, { ConfigurationKeys.LockTakeoverRoles, "None" }, { ConfigurationKeys.LockTakeoverRoles, "Dispatcher" }, { ConfigurationKeys.LockTakeoverRoles, "Nobody" },
         { ConfigurationKeys.CaseIntakeMode, null }, { ConfigurationKeys.CaseIntakeMode, " Manual " }, { ConfigurationKeys.CaseIntakeMode, "Later" },
+        { ConfigurationKeys.VehicleRequiredFields, null }, { ConfigurationKeys.VehicleRequiredFields, "plate,make" }, { ConfigurationKeys.VehicleRequiredFields, "None" }, { ConfigurationKeys.VehicleRequiredFields, "Wheels" },
         { ConfigurationKeys.CaseStalledAfterDays, null }, { ConfigurationKeys.CaseStalledAfterDays, "7" }, { ConfigurationKeys.CaseStalledAfterDays, "0" },
         { ConfigurationKeys.CaseSupplementIntervalDays, null }, { ConfigurationKeys.CaseSupplementIntervalDays, "0" }, { ConfigurationKeys.CaseSupplementIntervalDays, "400" },
         { ConfigurationKeys.CaseFilingInCustodyDays, null }, { ConfigurationKeys.CaseFilingInCustodyDays, "3" }, { ConfigurationKeys.CaseFilingInCustodyDays, "31" },
@@ -303,6 +305,7 @@ public sealed class SettingsCatalogTests
                 return ((int)(await LockTimeoutResolver.ResolveAsync(db, agencyId, key, ConfigurationKeys.DefaultNarrativeLockTimeoutSeconds, ct)).TotalSeconds).ToString();
             case ConfigurationKeys.LockTakeoverRoles: return List(await LockTakeoverRoles.ResolveAsync(db, agencyId, ct), LockTakeoverRoles.None);
             case ConfigurationKeys.CaseIntakeMode: return await CaseCommandSupport.GetIntakeModeAsync(db, agencyId, ct);
+            case ConfigurationKeys.VehicleRequiredFields: return List((await VehicleSettings.GetAsync(db, agencyId, ct)).RequiredFields, VehicleRequiredFields.None);
             case ConfigurationKeys.CaseStalledAfterDays: return (await CaseCommandSupport.GetClockAsync(db, agencyId, DateTime.UtcNow, ct)).StalledAfterDays.ToString();
             case ConfigurationKeys.CaseSupplementIntervalDays: return (await CaseCommandSupport.GetClockAsync(db, agencyId, DateTime.UtcNow, ct)).SupplementIntervalDays.ToString();
             case ConfigurationKeys.CaseFilingInCustodyDays: return (await CaseCommandSupport.GetClockAsync(db, agencyId, DateTime.UtcNow, ct)).InCustodyFilingDays.ToString();

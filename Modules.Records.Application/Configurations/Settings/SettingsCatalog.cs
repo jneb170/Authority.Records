@@ -465,6 +465,22 @@ public static class SettingsCatalog
             Check = ChoiceCheck(ConfigurationKeys.PropertyStolenNotice, PropertyStolenNoticeModes.All),
         },
 
+        // ---- Vehicles (1.9) ----
+        new()
+        {
+            Key = ConfigurationKeys.VehicleRequiredFields,
+            Area = SettingAreas.Vehicles,
+            Title = "Required on every vehicle",
+            Description = "What a vehicle record must carry before it can be saved. None by default; a vehicle with nothing at all to " +
+                          "describe it is always refused.",
+            Kind = SettingKind.ChoiceList,
+            AllowedValues = VehicleRequiredFields.All.Select(c => new SettingChoice(c, VehicleRequiredFields.Label(c))).ToList(),
+            DefaultFor = _ => VehicleRequiredFields.DefaultValue,
+            ToCanonical = v => VehicleRequiredFields.TryParse(v, out var codes, out _) ? JoinOrNone(codes, VehicleRequiredFields.None) : v,
+            Check = v => VehicleRequiredFields.TryParse(v, out _, out var error) ? null : $"VehicleRequiredFields: {error}",
+            ResolveWith = (stored, _state) => JoinOrNone(VehicleRequiredFields.FromSetting(stored), VehicleRequiredFields.None),
+        },
+
         // ---- Cases ----
         new()
         {
