@@ -9,5 +9,8 @@ public sealed class TakeOverNarrativeLockCommandValidator : AbstractValidator<Ta
     {
         RuleFor(x => x.NarrativeId).NotEmpty();
         RuleFor(x => x.Reason).LockTakeoverReason();
+
+        RuleFor(x => x.ExpectedHolderUserId)
+            .NotEqual(Guid.Empty).WithMessage("The expected holder must be a user, or left out.");
     }
 }

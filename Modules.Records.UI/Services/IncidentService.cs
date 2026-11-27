@@ -21,8 +21,6 @@ using Modules.Records.Application.Incidents.Queries.GetIncidentByRecordNumber;
 using Modules.Records.Application.Incidents.Queries.GetIncidentReadiness;
 using Modules.Records.Application.Incidents.Queries.GetIncidentsByJurisdiction;
 using Modules.Records.Application.Incidents.Queries.SearchIncidents;
-using Modules.Records.Application.Incidents.Review.Commands;
-using Modules.Records.Application.Incidents.Review.Queries;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.ValueObjects;
 
@@ -57,28 +55,8 @@ public sealed class IncidentService : IIncidentService
     public Task<long> CreateAsync(IncidentDetails details) =>
         _sender.Send(new CreateIncidentCommand(details));
 
-    public async Task<bool> OpenAsync(Guid id)
-    {
-        // Until the review screens (1.1, PR 5), Open is how a self-approving author approves their report.
-        var review = await _sender.Send(new GetIncidentReviewQuery(id));
-        if (review.Actions.CanApproveNow)
-        {
-            await _sender.Send(new SubmitIncidentForReviewCommand(id, ApproveNow: true));
-            return true;
-        }
-
-        // The open command would refuse with "Submit the report for review", which this page can't do yet.
-        if (review.Actions.OpenNeedsApproval)
-        {
-            throw new Domain.Common.Exceptions.DomainException(
-                "incident.review.required",
-                "This agency has incident reports approved before they open, and the screens to submit a report for review are still to come. " +
-                "Until then you can open a report here only if you wrote or changed it, you may approve reports, and the agency lets authors approve their own.");
-        }
-
-        await _sender.Send(new OpenIncidentCommand(id));
-        return false;
-    }
+    public Task OpenAsync(Guid id) =>
+        _sender.Send(new OpenIncidentCommand(id));
 
     public Task CloseAsync(Guid id) =>
         _sender.Send(new CloseIncidentCommand(id));

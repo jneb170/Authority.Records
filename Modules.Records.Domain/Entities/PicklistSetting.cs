@@ -26,10 +26,15 @@ public sealed class PicklistSetting : AggregateRoot, IMultiTenant
         AgencyId = agencyId;
         PicklistType = picklistType;
         IsRequired = isRequired;
+        AddDomainEvent(new PicklistSettingChangedDomainEvent(Id, JurisdictionId, AgencyId, PicklistType, IsRequired, PreviousIsRequired: null));
     }
 
     public void SetRequired(bool isRequired)
     {
+        if (IsRequired == isRequired)
+            return;
+        var previous = IsRequired;
         IsRequired = isRequired;
+        AddDomainEvent(new PicklistSettingChangedDomainEvent(Id, JurisdictionId, AgencyId, PicklistType, IsRequired, previous));
     }
 }

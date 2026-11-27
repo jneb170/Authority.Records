@@ -1,0 +1,120 @@
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.Picklists.Ncic;
+using Modules.Records.Domain.Common;
+
+namespace Modules.Records.Application.Configurations.Transfer;
+
+/// <summary>One stored picklist item, as an import compares it.</summary>
+internal sealed record StoredPicklistItem(string Type, string Value, string Label, int SortOrder, bool IsActive, bool CannotBeSwitchedOff);
+
+/// <summary>
+/// Everything of an agency's configuration an import compares and may change (roadmap 1.26): its settings, its picklist
+/// items and required flags, and the roles it changed from their defaults. Read once, so the preview and the import see
+/// the same thing, and hashed into the fingerprint that tells the import whether anything moved since the preview.
+/// </summary>
+internal sealed record ConfigurationTarget(
+    AgencySettings Settings,
+    IReadOnlyList<StoredPicklistItem> PicklistItems,
+    IReadOnlyDictionary<string, bool> PicklistRequired,
+    IReadOnlyDictionary<string, IReadOnlySet<string>> CustomizedRoles)
+{
+    public static async Task<ConfigurationTarget> ReadAsync(IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken)
+    {
+        var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
+        var items = await db.PicklistItems.AsNoTracking()
+            .Where(i => i.AgencyId == agencyId)
+            .ToListAsync(cancellationToken);
+        var required = await db.PicklistSettings.AsNoTracking()
+            .Where(s => s.AgencyId == agencyId)
+            .ToListAsync(cancellationToken);
+        var roles = await db.AgencyRoles.AsNoTracking()
+            .Where(r => r.AgencyId == agencyId && r.Permissions != null)
+            .ToListAsync(cancellationToken);
+        // Only the roles an agency can configure; a stored row for any other name means nothing to the application.
+        roles = roles.Where(r => RoleNames.Agency.Contains(r.RoleName)).ToList();
+
+        return new ConfigurationTarget(
+            settings,
+            items.Select(i => new StoredPicklistItem(i.PicklistType, i.Value, i.Label, i.SortOrder, i.IsActive, i.CannotBeSwitchedOff))
+                .OrderBy(i => i.Type, StringComparer.Ordinal).ThenBy(i => i.SortOrder).ThenBy(i => i.Value, StringComparer.Ordinal)
+                .ToList(),
+            required.GroupBy(s => s.PicklistType, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().IsRequired, StringComparer.Ordinal),
+            // As the role cache reads them: agency permissions only, and the ones the role can never lose.
+            roles.ToDictionary(r => r.RoleName, r => (IReadOnlySet<string>)r.EffectivePermissions(RolePermissions.For(r.RoleName))
+                    .Where(p => Permissions.Agency.Contains(p)).Concat(RolePermissions.LockedFor(r.RoleName)).ToHashSet(StringComparer.Ordinal),
+                StringComparer.Ordinal));
+    }
+
+    /// <summary>The role's permissions now: the agency's own list, or the default.</summary>
+    public IReadOnlySet<string> PermissionsOf(string role) =>
+        CustomizedRoles.TryGetValue(role, out var permissions) ? permissions : RolePermissions.For(role);
+
+    /// <summary>
+    /// A hash of the agency's configuration (System settings aside, which the application changes on its own) and of what
+    /// the import was asked to do with it: the file, the sections chosen and the choice of state and time zone.
+    /// </summary>
+    /// <param name="importer">What the plan took from the importer: the agency permissions they hold, which decide the sections they may change and the roles they may grant.</param>
+    public string Fingerprint(AgencyConfigurationDocument? document, IReadOnlyCollection<string> sections, bool changeStateAndTimeZone, string? importer = null)
+    {
+        var text = new StringBuilder();
+        void Part(params object?[] values)
+        {
+            foreach (var value in values)
+            {
+                var s = value?.ToString() ?? "\u0000";
+                text.Append(s.Length).Append(':').Append(s);
+            }
+            text.Append('\n');
+        }
+
+        foreach (var row in Settings.Stored
+                     .Where(s => SettingsCatalog.Find(s.Key)?.Scope != SettingScope.System)
+                     .OrderBy(s => s.Key, StringComparer.Ordinal))
+            Part("setting", row.Key, row.Value);
+        foreach (var item in PicklistItems)
+            Part("item", item.Type, item.Value, item.Label, item.SortOrder, item.IsActive);
+        foreach (var (type, isRequired) in PicklistRequired.OrderBy(p => p.Key, StringComparer.Ordinal))
+            Part("required", type, isRequired);
+        foreach (var (role, permissions) in CustomizedRoles.OrderBy(r => r.Key, StringComparer.Ordinal))
+            Part("role", role, string.Join(' ', permissions.Order(StringComparer.Ordinal)));
+
+        Part("file");
+        foreach (var section in sections.Order(StringComparer.Ordinal))
+            Part("section", section);
+        foreach (var setting in (document?.Settings ?? []).OrderBy(s => s.Key, StringComparer.Ordinal))
+            Part("setting", setting.Key, setting.Value);
+        foreach (var picklist in (document?.Picklists ?? []).OrderBy(p => p.Type, StringComparer.Ordinal))
+        {
+            Part("picklist", picklist.Type, picklist.Required, picklist.Official);
+            foreach (var item in picklist.Items ?? [])
+                Part("item", item.Value, item.Label, item.SortOrder, item.IsActive);
+        }
+        foreach (var role in (document?.Roles ?? []).OrderBy(r => r.Role, StringComparer.Ordinal))
+            Part("role", role.Role, string.Join(' ', (role.Permissions ?? []).Order(StringComparer.Ordinal)));
+        Part(changeStateAndTimeZone ? "state:take" : "state:keep");
+        Part("importer", importer);
+
+        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())));
+    }
+}
+
+/// <summary>
+/// The picklists that hold official codes: the NCIC code tables and the NIBRS data elements whose values the state and
+/// FBI read. Configuration never changes them (roadmap 1.26, "Official codes stay official"); they have their own
+/// permission (<see cref="Permissions.AdminCodeTables"/>) and import.
+/// </summary>
+public static class OfficialPicklists
+{
+    public static readonly IReadOnlySet<string> Types = NcicCodeTables.All.Select(t => t.PicklistType)
+        .Concat([PicklistTypes.PropertyLossType, PicklistTypes.PropertyDescription, PicklistTypes.DrugType,
+                 PicklistTypes.DrugMeasurement, PicklistTypes.PremiseType,
+                 // NCIC codes loaded from the NCIC Code Manual rather than a bundled table.
+                 PicklistTypes.ScarMarkTattooType, PicklistTypes.ScarMarkTattooLocation, PicklistTypes.NameIdentifierType])
+        .ToHashSet(StringComparer.Ordinal);
+
+    public static bool Contains(string type) => Types.Contains(type);
+}
