@@ -203,7 +203,9 @@ public sealed class OutboxProcessor : BackgroundService
                     as IDomainEvent
                     ?? throw new InvalidOperationException($"Invalid domain event payload: {message.Type}");
 
-                await dispatcher.DispatchAsync(new[] { domainEvent }, cancellationToken);
+                // Projections keep every record's read model, restricted ones included (roadmap 1.3, D19).
+                using (SystemAccess.Begin())
+                    await dispatcher.DispatchAsync(new[] { domainEvent }, cancellationToken);
 
                 message.MarkProcessed();
 

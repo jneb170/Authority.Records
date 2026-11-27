@@ -1,3 +1,6 @@
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
+
 namespace Modules.Records.Application.Abstractions;
 
 /// <summary>
@@ -17,6 +20,13 @@ namespace Modules.Records.Application.Abstractions;
 /// surface, answered as "not found" like an id that does not exist. <see cref="DeletedRecordCatalog"/> lists every
 /// soft-deletable type and the permission that sees it; a case follows its incident.
 /// </para>
+/// <para>
+/// Record restrictions (D11 to D21): an incident, arrest or citation carrying a restriction (<see cref="RestrictedRecord"/>)
+/// is visible only to a user who holds the permission for each of its categories (<see cref="Qualifies"/>), or who took
+/// part in it (a <see cref="RecordAccessGrant"/>); a case and the children of a record follow it. Anyone else gets "not
+/// found" (D17). The context supplies the tables the check reads (<see cref="WithRestrictionSources"/>); outside system
+/// mode a user with no id takes part in nothing.
+/// </para>
 /// </remarks>
 public sealed class RecordAccess
 {
@@ -32,7 +42,10 @@ public sealed class RecordAccess
         bool protectionOrders,
         bool release,
         bool property,
-        DeletedRecordTypes deleted)
+        DeletedRecordTypes deleted,
+        RecordRestrictions qualifies = AllRestrictions,
+        IQueryable<RestrictedRecord>? restrictedRecords = null,
+        IQueryable<RecordAccessGrant>? grants = null)
     {
         AgencyId = agencyId;
         UserId = userId;
@@ -46,9 +59,49 @@ public sealed class RecordAccess
         CanReadRelease = release;
         CanReadProperty = property;
         _deleted = deleted;
+        Qualifies = qualifies;
+        RestrictedRecords = restrictedRecords;
+        Grants = grants;
     }
 
     private readonly DeletedRecordTypes _deleted;
+
+    private const RecordRestrictions AllRestrictions =
+        RecordRestrictions.Juvenile | RecordRestrictions.Sealed | RecordRestrictions.Sensitive | RecordRestrictions.Internal;
+
+    /// <summary>
+    /// The restriction categories the user sees without taking part in the record: <see cref="Permissions.RestrictedJuvenile"/>,
+    /// <see cref="Permissions.RestrictedSensitive"/> and <see cref="Permissions.RestrictedInternal"/>. Sealed is never
+    /// qualified for by a role (D11: inspection by court order, roadmap 1.20).
+    /// </summary>
+    public RecordRestrictions Qualifies { get; }
+
+    /// <summary>The categories the user does not qualify for, as the bits the visibility check tests.</summary>
+    public int UnqualifiedRestrictions => (int)(AllRestrictions & ~Qualifies);
+
+    /// <summary>
+    /// True when no restricted record is hidden from the user: they qualify for every category a role can qualify for,
+    /// or the context has no restriction tables (design time, hand-built test contexts). Sealed records do not exist
+    /// before roadmap 1.20.
+    /// </summary>
+    public bool SeesEveryRestriction => RestrictedRecords is null || Grants is null || QualifiesForEveryRestriction;
+
+    /// <summary>True when the user holds the permission for every category a role can qualify for (Sealed is 1.20's).</summary>
+    public bool QualifiesForEveryRestriction => (UnqualifiedRestrictions & ~(int)RecordRestrictions.Sealed) == 0;
+
+    /// <summary>The restricted records of the context this snapshot was taken from; null for a context without them.</summary>
+    public IQueryable<RestrictedRecord>? RestrictedRecords { get; }
+
+    /// <summary>The access grants of the context this snapshot was taken from; null for a context without them.</summary>
+    public IQueryable<RecordAccessGrant>? Grants { get; }
+
+    /// <summary>
+    /// This snapshot, checking restrictions against <paramref name="restrictedRecords"/> and <paramref name="grants"/>: the
+    /// sets of the database context the queries run on, which must be the context that took the snapshot.
+    /// </summary>
+    public RecordAccess WithRestrictionSources(IQueryable<RestrictedRecord> restrictedRecords, IQueryable<RecordAccessGrant> grants) =>
+        new(AgencyId, UserId, CanReadIncidents, CanReadArrests, CanReadCitations, CanReadCases, CanReadNames, CanReadLocations,
+            CanReadProtectionOrders, CanReadRelease, CanReadProperty, _deleted, Qualifies, restrictedRecords, grants);
 
     /// <summary>The active agency; <see cref="Guid.Empty"/> matches no agency-owned record.</summary>
     public Guid AgencyId { get; }
@@ -112,6 +165,11 @@ public sealed class RecordAccess
         if (locations && hasPermission(Permissions.LocationDelete)) deleted |= DeletedRecordTypes.Locations;
         if (hasPermission(Permissions.PropertyRead) && hasPermission(Permissions.PropertyDelete)) deleted |= DeletedRecordTypes.PropertyItems;
 
+        var qualifies = RecordRestrictions.None;
+        if (hasPermission(Permissions.RestrictedJuvenile)) qualifies |= RecordRestrictions.Juvenile;
+        if (hasPermission(Permissions.RestrictedSensitive)) qualifies |= RecordRestrictions.Sensitive;
+        if (hasPermission(Permissions.RestrictedInternal)) qualifies |= RecordRestrictions.Internal;
+
         return new RecordAccess(
             agencyId,
             userId,
@@ -124,16 +182,18 @@ public sealed class RecordAccess
             hasPermission(Permissions.ProtectionOrderRead),
             hasPermission(Permissions.ReleaseRead),
             hasPermission(Permissions.PropertyRead),
-            deleted);
+            deleted,
+            qualifies);
     }
 
     /// <summary>
-    /// Every record type of <paramref name="agencyId"/>, deleted ones included: what a context with no user-aware access
-    /// sees (design time, tests that build a context by hand). The request guard still refuses a user without the
-    /// permission.
+    /// Every record type of <paramref name="agencyId"/>, deleted and restricted ones included: what a context with no
+    /// user-aware access sees (design time, tests that build a context by hand). The request guard still refuses a user
+    /// without the permission.
     /// </summary>
     public static RecordAccess AllOf(Guid agencyId, Guid userId = default) =>
-        new(agencyId, userId, true, true, true, true, true, true, true, true, true, DeletedRecordTypes.All);
+        new(agencyId, userId, true, true, true, true, true, true, true, true, true, DeletedRecordTypes.All,
+            RecordRestrictions.Juvenile | RecordRestrictions.Sensitive | RecordRestrictions.Internal);
 
     /// <summary>
     /// True when the user can read records of <paramref name="ownerType"/>, one of the owner types narratives,

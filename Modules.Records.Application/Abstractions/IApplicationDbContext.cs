@@ -102,6 +102,15 @@ public interface IApplicationDbContext
     /// <summary>Who changed each incident report (roadmap 1.1), written at save time; read to find a report's authors.</summary>
     DbSet<IncidentContributor> IncidentContributors { get; }
 
+    /// <summary>
+    /// The restrictions each restricted record carries (roadmap 1.3). Written only by the persistence layer, in the
+    /// transaction of the save that changes them; read through <c>WhereVisibleTo</c>, never to show.
+    /// </summary>
+    IQueryable<RestrictedRecord> RestrictedRecords { get; }
+
+    /// <summary>Who qualifies to see a restricted record through their part in it (roadmap 1.3). Written by the persistence layer.</summary>
+    IQueryable<RecordAccessGrant> RecordAccessGrants { get; }
+
     DbSet<PicklistItem> PicklistItems { get; }
     DbSet<PicklistSetting> PicklistSettings { get; }
 

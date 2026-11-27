@@ -118,6 +118,15 @@ public static class Permissions
     /// <summary>Issue a release copy: the copy leaves the agency and cannot be recalled.</summary>
     public const string ReleaseIssue = "release.issue";
 
+    // Restricted records (roadmap 1.3, D11, D16): who sees a record carrying a restriction without taking part in it.
+    // Who qualifies through their part in a record (author, contributor, investigator, task assignee) is fixed in code.
+    /// <summary>See juvenile records (Texas: Family Code 58.008): a subject was under the juvenile age at the conduct.</summary>
+    public const string RestrictedJuvenile = "restricted.juvenile";
+    /// <summary>See records marked Sensitive by a person.</summary>
+    public const string RestrictedSensitive = "restricted.sensitive";
+    /// <summary>See records marked Internal (internal affairs, an officer's own case).</summary>
+    public const string RestrictedInternal = "restricted.internal";
+
     // Cases (follow-up investigations)
     public const string CaseRead = "case.read";
     /// <summary>Work a case: log activity, tasks, closure and suspension requests, prosecutor filings.</summary>
@@ -186,6 +195,7 @@ public static class Permissions
         ProtectionOrderRead, ProtectionOrderServe, ProtectionOrderWrite, ProtectionOrderConfidential, ProtectionOrderDelete,
         RecordsRead, RecordsWrite, RecordsDelete, RecordsPrint, RecordsExport, RecordsPseudonym,
         ReleaseRead, ReleaseWrite, ReleasePrepare, ReleaseIssue,
+        RestrictedJuvenile, RestrictedSensitive, RestrictedInternal,
         CaseRead, CaseWork, CaseSupervise,
         ChargeRead, ChargeSeed, PicklistRead, ConfigRead,
         AdminCharges, AdminPicklists, AdminCodeTables, AdminConfig, AdminNameIndex, AdminMaintenance, AdminUsers, AdminAgencies, AdminRoles, AdminOrg,
