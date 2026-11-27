@@ -1,0 +1,64 @@
+import { describe, expect, it } from 'vitest';
+import type { CurrentUser } from '../../auth/session';
+import { incidentPropertyRules } from './incidentRules';
+
+const user = (...permissions: string[]) => ({ userId: 'u1', permissions }) as unknown as CurrentUser;
+const writer = user('records.write', 'property.read');
+const incident = (
+  status: string,
+  extra: Partial<{ isDeleted: boolean; isVoided: boolean; reviewStatus: string }> = {},
+) => ({
+  status,
+  isDeleted: false,
+  isVoided: false,
+  reviewStatus: 'NotRequired',
+  ...extra,
+});
+
+describe('what the incident’s Property section offers', () => {
+  it('offers everything on a draft or open report to a user who may write reports and read property', () => {
+    for (const status of ['Draft', 'Open']) {
+      const r = incidentPropertyRules(incident(status), writer);
+      expect(r.canLink && r.canRefresh && r.canUnlink && r.canEditFacts('7') && r.canChangeRole('7')).toBe(true);
+      expect(r.reason).toBeUndefined();
+    }
+  });
+
+  it('offers nothing without records.write or property.read', () => {
+    for (const u of [user('property.read'), user('records.write'), user('property.read', 'property.write')]) {
+      const r = incidentPropertyRules(incident('Open'), u);
+      expect(r.canLink || r.canRefresh || r.canUnlink || r.canEditFacts('7')).toBe(false);
+    }
+  });
+
+  it('keeps a closed report’s copy of each item, and allows the rest', () => {
+    const r = incidentPropertyRules(incident('Closed'), writer);
+    expect(r.canRefresh).toBe(false);
+    expect(r.canLink && r.canUnlink && r.canEditFacts('7')).toBe(true);
+  });
+
+  it('allows only a recovery on an archived report, and takes nothing off', () => {
+    const r = incidentPropertyRules(incident('Archived'), writer);
+    expect(r.canLink).toBe(true);
+    expect(r.recoveredOnly).toBe(true);
+    expect(r.canUnlink).toBe(false);
+    expect(r.canRefresh).toBe(false);
+    expect(r.canEditFacts('5')).toBe(true);
+    expect(r.canEditFacts('7')).toBe(false);
+    expect(r.canChangeRole('5')).toBe(true);
+    expect(r.canChangeRole('6')).toBe(false);
+    expect(r.reason).toMatch(/archived/);
+  });
+
+  it('offers nothing on a voided or deleted report, or one waiting for review, and says why', () => {
+    for (const i of [
+      incident('Open', { isVoided: true }),
+      incident('Draft', { isDeleted: true }),
+      incident('Draft', { reviewStatus: 'Pending' }),
+    ]) {
+      const r = incidentPropertyRules(i, writer);
+      expect(r.canLink || r.canUnlink || r.canEditFacts('5')).toBe(false);
+      expect(r.reason).toBeTruthy();
+    }
+  });
+});

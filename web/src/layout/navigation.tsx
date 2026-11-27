@@ -17,6 +17,7 @@ import {
   ListChecks,
   MapPin,
   MapPinned,
+  Package,
   ScrollText,
   Settings,
   ShieldCheck,
@@ -66,6 +67,8 @@ export const navigation: NavSection[] = [
         href: '/names/duplicates',
       },
       { label: 'Locations', icon: icon(MapPin), anyOf: [Permissions.locationRead], to: '/locations' },
+      // A new module: React screens only, no Blazor page (roadmap 1.10).
+      { label: 'Property', icon: icon(Package), anyOf: [Permissions.propertyRead], to: '/property' },
     ],
   },
   {

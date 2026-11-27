@@ -43,6 +43,7 @@ import { takeHandover } from './handover';
 import { LifecycleBar } from './LifecycleBar';
 import { lifecycleActions, readinessStep } from './lifecycle';
 import { NarrativesSection } from './NarrativesSection';
+import { IncidentPropertySection } from '../property/IncidentPropertySection';
 import { incidentApproval } from './review/approval';
 import { ReadinessPanel } from './ReadinessPanel';
 import { ReviewSlot } from './review/ReviewSlot';
@@ -605,6 +606,16 @@ function IncidentEditor({
               headingId="sec-narratives"
             />
           </section>
+
+          {/* Property (roadmap 1.10): withheld, not shown empty, without property.read. It needs no lock on the report. */}
+          {hasPermission(user, Permissions.propertyRead) && (
+            <section className={styles.card} aria-labelledby="sec-property">
+              <h2 id="sec-property" tabIndex={-1} className={`${styles.cardTitle} ${styles.anchorTarget}`}>
+                Property
+              </h2>
+              <IncidentPropertySection incident={incident} settings={settings} headingId="sec-property" />
+            </section>
+          )}
         </div>
 
         <aside className={styles.card} aria-labelledby="facts-title">
