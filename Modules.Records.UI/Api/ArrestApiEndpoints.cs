@@ -230,7 +230,7 @@ public static class ArrestApiEndpoints
     private static Task<IResult> TakeOverLockAsync(Guid id, TakeOverRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
         ApiRecordWrites.SendAsync(new TakeOverArrestLockCommand(id, request.Reason ?? string.Empty, request.ExpectedHolderUserId), Locked(id, sender), sender, users, user, ct);
 
-    private static LockedRecord Locked(Guid id, ISender sender) => new(LockableRecord.Arrest, id, async ct =>
+    internal static LockedRecord Locked(Guid id, ISender sender) => new(LockableRecord.Arrest, id, async ct =>
         await sender.Send(new GetArrestByIdQuery(id), ct) is { } arrest
             ? new LockState(arrest.IsLocked, arrest.LockedByUserId)
             : null);

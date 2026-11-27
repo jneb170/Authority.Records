@@ -11,15 +11,18 @@ public sealed class UnlinkMugshotFromOwnerHandler : IRequestHandler<UnlinkMugsho
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
     private readonly IMugshotStorageService _storageService;
+    private readonly IModificationContext _modificationContext;
 
     public UnlinkMugshotFromOwnerHandler(
         IApplicationDbContext dbContext,
         ITenantProvider tenantProvider,
-        IMugshotStorageService storageService)
+        IMugshotStorageService storageService,
+        IModificationContext modificationContext)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
         _storageService = storageService;
+        _modificationContext = modificationContext;
     }
 
     public async Task Handle(UnlinkMugshotFromOwnerCommand request, CancellationToken cancellationToken)
@@ -28,6 +31,7 @@ public sealed class UnlinkMugshotFromOwnerHandler : IRequestHandler<UnlinkMugsho
 
         await AgencyRecordAccess.EnsureCanAccessOwnerAsync(
             _dbContext, request.OwnerType, request.OwnerId, cancellationToken);
+        await MugshotOwnerRules.EnsureMayChangePhotosAsync(_dbContext, request.OwnerType, request.OwnerId, _modificationContext, cancellationToken);
 
         var link = await _dbContext.MugshotLinks
             .FirstOrDefaultAsync(l =>

@@ -16,12 +16,49 @@ public sealed class UploadMugshotValidatorTests
             Guid.NewGuid(),
             "booking-photo.jpg",
             "image/jpeg",
-            [1, 2, 3, 4],
+            Jpeg,
             MakePrimary: true);
 
         var result = _validator.Validate(command);
 
         Assert.True(result.IsValid);
+    }
+
+    // The bytes each type of image begins with, and some after (1.25 PR 12b).
+    private static readonly byte[] Jpeg = [0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46];
+    private static readonly byte[] Png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00];
+    private static readonly byte[] WebP = [.."RIFF"u8, 0x24, 0x00, 0x00, 0x00, .."WEBPVP8 "u8];
+
+    [Theory]
+    [InlineData("image/jpeg")]
+    [InlineData("image/png")]
+    [InlineData("image/webp")]
+    [InlineData("IMAGE/PNG")]
+    public void Validate_AnImageThatBeginsAsItsTypeDoes_IsValid(string contentType)
+    {
+        var content = contentType.ToLowerInvariant() switch { "image/jpeg" => Jpeg, "image/png" => Png, _ => WebP };
+        Assert.True(_validator.Validate(new UploadMugshotCommand(MugshotOwnerTypes.Name, Guid.NewGuid(), "photo", contentType, content)).IsValid);
+    }
+
+    /// <summary>
+    /// 1.25 PR 12b: the declared type is the client's word. A file that is not an image, or is another type than it
+    /// says (a PNG sent as a JPEG, an HTML page sent as a PNG), is refused, so nothing stored and served as an image is
+    /// anything else.
+    /// </summary>
+    [Fact]
+    public void Validate_AFileThatDoesNotBeginAsItsDeclaredTypeDoes_IsInvalid()
+    {
+        foreach (var (contentType, content) in new (string, byte[])[]
+                 {
+                     ("image/jpeg", [1, 2, 3, 4]),
+                     ("image/jpeg", Png),
+                     ("image/png", "<html><script>alert(1)</script></html>"u8.ToArray()),
+                     ("image/webp", [.."RIFF"u8, 0, 0, 0, 0, .."WAVE"u8]),
+                 })
+        {
+            var result = _validator.Validate(new UploadMugshotCommand(MugshotOwnerTypes.Name, Guid.NewGuid(), "photo", contentType, content));
+            Assert.Contains(result.Errors, e => e.PropertyName == nameof(UploadMugshotCommand.Content));
+        }
     }
 
     [Fact]
@@ -32,7 +69,7 @@ public sealed class UploadMugshotValidatorTests
             Guid.NewGuid(),
             "booking-photo.jpg",
             "image/jpeg",
-            [1, 2, 3, 4]);
+            Jpeg);
 
         var result = _validator.Validate(command);
 

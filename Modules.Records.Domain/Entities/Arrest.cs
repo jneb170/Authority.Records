@@ -338,6 +338,13 @@ namespace Modules.Records.Domain.Entities
         /// it as the arrestee: free on a draft, the editor's lock afterwards, a supervisor's override
         /// once closed.
         /// </summary>
+        /// <summary>
+        /// The arrest's edit rules for its photos (1.25 PR 12b), as for its NIBRS data: free on a draft, the editor's
+        /// lock afterwards, none once closed. The arrest page offers upload, primary and remove only while the user
+        /// edits the arrest.
+        /// </summary>
+        public void EnsureCanChangePhotos(IModificationContext context) => EnsureCanChangeNibrs(context);
+
         public void EnsureCanChangeNibrs(IModificationContext context)
         {
             EnsureCanModify(context);

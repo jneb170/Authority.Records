@@ -542,7 +542,7 @@ public sealed class ApiClient(HttpClient http) : IDisposable
     {
         var request = new HttpRequestMessage(method, url);
         if (body is not null)
-            request.Content = JsonContent.Create(body, options: Json);
+            request.Content = body as HttpContent ?? JsonContent.Create(body, options: Json); // a form upload sends its own content
         if (withToken && AntiforgeryToken is not null)
             request.Headers.Add("RequestVerificationToken", AntiforgeryToken);
         return Http.SendAsync(request);
