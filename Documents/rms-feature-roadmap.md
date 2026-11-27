@@ -209,7 +209,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1.6 | Production readiness for real criminal justice information, and the CJIS evidence package | 1 | L | 5 | Demo hosting |
 | 1.7 | Report prints and general data export | 1 | M | 4 | Done: output log, permissions, settings, CSV exports, record prints, HTTP API, screens (spec `Documents/specs/1.7-prints-and-export.md`) |
 | 1.8 | Attachments on any record | 1 | M | 4 | Mugshots only |
-| 1.9 | Vehicle index | 1 | L | 5 | In progress: vehicle record, plates, matching and search built (`Documents/specs/1.9-vehicle-index.md`) |
+| 1.9 | Vehicle index | 1 | L | 5 | In progress: vehicle record, plates, matching and search, owners and status history built (`Documents/specs/1.9-vehicle-index.md`) |
 | 1.10 | Property index, with the NIBRS property segment | 1 | L | 5 | In progress: item index, property on reports, owner links and the HTTP API built; screens next (`Documents/specs/1.10-property-index.md`) |
 | 1.11 | Property and evidence custody | 1 | L | 5 | Not built |
 | 1.12 | Location index upgrade: intersections, coordinates, beats, premises | 1 | M | 4 | Planned, master indices phase 3 |
@@ -668,7 +668,7 @@ list of stores that 1.20's removal path must clear.
 
 ### 1.9 Vehicle index
 
-Effort L · Value 5 · Status: in progress (`Documents/specs/1.9-vehicle-index.md`): the vehicle record, its plates, matching and search built; owners and status, vehicles on reports, the API, the screens and the citation link next · See `Documents/master-indices-plan.md`, phase 4 · Depends on: builds on #180
+Effort L · Value 5 · Status: in progress (`Documents/specs/1.9-vehicle-index.md`): the vehicle record, its plates, matching and search, owners and status history built; vehicles on reports, the API, the screens and the citation link next · See `Documents/master-indices-plan.md`, phase 4 · Depends on: builds on #180
 
 Includes VIN validation, plate history, owner links, status history (stolen, recovered,
 towed), and turning `CitationVehicle` into a snapshot of an index record.
