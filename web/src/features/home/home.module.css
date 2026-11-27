@@ -29,38 +29,6 @@
   font-size: var(--font-size-300);
 }
 
-.metrics {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
-  gap: var(--space-3);
-}
-
-.metric {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  padding: var(--space-4);
-  border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-lg);
-  background: var(--color-surface);
-  box-shadow: var(--shadow-raised);
-}
-
-.metricLabel {
-  color: var(--color-text-muted);
-  font-size: var(--font-size-200);
-  font-weight: 600;
-}
-
-.metricValue {
-  font-size: var(--font-size-700);
-  line-height: 1.1;
-}
-
-.metricDetail {
-  font-size: var(--font-size-200);
-}
-
 .tiles {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));

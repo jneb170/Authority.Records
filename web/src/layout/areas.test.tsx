@@ -8,11 +8,21 @@ import {
   RouterProvider,
 } from '@tanstack/react-router';
 import type { CurrentUser } from '../auth/session';
-import { landingEntry, requireRead, switchedOffSentence, type SwitchedOffModule } from './areas';
+import { homeRedirect, landingEntry, requireRead, switchedOffSentence, type SwitchedOffModule } from './areas';
 import { NotFoundScreen } from './NotFoundScreen';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 const user = (...permissions: string[]) => ({ userId: 'u', permissions, roles: [] }) as unknown as CurrentUser;
+
+describe('homeRedirect', () => {
+  it('keeps a role with records.read on the home page, and sends any other to its first screen, never to /', () => {
+    expect(homeRedirect(user('records.read', 'incident.read'))).toBeUndefined();
+    expect(landingEntry(user('records.read', 'incident.read'))?.to).toBe('/');
+    expect(homeRedirect(user('incident.read', 'name.read'))).toBe('/incidents');
+    expect(homeRedirect(user('admin.picklists'))).toBeUndefined();
+    expect(homeRedirect(undefined)).toBeUndefined();
+  });
+});
 
 describe('landingEntry', () => {
   it('is the first screen of this app the user can read, in the menu order', () => {

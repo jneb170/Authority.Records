@@ -1,8 +1,8 @@
 // The home page: the classic Index.razor's dashboard, over the routes /api/v1 already has (Documents/specs/web-home.md).
-// The welcome line, the counts the record lists already give exactly (open incidents, issued citations needing
-// correction), a tile for each record area the user can read with its list and its new-record form, and the report
-// review queues. The 7-day counts, the recent activity feed and the activity map have no route yet, so each is a link
-// to the classic home page in its place. A record type the user cannot read, its module switched off or its read
+// The welcome line, a tile for each record area the user can read with its list and its new-record form, and the
+// report review queues. The counts, the recent activity feed and the activity map have no route yet, so each is a link
+// to the classic home page in its place. The counts are not taken from the record lists: a list read is audited as a
+// list and names the records on its page, which the user never saw (the classic counts name none). A record type the user cannot read, its module switched off or its read
 // permission missing, is not shown at all: no tile, no count, no queue (layout/areas.ts).
 import { useEffect, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -15,13 +15,7 @@ import { DataTable, type DataColumn } from '../../components/DataTable';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
-import {
-  awaitingReviewQuery,
-  citationsNeedingCorrectionCountQuery,
-  openIncidentCountQuery,
-  returnedToMeQuery,
-  type ReviewQueueItem,
-} from './api';
+import { awaitingReviewQuery, returnedToMeQuery, type ReviewQueueItem } from './api';
 import styles from './home.module.css';
 
 /** The classic home page, which still has what the API has no route for. */
@@ -79,85 +73,42 @@ export function HomeScreen() {
         kicker="Activity feed"
         text="Your last 20 records, or your agency's when you have none yet, are on the classic home page for now."
       />
-      <ClassicOnly
-        title="Activity map"
-        kicker="Geospatial activity"
-        text="The map of recent incidents, arrests and citations is on the classic home page for now."
-      />
+      {readableTypes(user) && (
+        <ClassicOnly
+          title="Activity map"
+          kicker="Geospatial activity"
+          text={`The map of recent ${readableTypes(user)} is on the classic home page for now.`}
+        />
+      )}
     </>
   );
 }
 
-/** A count card: its number, what it counts, and the list it comes from. */
-function CountCard({
-  label,
-  value,
-  error,
-  children,
-}: {
-  label: string;
-  value: number | undefined;
-  error: unknown;
-  children?: ReactNode;
-}) {
-  return (
-    <div className={styles.metric}>
-      <span className={styles.metricLabel}>{label}</span>
-      {error ? (
-        <span className={styles.metricDetail}>Could not be counted.</span>
-      ) : (
-        <strong className={styles.metricValue} aria-busy={value === undefined || undefined}>
-          {value === undefined ? '…' : value.toLocaleString()}
-        </strong>
-      )}
-      {children}
-    </div>
-  );
+/** "incidents, arrests and citations", of the types the user can read. */
+function readableTypes(user: CurrentUser): string {
+  const types = [
+    [Permissions.incidentRead, 'incidents'],
+    [Permissions.arrestRead, 'arrests'],
+    [Permissions.citationRead, 'citations'],
+  ]
+    .filter(([p]) => hasPermission(user, p as string))
+    .map(([, t]) => t as string);
+  return types.length <= 1 ? (types[0] ?? '') : `${types.slice(0, -1).join(', ')} and ${types.at(-1)}`;
 }
 
+/**
+ * The classic home's counts (new records of the past 7 days, open incidents, issued citations needing correction): a
+ * link to them there until the API has a count route, for a user who can read one of those types.
+ */
 function Counts({ user }: { user: CurrentUser }) {
-  const incidents = hasPermission(user, Permissions.incidentRead);
-  const citations = hasPermission(user, Permissions.citationRead);
-  const open = useQuery({ ...openIncidentCountQuery, enabled: incidents });
-  const correction = useQuery({ ...citationsNeedingCorrectionCountQuery, enabled: citations });
-  const anyNewCount = incidents || hasPermission(user, Permissions.arrestRead) || citations;
-  if (!incidents && !citations && !anyNewCount) return null;
+  const types = readableTypes(user);
+  if (!types) return null;
   return (
-    <section className={styles.section} aria-labelledby="home-counts-title">
-      <div className={styles.sectionHeader}>
-        <span className={styles.kicker}>Shift summary</span>
-        <h2 id="home-counts-title" className={styles.sectionTitle}>
-          Current records
-        </h2>
-      </div>
-      <div className={styles.metrics}>
-        {incidents && (
-          <CountCard label="Open incidents" value={open.data} error={open.error}>
-            <Link className={styles.metricDetail} to="/incidents" search={{ status: 'Open' }}>
-              Open in total, whenever created
-            </Link>
-          </CountCard>
-        )}
-        {citations && (
-          <CountCard label="Issued citations needing correction" value={correction.data} error={correction.error}>
-            <Link className={styles.metricDetail} to="/citations" search={{ issued: 'correction' }}>
-              Issued, lacking what a citation must carry
-            </Link>
-          </CountCard>
-        )}
-        {anyNewCount && (
-          <div className={styles.metric}>
-            <span className={styles.metricLabel}>New records, past 7 days</span>
-            <span className={styles.metricDetail}>
-              The new incidents, arrests and citations of the past 7 days are counted on the classic home page for now.
-            </span>
-            <a className={styles.metricDetail} href={classicHome}>
-              See them on the classic home page <ExternalLink aria-hidden="true" width="0.9em" height="0.9em" />
-            </a>
-          </div>
-        )}
-      </div>
-    </section>
+    <ClassicOnly
+      title="Current records"
+      kicker="Shift summary"
+      text={`The counts of ${types}, new in the past 7 days and open or needing correction now, are on the classic home page for now.`}
+    />
   );
 }
 
@@ -381,7 +332,8 @@ function ClassicOnly({ title, kicker, text }: { title: string; kicker: string; t
       <p className={styles.muted}>
         {text}{' '}
         <a href={classicHome}>
-          Open the classic home page <ExternalLink aria-hidden="true" width="0.9em" height="0.9em" />
+          Open the classic home page <span className="sr-only">for {title.toLowerCase()}</span>{' '}
+          <ExternalLink aria-hidden="true" width="0.9em" height="0.9em" />
         </a>
       </p>
     </section>

@@ -6,6 +6,7 @@
 // of them `requireRead` says so, and the not-found page reads "{Module} is switched off for this agency" (with the
 // module it needs, when that is the cause) instead of "Page not found".
 import { notFound } from '@tanstack/react-router';
+import { Permissions } from '../auth/permissions';
 import { hasPermission, type CurrentUser } from '../auth/session';
 import type { components } from '../api/schema.gen';
 import { navigation, type NavEntry } from './navigation';
@@ -20,6 +21,18 @@ export function landingEntry(user: CurrentUser | null | undefined): (NavEntry & 
       if (entry.to && !entry.demoOnly && entry.anyOf.some((p) => hasPermission(user, p)))
         return entry as NavEntry & { to: string };
   return undefined;
+}
+
+/**
+ * Where /app sends a user, if anywhere: nowhere for a role the menu offers Home to (records.read), whose home page it
+ * is; else the first screen the role can read, and none (undefined, the page pointing to the classic app) when it can
+ * read none. Never `/` itself, so the home route never redirects to itself: `landingEntry` gives `/` only to a role
+ * with records.read.
+ */
+export function homeRedirect(user: CurrentUser | null | undefined): string | undefined {
+  if (hasPermission(user, Permissions.recordsRead)) return undefined;
+  const landing = landingEntry(user);
+  return landing && landing.to !== '/' ? landing.to : undefined;
 }
 
 /** A module the agency has switched off, as the session lists it (and a 403 `module-switched-off` names it). */

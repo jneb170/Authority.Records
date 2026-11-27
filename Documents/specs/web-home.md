@@ -18,23 +18,28 @@ over the routes `/api/v1` already has. No API route is added for it.
 | Classic home | React home | Route |
 | --- | --- | --- |
 | Welcome line with the display name and the agency's date | The same | the session, `GET /agency/settings` |
-| "N open in total" (incidents) | Open incidents, linking to the list filtered to Open | `GET /incidents?Status=Open` (its total) |
-| "N issued need correction" (citations) | The same, linking to the list's filter | `GET /citations?IsIssued=true&NeedsCorrection=true` (its total) |
-| New incidents, arrests and citations of the past 7 days | A link to the classic home page | none (gap 1) |
+| The counts: new incidents, arrests and citations of the past 7 days, "N open in total", "N issued need correction" | A link to the classic home page, for a user who can read one of those types | none (gap 1) |
 | A tile per area (incidents, arrests, citations, names) with View all and New | The same, each only where the user can read the area and New only where they may write; a new citation is still the classic page | the React routes |
 | Report review queues: awaiting my review, returned to me (10 rows each, with the total) | The same, each only for a role its route admits (incident.approve, incident.write), the section only when one holds a report | `GET /incidents/reviews/awaiting`, `GET /incidents/reviews/returned` |
 | Recent activity (the user's last 20 records, else the agency's) | A link to the classic home page | none (gap 2) |
 | Activity map with its window and layer filters, and "mapped events" | A link to the classic home page | none (gap 3) |
 
-The incident and citation counts are the lists' own totals, so they apply the same visibility rules the lists do and
-match the classic page's (`GetDashboardCountsHandler` counts the same). The 7-day counts are not taken from the lists:
-the server counts records created since an instant, and the arrest and citation lists filter by the arrest or issue
-date, so their totals would count something else.
+No count is taken from the record lists, though `GET /incidents?Status=Open` and
+`GET /citations?IsIssued=true&NeedsCorrection=true` total the same as the classic open and needing-correction counts.
+A list read is audited as a list (`AuditKind.List`) and names every record on its page, so a count read that way would
+log, on every home page load, that the user listed records they never saw; the classic page's
+`GetDashboardCountsQuery` is a reference read that names none. The 7-day counts could not be taken from the lists
+anyway: the server counts records created since an instant, and the arrest and citation lists filter by the arrest or
+issue date.
+
+The review queues are read again each time the page is shown, so Back from a report just approved, returned or
+resubmitted does not list it still.
 
 ## API gaps
 
 1. **Dashboard counts:** `GetDashboardCountsQuery` (new incidents, arrests and citations created in the past 7 days,
-   withheld per readable type) has no route.
+   open incidents and issued citations needing correction, each withheld for a type the reader cannot read) has no
+   route. It should be a reference read that names no records, as on the classic page.
 2. **Recent activity:** `GetRecentActivityQuery` (the user's and the agency's latest records) has no route.
 3. **Map markers:** `GetMapMarkersQuery` (the activity map's markers for a window) has no route;
    `GET /locations/map-settings` gives only the key and the start point.

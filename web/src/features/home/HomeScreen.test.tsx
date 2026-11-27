@@ -56,20 +56,6 @@ vi.mock('./api', async (original) => ({
       return Promise.resolve(page(returned));
     },
   },
-  openIncidentCountQuery: {
-    queryKey: ['open'],
-    queryFn: () => {
-      asked.push('open');
-      return Promise.resolve(42);
-    },
-  },
-  citationsNeedingCorrectionCountQuery: {
-    queryKey: ['correction'],
-    queryFn: () => {
-      asked.push('correction');
-      return Promise.resolve(3);
-    },
-  },
 }));
 
 const { HomeScreen } = await import('./HomeScreen');
@@ -117,24 +103,19 @@ beforeEach(() => {
 });
 
 describe('the home page', () => {
-  it('welcomes the user, shows the exact counts, a tile for each area, and passes axe', async () => {
+  it('welcomes the user, offers a tile for each area and the queues, reads no record list, and passes axe', async () => {
     awaiting = [report(1)];
     const { container } = mount();
     expect(screen.getByRole('heading', { level: 1, name: 'Home' })).toBeInTheDocument();
     expect(screen.getByText('Demo Visitor 4041')).toBeInTheDocument();
-    expect(await screen.findByText('42')).toBeInTheDocument();
-    expect(screen.getByText('3')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /Open in total/ })).toHaveAttribute('href', '/app/incidents?status=Open');
-    expect(screen.getByRole('link', { name: /lacking what a citation must carry/ })).toHaveAttribute(
-      'href',
-      '/app/citations?issued=correction',
-    );
     for (const area of ['Incidents', 'Arrests', 'Citations', 'Names'])
       expect(screen.getByRole('heading', { level: 3, name: area })).toBeInTheDocument();
     // A new citation is still the classic page's.
     expect(screen.getByRole('link', { name: 'New citation' })).toHaveAttribute('href', '/citations/create');
     expect(screen.getByRole('link', { name: 'New arrest' })).toHaveAttribute('href', '/app/arrests/new');
     expect(await screen.findByRole('heading', { name: 'Reports needing you' })).toBeInTheDocument();
+    // Only the queues are read: no record list, whose read is audited as naming the records on its page.
+    expect([...new Set(asked)].sort()).toEqual(['awaiting', 'returned']);
     expect((await axe(container)).violations).toEqual([]);
   });
 
@@ -144,9 +125,9 @@ describe('the home page', () => {
     expect(screen.getByRole('heading', { level: 3, name: 'Names' })).toBeInTheDocument();
     for (const area of ['Incidents', 'Arrests', 'Citations'])
       expect(screen.queryByRole('heading', { level: 3, name: area })).toBeNull();
-    expect(screen.queryByText('Open incidents')).toBeNull();
-    expect(screen.queryByText('Issued citations needing correction')).toBeNull();
-    expect(screen.queryByText(/New records, past 7 days/)).toBeNull();
+    // No counts or map of types the user cannot read, not even a link to them.
+    expect(screen.queryByRole('heading', { name: 'Current records' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Activity map' })).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Reports needing you' })).toBeNull();
     // Without write, no New.
     expect(screen.queryByRole('link', { name: 'New name' })).toBeNull();
@@ -178,6 +159,9 @@ describe('the home page', () => {
     expect(within(returnedTable).getByText('Add the victim')).toBeInTheDocument();
     expect(within(returnedTable).getByText('Sgt. Ortiz')).toBeInTheDocument();
 
+    // In the agency's zone: 15:00 UTC is 09:00 in Chicago.
+    expect(within(awaitingTable).getAllByText(/09:00/).length).toBeGreaterThan(0);
+
     // An author who may not approve is not asked for the awaiting queue (the route would refuse).
     asked.length = 0;
     permissions = ['records.read', 'incident.read', 'incident.write'];
@@ -186,21 +170,35 @@ describe('the home page', () => {
     expect(asked).not.toContain('awaiting');
   });
 
+  it('does not ask a reviewer who may not write for the reports returned to them', async () => {
+    awaiting = [report(1)];
+    permissions = ['records.read', 'incident.read', 'incident.approve'];
+    mount();
+    await screen.findByRole('grid', { name: 'Reports awaiting my review' });
+    expect(asked).toEqual(['awaiting']);
+  });
+
   it('shows no review section when both queues are empty, and says so when one could not be read', async () => {
     mount();
-    await screen.findByText('42');
+    await new Promise((r) => setTimeout(r, 0));
+    expect(asked.sort()).toEqual(['awaiting', 'returned']);
     expect(screen.queryByRole('heading', { name: 'Reports needing you' })).toBeNull();
     failAwaiting = true;
     mount();
     expect(await screen.findByText(/Could not load the review queues/)).toBeInTheDocument();
   });
 
-  it('links to the classic home page for what the API has no route for yet', () => {
+  it('links to the classic home page for what the API has no route for yet, naming only types the user can read', () => {
+    permissions = ['records.read', 'incident.read', 'citation.read'];
     mount();
-    for (const title of ['Recent activity', 'Activity map'])
+    for (const title of ['Current records', 'Recent activity', 'Activity map'])
       expect(screen.getByRole('heading', { name: title })).toBeInTheDocument();
-    const classic = screen.getAllByRole('link', { name: /classic home page/ });
-    expect(classic.length).toBe(3);
-    for (const link of classic) expect(link).toHaveAttribute('href', '/');
+    expect(screen.getByText(/The counts of incidents and citations,/)).toBeInTheDocument();
+    expect(screen.getByText(/The map of recent incidents and citations/)).toBeInTheDocument();
+    for (const name of ['current records', 'recent activity', 'activity map'])
+      expect(screen.getByRole('link', { name: new RegExp(`^Open the classic home page for ${name}`) })).toHaveAttribute(
+        'href',
+        '/',
+      );
   });
 });

@@ -12,13 +12,15 @@ export const queueRows = 10;
 export const homeKeys = {
   awaiting: ['incidents', 'reviews', 'awaiting', 'home'] as const,
   returned: ['incidents', 'reviews', 'returned', 'home'] as const,
-  openIncidents: ['incidents', 'list', 'home', 'open-count'] as const,
-  citationsNeedingCorrection: ['citations', 'list', 'home', 'correction-count'] as const,
 };
+
+// Each queue is read again whenever the home page is shown (refetchOnMount 'always'): Back from a report just approved,
+// returned or resubmitted must not list it still for the cache's stale time.
 
 /** Reports waiting for review that this user may decide, oldest first (incident.approve). */
 export const awaitingReviewQuery = queryOptions({
   queryKey: homeKeys.awaiting,
+  refetchOnMount: 'always',
   queryFn: ({ signal }) =>
     unwrap(() =>
       api.GET('/api/v1/incidents/reviews/awaiting', { signal, params: { query: { Page: 1, PageSize: queueRows } } }),
@@ -28,39 +30,9 @@ export const awaitingReviewQuery = queryOptions({
 /** Reports returned to this user (as creator or last submitter), newest return first (incident.write). */
 export const returnedToMeQuery = queryOptions({
   queryKey: homeKeys.returned,
+  refetchOnMount: 'always',
   queryFn: ({ signal }) =>
     unwrap(() =>
       api.GET('/api/v1/incidents/reviews/returned', { signal, params: { query: { Page: 1, PageSize: queueRows } } }),
     ),
-});
-
-/**
- * How many of the agency's incidents are Open now, whenever they were created: the incident list's own total for its
- * Open filter, the classic home's "open in total" (GetDashboardCountsHandler counts the same).
- */
-export const openIncidentCountQuery = queryOptions({
-  queryKey: homeKeys.openIncidents,
-  queryFn: async ({ signal }) =>
-    (
-      await unwrap(() =>
-        api.GET('/api/v1/incidents', { signal, params: { query: { Status: 'Open', Page: 1, PageSize: 1 } } }),
-      )
-    ).page.totalCount,
-});
-
-/**
- * Issued citations that lack what a citation must carry, whenever created: the citation list's own total for its
- * "Issued, needs correction" filter, the classic home's "issued need correction".
- */
-export const citationsNeedingCorrectionCountQuery = queryOptions({
-  queryKey: homeKeys.citationsNeedingCorrection,
-  queryFn: async ({ signal }) =>
-    (
-      await unwrap(() =>
-        api.GET('/api/v1/citations', {
-          signal,
-          params: { query: { IsIssued: true, NeedsCorrection: true, Page: 1, PageSize: 1 } },
-        }),
-      )
-    ).totalCount,
 });

@@ -8,16 +8,17 @@ test('the home page welcomes the user, counts, offers each area, and links to th
 }) => {
   const noErrors = watchForErrors(page);
   await signInAsVisitor(page);
+  const lists: string[] = [];
+  page.on('request', (r) => {
+    const path = new URL(r.url()).pathname;
+    if (/^\/api\/v1\/(incidents|arrests|citations|names)(\/search)?$/.test(path)) lists.push(`${r.method()} ${path}`);
+  });
   await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Home' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'Recent activity' })).toBeVisible();
+  // No record list is read: a list read is audited as naming the records on its page.
+  expect(lists).toEqual([]);
   await expect(page.getByText(/Welcome back,/)).toBeVisible();
-
-  // The open incidents: the incident list's own total for its Open filter, and a link to that list.
-  const open = page.getByRole('link', { name: /Open in total/ });
-  await expect(open).toBeVisible();
-  await open.click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Incidents' })).toBeVisible();
-  await page.goBack();
 
   for (const area of ['Incidents', 'Arrests', 'Citations', 'Names'])
     await expect(page.getByRole('heading', { level: 3, name: area })).toBeVisible();
@@ -26,7 +27,7 @@ test('the home page welcomes the user, counts, offers each area, and links to th
   await page.goBack();
 
   // What the API has no route for yet is on the classic home page.
-  for (const title of ['Recent activity', 'Activity map'])
+  for (const title of ['Current records', 'Recent activity', 'Activity map'])
     await expect(page.getByRole('heading', { level: 2, name: title })).toBeVisible();
   for (const link of await page.getByRole('link', { name: /classic home page/ }).all())
     await expect(link).toHaveAttribute('href', '/');
