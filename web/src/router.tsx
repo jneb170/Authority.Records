@@ -3,6 +3,8 @@
 // session; the sign-in route is the only public one. The app is served at /app (WebAppEndpoints.cs).
 import { QueryClient } from '@tanstack/react-query';
 import { createRoute, createRouter, redirect } from '@tanstack/react-router';
+import { landingEntry } from './layout/areas';
+import { NoScreensScreen } from './layout/NoScreensScreen';
 import { arrestRoutes } from './features/arrests/routes';
 import { incidentRoutes } from './features/incidents/routes';
 import { locationRoutes } from './features/locations/routes';
@@ -12,9 +14,12 @@ import { rootRoute, signInRoute, signedInRoute } from './routes/base';
 const homeRoute = createRoute({
   getParentRoute: () => signedInRoute,
   path: '/',
-  beforeLoad: () => {
-    throw redirect({ to: '/incidents', search: {} });
+  // The first screen the user can read (layout/areas.ts); none, a page pointing to the classic app.
+  beforeLoad: ({ context }) => {
+    const landing = landingEntry(context.user);
+    if (landing) throw redirect({ to: landing.to, search: {} });
   },
+  component: NoScreensScreen,
 });
 
 const routeTree = rootRoute.addChildren([

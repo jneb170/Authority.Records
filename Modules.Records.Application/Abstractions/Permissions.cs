@@ -73,6 +73,21 @@ public static class Permissions
     public const string VehicleDelete = "vehicle.delete";
     /// <summary>Record or remove a vehicle status the agency marks as supervised (default: released), roadmap 1.9 D8.</summary>
     public const string VehicleSupervise = "vehicle.supervise";
+    // Protection orders (roadmap 1.18). An agency record whose parties link to the shared name index. Officers read
+    // orders and record service; entering an order from the court's document is a records task. The protected
+    // person's contact details and the protected places' descriptions are confidential and need their own permission.
+    public const string ProtectionOrderRead = "protection-order.read";
+    /// <summary>Record that an order was served, or that service was attempted.</summary>
+    public const string ProtectionOrderServe = "protection-order.serve";
+    /// <summary>Enter and change orders and their history (modifications, expiry changes, termination).</summary>
+    public const string ProtectionOrderWrite = "protection-order.write";
+    /// <summary>
+    /// Read and change a protected person's contact details and the protected places' descriptions (Family Code
+    /// 85.007, 82.011). Need to know (CJIS AC-6): the Records role only by default, not administrators.
+    /// </summary>
+    public const string ProtectionOrderConfidential = "protection-order.confidential";
+    /// <summary>Delete and restore an order entered in error. Supervisory.</summary>
+    public const string ProtectionOrderDelete = "protection-order.delete";
 
     // What hangs off any record: narratives, people on reports, mugshots, related records, and the
     // dashboard, map and activity feed built from them. A later stage checks the owning record too.
@@ -142,6 +157,7 @@ public static class Permissions
         LocationRead, LocationWrite, LocationDelete,
         PropertyRead, PropertyWrite, PropertyDelete,
         VehicleRead, VehicleWrite, VehicleDelete, VehicleSupervise,
+        ProtectionOrderRead, ProtectionOrderServe, ProtectionOrderWrite, ProtectionOrderConfidential, ProtectionOrderDelete,
         RecordsRead, RecordsWrite, RecordsDelete, RecordsPrint, RecordsExport,
         CaseRead, CaseWork, CaseSupervise,
         ChargeRead, ChargeSeed, PicklistRead, ConfigRead,

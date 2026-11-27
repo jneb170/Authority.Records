@@ -33,6 +33,7 @@ public interface IApplicationDbContext
     DbSet<PropertyItem> PropertyItems { get; }
     DbSet<Vehicle> Vehicles { get; }
     DbSet<VehiclePlate> VehiclePlates { get; }
+    DbSet<ProtectionOrder> ProtectionOrders { get; }
     DbSet<Mugshot> Mugshots { get; }
     DbSet<MugshotLink> MugshotLinks { get; }
     DbSet<Narrative> Narratives { get; }

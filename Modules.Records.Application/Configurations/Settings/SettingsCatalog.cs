@@ -1,6 +1,8 @@
 using Modules.Records.Application.Common.Locks;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Implementations;
+using Modules.Records.Domain.ProtectionOrders;
+using Modules.Records.Application.ProtectionOrders;
 
 namespace Modules.Records.Application.Configurations.Settings;
 
@@ -209,6 +211,23 @@ public static class SettingsCatalog
         NumberFormat(ConfigurationKeys.CitationFormat, "Citation number format", ConfigurationKeys.DefaultCitationFormat),
 
         // ---- Record locks ----
+        new()
+        {
+            Key = ConfigurationKeys.ProtectionOrderExpiringSoonDays,
+            Area = SettingAreas.ProtectionOrders,
+            Title = "Protection orders expiring soon (days)",
+            Description = "How many days before its stated expiry date an order in effect is flagged as expiring soon on the lists and on " +
+                          "name records, so the records unit can confirm an extension with the court. 0 switches the flag off.",
+            Kind = SettingKind.WholeNumber,
+            Minimum = 0,
+            Maximum = ProtectionOrderStatusRules.MaxExpiringSoonDays,
+            DefaultFor = _ => ConfigurationKeys.DefaultProtectionOrderExpiringSoonDays.ToString(),
+            ToCanonical = WholeNumber,
+            Check = WholeNumberCheck(0, ProtectionOrderStatusRules.MaxExpiringSoonDays,
+                $"ProtectionOrderExpiringSoonDays must be a whole number of days between 0 and {ProtectionOrderStatusRules.MaxExpiringSoonDays}."),
+            // ProtectionOrderSettings.ExpiringSoonDays: a valid whole number, otherwise the default.
+            ResolveWith = (stored, _state) => ProtectionOrderSettings.ExpiringSoonDays(stored).ToString(),
+        },
         new()
         {
             Key = ConfigurationKeys.LockTimeoutSeconds,

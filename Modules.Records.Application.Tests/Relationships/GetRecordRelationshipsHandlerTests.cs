@@ -566,6 +566,7 @@ public sealed class GetRecordRelationshipsHandlerTests
         public DbSet<Vehicle> Vehicles { get; set; } = null!;
         public DbSet<VehiclePlate> VehiclePlates { get; set; } = null!;
         public DbSet<VehicleReadModel> VehicleReadModels { get; set; } = null!;
+        public DbSet<ProtectionOrder> ProtectionOrders { get; set; } = null!;
         public DbSet<PropertyInvolvement> PropertyInvolvements { get; set; } = null!;
         public DbSet<PropertyReportItemNumber> PropertyReportItemNumbers { get; set; } = null!;
         public DbSet<MugshotReadModel> MugshotReadModels => throw new NotImplementedException();

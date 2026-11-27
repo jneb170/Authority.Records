@@ -23,7 +23,8 @@ public sealed class TakeOverIncidentLockHandler(
             ?? throw new InvalidOperationException("Incident not found.");
 
         var grant = await LockTakeover.EnsureAllowedAsync(
-            record, new LockTakeoverServices(dbContext, tenantProvider, modificationContext, currentUser, users), cancellationToken);
+            record, new LockTakeoverServices(dbContext, tenantProvider, modificationContext, currentUser, users),
+            request.ExpectedHolderUserId, cancellationToken);
         record.TakeOverLock(grant.Context, request.Reason, grant.LockTimeout);
 
         await LockTakeover.SaveAsync(dbContext, cancellationToken);

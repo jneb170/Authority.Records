@@ -450,6 +450,6 @@ public static partial class PicklistDefaults
             // VehicleMake, VehicleStyle, PlateType, ScarMarkTattooType, ScarMarkTattooLocation,
             // GunType, GunMake and ArticleType: the skill gives only samples of these NCIC
             // tables, so there are no system defaults. Load them from the NCIC Code Manual.
-            _ => []
+            _ => ProtectionOrderDefaults(picklistType, state: null)
         };
 }

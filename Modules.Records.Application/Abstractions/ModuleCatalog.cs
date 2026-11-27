@@ -38,6 +38,7 @@ public static class ModuleCatalog
     public const string Locations = "locations";
     public const string Property = "property";
     public const string Vehicles = "vehicles";
+    public const string ProtectionOrders = "protection-orders";
     public const string Records = "records";
     public const string Reference = "reference";
     public const string Administration = "administration";
@@ -50,6 +51,7 @@ public static class ModuleCatalog
         new(Arrests, "Arrests", ["arrest"], Switchable: true, [], "Arrest records."),
         new(Citations, "Citations", ["citation"], Switchable: true, [], "Citations and their printed form."),
         new(Cases, "Cases", ["case"], Switchable: true, [Incidents], "Follow-up investigations on incidents."),
+        new(ProtectionOrders, "Protection orders", ["protection-order"], Switchable: true, [], "Protective orders, magistrate's orders for emergency protection and bond conditions protecting a victim."),
         new(Names, "Master name index", ["name"], Switchable: false, [], "People and businesses, shared by the agencies of the jurisdiction."),
         new(Locations, "Locations", ["location"], Switchable: false, [], "The location index, shared by the agencies of the jurisdiction."),
         new(Property, "Property index", ["property"], Switchable: false, [], "The property index, shared by the agencies of the jurisdiction."),

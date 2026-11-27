@@ -101,6 +101,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<PropertyItem> PropertyItems => Set<PropertyItem>();
     public DbSet<Vehicle> Vehicles => Set<Vehicle>();
     public DbSet<VehiclePlate> VehiclePlates => Set<VehiclePlate>();
+    public DbSet<ProtectionOrder> ProtectionOrders => Set<ProtectionOrder>();
     public DbSet<Mugshot> Mugshots => Set<Mugshot>();
     public DbSet<MugshotLink> MugshotLinks => Set<MugshotLink>();
     public DbSet<Narrative> Narratives => Set<Narrative>();
@@ -502,7 +503,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
     /// SQLite has no IDENTITY columns, so RecordNumber (a SqlServer identity column)
     /// is assigned here for newly added aggregates. Mirrors the SqlServer seeds
     /// (10000 for most aggregates, 20000 for Location, 30000 for Narrative, 40000 for
-    /// PropertyItem, 50000 for Vehicle) and increments by one, keeping
+    /// PropertyItem, 50000 for Vehicle and for ProtectionOrder) and increments by one, keeping
     /// the short, sequential, URL-friendly numbers users expect. No-op on SqlServer.
     /// </summary>
     private void AssignSqliteRecordNumbers()
@@ -518,6 +519,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
         AssignSqliteRecordNumbers<Narrative>(seed: 30000);
         AssignSqliteRecordNumbers<PropertyItem>(seed: 40000);
         AssignSqliteRecordNumbers<Vehicle>(seed: 50000);
+        AssignSqliteRecordNumbers<ProtectionOrder>(seed: 50000);
     }
 
     private void AssignSqliteRecordNumbers<T>(long seed) where T : class
@@ -713,6 +715,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
         modelBuilder.Entity<Narrative>().Property(x => x.RecordNumber).ValueGeneratedNever();
         modelBuilder.Entity<PropertyItem>().Property(x => x.RecordNumber).ValueGeneratedNever();
         modelBuilder.Entity<Vehicle>().Property(x => x.RecordNumber).ValueGeneratedNever();
+        modelBuilder.Entity<ProtectionOrder>().Property(x => x.RecordNumber).ValueGeneratedNever();
 
         // datetime2 is SQL Server-specific; SQLite stores DateTime as TEXT.
         modelBuilder.Entity<Incident>().Property(x => x.OccurredOn).HasColumnType("TEXT");
