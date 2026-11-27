@@ -125,9 +125,17 @@ test('Modify on an approved report asks why, opens an amendment and edits, and t
   const review = page.getByRole('region', { name: /Supervisor review/ });
   await expect(review.getByRole('heading')).toContainText('Approved');
 
-  await page.getByRole('button', { name: /^Modify/ }).click();
+  const modify = page.getByRole('button', { name: /^Modify/ });
+  await modify.click();
   const dialog = page.getByRole('dialog', { name: 'Change an approved report?' });
   const field = dialog.getByRole('textbox', { name: /Why are you changing it/ });
+  await expect(field).toBeFocused();
+  // Escape changes nothing, and focus goes back to Modify.
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(modify).toBeFocused();
+  await expect(page.getByText('You are editing')).toHaveCount(0);
+  await modify.click();
   await expect(field).toBeFocused();
   // A reason is required, and said on the field.
   await dialog.getByRole('button', { name: 'Change the report' }).click();

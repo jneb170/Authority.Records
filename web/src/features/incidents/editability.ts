@@ -13,7 +13,7 @@ const modifiable = new Set(['Draft', 'Open']);
 export interface IncidentEditability {
   /** Whether Modify is offered (the permission and the record's state; another user's lock is the banner's). */
   canModify: boolean;
-  /** Whether Modify asks for a reason first (an amendment of an approved report, 1.1). False until 1.1. */
+  /** Whether Modify asks for a reason first (an amendment of an approved report, 1.1 PR 3). */
   modifyNeedsReason: boolean;
   /** Why the report cannot be modified, for the user, when it cannot. */
   reason: string | undefined;

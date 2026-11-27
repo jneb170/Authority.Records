@@ -58,7 +58,9 @@ export interface RecordLockState {
    * unsaved (`lapsed`, `lost`) it renews first, so a take-over meanwhile ends in `lost` with `takenOver` instead; a
    * refusal there stays in that mode, with the refusal as `problem`. `acquire` takes the lock another way where the
    * record needs it (an approved incident report opens an amendment with a reason, 1.1 PR 3): everything around the
-   * acquire (the broadcast, renewal, release on leaving, the lapse handling) is the same.
+   * acquire (the broadcast, renewal, release on leaving, the lapse handling) is the same. It is sent after a renewal
+   * that finds the lock still this user's too, so what it records is not dropped; and only its refusals of the lock are
+   * kept as `problem` (a refused reason, or a failure to get an answer, is the caller's to show).
    */
   startEditing: (acquire?: Acquire) => Promise<boolean>;
   /**
@@ -233,15 +235,10 @@ export function useRecordLock(
         // Modify again after an edit that ended unsaved: ask first whether the lock was taken over meanwhile (the server
         // says so on a renewal until this user locks the record again). Otherwise, once the new holder has saved and
         // released, this Modify would be granted and the values on screen would be saved over theirs.
+        let renewed = false;
         try {
           await routesRef.current.renew();
-          if (left()) return false;
-          acquiredHere.current = true; // still this user's: carry on editing
-          announce('editing');
-          extend();
-          setMode('editing');
-          changed();
-          return true;
+          renewed = true;
         } catch (error) {
           if (error instanceof ApiProblem && error.problem.takenOver) {
             lose(error);
@@ -256,6 +253,17 @@ export function useRecordLock(
           }
           // Refused without a take-over (the lock lapsed): ask for the lock as usual.
         }
+        // Still this user's: carry on editing, or, where the lock is taken another way (an amendment with the reason
+        // just given), take it that way too, so the reason is not dropped.
+        if (renewed && !acquire) {
+          if (left()) return false;
+          acquiredHere.current = true;
+          announce('editing');
+          extend();
+          setMode('editing');
+          changed();
+          return true;
+        }
       }
       try {
         await (acquire ?? routesRef.current.acquire)();
@@ -267,8 +275,11 @@ export function useRecordLock(
         changed();
         return true;
       } catch (error) {
-        // A refused reason (a 400 `validation` from an acquire that takes one) belongs to the field that asked for it.
-        setProblem(error instanceof ApiProblem && error.code !== ProblemCodes.validation ? error : undefined);
+        // Taken another way (`acquire`), the caller shows what is not a refusal of the lock: a refused reason (a 400
+        // `validation`) belongs to the field that asked for it, and a failure to get an answer to the dialog that sent it.
+        const kept =
+          error instanceof ApiProblem && (!acquire || (isRefusal(error) && error.code !== ProblemCodes.validation));
+        setProblem(kept ? error : undefined);
         // Modify again after an edit that ended unsaved: stay there, so its values stay protected until the user
         // chooses to show the newest version. Take-over is offered only from a clean view.
         setMode(from === 'lapsed' || from === 'lost' ? from : 'view');

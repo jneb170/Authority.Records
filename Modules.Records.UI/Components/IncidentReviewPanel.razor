@@ -61,7 +61,11 @@ else if (_review is not null && Shown)
                     {
                         <strong class="incident-review-amended">Changed after approval in an amendment.</strong>
                     }
-                    Changing it asks why, and every change is in the audit trail.
+                    @if (_review.Actions.CanAmend)
+                    {
+                        @* Only for whoever may change it now: not a reader, and not a closed report. *@
+                        <text>Changing it asks why, and every change is in the audit trail.</text>
+                    }
                 </p>
             }
             else if (_review.ReviewStatus == ReviewStatuses.Amended)

@@ -126,6 +126,28 @@ describe('useRecordLock', () => {
     await act(async () => void (await result.current.startEditing(refused)));
     expect(result.current.mode).toBe('view');
     expect(result.current.problem?.code).toBe('incident.amendment.not-approved');
+    // A refused reason, or no answer, is the caller's to show, not the banner's.
+    for (const failure of [
+      new ApiProblem(400, { code: 'validation' }),
+      new ApiProblem(503, { code: 'server-error' }),
+    ]) {
+      await act(async () => void (await result.current.startEditing(() => Promise.reject(failure))));
+      expect(result.current.problem).toBeUndefined();
+    }
+  });
+
+  it('sends the other way of taking the lock after a renewal from a lapse, so its reason is not dropped (1.1 PR 3)', async () => {
+    const r = routes();
+    const amend = vi.fn(async () => void r.calls.push('amend'));
+    const { result } = renderHook(() => useRecordLock('thing:1', 120, r));
+    await act(async () => void (await result.current.startEditing()));
+    await act(async () => void vi.advanceTimersByTime(121_000));
+    expect(result.current.mode).toBe('lapsed');
+
+    r.calls.length = 0;
+    await act(async () => void (await result.current.startEditing(amend)));
+    expect(r.calls).toEqual(['renew', 'amend']);
+    expect(result.current.mode).toBe('editing');
   });
 
   it('releases a lock this tab took when the screen goes away, and not one it did not take', async () => {

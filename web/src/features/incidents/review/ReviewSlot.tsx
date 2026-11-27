@@ -207,8 +207,9 @@ export function ReviewSlot({ incident, hold, zone, clock }: ReviewSlotProps) {
       {review.reviewStatus === 'Approved' && review.approvedAtUtc && (
         <p className={styles.reviewNote}>
           Approved{review.approvedByName ? ` by ${review.approvedByName}` : ''} on {when(review.approvedAtUtc)}.
-          {review.changedAfterApproval && <strong> Changed after approval in an amendment.</strong>} Changing it asks
-          why, and the change is recorded with the reason.
+          {review.changedAfterApproval && <strong> Changed after approval in an amendment.</strong>}
+          {/* Only for whoever may change it now: not a reader, and not a closed report. */}
+          {review.actions.canAmend && ' Changing it asks why, and the change is recorded with the reason.'}
         </p>
       )}
       {review.reviewStatus === 'Returned' && lastReturn && (

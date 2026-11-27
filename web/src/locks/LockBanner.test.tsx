@@ -445,3 +445,14 @@ describe('LockBanner take-over', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('S. Patel is editing this incident');
   });
 });
+
+describe('LockBanner Modify', () => {
+  it('leaves Modify to the screen where it asks first, and takes no lock itself (1.1 PR 3)', async () => {
+    const r = routes();
+    const onModify = vi.fn();
+    renderBanner({ routes: r, holder: undefined, canEdit: true, onModify });
+    await userEvent.click(screen.getByRole('button', { name: 'Modify' }));
+    expect(onModify).toHaveBeenCalledTimes(1);
+    expect(r.acquire).not.toHaveBeenCalled();
+  });
+});

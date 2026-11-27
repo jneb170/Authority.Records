@@ -7,6 +7,7 @@ import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
 import { ApiProblem, ProblemCodes } from '../api/problems';
 import { Button } from '../components/Button';
 import { TextField } from '../components/fields';
+import { ProblemMessage } from '../components/ProblemMessage';
 import styles from './TakeOverDialog.module.css';
 
 /** ReportReviewRules.MaxAmendmentReasonLength (Modules.Records.Domain/Common/ReportApproval.cs). */
@@ -21,7 +22,7 @@ export interface AmendmentReasonDialogProps {
   /**
    * Starts the amendment with the reason and takes the lock. Resolves once that is settled either way (a refusal of
    * the lock is the banner's to show); throws a 400 `validation`, which belongs to the reason field, or a failure to
-   * reach the server (429, 5xx), which leaves the dialog open, with the reason, to try again.
+   * get an answer (offline, 429, 5xx), which the dialog shows, staying open with the reason to send it again.
    */
   onConfirm: (reason: string) => Promise<void>;
 }
@@ -53,6 +54,7 @@ function AmendmentForm({
 }: Omit<AmendmentReasonDialogProps, 'isOpen'> & { busy: boolean; setBusy: (busy: boolean) => void }) {
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string>();
+  const [failure, setFailure] = useState<unknown>();
   const field = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
 
   const submit = async (event: FormEvent) => {
@@ -73,15 +75,16 @@ function AmendmentForm({
     }
     setBusy(true);
     setError(undefined);
+    setFailure(undefined);
     try {
       await onConfirm(trimmed);
     } catch (e) {
-      setError(
-        e instanceof ApiProblem && e.code === ProblemCodes.validation
-          ? (reasonError(e) ?? reasonRequired)
-          : 'The server could not be reached, or is busy, so the report was not taken for editing. Try again.',
-      );
-      field.current?.focus();
+      if (e instanceof ApiProblem && e.code === ProblemCodes.validation) {
+        setError(reasonError(e) ?? reasonRequired);
+        field.current?.focus();
+      } else {
+        setFailure(e); // offline, rate limited, the server failing: keep the reason, so it can be sent again
+      }
     } finally {
       setBusy(false);
     }
@@ -114,6 +117,7 @@ function AmendmentForm({
           error={error}
           description={`Up to ${amendmentReasonMaxLength} characters.`}
         />
+        {failure !== undefined && <ProblemMessage error={failure} action="Could not start changing the report" />}
       </div>
       <div className={styles.actions}>
         <Button onPress={onCancel} isDisabled={busy}>

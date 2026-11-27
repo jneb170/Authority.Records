@@ -347,13 +347,11 @@ function IncidentEditor({
     if (!editingNow) focusFormAfterAmendment.current = false;
     // The review now lists the amendment, or the refusal changed what Modify needs.
     void queryClient.invalidateQueries({ queryKey: incidentKeys.review(incident.id) });
-    // A refused reason stays in the dialog, on its field, and a failure to reach the server leaves the dialog open to try
-    // again; any other refusal (the lock is held, the report is no longer approved) is the banner's to show.
-    if (
-      !editingNow &&
-      refusal instanceof ApiProblem &&
-      (refusal.code === ProblemCodes.validation || isTransient(refusal))
-    )
+    // A refused reason stays in the dialog, on its field, and a failure to get an answer (offline, 429, 5xx) leaves the
+    // dialog open, with the reason, to send it again; any other refusal (the lock is held, the report is no longer
+    // approved) is the banner's to show.
+    const unanswered = refusal !== undefined && (!(refusal instanceof ApiProblem) || isTransient(refusal));
+    if (!editingNow && (unanswered || (refusal instanceof ApiProblem && refusal.code === ProblemCodes.validation)))
       throw refusal;
     setAskAmendment(false);
   };
