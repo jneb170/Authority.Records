@@ -14,8 +14,8 @@ const navigate = vi.fn<(nav: Nav) => void>();
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children: ReactNode }) => <a href="/app/x">{children}</a>,
   useNavigate: () => navigate,
-  useRouterState: ({ select }: { select: (s: { location: { state: object } }) => unknown }) =>
-    select({ location: { state: routerState } }),
+  useRouterState: ({ select }: { select: (s: { status: string; location: { state: object } }) => unknown }) =>
+    select({ status: 'idle', location: { state: routerState } }),
 }));
 let routerState: object = {};
 const restored: string[] = [];

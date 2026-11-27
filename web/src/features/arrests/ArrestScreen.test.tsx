@@ -495,6 +495,8 @@ describe('the arrest record', () => {
     // Restored elsewhere since: Try again clears the mark and reads the arrest.
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('button', { name: /^Modify/ })).toBeInTheDocument();
+    // Focus goes to the arrest's heading, not the page body.
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveFocus());
   });
 
   it('keeps the version the edit began from while only links or charges are staged', async () => {

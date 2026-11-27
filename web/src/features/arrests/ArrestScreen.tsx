@@ -14,6 +14,7 @@ import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { Button } from '../../components/Button';
+import { requestHeadingFocus } from '../../layout/focusHeading';
 import { ErrorSummary, Form, FormTextField, applyServerErrors, fieldId, serverFieldKey } from '../../components/form';
 import { LocationPicker } from '../../components/LocationPicker';
 import { LockBadge } from '../../components/LockBadge';
@@ -107,6 +108,8 @@ export function ArrestScreen({ id, modify }: { id: string; modify?: boolean | un
         onRetry={() => {
           clearArrestDeleted(queryClient, id);
           setRetried((n) => n + 1);
+          // The button goes with the screen: the next page heading (the arrest's, or not found) takes focus.
+          requestAnimationFrame(requestHeadingFocus);
         }}
       />
     );

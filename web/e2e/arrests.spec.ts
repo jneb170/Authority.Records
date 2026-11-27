@@ -399,7 +399,13 @@ test('a draft is opened from its record, another deleted and brought back with U
   await page.goto(`/app/arrests/${second.id}`);
   await page.getByRole('button', { name: 'Delete', exact: true }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
-  await expect(page.getByText(`Arrest #${second.recordNumber} deleted.`)).toBeVisible();
+  const notice = page.getByText(`Arrest #${second.recordNumber} deleted.`);
+  await expect(notice).toBeVisible();
+  // The notice takes focus, so a screen reader reads it, and keeps it once the page heading has had its turn.
+  const noticeBox = notice.locator('xpath=ancestor::div[@tabindex="-1"][1]');
+  await expect(noticeBox).toBeFocused();
+  await page.waitForTimeout(300);
+  await expect(noticeBox).toBeFocused();
   await page.getByRole('button', { name: 'Undo' }).click();
   await expect(page).toHaveURL(new RegExp(`/app/arrests/${second.id}$`));
   await expect(page.getByRole('button', { name: 'Delete', exact: true })).toBeVisible();

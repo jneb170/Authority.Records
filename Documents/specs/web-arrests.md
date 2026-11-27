@@ -436,9 +436,9 @@ lock is recorded (see "Decisions taken"):
 | Action | Shown when | Note |
 |---|---|---|
 | Open | status Draft, `arrest.write` | "Its status changes from Draft to Open." |
-| Finalize | status Open or Closed, not yet final, `arrest.write` | "It is marked final. Closing its incidents requires it." The server is the one that decides |
-| Close | status Open, `arrest.write` | "After closing you can archive it. A closed arrest cannot be edited or locked again." The 422 with the agency's unmet rules is shown as the server words it |
-| Archive | status Closed and final, `arrest.write` | "Archiving cannot be undone." A closed arrest that is not final is offered Finalize first |
+| Finalize | status Open or Closed, not yet final, `arrest.write` | "It is marked final. Closing its incidents requires it, and it must be final before it is archived." The server is the one that decides |
+| Close | status Open, `arrest.write` | "A closed arrest cannot be edited. Once it is final it can be archived." The 422 with the agency's unmet rules is shown as the server words it |
+| Archive | status Closed and final, `arrest.write` | "Archiving cannot be undone. An archived arrest is the permanent record." A closed arrest that is not final is offered Finalize first |
 | Delete | status Draft, `arrest.delete` | The owner decided on 2026-11-26 that only a draft arrest can be deleted (the conductor's note). The server does not refuse a delete in another status yet (see [API gaps](#api-gaps)) |
 
 - **No action needs this user's lock.** Every handler checks only that nobody else is editing
