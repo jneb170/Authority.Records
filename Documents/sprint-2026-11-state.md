@@ -1039,3 +1039,40 @@ what other decisions are needed: none block the sprint (theme pick, required che
   API-1 (and citations session to check `Citation`). Also a link-specific refusal code for a
   save that stages a link to a Voided/Archived incident. Asked both API sessions where #317
   and #296 stand.
+
+## 2026-11-27 02:26 hourly check
+
+- 02:00 Rule: the OpenAPI snapshot does not force a CI round by itself (trial merge, regenerate, no diff, API tests); draft-only delete lives in the aggregate. Both in the rule book on the branch (#323); broadcast to both API sessions, NIBRS, property, vehicle, protection orders, Data, Config, Approval. Not yet told: Permissions, Audit (tell at next contact).
+- 02:02 QA re-ran the privilege cases on master `c3ecfd82`: A, B, C, the grant of a role with permissions the granter lacks, and the reset of a more privileged user's password are all refused (checked in auth.db). Not yet run: a Roles-page edit adding a permission the editor lacks (round 10).
+- 02:05 #318 merged (`a018b289`): `web/src/components/formRefresh.ts`, shared `NarrativesSection`. Told Arrests, Locations (Names knows). Shell focus defect (`useFocusOnNavigate` in `web/src/routes/base.tsx` refocuses the h1 on a same-path replace navigation): assigned to Names (web) after #315.
+- 02:10 **Home page race, in the 03:30 deploy:** #304 put `ReviewQueuesSection` on `Pages/Index.razor`; it and the recent-activity load both use `IUserLookupService` on the circuit-scoped `AuthDbContext` concurrently; `GET /` intermittently answers "Something went wrong" (seen in "PostgreSQL smoke" on #315, #319, #320, #322, #323, #327, #329; provider-independent). **Persistence owns the fix** (`UserLookupService` takes its own context per call), urgent small PR aimed at 03:15; Approval told not to duplicate. QA measures the failure rate on master at about 03:10 (20 loads at each width). Deploy at 03:30 goes ahead either way; the visitor check may trip and roll back, in which case re-run once.
+- 02:08 #319 (Config PR 5, new-agency setup) merging on the three required checks.
+- **Sessions:** 18 active, none `failed`.
+- **`master`:** Build & Deploy and Accessibility push runs green through `a018b289` (#318);
+  runs for #322 and #327 queued or running. **CI is the bottleneck now:** runs queue for
+  minutes (a Build run took 20 minutes end to end at 02:04); 16 PRs open. Each push starts
+  four workflows since #312 added "PostgreSQL smoke". To do: ask Persistence to limit that
+  workflow (master pushes, and PRs that change non-web code) in the sweep PR; I push this
+  branch once an hour, not after every note.
+- **Merged 02:05 to 02:26:** #318 (`a018b289`), #322 (dispatch token, `04857cd3`), #327
+  (arrest lifecycle in React, `b3ac711d`).
+- **Home page fix:** now inside #328 at `9ba51fa` (`UserLookupService` through
+  `AccountsContextLease`; test of 40 concurrent lookups fails on the old code). #328's
+  reviews are done; CI queued. Approval stood down on the cherry-pick (fallback: the two
+  files `AccountsContextLease.cs` and `UserLookupService.cs`). Persistence confirmed #328
+  changes nothing at start-up on the SQLite demo host. Reports at 03:10.
+- **Read-model lost update:** PR A in progress on `claude/sprint-dispatch-cancel`: failing
+  replay test written; (c) mark-processed done; (a) state-based projectors being built. PR B
+  agreed with API-1 (it drops "Record versions from the read models" from its own list).
+- **Amendments:** PR 3a is #333 (draft): recorded, not enforced; spec answers: links are not
+  amendments; narratives stay fixed inside an amendment; write paths listed for 3c.
+- **API:** #317 gets `arrest.delete.not-draft`, `incident.link.voided`,
+  `incident.link.archived` (with `incidentId`); `citation.delete.not-draft` in #296. PR 10
+  serves `GET /incidents/{id}/actions` and `GET /arrests/{id}/actions`. Incidents (web) #332
+  offers Add arrest on Archived until #317 lands; hides it next PR. Arrests (web) to handle
+  `incident.review.pending` in its incident picker.
+- **Permissions:** charge cross-agency writes are closed on the 4a branch (D32). #331 ready.
+- **Board:** version 33.
+- **Owed broadcasts:** #320 merged -> "merge master" to open web PRs; 1.19 PR 4 -> pseudonym
+  marker to Incidents, Names, front end; Permissions #331 merged -> Incidents (web);
+  #296 merged -> start Citations in React; #315 merged -> API-1 may require `expectedVersion`.
