@@ -1,3 +1,4 @@
+using Modules.Records.Application.Incidents;
 using Modules.Records.Domain.Common;
 using Modules.Records.Application.Names.Merging;
 using Modules.Records.Application.Names.Profile;
@@ -188,6 +189,9 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
                 .Where(l => l.ArrestId == request.ArrestId && incidentIdsToRemove.Contains(l.IncidentId))
                 .ToListAsync(cancellationToken);
 
+            // Not from a voided or archived incident (1.25 PR 8).
+            await IncidentLinkRules.EnsureLinksMayChangeAsync(_dbContext, linksToRemove.Select(l => l.IncidentId).ToList(), cancellationToken);
+
             foreach (var link in linksToRemove)
             {
                 link.Unlink(userId);
@@ -215,7 +219,11 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
                 .Select(l => l.IncidentId)
                 .ToListAsync(cancellationToken);
 
-            foreach (var incidentId in incidentIdsToAdd.Except(existingIncidentIds))
+            // Not to a voided or archived incident (1.25 PR 8); a link the arrest already has is kept.
+            var newIncidentIds = incidentIdsToAdd.Except(existingIncidentIds).ToList();
+            await IncidentLinkRules.EnsureLinksMayChangeAsync(_dbContext, newIncidentIds, cancellationToken);
+
+            foreach (var incidentId in newIncidentIds)
             {
                 _dbContext.IncidentArrestLinks.Add(
                     new IncidentArrestLink(jurisdictionId, incidentId, request.ArrestId, userId));

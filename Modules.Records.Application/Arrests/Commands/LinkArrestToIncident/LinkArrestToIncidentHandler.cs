@@ -1,3 +1,4 @@
+using Modules.Records.Application.Incidents;
 using Modules.Records.Application.Common.Extensions;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -39,6 +40,9 @@ public sealed class LinkArrestToIncidentHandler : IRequestHandler<LinkArrestToIn
 
         if (alreadyLinked)
             return;
+
+        // Not to a voided or archived incident (1.25 PR 8).
+        await IncidentLinkRules.EnsureLinksMayChangeAsync(_dbContext, [incident.Id], cancellationToken);
 
         var link = new IncidentArrestLink(jurisdictionId, request.IncidentId, request.ArrestId, userId);
         _dbContext.IncidentArrestLinks.Add(link);
