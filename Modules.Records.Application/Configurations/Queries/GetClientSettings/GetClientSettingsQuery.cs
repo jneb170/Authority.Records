@@ -34,6 +34,11 @@ public sealed record GetClientSettingsQuery : IRequest<ClientSettingsDto>;
 /// <param name="NarrativeLockTimeoutSeconds">How long a narrative lock lasts without renewal.</param>
 /// <param name="IncidentRequiredFields">The incident fields the agency requires before a report opens or closes.</param>
 /// <param name="Hotkeys">The jurisdiction's keyboard shortcuts.</param>
+/// <param name="HasStateCitationForm">Whether the agency's state has its own printed citation form, and the fields only
+/// that form has (in Texas, the Uniform Traffic Citation's docket and page number). From the state profile, so a
+/// client never tests for a state's code.</param>
+/// <param name="CitationMinimumWaivedOnEarlierHearingDemand">Whether a defendant who demands an earlier hearing waives the
+/// minimum days between a citation and its court appearance (the state profile).</param>
 public sealed record ClientSettingsDto(
     Guid AgencyId,
     string? AgencyName,
@@ -45,7 +50,9 @@ public sealed record ClientSettingsDto(
     int LockTimeoutSeconds,
     int NarrativeLockTimeoutSeconds,
     IReadOnlyList<string> IncidentRequiredFields,
-    ClientHotkeysDto Hotkeys);
+    ClientHotkeysDto Hotkeys,
+    bool HasStateCitationForm,
+    bool CitationMinimumWaivedOnEarlierHearingDemand);
 
 /// <summary>Keyboard shortcuts as the browser names them, such as <c>Alt+N</c> or <c>F2</c>.</summary>
 public sealed record ClientHotkeysDto(string New, string Modify, string Save, string Release)
@@ -79,7 +86,9 @@ public sealed class GetClientSettingsHandler(
             LockTimeoutSeconds: settings.EffectiveInt(ConfigurationKeys.LockTimeoutSeconds),
             NarrativeLockTimeoutSeconds: settings.EffectiveInt(ConfigurationKeys.NarrativeLockTimeoutSeconds),
             IncidentRequiredFields: IncidentReportRequirements.FromSetting(settings.Effective(ConfigurationKeys.IncidentRequiredFields)),
-            Hotkeys: await HotkeysAsync(cancellationToken));
+            Hotkeys: await HotkeysAsync(cancellationToken),
+            HasStateCitationForm: settings.State.HasTexasCitationForm,
+            CitationMinimumWaivedOnEarlierHearingDemand: settings.State.CitationMinimumWaivedOnEarlierHearingDemand);
     }
 
     private async Task<ClientHotkeysDto> HotkeysAsync(CancellationToken cancellationToken)

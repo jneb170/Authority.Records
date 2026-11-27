@@ -686,7 +686,15 @@ public sealed class NullableWallClockDateTimeJsonConverter : JsonConverter<DateT
 /// carries it). One the caller cannot read is left unlinked.</param>
 /// <param name="CitationNum">The citation number; left out or blank, the agency's citation number format gives one.</param>
 /// <param name="IssueDateChoice">For a time that happened twice as the clocks went back: 0 the second (standard time), 1 the first (daylight time). Left out, such a time is a 400.</param>
-/// <param name="IssueTimeUnknown">Only the date is known; the time of day is not.</param>
+/// <param name="IssueTimeUnknown">Only the date is known; the time of day is not. Such a citation cannot be issued until
+/// its time is entered: the date and time of the offense is a legal element.</param>
+/// <param name="DefendantNameId">The defendant's name record; the defendant as they were is copied from it. Needs
+/// <c>name.read</c>.</param>
+/// <param name="LocationId">Where the offense happened, a location record of the jurisdiction. Needs <c>location.read</c>.</param>
+/// <param name="CourtId">The court, one of the agency's active court picklist items.</param>
+/// <param name="ChargeIds">The charges, as the save's <c>chargeIdsToAdd</c> takes them: active, citation-eligible charges of
+/// the agency's catalog, in effect on the citation's date. Each of these four is checked as the save checks it, and a
+/// refused create takes no citation number.</param>
 public sealed record CreateCitationRequest(
     [property: JsonConverter(typeof(WallClockDateTimeJsonConverter))] DateTime IssueDate,
     string? Description = null,
@@ -694,11 +702,15 @@ public sealed record CreateCitationRequest(
     string? CitationNum = null,
     string? EntryTimeZoneId = null,
     Modules.Records.Domain.Common.AmbiguousTimeChoice? IssueDateChoice = null,
-    bool IssueTimeUnknown = false)
+    bool IssueTimeUnknown = false,
+    Guid? DefendantNameId = null,
+    Guid? LocationId = null,
+    Guid? CourtId = null,
+    IReadOnlyList<Guid>? ChargeIds = null)
 {
     public Modules.Records.Application.Citations.Commands.CreateCitation.CreateCitationCommand ToCommand() => new(
         Description ?? string.Empty, IssueDate, IncidentRecordNumbers ?? [], CitationNum ?? string.Empty,
-        EntryTimeZoneId, IssueDateChoice, IssueTimeUnknown);
+        EntryTimeZoneId, IssueDateChoice, IssueTimeUnknown, DefendantNameId, LocationId, CourtId, ChargeIds);
 }
 
 /// <summary>
@@ -719,6 +731,12 @@ public sealed record CreateCitationRequest(
 /// <param name="IssueDateChoice">For a time that happened twice as the clocks went back: 0 the second (standard time), 1 the first (daylight time).</param>
 /// <param name="ExpectedVersion">The <c>version</c> the citation was read with. A save over a newer version is a 409
 /// <c>concurrency</c>; left out, the save is not checked.</param>
+/// <param name="IssueTimeUnknown">Only the date of the offense is known, as on create: true keeps a date-only citation
+/// date-only when its date is corrected; false records the time as known. Left out, as before the field existed: a time
+/// changed in this save is known, and a citation whose time is not changed keeps what it says. A date-only citation
+/// cannot be issued: the date and time of the offense is a legal element.</param>
+/// <param name="RefreshAtTimeOfName">Copy the defendant as they were afresh from the linked name ("Copy current Name").
+/// Needs <c>name.read</c> and a <c>defendantNameId</c>; not with <c>atTimeOfName</c>.</param>
 public sealed record UpdateCitationRequest(
     [property: JsonConverter(typeof(WallClockDateTimeJsonConverter))] DateTime IssueDate,
     string? Description = null,
@@ -738,14 +756,16 @@ public sealed record UpdateCitationRequest(
     IReadOnlyList<Guid>? ChargeIdsToRemove = null,
     string? EntryTimeZoneId = null,
     Modules.Records.Domain.Common.AmbiguousTimeChoice? IssueDateChoice = null,
-    Guid? ExpectedVersion = null)
+    Guid? ExpectedVersion = null,
+    bool? IssueTimeUnknown = null,
+    bool RefreshAtTimeOfName = false)
 {
     /// <param name="socialSecurityNumber">The snapshot's number to store: the one sent, or the stored one its mask stood for.</param>
     public Modules.Records.Application.Citations.Commands.SaveCitationPage.SaveCitationPageCommand ToCommand(Guid citationId, string? socialSecurityNumber) => new(
         citationId, DefendantNameId, Description ?? string.Empty, IssueDate, CourtId, CitationNum ?? string.Empty, LocationId,
         AtTimeOfName?.ToInput(socialSecurityNumber), OfficerProfile, TexasDetails, Vehicle?.ToInput(), OffenseDetails?.ToInput(),
         ViolationFlags, IncidentIdsToAdd, IncidentIdsToRemove, ChargeIdsToAdd, ChargeIdsToRemove,
-        EntryTimeZoneId, IssueDateChoice, ExpectedVersion);
+        EntryTimeZoneId, IssueDateChoice, ExpectedVersion, IssueTimeUnknown, RefreshAtTimeOfName);
 }
 
 /// <summary>
