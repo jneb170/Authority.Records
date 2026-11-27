@@ -65,7 +65,7 @@ sharing one context throw (`ARCHITECTURE.md`).
 **PR 4.** `LegacyAuthImport` (called by `PostgresDatabaseStartup` after the accounts database is built) copies the
 accounts from the SQLite file named by `LegacyAuthImport:SqlitePath` (the `Dockerfile` sets `/data/db/auth.db`) into
 PostgreSQL, keeping every id, in one transaction, then moves the identity sequences past the copied ids. It runs only
-when this start built both databases and every accounts table is empty, so only at the cutover. To rehearse it
+when neither database holds a row (the cutover, or a start after one whose import failed). To rehearse it
 locally: run the SQLite demo once, copy `$DEMO_WORK_DIR/data/db/auth.db` aside, then start with
 `LegacyAuthImport__SqlitePath=<the copy> scripts/run-local-demo.sh --fresh --postgres` and look for `Copied … row(s)`
 in `app.log` **[run]**. PR 8 removes it.

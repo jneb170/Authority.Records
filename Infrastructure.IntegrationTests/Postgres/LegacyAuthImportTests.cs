@@ -112,11 +112,11 @@ public sealed class LegacyAuthImportTests : IDisposable
         using var target = new PostgresTestDatabase();
         await ImportAsync(target, new ListLogger());
 
-        // The databases are there from the first start, so this start did not build them.
+        // The databases hold rows from the first start.
         var log = new ListLogger();
-        await ImportAsync(target, log, databasesAreNew: false);
+        await ImportAsync(target, log, databasesAreEmpty: false);
 
-        Assert.Contains(log.Messages, m => m.Contains("only into databases this start builds", StringComparison.Ordinal));
+        Assert.Contains(log.Messages, m => m.Contains("only into databases that hold no rows yet", StringComparison.Ordinal));
         await using var db = target.CreateAuthContext();
         Assert.Equal(1, await db.Users.CountAsync());
     }
@@ -126,13 +126,13 @@ public sealed class LegacyAuthImportTests : IDisposable
     /// was already there: the file would bring back the accounts as they were on the day of the cutover.
     /// </summary>
     [PostgresFact]
-    public async Task AnEmptyAccountsDatabase_ThisStartDidNotBuild_IsNotFilledFromTheFile()
+    public async Task AnEmptyAccountsDatabase_BesideRecords_IsNotFilledFromTheFile()
     {
         await SeedSqliteAsync();
         using var target = new PostgresTestDatabase();
 
         var log = new ListLogger();
-        await ImportAsync(target, log, databasesAreNew: false);
+        await ImportAsync(target, log, databasesAreEmpty: false);
 
         await using var db = target.CreateAuthContext();
         Assert.Equal(0, await db.Users.CountAsync());
@@ -147,7 +147,7 @@ public sealed class LegacyAuthImportTests : IDisposable
         await ImportAsync(target, new ListLogger());
 
         var log = new ListLogger();
-        await ImportAsync(target, log, databasesAreNew: true);
+        await ImportAsync(target, log, databasesAreEmpty: true);
 
         Assert.Contains(log.Messages, m => m.Contains("already has users", StringComparison.Ordinal));
         await using var db = target.CreateAuthContext();
@@ -271,8 +271,8 @@ public sealed class LegacyAuthImportTests : IDisposable
         // No server needed: both return before connecting. The context is never opened.
         await using var db = new AuthDbContext(new DbContextOptionsBuilder<AuthDbContext>()
             .UseNpgsql("Host=127.0.0.1;Port=1;Database=none").Options);
-        await LegacyAuthImport.RunIfNeededAsync(Configuration(null), db, databasesAreNew: true, new ListLogger());
-        await LegacyAuthImport.RunIfNeededAsync(Configuration(Path.Combine(_directory, "missing.db")), db, databasesAreNew: true, new ListLogger());
+        await LegacyAuthImport.RunIfNeededAsync(Configuration(null), db, databasesAreEmpty: true, new ListLogger());
+        await LegacyAuthImport.RunIfNeededAsync(Configuration(Path.Combine(_directory, "missing.db")), db, databasesAreEmpty: true, new ListLogger());
     }
 
     [Fact]
@@ -348,12 +348,12 @@ public sealed class LegacyAuthImportTests : IDisposable
         await command.ExecuteNonQueryAsync();
     }
 
-    private async Task ImportAsync(PostgresTestDatabase target, ILogger log, bool databasesAreNew = true)
+    private async Task ImportAsync(PostgresTestDatabase target, ILogger log, bool databasesAreEmpty = true)
     {
         SqliteConnection.ClearAllPools();
         await using var db = target.CreateAuthContext();
         await db.Database.EnsureCreatedAsync();
-        await LegacyAuthImport.RunIfNeededAsync(Configuration(_file), db, databasesAreNew, log);
+        await LegacyAuthImport.RunIfNeededAsync(Configuration(_file), db, databasesAreEmpty, log);
     }
 
     private static void AssertEveryAccountsTableIsEmpty(PostgresTestDatabase target)

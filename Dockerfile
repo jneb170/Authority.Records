@@ -53,9 +53,9 @@ FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app
 COPY --from=build /app/publish .
 
-# LegacyAuthImport__SqlitePath (roadmap 1.6D, until PR 8): on PostgreSQL, a start that builds both databases (the
-# cutover) copies the accounts from this SQLite file into the new accounts database. Inert on SQLite, where the file does
-# not exist, and on every later start.
+# LegacyAuthImport__SqlitePath (roadmap 1.6D, until PR 8): on PostgreSQL, while neither database holds a row (the
+# cutover), the first start copies the accounts from this SQLite file into the accounts database. Inert on SQLite, where
+# the file does not exist, and once the databases hold rows.
 #
 # Persistent state lives on Docker volumes mounted at these paths:
 #   /data/db              SQLite databases (app.db, auth.db)

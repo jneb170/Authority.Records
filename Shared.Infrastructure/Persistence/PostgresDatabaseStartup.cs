@@ -69,47 +69,51 @@ public static class PostgresDatabaseStartup
         var records = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var accounts = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
 
-        // A database this start finds without tables is one it builds. If anything below fails, those are dropped again,
-        // so the next start (the container restarts by itself) meets the same empty server and decides the same way.
-        // Otherwise it would go on with what this one left: after a failed import, an empty accounts database beside a
-        // records database that now has tables, which the import must not fill (see LegacyAuthImport) and the seeder
-        // would, so the demo's accounts would never be carried over.
-        var built = new List<(DbContext Context, string Database)>();
+        await CreateOrMigrateAsync(records, app.Database!, logger, cancellationToken);
+        await CreateOrMigrateAsync(accounts, auth.Database!, logger, cancellationToken);
+
+        // The demo's accounts, once, from its SQLite file (PR 4), and only while neither database holds a row: at the
+        // cutover, or on any start after one that failed before the seeder ran, since a failed import commits nothing
+        // (the container restarts by itself). Never into an accounts database emptied beside records that are there.
+        // Before the bootstrapper and the seeder, which run after this returns, so neither creates an account the
+        // copy is about to bring. Fails closed.
+        if (LegacyAuthImport.HasFile(configuration))
+        {
+            var empty = await HoldsNoRowsAsync(records, cancellationToken) && await HoldsNoRowsAsync(accounts, cancellationToken);
+            await LegacyAuthImport.RunIfNeededAsync(configuration, accounts, databasesAreEmpty: empty, logger, cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// Whether no table of the context's model holds a row (the migrations history is not one of them). Decided from
+    /// queries that succeeded, never from a failed connection, which Npgsql's <c>Exists</c> can report as a missing
+    /// database.
+    /// </summary>
+    internal static async Task<bool> HoldsNoRowsAsync(DbContext db, CancellationToken cancellationToken)
+    {
+        var model = db.GetService<IDesignTimeModel>().Model;
+        var defaultSchema = model.GetDefaultSchema();
+        await db.Database.OpenConnectionAsync(cancellationToken);
         try
         {
-            if (await IsNewAsync(records, cancellationToken))
-                built.Add((records, app.Database!));
-            await CreateOrMigrateAsync(records, app.Database!, logger, cancellationToken);
-            if (await IsNewAsync(accounts, cancellationToken))
-                built.Add((accounts, auth.Database!));
-            await CreateOrMigrateAsync(accounts, auth.Database!, logger, cancellationToken);
-
-            // The demo's accounts, once, from its SQLite file (PR 4), and only into databases this start built, as at the
-            // cutover. Before the bootstrapper and the seeder, which run after this returns, so neither creates an
-            // account the copy is about to bring. Fails closed.
-            await LegacyAuthImport.RunIfNeededAsync(configuration, accounts, databasesAreNew: built.Count == 2, logger, cancellationToken);
-        }
-        catch (Exception error) when (built.Count > 0)
-        {
-            foreach (var (context, database) in built)
+            var connection = (NpgsqlConnection)db.Database.GetDbConnection();
+            foreach (var table in model.GetRelationalModel().Tables.Where(t => !t.IsExcludedFromMigrations))
             {
-                try
-                {
-                    await context.Database.EnsureDeletedAsync(CancellationToken.None);
-                    logger.LogWarning(
-                        "Dropped the PostgreSQL database {Database}, which this start built, because startup failed ({Reason}); the next start builds it again.",
-                        database, error.GetType().Name);
-                }
-                catch (Exception dropError)
-                {
-                    logger.LogError(
-                        "Could not drop the PostgreSQL database {Database}, which this start built ({Reason}); drop it before the next start.",
-                        database, dropError.GetType().Name);
-                }
+                var schema = table.Schema ?? defaultSchema;
+                var name = schema is null ? Quote(table.Name) : $"{Quote(schema)}.{Quote(table.Name)}";
+                await using var command = new NpgsqlCommand($"SELECT EXISTS (SELECT 1 FROM {name})", connection);
+                if ((bool)(await command.ExecuteScalarAsync(cancellationToken))!)
+                    return false;
             }
 
-            throw;
+            return true;
         }
+        finally
+        {
+            await db.Database.CloseConnectionAsync();
+        }
+
+        static string Quote(string identifier) => "\"" + identifier.Replace("\"", "\"\"") + "\"";
     }
 
     /// <summary>Whether the database does not exist yet or has no tables, so that this start builds it.</summary>

@@ -17,13 +17,14 @@ namespace Shared.Infrastructure.Persistence;
 /// </summary>
 /// <remarks>
 /// <para>
-/// It runs only when <see cref="SqlitePathKey"/> names a file that exists, this start built both PostgreSQL
-/// databases (they had no tables before it), and every accounts table is empty. The image sets the key to the demo's
-/// file; nowhere else has that file, so nowhere else imports. Both databases are new only at the cutover, or a re-run
-/// of it after its rollback dropped them: an accounts database emptied later, beside a records database that was
-/// already there (dropped by hand, or every account deleted), is never filled again with the accounts as they were on
-/// the day of the cutover. The one case left is a new cluster, both databases lost; the log then shows the file's size,
-/// time and SHA-256, and PR 8 removes the import.
+/// It runs only when <see cref="SqlitePathKey"/> names a file that exists and neither PostgreSQL database holds a row
+/// in any table of its model (<see cref="PostgresDatabaseStartup"/> checks). The image sets the key to the demo's file;
+/// nowhere else has that file, so nowhere else imports. Both databases are empty only at the cutover, on a re-run of it
+/// after its rollback dropped them, or on a start after one that failed before the seeder ran (a failed copy commits
+/// nothing, and the container restarts by itself): an accounts database emptied later, beside records that are there
+/// (dropped by hand, or every account deleted), is never filled again with the accounts as they were on the day of the
+/// cutover. The one case left is a new cluster, both databases lost; the log then shows the file's size, time and
+/// SHA-256, and PR 8 removes the import.
 /// </para>
 /// <para>
 /// Every table of <see cref="AuthDbContext"/>'s model is copied in one transaction, in foreign-key order, keeping
@@ -51,13 +52,17 @@ public static class LegacyAuthImport
     // pg_advisory_xact_lock's key for the import: any fixed number other locks in this database do not use.
     private const long AdvisoryLockKey = 0x1_6D_4A_CC_0;
 
-    /// <param name="databasesAreNew">
-    /// Whether this start built both PostgreSQL databases, which had no tables before it (<see cref="PostgresDatabaseStartup"/>).
+    /// <summary>Whether <see cref="SqlitePathKey"/> names a file that exists, so that an import could run.</summary>
+    public static bool HasFile(IConfiguration configuration) =>
+        configuration[SqlitePathKey] is { Length: > 0 } path && File.Exists(path);
+
+    /// <param name="databasesAreEmpty">
+    /// Whether neither PostgreSQL database holds a row in any table of its model (<see cref="PostgresDatabaseStartup"/>).
     /// </param>
     public static async Task RunIfNeededAsync(
         IConfiguration configuration,
         AuthDbContext target,
-        bool databasesAreNew,
+        bool databasesAreEmpty,
         ILogger logger,
         CancellationToken cancellationToken = default)
     {
@@ -69,10 +74,10 @@ public static class LegacyAuthImport
             logger.LogInformation("No SQLite accounts file at {SettingName}; nothing to import.", SqlitePathKey);
             return;
         }
-        if (!databasesAreNew)
+        if (!databasesAreEmpty)
         {
             logger.LogInformation(
-                "The SQLite accounts named by {SettingName} are not imported: they go only into databases this start builds, as at the cutover.",
+                "The SQLite accounts named by {SettingName} are not imported: they go only into databases that hold no rows yet, as at the cutover.",
                 SqlitePathKey);
             return;
         }

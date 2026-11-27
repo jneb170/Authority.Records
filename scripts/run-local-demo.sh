@@ -122,8 +122,9 @@ fi
 # Private to this user: it holds the PostgreSQL password, the Data Protection keys and the published app.
 [[ -d "$WORK" ]] || install -d -m 700 "$WORK"
 [[ -O "$WORK" ]] || { echo "$WORK belongs to another user; set DEMO_WORK_DIR to a directory of your own." >&2; exit 1; }
-# A shared directory such as /tmp (sticky, or writable by everyone) is not made private: that would break it for others.
-if [[ -k "$WORK" || -n "$(find "$WORK" -maxdepth 0 -perm -o+w 2>/dev/null)" ]]; then
+# A shared directory such as /tmp (sticky, or writable by its group or by everyone) is not made private: that would
+# break it for others.
+if [[ -k "$WORK" || -n "$(find "$WORK" -maxdepth 0 \( -perm -o+w -o -perm -g+w \) 2>/dev/null)" ]]; then
   echo "$WORK is a shared directory; set DEMO_WORK_DIR to a directory of your own inside it." >&2; exit 1
 fi
 chmod 700 "$WORK"   # one made by an earlier run may be readable by others
