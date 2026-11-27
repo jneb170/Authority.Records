@@ -130,11 +130,12 @@ Entity
 - Lifecycle: `Draft → Open → Closed → Archived`
 - May also carry an optional `PrimaryIncidentId` reference for workflow convenience, but the main relationship model is still association-based.
 - Has a finalization step (`IsFinalized = true`) required before the incident can close (if jurisdiction rules require it).
+- Carries its NIBRS arrestee fields (roadmap 1.2; DE 43, DE 45 to DE 52, `NibrsArresteeDetails`), edited under the arrest's own lock rules (`EnsureCanChangeNibrs`) and refilled from the person, arrest type (`NibrsArrestTypeMap` setting) and charges on save. `NibrsApprehensions` groups an agency's reportable arrests and citations of one person on one day into one apprehension and classifies it: an Arrestee Segment on each linked Group A incident whose link has `ReportAsArrestee`, a Group B Arrest Report, waiting for its incident, or not reported. `NibrsArresteeLoader` (application) reads them through the agency filters for the incident's and the arrest's NIBRS views.
 - Private EF Core constructor `private Arrest() {}` — **critical**: prevents spurious `ArrestCreatedDomainEvent` when EF Core materializes the entity from the database.
 
 #### `Citation`
 - Independent aggregate that can be associated to incidents through `IncidentCitationLink`.
-- Tracks: `Description`, `IssueDate`, `DefendantNameId`, `IsIssued`.
+- Tracks: `Description`, `IssueDate`, `DefendantNameId`, `IsIssued`, and the same NIBRS arrestee fields as an arrest (DE 45 to DE 52; DE 43 is always S), reportable once issued.
 - Lifecycle: `Draft → Open → Closed → Archived`
 - Uses the same `LockableAggregateRoot<T>` locking and lifecycle primitives as `Incident` and `Arrest`.
 - Private EF Core constructor `private Citation() {}`.
@@ -204,6 +205,7 @@ Entity
 - `IncidentArrestLink` models the association between an `Incident` and an `Arrest`.
 - `IncidentCitationLink` models the association between an `Incident` and a `Citation`.
 - These links represent cross-aggregate relationships, not child ownership inside the `Incident` aggregate boundary.
+- Each link's `ReportAsArrestee` (NIBRS, roadmap 1.2; true by default) says whether the arrest or citation is reported as the incident's arrestee, which clears it. Changing it follows the arrest's or citation's edit rules.
 
 ### Primitive Base Classes (`Common/Primitives/`)
 
@@ -397,6 +399,7 @@ Cross-cutting infrastructure. Depends on both domain and application layers.
 Central EF Core `DbContext` for all domain entities and read models. Key design decisions:
 
 - **Registered as `Transient`** — each MediatR handler receives its own `DbContext` instance, preventing interactive server circuit concurrency conflicts between simultaneous user actions. This intentionally differs from the usual ASP.NET Core scoped `DbContext` default.
+- **A service that lives as long as a circuit takes a context per call** from `IApplicationDbContextFactory` (`await using var lease = factory.Create()`) rather than holding an injected one: an injected context lives as long as the service, and two calls the circuit makes at once would share it. SQLite hid this, because its async calls finish synchronously; on PostgreSQL the second call throws (roadmap 1.6D). `JurisdictionConfigurationRepository`, `EfArrestRepository`, `EfCitationRepository` and `JurisdictionRulesService` work this way.
 - **`SaveChangesAsync` override** implements the outbox pattern:
   1. `UpdateRowVersions()` — stamps `RowVersion` on all modified entities with that property
   2. `AssignSqliteRecordNumbers()` — assigns record numbers under SQLite
@@ -407,7 +410,7 @@ Central EF Core `DbContext` for all domain entities and read models. Key design 
   7. Calls `_domainEventDispatcher.DispatchAsync` — synchronous in-process dispatch for immediate projection consistency
 
 - **Every `DateTime` property has a kind, decided by its name** (`DateTimeKindConvention`, called from `OnModelCreating` of both contexts on every provider). A name ending in `Utc`, or one of `CreatedAt`, `ModifiedAt`, `OccurredOn` and `IncidentOccurredOn`, is a UTC instant and is read back as `DateTimeKind.Utc`. A name in the convention's `LocalNames` (agency wall-clock times such as `ArrestedAt`, and calendar dates such as `DateOfBirth`) is read back as `Unspecified`. Any other name stops the model from building, so a new timestamp has to be put in one group. PostgreSQL stores the two in different column types and refuses the wrong kind.
-- **Provider differences live in two methods.** The entity configurations are written for SQL Server. `ApplySqliteOverrides` restates what SQLite needs (application-assigned record numbers, no filtered `IncidentNum` index, `RowVersion` as a plain concurrency token), and `ApplyPostgresOverrides` what PostgreSQL needs (identity start values copied from the SQL Server seeds, index filters in PostgreSQL syntax from `PostgresIndexFilters`, the same `RowVersion` treatment as SQLite). PostgreSQL (`DefaultDatabaseProvider=Postgres`) is tested in CI on a real server but is not what the image runs yet, and has no migration set until the cutover; see `Documents/specs/1.6D-postgresql.md`.
+- **Provider differences live in two methods.** The entity configurations are written for SQL Server. `ApplySqliteOverrides` restates what SQLite needs (application-assigned record numbers, no filtered `IncidentNum` index, `RowVersion` as a plain concurrency token), and `ApplyPostgresOverrides` what PostgreSQL needs (identity start values copied from the SQL Server seeds, index filters in PostgreSQL syntax from `PostgresIndexFilters`, the same `RowVersion` treatment as SQLite). PostgreSQL (`DefaultDatabaseProvider=Postgres`) is tested in CI on a real server, and the host starts on it (`PostgresDatabaseStartup`, called from `Program.cs`, waits for the server and builds both databases), but it is not what the image runs yet, and has no migration set until the cutover, so its schema comes from the model; see `Documents/specs/1.6D-postgresql.md`.
 
 - **Global query filters** applied automatically to all `AggregateRoot`-derived entities:
   - Soft delete: `WHERE IsDeleted = false`

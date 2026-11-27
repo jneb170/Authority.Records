@@ -1,0 +1,22 @@
+// Narratives over /api/v1/narratives/{id}, whatever record they belong to: edit, delete and the narrative's own lock.
+// Listing and adding go through the owner's routes (/incidents/{id}/narratives, /arrests/{id}/narratives), which the
+// owner passes to the shared section (components/NarrativesSection.tsx, NarrativeOwner).
+import type { components } from './schema.gen';
+import { api, unwrap } from './client';
+
+export type Narrative = components['schemas']['NarrativeDto'];
+export type UpdateNarrativeRequest = components['schemas']['UpdateNarrativeRequest'];
+
+/** Saves a narrative's title and text; requires the narrative's own lock. */
+export const saveNarrative = (id: string, body: UpdateNarrativeRequest) =>
+  unwrap(() => api.PUT('/api/v1/narratives/{id}', { params: { path: { id } }, body }));
+
+export const deleteNarrative = (id: string) =>
+  unwrap(() => api.DELETE('/api/v1/narratives/{id}', { params: { path: { id } } }));
+
+export const narrativeLockRoutes = (id: string) => ({
+  acquire: () => unwrap(() => api.POST('/api/v1/narratives/{id}/lock', { params: { path: { id } } })),
+  renew: () => unwrap(() => api.POST('/api/v1/narratives/{id}/lock/renew', { params: { path: { id } } })),
+  release: () => unwrap(() => api.DELETE('/api/v1/narratives/{id}/lock', { params: { path: { id } } })),
+  releaseUrl: `/api/v1/narratives/${encodeURIComponent(id)}/lock`,
+});
