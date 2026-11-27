@@ -34,8 +34,18 @@ export function queueTabs(counts: CaseCounts): QueueTab[] {
   return [
     { key: 'mine', label: tabLabels.mine, count: counts.mine },
     { key: 'tasks', label: tabLabels.tasks, count: counts.myTasks, alert: waiting(counts.myOverdueTasks, 'overdue') },
-    { key: 'screening', label: tabLabels.screening, count: counts.toScreen },
-    { key: 'approvals', label: tabLabels.approvals, count: counts.awaitingApproval },
+    {
+      key: 'screening',
+      label: tabLabels.screening,
+      count: counts.toScreen,
+      alert: waiting(counts.toScreen, 'waiting'),
+    },
+    {
+      key: 'approvals',
+      label: tabLabels.approvals,
+      count: counts.awaitingApproval,
+      alert: waiting(counts.awaitingApproval, 'waiting'),
+    },
     {
       key: 'filing',
       label: tabLabels.filing,
@@ -46,9 +56,14 @@ export function queueTabs(counts: CaseCounts): QueueTab[] {
           ? waiting(counts.toFileInCustodyOverdue, 'in custody past the deadline')
           : undefined,
     },
-    { key: 'unassigned', label: tabLabels.unassigned, count: counts.unassigned },
+    {
+      key: 'unassigned',
+      label: tabLabels.unassigned,
+      count: counts.unassigned,
+      alert: waiting(counts.unassigned, 'waiting'),
+    },
     { key: 'open', label: tabLabels.open, count: counts.open },
-    { key: 'overdue', label: tabLabels.overdue, count: counts.overdue },
+    { key: 'overdue', label: tabLabels.overdue, count: counts.overdue, alert: waiting(counts.overdue, 'overdue') },
     { key: 'stalled', label: tabLabels.stalled, count: counts.stalled },
     { key: 'suspended', label: tabLabels.suspended, count: counts.suspended },
     { key: 'closed', label: tabLabels.closed, count: counts.closed },

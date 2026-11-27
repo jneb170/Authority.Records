@@ -58,7 +58,11 @@ export function SummaryCard({
   detail,
   settings,
   incident,
-}: SectionProps & { incident: { id: string; recordNumber: number; status: string } | undefined }) {
+  readsIncidents,
+}: SectionProps & {
+  incident: { id: string; recordNumber: number; status: string } | undefined;
+  readsIncidents: boolean;
+}) {
   const s = detail.summary;
   const assignedBefore = detail.history.some((h) => h.kind === 'Assignment');
   return (
@@ -133,9 +137,13 @@ export function SummaryCard({
           </Fact>
         )}
         <Fact label="Report">
-          <Link to="/incidents/$incidentId" params={{ incidentId: s.incidentId }}>
-            Incident {s.incidentNum.trim() || `#${s.incidentRecordNumber}`}
-          </Link>
+          {readsIncidents ? (
+            <Link to="/incidents/$incidentId" params={{ incidentId: s.incidentId }}>
+              Incident {s.incidentNum.trim() || `#${s.incidentRecordNumber}`}
+            </Link>
+          ) : (
+            `Incident ${s.incidentNum.trim() || `#${s.incidentRecordNumber}`}`
+          )}
           {incident && <span className={styles.muted}>Report status: {incident.status}</span>}
         </Fact>
         {s.disposition && (

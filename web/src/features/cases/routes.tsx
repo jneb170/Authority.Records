@@ -25,9 +25,13 @@ const list = createRoute({
 });
 
 // A static segment: the router ranks it before $caseId.
+// It reads the incident first, so it needs incident.read too ("Page not found", or Incidents switched off, without it).
 const byIncident = createRoute({
   getParentRoute: () => signedInRoute,
-  beforeLoad: readable,
+  beforeLoad: (args) => {
+    readable(args);
+    requireRead(args.context.user, Permissions.incidentRead);
+  },
   path: '/cases/by-incident/$recordNumber',
   component: function CaseByIncidentRoute() {
     const { recordNumber } = byIncident.useParams();

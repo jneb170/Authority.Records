@@ -59,9 +59,14 @@ export function CaseListScreen({ params }: { params: CaseListParams }) {
   }, []);
 
   // Without a tab in the URL the page chooses one from the counts, and chooses again on reload (decision 7).
-  const tab: TabKey | undefined = params.queue ?? (counts.data ? defaultTab(counts.data, isSupervisor) : undefined);
+  // The default is chosen once, from the first counts: a later refetch (on window focus, after another user's change)
+  // must not move the user to another queue under their eyes.
+  const [chosen, setChosen] = useState<TabKey>();
+  if (!params.queue && !chosen && counts.data) setChosen(defaultTab(counts.data, isSupervisor));
+  const tab: TabKey | undefined = params.queue ?? chosen;
+  // Any change the user makes writes the tab into the URL with it, so a page or a size is never kept without its queue.
   const update = (change: Partial<CaseListSearch>) =>
-    void navigate({ search: (prev: CaseListSearch) => ({ ...prev, ...change }) });
+    void navigate({ search: (prev: CaseListSearch) => ({ ...prev, queue: tab, ...change }) });
 
   return (
     <>
@@ -210,7 +215,7 @@ function CaseQueueTable({ queue, page, size, search, counts, settings, userId, o
   return (
     <div className={styles.listCard}>
       <DataTable
-        label={`${tabLabels[queue]} cases`}
+        label={`Cases: ${tabLabels[queue]}`}
         columns={columns}
         rows={data?.items ?? []}
         rowKey={(c) => c.id}
