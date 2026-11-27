@@ -343,8 +343,8 @@ export function toUpdateRequest(
     secondaryLocationId: latest.secondaryLocationId ?? null,
     reviewedMatchNameIds: review?.reviewedMatchNameIds ?? null,
     notDuplicateReason: review?.notDuplicateReason ?? null,
-    // Record versions (API 1.25 PR 5): null is not checked, as before the field existed. The names screen sends the
-    // version its edit began with in its own change ("Record versions" in the http-api-conventions skill).
+    // Record versions (#278): the screen sets the version its edit began with (`baseVersion`, NameScreen.tsx), which
+    // this function cannot know; null is not checked.
     expectedVersion: null,
   } satisfies Required<UpdateNameRequest>;
 }

@@ -136,9 +136,11 @@ const candidate = {
   evidence: [],
 };
 
-async function show() {
-  record = base;
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+let client: QueryClient;
+
+async function show(shown: Name = base) {
+  record = shown;
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
       <NameScreen id={base.id} />
@@ -147,8 +149,8 @@ async function show() {
   await screen.findByRole('heading', { level: 1, name: 'Carter, Marcus' });
 }
 
-async function open() {
-  await show();
+async function open(shown: Name = base) {
+  await show(shown);
   const u = userEvent.setup();
   await u.click(screen.getByRole('button', { name: /^Modify/ }));
   return u;
@@ -364,6 +366,48 @@ describe('the name editor', () => {
     expect(screen.queryByRole('textbox', { name: /Last name/ })).toBeNull();
     expect(screen.getByRole('heading', { level: 1, name: 'Carter, Marcus' })).toBeInTheDocument();
     expect(blocker.shouldBlock()).toBe(false);
+  });
+
+  it('sends the version the edit began with, and shows a newer one saved meanwhile as a lost lock', async () => {
+    const u = await open({ ...base, version: 'v1' } as Name);
+    await u.clear(lastName());
+    await u.type(lastName(), 'Cartwright');
+    // A read during the edit (the window regained focus) brings a newer version: the save still sends the first.
+    act(() => client.setQueryData(['names', 'detail', base.id], { ...base, version: 'v2' }));
+    saveName.mockRejectedValueOnce(
+      new ApiProblem(409, { code: 'concurrency', title: 'Changed', detail: 'Someone saved a newer version.' } as never),
+    );
+    await u.click(screen.getByRole('button', { name: /^Save/ }));
+    await waitFor(() => expect(saveName).toHaveBeenCalledTimes(1));
+    expect(saveName.mock.calls[0]?.[1]).toMatchObject({ lastOrBusinessName: 'Cartwright', expectedVersion: 'v1' });
+
+    // As a lost lock: said and focused, the edits read only and guarded, no Save, no Modify.
+    const message = await screen.findByText('Someone saved a newer version of this name');
+    await waitFor(() => expect(message.closest('[tabindex="-1"]')).toHaveFocus());
+    expect(lastName()).toHaveValue('Cartwright');
+    expect(lastName()).toHaveAttribute('readonly');
+    expect(screen.queryByRole('button', { name: /^Save/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Modify/ })).toBeNull();
+    expect(screen.queryByText('Your changes are not saved')).toBeNull();
+    expect(lock.stopEditing).toHaveBeenCalled();
+    expect(blocker.shouldBlock()).toBe(true);
+
+    // The newest version, read again, replaces them once confirmed, and the next edit begins from it.
+    record = { ...base, lastOrBusinessName: 'Carver', version: 'v3' } as Name;
+    await u.click(screen.getByRole('button', { name: 'Show the newest version' }));
+    await u.click(screen.getByRole('button', { name: 'Discard and show the newest version' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Carver, Marcus' })).toBeInTheDocument();
+    expect(screen.queryByText('Someone saved a newer version of this name')).toBeNull();
+    expect(blocker.shouldBlock()).toBe(false);
+
+    saveName.mockResolvedValueOnce({ ...base, firstName: 'Mark', lastOrBusinessName: 'Carver', version: 'v4' });
+    await u.click(screen.getByRole('button', { name: /^Modify/ }));
+    const first = screen.getByRole('textbox', { name: /First name/ });
+    await u.clear(first);
+    await u.type(first, 'Mark');
+    await u.click(screen.getByRole('button', { name: /^Save/ }));
+    await waitFor(() => expect(saveName).toHaveBeenCalledTimes(2));
+    expect(saveName.mock.calls[1]?.[1]).toMatchObject({ lastOrBusinessName: 'Carver', expectedVersion: 'v3' });
   });
 
   it('shows a delete the lock refuses only in the banner, not twice', async () => {

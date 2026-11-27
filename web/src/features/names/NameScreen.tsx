@@ -140,6 +140,14 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
       );
   }, [noticeInState, navigate, name.id]);
   const [deleteError, setDeleteError] = useState<unknown>();
+  // Someone saved a newer version after this edit began (409 `concurrency`, #278): shown as a lost lock. The changes
+  // stay on screen read only, no Save or Modify is offered, and "Show the newest version" starts again from theirs.
+  const [stale, setStale] = useState(false);
+  const staleRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (stale) staleRef.current?.focus();
+  }, [stale]);
+  const [newestError, setNewestError] = useState<unknown>();
   const canDelete = hasPermission(user, Permissions.nameDelete);
 
   // A new editing session starts clean: no "Saved." from the last one, no review of a save it did not send.
@@ -201,10 +209,10 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
     setUnplaced([]);
     setSaved(false);
     try {
-      const updated = await saveName(
-        name.id,
-        toUpdateRequest(values, name, review, (f) => Boolean(formState.dirtyFields[f])),
-      );
+      const updated = await saveName(name.id, {
+        ...toUpdateRequest(values, name, review, (f) => Boolean(formState.dirtyFields[f])),
+        expectedVersion: baseVersion.current ?? null,
+      });
       setDuplicate(undefined);
       if (updated) queryClient.setQueryData(nameKeys.detail(name.id), updated);
       await queryClient.invalidateQueries({ queryKey: nameKeys.all });
@@ -224,6 +232,12 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
       if (handled) {
         setUnplaced(rest);
         setFailedSubmits((n) => n + 1);
+      } else if (isProblem(e, ProblemCodes.concurrency)) {
+        // As a lost lock: editing ends (the lock is let go; saving again would be refused the same way), the record is
+        // read again for "Show the newest version", and the message takes focus, since Save has gone.
+        setStale(true);
+        await lock.stopEditing().catch(() => undefined);
+        void queryClient.invalidateQueries({ queryKey: nameKeys.all });
       } else if (!(e instanceof ApiProblem && e.isLockConflict)) {
         // A lock refusal is the banner's to show: it says who took the lock, when and why, and keeps the edits.
         setSaveError(e);
@@ -235,6 +249,16 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
     () => setFailedSubmits((n) => n + 1),
   );
 
+  // Leaves the changes refused as stale for the record as it is now, read again rather than taken from the cache.
+  const showNewest = async () => {
+    const fresh = await queryClient.fetchQuery({ ...nameQuery(name.id), staleTime: 0 });
+    reset(valuesOf(fresh));
+    baseVersion.current = fresh.version;
+    setDuplicate(undefined);
+    setStale(false);
+    setNewestError(undefined);
+  };
+
   // A failed release call only leaves the lock to lapse on the server; the screen has stopped editing either way.
   const release = async () => {
     if (formState.isDirty) setConfirmRelease(true);
@@ -243,7 +267,7 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
 
   const bindings = useShortcuts({
     // Also on a record someone else holds: the refusal names them and says whether this user may take over.
-    modify: canEdit && !editing && !lock.takenOver ? () => void lock.startEditing() : undefined,
+    modify: canEdit && !editing && !lock.takenOver && !stale ? () => void lock.startEditing() : undefined,
     save: editing && !formState.isSubmitting ? () => void submit() : undefined,
     release: editing ? () => void release() : undefined,
   });
@@ -251,6 +275,13 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
   // Unsaved edits stay on screen and leaving asks first, whatever happened to the lock: lapsed, lost, or not got back
   // (Modify again failed). Not once the name is deleted.
   const unsaved = formState.isDirty;
+  // The version the edits on screen began from (#278): while nothing is changed it follows each read, which the form
+  // then shows; from the first change it stays, so a save over a version someone saved meanwhile (after a lapse, or
+  // a save made while nobody held the lock) is refused with `concurrency` rather than undoing their change.
+  const baseVersion = useRef(name.version);
+  useEffect(() => {
+    if (!unsaved) baseVersion.current = name.version;
+  });
   const blocker = useBlocker({
     shouldBlockFn: () => unsaved && !deleted.current,
     enableBeforeUnload: () => unsaved && !deleted.current,
@@ -371,7 +402,26 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
       )}
 
       {/* Modify again failed (someone else took the lock): the lock banner says why; the changes stay until discarded. */}
-      {unsaved && lock.mode === 'view' && (
+      {stale && (
+        <div ref={staleRef} tabIndex={-1}>
+          <StatusMessage
+            kind="error"
+            title="Someone saved a newer version of this name"
+            actions={<Button onPress={() => setConfirmRelease(true)}>Show the newest version</Button>}
+          >
+            Your changes are not saved: the name changed after you began, and saving them would undo that change. They
+            stay on screen, read only, so you can copy them.
+          </StatusMessage>
+        </div>
+      )}
+      {newestError !== undefined && (
+        <ProblemMessage
+          error={newestError}
+          action="Could not read the newest version"
+          onDismiss={() => setNewestError(undefined)}
+        />
+      )}
+      {unsaved && lock.mode === 'view' && !stale && (
         <StatusMessage
           kind="warning"
           title="Your changes are not saved"
@@ -386,7 +436,7 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
           form={formId}
           lock={lock}
           holder={holder}
-          canEdit={canEdit}
+          canEdit={canEdit && !stale}
           isSaving={formState.isSubmitting}
           onRelease={() => void release()}
           shortcuts={{
@@ -520,6 +570,11 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
         onCancel={() => setConfirmRelease(false)}
         onConfirm={() => {
           setConfirmRelease(false);
+          if (stale) {
+            // Not read: the changes and the message stay, with why.
+            void showNewest().catch(setNewestError);
+            return;
+          }
           reset(defaults);
           setDuplicate(undefined);
           void lock.stopEditing().catch(() => undefined);
