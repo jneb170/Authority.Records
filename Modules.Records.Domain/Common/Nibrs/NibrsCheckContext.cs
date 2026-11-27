@@ -29,6 +29,19 @@ public sealed record NibrsCheckContext(
     public IReadOnlyList<NibrsArrestee> ArresteeList => Arrestees ?? [];
     public IReadOnlyList<string> NotYetReportedList => NotYetReported ?? [];
 
+    /// <summary>
+    /// DE 3's hour (0 to 23) in the incident's own zone, or null when it is unknown: the occurrence date is
+    /// unknown, or the time is exactly local 00:00, which is how a date entered without a time is stored
+    /// (specification 1.2, section 1). Read by the reportable projection (<see cref="NibrsIncidentReport"/>).
+    /// </summary>
+    public int? IncidentHour { get; init; }
+
+    /// <summary>
+    /// DE 3 is the date the report was taken, reported with Report Date Indicator R, because the occurrence
+    /// date is unknown.
+    /// </summary>
+    public bool IsReportDate { get; init; }
+
     /// <summary>The earliest DE 3 the FBI accepts (error 172): it began accepting NIBRS data on 1 January 1991.</summary>
     public static readonly DateOnly EarliestIncidentDate = new(1991, 1, 1);
 
@@ -37,6 +50,11 @@ public sealed record NibrsCheckContext(
     /// dates. Tests that exercise the administrative rules pass their own values.
     /// </summary>
     public static NibrsCheckContext ForTests(DateOnly? incidentDate = null, DateOnly? today = null, StateProfile? state = null, string? ori = "TX0000000",
-        bool reportsCargoTheft = true, IReadOnlyList<NibrsArrestee>? arrestees = null, IReadOnlyList<string>? notYetReported = null) =>
-        new(state ?? StateProfile.Texas, ori, reportsCargoTheft, incidentDate, today ?? new DateOnly(2026, 11, 26), arrestees, notYetReported);
+        bool reportsCargoTheft = true, IReadOnlyList<NibrsArrestee>? arrestees = null, IReadOnlyList<string>? notYetReported = null,
+        int? incidentHour = null, bool isReportDate = false) =>
+        new(state ?? StateProfile.Texas, ori, reportsCargoTheft, incidentDate, today ?? new DateOnly(2026, 11, 26), arrestees, notYetReported)
+        {
+            IncidentHour = incidentHour,
+            IsReportDate = isReportDate,
+        };
 }

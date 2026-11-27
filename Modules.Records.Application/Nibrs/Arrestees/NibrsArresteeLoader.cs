@@ -50,10 +50,14 @@ public sealed record NibrsArrestSet(
 }
 
 /// <summary>
-/// Loads apprehensions for a NIBRS view. Every read goes through the agency query filters: links are
-/// tenant-scoped but not agency-owned, so they are reached only through this agency's arrests and
-/// citations, and their incidents only through this agency's incidents, never with
-/// <c>IgnoreQueryFilters</c>. A soft-deleted record is invisible, so it is never reported.
+/// Loads apprehensions for a NIBRS view. Every read goes through the agency query filters and is also
+/// pinned to the agency of <see cref="AgencyNibrsSettings"/>, so background work with no signed-in
+/// user (the outbox processor, whose filters are jurisdiction-wide) builds the same apprehensions as a
+/// request: names are shared across the jurisdiction, and another agency's arrest of the same person on
+/// the same day is never grouped in. Links are tenant-scoped but not agency-owned, so they are reached
+/// only through this agency's arrests and citations, and their incidents only through this agency's
+/// incidents. Only <see cref="SameDayPeersAsync"/> sets a filter aside, the soft-delete one, to read the deleted
+/// record it is given, inside the agency. A soft-deleted record is invisible, so it is never reported.
 /// </summary>
 public static class NibrsArresteeLoader
 {
@@ -95,11 +99,12 @@ public static class NibrsArresteeLoader
         if (seedArrestIds.Count == 0 && seedCitationIds.Count == 0)
             return NibrsArrestSet.Empty;
 
+        var agencyId = settings.AgencyId;
         var arrests = await db.Arrests.AsNoTracking()
-            .Where(a => seedArrestIds.Contains(a.Id) && a.JurisdictionId == jurisdictionId)
+            .Where(a => seedArrestIds.Contains(a.Id) && a.JurisdictionId == jurisdictionId && a.AgencyId == agencyId)
             .ToListAsync(cancellationToken);
         var citations = await db.Citations.AsNoTracking()
-            .Where(c => seedCitationIds.Contains(c.Id) && c.JurisdictionId == jurisdictionId)
+            .Where(c => seedCitationIds.Contains(c.Id) && c.JurisdictionId == jurisdictionId && c.AgencyId == agencyId)
             .ToListAsync(cancellationToken);
 
         // The other records of each reportable seed's apprehension: the same person, the same
@@ -115,11 +120,11 @@ public static class NibrsArresteeLoader
             var to = seeds.Max(s => s.Utc).AddDays(2);
 
             var moreArrests = await db.Arrests.AsNoTracking()
-                .Where(a => a.JurisdictionId == jurisdictionId && a.NameId != null && people.Contains(a.NameId.Value)
+                .Where(a => a.JurisdictionId == jurisdictionId && a.AgencyId == agencyId && a.NameId != null && people.Contains(a.NameId.Value)
                             && a.ArrestedAt >= from && a.ArrestedAt <= to)
                 .ToListAsync(cancellationToken);
             var moreCitations = await db.Citations.AsNoTracking()
-                .Where(c => c.JurisdictionId == jurisdictionId && c.DefendantNameId != null && people.Contains(c.DefendantNameId.Value)
+                .Where(c => c.JurisdictionId == jurisdictionId && c.AgencyId == agencyId && c.DefendantNameId != null && people.Contains(c.DefendantNameId.Value)
                             && c.IssueDate >= from && c.IssueDate <= to)
                 .ToListAsync(cancellationToken);
 
@@ -144,7 +149,7 @@ public static class NibrsArresteeLoader
 
         var incidentIds = links.Select(l => l.IncidentId).Distinct().ToList();
         var incidentRows = await db.Incidents.AsNoTracking()
-            .Where(i => incidentIds.Contains(i.Id) && i.JurisdictionId == jurisdictionId)
+            .Where(i => incidentIds.Contains(i.Id) && i.JurisdictionId == jurisdictionId && i.AgencyId == agencyId)
             .ToListAsync(cancellationToken);
         var incidents = new Dictionary<Guid, NibrsLinkedIncident>();
         foreach (var incident in incidentRows)
@@ -183,11 +188,54 @@ public static class NibrsArresteeLoader
         foreach (var apprehension in NibrsApprehensions.Group(records))
         {
             var report = NibrsApprehensions.Classify(apprehension, incidents);
-            var flagged = await WithNumberChecksAsync(db, jurisdictionId, apprehension, report, cancellationToken);
+            var flagged = await WithNumberChecksAsync(db, jurisdictionId, agencyId, apprehension, report, cancellationToken);
             classified.Add(new NibrsClassifiedApprehension(flagged, report));
         }
 
         return new NibrsArrestSet(classified, incidents, links);
+    }
+
+    /// <summary>
+    /// The agency's reportable arrests and citations of the same person on the same agency-local day as the given
+    /// records, which may be deleted: when a record leaves its apprehension (deleted), the records it was grouped with
+    /// form an apprehension of their own, and the NIBRS tracker re-checks their reports. The given records are read
+    /// ignoring only the soft-delete filter, inside the agency of <paramref name="settings"/>; the peers through every
+    /// filter. A record with no person has no peers.
+    /// </summary>
+    public static async Task<(IReadOnlyList<Guid> Arrests, IReadOnlyList<Guid> Citations)> SameDayPeersAsync(
+        IApplicationDbContext db, Guid jurisdictionId, IReadOnlyCollection<Guid> arrestIds, IReadOnlyCollection<Guid> citationIds,
+        AgencyNibrsSettings settings, CancellationToken cancellationToken)
+    {
+        var agencyId = settings.AgencyId;
+        var arrests = arrestIds.Count == 0 ? [] : await db.Arrests.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+            .Where(a => arrestIds.Contains(a.Id) && a.JurisdictionId == jurisdictionId && a.AgencyId == agencyId)
+            .ToListAsync(cancellationToken);
+        var citations = citationIds.Count == 0 ? [] : await db.Citations.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+            .Where(c => citationIds.Contains(c.Id) && c.JurisdictionId == jurisdictionId && c.AgencyId == agencyId)
+            .ToListAsync(cancellationToken);
+
+        var seeds = arrests.Select(a => Times(a, settings)).Concat(citations.Select(c => Times(c, settings)))
+            .Where(t => t.PersonId is not null)
+            .ToList();
+        if (seeds.Count == 0)
+            return ([], []);
+
+        var people = seeds.Select(s => s.PersonId!.Value).Distinct().ToList();
+        var days = seeds.Select(s => (s.PersonId!.Value, s.Date)).ToHashSet();
+        var from = seeds.Min(s => s.Utc).AddDays(-2);
+        var to = seeds.Max(s => s.Utc).AddDays(2);
+        var peerArrests = await db.Arrests.AsNoTracking()
+            .Where(a => a.JurisdictionId == jurisdictionId && a.AgencyId == agencyId && a.NameId != null && people.Contains(a.NameId.Value)
+                        && a.ArrestedAt >= from && a.ArrestedAt <= to)
+            .ToListAsync(cancellationToken);
+        var peerCitations = await db.Citations.AsNoTracking()
+            .Where(c => c.JurisdictionId == jurisdictionId && c.AgencyId == agencyId && c.DefendantNameId != null && people.Contains(c.DefendantNameId.Value)
+                        && c.IssueDate >= from && c.IssueDate <= to)
+            .ToListAsync(cancellationToken);
+
+        return (
+            peerArrests.Where(a => Times(a, settings) is { Reportable: true } t && days.Contains((t.PersonId!.Value, t.Date))).Select(a => a.Id).ToList(),
+            peerCitations.Where(c => Times(c, settings) is { Reportable: true } t && days.Contains((t.PersonId!.Value, t.Date))).Select(c => c.Id).ToList());
     }
 
     /// <summary>When a record was made, as the report reads it, and whether it is reportable yet.</summary>
@@ -303,7 +351,7 @@ public static class NibrsArresteeLoader
     /// as DE 41 is derived.
     /// </summary>
     private static async Task<NibrsApprehension> WithNumberChecksAsync(
-        IApplicationDbContext db, Guid jurisdictionId, NibrsApprehension apprehension, NibrsArrestReport report, CancellationToken cancellationToken)
+        IApplicationDbContext db, Guid jurisdictionId, Guid agencyId, NibrsApprehension apprehension, NibrsArrestReport report, CancellationToken cancellationToken)
     {
         if (report.EffectiveKind == NibrsArrestReportKind.NotReportable)
             return apprehension;
@@ -315,11 +363,11 @@ public static class NibrsArresteeLoader
 
         var own = apprehension.Records.Select(r => r.Id).ToList();
         var arrestNumbers = await db.Arrests.AsNoTracking()
-            .Where(a => a.JurisdictionId == jurisdictionId && !own.Contains(a.Id) && a.ArrestNum.ToUpper().Replace("-", "") == key)
+            .Where(a => a.JurisdictionId == jurisdictionId && a.AgencyId == agencyId && !own.Contains(a.Id) && a.ArrestNum.ToUpper().Replace("-", "") == key)
             .Select(a => a.ArrestNum)
             .ToListAsync(cancellationToken);
         var citationNumbers = await db.Citations.AsNoTracking()
-            .Where(c => c.JurisdictionId == jurisdictionId && !own.Contains(c.Id) && c.CitationNum.ToUpper().Replace("-", "") == key)
+            .Where(c => c.JurisdictionId == jurisdictionId && c.AgencyId == agencyId && !own.Contains(c.Id) && c.CitationNum.ToUpper().Replace("-", "") == key)
             .Select(c => c.CitationNum)
             .ToListAsync(cancellationToken);
         var usedElsewhere = arrestNumbers.Concat(citationNumbers).Any(n => NibrsTransactionNumber.From(n).Value == value);
@@ -328,7 +376,7 @@ public static class NibrsArresteeLoader
         if (report.EffectiveKind == NibrsArrestReportKind.GroupB)
         {
             var incidentNumbers = await db.Incidents.AsNoTracking()
-                .Where(i => i.JurisdictionId == jurisdictionId && i.IncidentNum.ToUpper().Replace("-", "") == key)
+                .Where(i => i.JurisdictionId == jurisdictionId && i.AgencyId == agencyId && i.IncidentNum.ToUpper().Replace("-", "") == key)
                 .Select(i => i.IncidentNum)
                 .ToListAsync(cancellationToken);
             isIncidentNumber = incidentNumbers.Any(n => n.Trim().ToUpperInvariant() == value);

@@ -7,6 +7,9 @@ namespace Modules.Records.Application.Names.Commands.ResolveNameProposedUpdate;
 
 public sealed class ResolveNameProposedUpdateHandler : IRequestHandler<ResolveNameProposedUpdateCommand>
 {
+    /// <summary>The refusal of a proposal that is not there, or not in the jurisdiction: the HTTP API answers it as a 404.</summary>
+    public const string NotFoundMessage = "Proposed update not found.";
+
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
 
@@ -20,7 +23,7 @@ public sealed class ResolveNameProposedUpdateHandler : IRequestHandler<ResolveNa
     {
         var proposal = await _dbContext.NameProposedUpdates
             .FirstOrDefaultAsync(p => p.Id == request.ProposalId, cancellationToken)
-            ?? throw new InvalidOperationException("Proposed update not found.");
+            ?? throw new InvalidOperationException(NotFoundMessage);
         var userId = _tenantProvider.GetUserId();
 
         if (request.Applied)

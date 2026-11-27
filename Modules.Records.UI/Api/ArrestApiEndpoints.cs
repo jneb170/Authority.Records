@@ -12,6 +12,7 @@ using Modules.Records.Application.Arrests.Commands.RenewArrestLock;
 using Modules.Records.Application.Arrests.Commands.RestoreArrest;
 using Modules.Records.Application.Arrests.Commands.SoftDeleteArrest;
 using Modules.Records.Application.Arrests.Commands.TakeOverArrestLock;
+using Modules.Records.Application.Arrests.Queries.GetArrestActions;
 using Modules.Records.Application.Arrests.Queries.GetArrestById;
 using Modules.Records.Application.Arrests.Queries.GetArrestByRecordNumber;
 using Modules.Records.Application.Arrests.Queries.GetArrestsByIncident;
@@ -42,7 +43,8 @@ namespace Modules.Records.UI.Api;
 /// see <see cref="WallClockDateTimeJsonConverter"/>. An arrest's incidents are linked and unlinked through the save, as
 /// on the page, which does so under the arrest's lock: the stand-alone link commands, which check neither the lock nor
 /// the arrest's status, are not exposed.</para>
-/// <para>A deleted arrest leaves the arrest read model, so every route but restore answers 404 for it.</para>
+/// <para>A deleted arrest leaves the arrest read model, so every route but restore answers 404 for it, and <c>actions</c> but for a
+/// caller who may restore it.</para>
 /// <para>The arrestee snapshot's SSN is masked in every answer (<c>***-**-1234</c>); a save that sends the mask back
 /// keeps the stored number.</para>
 /// </remarks>
@@ -75,6 +77,9 @@ public static class ArrestApiEndpoints
         arrests.MapPost("/{id:guid}/restore", RestoreAsync).Produces<ArrestDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Restore a deleted arrest");
 
+        arrests.MapGet("/{id:guid}/actions", GetActionsAsync).Produces<ArrestActionsDto>()
+            .WithSummary("What you may do with the arrest now: each lifecycle action, allowed or with the refusal its command would give")
+            .WithDescription("Each action is { allowed, code, reason }, as for incidents (GET /incidents/{id}/actions).");
         arrests.MapPost("/{id:guid}/open", OpenAsync).Produces<ArrestDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Open a draft arrest");
         arrests.MapPost("/{id:guid}/finalize", FinalizeAsync).Produces<ArrestDto>().Produces(StatusCodes.Status204NoContent)
@@ -133,6 +138,11 @@ public static class ArrestApiEndpoints
             parameters.PageSize ?? ListPaging.DefaultPageSize), ct);
         return page with { Items = page.Items.Select(ApiSnapshots.Mask).ToList() };
     }
+
+    private static async Task<IResult> GetActionsAsync(Guid id, ISender sender, CancellationToken ct) =>
+        await sender.Send(new GetArrestActionsQuery(id), ct) is { } actions
+            ? TypedResults.Ok(actions)
+            : ApiProblems.NotFound("arrest");
 
     private static async Task<IResult> GetAsync(Guid id, ISender sender, CancellationToken ct) =>
         await sender.Send(new GetArrestByIdQuery(id), ct) is { } arrest
@@ -220,7 +230,7 @@ public static class ArrestApiEndpoints
     private static Task<IResult> TakeOverLockAsync(Guid id, TakeOverRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
         ApiRecordWrites.SendAsync(new TakeOverArrestLockCommand(id, request.Reason ?? string.Empty, request.ExpectedHolderUserId), Locked(id, sender), sender, users, user, ct);
 
-    private static LockedRecord Locked(Guid id, ISender sender) => new(LockableRecord.Arrest, id, async ct =>
+    internal static LockedRecord Locked(Guid id, ISender sender) => new(LockableRecord.Arrest, id, async ct =>
         await sender.Send(new GetArrestByIdQuery(id), ct) is { } arrest
             ? new LockState(arrest.IsLocked, arrest.LockedByUserId)
             : null);

@@ -1,7 +1,7 @@
 // The narratives card mounted with the API replaced: the paths where typed text could be lost or the report's keys
 // could act on the report from inside a narrative (Documents/specs/web-incidents.md, "Narratives").
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { ApiProblem } from '../api/problems';
@@ -207,7 +207,8 @@ describe('NarrativesSection lock take-over', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Take over and edit' }));
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(mock.takeOver).toHaveBeenCalledWith('Shift change');
+    // With the holder the dialog named, so the server refuses if someone else holds the lock by then.
+    expect(mock.takeOver).toHaveBeenCalledWith('Shift change', 'u2');
     const editor = screen.getByRole('form', { name: /Edit the narrative/ });
     const text = within(editor).getByRole('textbox', { name: /^Narrative/ });
     await waitFor(() => expect(text).not.toHaveAttribute('readonly'));
@@ -288,5 +289,68 @@ describe('NarrativesSection and the keyboard', () => {
     expect(reachedWindow).not.toHaveBeenCalledWith(expect.objectContaining({ key: 'Escape' }));
     expect(screen.getByRole('form', { name: /Edit the narrative/ })).toBeInTheDocument();
     window.removeEventListener('keydown', reachedWindow);
+  });
+});
+
+describe('NarrativesSection and its owner', () => {
+  function showFor(owner: Partial<Parameters<typeof NarrativesSection>[0]['owner']>) {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <NarrativesSection
+          owner={{
+            list: { queryKey: ['owners', 'o2', 'narratives'], queryFn: () => mock.list() as Promise<Narrative[]> },
+            add: mock.add,
+            mayWrite: true,
+            mayDelete: true,
+            isEditing: false,
+            onActivity: () => undefined,
+            noun: 'arrest',
+            ...owner,
+          }}
+          user={user}
+          settings={settings()}
+          addTitleId="new-narrative-title"
+          headingId="sec-narratives"
+        />
+      </QueryClientProvider>,
+    );
+  }
+
+  const hint = /Press Modify to add one\./;
+
+  it('says to press Modify only where the owner offers it and may add', async () => {
+    mock.list.mockResolvedValue([]);
+    showFor({ offersModify: true });
+    expect(await screen.findByText(hint)).toBeInTheDocument();
+  });
+
+  it('says nothing of Modify where the owner does not offer it', async () => {
+    mock.list.mockResolvedValue([]);
+    showFor({ offersModify: false });
+    expect(await screen.findByText('No narratives on this arrest yet.')).toBeInTheDocument();
+  });
+
+  it('says nothing of Modify where Modify would open no Add, whatever the owner offers', async () => {
+    mock.list.mockResolvedValue([]);
+    showFor({ offersModify: true, mayWrite: false });
+    expect(await screen.findByText('No narratives on this arrest yet.')).toBeInTheDocument();
+  });
+
+  it('follows mayWrite alone when the owner does not say', async () => {
+    mock.list.mockResolvedValue([]);
+    showFor({});
+    expect(await screen.findByText(hint)).toBeInTheDocument();
+  });
+
+  it('reads the list only where the owner allows it', async () => {
+    mock.list.mockResolvedValue([]);
+    showFor({ enabled: () => false });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(mock.list).not.toHaveBeenCalled();
+    // The control: the same owner allowing the read is read at once, so the gate above was the reason.
+    cleanup();
+    showFor({ enabled: () => true });
+    await waitFor(() => expect(mock.list).toHaveBeenCalled());
   });
 });

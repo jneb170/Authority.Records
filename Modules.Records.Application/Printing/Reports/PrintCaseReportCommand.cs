@@ -157,7 +157,9 @@ public sealed class PrintCaseReportHandler(
                 new ReportTable(["Filing", "Defendant", "Office", "Status", "Filed", "Decision"],
                     (filings?.Filings ?? []).OrderBy(f => f.Number).Select(f => (IReadOnlyList<string?>)[
                         f.Number.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                        f.DefendantName + (IsJuvenile(f.DefendantNameId) ? " (JUVENILE)" : ""), f.ProsecutorOffice,
+                        // A defendant name withheld from a reader who cannot read names is "Not shown", as other
+                        // prints say of a withheld value; the juvenile marking stays (1.7's rule).
+                        (f.DefendantName ?? "Not shown") + (IsJuvenile(f.DefendantNameId) ? " (JUVENILE)" : ""), f.ProsecutorOffice,
                         f.StatusLabel, f.FiledAtUtc is { } filed ? p.Time(filed) : null,
                         f.DecidedAtUtc is { } decided ? Join(p.Time(decided), f.DeclineReasonLabel) : null]).ToList(), "No filings."),
             ]));

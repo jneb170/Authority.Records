@@ -61,19 +61,26 @@ public static class IncidentNibrsSupport
     /// date, so a later change to the agency's zone cannot move it (#134). The agency's zone is read only
     /// for an incident the startup backfill has not reached.
     /// </summary>
-    public static async Task<DateTime?> IncidentLocalDateAsync(IApplicationDbContext db, Incident incident, CancellationToken cancellationToken)
+    public static async Task<DateTime?> IncidentLocalDateAsync(IApplicationDbContext db, Incident incident, CancellationToken cancellationToken) =>
+        (await IncidentLocalTimeAsync(db, incident, cancellationToken))?.Date;
+
+    /// <summary>
+    /// As <see cref="IncidentLocalDateAsync"/>, with the time of day: DE 3's hour is read from it (roadmap 1.2,
+    /// specification section 1).
+    /// </summary>
+    public static async Task<DateTime?> IncidentLocalTimeAsync(IApplicationDbContext db, Incident incident, CancellationToken cancellationToken)
     {
         if (incident.OccurredOn is not { } occurredUtc)
             return null;
 
         if (AgencyLocalTime.FromStored(occurredUtc, incident.OccurredOnOffsetMinutes, incident.TimeZoneId) is { } stored)
-            return stored.Local.Date;
+            return stored.Local;
 
         var zoneId = await db.AgencyConfigurations.AsNoTracking()
             .Where(c => c.AgencyId == incident.AgencyId && c.Key == ConfigurationKeys.TimeZoneId)
             .Select(c => c.Value)
             .FirstOrDefaultAsync(cancellationToken);
-        return ToAgencyDate(occurredUtc, AgencyTimeZone.FromConfigValue(zoneId));
+        return TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(occurredUtc, DateTimeKind.Utc), AgencyTimeZone.FromConfigValue(zoneId));
     }
 
     /// <summary>The agency-local calendar date of a UTC instant.</summary>

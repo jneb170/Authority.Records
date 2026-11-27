@@ -1,3 +1,4 @@
+using Modules.Records.Application.Incidents;
 using Modules.Records.Application.Nibrs.Arrestees;
 using Modules.Records.Domain.Common;
 using Modules.Records.Application.Names.Merging;
@@ -208,6 +209,10 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
                 .Where(l => l.CitationId == request.CitationId && incidentIdsToRemove.Contains(l.IncidentId))
                 .ToListAsync(cancellationToken);
 
+            // A link to a voided or archived incident stays (the conductor's ruling, IncidentLinkRules); only the links
+            // this save removes are asked about.
+            await IncidentLinkRules.EnsureLinksMayChangeAsync(_dbContext, linksToRemove.Select(l => l.IncidentId).ToList(), cancellationToken);
+
             foreach (var link in linksToRemove)
             {
                 link.Unlink(userId);
@@ -235,7 +240,11 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
                 .Select(l => l.IncidentId)
                 .ToListAsync(cancellationToken);
 
-            foreach (var incidentId in incidentIdsToAdd.Except(existingIncidentIds))
+            // Only the links this save adds: one already there to a voided or archived incident stays as it is.
+            var newIncidentIds = incidentIdsToAdd.Except(existingIncidentIds).ToList();
+            await IncidentLinkRules.EnsureLinksMayChangeAsync(_dbContext, newIncidentIds, cancellationToken);
+
+            foreach (var incidentId in newIncidentIds)
             {
                 _dbContext.IncidentCitationLinks.Add(
                     new IncidentCitationLink(jurisdictionId, incidentId, request.CitationId, userId));

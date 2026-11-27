@@ -1176,3 +1176,187 @@ what other decisions are needed: none block the sprint (theme pick, required che
   Admin screens) and Arrests (Home or Cases) after their final reports; board known-issues
   line for the SQLite table lock.
 - Board version 35 (04:18).
+
+## 2026-11-27 05:26 hourly check
+
+- 04:33 **Master red** (found by Persistence building `8ac99886`): `AgencyModulesTests.Switching_records_release_off_refuses_the_request_log_but_keeps_recording_pseudonyms` expected `UnauthorizedAccessException`, got `ModuleSwitchedOffException`. #331 (04:18) and #325 (04:22) were each green. **Fixed by the conductor in #323** (`285b127f`: the test asserts the module refusal; 13 of 13 locally), marked ready, in CI. Broadcast to all 18 sessions at 04:37. **Owed: merge #323 on green and broadcast "merge master".** The second deploy (triggered 04:24) will fail its Build & Test on this; **re-trigger the deploy after #323 merges.**
+- 04:28 #349 merged (Incidents web: Open/Close per `openNeedsApproval`/`closeNeedsApproval`; Add arrest off on voided and archived). Persistence: #338's guard caught a new circuit-shared holder from #319 (`AgencyDirectory`).
+- Suggested to Permissions: one shared theory over `ModuleCatalog.All` proving the switched-off refusal for every module.
+- 04:33 **#346 merged** (QA, `78edd198`): lists one item per line; three disposal-race fixes; failure report shows the test's page first; master's Accessibility runs one at a time (newest pending).
+- 04:34 **Names in React: FINAL REPORT** (#251, #260, #272, #287, #315, #337, #348 `23e4d7dd`). API gaps list (identifier search, aliases etc., description history, proposed updates, mugshot gallery, licence barcode, merge/unmerge, relationships) → API track (PR 12a/12b queued). Nit for the hook: second reset does not keep errors (sent to Incidents web).
+- 04:39 **New item: Cases in React** assigned to the Names (web) session (`session_01NCKqUhhB7KoNJ4f7ipo1UK`, Opus 5.5 high); API is #352 (draft). Spec `Documents/specs/web-cases.md` first.
+- 04:35 Permissions 4a is **#354** (draft): D30 deleted records, D31, D32 charges, D35 merge counts, D41 charge statute; it also carried the red-test fix (told to take master's after #323).
+- Remaining React choice for Arrests (web) after its final report: Home page in React.
+- 04:38 The Names (web) session declined a next item (its brief says report and stop). **New session: Cases in React**, `session_01NCKqUgWGFHs6AFLVD37AXR`, branch `claude/sprint-web-cases`, Opus 5.5 high; its brief allows a next item by message. (Correct the earlier note: Cases is NOT with the Names session.) New briefs should always say a next item may come by message.
+- 04:37 Warrants spec is **#355** (draft). **Conductor ruling:** `SealedWarrantNotice` default `RestrictedNotice` ("restricted warrant on file: do not release; contact the warrants unit", no details), alternative `Hidden`; my brief had pushed it to `Hidden`. For the owner's list. Asks of Names/Arrests/Citations screens kept in its spec as a PR 6 list; juvenile-subject question put to Permissions.
+- 04:40 Permissions added a theory over every switchable module in `ModuleCatalog.All` (refusal names the module) in 4a (#354).
+- 05:00 **#323 merged** (`9f6de4cd`): master green again after 38 minutes (04:22 to 05:00); the rule book on master now carries every rule to 02:30. Broadcast to all 19 sessions at 05:01 (merge master, push once). Branch fast-forwarded to master; a new state PR opens at the next push. **Deploy re-triggered at 05:00** on master `9f6de4cd` (the 04:24 run was cancelled); owed: memory sample to Persistence, checkpoint row on the board.
+- 04:45 Protection orders: an address-exposure hole (a correction removing a protected person exposed the shared address) found by its access review; on master in the application layer since #303, unreachable until #336. **Ruling: the fix goes into #336** (refuse to non-holders of `.confidential`; would-show check for holders; three flow tests). Neighbours checked (merge/unmerge keep party ids; termination etc. do not touch parties). Residual D11 accepted.
+- 04:45 `SelectField` overflow fix is on Incidents (web) #353 (`6bccb9f6`, component test + e2e).
+- 04:54 Cases in React spec is **#356**. API gaps sent to the cases API session; **approve/return-closure carry no request id or version** escalated as a defect for #352 or the PR right after; asked the Approval track whether incident review approve/return has the same shape.
+- 04:59 #354 (Permissions 4a) green and held for #323; now released. 4b started locally.
+- QA round 9 closed (11,382 tests, 0 failing, before the 04:22 break); round 10 at 05:15. Screening-sort flake parked (no failure message; 10 clean runs).
+- 05:02 **#351 merged** (Citations in React spec, `dc834e8d`). **Owner's list:** an issued citation: the domain skill says it is corrected through the court or a formal amendment, while the server allows an edit under the lock; the React screens will offer only an explicit "Correct issued citation…" step with a warning, never plain Modify, until the owner decides (gap 9). 15 API gaps with the citations session (most in its "citations to page parity" PR after #352). Next: list and record, read only.
+- Board to-do at the next update: owner's list gains (a) sealed-warrant notice default, (b) issued-citation correction rule, (c) known issue: SQLite table lock until the cutover; tracks: Names done, Cases in React (new session), Warrants spec #355, second deploy row.
+- 05:06 **#330 merged** (Audit 4b part 1, `01ae0fd0`): admin-service calls audited through proxies; tighter `RequestAuditCoverageTests` (Search/List text properties need `AuditRedact(FreeText)` or `AuditKeep`; List items implement `IAuditSubject`); output confirmation (`Prepared` to `Completed`); `UpdateAsync` returns a tuple. **Broadcast sent 05:08** to the server tracks. Unblocks 1.19 PR 3b. #338 (sweep) next, then Audit part 2 on top.
+- 05:05 Approval: incident review approve/return name the `reviewId` and refuse a stale one (`incident.review.stale`); two tests named. Closed.
+- Rule book to-do at the next push: add the tightened audit coverage rule, the admin-service registration, and "a switched-off module refuses with `ModuleSwitchedOffException`"; new briefs say a next item may come by message.
+- 05:21 **Second deploy succeeded** (run 45943165524, master `9f6de4cd`): db ready 16.16; App is up; `/health` Healthy at that revision; "Deploy check passed."; memory available 1120 MB (app 210 MiB, db 49 MiB, caddy 19). Sent to Persistence 05:23 as the second sample. Board version 36 (05:22) with the extra-deploy row, Names done, Cases in React, the owner's list rewritten (issued-citation correction; sealed-warrant default; pseudonyms 1.27; D37 and restricted grants; reasons in audit; network host; declined findings "more than 40, not recounted").
+- 05:09 #338 at `14e13d93` with #330 merged in, in CI. 05:10 #342 (API PR 15) pushed `f0c8c375`. API-1: PR 12a/12b/12c built and reviewed (names profile, photos/licence, merge/unmerge); identifier search (SID, FBI, local id, phone) added last on its list; arrests without `name.read` follow-up on a branch; same-pattern gaps: `GetReportPersonsHandler` (API slice F, with Data's pseudonym masking), case filing `NameOf` and `CitationDtoMapper` (citations session).
+- 05:15 NIBRS PR 5 is #359 (report status and resubmission; migration AddNibrsReportStates, data steps none). Gap passed to the read-model session: `NameLinkMovedDomainEvent` loses the incident id through the outbox (asked for a round-trip test over every event type).
+- 05:23 **#355 merged** (warrants spec, `b925d59e`): decisions D1 to D33 in the spec; sealed
+  warrants default `RestrictedNotice` (conductor's ruling); juvenile-subject question (D20)
+  pending with Permissions; PR 2 (the record) opening. 05:25 **#353 merged** (Incidents web,
+  `e336d27b`): `SelectField` popover scrolls; charge warning uses `/charges/in-effect`
+  (`chargesInEffectQuery`, `inEffectById` in `web/src/api/lookups.ts`). Arrests (web) asked to
+  switch `chargeInEffectOn` to it before its final report; its next item is Home in React
+  (brief owed at its final report).
+- **Sessions:** all active (every open PR updated within the hour); none failed. 19 running
+  tracks plus finished ones.
+- **`master`:** Build & Test green at `01ae0fd0` (#330); later merges running. CI: 16 in
+  progress, 2 queued.
+- **Open PRs (13):** #338 sweep (ready), #342 API PR 15 (ready), #354 Permissions 4a
+  (ready), #336 PO API, #339 property React, #340 read models, #344 vehicle 2b, #345
+  amendments screens, #352 cases API, #356 cases React spec, #357 arrests docs, #358 release
+  copies (1.19 PR 3a), #359 NIBRS report status.
+- **Rule book:** four rules added (Search and List requests declare their text; a
+  switched-off module refuses as the module; an approval names what it approves; a reason
+  is record content).
+- **Owed:** broadcast when #338 merges (architecture test for scoped context holders);
+  gate 2 hold when Persistence asks; Home in React brief to Arrests (web) at its final
+  report; 09:30 checkpoint deploy.
+
+## 2026-11-27 05:45 to 06:30: the sprint pauses
+
+At 05:45 UTC the owner said the account's usage would run out in about two hours and not
+return for a few days. Every session draws on that budget, so I stopped the sprint cleanly
+rather than let it stop mid-merge:
+
+- 05:43 The PostgreSQL cutover notice had just gone to every track. **Withdrawn at 05:48:**
+  #362 (1.6D PR 6) does not merge in this window, because nobody would be here to watch the
+  demo for days after a cutover. The hold never started. Migrations stay as two sets.
+- 05:48 Pause notice to all eighteen sessions: start nothing new; a PR that is green with
+  its review ended may merge until 06:30; everything else is pushed as a draft with a
+  "Resume here" section at the top of its body; unsubscribe from PR activity, delete
+  reminders, one final message, stop.
+- 06:30 Merging stops. This PR restores deploy-on-merge in `deploy.yml`, marks the sprint
+  paused in `CLAUDE.md` and the rule book, and merges last, so its push is the final deploy.
+
+Notes held since the 05:26 check:
+
+
+- 05:28 **#342 merged** (API PR 15, `3c4c0e91`): POST searches for incidents, arrests, names, locations (typed text in the body, masked in audit); `excludeVoidedAndArchived` and exact-number ranking on the incident search; lock take-over needs `records.read`. **Web item assigned to Arrests (web)** after its final report: one PR moving typed search text out of URLs across the four areas, pickers send `excludeVoidedAndArchived`, plus the charge warning via `chargesInEffectQuery`; then Home in React.
+- 05:28 **#338 merged** (1.6D sweep, `0c59668d`): `ScopedContextHolderTests` in Build & Test; admin services on per-call leases; PostgreSQL smoke on master pushes and non-web PRs only. **Broadcast sent 05:32** to the server tracks. Rule book to-do: the worded rule (in the scratchpad `ctx.txt`). **PR 6 (cutover)** opening as a draft; gate 2 request to come.
+- #360 is the open state/rule-book PR (draft, CI cancelled, unsubscribed).
+- 05:30 Read-model session: `DomainEvent.AggregateId` and `AggregateVersion` had internal setters, so every redelivered event lost `AggregateVersion` and 152 of 156 types lost `AggregateId`; fixed with `[JsonInclude]` in #340 (`af53c8cd`), with `DomainEventRoundTripTests` over every event type. No current handler affected. #340 on review round 5.
+- 05:31 QA round 10: master's one-at-a-time crawl works (a "cancelled" master crawl run is the intended skip). New intermittent red: `incident-review.spec` (both tests) when seeded draft 10007 is still locked by an earlier test's visitor ("Someone else is editing this report", 409); QA sent the Approval track the fix (each review test creates its own draft). Re-run rule applies. Picker mechanism still unnamed (no red picker run since #320).
+- 05:39 **#336 merged** (protection orders over HTTP, `bf802ad8`), with the address fix
+  (D11): a correction that removes a protected person or place with confidential details
+  needs `.confidential`, and no correction may show a withheld address.
+- 05:40 Cases API (#352): closure approve and return now name the request
+  (`Case.EnsurePendingRequestIs`, 409 `concurrency`), in the domain and over HTTP.
+- 05:40 Incidents (web): the "switched off for this agency" screen is built and tested
+  locally (`requireRead(user, permission, module?)`, `NotFoundScreen`).
+
+## 2026-11-27 14:20 to 15:20: one more hour
+
+The owner had about an hour of usage left and asked for work that could stop gracefully,
+with few sessions. Three sessions each took one piece that was already reviewed and needed
+only a merge with master and a CI round. The owner approved "merge when clean"; I merged
+them myself, one at a time, each green on a head that held current master (for #373, whose
+checks predated #365, a local trial merge with typecheck, lint and the 831 web tests, since
+#365 changed no server code):
+
+- 14:47 **#365** Citations in React, the list and the record, read only (`2db45028`).
+- 14:52 **#373** API 12a to 12c and the arrests fix (`410081c0`).
+- 15:17 **#352** the cases API, with the unreviewed citations parity commit taken off
+  first (`245a015c`).
+
+Each merge deployed. The sprint stays paused; the three sessions unsubscribed and stopped.
+Left parked on purpose: #354's re-land (it shares a branch with the unreviewed 4b, #375),
+#344 and #340 (reviews that would not fit), and the cutover (#362).
+
+## Paused: how to pick the sprint up
+
+**Rules while paused:** `CLAUDE.md` and the `ship` skill, unchanged. No PR merges itself.
+`master` is demo-ready and a push to it deploys. Only the owner restarts the sprint; to do
+so, re-gate `Publish Image` and `Deploy to Lightsail` on `workflow_dispatch` (see commit
+`67abe927`), restore the "Sprint in progress" section of `CLAUDE.md`, and remove the
+"Paused" banner from the rule book.
+
+**Every open draft PR carries a "Resume here" section at the top of its body.** Start a
+track again by opening a session on its branch and pointing it at that note and at
+`Documents/sprint-2026-11.md`. Model and effort follow `CLAUDE.md` ("Suggesting next
+steps"); the table gives what each track ran on.
+
+| Track | Branch | Ran on | Where it stands |
+|---|---|---|---|
+| 1.6D PostgreSQL | `claude/sprint-postgres-16d-2` | Opus 5.5 `xhigh` | **Draft #362, the cutover**, at `75979cd`: all review fixes in, master merged at `bf802ad8`; its note has the rehearsal, gate 1's evidence, the open items, and the exact cutover and rollback steps. Do it first on return, with a session watching; it holds every model-changing PR for 1.5 to 2 hours. First small thing before it: drop `Cache=Shared` (never built) |
+| 1.25 API | `claude/sprint-api-125` | Opus 5.5 `xhigh` | Merged through #364 (allowed actions) and **#373** (14:52 on the extra hour: 12a name profile, 12b photos and licence scan, 12c name index tools, arrests without `name.read`). Nothing parked. Left: identifier search, slices F and G (all four of G's admin areas are this track's), the amend action |
+| 1.25 citations and cases | `claude/sprint-api-125-citations` | Opus 5.5 `xhigh` | Citations (#296) and **cases, 36 routes (#352, 15:17 on the extra hour)** merged. The citations parity work (1.25 PR 11a: built and tested, not reviewed) was taken off #352 and is in the branch's history as `2b1d1a70`, reverted by `6302e4b1`: reapply it as its own PR. Also left: the Cases web gaps 1, 2 and 4 (`GET /cases/choices`, the certification sentence, allowed steps) |
+| 1.3 Permissions | `claude/sprint-permissions-13` | Opus 5.5 `xhigh` | Through #331 merged. **#354 (PR 4a: deleted records hidden, charges per agency) merged at 06:21 and was reverted in #360**: on master it failed three tests against #359 and #364 (below). To land it again: revert the revert commit on a branch, fix those three, one review. **Draft #375** (PR 4b: juvenile restriction, access grants, the Visibility filter, two additive migrations) builds on 4a; full suite not run on the pushed head. Settled with Warrants: a warrant is never hidden as juvenile, and `warrant.confidential` follows D27 |
+| 1.4 Audit | `claude/sprint-audit-14` | Opus 5.5 `xhigh` | #330 merged. **Draft #369** (account rows, `AuditingUserManager`, typed-reason scrub): full local suite passes, needs a fresh review. Then 4c (D18: coalesce admin reads, lookups as Reference, `SignInAuditRecorder` on a per-call lease) |
+| 1.2 NIBRS | `claude/sprint-nibrs-12` | Opus 5.5 `xhigh` | #275, #329, #334, #359 merged; nothing parked. Left: PR 6 (HTTP API, split 6a and 6b), PRs 7 and 8 (Blazor, demo data, docs), PR 9 (React queue); after #340, track `NameLinkMovedDomainEvent` on redelivery |
+| 1.19 Records release | `claude/sprint-release-119` | Opus 5.5 `xhigh` | #325 and #358 merged. **Draft #372** (PR 3b, issue): both reviews fixed, security pass not finished, one migration to regenerate. Then PRs 4 to 6 and the 1.7 case packet PDF under `/api/v1` |
+| 1.1 Report approval | `claude/sprint-approval-11` | Opus 5.5 `xhigh` | #333 and #345 merged (with the own-draft fix for `incident-review.spec`). **Draft #374** (PR 3c, enforcement): built and tested locally, not reviewed, no migration. Not started: PRs 6, 7, 8 |
+| 1.9 Vehicle index | `claude/sprint-vehicle-19` | Opus 5.5 `xhigh` | #313 merged. **Draft #344**: PR 2b (matching and search) reviewed and green at `d857ccb3`, but it conflicts with master in the roadmap's 1.9 and 1.10 rows; PR 3 (owners and status history, with a migration) is pushed on the same branch after it, not reviewed |
+| 1.10 Property index | `claude/sprint-property-110` | Opus 5.5 `xhigh` | **Done** with #339 (React screens). **Draft #371**, the VehicleId follow-up (D24): both reviews fixed; needs a master merge, migration regeneration and one CI round, then tell 1.9 |
+| 1.16 Warrants | `claude/sprint-warrants-116` | Opus 5.5 `xhigh` | Spec merged (#355). **Draft #363** at `35d43e21`: PR 2 (reviewed) plus PR 3 (history, worklist, demo warrants; not reviewed, 9 open access and audit findings in the note). Before it merges: the module switched off for the demo agency. Then PRs 4 to 6 |
+| 1.18 Protection orders | `claude/sprint-protection-orders-118` | Opus 5.5 `xhigh` | Server and API merged (#336). **Draft #367**: React 5a, 5b, 5c; typecheck, lint and unit tests pass; CI, e2e and the security review have not run |
+| Read models | `claude/sprint-dispatch-cancel` | Opus 5.5 `xhigh` | **Draft #340** at `3686a7df`: five review rounds, full suite green locally; needs one review of the last commit, a master merge, then merge and tell NIBRS. The note holds PR B's design (`ContentVersion`) and the projections still to convert |
+| Incidents in React | `claude/sprint-web-incidents` | Opus 5.5 `high` | #353 and #361 merged. **Draft #370**: the 'switched off for this agency' screen, tested locally, no CI or review yet. Left: PR 5 (people, arrests, citations on the report), PR 6 (NIBRS segments, `xhigh`), two `formRefresh` items, final docs |
+| Arrests in React | `claude/sprint-web-arrests` | Opus 5.5 `high` | **Done**; #357 and #366 merged, nothing parked. Queued in #366's note: typed search text out of URLs (uses #342), Home in React, adopting #361's flags (Sonnet 5.5 `medium`) |
+| Citations in React | `claude/sprint-web-locations` | Opus 5.5 `high` | Spec (#351) and **the list and the record, read only (#365, 14:47 on the extra hour)** merged. Left: the next slices in `Documents/specs/web-citations.md`; its `burstGapMs` fix for search history is worth adopting on the arrests list |
+| Cases in React | `claude/sprint-web-cases` | Opus 5.5 `high` | **Draft #356** holds the spec and all the React work (read screens reviewed; steps, work log and filings not), stacked on #352's branch: it must not merge as it stands. #352 is on master now, so the next step is ready: cherry-pick four PRs (spec, read, steps and work log, filings) and adopt #361's `offersModify` and #370's `requireRead` |
+| QA | `claude/sprint-qa` | Opus 5.5 `high` | Ten rounds; #320, #341, #346 merged. **Draft #368** is the resume note (`Documents/specs/qa-resume-2026-11-27.md`): the four intermittent failures with next steps, and the multi-user run commands |
+| Finished |  |  | 1.26 settings, 1.10 property, Names, Locations and Arrests in React, the shell, flaky fixes, charge rows, lock take-over, 1.7 |
+
+**Open pull requests at 15:20 UTC**, after the extra hour. None merges without the owner:
+
+| PR | State | Branch | Title |
+|---|---|---|---|
+| #375 | draft | `claude/sprint-permissions-13` | Juvenile records seen only by who qualifies or took part (1.3, PR 4b, work in progress) |
+| #374 | draft | `claude/sprint-approval-11` | Enforce amendments after approval, and ask why when a plain lock is refused (1.1, PR 3c, parked) |
+| #372 | draft | `claude/sprint-release-119` | Issue release copies: drawn, stored as issued and logged (1.19 PR 3b) |
+| #371 | draft | `claude/sprint-property-110` | Property items name their vehicle record (1.9 D24, property side) [parked] |
+| #370 | draft | `claude/sprint-web-incidents` | Web: a switched-off module says so instead of "Page not found" |
+| #369 | draft | `claude/sprint-audit-14` | Audit every account change, refused password changes, and typed reasons on change rows (1.4, PR 4b part 2) |
+| #368 | draft | `claude/sprint-qa` | QA: where to resume after the sprint pause |
+| #367 | draft | `claude/sprint-protection-orders-118` | Protection orders in React: list, order page, entry and correction, confidential details, history actions (1.18 PR 5, draft) |
+| #363 | draft | `claude/sprint-warrants-116` | Warrants (1.16 PR 2 and PR 3 in progress): the warrant record and its history (parked) |
+| #362 | draft | `claude/sprint-postgres-16d-2` | 1.6D PR 6: cut the demo over to PostgreSQL |
+| #356 | draft | `claude/sprint-web-cases` | Cases in React: spec and work in progress (parked at the sprint pause) |
+| #344 | draft | `claude/sprint-vehicle-19` | Add vehicle matching and search, with owners and status history parked on top (roadmap 1.9, PR 2b and PR 3) |
+| #340 | draft | `claude/sprint-dispatch-cancel` | Read models follow the record, not the event (PR A) |
+
+**Two things master needed after the freeze** (both in #360):
+
+1. `Front end` was red from #345 (06:07): its new test in `useRecordLock.test.ts` asserted a
+   take-over called with the reason alone, while the route also takes the holder. The
+   assertion now matches the test beside it.
+2. `Build & Test` was red from #354 (06:21), each PR green by itself: #354 met #359 and
+   #364 in `NibrsReportStatusFlowTests.A_deleted_arrests_report_is_deleted_only_by_a_reader_who_could_read_the_arrest`,
+   `DeletedRecordCatalogTests.Every_entity_with_a_soft_delete_flag_is_in_the_catalog` (the
+   new NIBRS report state is not in the catalog) and
+   `RecordActionsApiTests.ADeletedRecord_OffersOnlyItsRestore`. These are access-control
+   rules, and there was no budget left to fix and review them, so **#354 is reverted**:
+   master's code is the tree of `36e5ecc4`, the last commit whose `Build & Test` passed.
+
+**Known on the demo while paused** (from QA's last look at master):
+
+1. Very occasionally, under concurrent use, a request hangs for 30 seconds and fails
+   (SQLite shared-cache table lock). The cutover removes it; dropping `Cache=Shared` from
+   the connection string in the `Dockerfile` is the small fix if the cutover waits.
+2. In the React location picker, ArrowDown and Enter before results arrive can open "New
+   location".
+3. A switched-off module's React screen says "Page not found" until #370 merges. A visitor
+   sees it only if an administrator switches a module off.
+
+**Not started (tier 1):** 1.8 attachments, 1.11 evidence custody, 1.13 organization index,
+1.17 field interviews, 1.22 booking, the Admin screens in React, 1.27 pseudonyms on
+internal records.
+
+**For the owner:** the list on the status board (issued-citation corrections, sealed
+warrants' default, 1.27, restricted grants under D37, typed reasons in audit, the declined
+review findings, and turning "require conversation resolution" and "require branches to be
+up to date" back on).

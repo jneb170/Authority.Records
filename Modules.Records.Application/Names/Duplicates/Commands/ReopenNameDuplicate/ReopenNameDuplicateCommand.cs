@@ -8,5 +8,5 @@ namespace Modules.Records.Application.Names.Duplicates.Commands.ReopenNameDuplic
 /// Puts a pair marked "not the same" back on the duplicate queue, for a decision made in error.
 /// </summary>
 [RequiresPermission(Permissions.NameMerge)]
-[Audited(AuditKind.Change)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.NameDuplicate, SubjectKey = nameof(CandidateId))]
 public sealed record ReopenNameDuplicateCommand(Guid CandidateId) : IRequest;

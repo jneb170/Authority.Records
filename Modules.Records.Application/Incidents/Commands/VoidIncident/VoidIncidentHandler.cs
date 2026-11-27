@@ -1,3 +1,4 @@
+using Modules.Records.Application.Common.Actions;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -6,7 +7,7 @@ using Modules.Records.Domain.Abstractions;
 
 namespace Modules.Records.Application.Incidents.Commands.VoidIncident;
 
-public sealed class VoidIncidentHandler : IRequestHandler<VoidIncidentCommand>
+public sealed class VoidIncidentHandler : IRequestHandler<VoidIncidentCommand>, ITransitionCheck<VoidIncidentCommand>
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
@@ -22,7 +23,13 @@ public sealed class VoidIncidentHandler : IRequestHandler<VoidIncidentCommand>
         _modificationContext = modificationContext;
     }
 
-    public async Task Handle(VoidIncidentCommand request, CancellationToken cancellationToken)
+    public Task Handle(VoidIncidentCommand request, CancellationToken cancellationToken) => RunAsync(request, save: true, cancellationToken);
+
+    /// <summary>Every check the command makes, and the transition on the loaded record, without saving (1.25 PR 10).</summary>
+    Task ITransitionCheck<VoidIncidentCommand>.CheckAsync(VoidIncidentCommand request, CancellationToken cancellationToken) =>
+        RunAsync(request, save: false, cancellationToken);
+
+    private async Task RunAsync(VoidIncidentCommand request, bool save, CancellationToken cancellationToken)
     {
         var incident = await _dbContext.Incidents
             .FirstOrDefaultAsync(i =>
@@ -35,6 +42,9 @@ public sealed class VoidIncidentHandler : IRequestHandler<VoidIncidentCommand>
         var lockTimeout = await LockTimeoutResolver.ResolveAsync(
             _dbContext, _tenantProvider.GetAgencyId(), cancellationToken);
         incident.Void(request.Reason, _modificationContext, lockTimeout);
+
+        if (!save)
+            return;
 
         await _dbContext.SaveChangesAsync(cancellationToken);
     }

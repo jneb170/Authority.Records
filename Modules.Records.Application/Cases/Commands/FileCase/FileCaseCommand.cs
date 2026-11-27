@@ -72,7 +72,7 @@ public sealed class FileCaseHandler(
             items.Refs, checklistBlocks, userId, now);
 
         var packet = await FilingPacketBuilder.BuildAsync(
-            db, directory, users, caseRecord, filing, disclosure, items, userId, now, cancellationToken);
+            db, directory, users, currentUser, caseRecord, filing, disclosure, items, userId, now, cancellationToken);
         db.CaseFilingPackets.Add(filing.StorePacket(disclosure.Number, packet.Serialize(), now));
 
         await CaseFilingSupport.SaveAsync(db, cancellationToken);

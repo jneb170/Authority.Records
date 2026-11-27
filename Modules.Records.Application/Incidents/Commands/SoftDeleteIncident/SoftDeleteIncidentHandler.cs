@@ -1,3 +1,4 @@
+using Modules.Records.Application.Common.Actions;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -6,7 +7,7 @@ using Modules.Records.Domain.Abstractions;
 
 namespace Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
 
-public sealed class SoftDeleteIncidentHandler : IRequestHandler<SoftDeleteIncidentCommand>
+public sealed class SoftDeleteIncidentHandler : IRequestHandler<SoftDeleteIncidentCommand>, ITransitionCheck<SoftDeleteIncidentCommand>
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
@@ -22,7 +23,13 @@ public sealed class SoftDeleteIncidentHandler : IRequestHandler<SoftDeleteIncide
         _modificationContext = modificationContext;
     }
 
-    public async Task Handle(SoftDeleteIncidentCommand request, CancellationToken cancellationToken)
+    public Task Handle(SoftDeleteIncidentCommand request, CancellationToken cancellationToken) => RunAsync(request, save: true, cancellationToken);
+
+    /// <summary>Every check the command makes, and the transition on the loaded record, without saving (1.25 PR 10).</summary>
+    Task ITransitionCheck<SoftDeleteIncidentCommand>.CheckAsync(SoftDeleteIncidentCommand request, CancellationToken cancellationToken) =>
+        RunAsync(request, save: false, cancellationToken);
+
+    private async Task RunAsync(SoftDeleteIncidentCommand request, bool save, CancellationToken cancellationToken)
     {
         var incident = await _dbContext.Incidents
             .FirstOrDefaultAsync(i =>
@@ -35,6 +42,9 @@ public sealed class SoftDeleteIncidentHandler : IRequestHandler<SoftDeleteIncide
         var lockTimeout = await LockTimeoutResolver.ResolveAsync(
             _dbContext, _tenantProvider.GetAgencyId(), cancellationToken);
         incident.Delete(_modificationContext, lockTimeout);
+
+        if (!save)
+            return;
 
         await _dbContext.SaveChangesAsync(cancellationToken);
     }
