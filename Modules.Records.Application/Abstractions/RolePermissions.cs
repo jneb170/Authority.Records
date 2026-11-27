@@ -43,7 +43,10 @@ public static class RolePermissions
         new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal)
         {
             [RoleNames.Super] = Set(Permissions.SuperAuditRead, Permissions.SuperJurisdictions),
-            [RoleNames.Admin] = Set([.. Reads, .. Writes, .. Supervision, .. Administration, Permissions.NameMerge, Permissions.CaseWork, Permissions.RecordsExport]),
+            // Every agency permission another default role holds, but the restricted-access ones (RestrictedAccess): the
+            // agency administrator gives users their roles, and may give only what they hold (D37).
+            [RoleNames.Admin] = Set([.. Reads, .. Writes, .. Supervision, .. Administration, Permissions.NameMerge, Permissions.CaseWork, Permissions.RecordsExport,
+                Permissions.ProtectionOrderWrite]),
             [RoleNames.Command] = Set([.. Reads, Permissions.AuditRead, Permissions.RecordsExport]),
             [RoleNames.Supervisor] = Set([.. Reads, .. Writes, .. Supervision, Permissions.NameMerge, Permissions.CaseWork, Permissions.RecordsExport,
                 Permissions.ProtectionOrderWrite]),
@@ -65,6 +68,14 @@ public static class RolePermissions
         {
             [RoleNames.Admin] = Set(Permissions.AdminUsers, Permissions.AdminRoles),
         };
+
+    /// <summary>
+    /// The restricted-access permissions (roadmap 1.3, D27): they open records or details the rest of the agency may not
+    /// see, so the agency administrator does not hold them by default, and who may give a role that holds them follows
+    /// D27's separation of user administration from restricted access (<c>UserRoleAssignmentRule</c>). A track that adds
+    /// such a permission adds it here.
+    /// </summary>
+    public static readonly IReadOnlySet<string> RestrictedAccess = Set(Permissions.ProtectionOrderConfidential);
 
     /// <summary>The permissions <paramref name="role"/> holds by default; none for an unknown role.</summary>
     public static IReadOnlySet<string> For(string role)
