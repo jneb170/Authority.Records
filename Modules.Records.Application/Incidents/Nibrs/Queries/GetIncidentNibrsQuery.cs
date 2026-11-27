@@ -30,7 +30,8 @@ public sealed record IncidentNibrsDto(
     IReadOnlyList<NibrsFinding> Findings,
     IReadOnlyList<IncidentChargeNibrs> Charges,
     IncidentNibrsAdministrativeDto Administrative,
-    IReadOnlyList<IncidentArresteeDto> Arrestees)
+    IReadOnlyList<IncidentArresteeDto> Arrestees,
+    IncidentNibrsTexasDto? Texas = null)
 {
     public int ErrorCount => Findings.Count(f => f.Severity == NibrsFindingSeverity.Error);
     public int WarningCount => Findings.Count(f => f.Severity == NibrsFindingSeverity.Warning);
@@ -71,6 +72,20 @@ public sealed record IncidentNibrsAdministrativeDto(
     public string? ExceptionalClearanceLabel =>
         ExceptionalClearance is null ? null : NibrsCodes.ClearedExceptionally.Describe(ExceptionalClearance);
 }
+
+/// <summary>
+/// The Texas DPS addendum on the incident (roadmap 1.2), for an agency whose state has it; null
+/// otherwise, even when Texas data is stored from before a change of state.
+/// </summary>
+/// <param name="FamilyViolence">Segment 8's indicator: derived, overridden, and why.</param>
+/// <param name="SexualAssault">Segment 9's lines.</param>
+/// <param name="OffersSexualAssault">The screen shows the Segment 9 editor: the incident has 11A to 11D, 370 or 64A, or already has a line.</param>
+public sealed record IncidentNibrsTexasDto(
+    TexasFamilyViolenceIndicator FamilyViolence,
+    IReadOnlyList<IncidentTexasSexOffenseDto> SexualAssault,
+    bool OffersSexualAssault);
+
+public sealed record IncidentTexasSexOffenseDto(Guid Id, string Label, TexasSexOffenseLine Line);
 
 public sealed record IncidentOffenseDto(Guid Id, string OffenseCode, string OffenseName, string CrimeAgainst, IncidentOffenseDetails Details);
 
@@ -181,8 +196,16 @@ public sealed class GetIncidentNibrsHandler(IApplicationDbContext db, ITenantPro
             incident.ExceptionalClearanceDate,
             ClearedByArrest: offenses.Count > 0 && context.ArresteeList.Count > 0);
 
+        IncidentNibrsTexasDto? texas = null;
+        if (context.State.HasTexasNibrsAddendum)
+        {
+            var lines = incident.TexasSexOffenses.Select(l => new IncidentTexasSexOffenseDto(l.Id, l.Label, l.Line)).ToList();
+            var offers = lines.Count > 0 || incident.Offenses.Any(o => o.OffenseCode is "11A" or "11B" or "11C" or "11D" or "370" or "64A");
+            texas = new IncidentNibrsTexasDto(TexasFamilyViolence.Evaluate(incident), lines, offers);
+        }
+
         return new IncidentNibrsDto(incident.Id, offenses, victims, offenders, findings, charges, administrative,
-            NibrsArresteeViews.ForIncident(context.ArresteeList, reader));
+            NibrsArresteeViews.ForIncident(context.ArresteeList, reader), texas);
     }
 
     private static string Period(IncidentChargeNibrs charge) => (charge.EffectiveFrom, charge.EffectiveTo) switch

@@ -44,7 +44,9 @@ namespace Modules.Records.UI.Api;
 /// <item><term>422</term><description>Any other domain rule refusal (the domain's code, e.g.
 /// <c>incident.narrative.closed</c>), or a refusal the application layer raised with a message for the user. A link
 /// refused because of its incident (<c>incident.link.voided</c>, <c>incident.link.archived</c>) also carries
-/// <c>incidentId</c> and <c>incidentRecordNumber</c>.</description></item>
+/// <c>incidentId</c> and <c>incidentRecordNumber</c>. A citation that cannot be issued yet is
+/// <c>citation.issue.incomplete</c>, with the <c>problems</c> that block it (each a <c>code</c> and a
+/// <c>message</c>).</description></item>
 /// <item><term>429</term><description>The per-visitor demo quota (<c>demo-limit</c>) or the sign-in rate limit
 /// (<c>rate-limited</c>).</description></item>
 /// <item><term>500</term><description>Anything else (<c>server-error</c>), logged with the trace id.</description></item>
@@ -165,6 +167,11 @@ public static class ApiProblems
         // (A takeover the agency's LockTakeoverRoles does not allow is an UnauthorizedAccessException: a 403.)
         DomainException { Code: LockTakeoverConflictCode } lost =>
             Problem(StatusCodes.Status409Conflict, lost.Code, "Record lock", lost.Message),
+
+        // What keeps a citation from being issued, as the page lists it (spec decision 11).
+        CitationNotReadyToIssueException incomplete => Problem(StatusCodes.Status422UnprocessableEntity, incomplete.Code,
+            "Citation not ready to issue", incomplete.Message,
+            new Dictionary<string, object?> { ["problems"] = incomplete.Problems }),
 
         // The agency's configuration changed between an import's preview and the import: preview again.
         DomainException { Code: ConfigurationChangedCode } changed =>

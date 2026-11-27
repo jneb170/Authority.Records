@@ -59,6 +59,18 @@ public static class ApiRecords
         return arrest.GetProperty("id").GetGuid();
     }
 
+    /// <summary>A citation not yet issued, dated 14:30 on 20 Nov 2026 by the agency's clock; its id.</summary>
+    public static async Task<Guid> CreateCitationAsync(ApiClient client, string description = "Speeding", IReadOnlyList<long>? incidentRecordNumbers = null)
+    {
+        var citation = await JsonAsync(await client.PostAsync("/api/v1/citations", new
+        {
+            description,
+            issueDate = "2026-11-20T14:30:00",
+            incidentRecordNumbers,
+        }), HttpStatusCode.Created);
+        return citation.GetProperty("id").GetGuid();
+    }
+
     /// <summary>
     /// A draft incident with what the agency's default <c>IncidentRequiredFields</c> asks for before it is opened or
     /// closed (when it occurred, a location and a narrative), saved under the lock and released; its id.

@@ -3612,6 +3612,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                     b.Property<int>("Status")
                         .HasColumnType("int");
 
+                    b.Property<bool?>("TexasFamilyViolenceOverride")
+                        .HasColumnType("bit");
+
                     b.Property<string>("TimeZoneId")
                         .HasMaxLength(64)
                         .HasColumnType("nvarchar(64)");
@@ -7253,6 +7256,105 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                                 .HasForeignKey("IncidentId");
                         });
 
+                    b.OwnsMany("Modules.Records.Domain.Entities.IncidentTexasSexOffense", "TexasSexOffenses", b1 =>
+                        {
+                            b1.Property<Guid>("Id")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<Guid>("AddedByUserId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<DateTime>("AddedOnUtc")
+                                .HasColumnType("datetime2");
+
+                            b1.Property<string>("BiasMotivations")
+                                .IsRequired()
+                                .HasMaxLength(15)
+                                .HasColumnType("nvarchar(15)");
+
+                            b1.Property<string>("Codes")
+                                .IsRequired()
+                                .HasMaxLength(30)
+                                .HasColumnType("nvarchar(30)");
+
+                            b1.Property<bool>("HasExtended")
+                                .HasColumnType("bit");
+
+                            b1.Property<Guid>("IncidentId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<string>("Injuries")
+                                .IsRequired()
+                                .HasMaxLength(10)
+                                .HasColumnType("nvarchar(10)");
+
+                            b1.Property<string>("LocationType")
+                                .HasMaxLength(2)
+                                .HasColumnType("nvarchar(2)");
+
+                            b1.Property<string>("OffenderAge")
+                                .HasMaxLength(4)
+                                .HasColumnType("nvarchar(4)");
+
+                            b1.Property<string>("OffenderEthnicity")
+                                .HasMaxLength(1)
+                                .HasColumnType("nvarchar(1)");
+
+                            b1.Property<string>("OffenderRace")
+                                .HasMaxLength(1)
+                                .HasColumnType("nvarchar(1)");
+
+                            b1.Property<int>("OffenderSequenceNumber")
+                                .HasColumnType("int");
+
+                            b1.Property<string>("OffenderSex")
+                                .HasMaxLength(1)
+                                .HasColumnType("nvarchar(1)");
+
+                            b1.Property<string>("OffenderSuspectedOfUsing")
+                                .IsRequired()
+                                .HasMaxLength(6)
+                                .HasColumnType("nvarchar(6)");
+
+                            b1.Property<string>("Relationship")
+                                .HasMaxLength(2)
+                                .HasColumnType("nvarchar(2)");
+
+                            b1.Property<string>("VictimAge")
+                                .HasMaxLength(4)
+                                .HasColumnType("nvarchar(4)");
+
+                            b1.Property<string>("VictimEthnicity")
+                                .HasMaxLength(1)
+                                .HasColumnType("nvarchar(1)");
+
+                            b1.Property<string>("VictimRace")
+                                .HasMaxLength(1)
+                                .HasColumnType("nvarchar(1)");
+
+                            b1.Property<int>("VictimSequenceNumber")
+                                .HasColumnType("int");
+
+                            b1.Property<string>("VictimSex")
+                                .HasMaxLength(1)
+                                .HasColumnType("nvarchar(1)");
+
+                            b1.Property<string>("Weapons")
+                                .IsRequired()
+                                .HasMaxLength(12)
+                                .HasColumnType("nvarchar(12)");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("IncidentId", "VictimSequenceNumber", "OffenderSequenceNumber")
+                                .IsUnique();
+
+                            b1.ToTable("IncidentTexasSexOffenses", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("IncidentId");
+                        });
+
                     b.OwnsMany("Modules.Records.Domain.Entities.IncidentVictim", "Victims", b1 =>
                         {
                             b1.Property<Guid>("Id")
@@ -7354,6 +7456,8 @@ namespace Shared.Infrastructure.Persistence.Migrations.SqlServer
                     b.Navigation("Offenses");
 
                     b.Navigation("Reviews");
+
+                    b.Navigation("TexasSexOffenses");
 
                     b.Navigation("Victims");
                 });

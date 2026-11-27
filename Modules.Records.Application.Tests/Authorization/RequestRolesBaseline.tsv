@@ -369,3 +369,7 @@ Modules.Records.Application.Nibrs.Arrestees.SetArrestLinkReportingCommand	Admin,
 Modules.Records.Application.Nibrs.Arrestees.SetCitationLinkReportingCommand	Admin,Investigator,Officer,Records,Supervisor	citations
 Modules.Records.Application.Nibrs.Arrestees.UpdateArrestNibrsCommand	Admin,Investigator,Officer,Records,Supervisor	arrests
 Modules.Records.Application.Nibrs.Arrestees.UpdateCitationNibrsCommand	Admin,Investigator,Officer,Records,Supervisor	citations
+Modules.Records.Application.Incidents.Nibrs.Commands.SetTexasFamilyViolenceCommand	Admin,Investigator,Officer,Records,Supervisor	incidents
+Modules.Records.Application.Incidents.Nibrs.Commands.AddTexasSexOffenseCommand	Admin,Investigator,Officer,Records,Supervisor	incidents
+Modules.Records.Application.Incidents.Nibrs.Commands.UpdateTexasSexOffenseCommand	Admin,Investigator,Officer,Records,Supervisor	incidents
+Modules.Records.Application.Incidents.Nibrs.Commands.RemoveTexasSexOffenseCommand	Admin,Investigator,Officer,Records,Supervisor	incidents

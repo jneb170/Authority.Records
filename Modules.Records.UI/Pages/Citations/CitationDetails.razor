@@ -171,7 +171,7 @@ else if (_citation is not null)
     @if (_modifyMode)
     {
         @* Issuing and Delete are kept apart, and each asks for confirmation (#132). *@
-        <RecordActionBar StatusLabel="Citation status" ShowStatusActions="@(!_citation.IsIssued)" ShowDeleteActions="@_canDelete">
+        <RecordActionBar StatusLabel="Citation status" ShowStatusActions="@(!_citation.IsIssued)" ShowDeleteActions="@(_canDelete && !_citation.IsIssued)">
             <StatusActions>
                 <button class="btn btn-success btn-sm" @onclick="() => _showIssueConfirm = true">Issue Citation</button>
             </StatusActions>
@@ -1022,6 +1022,9 @@ else if (_citation is not null)
 
     private Guid _citationId;
     private CitationDto? _citation;
+    // 1.25 slice C: the version the form was filled from, sent with Save. Taken when the form is filled and after this
+    // page's own changes, never after a refused save, so a retry is refused too until the user reloads.
+    private Guid? _editVersion;
     private IReadOnlyList<CitationIssueProblem>? _issueProblems;
     private IReadOnlyList<CitationIssueProblem>? _issueWarnings;
     private IReadOnlyList<IncidentCitationLinkDto>? _linkedIncidents;
@@ -1214,6 +1217,7 @@ else if (_citation is not null)
         {
             EnsureAgencySelectionLock();
             _modifyMode = true;
+            _editVersion = _citation.Version;
             _editNameId = _citation.DefendantNameId;
             _editNameDisplay = _citation.DefendantName;
             _editNameRecordNumber = _citation.DefendantNameRecordNumber;
@@ -1321,8 +1325,15 @@ else if (_citation is not null)
         _actionError = null;
         try
         {
+            // 1.25 slice C: the edit version moves on with this page's own change only when nothing else moved it
+            // first. If another user saved after the form was filled (this user's lock lapsed and was retaken), the
+            // form still holds the older fields, so its next Save must stay refused.
+            var nothingElseMoved = _editVersion is not { } editVersion
+                || (await CitationService.GetByIdAsync(_citationId))?.Version == editVersion;
             await action();
             await LoadAsync();
+            if (nothingElseMoved)
+                _editVersion = _citation?.Version;
         }
         catch (Exception ex)
         {
@@ -1361,6 +1372,7 @@ else if (_citation is not null)
             await LoadAsync();
             EnsureAgencySelectionLock();
             _modifyMode = true;
+            _editVersion = _citation?.Version;
             _editNameId = _citation?.DefendantNameId;
             _editNameDisplay = _citation?.DefendantName;
             _editNameRecordNumber = _citation?.DefendantNameRecordNumber;
@@ -1602,8 +1614,11 @@ else if (_citation is not null)
                 // #134: the zone the issue and court appearance inputs are labelled with, which this circuit's
                 // clock may still hold after an admin changes the agency's zone; times entered are read in it.
                 AgencyTimeZone.IanaId(Clock.TimeZone),
-                IssueDateEntered is { } enteredTime ? Clock.EntryChoice(enteredTime, _issueDateChoice) : null);
+                IssueDateEntered is { } enteredTime ? Clock.EntryChoice(enteredTime, _issueDateChoice) : null,
+                // 1.25 slice C: refused if someone saved the citation after this page loaded it.
+                _editVersion);
             await LoadAsync();
+            _editVersion = _citation?.Version;
             _editSnapshot = ComputeEditSnapshot();
             ClearPendingChanges();
             _saveSuccessMessage = "Record saved successfully.";
