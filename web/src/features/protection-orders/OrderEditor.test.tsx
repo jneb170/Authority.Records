@@ -262,7 +262,7 @@ describe('correcting an order', () => {
     expect(readConfidential).not.toHaveBeenCalled();
   });
 
-  it('saves a change to the confidential details alone, for every protected person and place, under the lock', async () => {
+  it('edits the confidential details from a fresh read under the lock, and saves them on their own', async () => {
     user.permissions = holder;
     record = { ...record, places: [place] };
     saveProtectionOrderConfidential.mockResolvedValue(undefined);
@@ -270,13 +270,23 @@ describe('correcting an order', () => {
     const u = userEvent.setup();
     await u.click(await screen.findByRole('button', { name: 'Show confidential details' }));
     await screen.findByText('555-0100');
+    // Not offered until the order's lock is held.
+    expect(screen.queryByRole('button', { name: /Edit confidential details/ })).toBeNull();
     await u.click(screen.getByRole('button', { name: /^Modify/ }));
-    await u.clear(phone());
+    // Taking the lock reads nothing confidential; editing does, once, to start from the newest.
+    expect(readConfidential).toHaveBeenCalledTimes(1);
+    await u.click(screen.getByRole('button', { name: /Edit confidential details/ }));
+    await u.clear(await screen.findByRole('textbox', { name: 'Phone' }));
+    expect(readConfidential).toHaveBeenCalledTimes(2);
     await u.type(phone(), '555-0199');
-    await u.click(screen.getByRole('button', { name: /^Save/ }));
 
+    // The correction's Save waits for them: it would release the lock and lose the typing.
+    await u.click(screen.getByRole('button', { name: /^Save$|^Save Alt/ }));
+    expect(await screen.findByText('Save or cancel the confidential details first.')).toBeInTheDocument();
+    expect(saveProtectionOrder).not.toHaveBeenCalled();
+
+    await u.click(screen.getByRole('button', { name: /Save confidential details/ }));
     await waitFor(() => expect(saveProtectionOrderConfidential).toHaveBeenCalledTimes(1));
-    // Nothing else was changed, so the correction itself is not sent.
     expect(saveProtectionOrder).not.toHaveBeenCalled();
     const [id, body] = saveProtectionOrderConfidential.mock.calls[0] as [string, Record<string, unknown>];
     expect(id).toBe('o1');
@@ -300,11 +310,13 @@ describe('correcting an order', () => {
       ],
       places: [{ placeId: 'pl1', description: 'Her office, 4th floor' }],
     });
-    expect(await screen.findByText('Correction saved.')).toBeInTheDocument();
-    expect(stopEditing).toHaveBeenCalled();
+    expect(await screen.findByText('Confidential details saved.')).toBeInTheDocument();
+    // The lock stays for the correction; one read after the save shows what the server has.
+    expect(stopEditing).not.toHaveBeenCalled();
+    await waitFor(() => expect(readConfidential).toHaveBeenCalledTimes(3));
   });
 
-  it('keeps the lock and the typing when the confidential save is refused, with the error on its field', async () => {
+  it('keeps the typing when the confidential save is refused, with the error on its field', async () => {
     user.permissions = holder;
     saveProtectionOrderConfidential.mockRejectedValue(
       new ApiProblem(400, {
@@ -317,12 +329,37 @@ describe('correcting an order', () => {
     await u.click(await screen.findByRole('button', { name: 'Show confidential details' }));
     await screen.findByText('555-0100');
     await u.click(screen.getByRole('button', { name: /^Modify/ }));
-    await u.clear(phone());
+    await u.click(screen.getByRole('button', { name: /Edit confidential details/ }));
+    await u.clear(await screen.findByRole('textbox', { name: 'Phone' }));
     await u.type(phone(), 'call her');
-    await u.click(screen.getByRole('button', { name: /^Save/ }));
+    await u.click(screen.getByRole('button', { name: /Save confidential details/ }));
     expect(await screen.findByText('That phone is not valid.')).toBeInTheDocument();
     expect(phone()).toHaveValue('call her');
-    expect(stopEditing).not.toHaveBeenCalled();
-    expect(screen.queryByText('Correction saved.')).toBeNull();
+    expect(screen.queryByText('Confidential details saved.')).toBeNull();
+  });
+
+  it('reads nothing confidential for the next order: what was shown on one does not carry over', async () => {
+    user.permissions = holder;
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const view = render(
+      <QueryClientProvider client={client}>
+        <ProtectionOrderScreen id="o1" />
+      </QueryClientProvider>,
+    );
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole('button', { name: 'Show confidential details' }));
+    await screen.findByText('555-0100');
+    expect(readConfidential).toHaveBeenCalledTimes(1);
+
+    record = anOrder({ id: 'o2', recordNumber: 1043 });
+    view.rerender(
+      <QueryClientProvider client={client}>
+        <ProtectionOrderScreen id="o2" />
+      </QueryClientProvider>,
+    );
+    await screen.findByRole('heading', { level: 1, name: 'Protection order #1043' });
+    expect(screen.getByRole('button', { name: 'Show confidential details' })).toBeInTheDocument();
+    expect(screen.queryByText('555-0100')).toBeNull();
+    expect(readConfidential).toHaveBeenCalledTimes(1);
   });
 });

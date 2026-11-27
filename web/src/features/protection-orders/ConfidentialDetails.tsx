@@ -1,18 +1,34 @@
 // The order's confidential details on its page (D11), for holders of protection-order.confidential only: the protected
 // people's addresses, phones, workplaces and schools, the places' descriptions, the restrained person's address when it
-// is a protected person's, and the places of service that name one. Nothing is read until the holder asks ("Show"), as
-// each read is its own entry in the access audit; while the order is being corrected under its lock, what was shown can
-// be edited, and the correction's Save sends it too (OrderEditor).
-import type { ReactNode } from 'react';
-import type { FieldPath, UseFormReturn } from 'react-hook-form';
-import { EyeOff, ShieldAlert } from 'lucide-react';
+// is a protected person's, and the places of service that name one. Each read is its own entry in the access audit, so
+// they are read only when the holder asks: Show, Edit (which starts from a fresh read under the order's lock) and the
+// read after a save. They are saved apart from the correction, with their own Save, under the same lock (D11, D22):
+// PUT .../confidential replaces them all and takes no version, so editing always starts from the newest read, and
+// typing left after the lock was lost is never sent; it can only be discarded.
+import { useEffect, useImperativeHandle, useState, type ReactNode, type Ref } from 'react';
+import { useForm, type FieldPath, type UseFormReturn } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { EyeOff, Pencil, Save, ShieldAlert, X } from 'lucide-react';
 import type { components } from '../../api/schema.gen';
+import { ApiProblem } from '../../api/problems';
 import { Button } from '../../components/Button';
-import { Form, FormTextField } from '../../components/form';
+import { Form, FormTextField, applyServerErrors } from '../../components/form';
 import { ProblemMessage } from '../../components/ProblemMessage';
-import type { ProtectionOrder } from './api';
+import { StatusMessage } from '../../components/StatusMessage';
+import {
+  protectionOrderConfidentialKey,
+  protectionOrderConfidentialQuery,
+  saveProtectionOrderConfidential,
+  type ProtectionOrder,
+} from './api';
 import {
   ConfidentialLimits,
+  confidentialFormSchema,
+  confidentialServerField,
+  confidentialValues,
+  sentRows,
+  toConfidentialBody,
   type ConfidentialDetails as Details,
   type ConfidentialFormValues,
 } from './confidentialForm';
@@ -38,41 +54,127 @@ function partyName(order: ProtectionOrder, partyId: string): string {
 
 export function ConfidentialDetails({
   order,
-  shown,
-  onShow,
-  onHide,
-  details,
-  error,
-  isLoading,
   editing,
-  isReadOnly,
-  form,
-  formId,
-  onSubmit,
+  onActivity,
+  onDirtyChange,
+  controlRef,
 }: {
   order: ProtectionOrder;
-  /** The holder asked to see them. */
-  shown: boolean;
-  onShow: () => void;
-  onHide: () => void;
-  details: Details | undefined;
-  error: unknown;
-  isLoading: boolean;
-  /** The order is being corrected under its lock, and the details were read: they are fields. */
+  /** The order's lock is held for editing (the correction's Modify). */
   editing: boolean;
-  /** Fields kept on screen after an edit that ended unsaved. */
-  isReadOnly: boolean;
-  form: UseFormReturn<ConfidentialFormValues>;
-  formId: string;
-  /** Enter in a field saves, as in the correction's own form. */
-  onSubmit: () => void;
+  /** Typing renews the lock, as in the correction. */
+  onActivity: () => void;
+  /** Unsaved confidential typing, so the correction's Save, Release and leaving wait for it. */
+  onDirtyChange: (dirty: boolean) => void;
+  /** Release's "Discard and release" discards this typing too. */
+  controlRef?: Ref<{ discard: () => void }>;
 }) {
+  const queryClient = useQueryClient();
+  const formId = 'protection-order-confidential';
+  const [shown, setShown] = useState(false);
+  const [editMode, setEditMode] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [problem, setProblem] = useState<unknown>();
+  const details = useQuery({ ...protectionOrderConfidentialQuery(order.id), enabled: shown });
+  const form = useForm<ConfidentialFormValues>({
+    resolver: zodResolver(confidentialFormSchema),
+    shouldFocusError: false,
+    defaultValues: confidentialValues(order, undefined),
+  });
+  const dirty = form.formState.isDirty;
+  useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
+  const watch = form.watch;
+  useEffect(() => {
+    const subscription = watch(() => onActivity());
+    return () => subscription.unsubscribe();
+  }, [watch, onActivity]);
+
+  // The lock ended (saved, released, lapsed or lost): with nothing typed the edit simply ends; typing stays on screen,
+  // read only, to copy or discard, and is never sent.
+  if (!editing && editMode && !dirty) setEditMode(false);
+
+  const hide = () => {
+    setShown(false);
+    setSaved(false);
+    queryClient.removeQueries({ queryKey: protectionOrderConfidentialKey(order.id) });
+    form.reset(confidentialValues(order, undefined));
+  };
+
+  // Editing starts from a fresh read (the save replaces everything and takes no version).
+  const startEdit = async () => {
+    setStarting(true);
+    setProblem(undefined);
+    setSaved(false);
+    try {
+      const fresh = await queryClient.fetchQuery({ ...protectionOrderConfidentialQuery(order.id), staleTime: 0 });
+      form.reset(confidentialValues(order, fresh));
+      setEditMode(true);
+    } catch (e) {
+      setProblem(e);
+    } finally {
+      setStarting(false);
+    }
+  };
+
+  const discard = () => {
+    form.reset(confidentialValues(order, details.data));
+    setEditMode(false);
+    setProblem(undefined);
+  };
+  useImperativeHandle(controlRef, () => ({ discard }));
+
+  const save = async () => {
+    setProblem(undefined);
+    if (!(await form.trigger())) return;
+    const values = form.getValues();
+    const rows = sentRows(values, order);
+    try {
+      await saveProtectionOrderConfidential(order.id, toConfidentialBody(values, order));
+    } catch (e) {
+      // The server's indices are the body's rows; the form's rows are every person and place shown.
+      const { handled, unplaced } = applyServerErrors(e, form, (name) => {
+        const field = confidentialServerField(name);
+        const m = field ? /^(contacts|places)\.(\d+)\.(.+)$/.exec(field) : null;
+        if (!m) return undefined;
+        const list = m[1] === 'contacts' ? rows.contacts : rows.places;
+        const row = list[Number(m[2])];
+        return (row === undefined ? undefined : `${m[1]}.${row}.${m[3]}`) as
+          FieldPath<ConfidentialFormValues> | undefined;
+      });
+      if (!handled || unplaced.length > 0)
+        setProblem(
+          handled && e instanceof ApiProblem
+            ? new ApiProblem(e.status, { ...e.problem, detail: unplaced.join(' ') })
+            : e,
+        );
+      return;
+    }
+    form.reset(values);
+    setEditMode(false);
+    setSaved(true);
+    // Read back as saved: the advisories and the withheld address depend on what was saved (one view, the holder's).
+    await queryClient.invalidateQueries({ queryKey: protectionOrderConfidentialKey(order.id) });
+  };
+
   return (
     <section className={styles.card} aria-labelledby="order-confidential">
       <h2 id="order-confidential" className={styles.cardTitle}>
         <ShieldAlert aria-hidden="true" className={styles.titleIcon} />
         Confidential details
       </h2>
+      {saved && (
+        <StatusMessage kind="success" dismissible onDismiss={() => setSaved(false)}>
+          Confidential details saved.
+        </StatusMessage>
+      )}
+      {problem !== undefined && (
+        <ProblemMessage
+          error={problem}
+          action="The confidential details were not saved"
+          onDismiss={() => setProblem(undefined)}
+        />
+      )}
       {!shown ? (
         <>
           <p className={styles.note}>
@@ -84,53 +186,77 @@ export function ConfidentialDetails({
             recorded in the access audit.
           </p>
           <div className={styles.actions}>
-            <Button variant="secondary" onPress={onShow}>
+            <Button variant="secondary" onPress={() => setShown(true)}>
               Show confidential details
             </Button>
           </div>
         </>
-      ) : error ? (
-        <ProblemMessage error={error} action="Could not load the confidential details" />
-      ) : isLoading || !details ? (
+      ) : details.error ? (
+        <ProblemMessage error={details.error} action="Could not load the confidential details" />
+      ) : !details.data ? (
         <p aria-busy="true" className={styles.muted}>
           Loading the confidential details…
         </p>
       ) : (
         <>
-          {details.restrainedAddress && order.restrainedAddressWithheld && (
+          {details.data.restrainedAddress && order.restrainedAddressWithheld && (
             <p>
               <strong>The restrained person's address</strong> (a protected person's, withheld from other readers):{' '}
-              {addressText(details.restrainedAddress)}
+              {addressText(details.data.restrainedAddress)}
             </p>
           )}
-          {details.advisories.length > 0 && (
+          {details.data.advisories.length > 0 && (
             <ul className={styles.advisories}>
-              {details.advisories.map((a) => (
+              {details.data.advisories.map((a) => (
                 <li key={a.code}>{a.message}</li>
               ))}
             </ul>
           )}
-          {editing ? (
+          {editMode ? (
             <Form
               id={formId}
               label="The confidential details"
               onSubmit={(e) => {
                 e.preventDefault();
-                if (!isReadOnly) onSubmit();
+                if (editing) void save();
               }}
             >
-              <Fields order={order} form={form} formId={formId} isReadOnly={isReadOnly} />
+              {!editing && (
+                <StatusMessage kind="warning">
+                  The order's lock was released or lost, so these changes cannot be saved. They are kept below, read
+                  only, to copy; Discard, then Modify and Edit again to start from the newest details.
+                </StatusMessage>
+              )}
+              <Fields order={order} form={form} formId={formId} isReadOnly={!editing} />
+              <div className={styles.actions}>
+                {editing && (
+                  <Button type="submit" variant="primary" isDisabled={form.formState.isSubmitting}>
+                    <Save aria-hidden="true" />
+                    Save confidential details
+                  </Button>
+                )}
+                <Button variant="quiet" onPress={discard}>
+                  <X aria-hidden="true" />
+                  {editing ? 'Cancel' : 'Discard'}
+                </Button>
+              </div>
             </Form>
           ) : (
-            <View order={order} details={details} />
-          )}
-          {!editing && (
-            <div className={styles.actions}>
-              <Button variant="quiet" onPress={onHide}>
-                <EyeOff aria-hidden="true" />
-                Hide confidential details
-              </Button>
-            </div>
+            <>
+              <View order={order} details={details.data} />
+              <div className={styles.actions}>
+                {editing && (
+                  <Button variant="secondary" onPress={() => void startEdit()} isDisabled={starting}>
+                    <Pencil aria-hidden="true" />
+                    Edit confidential details
+                  </Button>
+                )}
+                <Button variant="quiet" onPress={hide}>
+                  <EyeOff aria-hidden="true" />
+                  Hide confidential details
+                </Button>
+              </div>
+            </>
           )}
         </>
       )}
@@ -250,8 +376,7 @@ function Fields({
   return (
     <>
       <p className={styles.note}>
-        Saved with the correction. A person or place added in this correction gets its details once the correction is
-        saved.
+        A person or place added in a correction gets its details here once the correction is saved.
       </p>
       <h3 className={styles.subTitle}>Protected persons</h3>
       {contacts.length === 0 && <p className={styles.empty}>No protected person on the order.</p>}

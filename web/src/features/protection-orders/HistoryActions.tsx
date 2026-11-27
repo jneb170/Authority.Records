@@ -3,7 +3,7 @@
 // termination, a related order, the linked incident and arrest, and the withdrawal of an entry recorded in error. Each
 // is its own request, refused while another user holds the order's lock; the server checks everything, and its field
 // errors land on the dialog's fields. The order is read again afterwards, so the history shows what the server has.
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
 import { api, unwrap } from '../../api/client';
@@ -248,9 +248,23 @@ class NotFound extends Error {
   }
 }
 
-/** A record's id from its number; a record the reader cannot see reads as not found. */
-async function idOf(type: 'protection-orders' | 'incidents' | 'arrests', n: string, field: string, what: string) {
+type Found = Map<string, string>;
+
+/**
+ * A record's id from the number the user typed: one read, a View in the access audit, of the record the user named.
+ * Remembered for the dialog's retries; a record the reader cannot see reads as not found.
+ */
+async function idOf(
+  found: Found,
+  type: 'protection-orders' | 'incidents' | 'arrests',
+  n: string,
+  field: string,
+  what: string,
+) {
   const recordNumber = Number(n.trim());
+  const key = `${type}:${recordNumber}`;
+  const known = found.get(key);
+  if (known) return known;
   try {
     const record =
       type === 'protection-orders'
@@ -264,7 +278,9 @@ async function idOf(type: 'protection-orders' | 'incidents' | 'arrests', n: stri
           : await unwrap(() =>
               api.GET('/api/v1/arrests/by-number/{recordNumber}', { params: { path: { recordNumber } } }),
             );
-    return (record as { id: string }).id;
+    const id = (record as { id: string }).id;
+    found.set(key, id);
+    return id;
   } catch (e) {
     if (e instanceof ApiProblem && (e.code === ProblemCodes.notFound || e.status === 404))
       throw new NotFound(field, `No ${what} #${n.trim()} that you can see.`);
@@ -272,7 +288,7 @@ async function idOf(type: 'protection-orders' | 'incidents' | 'arrests', n: stri
   }
 }
 
-async function send(kind: ActionKind, order: ProtectionOrder, v: Values, userId: string) {
+async function send(kind: ActionKind, order: ProtectionOrder, v: Values, userId: string, found: Found) {
   const id = order.id;
   switch (kind) {
     case 'service':
@@ -323,24 +339,31 @@ async function send(kind: ActionKind, order: ProtectionOrder, v: Values, userId:
         receivedFrom: v.receivedFrom as never,
         courtText: blank(v.courtText),
         supersedingOrderId: blank(v.superseding)
-          ? await idOf('protection-orders', v.superseding ?? '', 'superseding', 'protection order')
+          ? await idOf(found, 'protection-orders', v.superseding ?? '', 'superseding', 'protection order')
           : null,
         note: blank(v.note),
       });
     case 'related':
       return historyCalls.related(id, {
-        otherOrderId: await idOf('protection-orders', v.other ?? '', 'other', 'protection order'),
+        otherOrderId: await idOf(found, 'protection-orders', v.other ?? '', 'other', 'protection order'),
         kind: v.relation as never,
         note: blank(v.note),
       });
     case 'unlink':
       return historyCalls.unlinkRelated(id, v.link ?? '');
-    case 'links':
-      return historyCalls.links(
-        id,
-        blank(v.incident) ? await idOf('incidents', v.incident ?? '', 'incident', 'incident') : null,
-        blank(v.arrest) ? await idOf('arrests', v.arrest ?? '', 'arrest', 'arrest') : null,
-      );
+    case 'links': {
+      // A link left as it was is sent by the id the order already carries: no read of a record the user did not name.
+      const linked = (number: string | undefined, current: { id: string; recordNumber: number } | null) =>
+        current && blank(number) === String(current.recordNumber) ? current.id : undefined;
+      const incident = blank(v.incident)
+        ? (linked(v.incident, order.linkedIncident) ??
+          (await idOf(found, 'incidents', v.incident ?? '', 'incident', 'incident')))
+        : null;
+      const arrest = blank(v.arrest)
+        ? (linked(v.arrest, order.linkedArrest) ?? (await idOf(found, 'arrests', v.arrest ?? '', 'arrest', 'arrest')))
+        : null;
+      return historyCalls.links(id, incident, arrest);
+    }
     case 'withdraw': {
       const [entryKind, entryId] = (v.entry ?? '').split(':') as ['service', string];
       return historyCalls.withdraw(id, entryKind, entryId, v.reason?.trim() ?? '');
@@ -374,18 +397,19 @@ function EntryDialog({
   const [errors, setErrors] = useState<Values>({});
   const [problem, setProblem] = useState<unknown>();
   const [busy, setBusy] = useState(false);
+  const found = useRef<Found>(new Map());
   const set = (name: string) => (value: string) => setV((x) => ({ ...x, [name]: value }));
   const formId = `order-${kind}`;
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    const found = check(kind, v);
-    setErrors(found);
+    const missing = check(kind, v);
+    setErrors(missing);
     setProblem(undefined);
-    if (Object.keys(found).length > 0) return;
+    if (Object.keys(missing).length > 0) return;
     setBusy(true);
     try {
-      await send(kind, order, v, userId);
+      await send(kind, order, v, userId, found.current);
       await queryClient.invalidateQueries({ queryKey: protectionOrderKeys.all });
       onDone();
     } catch (e) {

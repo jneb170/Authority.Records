@@ -85,7 +85,8 @@ export function ProtectionOrderScreen({ id }: { id: string }) {
             before acting on it.
           </p>
         </section>
-        {settings ? <OrderEditor order={order} settings={settings} view={facts} /> : facts}
+        {/* Keyed by the order: nothing typed, shown or asked for on one order carries over to the next. */}
+        {settings ? <OrderEditor key={order.id} order={order} settings={settings} view={facts} /> : facts}
         <Service order={order} names={names} />
         <History order={order} names={names} />
         {settings && options && <HistoryActions order={order} options={options} timeZoneId={settings.timeZoneId} />}

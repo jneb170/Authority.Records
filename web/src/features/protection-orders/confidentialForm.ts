@@ -134,6 +134,16 @@ export function toConfidentialBody(v: ConfidentialFormValues, order: ProtectionO
   };
 }
 
+/** The form's rows that toConfidentialBody sends, in the body's order (the server's indices are the body's). */
+export function sentRows(v: ConfidentialFormValues, order: ProtectionOrder) {
+  const parties = new Set(order.parties.filter((p) => p.role === 'Protected').map((p) => p.id));
+  const places = new Set(order.places.map((p) => p.id));
+  return {
+    contacts: v.contacts.flatMap((c, i) => (parties.has(c.partyId) ? [i] : [])),
+    places: v.places.flatMap((p, i) => (places.has(p.placeId) ? [i] : [])),
+  };
+}
+
 /** Where a server validation error on the confidential save lands (`Contacts[0].Phone` and the like). */
 export function confidentialServerField(name: string): string | undefined {
   const m = /^(Contacts|Places)\[(\d+)\]\.(\w+)(?:\.(\w+))?$/.exec(name);
