@@ -1276,28 +1276,29 @@ steps"); the table gives what each track ran on.
 | 1.6D PostgreSQL | `claude/sprint-postgres-16d-2` | Opus 5.5 `xhigh` | **Draft #362, the cutover**, at `75979cd`: all review fixes in, master merged at `bf802ad8`; its note has the rehearsal, gate 1's evidence, the open items, and the exact cutover and rollback steps. Do it first on return, with a session watching; it holds every model-changing PR for 1.5 to 2 hours. First small thing before it: drop `Cache=Shared` (never built) |
 | 1.25 API | `claude/sprint-api-125` | Opus 5.5 `xhigh` | Merged through #364 (allowed actions). **Draft #373** holds, in order, 12a name profile, 12b photos and licence scan, 12c name index tools, and the arrests-without-`name.read` fix, all reviewed. Left: identifier search, slices F and G (all four of G's admin areas are this track's), the amend action |
 | 1.25 citations and cases | `claude/sprint-api-125-citations` | Opus 5.5 `xhigh` | Citations merged (#296). **Draft #352** (cases, 36 routes), reviewed, conflicts with master since 06:05. Its last commit `2b1d1a70` is the citations parity work (built, not reviewed): revert it before #352 merges and reapply it as its own PR. The note also holds the Cases web gaps |
-| 1.3 Permissions | `claude/sprint-permissions-13` | Opus 5.5 `xhigh` | Through #331 merged; #354 (deleted records hidden, charges per agency) and 4b: see the PR list below |
+| 1.3 Permissions | `claude/sprint-permissions-13` | Opus 5.5 `xhigh` | Through #331 and #354 (deleted records hidden, charges per agency) merged. **Draft #375** (PR 4b: juvenile restriction, access grants, the Visibility filter, two additive migrations): full suite not run on the pushed head. Settled with Warrants: a warrant is never hidden as juvenile, and `warrant.confidential` follows D27 |
 | 1.4 Audit | `claude/sprint-audit-14` | Opus 5.5 `xhigh` | #330 merged. **Draft #369** (account rows, `AuditingUserManager`, typed-reason scrub): full local suite passes, needs a fresh review. Then 4c (D18: coalesce admin reads, lookups as Reference, `SignInAuditRecorder` on a per-call lease) |
 | 1.2 NIBRS | `claude/sprint-nibrs-12` | Opus 5.5 `xhigh` | #275, #329, #334, #359 merged; nothing parked. Left: PR 6 (HTTP API, split 6a and 6b), PRs 7 and 8 (Blazor, demo data, docs), PR 9 (React queue); after #340, track `NameLinkMovedDomainEvent` on redelivery |
 | 1.19 Records release | `claude/sprint-release-119` | Opus 5.5 `xhigh` | #325 and #358 merged. **Draft #372** (PR 3b, issue): both reviews fixed, security pass not finished, one migration to regenerate. Then PRs 4 to 6 and the 1.7 case packet PDF under `/api/v1` |
 | 1.1 Report approval | `claude/sprint-approval-11` | Opus 5.5 `xhigh` | #333 and #345 merged (with the own-draft fix for `incident-review.spec`). **Draft #374** (PR 3c, enforcement): built and tested locally, not reviewed, no migration. Not started: PRs 6, 7, 8 |
-| 1.9 Vehicle index | `claude/sprint-vehicle-19` | Opus 5.5 `xhigh` | #313 merged; #344 matching and search: see the PR list below |
+| 1.9 Vehicle index | `claude/sprint-vehicle-19` | Opus 5.5 `xhigh` | #313 merged. **Draft #344**: PR 2b (matching and search) reviewed and green at `d857ccb3`, but it conflicts with master in the roadmap's 1.9 and 1.10 rows; PR 3 (owners and status history, with a migration) is pushed on the same branch after it, not reviewed |
 | 1.10 Property index | `claude/sprint-property-110` | Opus 5.5 `xhigh` | **Done** with #339 (React screens). **Draft #371**, the VehicleId follow-up (D24): both reviews fixed; needs a master merge, migration regeneration and one CI round, then tell 1.9 |
 | 1.16 Warrants | `claude/sprint-warrants-116` | Opus 5.5 `xhigh` | Spec merged (#355). **Draft #363** at `35d43e21`: PR 2 (reviewed) plus PR 3 (history, worklist, demo warrants; not reviewed, 9 open access and audit findings in the note). Before it merges: the module switched off for the demo agency. Then PRs 4 to 6 |
 | 1.18 Protection orders | `claude/sprint-protection-orders-118` | Opus 5.5 `xhigh` | Server and API merged (#336). **Draft #367**: React 5a, 5b, 5c; typecheck, lint and unit tests pass; CI, e2e and the security review have not run |
 | Read models | `claude/sprint-dispatch-cancel` | Opus 5.5 `xhigh` | **Draft #340** at `3686a7df`: five review rounds, full suite green locally; needs one review of the last commit, a master merge, then merge and tell NIBRS. The note holds PR B's design (`ContentVersion`) and the projections still to convert |
 | Incidents in React | `claude/sprint-web-incidents` | Opus 5.5 `high` | #353 and #361 merged. **Draft #370**: the 'switched off for this agency' screen, tested locally, no CI or review yet. Left: PR 5 (people, arrests, citations on the report), PR 6 (NIBRS segments, `xhigh`), two `formRefresh` items, final docs |
 | Arrests in React | `claude/sprint-web-arrests` | Opus 5.5 `high` | **Done**; #357 and #366 merged, nothing parked. Queued in #366's note: typed search text out of URLs (uses #342), Home in React, adopting #361's flags (Sonnet 5.5 `medium`) |
-| Citations in React | `claude/sprint-web-locations` | Opus 5.5 `high` | Spec merged (#351); #365 list and record, read only: see the PR list below |
-| Cases in React | `claude/sprint-web-cases` | Opus 5.5 `high` | #356 the spec: see the PR list below; code waits for #352 |
+| Citations in React | `claude/sprint-web-locations` | Opus 5.5 `high` | Spec merged (#351). **Draft #365**: the list and the record, read only; see its note |
+| Cases in React | `claude/sprint-web-cases` | Opus 5.5 `high` | **Draft #356** holds the spec and all the React work (read screens reviewed; steps, work log and filings not), stacked on #352's branch: it must not merge as it stands. Once #352 is on master, cherry-pick four PRs (spec, read, steps and work log, filings) and adopt #361's `offersModify` and #370's `requireRead` |
 | QA | `claude/sprint-qa` | Opus 5.5 `high` | Ten rounds; #320, #341, #346 merged. **Draft #368** is the resume note (`Documents/specs/qa-resume-2026-11-27.md`): the four intermittent failures with next steps, and the multi-user run commands |
 | Finished |  |  | 1.26 settings, 1.10 property, Names, Locations and Arrests in React, the shell, flaky fixes, charge rows, lock take-over, 1.7 |
 
-**Open pull requests at 06:12 UTC** (this PR, #360, left out). After 06:30 none merges
+**Open pull requests at 06:25 UTC** (this PR, #360, left out), all drafts. None merges
 without the owner:
 
 | PR | State | Branch | Title |
 |---|---|---|---|
+| #375 | draft | `claude/sprint-permissions-13` | Juvenile records seen only by who qualifies or took part (1.3, PR 4b, work in progress) |
 | #374 | draft | `claude/sprint-approval-11` | Enforce amendments after approval, and ask why when a plain lock is refused (1.1, PR 3c, parked) |
 | #373 | draft | `claude/sprint-api-125` | Parked: a name's profile, photos and licence, the name index's tools, and arrests without name.read (1.25 PR 12a-12c, 1.3) |
 | #372 | draft | `claude/sprint-release-119` | Issue release copies: drawn, stored as issued and logged (1.19 PR 3b) |
@@ -1309,10 +1310,9 @@ without the owner:
 | #365 | draft | `claude/sprint-web-locations` | Citations in React, PR 2: the list and the record, read only |
 | #363 | draft | `claude/sprint-warrants-116` | Warrants (1.16 PR 2 and PR 3 in progress): the warrant record and its history (parked) |
 | #362 | draft | `claude/sprint-postgres-16d-2` | 1.6D PR 6: cut the demo over to PostgreSQL |
-| #356 | draft | `claude/sprint-web-cases` | Specify the React case screens (web-cases) |
-| #354 | ready | `claude/sprint-permissions-13` | Deleted records are seen only by who may restore them; charges stay in their agency (1.3, PR 4a) |
+| #356 | draft | `claude/sprint-web-cases` | Cases in React: spec and work in progress (parked at the sprint pause) |
 | #352 | draft | `claude/sprint-api-125-citations` | Serve cases over HTTP: queues, every step of the case page, filings and the packet (1.25 slice D) |
-| #344 | draft | `claude/sprint-vehicle-19` | Add vehicle matching and search (roadmap 1.9, PR 2b) |
+| #344 | draft | `claude/sprint-vehicle-19` | Add vehicle matching and search, with owners and status history parked on top (roadmap 1.9, PR 2b and PR 3) |
 | #340 | draft | `claude/sprint-dispatch-cancel` | Read models follow the record, not the event (PR A) |
 
 **Known on the demo while paused** (from QA's last look at master):
