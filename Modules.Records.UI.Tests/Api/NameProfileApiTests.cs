@@ -276,22 +276,102 @@ public sealed class NameProfileApiTests(ApiTestHost host) : IClassFixture<ApiTes
             HttpStatusCode.NotFound);
     }
 
-    /// <summary>A masked SSN with a proposal that is not this name's, or with another number, keeps the old rule: nothing is taken.</summary>
+    /// <summary>
+    /// The access review of PR 12a: with a proposal id, the save takes that proposal's SSN or refuses on the field, never
+    /// falling back to the stored number. A proposal whose last four digits are the stored number's is still taken; another
+    /// name's proposal, a mask that is not the proposal's, and a role that may not read the name are refused.
+    /// </summary>
     [Fact]
-    public async Task AProposalIdThatDoesNotMatch_TakesNoNumber()
+    public async Task AProposalId_TakesThatProposalsNumber_OrIsRefused()
+    {
+        var jurisdiction = Guid.NewGuid();
+        var agency = Guid.NewGuid();
+        const string role = RoleNames.Records;
+        await host.EnableNameAutoLinkingAsync(jurisdiction);
+        await host.SetAgencyRolePermissionsAsync(agency, role, [Permissions.RecordsRead, Permissions.NameWrite]);
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency, jurisdictionId: jurisdiction));
+        using var writer = await host.SignedInAsync(await host.CreateUserAsync(role, agency, jurisdictionId: jurisdiction));
+
+        // The stored number and the proposal's share their last four digits, so their masks are the same.
+        var (nameId, last, proposalId) = await NameWithProposedSsnAsync(officer, storedSsn: "123-45-9876", proposedSsn: "124-45-9876");
+        var (otherId, _, othersProposal) = await NameWithProposedSsnAsync(officer, storedSsn: null, proposedSsn: "555-66-9876");
+        Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/names/{nameId}/lock")).StatusCode);
+        object Save(Guid proposal, string ssn) => new
+        {
+            nameType = "Person", lastOrBusinessName = last, firstName = "Ike", fbiNumber = $"F{last}",
+            socialSecurityNumber = ssn, socialSecurityNumberProposalId = proposal,
+        };
+
+        foreach (var (client, body) in new (ApiClient, object)[]
+                 {
+                     (officer, Save(othersProposal, "***-**-9876")),   // another name's proposal
+                     (officer, Save(proposalId, "***-**-0000")),       // not this proposal's mask
+                     (officer, Save(Guid.NewGuid(), "***-**-9876")),   // no such proposal
+                     (writer, Save(proposalId, "***-**-9876")),        // may not read the name's proposals
+                 })
+        {
+            var refused = await Problem.ReadAsync(await client.PutAsync($"/api/v1/names/{nameId}", body), HttpStatusCode.BadRequest);
+            Assert.True(refused.GetProperty("errors").TryGetProperty("SocialSecurityNumber", out _), refused.GetRawText());
+            Assert.Equal("123-45-9876", await host.StoredNameSsnAsync(nameId));
+        }
+
+        await JsonAsync(await officer.PutAsync($"/api/v1/names/{nameId}", Save(proposalId, "***-**-9876")));
+        Assert.Equal("124-45-9876", await host.StoredNameSsnAsync(nameId));
+        Assert.Null(await host.StoredNameSsnAsync(otherId));
+
+        // A resolve says what happened to the update: an empty body dismisses nothing.
+        var resolve = $"/api/v1/name-proposed-updates/{proposalId}/resolve";
+        var silent = await Problem.ReadAsync(await officer.PostAsync(resolve, new { }), HttpStatusCode.BadRequest);
+        Assert.True(silent.GetProperty("errors").TryGetProperty("Applied", out _), silent.GetRawText());
+        Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync(resolve, new { applied = true })).StatusCode);
+
+        // Another jurisdiction's user finds no such proposal.
+        using var elsewhere = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, Guid.NewGuid()));
+        await Problem.ReadAsync(await elsewhere.PostAsync($"/api/v1/name-proposed-updates/{othersProposal}/resolve", new { applied = false }),
+            HttpStatusCode.NotFound);
+    }
+
+    /// <summary>The names list's licence filter, in the POST search body only (the Names (web) list's identifier search).</summary>
+    [Fact]
+    public async Task TheNamesSearchBody_FindsANameByItsLicence()
     {
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
-        var nameId = await CreatePersonAsync(officer);
-        Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/names/{nameId}/lock")).StatusCode);
-        var name = await JsonAsync(await officer.GetAsync($"/api/v1/names/{nameId}"));
-
-        var refused = await officer.PutAsync($"/api/v1/names/{nameId}", new
+        var licence = $"TX{Guid.NewGuid():N}"[..12].ToUpperInvariant();
+        var created = await JsonAsync(await officer.PostAsync("/api/v1/names", new
         {
-            nameType = "Person", lastOrBusinessName = name.GetProperty("lastOrBusinessName").GetString(),
-            socialSecurityNumber = "***-**-9876", socialSecurityNumberProposalId = Guid.NewGuid(),
-        });
-        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
-        Assert.Null(await host.StoredNameSsnAsync(nameId));
+            nameType = "Person", lastOrBusinessName = $"Lic{Guid.NewGuid():N}"[..12], firstName = "Al", driversLicenseNumber = licence,
+        }), HttpStatusCode.Created);
+        var nameId = created.GetProperty("name").GetProperty("id").GetGuid();
+
+        var found = await JsonAsync(await officer.PostAsync("/api/v1/names/search", new { driversLicenseNumber = licence }));
+        Assert.Equal(nameId, Assert.Single(found.GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid());
+
+        // The GET still takes no licence: sent in the query string, it narrows nothing, so another name without it is listed.
+        var otherLast = $"Oth{Guid.NewGuid():N}"[..12];
+        var otherId = (await JsonAsync(await officer.PostAsync("/api/v1/names", new { nameType = "Person", lastOrBusinessName = otherLast }),
+            HttpStatusCode.Created)).GetProperty("name").GetProperty("id").GetGuid();
+        var listed = await JsonAsync(await officer.GetAsync($"/api/v1/names?nameContains={otherLast}&driversLicenseNumber={licence}"));
+        Assert.Equal(otherId, Assert.Single(listed.GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid());
+        Assert.DoesNotContain(licence, new Modules.Records.UI.Api.NameSearchRequest(DriversLicenseNumber: licence).ToString());
+    }
+
+    /// <summary>A name with a proposed SSN waiting on it: created, then created again with the same FBI number, which the
+    /// agency's automatic linking ends on the first, leaving the different SSN as a proposal.</summary>
+    private async Task<(Guid NameId, string Last, Guid ProposalId)> NameWithProposedSsnAsync(ApiClient client, string? storedSsn, string proposedSsn)
+    {
+        var last = $"Prop{Guid.NewGuid():N}"[..14];
+        var created = await JsonAsync(await client.PostAsync("/api/v1/names", new
+        {
+            nameType = "Person", lastOrBusinessName = last, firstName = "Ike", fbiNumber = $"F{last}", socialSecurityNumber = storedSsn,
+        }), HttpStatusCode.Created);
+        var nameId = created.GetProperty("name").GetProperty("id").GetGuid();
+        var linked = await JsonAsync(await client.PostAsync("/api/v1/names", new
+        {
+            nameType = "Person", lastOrBusinessName = last, firstName = "Ike", fbiNumber = $"F{last}", socialSecurityNumber = proposedSsn,
+        }));
+        Assert.True(linked.GetProperty("linkedToExisting").GetBoolean(), linked.GetRawText());
+        var proposal = Assert.Single((await JsonAsync(await client.GetAsync($"/api/v1/names/{nameId}/proposed-updates"))).EnumerateArray());
+        return (nameId, last, proposal.GetProperty("id").GetGuid());
     }
 
     [Fact]

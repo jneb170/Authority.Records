@@ -154,9 +154,14 @@ internal static class NameProfileApiEndpoints
 
     private static async Task<IResult> ResolveProposedUpdateAsync(Guid proposalId, ResolveProposedUpdateRequest request, ISender sender, CancellationToken ct)
     {
+        // A dismissal cannot be undone, so it is never what a body that says nothing gets.
+        if (request.Applied is not { } applied)
+            return ApiProblems.Invalid(nameof(ResolveProposedUpdateRequest.Applied),
+                "Say whether the update was applied (true) or is dismissed (false).");
+
         try
         {
-            await sender.Send(new ResolveNameProposedUpdateCommand(proposalId, request.Applied ?? false), ct);
+            await sender.Send(new ResolveNameProposedUpdateCommand(proposalId, applied), ct);
         }
         catch (InvalidOperationException ex) when (ex.Message == ProposalNotFoundMessage)
         {
@@ -228,7 +233,11 @@ public sealed record NameDescriptorsResponse(Guid? EntryId, NameProfileDto? Prof
 public sealed record NameAliasRequest(Guid? AliasTypeId, string? LastOrBusinessName, string? FirstName = null, string? MiddleName = null);
 
 /// <summary>Another date of birth the person has given, besides the name's own.</summary>
-public sealed record NameDateOfBirthRequest([property: JsonConverter(typeof(CalendarDateJsonConverter))] DateTime? DateOfBirth);
+public sealed record NameDateOfBirthRequest([property: JsonConverter(typeof(CalendarDateJsonConverter))] DateTime? DateOfBirth)
+{
+    /// <summary>Never prints the date of birth, so the request is safe in a log or exception message.</summary>
+    public override string ToString() => nameof(NameDateOfBirthRequest);
+}
 
 /// <summary>
 /// An identifier other than the name's own fields (a state identification number, a second licence, a passport). A
@@ -279,5 +288,5 @@ public sealed record NameDescriptorsRequest(
     Guid? EyeColorId = null,
     Guid? SkinToneId = null);
 
-/// <summary><see cref="Applied"/> true: its details were saved through the name's save; false or left out: dismiss it.</summary>
+/// <summary><see cref="Applied"/> true: its details were saved through the name's save; false: dismiss it. Required.</summary>
 public sealed record ResolveProposedUpdateRequest(bool? Applied);

@@ -94,6 +94,10 @@ public static class ApiProblems
     /// Where the caller looked: "agency" for incidents, arrests and citations, "jurisdiction" for the names and
     /// locations every agency in the jurisdiction shares.
     /// </param>
+    /// <summary>A 400 for one field the endpoint itself refuses, in the shape a validator's refusal has.</summary>
+    public static IResult Invalid(string field, string message) =>
+        ForException(new ValidationException([new FluentValidation.Results.ValidationFailure(field, message)]))!;
+
     public static IResult NotFound(string what = "record", string scope = "agency") =>
         Problem(StatusCodes.Status404NotFound, NotFoundCode, "Not found",
             $"No {what} with that id exists in your {scope}.");

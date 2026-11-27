@@ -60,12 +60,15 @@ Wiring is in `Modules.Records.UI/Api/RecordsApi.cs`: `AddRecordsApi` (services, 
   it again after signing in or out.
 - **Identifiers never travel in a URL.** Proxy access logs, browser history and Referer
   headers keep URLs. A query on an SSN, licence or FBI number takes it in a POST body and
-  needs the token too (`POST /api/v1/names/matches`); that is why the names list has no
-  licence-number filter although the Names page does (`NameListParameters`).
+  needs the token too (`POST /api/v1/names/matches`); that is why `GET /names` has no
+  licence-number filter although the Names page does (`NameListParameters`), and the body of
+  `POST /names/search` has (`NameSearchRequest`, 1.25 PR 12a). A POST body may take more than
+  its GET, never less.
 - **Typed search text never travels in a URL either** (1.25 PR 15). A box a person types into can
   hold anything, a name or the start of an SSN typed without separators among them. So a list or
   search that takes free text about a person or a place has a POST form that takes the same
-  parameters record as its JSON body, answers the same, and needs the token: `POST
+  parameters record as its JSON body (the names body adds the licence, above), answers the same,
+  and needs the token: `POST
   /incidents/search`, `/arrests/search`, `/names/search`, `/locations/search`. A client sends
   typed text there; the GET stays for links and filters that carry none (an empty incident
   search, a status, a date). Free text about no one, such as the charge catalog's `q`, stays a
@@ -73,8 +76,8 @@ Wiring is in `Modules.Records.UI/Api/RecordsApi.cs`: `AddRecordsApi` (services, 
   property names are camelCase (`q`, `pageSize`, `suspectContains`), while the OpenAPI
   document spells the GET's query parameters as the record does (`Q`, `PageSize`); the
   server reads either case, and the generated types follow the document. The incident
-  search's `excludeVoidedAndArchived` leaves out the incidents no arrest or citation is
-  linked to: a picker that links one sends it. It ranks an exact record, incident, CFS or
+  search's `excludeVoidedAndArchived` leaves out voided and archived incidents, which no
+  arrest or citation may be linked to: a picker that links one sends it. It ranks an exact record, incident, CFS or
   local number first, then numbers that start with the term, then every other match, each
   newest first, so the number a person was given is on the first page; `totalCount` says
   how many matched, for a picker to ask for a narrower term. A new search over record
