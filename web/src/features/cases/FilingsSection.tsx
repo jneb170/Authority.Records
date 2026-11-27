@@ -2,15 +2,21 @@
 // decision, the disclosures sent and what the prosecutor has not received yet (CaseFilingsSection.razor). The packet of
 // each disclosure, and a draft's preview, open as the classic PDF page until a PDF route exists under /api/v1
 // (Documents/specs/web-cases.md, API gap 3); the links show only where the server would build it.
-import { useEffect } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useEffect, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AgencySettings } from '../../api/agency';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, type CurrentUser } from '../../auth/session';
+import { Button } from '../../components/Button';
+import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { claimFocus } from '../../layout/focusHeading';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
-import { caseFilingsQuery, type CaseFiling } from './api';
+import { caseFilingsQuery, filingRoutes, type CaseDetail, type CaseFiling, type CaseFilings } from './api';
+import { caseRoles } from './caseActions';
+import type { StepContext } from './CaseSteps';
+import { useDoneMessage } from './CaseWorkItems';
+import { afterFilingChange, FilingForm, type FilingFormKind } from './FilingForms';
 import { ageText } from './caseCodes';
 import { formatInstantDate } from './caseTime';
 import { Section } from './CaseSections';
@@ -37,12 +43,24 @@ export function FilingsSection({
   caseId,
   settings,
   user,
+  detail,
+  ctx,
 }: {
   caseId: string;
   settings: AgencySettings;
   user: CurrentUser;
+  detail: CaseDetail;
+  ctx: StepContext;
 }) {
   const { data, error } = useQuery(caseFilingsQuery(caseId));
+  const [open, setOpen] = useState<{ kind: FilingFormKind; filingId?: string | undefined }>();
+  const [discarding, setDiscarding] = useState<CaseFiling>();
+  const [discardProblem, setDiscardProblem] = useState<unknown>();
+  const queryClient = useQueryClient();
+  const { view: doneView, setDone } = useDoneMessage();
+  // The case's investigator or a supervisor, working cases (CaseFilingsSection.razor, CanWork); the server decides.
+  const { isSupervisor, isPrimary, works } = caseRoles(user, detail);
+  const canWork = works && (isSupervisor || isPrimary);
   // ExportFilingPacketCommand needs case.work, and building a packet everything it carries (FilingPacketBuilder).
   const mayOpenPacket = [
     Permissions.caseWork,
@@ -61,12 +79,93 @@ export function FilingsSection({
 
   const day = (utc: string) => formatInstantDate(utc, settings.timeZoneId);
   const when = (utc: string) => formatInstant(utcInstant(utc), settings.timeZoneId, settings.timeDisplayFormat);
+  // The button that opened a form takes the focus back when it is cancelled (the toolbars hide while it is open).
+  const opener = useRef<string>(undefined);
+  const openForm = (kind: FilingFormKind, filingId?: string) => {
+    setDone(undefined);
+    opener.current = document.activeElement instanceof HTMLElement ? document.activeElement.id : undefined;
+    setOpen({ kind, filingId });
+  };
+  const cancelForm = () => {
+    setOpen(undefined);
+    const id = opener.current;
+    requestAnimationFrame(() => {
+      if (id) document.getElementById(id)?.focus();
+    });
+  };
+  const form = (filing?: CaseFiling) =>
+    open && data && (open.filingId ?? undefined) === filing?.id ? (
+      <FilingForm
+        key={`${open.kind}-${filing?.id ?? 'new'}`}
+        kind={open.kind}
+        caseId={caseId}
+        detail={detail}
+        data={data}
+        filing={filing}
+        ctx={ctx}
+        onCancel={cancelForm}
+        onDone={(message) => {
+          setOpen(undefined);
+          setDone(message);
+        }}
+      />
+    ) : null;
+  // Naming a defendant needs name.read (StartCaseFilingCommand): without it there is nothing to choose from.
+  const mayName = data?.defendants !== null && data?.defendants !== undefined;
+  // One discard at a time: a second press while the first is on its way sends nothing.
+  const discardSent = useRef(false);
+  const discard = async (f: CaseFiling) => {
+    if (discardSent.current) return;
+    discardSent.current = true;
+    setDiscardProblem(undefined);
+    try {
+      await filingRoutes.discard(f.id);
+      setDiscarding(undefined);
+      await afterFilingChange(queryClient, caseId);
+      setDone(`Draft filing ${f.number} discarded.`);
+    } catch (e) {
+      setDiscarding(undefined);
+      setDiscardProblem(e);
+    } finally {
+      discardSent.current = false;
+    }
+  };
+
   return (
     <Section
       id="filing"
       title="Prosecutor filing"
       lead="Everything on the case goes to the prosecutor with a filing; what is written or struck later is disclosed from here."
     >
+      {doneView}
+      {discardProblem !== undefined && (
+        <ProblemMessage
+          error={discardProblem}
+          action="Could not discard the draft"
+          onDismiss={() => setDiscardProblem(undefined)}
+        />
+      )}
+      {data && canWork && !open && (
+        <div className={styles.toolbar}>
+          {data.canStartFiling && mayName && data.offices.length > 0 && (
+            <Button id="filing-start" onPress={() => openForm('start')}>
+              Start a filing
+            </Button>
+          )}
+          {data.canStartFiling && data.offices.length === 0 && (
+            <p className={styles.muted}>
+              Add your prosecutor offices in Administration, Picklist items (Prosecutor Office), to file cases.
+            </p>
+          )}
+          {data.canStartFiling && !mayName && (
+            <p className={styles.muted}>Your role cannot read names, so it cannot name a defendant.</p>
+          )}
+          {!data.canStartFiling && data.filings.every((f) => f.status !== 'Draft') && (
+            <p className={styles.muted}>A case is filed once it is assigned and open.</p>
+          )}
+        </div>
+      )}
+      {open?.kind === 'start' && form(undefined)}
       {error ? (
         <ProblemMessage error={error} action="Could not load the filings" />
       ) : !data ? (
@@ -146,8 +245,8 @@ export function FilingsSection({
               {f.decisionNote && <p className={styles.reason}>{f.decisionNote}</p>}
               {f.namesHiddenArrest && (
                 <p className={styles.muted}>
-                  This filing names an arrest you cannot read. Someone who can read arrests must edit, file or discard
-                  it.
+                  This filing names an arrest you cannot read.
+                  {f.status === 'Draft' && ' Someone who can read arrests must edit, file or discard it.'}
                 </p>
               )}
               {f.status === 'Draft' && f.checklist.length > 0 && (
@@ -203,11 +302,108 @@ export function FilingsSection({
                   </ul>
                 </div>
               )}
+              {canWork && open?.filingId !== f.id && (
+                <FilingActions
+                  filing={f}
+                  data={data}
+                  mayName={mayName}
+                  // A hidden arrest stops what reads it (edit, file, disclose, discard, refile); the decision and the
+                  // prosecutor's number do not (the server checks the arrest only for those that read it).
+                  hiddenArrest={f.namesHiddenArrest === true}
+                  packets={mayOpenPacket}
+                  onOpen={(kind) => openForm(kind, f.id)}
+                  onDiscard={() => setDiscarding(f)}
+                />
+              )}
+              {open?.kind !== 'start' && form(f)}
             </li>
           ))}
         </ul>
       )}
+      <ConfirmDialog
+        isOpen={discarding !== undefined}
+        title={`Discard draft filing ${discarding?.number ?? ''}?`}
+        confirmLabel="Discard draft"
+        onCancel={() => setDiscarding(undefined)}
+        onConfirm={() => discarding && void discard(discarding)}
+      >
+        The draft is kept on the case, marked discarded. Nothing has been sent to the prosecutor.
+      </ConfirmDialog>
     </Section>
+  );
+}
+
+/** What can be done with a filing now (CaseFilingsSection.razor, the filing's buttons). */
+function FilingActions({
+  filing: f,
+  data,
+  mayName,
+  hiddenArrest,
+  packets,
+  onOpen,
+  onDiscard,
+}: {
+  filing: CaseFiling;
+  data: CaseFilings;
+  mayName: boolean;
+  hiddenArrest: boolean;
+  /** File and disclose build the packet, which needs everything it carries (FilingPacketBuilder). */
+  packets: boolean;
+  onOpen: (kind: FilingFormKind) => void;
+  onDiscard: () => void;
+}) {
+  const takesDisclosures = f.status === 'Filed' || f.status === 'Accepted';
+  const label = (action: string) => `${action}, filing ${f.number}`;
+  const id = (action: string) => `filing-${f.id}-${action}`;
+  return (
+    <div className={styles.toolbar}>
+      {f.status === 'Draft' && !hiddenArrest && (
+        <>
+          {mayName && (
+            <Button id={id('edit')} aria-label={label('Edit')} onPress={() => onOpen('edit')}>
+              Edit
+            </Button>
+          )}
+          {data.canStartFiling && packets && (
+            <Button
+              id={id('file')}
+              aria-label={label('File with prosecutor')}
+              variant="primary"
+              onPress={() => onOpen('file')}
+            >
+              File with prosecutor
+            </Button>
+          )}
+          <Button aria-label={label('Discard')} onPress={onDiscard}>
+            Discard
+          </Button>
+        </>
+      )}
+      {f.status === 'Filed' && (
+        <Button id={id('decide')} aria-label={label('Record decision')} onPress={() => onOpen('decide')}>
+          Record decision
+        </Button>
+      )}
+      {takesDisclosures && (
+        <Button id={id('number')} aria-label={label("Prosecutor's number")} onPress={() => onOpen('caseNumber')}>
+          Prosecutor's number
+        </Button>
+      )}
+      {takesDisclosures && f.undisclosed.length > 0 && packets && !hiddenArrest && (
+        <Button id={id('disclose')} aria-label={label('Disclose to prosecutor')} onPress={() => onOpen('disclose')}>
+          Disclose to prosecutor
+        </Button>
+      )}
+      {f.status === 'Returned' &&
+        typeof f.refiledByNumber !== 'number' &&
+        data.canStartFiling &&
+        mayName &&
+        !hiddenArrest && (
+          <Button id={id('refile')} aria-label={label('Refile')} onPress={() => onOpen('refile')}>
+            Refile
+          </Button>
+        )}
+    </div>
   );
 }
 

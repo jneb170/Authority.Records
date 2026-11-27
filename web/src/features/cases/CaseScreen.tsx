@@ -202,7 +202,7 @@ function CaseView({
             )}
           </Section>
         )}
-        <FilingsSection caseId={s.id} settings={settings} user={user} />
+        <FilingsSection caseId={s.id} settings={settings} user={user} detail={detail} ctx={ctx} />
         <HistorySection detail={detail} settings={settings} userId={user.userId} />
       </div>
     </>
