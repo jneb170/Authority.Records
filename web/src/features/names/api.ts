@@ -84,10 +84,14 @@ export const nameListQuery = (params: NameListParams, dobFrom: string | undefine
     placeholderData: keepPreviousData,
   });
 
+/** One name, read outside the query cache (the profile's "Show the newest version"; `nameQuery` for the cache). */
+export const readName = (id: string, signal?: AbortSignal) =>
+  unwrap(() => api.GET('/api/v1/names/{id}', { signal, params: { path: { id } } }));
+
 export const nameQuery = (id: string) =>
   queryOptions({
     queryKey: nameKeys.detail(id),
-    queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/names/{id}', { signal, params: { path: { id } } })),
+    queryFn: ({ signal }) => readName(id, signal),
   });
 
 export type UpdateNameRequest = components['schemas']['UpdateNameRequest'];

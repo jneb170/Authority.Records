@@ -27,6 +27,8 @@ const blocker: { shouldBlock: () => boolean } = { shouldBlock: () => false };
 let record: Name;
 
 const saveName = vi.fn();
+// "Show the newest version" reads the record outside the cache; by default as the test's record now is.
+const readName = vi.fn();
 const deleteName = vi.fn();
 const navigate = vi.fn();
 const lock = {
@@ -99,6 +101,7 @@ vi.mock('./api', async (original) => ({
   }),
   picklistLabelsQuery: (ids: string[]) => ({ queryKey: ['labels', ids], queryFn: () => Promise.resolve({}) }),
   saveName: (...args: unknown[]) => saveName(...args) as unknown,
+  readName: (...args: unknown[]) => readName(...args) as unknown,
   deleteName: (...args: unknown[]) => deleteName(...args) as unknown,
 }));
 
@@ -160,6 +163,8 @@ const lastName = () => screen.getByRole('textbox', { name: /Last name/ });
 
 beforeEach(() => {
   saveName.mockReset();
+  readName.mockReset();
+  readName.mockImplementation(() => Promise.resolve(record));
   deleteName.mockReset();
   navigate.mockReset();
   lock.stopEditing.mockReset();
@@ -391,13 +396,28 @@ describe('the name editor', () => {
     expect(screen.queryByText('Your changes are not saved')).toBeNull();
     expect(lock.stopEditing).toHaveBeenCalled();
     expect(blocker.shouldBlock()).toBe(true);
+    // Nor by its shortcut.
+    await u.keyboard('{Alt>}m{/Alt}');
+    expect(lastName()).toHaveAttribute('readonly');
 
-    // The newest version, read again, replaces them once confirmed, and the next edit begins from it.
+    // A failed read of the newest version keeps the edits and the message, and says why.
+    readName.mockRejectedValueOnce(new ApiProblem(503, { title: 'Unavailable', detail: 'Try again.' } as never));
+    await u.click(screen.getByRole('button', { name: 'Show the newest version' }));
+    await u.click(screen.getByRole('button', { name: 'Discard and show the newest version' }));
+    expect(await screen.findByText(/Could not read the newest version/)).toBeInTheDocument();
+    expect(lastName()).toHaveValue('Cartwright');
+    expect(screen.getByText('Someone saved a newer version of this name')).toBeInTheDocument();
+
+    // The newest version, read again, replaces them once confirmed, is said and focused, and the next edit begins
+    // from it.
     record = { ...base, lastOrBusinessName: 'Carver', version: 'v3' } as Name;
     await u.click(screen.getByRole('button', { name: 'Show the newest version' }));
     await u.click(screen.getByRole('button', { name: 'Discard and show the newest version' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Carver, Marcus' })).toBeInTheDocument();
+    const shown = screen.getByText('The newest version of this name is shown.');
+    await waitFor(() => expect(shown.closest('[tabindex="-1"]')).toHaveFocus());
     expect(screen.queryByText('Someone saved a newer version of this name')).toBeNull();
+    expect(screen.queryByText(/Could not read the newest version/)).toBeNull();
     expect(blocker.shouldBlock()).toBe(false);
 
     saveName.mockResolvedValueOnce({ ...base, firstName: 'Mark', lastOrBusinessName: 'Carver', version: 'v4' });

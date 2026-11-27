@@ -29,6 +29,7 @@ import {
   nameLockRoutes,
   nameQuery,
   NamePicklists,
+  readName,
   saveName,
   type Name,
 } from './api';
@@ -60,7 +61,8 @@ export function NameScreen({ id }: { id: string }) {
   // never guessed.
   const { data: settings, error: settingsError } = useAgencySettings();
   if (!valid || isProblem(error, ProblemCodes.notFound)) return <NameNotFound />;
-  if (error) return <ProblemMessage error={error} action="Could not load the name" />;
+  // A failed read again (on focus) keeps the name on screen, with any unsaved edits; only a first load shows the error.
+  if (error && !name) return <ProblemMessage error={error} action="Could not load the name" />;
   if (settingsError) return <ProblemMessage error={settingsError} action="Could not load your agency's settings" />;
   if (!name || !settings) return <p aria-busy="true">Loading the name…</p>;
   // Keyed on the record, so nothing of one name's screen (its notice, its form) carries over to another.
@@ -148,6 +150,12 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
     if (stale) staleRef.current?.focus();
   }, [stale]);
   const [newestError, setNewestError] = useState<unknown>();
+  // Said once the newest version replaced the refused edits, and focused: the button that asked for it has gone.
+  const [showingNewest, setShowingNewest] = useState(false);
+  const showingNewestRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (showingNewest) showingNewestRef.current?.focus();
+  }, [showingNewest]);
   const canDelete = hasPermission(user, Permissions.nameDelete);
 
   // A new editing session starts clean: no "Saved." from the last one, no review of a save it did not send.
@@ -157,24 +165,32 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
     if (editing) {
       setSaved(false);
       setDuplicate(undefined);
+      setShowingNewest(false);
     }
   }
 
   // Delete, as on the Blazor page: offered while editing, confirmed first. The server refuses it under another user's
-  // live lock (409), which shows as the error.
+  // live lock (409), which the lock banner shows.
   const remove = async () => {
     setConfirmDelete(false);
     setDeleteError(undefined);
     try {
       await deleteName(name.id);
       // The delete released the lock on the server: end it here without a release call or a read of the deleted
-      // record, leave, then drop the record from the cache.
+      // record, and leave. The record's read is never removed or read again here: removing a query that is still
+      // watched reads it again at once, and the deleted record answers 404. It is only marked stale, so a later visit
+      // reads it again (and finds it gone); the lists are read again.
       deleted.current = true;
       lock.markReleased();
       reset(defaults);
+      const detail = nameKeys.detail(name.id);
+      await queryClient.cancelQueries({ queryKey: detail });
       await navigate({ to: '/names', search: lastNameSearch(user.userId), state: { nameDeleted: name.recordNumber } });
-      queryClient.removeQueries({ queryKey: nameKeys.detail(name.id) });
-      await queryClient.invalidateQueries({ queryKey: nameKeys.all });
+      await queryClient.invalidateQueries({ queryKey: detail, exact: true, refetchType: 'none' });
+      await queryClient.invalidateQueries({
+        queryKey: nameKeys.all,
+        predicate: (q) => !(q.queryKey[1] === 'detail' && q.queryKey[2] === name.id),
+      });
     } catch (e) {
       // A lock refusal is the banner's to show, as on save.
       if (!(e instanceof ApiProblem && e.isLockConflict)) setDeleteError(e);
@@ -251,14 +267,17 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
     () => setFailedSubmits((n) => n + 1),
   );
 
-  // Leaves the changes refused as stale for the record as it is now, read again rather than taken from the cache.
+  // Leaves the changes refused as stale for the record as it is now, read again rather than taken from the cache, and
+  // outside the cached query: a failed read leaves the edits and the message on screen, with why. Once the form is
+  // clean, the next edit's version follows this read (`baseVersion`).
   const showNewest = async () => {
-    const fresh = await queryClient.fetchQuery({ ...nameQuery(name.id), staleTime: 0 });
+    const fresh = await readName(name.id);
+    queryClient.setQueryData(nameKeys.detail(name.id), fresh);
     reset(valuesOf(fresh));
-    baseVersion.current = fresh.version;
     setDuplicate(undefined);
     setStale(false);
     setNewestError(undefined);
+    setShowingNewest(true);
   };
 
   // A failed release call only leaves the lock to lapse on the server; the screen has stopped editing either way.
@@ -422,6 +441,13 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
           onDismiss={() => setNewestError(undefined)}
         />
       )}
+      {showingNewest && (
+        <div ref={showingNewestRef} tabIndex={-1}>
+          <StatusMessage kind="info" dismissible onDismiss={() => setShowingNewest(false)}>
+            The newest version of this name is shown.
+          </StatusMessage>
+        </div>
+      )}
       {/* Modify again failed (someone else took the lock): the lock banner says why; the changes stay until discarded. */}
       {unsaved && lock.mode === 'view' && !stale && (
         <StatusMessage
@@ -573,6 +599,8 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
         onConfirm={() => {
           setConfirmRelease(false);
           if (stale) {
+            // A take-over that landed meanwhile left the lock lost: end that too.
+            if (lock.mode !== 'view') void lock.stopEditing().catch(() => undefined);
             // Not read: the changes and the message stay, with why.
             void showNewest().catch(setNewestError);
             return;
