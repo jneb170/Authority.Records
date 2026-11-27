@@ -102,8 +102,8 @@ export interface NarrativeOwner {
    */
   enabled?: () => boolean;
   /**
-   * The owner's Modify is on offer (it can be edited, and no one else holds it): the empty list then says to press it.
-   * Defaults to `mayWrite`.
+   * The owner's Modify is on offer and would open its narratives (its state lets this user change it, and it is not
+   * being edited now): the empty list then says to press it. Defaults to `mayWrite`.
    */
   offersModify?: boolean;
 }
