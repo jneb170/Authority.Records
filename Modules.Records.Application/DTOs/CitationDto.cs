@@ -44,11 +44,4 @@ public sealed record CitationDto(
     /// the record has it.
     /// </summary>
     public Guid Version { get; init; }
-
-    /// <summary>
-    /// True for an issued citation that fails the legal minimum, the citation elements the law requires
-    /// (<c>CitationIssueRequirements.Legal</c>): it stays issued, prints "DRAFT - NOT VALID" and is in the list's
-    /// "needs correction" queue (#196). Always false for a draft, whose issue check says what it lacks.
-    /// </summary>
-    public bool NeedsCorrection { get; init; }
 }

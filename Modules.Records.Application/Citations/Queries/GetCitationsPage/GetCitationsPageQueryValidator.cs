@@ -1,4 +1,3 @@
-using Modules.Records.Application.Citations.Validators;
 using FluentValidation;
 using Modules.Records.Application.Common.Paging;
 
@@ -13,6 +12,5 @@ public sealed class GetCitationsPageQueryValidator : AbstractValidator<GetCitati
             .Must(CitationListSortFields.All.Contains)
             .WithMessage("Unknown sort column.");
         RuleFor(x => x.DescriptionContains).MaximumLength(200);
-        RuleFor(x => x.CitationNumber).MaximumLength(SaveCitationPageCommandValidator.CitationNumMaxLength);
     }
 }

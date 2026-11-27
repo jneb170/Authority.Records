@@ -2932,9 +2932,6 @@
               "string"
             ]
           },
-          "needsCorrection": {
-            "type": "boolean"
-          },
           "offenseDetails": {
             "oneOf": [
               {
@@ -3443,12 +3440,6 @@
       },
       "CitationSearchRequest": {
         "properties": {
-          "citationNumber": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
           "descending": {
             "type": [
               "null",
@@ -3721,12 +3712,6 @@
           "ambiguousLocalTime": {
             "type": "string"
           },
-          "citationMinimumWaivedOnEarlierHearingDemand": {
-            "type": "boolean"
-          },
-          "hasStateCitationForm": {
-            "type": "boolean"
-          },
           "hotkeys": {
             "$ref": "#/components/schemas/ClientHotkeysDto"
           },
@@ -3768,9 +3753,7 @@
           "lockTimeoutSeconds",
           "narrativeLockTimeoutSeconds",
           "incidentRequiredFields",
-          "hotkeys",
-          "hasStateCitationForm",
-          "citationMinimumWaivedOnEarlierHearingDemand"
+          "hotkeys"
         ],
         "type": "object"
       },
@@ -4068,31 +4051,7 @@
       },
       "CreateCitationRequest": {
         "properties": {
-          "chargeIds": {
-            "items": {
-              "format": "uuid",
-              "type": "string"
-            },
-            "type": [
-              "null",
-              "array"
-            ]
-          },
           "citationNum": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "courtId": {
-            "format": "uuid",
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "defendantNameId": {
-            "format": "uuid",
             "type": [
               "null",
               "string"
@@ -4138,13 +4097,6 @@
           "issueTimeUnknown": {
             "default": false,
             "type": "boolean"
-          },
-          "locationId": {
-            "format": "uuid",
-            "type": [
-              "null",
-              "string"
-            ]
           }
         },
         "required": [
@@ -13102,12 +13054,6 @@
               }
             ]
           },
-          "issueTimeUnknown": {
-            "type": [
-              "null",
-              "boolean"
-            ]
-          },
           "locationId": {
             "format": "uuid",
             "type": [
@@ -13134,10 +13080,6 @@
                 "$ref": "#/components/schemas/CitationOfficerProfileInput"
               }
             ]
-          },
-          "refreshAtTimeOfName": {
-            "default": false,
-            "type": "boolean"
           },
           "texasDetails": {
             "oneOf": [
@@ -13805,29 +13747,6 @@
         },
         "required": [
           "version"
-        ],
-        "type": "object"
-      },
-      "ViolationFlagDto": {
-        "properties": {
-          "key": {
-            "$ref": "#/components/schemas/ViolationFlagKey"
-          },
-          "label": {
-            "type": "string"
-          },
-          "section": {
-            "type": "string"
-          },
-          "sectionTitle": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "key",
-          "label",
-          "section",
-          "sectionTitle"
         ],
         "type": "object"
       },
@@ -16571,31 +16490,7 @@
             "description": "OK"
           }
         },
-        "summary": "One page of the agency's citations, searched by description or citation number and filtered and sorted as on the Citations list",
-        "tags": [
-          "Citations"
-        ]
-      }
-    },
-    "/api/v1/citations/violation-flags": {
-      "get": {
-        "description": "The same for every agency. A citation's violationFlags carries these keys by name.",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/ViolationFlagDto"
-                  },
-                  "type": "array"
-                }
-              }
-            },
-            "description": "OK"
-          }
-        },
-        "summary": "The violation boxes a citation may tick, in the entry form's order, with their sections",
+        "summary": "One page of the agency's citations, searched by description and filtered and sorted as on the Citations list",
         "tags": [
           "Citations"
         ]
@@ -16891,36 +16786,6 @@
           "Citations"
         ]
       },
-      "get": {
-        "description": "Who holds a live lock, whether you may take it over now, and who took your own lock over while they still hold it: the lock refusal's answers, read without taking, renewing or changing anything.",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RecordLockResponse"
-                }
-              }
-            },
-            "description": "OK"
-          }
-        },
-        "summary": "The citation's edit lock as it stands, without taking it",
-        "tags": [
-          "Citations"
-        ]
-      },
       "post": {
         "parameters": [
           {
@@ -16986,7 +16851,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/TakeOverRequest"
+                "$ref": "#/components/schemas/ReasonRequest"
               }
             }
           },

@@ -29,14 +29,5 @@ public sealed class CreateCitationCommandValidator : AbstractValidator<CreateCit
         RuleFor(x => x.EntryTimeZoneId)
             .Must(EntryTimeZone.IsValid)
             .WithMessage(EntryTimeZone.InvalidMessage);
-
-        // As the save's charges to add, and as the arrest create's: an empty id is refused, not dropped.
-        RuleFor(x => x.ChargeIds)
-            .Must(ids => ids is null || ids.All(id => id != Guid.Empty))
-            .WithMessage("Charge add operations must reference valid charges.");
-
-        RuleFor(x => x.DefendantNameId).NotEqual(Guid.Empty).WithMessage("Choose the defendant's name, or leave it out.");
-        RuleFor(x => x.LocationId).NotEqual(Guid.Empty).WithMessage("Choose a location, or leave it out.");
-        RuleFor(x => x.CourtId).NotEqual(Guid.Empty).WithMessage("Choose a court, or leave it out.");
     }
 }

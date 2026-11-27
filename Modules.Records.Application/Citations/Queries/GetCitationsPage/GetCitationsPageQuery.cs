@@ -19,10 +19,6 @@ namespace Modules.Records.Application.Citations.Queries.GetCitationsPage;
 /// issue time): the ones that print "DRAFT - NOT VALID". The same check the citation page and the PDF
 /// use (<c>GetCitationIssueProblemsQuery</c>), run in the database. Combined with the other filters.
 /// </param>
-/// <param name="CitationNumber">
-/// Contained in the citation number, ignoring case. The citation whose number it is comes first, then numbers that
-/// start with it, ahead of the chosen sort, so the number a person was given is not pushed off the first page.
-/// </param>
 [RequiresPermission(Permissions.CitationRead)]
 [Audited(AuditKind.List)]
 public sealed record GetCitationsPageQuery(
@@ -34,8 +30,7 @@ public sealed record GetCitationsPageQuery(
     bool SortDescending = true,
     int PageNumber = 1,
     int PageSize = ListPaging.DefaultPageSize,
-    bool NeedsCorrection = false,
-    [property: AuditRedact(AuditMask.FreeText)] string? CitationNumber = null)
+    bool NeedsCorrection = false)
     : IRequest<PagedResult<CitationDto>>;
 
 /// <summary>The columns the Citations list sorts by. The values match the list's column keys.</summary>

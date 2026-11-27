@@ -136,14 +136,11 @@ public static class CitationIssueRequirements
     /// <summary>
     /// The problems that keep a citation from being issued, in form order; empty when it can be issued.
     /// </summary>
-    /// <param name="issueTimeUnknown">Only the date of the offense was entered (the citation's <c>IssuedAtTimeUnknown</c>):
-    /// the date and time of the offense is a legal element, so a date alone does not meet it.</param>
     public static IReadOnlyList<CitationIssueProblem> Evaluate(
         Guid? courtId,
         DateTime issueDate,
         CitationIssueFacts facts,
-        CitationIssuePolicy policy,
-        bool issueTimeUnknown = false)
+        CitationIssuePolicy policy)
     {
         var problems = new List<CitationIssueProblem>();
         void Missing(string code) => problems.Add(new CitationIssueProblem(code, Label(code)));
@@ -157,7 +154,7 @@ public static class CitationIssueRequirements
 
         if (!facts.HasOffense) Missing(Offense);
         if (Requires(ViolationStatute) && !facts.HasViolationStatute) Missing(ViolationStatute);
-        if (issueDate == default || issueTimeUnknown) Missing(OffenseDateTime);
+        if (issueDate == default) Missing(OffenseDateTime);
         if (!facts.HasOffenseLocation) Missing(OffenseLocation);
 
         if (!facts.HasOfficerName) Missing(Officer);

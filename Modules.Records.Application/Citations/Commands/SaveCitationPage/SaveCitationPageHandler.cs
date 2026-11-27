@@ -62,9 +62,7 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
 
         // Linking a name needs its read permission, as linking an incident does (roadmap 1.3): the page's name picker
         // asks for it, and the save copies the name's details into the snapshot the citation then shows.
-        // Copying the linked name afresh ("Copy current Name") reads it too.
-        if ((request.DefendantNameId is { } newDefendant && newDefendant != citation.DefendantNameId || request.RefreshAtTimeOfName)
-            && !_dbContext.Access.CanReadNames)
+        if (request.DefendantNameId is { } newDefendant && newDefendant != citation.DefendantNameId && !_dbContext.Access.CanReadNames)
             throw new InvalidOperationException("Linked name not found.");
 
         // Roadmap 1.2: the NIBRS arrestee fields follow this save's person, type and charges.
@@ -98,24 +96,19 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
         var nameChanged = citation.DefendantNameId != defendantNameId;
         // #134: a time typed in this save is read in the zone the screen showed, under the agency's policy.
         var entryZone = EntryTimeZone.Resolve(request.EntryTimeZoneId, () => _agencyTimeZones?.GetTimeZone(citation.AgencyId));
-        // A date with no time of day is midnight in the zone, as on create (and as an arrest's save).
-        var timeUnknown = request.IssueTimeUnknown;
-        var issueDate = timeUnknown == true ? request.IssueDate.Date : request.IssueDate;
-        var choice = timeUnknown == true ? null : request.IssueDateChoice;
-        var entered = !RecordTimeZone.IsSameWallClock(issueDate, citation.IssueDate, citation.IssuedAtUtc, citation.IssuedAtOffsetMinutes) || choice is not null
-            ? EnteredRecordTime.Read(issueDate, entryZone, choice, _entryPolicies, citation.AgencyId, nameof(request.IssueDate))
+        var entered = !RecordTimeZone.IsSameWallClock(request.IssueDate, citation.IssueDate, citation.IssuedAtUtc, citation.IssuedAtOffsetMinutes) || request.IssueDateChoice is not null
+            ? EnteredRecordTime.Read(request.IssueDate, entryZone, request.IssueDateChoice, _entryPolicies, citation.AgencyId, nameof(request.IssueDate))
             : null;
         citation.UpdateDetails(
             request.Description,
-            issueDate,
+            request.IssueDate,
             request.CourtId,
             request.CitationNum,
             defendantNameId,
             _modificationContext,
             entryZone,
             courtAppearanceTimeEntered,
-            entered,
-            timeUnknown);
+            entered);
 
         // 1.25 slice C: a save made against an older version is refused, once the lock has been checked.
         citation.EnsureVersion(request.ExpectedVersion, "citation");
@@ -154,11 +147,9 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
                 besideChanged |= Unstamped(CitationNameSnapshotBuilder.ToDto(snapshot)) != before;
             }
         }
-        else if (name is not null && (nameChanged || snapshot is null || request.RefreshAtTimeOfName))
+        else if (name is not null && (nameChanged || snapshot is null))
         {
-            // A new name, no snapshot yet, or "Copy current Name": copied afresh from the linked name. Copying the same
-            // name again changes the citation only when the name has changed since.
-            var before = snapshot is null || nameChanged ? null : Unstamped(CitationNameSnapshotBuilder.ToDto(snapshot));
+            besideChanged = true;
             var snapshotLocations = await CitationNameSnapshotBuilder.LoadSnapshotLocationsAsync(_dbContext, name, cancellationToken);
             if (snapshot is null)
             {
@@ -179,7 +170,6 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
                     snapshotLocations.SecondaryLocation,
                     userId);
             }
-            besideChanged |= before is null || Unstamped(CitationNameSnapshotBuilder.ToDto(snapshot!)) != before;
         }
 
         besideChanged |= await CitationSupplementalDataWriter.ApplyOfficerProfileAsync(
@@ -304,10 +294,6 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
                 throw new InvalidOperationException("This charge is not eligible for citation use.");
 
             await ChargeAvailability.EnsureOfferedAsync(_dbContext, _tenantProvider.GetAgencyId(), newCharges, cancellationToken);
-            // In effect on the citation's date, the date of the offense it charges, as the arrest's save checks and as
-            // the page's charge picker offers them (the issue date this save may have just changed).
-            await ChargeAvailability.EnsureInEffectAsync(
-                _dbContext, _tenantProvider.GetAgencyId(), newCharges, DateOnly.FromDateTime(citation.IssueDate), "citation", cancellationToken);
 
             foreach (var chargeId in chargeIdsToAdd.Except(existingChargeIds))
             {

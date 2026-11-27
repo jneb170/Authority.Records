@@ -9,7 +9,6 @@ using Modules.Records.Application.Citations.Commands.AcquireCitationLock;
 using Modules.Records.Application.Citations.Commands.CreateCitation;
 using Modules.Records.Application.Citations.Commands.IssueCitation;
 using Modules.Records.Application.Citations.Commands.SaveCitationPage;
-using Modules.Records.Application.Citations.Queries.GetCitationById;
 using Modules.Records.Application.Citations.Queries.GetCitationChargeStatute;
 using Modules.Records.Application.Citations.Queries.GetCitationIssueProblems;
 using Modules.Records.Application.Citations.Queries.GetCitationIssueWarnings;
@@ -151,28 +150,6 @@ public sealed class CitationIssuedFollowUpFlowTests : IDisposable
         Assert.Equal([broken], listed);
         Assert.Empty((await Send(new GetCitationIssueProblemsQuery(complete)))!);
         Assert.True(await IsIssuedAsync(broken)); // it stays Issued (#196)
-    }
-
-    [Fact]
-    public async Task NeedsCorrection_ListsAnIssuedCitationWhoseOffenseTimeIsUnknown_AndItsDtoSaysSo()
-    {
-        // The date and time of the offense is a legal element, so a date alone does not meet it: the issue check, the
-        // list's database filter and the citation's own mark agree.
-        var dateOnly = await IssueCompleteAsync();
-        var complete = await IssueCompleteAsync();
-        using (var scope = _provider.CreateScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            await db.Citations.IgnoreQueryFilters().Where(c => c.Id == dateOnly)
-                .ExecuteUpdateAsync(u => u.SetProperty(c => c.IssuedAtTimeUnknown, true));
-        }
-
-        Assert.Contains(CitationIssueRequirements.OffenseDateTime,
-            (await Send(new GetCitationIssueProblemsQuery(dateOnly)))!.Select(p => p.Code));
-        Assert.Equal([dateOnly], await NeedsCorrectionIdsAsync());
-        Assert.True((await Send(new GetCitationByIdQuery(dateOnly)))!.NeedsCorrection);
-        Assert.False((await Send(new GetCitationByIdQuery(complete)))!.NeedsCorrection);
-        Assert.True(await IsIssuedAsync(dateOnly));
     }
 
     [Fact]
