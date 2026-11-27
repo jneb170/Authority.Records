@@ -46,6 +46,13 @@ public sealed record PropertyItemDetailsInput
     public string? Finish { get; init; }
     public string? Importer { get; init; }
 
+    /// <summary>
+    /// The vehicle index record this item is (roadmap 1.9 D24): only on an item described as a vehicle (03, 05, 24, 28,
+    /// 37), which then carries no VIN, owner-applied number, make or model of its own. The vehicle must be one the
+    /// caller can read; one out of reach is "Vehicle record not found.".
+    /// </summary>
+    public Guid? VehicleId { get; init; }
+
     public PropertyItemDetails ToDetails() => new()
     {
         PropertyDescriptionCode = PropertyDescriptionCode,
@@ -65,6 +72,7 @@ public sealed record PropertyItemDetailsInput
         BarrelLength = BarrelLength,
         Finish = Finish,
         Importer = Importer,
+        VehicleId = VehicleId,
     };
 
     // The serial and owner-applied numbers stay out of logs.

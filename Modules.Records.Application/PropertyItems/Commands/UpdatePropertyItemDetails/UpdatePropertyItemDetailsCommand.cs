@@ -53,23 +53,30 @@ public sealed class UpdatePropertyItemDetailsHandler
     private readonly ITenantProvider _tenantProvider;
     private readonly IModificationContext _modificationContext;
     private readonly ICaseAssigneeDirectory _directory;
+    private readonly ICurrentUserContext _currentUser;
 
     public UpdatePropertyItemDetailsHandler(
         IApplicationDbContext dbContext, ITenantProvider tenantProvider, IModificationContext modificationContext,
-        ICaseAssigneeDirectory directory)
+        ICaseAssigneeDirectory directory, ICurrentUserContext currentUser)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
         _modificationContext = modificationContext;
         _directory = directory;
+        _currentUser = currentUser;
     }
 
     public async Task<UpdatePropertyItemDetailsResult> Handle(
         UpdatePropertyItemDetailsCommand request, CancellationToken cancellationToken)
     {
         var item = await PropertyItemRules.FindAsync(_dbContext, _tenantProvider, request.PropertyItemId, cancellationToken);
+        // 1.25 PR 5: a save made against an older version is refused once the lock has been checked, before the body is
+        // checked against the stored item, so a stale save gets the version conflict, not a refusal about a field it did not change.
+        item.EnsureCanEdit(_modificationContext);
+        item.EnsureVersion(request.ExpectedVersion, "property item");
         var details = request.Details.ToDetails();
         await PropertyItemRules.EnsureNcicCodesAsync(_dbContext, _tenantProvider, details, item, cancellationToken);
+        details = await PropertyItemRules.ResolveVehicleAsync(_dbContext, _tenantProvider, _currentUser, details, item, cancellationToken);
 
         // An item that cannot be told apart is the entering agency's only (D6), so only that agency
         // may make a shared item one: another agency would hide the item from itself and its neighbours.
@@ -79,15 +86,16 @@ public sealed class UpdatePropertyItemDetailsHandler
         await PropertyItemRules.EnsureCorrectionFitsReportsAsync(_dbContext, item, details, _tenantProvider.GetAgencyId(), cancellationToken);
 
         var changed = item.UpdateDetails(details, _modificationContext);
-        // 1.25 PR 5: a save made against an older version is refused, once the lock has been checked.
-        item.EnsureVersion(request.ExpectedVersion, "property item");
+        await PropertyItemRules.EnsureVehicleKeepsItemConsistentAsync(
+            _dbContext, _tenantProvider, _currentUser, item.VehicleId, item.IsIdentifiable, item.AgencyId,
+            linkOrSharingChanges: changed.Contains(nameof(PropertyItem.VehicleId)) || changed.Contains(nameof(PropertyItem.IsIdentifiable)),
+            cancellationToken);
         await _dbContext.SaveChangesAsync(cancellationToken);
 
         if (!changed.Any(PropertyItem.MatchFields.Contains))
             return new UpdatePropertyItemDetailsResult(changed, []);
 
-        var scored = await new PropertyMatchFinder(_dbContext).FindAsync(
-            item.JurisdictionId, PropertyMatchFinder.ProfileOf(item), item.Id, cancellationToken);
+        var scored = await new PropertyMatchFinder(_dbContext).FindForItemAsync(item, item.Id, cancellationToken);
         return new UpdatePropertyItemDetailsResult(
             changed,
             await PropertyStolenNotices.WithNoticesAsync(_dbContext, _directory,

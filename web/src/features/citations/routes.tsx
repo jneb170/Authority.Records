@@ -1,8 +1,8 @@
 // The Citations screens' routes. Filters, sort and page are search parameters, so a list view can be bookmarked,
 // shared and restored with Back (the description search rides in the history entry's state instead). /citations/
 // by-number/{n} serves links that know the record number (Blazor pages, other records) and replaces itself with the id
-// route. A user who cannot read citations (the module switched off, or citation.read not in their role) gets "Page
-// not found" on each of them (requireRead, layout/areas.ts).
+// route. A user who cannot read citations gets "Page not found" on each of them, or "Citations is switched off" where
+// the agency has switched the module off (requireRead, layout/areas.ts).
 import { createRoute } from '@tanstack/react-router';
 import { z } from 'zod';
 import { Permissions } from '../../auth/permissions';
@@ -13,7 +13,7 @@ import { CitationListScreen } from './CitationListScreen';
 import { citationListSearch, withDefaults } from './listSearch';
 
 const readable = ({ context }: { context: { user: Parameters<typeof requireRead>[0] } }) =>
-  requireRead(context.user, Permissions.citationRead);
+  requireRead(context.user, Permissions.citationRead, 'citations');
 
 const list = createRoute({
   getParentRoute: () => signedInRoute,

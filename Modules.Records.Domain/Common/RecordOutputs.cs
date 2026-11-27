@@ -15,7 +15,13 @@ public static class RecordOutputs
     /// <summary>A list, exported as a file.</summary>
     public const string Export = "Export";
 
-    public static readonly IReadOnlyList<string> Kinds = [Print, Export];
+    /// <summary>A public release copy of a record, issued under a records request (roadmap 1.19).</summary>
+    public const string Release = "Release";
+
+    /// <summary>The release copy of an incident report (1.19).</summary>
+    public const string IncidentRelease = "IncidentRelease";
+
+    public static readonly IReadOnlyList<string> Kinds = [Print, Export, Release];
 
     // ---- Outcome ----
 
@@ -83,6 +89,7 @@ public static class RecordOutputs
     public static string Label(string outputType) => outputType switch
     {
         IncidentReport => "Incident report",
+        IncidentRelease => "Incident release copy",
         ArrestReport => "Arrest report",
         CaseReport => "Case report",
         NamePrint => "Name record print",
