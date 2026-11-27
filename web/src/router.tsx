@@ -7,6 +7,7 @@ import { landingEntry } from './layout/areas';
 import { NoScreensScreen } from './layout/NoScreensScreen';
 import { agencyRoutes } from './features/agencies/routes';
 import { arrestRoutes } from './features/arrests/routes';
+import { caseRoutes } from './features/cases/routes';
 import { citationRoutes } from './features/citations/routes';
 import { incidentRoutes } from './features/incidents/routes';
 import { locationRoutes } from './features/locations/routes';
@@ -36,6 +37,7 @@ const routeTree = rootRoute.addChildren([
     ...citationRoutes,
     ...propertyRoutes,
     ...agencyRoutes,
+    ...caseRoutes,
     // Each area's routes go here, one line each.
   ]),
 ]);
