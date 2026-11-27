@@ -527,21 +527,46 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         Assert.Equal(nameId, saved.GetProperty("nameId").GetGuid());
         Assert.Equal(locationId, saved.GetProperty("locationId").GetGuid());
         Assert.Equal("2026-11-20T15:00:00", saved.GetProperty("arrestedAt").GetString());
+    }
 
-        // Nor is such a role told the name index's name or record number (the citations session's finding): the arrest
-        // says a name is linked, and its own record of the person is there; the supervisor, who reads names, gets both.
-        var listed = Assert.Single((await JsonAsync(await officer.GetAsync($"/api/v1/arrests?pageSize=200"))).GetProperty("items").EnumerateArray(),
-            a => a.GetProperty("id").GetGuid() == id);
-        foreach (var arrest in new[] { saved, await JsonAsync(await officer.GetAsync($"/api/v1/arrests/{id}")), listed })
+    /// <summary>
+    /// The citations session's finding (1.25): a role without name.read is not told the name index's name or record
+    /// number. The arrest names the person in its own words (its record of them, atTimeOfName), without the snapshot's
+    /// record number either, and the list's suspect filter searches that name, not the index's, which letter by letter
+    /// would tell what the answer withholds. A reader of names gets the index's.
+    /// </summary>
+    [Fact]
+    public async Task ARoleThatCannotReadNames_IsShownAndSearchesTheArrestsOwnRecordOfThePerson()
+    {
+        var agency = Guid.NewGuid();
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Officer,
+            RolePermissions.For(RoleNames.Officer).Where(p => p is not Permissions.NameRead).ToArray());
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var tag = Guid.NewGuid().ToString("N")[..12];
+        var nameId = await CreatePersonAsync(supervisor, $"Index{tag}");
+        var id = await CreateArrestAsync(supervisor, nameId);
+        await JsonAsync(await supervisor.PutAsync($"/api/v1/arrests/{id}", new
+        {
+            nameId, arrestedAt = "2026-11-20T14:30:00",
+            atTimeOfName = new { nameType = "Person", lastOrBusinessName = $"Recorded{tag}", firstName = "Pat" },
+        }));
+
+        var listed = Assert.Single((await JsonAsync(await officer.GetAsync($"/api/v1/arrests?suspectContains=Recorded{tag}"))).GetProperty("items").EnumerateArray());
+        foreach (var arrest in new[] { await JsonAsync(await officer.GetAsync($"/api/v1/arrests/{id}")), listed })
         {
             Assert.Equal(nameId, arrest.GetProperty("nameId").GetGuid());
-            Assert.Equal(JsonValueKind.Null, arrest.GetProperty("suspectName").ValueKind);
+            Assert.Equal($"Recorded{tag}, Pat", arrest.GetProperty("suspectName").GetString());
             Assert.Equal(JsonValueKind.Null, arrest.GetProperty("nameRecordNumber").ValueKind);
-            Assert.Equal(JsonValueKind.Object, arrest.GetProperty("atTimeOfName").ValueKind);
+            Assert.Equal(JsonValueKind.Null, arrest.GetProperty("atTimeOfName").GetProperty("sourceNameRecordNumber").ValueKind);
         }
+        Assert.Empty((await JsonAsync(await officer.GetAsync($"/api/v1/arrests?suspectContains=Index{tag}"))).GetProperty("items").EnumerateArray());
+
         var full = await JsonAsync(await supervisor.GetAsync($"/api/v1/arrests/{id}"));
-        Assert.Equal(JsonValueKind.String, full.GetProperty("suspectName").ValueKind);
+        Assert.Equal($"Index{tag}, Pat", full.GetProperty("suspectName").GetString());
         Assert.Equal(JsonValueKind.Number, full.GetProperty("nameRecordNumber").ValueKind);
+        Assert.Equal(JsonValueKind.Number, full.GetProperty("atTimeOfName").GetProperty("sourceNameRecordNumber").ValueKind);
+        Assert.Single((await JsonAsync(await supervisor.GetAsync($"/api/v1/arrests?suspectContains=Index{tag}"))).GetProperty("items").EnumerateArray());
     }
 
     /// <summary>
