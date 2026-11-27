@@ -461,7 +461,7 @@ function ActForm(props: FilingFormProps) {
     );
   const list = types.data ?? [];
   const taskType = list.find((t) => t.value === 'ProsecutorConference')?.value ?? list[0]?.value ?? '';
-  return <ActFormBody {...props} types={list} taskType={taskType} />;
+  return <ActFormBody {...props} types={list} taskType={taskType} typesFailed={Boolean(types.error)} />;
 }
 
 function ActFormBody({
@@ -475,7 +475,8 @@ function ActFormBody({
   onDone,
   types,
   taskType,
-}: FilingFormProps & { types: { value: string; label: string }[]; taskType: string }) {
+  typesFailed,
+}: FilingFormProps & { types: { value: string; label: string }[]; taskType: string; typesFailed: boolean }) {
   const formId = `case-filing-${kind}-${filing?.id ?? ''}`;
   const queryClient = useQueryClient();
   const form = useForm<ActValues>({
@@ -579,7 +580,7 @@ function ActFormBody({
     <FormFrame formId={formId} title={title} lead={lead}>
       <ErrorSummary
         formId={formId}
-        errors={formState.errors}
+        errors={flatErrors(formState.errors)}
         labels={{
           method: 'Sent by',
           caseNumber: "Prosecutor's number",
@@ -665,6 +666,11 @@ function ActFormBody({
                   name="taskType"
                   label="Make it a task for the investigator (optional)"
                   options={[{ id: '', label: 'No task' }, ...types.map((t) => ({ id: t.value, label: t.label }))]}
+                  description={
+                    typesFailed
+                      ? "Your agency's activity types could not be loaded: the decision can be recorded without a task."
+                      : undefined
+                  }
                 />
                 <FormTextField formId={formId} control={control} name="taskDue" type="date" label="Task due by" />
               </>
