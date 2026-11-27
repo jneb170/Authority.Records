@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
@@ -15,6 +16,7 @@ using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Organization;
 using Shared.Infrastructure.Audit;
+using Shared.Infrastructure.Maintenance;
 using Shared.Infrastructure.Outbox;
 using System.Collections.Generic;
 using System.Linq.Expressions;
@@ -146,7 +148,8 @@ public class AppDbContext : DbContext, IApplicationDbContext
         ILogger<AppDbContext>? logger = null,
         IUserLookupService? userLookupService = null,
         IRecordAccessContext? recordAccess = null,
-        IUserOrganization? organization = null)
+        IUserOrganization? organization = null,
+        IOptions<ApplicationMaintenanceOptions>? maintenanceOptions = null)
         : base(options)
     {
         _tenantProvider = tenantProvider;
@@ -155,6 +158,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
         _userLookupService = userLookupService;
         _recordAccess = recordAccess;
         _organization = organization;
+        _immediateDispatchTimeout = ImmediateDispatchTimeoutOrDefault(maintenanceOptions?.Value);
     }
 
     private readonly IRecordAccessContext? _recordAccess;
@@ -224,7 +228,8 @@ public class AppDbContext : DbContext, IApplicationDbContext
         ILogger<AppDbContext>? logger = null,
         IUserLookupService? userLookupService = null,
         IRecordAccessContext? recordAccess = null,
-        IUserOrganization? organization = null)
+        IUserOrganization? organization = null,
+        IOptions<ApplicationMaintenanceOptions>? maintenanceOptions = null)
         : base(options)
     {
         _tenantProvider = tenantProvider;
@@ -233,6 +238,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
         _userLookupService = userLookupService;
         _recordAccess = recordAccess;
         _organization = organization;
+        _immediateDispatchTimeout = ImmediateDispatchTimeoutOrDefault(maintenanceOptions?.Value);
     }
 
     public override int SaveChanges()
@@ -354,32 +360,65 @@ public class AppDbContext : DbContext, IApplicationDbContext
         // Projection handlers are idempotent, so the outbox processor's later
         // dispatch is a safe no-op.
         if (domainEvents.Count > 0)
+            await DispatchCommittedEventsAsync(domainEvents, tenantId);
+
+        return result;
+    }
+
+    /// <summary>How long one committed event's in-process handlers may run (<see cref="ApplicationMaintenanceOptions.ImmediateDispatchTimeout"/>).</summary>
+    private readonly TimeSpan _immediateDispatchTimeout;
+
+    /// <summary>The longest timeout a <see cref="CancellationTokenSource"/> takes (about 24.8 days).</summary>
+    private static readonly TimeSpan LongestDispatchTimeout = TimeSpan.FromMilliseconds(int.MaxValue);
+
+    /// <summary>
+    /// The configured timeout: the default when it is not positive (zero would give up on every dispatch at once), and
+    /// at most <see cref="LongestDispatchTimeout"/> (a longer one, meant as "no timeout", would make every
+    /// <see cref="CancellationTokenSource"/> throw and leave every event to the outbox).
+    /// </summary>
+    private static TimeSpan ImmediateDispatchTimeoutOrDefault(ApplicationMaintenanceOptions? options)
+    {
+        var configured = options?.ImmediateDispatchTimeout;
+        if (configured is not { } timeout || timeout <= TimeSpan.Zero)
+            return new ApplicationMaintenanceOptions().ImmediateDispatchTimeout;
+        return timeout > LongestDispatchTimeout ? LongestDispatchTimeout : timeout;
+    }
+
+    /// <summary>
+    /// Brings the read models up to date with a save whose transaction has committed. Cancelling the caller's token
+    /// cannot stop it: that token (an HTTP request's <c>RequestAborted</c> when a browser aborts its fetch, a navigation,
+    /// a closed tab, a proxy timeout) was for the write, and the write has happened, so a search, list or count must show
+    /// it when the save returns. Each event has a token of its own that is cancelled after
+    /// <see cref="ApplicationMaintenanceOptions.ImmediateDispatchTimeout"/>. The dispatch still awaits its handlers: a
+    /// handler ends early only where it observes the token (between database commands; on SQLite a command waiting on a
+    /// locked database ends at the provider's command timeout), and a handler's own save starts a dispatch with a
+    /// timeout of its own. When an event fails (a handler error, or the cancelled token), it and the events after it are left to
+    /// the outbox processor rather than dispatched here out of order: a later event's handler may read what the failed
+    /// one should have written (a link projection copies the incident's number from the incident's read model). The
+    /// processor delivers them in <c>OccurredOnUtc</c> order. Nothing is lost: every outbox row was written in the same
+    /// transaction, and none is marked processed here.
+    /// </summary>
+    private async Task DispatchCommittedEventsAsync(IReadOnlyList<IDomainEvent> domainEvents, Guid? tenantId)
+    {
+        for (var i = 0; i < domainEvents.Count; i++)
         {
             try
             {
-                await _domainEventDispatcher.DispatchAsync(domainEvents, cancellationToken);
+                using var timeout = new CancellationTokenSource(_immediateDispatchTimeout);
+                await _domainEventDispatcher.DispatchAsync(domainEvents[i], timeout.Token);
             }
             catch (Exception ex)
             {
-                var aggregateIds = domainEvents
-                    .Select(domainEvent => domainEvent.AggregateId)
-                    .Distinct()
-                    .ToArray();
-                var eventTypes = domainEvents
-                    .Select(domainEvent => domainEvent.GetType().Name)
-                    .Distinct()
-                    .ToArray();
-
+                var leftToOutbox = domainEvents.Skip(i).ToList();
                 _logger.LogError(
                     ex,
                     "Immediate domain event dispatch failed after commit. Write model changes succeeded and the outbox will retry asynchronously. TenantId: {TenantId}; AggregateIds: {AggregateIds}; EventTypes: {EventTypes}",
                     tenantId,
-                    aggregateIds,
-                    eventTypes);
+                    leftToOutbox.Select(domainEvent => domainEvent.AggregateId).Distinct().ToArray(),
+                    leftToOutbox.Select(domainEvent => domainEvent.GetType().Name).Distinct().ToArray());
+                return;
             }
         }
-
-        return result;
     }
 
     /// <summary>
