@@ -19,6 +19,8 @@ public static class RecordsApi
     private static readonly HashSet<(Type, string)> WallClockResponseFields =
     [
         (typeof(Modules.Records.Application.DTOs.ArrestDto), "arrestedAt"),
+        (typeof(Modules.Records.Application.DTOs.CitationDto), "issueDate"),
+        (typeof(Modules.Records.Application.DTOs.CitationOffenseDetailsDto), "courtAppearanceDateTime"),
     ];
 
     public static IServiceCollection AddRecordsApi(this IServiceCollection services)
@@ -75,13 +77,16 @@ public static class RecordsApi
                 // A time on the clock (WallClockDateTimeJsonConverter, and the DTO fields that answer one): no offset,
                 // so not an RFC 3339 date-time, which a client would read in its own zone.
                 if (context.JsonPropertyInfo is { } property
-                    && (property.CustomConverter is WallClockDateTimeJsonConverter
+                    && (property.CustomConverter is WallClockDateTimeJsonConverter or NullableWallClockDateTimeJsonConverter
                         || WallClockResponseFields.Contains((property.DeclaringType, property.Name))))
                 {
-                    schema.Type = Microsoft.OpenApi.JsonSchemaType.String;
+                    var nullable = property.PropertyType == typeof(DateTime?);
+                    schema.Type = nullable
+                        ? Microsoft.OpenApi.JsonSchemaType.String | Microsoft.OpenApi.JsonSchemaType.Null
+                        : Microsoft.OpenApi.JsonSchemaType.String;
                     schema.Format = null;
                     schema.Pattern = WallClockDateTimeJsonConverter.Pattern;
-                    schema.Description = property.CustomConverter is WallClockDateTimeJsonConverter
+                    schema.Description = property.CustomConverter is WallClockDateTimeJsonConverter or NullableWallClockDateTimeJsonConverter
                         ? "The time on the clock, with no offset or Z (2026-11-26T14:30:00), in the zone named by entryTimeZoneId."
                         : "The time on the clock, with no offset (2026-11-26T14:30:00), in the zone the record was entered in, which its zone label names.";
                 }
@@ -194,6 +199,7 @@ public static class RecordsApi
         api.MapIncidentApi();
         api.MapNarrativeApi();
         api.MapArrestApi();
+        api.MapCitationApi();
         api.MapNameApi();
         api.MapLocationApi();
         api.MapPropertyApi();
@@ -204,6 +210,7 @@ public static class RecordsApi
         api.MapOrganizationApi();
         api.MapAgencyApi();
         api.MapConfigurationApi();
+        api.MapAgencySetupApi();
         api.MapOutputApi();
 
         var document = endpoints.MapOpenApi(ApiRoutes.OpenApiDocumentPattern);

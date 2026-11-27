@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { expect, test } from './test';
 import { signInAsVisitor, watchForErrors } from './helpers';
 
 /**
@@ -409,5 +410,40 @@ test('a draft is opened from its record, another deleted and brought back with U
   await page.getByRole('button', { name: 'Undo' }).click();
   await expect(page).toHaveURL(new RegExp(`/app/arrests/${second.id}$`));
   await expect(page.getByRole('button', { name: 'Delete', exact: true })).toBeVisible();
+  noErrors();
+});
+
+test("a narrative is added to the arrest in Modify, edited under the narrative's own lock, and deleted", async ({
+  page,
+}) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  const arrest = await createArrest(page);
+  await page.goto(`/app/arrests/${arrest.id}`);
+  const section = page.getByRole('region', { name: 'Narratives' });
+  await expect(section.getByText(/No narratives on this arrest yet\. Press Modify to add one\./)).toBeVisible();
+  await page.getByRole('button', { name: /^Modify/ }).click();
+  await expect(page.getByText('You are editing')).toBeVisible();
+
+  const add = section.getByRole('form', { name: 'Add a narrative' });
+  await add.getByRole('textbox', { name: /^Title/ }).fill('Arrest narrative');
+  await add.getByRole('textbox', { name: /^Narrative/ }).fill('Taken into custody without incident.');
+  await add.getByRole('button', { name: /Add narrative/ }).click();
+  await expect(section.getByText('Narrative “Arrest narrative” added.')).toBeVisible();
+  const item = section.getByRole('article', { name: 'Arrest narrative' });
+  await expect(item).toContainText('without incident');
+
+  await item.getByRole('button', { name: /Edit/ }).click();
+  const editor = section.getByRole('form', { name: /Edit the narrative/ });
+  await editor.getByRole('textbox', { name: /^Narrative/ }).fill('Taken into custody without incident or injury.');
+  await editor.getByRole('button', { name: /^Save$/ }).click();
+  await expect(section.getByRole('article', { name: 'Arrest narrative' })).toContainText('or injury');
+
+  await section
+    .getByRole('article', { name: 'Arrest narrative' })
+    .getByRole('button', { name: /Delete/ })
+    .click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete narrative' }).click();
+  await expect(section.getByText(/No narratives on this arrest yet\./)).toBeVisible();
   noErrors();
 });

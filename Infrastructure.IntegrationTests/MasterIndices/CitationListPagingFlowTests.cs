@@ -29,7 +29,9 @@ public sealed class CitationListPagingFlowTests : MasterIndexHarness
             await using var db = CreateDb();
             var citation = await db.Citations.SingleAsync(c => c.Id == id);
             var context = new UserModificationContext(UserA);
-            // The list only needs an Issued citation; give it a court and the facts #124 requires to issue.
+            // The list only needs an Issued citation; give it a court and the facts #124 requires to issue, under the
+            // citation's lock, which issuing needs (1.25 slice C).
+            citation.AcquireLock(context, TimeSpan.FromMinutes(15));
             citation.UpdateDetails(citation.Description, citation.IssueDate, Guid.NewGuid(), citation.CitationNum, citation.DefendantNameId, context);
             citation.Issue(context, new CitationIssueFacts(
                 HasDefendantName: true, HasDefendantAddress: true, HasOffense: true, HasOffenseLocation: true,

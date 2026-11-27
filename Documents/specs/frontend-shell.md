@@ -222,8 +222,10 @@ All of it goes through the existing API and pages; the shell adds no authenticat
 ## Layout and navigation
 
 - Skip link first, to `<main id="main-content">`; focus moves to the page's `h1` after each
-  route change inside the app (as `FocusOnNavigate` does in Blazor), but not on the first load, so the skip link is
-  the first Tab stop and a screen reader starts at the top; `document.title` is
+  change of page inside the app (as `FocusOnNavigate` does in Blazor), but not on the first load, so the skip link is
+  the first Tab stop and a screen reader starts at the top. A navigation on the same path (search parameters, a replace
+  that clears history state) leaves focus where it is unless the control that had it went away or was disabled, and a
+  screen that focuses a notice itself claims focus (`claimFocus`); `document.title` is
   "{Page} — Authority Records".
 - Header: agency, user and role, theme (light, dark, system) and density (comfortable,
   compact) controls, sign-out. Theme and density are per-browser preferences in

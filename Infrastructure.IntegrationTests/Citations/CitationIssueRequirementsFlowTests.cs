@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Citations.Commands.AcquireCitationLock;
 using Modules.Records.Application.Citations.Commands.CreateCitation;
 using Modules.Records.Application.Citations.Commands.IssueCitation;
 using Modules.Records.Application.Citations.Commands.SaveCitationPage;
@@ -37,6 +38,7 @@ public sealed class CitationIssueRequirementsFlowTests : IDisposable
     private readonly Guid _jurisdictionId = Guid.NewGuid();
     private readonly Guid _agencyId = Guid.NewGuid();
     private readonly Guid _userId = Guid.NewGuid();
+    private readonly TestCitationChoices _choices;
 
     public CitationIssueRequirementsFlowTests()
     {
@@ -56,7 +58,9 @@ public sealed class CitationIssueRequirementsFlowTests : IDisposable
         _provider = services.BuildServiceProvider();
 
         using var scope = _provider.CreateScope();
-        scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.EnsureCreated();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        db.Database.EnsureCreated();
+        _choices = TestCitationChoices.Seed(db, _jurisdictionId, _agencyId);
     }
 
     [Fact]
@@ -338,25 +342,29 @@ public sealed class CitationIssueRequirementsFlowTests : IDisposable
         DefendantNameId: null,
         Description: "Open container of alcohol in a vehicle",
         IssueDate: IssuedAt,
-        CourtId: Guid.NewGuid(),
+        CourtId: _choices.CourtId,
         CitationNum: "CT-2026-000006",
-        LocationId: Guid.NewGuid(),
+        LocationId: _choices.LocationId,
         AtTimeOfName: new NameSnapshotInput(
             NameTypes.Person, "Doyle", "Kevin",
             PrimaryAddress: new NameSnapshotAddressDto(null, null, "930 E 15th St #118, Plano, TX 75074")),
         OfficerProfile: new CitationOfficerProfileInput(null, null, "M. Chen", "Police Officer", "231", "2B21"),
         OffenseDetails: new CitationOffenseDetailsInput(
-            ViolationSourceTypeId: Guid.NewGuid(),
+            ViolationSourceTypeId: _choices.ViolationSourceTypeId,
             ViolationSection: "PC 49.031",
             CourtAppearanceDateTime: IssuedAt.Date.AddDays(21).AddHours(9),
-            CourtAppearanceLocationId: Guid.NewGuid()));
+            CourtAppearanceLocationId: _choices.CourtLocationId));
 
     private async Task<Guid> CreateCitationAsync()
     {
         var recordNumber = await Send(new CreateCitationCommand("Open container of alcohol in a vehicle", IssuedAt, []));
         using var scope = _provider.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        return await db.Citations.Where(c => c.RecordNumber == recordNumber).Select(c => c.Id).SingleAsync();
+        var id = await db.Citations.Where(c => c.RecordNumber == recordNumber).Select(c => c.Id).SingleAsync();
+
+        // Issuing, and correcting an issued citation, need its lock, as on the page (1.25 slice C).
+        await Send(new AcquireCitationLockCommand(id));
+        return id;
     }
 
     private async Task<bool> IsIssuedAsync(Guid citationId)
