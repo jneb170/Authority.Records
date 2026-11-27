@@ -31,7 +31,7 @@ with the rule book's changes. After every merge of `master`, re-check `web/opena
   - Link and unlink incidents (incident search), make one primary; staged and sent in the one save, reconciled with
     the newest read; a refusal for an incident under review shown on the Incidents section, naming the staged
     incidents that wait for review.
-- [ ] **PR 3b. Location and charges, under the lock** (in review), with the shared `LocationPicker`, `ChargePicker`
+- [x] **PR 3b. Location and charges, under the lock** (#301, merged 2026-11-27), with the shared `LocationPicker`, `ChargePicker`
   and `useDebounced` from `web/src/components/` (#282).
   - The location: the shared picker in Modify (search, or a new location), a form field sent as typed or, untouched,
     as the newest read has it; read mode shows its address, linked to its record.
