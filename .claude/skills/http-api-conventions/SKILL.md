@@ -73,8 +73,10 @@ Wiring is in `Modules.Records.UI/Api/RecordsApi.cs`: `AddRecordsApi` (services, 
   adds no role or permission check of its own, and no `[Authorize(Roles = ...)]`: a
   second check drifts from the first the day an agency edits its roles.
 - **A switched-off module, or one limited to units** (1.3, #284), takes its permissions away
-  from everyone it does not cover, so its routes answer 403 `forbidden`, as for a missing
-  permission: no special code, and nothing says whether the record exists. Its records leave
+  from everyone it does not cover. Its pages answer as not found, with "{Module} is switched
+  off for this agency" (the rule book); its API routes answer 403 `forbidden`, as for a
+  missing permission (`ModuleApiTests`): no special code, and nothing says whether the
+  record exists. Its records leave
   every other list and related-record view, and a count of them is `null` (withheld), never
   0 ("Withheld counts" in the sprint rules). A client reads which modules are on from
   `GET /api/v1/auth/me` (the permissions) and hides what it cannot use.
