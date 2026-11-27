@@ -4,29 +4,51 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './test';
 import { signInAsVisitor, watchForErrors } from './helpers';
 
-// A seeded draft with everything submitting needs (the Blazor review flow, scripts/demo-browser/review-flow.js, uses
-// it too). Both tests leave it where a submission can start again: withdrawn, or returned. Neither uses up the seeded
-// submissions, so the tests can run again on the same instance.
-const readyDraft = 10007;
-
-async function incidentId(page: Page, recordNumber: number): Promise<string> {
-  await page.goto(`/app/incidents/by-number/${recordNumber}`);
-  await expect(page).toHaveURL(/\/app\/incidents\/[0-9a-f-]{36}$/);
-  return new URL(page.url()).pathname.split('/').pop() ?? '';
-}
-
-async function reviewStep(page: Page, id: string, step: 'submit' | 'withdraw', body: object) {
+/** The antiforgery header the API asks of an unsafe request. */
+async function antiforgery(page: Page): Promise<Record<string, string>> {
   const anti = (await (await page.request.get('/api/v1/auth/antiforgery')).json()) as {
     headerName: string;
     requestToken: string;
   };
-  return page.request.post(`/api/v1/incidents/${id}/review/${step}`, {
-    headers: { [anti.headerName]: anti.requestToken },
-    data: body,
-  });
+  return { [anti.headerName]: anti.requestToken };
 }
 
-/** Withdraws a submission a failed test left waiting, so the retry and later runs start from a draft that can move. */
+/**
+ * A draft of the test's own with everything submitting needs (a location, when it occurred, a narrative), written by
+ * `page`'s visitor over the API. Not a seeded draft: another spec or the crawl may hold a seeded report's lock (a
+ * release on closing the page can be lost on a busy runner), and a test that left a submission behind would block the
+ * next run.
+ */
+async function createReadyDraft(page: Page): Promise<string> {
+  const headers = await antiforgery(page);
+  const send = async (method: 'post' | 'put' | 'delete', url: string, data?: object) => {
+    const response = await page.request[method](url, { headers, data });
+    expect(response.ok(), `${method.toUpperCase()} ${url}: ${response.status()} ${await response.text()}`).toBe(true);
+    return response;
+  };
+  const created = (await (
+    await send('post', '/api/v1/incidents', { description: `Review e2e ${Date.now()}` })
+  ).json()) as { id: string; details: { incidentNum: string } };
+  const location = (await (
+    await send('post', '/api/v1/locations', { streetAddress: `${Date.now()} Review Way`, city: 'Plano' })
+  ).json()) as { id: string };
+  await send('post', `/api/v1/incidents/${created.id}/lock`);
+  await send('put', `/api/v1/incidents/${created.id}`, {
+    incidentNum: created.details.incidentNum,
+    description: 'Damage to a parked car, reported by its owner.',
+    locationId: location.id,
+    occurredOn: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
+  });
+  await send('post', `/api/v1/incidents/${created.id}/narratives`, { title: 'Initial', content: 'Officer arrived.' });
+  await send('delete', `/api/v1/incidents/${created.id}/lock`);
+  return created.id;
+}
+
+async function reviewStep(page: Page, id: string, step: 'submit' | 'withdraw', body: object) {
+  return page.request.post(`/api/v1/incidents/${id}/review/${step}`, { headers: await antiforgery(page), data: body });
+}
+
+/** Withdraws a submission a failed test left waiting, so the report is left as a draft that can move. */
 async function withdrawIfPending(page: Page, id: string) {
   const review = (await (await page.request.get(`/api/v1/incidents/${id}/review`)).json()) as {
     pendingReviewId?: string | null;
@@ -34,12 +56,15 @@ async function withdrawIfPending(page: Page, id: string) {
   if (review.pendingReviewId) await reviewStep(page, id, 'withdraw', { reviewId: review.pendingReviewId, note: null });
 }
 
-test('a draft is submitted for review, read only while it waits, and withdrawn', async ({ page }) => {
+test('a draft is submitted for review, read only while it waits, and withdrawn', async ({ page, browser }) => {
   const noErrors = watchForErrors(page);
+  // Another visitor writes the draft, so this one has not written or changed it.
+  const author = await (await browser.newContext()).newPage();
+  await signInAsVisitor(author);
+  const id = await createReadyDraft(author);
+  await author.context().close();
   await signInAsVisitor(page);
-  const id = await incidentId(page, readyDraft);
-  await withdrawIfPending(page, id);
-  await page.reload();
+  await page.goto(`/app/incidents/${id}`);
   try {
     const review = page.getByRole('region', { name: /Supervisor review/ });
     const actions = review.getByRole('group', { name: 'Review actions' });
@@ -69,10 +94,9 @@ test('a reviewer returns a submitted report with what to fix, which the report t
   page,
   browser,
 }) => {
-  // The author's side through the API: a visitor submits the draft for someone else's review.
+  // The author's side through the API: a visitor writes a draft and submits it for someone else's review.
   await signInAsVisitor(page);
-  const id = await incidentId(page, readyDraft);
-  await withdrawIfPending(page, id);
+  const id = await createReadyDraft(page);
   const submitted = await reviewStep(page, id, 'submit', { approveNow: false });
   expect(submitted.status(), await submitted.text()).toBe(200);
 
