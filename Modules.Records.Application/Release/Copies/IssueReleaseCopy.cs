@@ -64,8 +64,6 @@ public sealed class IssueReleaseCopyHandler(
         var copy = await CopyRules.FindAsync(db, request.Id, cancellationToken);
         copy.EnsureVersion(request.ExpectedVersion);
         await CopyRules.EnsureRequestOpenAsync(db, copy, cancellationToken);
-        if (!copy.IsDraft)
-            throw new DomainException("release.copy.not-draft", copy.IsIssued ? "The copy was already issued." : "The copy was discarded.");
 
         // D19: a release cannot be recalled, so by default someone other than its preparers issues it.
         var userId = tenant.GetUserId();
@@ -74,11 +72,26 @@ public sealed class IssueReleaseCopyHandler(
             throw new DomainException("release.separation",
                 "You prepared this copy. Another user must issue it (the agency's release separation setting).");
 
+        // Issued and saved, but the request's audit row was never written, so its output was not confirmed (#330):
+        // issuing again confirms the stored copy with this request's row. Nothing is drawn or stored again.
+        if (copy.IsIssued && copy.OutputId is { } issuedOutputId
+            && await db.RecordOutputs.FirstOrDefaultAsync(o => o.Id == issuedOutputId, cancellationToken) is { Outcome: RecordOutputs.Prepared } unconfirmed)
+        {
+            AuditScope.Current?.ConfirmOutput(unconfirmed.Id);
+            return new IssuedReleaseCopyDto(copy.Id, unconfirmed.DisplayNumber, copy.ContentSha256 ?? "", copy.IncludedCount ?? 0,
+                copy.WithheldCount ?? 0, copy.ContentVersion.ToString());
+        }
+        if (!copy.IsDraft)
+            throw new DomainException("release.copy.not-draft", copy.IsIssued ? "The copy was already issued." : "The copy was discarded.");
+
+        var found = await RequestRules.FindAsync(db, copy.RequestId, cancellationToken);
+        if (found.RecordLinks.All(l => l.RecordType != ReleaseCopies.IncidentRecord || l.RecordId != copy.RecordId))
+            throw new DomainException("release.not-requested", "The request no longer names this incident. Add it to the request again, or discard the copy.");
+
         // D20: the elements as they stand now, with the issuer's permissions, and the protections read again.
         var build = await builder.BuildAsync(copy.RecordId, cancellationToken);
         CopyRules.EnsureReleasable(build);
-        copy.EnsureIssuable(build.FactsFor(copy.Kind), build.RequiredAgeConfirmations.Select(c => c.Key).ToList());
-        var found = await RequestRules.FindAsync(db, copy.RequestId, cancellationToken);
+        copy.EnsureIssuable(build.FactsFor(copy.Kind), build.RequiredAgeConfirmations.Select(c => c.Key).ToList(), settings.State);
 
         // The number first, in its own save (nothing else has changed on the context yet).
         var log = new RecordOutputLog(db, tenant, timeZones);
@@ -116,10 +129,15 @@ public sealed class GetReleaseCopyFileHandler(IApplicationDbContext db, ITenantP
         CopyRules.RequireIncidentRead(currentUser);
         var copy = await CopyRules.Visible(db).AsNoTracking()
             .Where(c => c.Id == request.Id && c.Status == ReleaseCopies.Issued)
-            .Select(c => new { c.Id, c.RequestId, c.Sequence })
+            .Select(c => new { c.Id, c.RequestId, c.Sequence, c.OutputId })
             .FirstOrDefaultAsync(cancellationToken);
         if (copy is null)
             return null;
+        // Handed over only once its issue is confirmed by the issuing request's audit row (#330).
+        var outcome = await db.RecordOutputs.AsNoTracking().Where(o => o.Id == copy.OutputId).Select(o => o.Outcome).FirstOrDefaultAsync(cancellationToken);
+        if (outcome != RecordOutputs.Completed)
+            throw new DomainException("release.unconfirmed",
+                "This copy's issue was not confirmed in the audit trail. Issue it again to confirm it before handing it over.");
         var number = await db.ReleaseRequests.AsNoTracking().WhereVisibleTo(db.Access)
             .Where(r => r.Id == copy.RequestId).Select(r => new { r.Year, r.Number }).FirstOrDefaultAsync(cancellationToken);
         var file = await db.ReleaseCopyFiles.AsNoTracking().FirstOrDefaultAsync(f => f.CopyId == copy.Id, cancellationToken);

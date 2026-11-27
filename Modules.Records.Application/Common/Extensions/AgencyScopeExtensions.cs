@@ -142,6 +142,16 @@ internal static class AgencyScopeExtensions
     /// <exception cref="InvalidOperationException">
     /// Without an active agency. "No pseudonym" is the usual answer, so an empty read could not fail closed.
     /// </exception>
+    /// <summary>
+    /// The active agency's release copies, read only to decide (roadmap 1.19, D8): whether an issued copy under a request
+    /// withholds under an exception that needs a ruling, whatever incidents the caller can see.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">Without an active agency: an empty read would look like no copy.</exception>
+    public static IQueryable<ReleaseCopy> ReadToDecide(this IQueryable<ReleaseCopy> query, RecordAccess access)
+        => access.AgencyId == Guid.Empty
+            ? throw new InvalidOperationException("Protections cannot be read without an active agency.")
+            : query.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).Where(x => x.AgencyId == access.AgencyId);
+
     public static IQueryable<VictimPseudonym> ReadToDecide(this IQueryable<VictimPseudonym> query, RecordAccess access)
         => access.AgencyId == Guid.Empty
             ? throw new InvalidOperationException("Protections cannot be read without an active agency.")

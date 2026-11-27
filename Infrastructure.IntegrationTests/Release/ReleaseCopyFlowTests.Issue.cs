@@ -141,4 +141,71 @@ public sealed partial class ReleaseCopyFlowTests
         foreach (var never in new[] { "Gov't Code", "552.", "Texas", "Childvictim" })
             Assert.DoesNotContain(never, text);
     }
+
+    [Fact]
+    public async Task A_part_withheld_under_an_exception_that_needs_a_ruling_is_listed_even_beside_a_protected_name()
+    {
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.ReleaseIssueSeparation, ReleaseRequests.PreparerMayIssue));
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"), ("Childvictim", "Ada", YearsAgo(9), "Victim"));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, report.IncidentId, "Original", "Ada Childvictim told officers where the stash is."));
+        var copyId = await CopyAsync(report);
+        var narrative = (await WorkbenchAsync(copyId)).Sections.Single(x => x.Title == IncidentReleaseBuilder.Narratives).Elements.Single();
+        var nameEnd = narrative.Value!.IndexOf("Childvictim", StringComparison.Ordinal) + "Childvictim".Length;
+        var rest = narrative.Value.IndexOf(" told officers where the stash is", StringComparison.Ordinal);
+        Assert.Equal(nameEnd, rest); // the clerk's part starts where the protected name ends
+
+        await DecideAllAsync(copyId);
+        await DecideAsync(copyId, [new ReleaseDecisionEntry(narrative.Key, ReleaseCopies.Included, null, null, true,
+            [new ReleaseSpanInput(rest, " told officers where the stash is".Length, ReleaseReasons.TexasLawEnforcementInterference)])]);
+        await Send(new IssueReleaseCopyCommand(copyId, null));
+
+        var text = await IssuedTextAsync(copyId);
+        Assert.Contains("Gov't Code 552.108(a)(1)", text);
+        Assert.DoesNotContain("stash", text);
+        Assert.DoesNotContain("Childvictim", text);
+        Assert.NotNull((await Send(new GetReleaseRequestQuery(report.RequestId)))!.RulingNeeded);
+    }
+
+    [Fact]
+    public async Task A_copy_is_not_issued_once_its_request_no_longer_names_the_incident()
+    {
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.ReleaseIssueSeparation, ReleaseRequests.PreparerMayIssue));
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"));
+        var copyId = await CopyAsync(report);
+        await DecideAllAsync(copyId);
+        var request = (await Send(new GetReleaseRequestQuery(report.RequestId)))!;
+        await Send(new UpdateReleaseRequestCommand(request.Id, null, request.RequesterName, request.RequesterOrganization, request.RequesterContact,
+            request.RequesterKind, request.ReceivedVia, "Another report.", request.ReceivedAtUtc, IncidentIds: []));
+
+        Assert.Equal("release.not-requested", (await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new IssueReleaseCopyCommand(copyId, null)))).Code);
+    }
+
+    [Fact]
+    public async Task An_issue_whose_audit_row_was_not_written_is_not_handed_over_until_issuing_again_confirms_it()
+    {
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.ReleaseIssueSeparation, ReleaseRequests.PreparerMayIssue));
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"));
+        var copyId = await CopyAsync(report);
+        await DecideAllAsync(copyId);
+        var issued = await Send(new IssueReleaseCopyCommand(copyId, null));
+
+        // As if the request's access row had failed after the save: the output was never confirmed (#330).
+        await using (var db = CreateDb())
+        {
+            var output = await db.RecordOutputs.SingleAsync(o => o.Kind == RecordOutputs.Release);
+            db.Entry(output).Property(nameof(RecordOutput.Outcome)).CurrentValue = RecordOutputs.Prepared;
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal("release.unconfirmed", (await Assert.ThrowsAsync<DomainException>(() => Send(new GetReleaseCopyFileQuery(copyId)))).Code);
+
+        var again = await Send(new IssueReleaseCopyCommand(copyId, null));
+        Assert.Equal((issued.OutputNumber, issued.Sha256), (again.OutputNumber, again.Sha256));
+        await using (var db = CreateDb())
+        {
+            Assert.Equal(RecordOutputs.Completed, (await db.RecordOutputs.SingleAsync(o => o.Kind == RecordOutputs.Release)).Outcome);
+            Assert.Equal(1, await db.ReleaseCopyFiles.CountAsync(f => f.CopyId == copyId));
+        }
+        Assert.Contains("Complainanta", await IssuedTextAsync(copyId));
+    }
 }

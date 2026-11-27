@@ -242,25 +242,28 @@ public sealed class ReleaseCopyTests
         };
         var copy = ReleaseCopy.Create(Request(), 1, ReleaseCopies.Report, Guid.NewGuid(), 10023, [], elements, Texas, Clerk, Now);
 
-        Assert.Equal("release.undecided", Assert.Throws<DomainException>(() => copy.EnsureIssuable(elements, [])).Code);
+        Assert.Equal("release.undecided", Assert.Throws<DomainException>(() => copy.EnsureIssuable(elements, [], Texas)).Code);
         copy.Decide([Include("incident.number")], [], elements, Texas, Clerk, Now);
-        copy.EnsureIssuable(elements, []);
+        copy.EnsureIssuable(elements, [], Texas);
 
         // A person whose age the copy needs confirmed, and the record changed since the number was decided.
-        Assert.Equal("release.confirmation-needed", Assert.Throws<DomainException>(() => copy.EnsureIssuable(elements, ["arrest.1"])).Code);
+        Assert.Equal("release.confirmation-needed", Assert.Throws<DomainException>(() => copy.EnsureIssuable(elements, ["arrest.1"], Texas)).Code);
         var changed = new Dictionary<string, ReleaseElementFacts>(elements)
         {
             ["incident.number"] = new("incident.number", ReleaseProtection.None, false, 0, "f-number-2", null),
         };
-        Assert.Equal("release.changed", Assert.Throws<DomainException>(() => copy.EnsureIssuable(changed, [])).Code);
+        Assert.Equal("release.changed", Assert.Throws<DomainException>(() => copy.EnsureIssuable(changed, [], Texas)).Code);
         var unreadable = new Dictionary<string, ReleaseElementFacts>(elements)
         {
             [ReleaseCopies.NarrativesSection] = new(ReleaseCopies.NarrativesSection, ReleaseProtection.Unreadable, false, 0, "", null),
         };
-        Assert.Equal("release.unreadable", Assert.Throws<DomainException>(() => copy.EnsureIssuable(unreadable, [])).Code);
+        Assert.Equal("release.unreadable", Assert.Throws<DomainException>(() => copy.EnsureIssuable(unreadable, [], Texas)).Code);
+
+        // The agency's state changed since: the protected reason decided under Texas is not Oklahoma's.
+        Assert.Equal("release.changed", Assert.Throws<DomainException>(() => copy.EnsureIssuable(elements, [], StateProfile.FromConfigValue("OK"))).Code);
 
         copy.MarkIssued(Guid.NewGuid(), "ab12", 1, 1, false, Supervisor, Now);
-        Assert.Equal("release.copy.not-draft", Assert.Throws<DomainException>(() => copy.EnsureIssuable(elements, [])).Code);
+        Assert.Equal("release.copy.not-draft", Assert.Throws<DomainException>(() => copy.EnsureIssuable(elements, [], Texas)).Code);
     }
 
     [Fact]
@@ -273,5 +276,25 @@ public sealed class ReleaseCopyTests
         Assert.Equal(("Request R-2026-000012", 5, 3), (output.Recipient, output.RowCount, output.WithheldCount));
         Assert.Throws<ArgumentException>(() => RecordOutput.Release(Guid.NewGuid(), Guid.NewGuid(), 2026, 99, "Incident", Guid.NewGuid(), 10023,
             [], " ", 5, 3, Clerk, Now));
+    }
+
+    [Fact]
+    public void A_name_withheld_for_the_clerks_reason_that_is_now_protected_is_decided_again_before_issue()
+    {
+        var adult = new Dictionary<string, ReleaseElementFacts>
+        {
+            ["person.4.name"] = new("person.4.name", ReleaseProtection.None, false, 0, "f-adult", null),
+        };
+        var copy = ReleaseCopy.Create(Request(), 1, ReleaseCopies.Report, Guid.NewGuid(), 10023, [], adult, Texas, Clerk, Now);
+        copy.Decide([Withhold("person.4.name", ReleaseReasons.Privacy)], [], adult, Texas, Clerk, Now);
+        copy.EnsureIssuable(adult, [], Texas);
+
+        var child = new Dictionary<string, ReleaseElementFacts>
+        {
+            ["person.4.name"] = new("person.4.name", ReleaseProtection.Withheld, false, 0, "", null),
+        };
+        Assert.Equal("release.changed", Assert.Throws<DomainException>(() => copy.EnsureIssuable(child, [], Texas)).Code);
+        copy.Decide([], [], child, Texas, Clerk, Now); // the next save withholds it as protected
+        copy.EnsureIssuable(child, [], Texas);
     }
 }

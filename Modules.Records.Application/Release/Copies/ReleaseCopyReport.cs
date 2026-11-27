@@ -50,7 +50,9 @@ internal static class ReleaseCopyReport
                 if (!decision.IsIncluded)
                 {
                     withheld++;
-                    if (decision.ReasonCode == protectedCode)
+                    // An element the law now protects is the protected line, whatever reason it was withheld under, so
+                    // the list never points at the person (the issue refuses that case first; this is the backstop).
+                    if (decision.ReasonCode == protectedCode || element.Protection == ReleaseProtection.Withheld)
                     {
                         protectedWithheld = true; // not printed in place: the one line below covers it
                         continue;
@@ -74,8 +76,10 @@ internal static class ReleaseCopyReport
 
                 // Free text: the system's spans and the clerk's, merged, each replaced by its placeholder or pseudonym.
                 var clerk = decision.ClerkSpans().Select(s => new ReleaseSpan(s.Start, s.Length, s.ReasonCode, null, Mandatory: false));
-                var merged = ReleaseSpanFinder.Merge(element.MandatorySpans.Concat(clerk));
-                foreach (var span in merged)
+                // The list and the ruling flag come from every span before merging: a merged run keeps one reason, so a
+                // part withheld under an exception that needs a ruling must not vanish into a protected run beside it.
+                var spans = element.MandatorySpans.Concat(clerk).ToList();
+                foreach (var span in spans)
                 {
                     if (span.ReasonCode == protectedCode)
                     {
@@ -85,6 +89,7 @@ internal static class ReleaseCopyReport
                     underRuling |= ReleaseReasons.Find(state, span.ReasonCode)?.NeedsRuling == true;
                     withheldList.Add([$"{element.Label}, part", Cite(span.ReasonCode)]);
                 }
+                var merged = ReleaseSpanFinder.Merge(spans);
                 texts.Add(new ReportText(element.Label, null, ReleaseSpanFinder.Apply(element.Value!, merged, Cite)));
             }
 

@@ -21,7 +21,7 @@ public static class RecordOutputs
     /// <summary>The release copy of an incident report (1.19).</summary>
     public const string IncidentRelease = "IncidentRelease";
 
-    public static readonly IReadOnlyList<string> Kinds = [Print, Export];
+    public static readonly IReadOnlyList<string> Kinds = [Print, Export, Release];
 
     // ---- Outcome ----
 

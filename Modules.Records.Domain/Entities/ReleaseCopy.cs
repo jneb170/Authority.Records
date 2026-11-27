@@ -406,19 +406,27 @@ public sealed class ReleaseCopy : AggregateRoot, IMultiTenant, IAgencyOwned, ICo
     /// Refuses to issue unless every element is decided as it stands now (D20): no element the issuer cannot read, none
     /// undecided, no inclusion the element no longer allows, and every person's age confirmed that needs it.
     /// </summary>
-    public void EnsureIssuable(IReadOnlyDictionary<string, ReleaseElementFacts> elements, IReadOnlyCollection<string> requiredAgeConfirmations)
+    public void EnsureIssuable(
+        IReadOnlyDictionary<string, ReleaseElementFacts> elements, IReadOnlyCollection<string> requiredAgeConfirmations, StateProfile state)
     {
         EnsureDraft();
         ArgumentNullException.ThrowIfNull(elements);
         ArgumentNullException.ThrowIfNull(requiredAgeConfirmations);
+        ArgumentNullException.ThrowIfNull(state);
+        var protectedCode = ReleaseReasons.ProtectedFor(state).Code;
         foreach (var facts in elements.Values)
         {
             if (facts.Protection == ReleaseProtection.Unreadable)
                 throw new DomainException("release.unreadable", "Part of this record is one you cannot read. Someone who can must decide and issue it.");
             if (_decisions.FirstOrDefault(d => d.ElementKey == facts.Key) is not { } decision)
                 throw new DomainException("release.undecided", "Every item must be included or withheld before the copy is issued.");
-            if (InclusionLapsed(decision, facts))
-                throw new DomainException("release.changed", "The record changed since an item was decided. Decide it again before issuing.");
+            if (InclusionLapsed(decision, facts)
+                // Now protected, but withheld under the clerk's own reason: it would be listed by its label (D17).
+                || (facts.Protection == ReleaseProtection.Withheld && decision.ReasonCode != protectedCode)
+                // A reason the agency's state no longer has (the state was changed since): it would cite another state's law.
+                || (!decision.IsIncluded && ReleaseReasons.Find(state, decision.ReasonCode) is null)
+                || decision.ClerkSpans().Any(s => ReleaseReasons.Find(state, s.ReasonCode) is null))
+                throw new DomainException("release.changed", "The record or the agency's settings changed since an item was decided. Decide it again before issuing.");
         }
         if (requiredAgeConfirmations.Any(key => _confirmations.All(c => c.Kind != ReleaseCopies.AgeConfirmation || c.Key != key)))
             throw new DomainException("release.confirmation-needed", "A person's age must be confirmed before the copy is issued.");

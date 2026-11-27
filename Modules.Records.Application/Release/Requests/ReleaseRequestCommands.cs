@@ -319,7 +319,7 @@ public sealed class CloseReleaseRequestHandler(IApplicationDbContext db, ITenant
         var found = await RequestRules.FindAsync(db, request.Id, cancellationToken);
         found.EnsureVersion(request.ExpectedVersion);
         // D8: a copy issued under this request that withholds under a code needing a ruling (whatever the caller can read).
-        var withholdsUnderRuling = await db.ReleaseCopies.AsNoTracking()
+        var withholdsUnderRuling = await db.ReleaseCopies.AsNoTracking().ReadToDecide(db.Access)
             .AnyAsync(c => c.RequestId == found.Id && c.Status == ReleaseCopies.Issued && c.WithholdsUnderRuling, cancellationToken);
         found.Close(request.Disposition, request.Summary, tenant.GetUserId(), DateTime.UtcNow, withholdsUnderRuling);
         await db.SaveChangesAsync(cancellationToken);

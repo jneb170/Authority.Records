@@ -347,7 +347,7 @@ public sealed class GetReleaseRequestHandler(
             found.Entries.OrderBy(e => e.AtUtc).Select(e => new ReleaseRequestEntryDto(
                 e.Kind, ReleaseRequests.EntryLabel(e.Kind, state), e.OnDate, e.Note, e.AtUtc, names.GetValueOrDefault(e.ByUserId))).ToList(),
             incidentIds, state.PublicRecordsLawName, found.ContentVersion.ToString(), copies,
-            found.RulingOutstanding(await db.ReleaseCopies.AsNoTracking()
+            found.RulingOutstanding(await db.ReleaseCopies.AsNoTracking().ReadToDecide(db.Access)
                 .AnyAsync(c => c.RequestId == found.Id && c.Status == ReleaseCopies.Issued && c.WithholdsUnderRuling, cancellationToken))
                 ? state.HasPublicInformationAct
                     ? $"An issued copy withholds information under an exception that needs an Attorney General decision: request one by {found.StatutoryDueOn:MM/dd/yyyy} (Gov't Code 552.301(b))."

@@ -133,8 +133,9 @@ public sealed class RecordOutput : AggregateRoot, IMultiTenant, IAgencyOwned
         long? subjectRecordNumber, IReadOnlyCollection<string> sections, string requestNumber, int included, int withheld,
         Guid byUserId, DateTime atUtc, bool prepared = false)
     {
-        if (string.IsNullOrWhiteSpace(subjectRecordType) || subjectRecordType.Length > RecordOutputs.SubjectRecordTypeMaxLength)
-            throw new ArgumentException("A release names the type of record released.", nameof(subjectRecordType));
+        // Incident reports are the only records released so far (1.19, D22); another type gets its own output type.
+        if (subjectRecordType != "Incident")
+            throw new ArgumentException("Only incident reports are released.", nameof(subjectRecordType));
         if (subjectId == Guid.Empty)
             throw new ArgumentException("A release names the record released.", nameof(subjectId));
         if (string.IsNullOrWhiteSpace(requestNumber))
