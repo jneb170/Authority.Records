@@ -1,0 +1,54 @@
+// The Citations screens' routes. Filters, sort and page are search parameters, so a list view can be bookmarked,
+// shared and restored with Back (the description search rides in the history entry's state instead). /citations/
+// by-number/{n} serves links that know the record number (Blazor pages, other records) and replaces itself with the id
+// route. A user who cannot read citations (the module switched off, or citation.read not in their role) gets "Page
+// not found" on each of them (requireRead, layout/areas.ts).
+import { createRoute } from '@tanstack/react-router';
+import { z } from 'zod';
+import { Permissions } from '../../auth/permissions';
+import { requireRead } from '../../layout/areas';
+import { signedInRoute } from '../../routes/base';
+import { CitationByNumberScreen, CitationScreen } from './CitationScreen';
+import { CitationListScreen } from './CitationListScreen';
+import { citationListSearch, withDefaults } from './listSearch';
+
+const readable = ({ context }: { context: { user: Parameters<typeof requireRead>[0] } }) =>
+  requireRead(context.user, Permissions.citationRead);
+
+const list = createRoute({
+  getParentRoute: () => signedInRoute,
+  beforeLoad: readable,
+  path: '/citations',
+  validateSearch: citationListSearch,
+  component: function CitationListRoute() {
+    return <CitationListScreen params={withDefaults(list.useSearch())} />;
+  },
+});
+
+// A static segment: the router ranks it before $citationId.
+const byNumber = createRoute({
+  getParentRoute: () => signedInRoute,
+  beforeLoad: readable,
+  path: '/citations/by-number/$recordNumber',
+  component: function CitationByNumberRoute() {
+    const { recordNumber } = byNumber.useParams();
+    return <CitationByNumberScreen recordNumber={recordNumber} />;
+  },
+});
+
+// ?incident=<id>: opened from that incident, whose breadcrumb it shows.
+const detailSearch = z.object({ incident: z.string().uuid().optional().catch(undefined) });
+
+const detail = createRoute({
+  getParentRoute: () => signedInRoute,
+  beforeLoad: readable,
+  path: '/citations/$citationId',
+  validateSearch: detailSearch,
+  component: function CitationRoute() {
+    const { citationId } = detail.useParams();
+    const { incident } = detail.useSearch();
+    return <CitationScreen id={citationId} incidentId={incident} />;
+  },
+});
+
+export const citationRoutes = [list, byNumber, detail] as const;

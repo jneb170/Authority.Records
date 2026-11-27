@@ -18,6 +18,8 @@ export const Permissions = {
   recordsPrint: 'records.print',
   recordsExport: 'records.export',
   citationRead: 'citation.read',
+  citationWrite: 'citation.write',
+  citationDelete: 'citation.delete',
   nameRead: 'name.read',
   nameWrite: 'name.write',
   nameDelete: 'name.delete',

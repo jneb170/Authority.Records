@@ -1,0 +1,617 @@
+// One citation, read only, every section the classic page shows, in the paper citation's order, with the issue
+// checklist in the server's words (Documents/specs/web-citations.md, "Record"). Editing under the lock comes in the
+// next slices; until then Modify is on the classic page. A record type the user cannot read is not rendered at all,
+// never as an empty section or "None": the snapshot, vehicle, violation and officer are the citation's own record.
+import { useEffect, type ReactNode } from 'react';
+import { queryOptions, useQuery } from '@tanstack/react-query';
+import { Link, useNavigate } from '@tanstack/react-router';
+import { ExternalLink, Network } from 'lucide-react';
+import { useAgencySettings, type AgencySettings } from '../../api/agency';
+import { api, unwrap } from '../../api/client';
+import { locationQuery } from '../../api/lookups';
+import { ApiProblem, ProblemCodes } from '../../api/problems';
+import { Permissions } from '../../auth/permissions';
+import { hasPermission, useCurrentUser } from '../../auth/session';
+import { LockBadge } from '../../components/LockBadge';
+import { locationLine, locationSub } from '../../components/LocationPicker';
+import { NarrativesSection, type NarrativeOwner } from '../../components/NarrativesSection';
+import { PageHeader } from '../../components/PageHeader';
+import { ProblemMessage } from '../../components/ProblemMessage';
+import { StatusBadge } from '../../components/StatusBadge';
+import { StatusMessage } from '../../components/StatusMessage';
+import { formatWallClock, formatWallDate } from '../../time/wallClock';
+import { formatInstant, utcInstant } from '../../time/zonedTime';
+import {
+  addCitationNarrative,
+  citationByNumberQuery,
+  citationChargesQuery,
+  citationIncidentsQuery,
+  citationNarrativesQuery,
+  citationQuery,
+  displayNamesQuery,
+  issueCheckQuery,
+  picklistLabelsQuery,
+  snapshotName,
+  type Citation,
+} from './api';
+import styles from './citations.module.css';
+
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function CitationScreen({ id, incidentId }: { id: string; incidentId?: string | undefined }) {
+  const { data: citation, error } = useQuery({
+    ...citationQuery(id),
+    refetchOnWindowFocus: true,
+    enabled: uuid.test(id),
+  });
+  // The zone and clock are the agency's: the screen waits for them rather than guess.
+  const { data: settings, error: settingsError } = useAgencySettings();
+  const notFound = error instanceof ApiProblem && error.code === ProblemCodes.notFound;
+  // Once the citation is on screen, a failed re-read (on focus) is shown above it rather than replacing it.
+  if (citation && settings)
+    return (
+      <CitationRecord
+        key={citation.id}
+        citation={citation}
+        settings={settings}
+        refreshError={error}
+        incidentId={incidentId}
+      />
+    );
+  // Another agency's citation, a deleted one or one never there is a 404.
+  if (!uuid.test(id) || notFound) return <CitationNotFound />;
+  if (error) return <ProblemMessage error={error} action="Could not load the citation" />;
+  if (settingsError) return <ProblemMessage error={settingsError} action="Could not load your agency's settings" />;
+  return <p aria-busy="true">Loading the citation…</p>;
+}
+
+/** /citations/by-number/{n}: the address Blazor pages and other records know. It replaces itself with the id route. */
+export function CitationByNumberScreen({ recordNumber }: { recordNumber: string }) {
+  const n = /^\d{1,18}$/.test(recordNumber) ? Number(recordNumber) : NaN;
+  const { data, error } = useQuery({ ...citationByNumberQuery(n), enabled: Number.isSafeInteger(n) });
+  const navigate = useNavigate();
+  useEffect(() => {
+    if (data) void navigate({ to: '/citations/$citationId', params: { citationId: data.id }, replace: true });
+  }, [data, navigate]);
+  if (!Number.isSafeInteger(n) || (error instanceof ApiProblem && error.code === ProblemCodes.notFound))
+    return <CitationNotFound />;
+  if (error) return <ProblemMessage error={error} action="Could not load the citation" />;
+  return <p aria-busy="true">Loading the citation…</p>;
+}
+
+/** The incident a citation was opened from (?incident=), for the breadcrumb. Shared with the incident screens' key. */
+const fromIncidentQuery = (id: string) =>
+  queryOptions({
+    queryKey: ['incidents', 'detail', id],
+    queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/incidents/{id}', { signal, params: { path: { id } } })),
+  });
+
+function CitationRecord({
+  citation,
+  settings,
+  refreshError,
+  incidentId,
+}: {
+  citation: Citation;
+  settings: AgencySettings;
+  refreshError: unknown;
+  incidentId: string | undefined;
+}) {
+  const user = useCurrentUser();
+  const zone = settings.timeZoneId;
+  const clock = settings.timeDisplayFormat;
+  const may = (p: string) => hasPermission(user, p);
+  const canReadNames = may(Permissions.nameRead);
+  const canReadLocations = may(Permissions.locationRead);
+  const canReadIncidents = may(Permissions.incidentRead);
+  const canReadCharges = may(Permissions.chargeRead);
+  const canReadRecords = may(Permissions.recordsRead);
+
+  const snapshot = citation.atTimeOfName;
+  const offense = citation.offenseDetails;
+  const vehicle = citation.vehicle;
+  const officer = citation.officerProfile;
+  const title = citation.citationNum ? `Citation ${citation.citationNum}` : `Citation #${citation.recordNumber}`;
+  const issuedText = formatWallClock(citation.issueDate, citation.issuedAtZone, clock, citation.issuedAtTimeUnknown);
+
+  useEffect(() => {
+    document.title = `${title} — Authority Records`;
+  }, [title]);
+
+  const { data: check, error: checkError } = useQuery(issueCheckQuery(citation.id));
+  const { data: names } = useQuery({
+    ...displayNamesQuery([citation.lockedByUserId, citation.createdBy, citation.modifiedBy]),
+    enabled: canReadRecords,
+  });
+  const { data: labels } = useQuery({
+    ...picklistLabelsQuery([
+      citation.courtId,
+      snapshot?.sexId,
+      snapshot?.raceId,
+      snapshot?.driversLicenseStateId,
+      vehicle?.plateStateId,
+      offense?.violationSourceTypeId,
+      offense?.violationGroupId,
+      offense?.speedBandId,
+    ]),
+    enabled: may(Permissions.picklistRead),
+  });
+  const { data: fromIncident } = useQuery({
+    ...fromIncidentQuery(incidentId ?? ''),
+    enabled: Boolean(incidentId) && canReadIncidents,
+  });
+
+  const who = (userId: string | null | undefined) =>
+    !userId ? undefined : userId === user.userId ? 'you' : (names?.[userId] ?? undefined);
+  const when = (utc: string) => formatInstant(utcInstant(utc), zone, clock);
+  const label = (id: string | null | undefined) => (id ? (labels?.[id] ?? 'Not available') : undefined);
+  const holderName = who(citation.lockedByUserId);
+  const classic = `/citations/${citation.recordNumber}`;
+
+  return (
+    <>
+      <nav aria-label="Breadcrumb" className={styles.breadcrumb}>
+        <ol>
+          {incidentId && fromIncident ? (
+            <>
+              <li>
+                <Link to="/incidents" search={{}}>
+                  Incidents
+                </Link>
+              </li>
+              <li>
+                <Link to="/incidents/$incidentId" params={{ incidentId }}>
+                  {fromIncident.details.incidentNum}
+                </Link>
+              </li>
+            </>
+          ) : (
+            <li>
+              <Link to="/citations" search={{}}>
+                Citations
+              </Link>
+            </li>
+          )}
+          <li aria-current="page">Citation #{citation.recordNumber}</li>
+        </ol>
+      </nav>
+      <PageHeader
+        eyebrow={`Citation · #${citation.recordNumber}`}
+        title={title}
+        meta={
+          <>
+            <span>{snapshotName(snapshot) ?? 'No defendant recorded'}</span>
+            <span>Issue date {issuedText}</span>
+            <StatusBadge status={citation.isIssued ? 'Issued' : 'Pending'} />
+            {citation.isLocked && (
+              <LockBadge isYou={citation.lockedByUserId === user.userId} holder={holderName} />
+            )}
+          </>
+        }
+        actions={
+          <>
+            {/* GetRecordRelationshipsQuery needs records.read, which a customised role may leave out. */}
+            {canReadRecords && (
+              <a className={styles.secondaryLink} href={`${classic}/relationships`}>
+                <Network aria-hidden="true" />
+                Related records
+              </a>
+            )}
+            <a className={styles.secondaryLink} href={classic}>
+              <ExternalLink aria-hidden="true" />
+              Open in the classic view
+            </a>
+          </>
+        }
+      />
+      {refreshError !== undefined && refreshError !== null && (
+        <ProblemMessage error={refreshError} action="Could not read the newest version of this citation" />
+      )}
+      <IssueChecklist isIssued={citation.isIssued} check={check} error={checkError} />
+
+      <div className={styles.layout}>
+        <div className={styles.column}>
+          <Card id="citation-details" title="Citation">
+            <Facts
+              rows={[
+                ['Citation number', citation.citationNum ? <span className={styles.mono}>{citation.citationNum}</span> : '—'],
+                ['Issue date and time', issuedText],
+                ['Description', citation.description || '—'],
+                ['Court', label(citation.courtId) ?? '—'],
+                ['Issued', citation.isIssued ? 'Yes' : 'No, pending'],
+              ]}
+            />
+          </Card>
+
+          <Card
+            id="citation-defendant"
+            title="Defendant at the time of the citation"
+            intro="As recorded on this citation. Changes here do not change the name record."
+          >
+            {snapshot ? (
+              <>
+                <Facts
+                  rows={[
+                    ['Name type', snapshot.nameType],
+                    [snapshot.nameType === 'Business' ? 'Business name' : 'Last name', snapshot.lastOrBusinessName],
+                    ...(snapshot.nameType === 'Business'
+                      ? []
+                      : ([
+                          ['First name', snapshot.firstName || '—'],
+                          ['Middle name', snapshot.middleName || '—'],
+                          ['Date of birth', snapshot.dateOfBirth ? formatWallDate(snapshot.dateOfBirth) : '—'],
+                          ['Sex', label(snapshot.sexId) ?? '—'],
+                          ['Race', label(snapshot.raceId) ?? '—'],
+                          ['Height', snapshot.heightInches ? `${snapshot.heightInches} in` : '—'],
+                          ['Weight', snapshot.weightLbs ? `${snapshot.weightLbs} lb` : '—'],
+                          // Masked by the server (***-**-1234); shown exactly as it came.
+                          ['SSN', snapshot.socialSecurityNumber || '—'],
+                        ] as [string, ReactNode][])),
+                    [
+                      'Driver licence',
+                      snapshot.driversLicenseNumber
+                        ? [snapshot.driversLicenseNumber, label(snapshot.driversLicenseStateId)].filter(Boolean).join(', ')
+                        : '—',
+                    ],
+                    ['Primary address', snapshot.primaryAddress?.address || '—'],
+                  ]}
+                />
+                {canReadNames && citation.defendantNameId && (
+                  <p className={styles.linkRow}>
+                    <Link to="/names/$nameId" params={{ nameId: citation.defendantNameId }}>
+                      Name record{citation.defendantNameRecordNumber ? ` #${citation.defendantNameRecordNumber}` : ''}
+                    </Link>
+                  </p>
+                )}
+              </>
+            ) : (
+              <p className={styles.muted}>No defendant recorded.</p>
+            )}
+          </Card>
+
+          <Card id="citation-vehicle" title="Vehicle">
+            <Facts
+              rows={[
+                [
+                  'Plate',
+                  vehicle?.plateNumber
+                    ? [vehicle.plateNumber, label(vehicle.plateStateId), vehicle.plateYear].filter(Boolean).join(', ')
+                    : '—',
+                ],
+                ['Model year', vehicle?.modelYear ?? '—'],
+                ['Make', vehicle?.make || '—'],
+                ['Style', vehicle?.style || '—'],
+                ['Colour', vehicle?.color || '—'],
+                ['Commercial vehicle', vehicle?.isCommercial ? 'Yes' : 'No'],
+                ['Hazardous material', vehicle?.carriesHazardousMaterial ? 'Yes' : 'No'],
+              ]}
+            />
+          </Card>
+
+          <Card id="citation-violation" title="Violation">
+            <Facts
+              rows={[
+                ['Violation source', label(offense?.violationSourceTypeId) ?? '—'],
+                ['Section', offense?.violationSection || '—'],
+                ['Violation group', label(offense?.violationGroupId) ?? '—'],
+                ['Primary violation', offense?.primaryViolationDescription || '—'],
+                ['Speed', offense?.speedMph != null ? `${offense.speedMph} mph` : '—'],
+                ['Zone', offense?.zoneMph != null ? `${offense.zoneMph} mph` : '—'],
+                ['Speed band', label(offense?.speedBandId) ?? '—'],
+                ['Other violations', offense?.narrativeOtherViolations || '—'],
+                ['Occurred at', offense?.occurredAtText || '—'],
+              ]}
+            />
+            <h3 className={styles.rowTitle}>Violation flags</h3>
+            {citation.violationFlags && citation.violationFlags.length > 0 ? (
+              // The keys as the server names them: their labels and groups are not served yet (spec, API gaps).
+              <ul className={styles.flags}>
+                {citation.violationFlags.map((f) => (
+                  <li key={f.key} className={styles.flag}>
+                    {f.key}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className={styles.muted}>No violation flags.</p>
+            )}
+          </Card>
+
+          {canReadLocations && (
+            <Card id="citation-place" title="Place">
+              <LocationFact label="Location" id={citation.locationId} />
+            </Card>
+          )}
+
+          <Card id="citation-court" title="Court appearance">
+            <Facts
+              rows={[
+                [
+                  'Date and time',
+                  // A wall-clock time with its zone, the court's docket time, never resolved to an instant.
+                  offense?.courtAppearanceDateTime
+                    ? formatWallClock(offense.courtAppearanceDateTime, citation.courtAppearanceZone, clock)
+                    : '—',
+                ],
+                ['Defendant demanded an earlier hearing', offense?.defendantDemandedEarlierHearing ? 'Yes' : 'No'],
+              ]}
+            />
+            {canReadLocations && <LocationFact label="Appearance location" id={offense?.courtAppearanceLocationId} />}
+          </Card>
+
+          <Card id="citation-officer" title="Officer or complainant">
+            <Facts
+              rows={[
+                ['Officer name', officer?.officerName || '—'],
+                ['Title', officer?.title || '—'],
+                ['Badge or ID', officer?.badgeOrIdentifier || '—'],
+                ['Unit', officer?.unitNumber || '—'],
+              ]}
+            />
+          </Card>
+
+          <Card id="citation-acknowledgement" title="Acknowledgement and bond">
+            <Facts
+              rows={[
+                ['Affidavit signed', offense?.affidavitSignedDate ? formatWallDate(offense.affidavitSignedDate) : '—'],
+                ['Complainant signature', offense?.complainantSignatureText || '—'],
+                ['Defendant signature', offense?.defendantSignatureText || '—'],
+                ['Receipt number', offense?.receiptNumber || '—'],
+                ['Accepted bond notes', offense?.acceptedBondNotes || '—'],
+              ]}
+            />
+          </Card>
+
+          {/* The state's own form fields: shown where the record holds them, until the API says which states have
+              the form (spec, API gaps 1). */}
+          {(citation.texasDetails?.docketNumber || citation.texasDetails?.pageNumber) && (
+            <Card id="citation-state-form" title="State form fields">
+              <Facts
+                rows={[
+                  ['Docket number', citation.texasDetails.docketNumber || '—'],
+                  ['Page number', citation.texasDetails.pageNumber || '—'],
+                ]}
+              />
+            </Card>
+          )}
+
+          {canReadCharges && <ChargesSection citationId={citation.id} />}
+          {canReadIncidents && <IncidentsSection citationId={citation.id} />}
+          {canReadRecords && (
+            <NarrativesSection
+              owner={readOnlyNarratives(citation.id)}
+              user={user}
+              settings={settings}
+              addTitleId="citation-narrative-title"
+              headingId="citation-narratives-title"
+            />
+          )}
+        </div>
+
+        <aside className={styles.card} aria-labelledby="citation-facts-title">
+          <h2 id="citation-facts-title" className={styles.cardTitle}>
+            Record
+          </h2>
+          <dl className={styles.facts}>
+            <dt>Record #</dt>
+            <dd className={styles.mono}>{citation.recordNumber}</dd>
+            <dt>Status</dt>
+            <dd>{citation.isIssued ? 'Issued' : 'Pending'}</dd>
+            <dt>Created</dt>
+            <dd>
+              {when(citation.createdAtUtc)}
+              {who(citation.createdBy) && <span className={styles.by}> by {who(citation.createdBy)}</span>}
+            </dd>
+            {citation.modifiedBy && (
+              <>
+                <dt>Updated</dt>
+                <dd>
+                  {when(citation.updatedAtUtc)}
+                  {who(citation.modifiedBy) && <span className={styles.by}> by {who(citation.modifiedBy)}</span>}
+                </dd>
+              </>
+            )}
+          </dl>
+          {may(Permissions.citationWrite) && (
+            <p className={styles.asideNote}>
+              To change this citation, issue it or print it, use <a href={classic}>the classic view</a> for now.
+            </p>
+          )}
+        </aside>
+      </div>
+    </>
+  );
+}
+
+/** The narratives, read only until the edit slices: nothing is offered to add, edit or delete. */
+function readOnlyNarratives(citationId: string): NarrativeOwner {
+  return {
+    list: citationNarrativesQuery(citationId),
+    add: (title, content) => addCitationNarrative(citationId, title, content),
+    mayWrite: false,
+    mayDelete: false,
+    isEditing: false,
+    onActivity: () => {},
+    noun: 'citation',
+  };
+}
+
+/**
+ * The issue checklist, from GET /citations/{id}/issue-check: the server's messages, never a requirement worked out
+ * here (the state's and the agency's, CitationIssueRequiredFields and CitationMinimumDaysToAppearance).
+ */
+function IssueChecklist({
+  isIssued,
+  check,
+  error,
+}: {
+  isIssued: boolean;
+  check: { problems: { code: string; message: string }[]; warnings: { code: string; message: string }[] } | undefined;
+  error: unknown;
+}) {
+  if (error) return <ProblemMessage error={error} action="Could not check what this citation still needs" />;
+  if (!check) return null;
+  const problems = check.problems ?? [];
+  const warnings = check.warnings ?? [];
+  return (
+    <section aria-labelledby="citation-checklist-title">
+      <h2 id="citation-checklist-title" className="sr-only">
+        Issue checklist
+      </h2>
+      {isIssued && problems.length > 0 ? (
+        <StatusMessage kind="error">
+          This citation was issued without everything a citation must carry. Its printed copy is marked &ldquo;Draft –
+          not valid&rdquo;. Correct it, or deal with it as your agency&rsquo;s procedure says.
+          <ul className={styles.checklist}>
+            {problems.map((p) => (
+              <li key={p.code}>{p.message}</li>
+            ))}
+          </ul>
+        </StatusMessage>
+      ) : !isIssued && problems.length > 0 ? (
+        <StatusMessage kind="info">
+          Before this citation can be issued:
+          <ul className={styles.checklist}>
+            {problems.map((p) => (
+              <li key={p.code}>{p.message}</li>
+            ))}
+          </ul>
+        </StatusMessage>
+      ) : (
+        !isIssued && <StatusMessage kind="success">Ready to issue.</StatusMessage>
+      )}
+      {warnings.length > 0 && (
+        <StatusMessage kind="warning">
+          <ul className={styles.checklist}>
+            {warnings.map((w) => (
+              <li key={w.code}>{w.message}</li>
+            ))}
+          </ul>
+        </StatusMessage>
+      )}
+    </section>
+  );
+}
+
+function Card({ id, title, intro, children }: { id: string; title: string; intro?: string; children: ReactNode }) {
+  return (
+    <section className={styles.card} aria-labelledby={`${id}-title`}>
+      <h2 id={`${id}-title`} className={styles.cardTitle}>
+        {title}
+      </h2>
+      {intro && <p className={styles.cardIntro}>{intro}</p>}
+      {children}
+    </section>
+  );
+}
+
+function Facts({ rows }: { rows: [string, ReactNode][] }) {
+  return (
+    <dl className={styles.facts}>
+      {rows.map(([term, value]) => (
+        <div key={term} style={{ display: 'contents' }}>
+          <dt>{term}</dt>
+          <dd>{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** A location the citation holds by id (location.read): its address, linked to its record. */
+function LocationFact({ label, id }: { label: string; id: string | null | undefined }) {
+  const { data, error } = useQuery({ ...locationQuery(id ?? ''), enabled: Boolean(id) });
+  let value: ReactNode = '—';
+  if (id && data)
+    value = (
+      <Link to="/locations/$locationId" params={{ locationId: id }}>
+        {[locationLine(data), locationSub(data)].filter(Boolean).join(', ')}
+      </Link>
+    );
+  else if (id && error) value = 'Could not be read';
+  else if (id) value = 'Loading…';
+  return <Facts rows={[[label, value]]} />;
+}
+
+function ChargesSection({ citationId }: { citationId: string }) {
+  const { data, error } = useQuery(citationChargesQuery(citationId));
+  return (
+    <Card id="citation-charges" title="Charges">
+      {error ? (
+        <ProblemMessage error={error} action="Could not load the charges" />
+      ) : !data ? (
+        <p aria-busy="true">Loading the charges…</p>
+      ) : data.length === 0 ? (
+        <p className={styles.muted}>No charges on this citation.</p>
+      ) : (
+        <ul className={styles.rows}>
+          {data.map((c) => (
+            <li key={c.chargeId} className={c.isActive ? undefined : styles.inactive}>
+              <span className={styles.rowTitle}>{c.offenseName}</span>
+              <span className={styles.rowMeta}>
+                {[
+                  c.levelLabel,
+                  c.statuteLabel,
+                  // The state's offence code only where the server gives one: never a DPS code outside Texas.
+                  c.dpsOffenseCode ? `Offense code ${c.dpsOffenseCode}` : undefined,
+                  c.nibrsLabel,
+                  c.isCitationEligible ? 'Citation eligible' : undefined,
+                  c.isActive ? undefined : 'Inactive',
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+function IncidentsSection({ citationId }: { citationId: string }) {
+  const { data, error } = useQuery(citationIncidentsQuery(citationId));
+  return (
+    <Card id="citation-incidents" title="Incidents">
+      {error ? (
+        <ProblemMessage error={error} action="Could not load the linked incidents" />
+      ) : !data ? (
+        <p aria-busy="true">Loading the incidents…</p>
+      ) : data.length === 0 ? (
+        <p className={styles.muted}>Not linked to an incident.</p>
+      ) : (
+        <ul className={styles.rows}>
+          {data.map((l) => (
+            <li key={l.linkId}>
+              <Link to="/incidents/$incidentId" params={{ incidentId: l.incidentId }} className={styles.rowTitle}>
+                {l.incidentNum}
+              </Link>
+              <span className={styles.rowMeta}>Record #{l.incidentRecordNumber}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+/** As the Blazor RecordNotFound: say so, and lead back to the list. */
+function CitationNotFound() {
+  useEffect(() => {
+    document.title = 'Citation not found — Authority Records';
+  }, []);
+  return (
+    <>
+      <PageHeader
+        eyebrow="Citations"
+        title="Citation not found"
+        meta="There is no citation at this address, or it is not in your agency."
+      />
+      <div className={styles.linkRow}>
+        <Link to="/citations" search={{}}>
+          Back to citations
+        </Link>
+      </div>
+    </>
+  );
+}
