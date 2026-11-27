@@ -128,6 +128,76 @@ public sealed class PostgresHostTests(PostgresHost host) : IClassFixture<Postgre
             .Select(_ => Task.Run(() => repository.GetByJurisdictionIdAsync(Guid.Parse(jurisdictionId!), CancellationToken.None))));
     }
 
+    /// <summary>
+    /// The same for the accounts context, which is scoped too: the directories the handlers read users, agency names,
+    /// case assignees and demo accounts through are scoped, so in a circuit two requests at once used to share it. The
+    /// smoke crawl on PostgreSQL met this on the home page after a visitor signed in (roadmap 1.6D).
+    /// </summary>
+    [PostgresFact]
+    public async Task TheAccountsDirectories_ThatRequestsCallAtOnce_DoNotShareAnAccountsContext()
+    {
+        using var scope = host.Services.CreateScope();
+        var services = scope.ServiceProvider;
+        var users = services.GetRequiredService<Modules.Records.Application.Abstractions.IUserDirectory>();
+        var agencies = services.GetRequiredService<Modules.Records.Application.Abstractions.IAgencyNameLookup>();
+        var assignees = services.GetRequiredService<Modules.Records.Application.Abstractions.ICaseAssigneeDirectory>();
+        var demo = services.GetRequiredService<Modules.Records.Application.Abstractions.IDemoAccountDirectory>();
+        var agencyId = Guid.Parse((await PostgresTestServer.QueryAsync(host.AuthDatabase,
+            "SELECT \"Id\"::text FROM auth.\"Agencies\" LIMIT 1")).Single()!);
+        var userId = Guid.Parse((await PostgresTestServer.QueryAsync(host.AuthDatabase,
+            "SELECT \"Id\" FROM auth.\"AspNetUsers\" LIMIT 1")).Single()!);
+
+        await Task.WhenAll(Enumerable.Range(0, 10).SelectMany(_ => new Func<Task>[]
+        {
+            () => users.GetAgencyUsersAsync(agencyId),
+            () => users.BelongsToAgencyAsync(userId, agencyId),
+            () => agencies.GetNameAsync(agencyId),
+            () => assignees.GetAssigneesAsync(agencyId),
+            () => assignees.CanHoldCasesAsync(userId, agencyId),
+            () => assignees.GetAgencyNameAsync(agencyId),
+            () => demo.FindDemoAccountsAsync([userId]),
+        }).Select(call => Task.Run(call)));
+    }
+
+    // The home page's recent activity and its review queues look names up at once, in one prerender or one circuit.
+    [PostgresFact]
+    public async Task TheUserLookups_ThatRequestsMakeAtOnce_DoNotShareAnAccountsContext()
+    {
+        using var scope = host.Services.CreateScope();
+        var lookups = scope.ServiceProvider.GetRequiredService<Modules.Records.Application.Abstractions.IUserLookupService>();
+        var row = (await PostgresTestServer.QueryAsync(host.AuthDatabase,
+            "SELECT \"Id\" || '|' || \"AgencyId\"::text || '|' || \"JurisdictionId\"::text FROM auth.\"AspNetUsers\" " +
+            "WHERE \"Email\" = '" + Modules.Records.UI.Demo.DemoUserDefaults.Email + "'")).Single()!.Split('|');
+        var (userId, agencyId, jurisdictionId) = (Guid.Parse(row[0]), Guid.Parse(row[1]), Guid.Parse(row[2]));
+
+        var calls = Enumerable.Range(0, 10).SelectMany(_ => new Func<Task<bool>>[]
+        {
+            async () => await lookups.GetDisplayNameAsync(userId) is { Length: > 0 },
+            async () => await lookups.GetAgencyIdAsync(userId) == agencyId,
+            async () => (await lookups.GetDisplayNamesAsync([userId])).ContainsKey(userId),
+            async () => (await lookups.GetNamesInJurisdictionAsync([userId], jurisdictionId)).ContainsKey(userId),
+        }).Select(call => Task.Run(call));
+
+        Assert.All(await Task.WhenAll(calls), Assert.True);
+    }
+
+    // Index's activity and its review queues section render in one request: on one accounts context the second
+    // lookup threw, and the page answered with the error page.
+    [PostgresFact]
+    public async Task TheHomePage_WithItsActivityAndReviewQueues_Renders()
+    {
+        using var api = await SignedInAsDemoAsync();
+
+        for (var i = 0; i < 10; i++)
+        {
+            using var response = await api.GetAsync("/");
+            var html = await response.Content.ReadAsStringAsync();
+            Assert.True(response.StatusCode == HttpStatusCode.OK, $"GET / answered {(int)response.StatusCode} on load {i + 1}");
+            Assert.Contains("Reports needing you", html); // the review queues section, with what it found
+            Assert.DoesNotContain("second operation", html, StringComparison.OrdinalIgnoreCase); // the section shows its error
+        }
+    }
+
     private async Task<ApiClient> SignedInAsDemoAsync()
     {
         var client = host.NewClient();

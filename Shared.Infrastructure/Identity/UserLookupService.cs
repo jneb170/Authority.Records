@@ -1,22 +1,21 @@
-using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 
 namespace Shared.Infrastructure.Identity;
 
-public sealed class UserLookupService : IUserLookupService
+/// <summary>
+/// Users' display names and agencies, each call on an accounts context of its own (see <see cref="AccountsContextLease"/>),
+/// never the scope's <c>UserManager</c> or <see cref="Persistence.AuthDbContext"/>. A page's prerender and its Blazor
+/// circuit are each one scope, and requests in them run at once: the home page's recent activity and its review queues
+/// both look names up here, and on one shared context the second threw "A second operation was started on this
+/// context instance".
+/// </summary>
+public sealed class UserLookupService(IServiceScopeFactory scopes) : IUserLookupService
 {
-    private readonly UserManager<ApplicationUser> _userManager;
-
-    public UserLookupService(UserManager<ApplicationUser> userManager)
-    {
-        _userManager = userManager;
-    }
-
     public async Task<string?> GetDisplayNameAsync(Guid userId, CancellationToken cancellationToken = default)
     {
-        if (userId == Guid.Empty) return null;
-        var user = await _userManager.FindByIdAsync(userId.ToString());
+        var user = await FindAsync(userId, cancellationToken);
         if (user is null) return null;
         var fullName = user.FullName;
         return string.IsNullOrWhiteSpace(fullName) ? (user.Email ?? user.UserName) : fullName;
@@ -24,8 +23,7 @@ public sealed class UserLookupService : IUserLookupService
 
     public async Task<Guid?> GetAgencyIdAsync(Guid userId, CancellationToken cancellationToken = default)
     {
-        if (userId == Guid.Empty) return null;
-        var user = await _userManager.FindByIdAsync(userId.ToString());
+        var user = await FindAsync(userId, cancellationToken);
         return user is null || user.AgencyId == Guid.Empty ? null : user.AgencyId;
     }
 
@@ -35,7 +33,8 @@ public sealed class UserLookupService : IUserLookupService
         var ids = userIds.Where(id => id != Guid.Empty).Distinct().Select(id => id.ToString()).ToList();
         if (ids.Count == 0 || jurisdictionId == Guid.Empty) return [];
 
-        var users = await _userManager.Users
+        await using var lease = AccountsContextLease.Create(scopes);
+        var users = await lease.Context.Users.AsNoTracking()
             .Where(u => ids.Contains(u.Id) && u.JurisdictionId == jurisdictionId)
             .Select(u => new { u.Id, u.FirstName, u.LastName })
             .ToListAsync(cancellationToken);
@@ -52,7 +51,8 @@ public sealed class UserLookupService : IUserLookupService
         var ids = userIds.Where(id => id != Guid.Empty).Distinct().Select(id => id.ToString()).ToList();
         if (ids.Count == 0) return [];
 
-        var users = await _userManager.Users
+        await using var lease = AccountsContextLease.Create(scopes);
+        var users = await lease.Context.Users.AsNoTracking()
             .Where(u => ids.Contains(u.Id))
             .ToListAsync(cancellationToken);
 
@@ -63,5 +63,14 @@ public sealed class UserLookupService : IUserLookupService
                 var fullName = u.FullName;
                 return string.IsNullOrWhiteSpace(fullName) ? (u.Email ?? u.UserName ?? u.Id) : fullName;
             });
+    }
+
+    // What UserManager.FindByIdAsync did: the user whose id is the Guid's string form, or none.
+    private async Task<ApplicationUser?> FindAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        if (userId == Guid.Empty) return null;
+        var id = userId.ToString();
+        await using var lease = AccountsContextLease.Create(scopes);
+        return await lease.Context.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == id, cancellationToken);
     }
 }
