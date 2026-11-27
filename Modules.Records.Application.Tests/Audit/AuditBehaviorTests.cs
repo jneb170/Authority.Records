@@ -158,6 +158,36 @@ public sealed class AuditBehaviorTests
     }
 
     [Fact]
+    public async Task A_command_cancelled_after_its_save_says_its_change_was_saved()
+    {
+        // The client went away after the commit: the change rows are in the trail, so the access row must not read as if
+        // nothing happened. Its outcome stays what the caller got.
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            Behavior<ChangeThing, Unit>().Handle(new ChangeThing(Guid.NewGuid()), _ =>
+            {
+                AuditScope.Current!.MarkChangeRowsWritten();
+                throw new OperationCanceledException();
+            }, default));
+
+        var entry = Assert.Single(_writer.Entries);
+        Assert.Equal(AuditOutcomes.Cancelled, entry.Outcome);
+        Assert.EndsWith(AuditMessages.ChangesCommitted, entry.Message);
+        Assert.True(JsonDocument.Parse(entry.Payload).RootElement.GetProperty("ChangesCommitted").GetBoolean());
+    }
+
+    [Fact]
+    public async Task A_command_that_failed_before_its_save_does_not_say_its_change_was_saved()
+    {
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            Behavior<ChangeThing, Unit>().Handle(new ChangeThing(Guid.NewGuid()), _ => throw new OperationCanceledException(), default));
+
+        var entry = Assert.Single(_writer.Entries);
+        Assert.Equal(AuditOutcomes.Cancelled, entry.Outcome);
+        Assert.DoesNotContain(AuditMessages.ChangesCommitted, entry.Message);
+        Assert.False(JsonDocument.Parse(entry.Payload).RootElement.TryGetProperty("ChangesCommitted", out _));
+    }
+
+    [Fact]
     public async Task A_print_writes_its_row_even_when_its_save_recorded_the_output()
     {
         // 1.7's prints record a RecordOutput (a change row); the access row still carries the session and size (D5).
@@ -170,6 +200,82 @@ public sealed class AuditBehaviorTests
         var entry = Assert.Single(_writer.Entries);
         Assert.Equal("Print", entry.Category);
         Assert.Equal(2, entry.ResponseBytes);
+    }
+
+    // --- Outputs confirmed with their row (1.7's output log) -----------------------------------------------------
+
+    [Fact]
+    public async Task A_print_confirms_the_output_it_prepared_in_its_row()
+    {
+        var output = Guid.NewGuid();
+
+        await Behavior<PrintThing, byte[]>().Handle(new PrintThing(7), _ =>
+        {
+            AuditScope.Current!.ConfirmOutput(output);
+            AuditScope.Current!.MarkChangeRowsWritten();
+            return Task.FromResult(new byte[] { 1 });
+        }, default);
+
+        Assert.Equal([output], Assert.Single(_writer.Entries).ConfirmsOutputs);
+    }
+
+    [Fact]
+    public async Task A_print_that_failed_after_preparing_its_output_confirms_nothing()
+    {
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Behavior<PrintThing, byte[]>().Handle(new PrintThing(7), _ =>
+            {
+                AuditScope.Current!.ConfirmOutput(Guid.NewGuid());
+                throw new InvalidOperationException("The logo could not be read.");
+            }, default));
+
+        var entry = Assert.Single(_writer.Entries);
+        Assert.NotEqual(AuditOutcomes.Succeeded, entry.Outcome);
+        Assert.Empty(entry.ConfirmsOutputs);
+    }
+
+    [Fact]
+    public async Task A_change_that_prepared_an_output_writes_its_row_beside_its_change_rows()
+    {
+        // A change whose change rows record it writes no access row (D5), unless it prepared an output to confirm.
+        var output = Guid.NewGuid();
+
+        await Behavior<ChangeThing, Unit>().Handle(new ChangeThing(Guid.NewGuid()), _ =>
+        {
+            AuditScope.Current!.ConfirmOutput(output);
+            AuditScope.Current!.MarkChangeRowsWritten();
+            return Task.FromResult(Unit.Value);
+        }, default);
+
+        Assert.Equal([output], Assert.Single(_writer.Entries).ConfirmsOutputs);
+    }
+
+    [Fact]
+    public async Task A_change_that_prepared_an_output_is_refused_when_its_row_cannot_be_written()
+    {
+        // Not a read, but its output may not be handed over without the row that confirms it.
+        _writer.FailWith = new InvalidOperationException("database is locked");
+
+        await Assert.ThrowsAsync<AuditUnavailableException>(() =>
+            Behavior<ChangeThing, Unit>().Handle(new ChangeThing(Guid.NewGuid()), _ =>
+            {
+                AuditScope.Current!.ConfirmOutput(Guid.NewGuid());
+                return Task.FromResult(Unit.Value);
+            }, default));
+    }
+
+    [Fact]
+    public async Task A_view_that_prepared_an_output_is_never_coalesced()
+    {
+        await Run(new ViewThing(10023), "the record");
+        await Behavior<ViewThing, string?>().Handle(new ViewThing(10023), _ =>
+        {
+            AuditScope.Current!.ConfirmOutput(Guid.NewGuid());
+            return Task.FromResult<string?>("the record");
+        }, default);
+
+        Assert.Equal(2, _writer.Entries.Count);
+        Assert.Single(_writer.Entries[1].ConfirmsOutputs);
     }
 
     [Fact]
@@ -405,9 +511,10 @@ public sealed class AuditBehaviorTests
     }
 
     [Fact]
-    public async Task A_search_names_every_record_it_returned_and_a_list_its_page()
+    public async Task A_search_or_a_list_names_every_record_it_returned()
     {
-        // An unpaged search (the name picker) shows everything it found; a list shows a page.
+        // An unpaged search (the name picker) shows everything it found, and so does an unpaged list (the dashboard map,
+        // a case queue of 500); a paged list returns only its page, so it names that.
         var found = Enumerable.Range(0, 450).Select(i => new Item(Guid.NewGuid(), i)).ToList();
 
         await Run(new SearchThing("Doe", Ssn: null, Photo: null), (IReadOnlyList<Item>)found);
@@ -415,7 +522,21 @@ public sealed class AuditBehaviorTests
 
         Assert.Equal([450, 450], _writer.Entries.Select(e => e.ResultCount!.Value));
         Assert.Equal(found.Select(i => i.GetAuditSubject()), _writer.Entries[0].Subjects);
-        Assert.Equal(Modules.Records.Application.Common.Paging.ListPaging.MaxPageSize, _writer.Entries[1].Subjects.Count);
+        Assert.Equal(found.Select(i => i.GetAuditSubject()), _writer.Entries[1].Subjects);
+    }
+
+    [Fact]
+    public async Task An_unbounded_list_names_up_to_its_cap_and_counts_the_rest()
+    {
+        // The incident picker on the arrest and citation pages lists every incident of the jurisdiction.
+        var shown = Enumerable.Range(0, AuditBehavior<ListThing, IReadOnlyList<Item>>.MaxListSubjects + 1)
+            .Select(i => new Item(Guid.NewGuid(), i)).ToList();
+
+        await Run(new ListThing(Ssn: null), (IReadOnlyList<Item>)shown);
+
+        var entry = Assert.Single(_writer.Entries);
+        Assert.Equal(shown.Count, entry.ResultCount);
+        Assert.Equal(shown.Take(AuditBehavior<ListThing, IReadOnlyList<Item>>.MaxListSubjects).Select(i => i.GetAuditSubject()), entry.Subjects);
     }
 
     [Fact]

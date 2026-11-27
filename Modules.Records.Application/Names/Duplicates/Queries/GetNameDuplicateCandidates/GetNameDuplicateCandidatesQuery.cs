@@ -15,7 +15,7 @@ namespace Modules.Records.Application.Names.Duplicates.Queries.GetNameDuplicateC
 [RequiresPermission(Permissions.NameMerge)]
 [Audited(AuditKind.List)]
 public sealed record GetNameDuplicateCandidatesQuery(
-    string Status = NameDuplicateStatuses.Open,
+    [property: AuditKeep] string Status = NameDuplicateStatuses.Open,
     int Skip = 0,
     int Take = GetNameDuplicateCandidatesQuery.DefaultPageSize) : IRequest<NameDuplicatePageDto>
 {
@@ -30,7 +30,14 @@ public sealed record NameDuplicatePageDto(
     DateTime? LastScanCompletedAtUtc,
     int LastNamesScanned,
     int LastPairsFound,
-    int LastPairsClosed);
+    int LastPairsClosed) : IAuditSubjects
+{
+    /// <summary>Both names of every pair on the page: each was shown to the reviewer.</summary>
+    public IEnumerable<AuditSubject> GetAuditSubjects() => Items
+        .SelectMany(pair => new[] { pair.First, pair.Second })
+        .Select(side => new AuditSubject(AuditSubjects.Name, side.NameId, side.RecordNumber))
+        .Distinct();
+}
 
 public sealed record NameDuplicateCandidateDto(
     Guid Id,

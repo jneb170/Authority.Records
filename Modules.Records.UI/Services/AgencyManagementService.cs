@@ -1,6 +1,5 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Components.Authorization;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Shared.Infrastructure.Identity;
 using Shared.Infrastructure.Persistence;
@@ -8,9 +7,13 @@ using AgencyEntity = Shared.Infrastructure.Identity.Agency;
 
 namespace Modules.Records.UI.Services;
 
+/// <summary>
+/// Agencies, for Super and agency administrators. Each call works on an accounts context of its own
+/// (<see cref="AccountsContextLease"/>), never the circuit's: the layout's agency context reads an agency here while the
+/// page loads its own (roadmap 1.6D).
+/// </summary>
 public sealed class AgencyManagementService(
-    AuthDbContext authDb,
-    UserManager<ApplicationUser> userManager,
+    IServiceScopeFactory scopes,
     AuthenticationStateProvider authStateProvider) : IAgencyManagementService
 {
     /// <summary>
@@ -23,7 +26,7 @@ public sealed class AgencyManagementService(
         return (caller.IsInRole(AgencyMembership.SuperRole), caller.FindFirst(ClaimTypes.NameIdentifier)?.Value);
     }
 
-    private async Task<bool> CallerBelongsToAsync(Guid agencyId)
+    private async Task<bool> CallerBelongsToAsync(AuthDbContext authDb, Guid agencyId)
     {
         var (isSuper, userId) = await GetCallerAsync();
         if (isSuper)
@@ -33,35 +36,46 @@ public sealed class AgencyManagementService(
             && (await AgencyMembership.GetAgencyIdsAsync(authDb, userId)).Contains(agencyId);
     }
 
-    public Task<List<AgencyEntity>> GetByJurisdictionAsync(Guid jurisdictionId)
-        => authDb.Agencies
+    public async Task<List<AgencyEntity>> GetByJurisdictionAsync(Guid jurisdictionId)
+    {
+        await using var accounts = AccountsContextLease.Create(scopes);
+        return await accounts.Context.Agencies.AsNoTracking()
             .Where(a => a.JurisdictionId == jurisdictionId)
             .OrderBy(a => a.Name)
             .ToListAsync();
+    }
 
     // Creating an agency is setup (roadmap 1.26): SetUpAgencyCommand, through IAgencySetupService, applies its defaults first.
 
-    public Task<AgencyEntity?> GetByIdAsync(Guid id)
-        => authDb.Agencies.FirstOrDefaultAsync(a => a.Id == id);
-
-    public async Task<bool> UpdateAsync(Guid id, string name, string code)
+    public async Task<AgencyEntity?> GetByIdAsync(Guid id)
     {
-        if (!await CallerBelongsToAsync(id))
-            return false;
+        await using var accounts = AccountsContextLease.Create(scopes);
+        return await accounts.Context.Agencies.AsNoTracking().FirstOrDefaultAsync(a => a.Id == id);
+    }
+
+    public async Task<(bool Success, string? Error)> UpdateAsync(Guid id, string name, string code)
+    {
+        await using var accounts = AccountsContextLease.Create(scopes);
+        var authDb = accounts.Context;
+        // The reason, not a bare false: the audit trail records an out-of-agency refusal as one (roadmap 1.4, D15).
+        if (!await CallerBelongsToAsync(authDb, id))
+            return (false, UserManagementService.OutsideYourAgencies);
 
         var agency = await authDb.Agencies.FindAsync(id);
-        if (agency is null) return false;
+        if (agency is null) return (false, "Agency not found.");
         agency.Update(name, code);
         await authDb.SaveChangesAsync();
-        return true;
+        return (true, null);
     }
 
     public async Task<(bool Success, string? Error)> DeleteAsync(Guid id)
     {
-        if (!await CallerBelongsToAsync(id))
+        await using var accounts = AccountsContextLease.Create(scopes);
+        var authDb = accounts.Context;
+        if (!await CallerBelongsToAsync(authDb, id))
             return (false, UserManagementService.OutsideYourAgencies);
 
-        var hasUsers = await userManager.Users.AnyAsync(u => u.AgencyId == id);
+        var hasUsers = await authDb.Users.AnyAsync(u => u.AgencyId == id);
         if (hasUsers)
             return (false, "Cannot delete an agency that has users assigned.");
 

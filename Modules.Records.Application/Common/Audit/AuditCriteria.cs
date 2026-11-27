@@ -37,6 +37,14 @@ public static partial class AuditCriteria
     /// <summary>The mask for an identifier-named property that carries no attribute: only that it was given.</summary>
     private static readonly AuditRedactAttribute UnmarkedIdentifier = new(AuditMask.Omit);
 
+    /// <summary>
+    /// The mask for a text property without <see cref="AuditRedactAttribute"/>, kept or not: scrubbed as typed text, so
+    /// the criteria fail closed. <see cref="AuditKeepAttribute"/> says the value is a code or a sort key, but the caller
+    /// sets it (over <c>/api/v1</c> too), and criteria are kept before validation runs, so it is scrubbed all the same.
+    /// A real code never holds a nine- or ten-digit run, so nothing legitimate changes.
+    /// </summary>
+    private static readonly AuditRedactAttribute UnmarkedText = new(AuditMask.FreeText);
+
     private static readonly Assembly Own = typeof(AuditCriteria).Assembly;
 
     private const int MaxDepth = 3;
@@ -53,7 +61,9 @@ public static partial class AuditCriteria
 
     /// <summary>The criteria of <paramref name="request"/> as JSON, redacted, at any length.</summary>
     public static string SerializeFull(object request, IAuditIdentifierTokenizer tokenizer) =>
-        JsonSerializer.Serialize(Walk(request, (redact, value) => Redact(redact, value, tokenizer), 0, static _ => NotRecorded)
+        JsonSerializer.Serialize(Walk(request, (redact, value) => value is not string && value is IEnumerable<string?> texts
+                ? RedactEach(redact, texts, tokenizer)
+                : Redact(redact, value, tokenizer), 0, static _ => NotRecorded)
             ?? new Dictionary<string, object?>(), Json);
 
     /// <summary>
@@ -65,6 +75,52 @@ public static partial class AuditCriteria
         JsonSerializer.Serialize(Walk(request, static (_, value) => ComparisonDigest(value), 0,
                 static value => ForeignDigest(value))
             ?? new Dictionary<string, object?>(), Json);
+
+    /// <summary>The mask for an argument named like an e-mail address: its keyed token, as a request's would be.</summary>
+    private static readonly AuditRedactAttribute EmailToken = new(AuditMask.Token, AuditIdentifier.Email);
+
+    /// <summary>
+    /// The arguments of a call made outside MediatR (an administration service, D15) as criteria, by name, under the
+    /// same rules as a request's properties. An argument named like an identifier or a secret (a password, an e-mail
+    /// address) is masked. Text is scrubbed as typed text, since an argument carries no attribute to say otherwise. A
+    /// value of any type but text, a number, an id, a date, a flag, or a list of those is "not recorded".
+    /// </summary>
+    public static string SerializeArguments(IEnumerable<(string Name, object? Value)> arguments, IAuditIdentifierTokenizer tokenizer)
+    {
+        var result = new Dictionary<string, object?>(StringComparer.Ordinal);
+        foreach (var (name, value) in arguments)
+        {
+            if (string.IsNullOrEmpty(name) || value is null || value is string { Length: 0 } || IsContent(value.GetType()))
+                continue;
+
+            var key = char.ToUpperInvariant(name[0]) + name[1..];
+            if (AuditIdentifierNames.LooksLikeIdentifier(key))
+            {
+                var mask = key.Contains("Email", StringComparison.OrdinalIgnoreCase) ? EmailToken : UnmarkedIdentifier;
+                result[key] = value is not string && value is IEnumerable<string?> many
+                    ? RedactEach(mask, many, tokenizer)
+                    : Redact(mask, value, tokenizer);
+                continue;
+            }
+
+            result[key] = value switch
+            {
+                string text => ScrubAndCut(text, tokenizer),
+                IEnumerable<string?> texts => RedactEach(UnmarkedText, texts, tokenizer),
+                Enum choice => choice.ToString(),
+                _ when IsScalar(value.GetType()) => value,
+                IEnumerable sequence => sequence.Cast<object?>().Take(MaxItems)
+                    .Select(item => item is null ? null
+                        : item is Enum e ? e.ToString()
+                        : IsScalar(item.GetType()) ? item
+                        : NotRecorded)
+                    .ToList(),
+                _ => NotRecorded,
+            };
+        }
+
+        return Bound(JsonSerializer.Serialize(result, Json));
+    }
 
     private static readonly byte[] ComparisonKey = RandomNumberGenerator.GetBytes(32);
 
@@ -80,9 +136,12 @@ public static partial class AuditCriteria
         }
     }
 
+    // A list is digested by its items: by its type name alone, two lists that differ would read as one.
     private static string ComparisonDigest(object value) =>
         Convert.ToHexString(HMACSHA256.HashData(ComparisonKey, Encoding.UTF8.GetBytes(
-            Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty)));
+            value is IEnumerable and not string
+                ? JsonSerializer.Serialize(value, value.GetType(), Json)
+                : Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty)));
 
     /// <summary>The criteria as the row keeps them: as they are, or a note of their length when they are too long.</summary>
     public static string Bound(string json) =>
@@ -107,7 +166,7 @@ public static partial class AuditCriteria
             || t == typeof(TimeSpan);
     }
 
-    private static object? Walk(object? value, Func<AuditRedactAttribute, object, string> redactor, int depth, Func<object, string> foreign)
+    private static object? Walk(object? value, Func<AuditRedactAttribute, object, object> redactor, int depth, Func<object, string> foreign)
     {
         if (value is null)
             return null;
@@ -158,13 +217,23 @@ public static partial class AuditCriteria
                 continue;
 
             var redact = property.GetCustomAttribute<AuditRedactAttribute>(inherit: true)
-                ?? (MaskedByName(property) ? UnmarkedIdentifier : null);
+                ?? (MaskedByName(property) ? UnmarkedIdentifier : null)
+                ?? (HoldsText(property.PropertyType) ? UnmarkedText : null);
             result[property.Name] = redact is null
                 ? Walk(propertyValue, redactor, depth + 1, foreign)
                 : redactor(redact, propertyValue);
         }
 
         return result;
+    }
+
+    /// <summary>True for text, or a list of text: what a user could have typed into.</summary>
+    public static bool HoldsText(Type type)
+    {
+        var t = Nullable.GetUnderlyingType(type) ?? type;
+        if (t == typeof(string))
+            return true;
+        return typeof(IEnumerable<string>).IsAssignableFrom(t);
     }
 
     /// <summary>
@@ -196,13 +265,25 @@ public static partial class AuditCriteria
         if (redact.Mask == AuditMask.Token && !string.IsNullOrWhiteSpace(text))
             return tokenizer.Tokenize(redact.Identifier, text) ?? Provided;
         if (redact.Mask == AuditMask.FreeText && value is string typed)
-        {
-            // Scrubbed whole, then cut: a cut first could leave most of a run that crossed it.
-            var kept = ScrubFreeText(typed, tokenizer);
-            return kept.Length > MaxStringLength ? kept[..MaxStringLength] + "…" : kept;
-        }
+            return ScrubAndCut(typed, tokenizer);
 
         return Provided;
+    }
+
+    /// <summary>A redacted list of text keeps its shape: each item masked on its own, as many as the criteria keep.</summary>
+    private static object RedactEach(AuditRedactAttribute redact, IEnumerable<string?> values, IAuditIdentifierTokenizer tokenizer) =>
+        values.Take(MaxItems).Select(v => string.IsNullOrEmpty(v) ? (object?)v : Redact(redact, v, tokenizer)).ToList();
+
+    private static string ScrubAndCut(string typed, IAuditIdentifierTokenizer tokenizer)
+    {
+        // An id written as text (a user id, as Guid.ToString writes it) is kept: its last group can hold a ten-digit run
+        // that is not a phone number. Only that hyphenated form: 32 bare hex characters are scrubbed like any text.
+        if (Guid.TryParseExact(typed, "D", out _))
+            return typed;
+
+        // Scrubbed whole, then cut: a cut first could leave most of a run that crossed it.
+        var kept = ScrubFreeText(typed, tokenizer);
+        return kept.Length > MaxStringLength ? kept[..MaxStringLength] + "…" : kept;
     }
 
     /// <summary>

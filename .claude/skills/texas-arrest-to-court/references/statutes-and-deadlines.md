@@ -14,6 +14,7 @@ session old.
 - [Bail](#bail)
 - [Family violence](#family-violence)
 - [Protective orders](#protective-orders)
+- [Warrants and capiases](#warrants-and-capiases)
 - [Mental health screening](#mental-health-screening)
 - [Filing, discovery and readiness](#filing-discovery-and-readiness)
 - [Other arrest-linked duties](#other-arrest-linked-duties)
@@ -173,6 +174,27 @@ The RMS records an order's facts as the court wrote them: type, court, dates, co
 parties, service and later changes. It does not decide how long an order lasts when the
 statute makes that depend on later events, which order prevails, or whether a violation
 occurred.
+
+## Warrants and capiases
+
+All rows read on 2026-11-27 in the current text at tcss.legis.texas.gov (CR.15, CR.18, CR.23,
+CR.42A, CR.43, CR.45A, FA.52, GV.508). Roadmap 1.16 (`Documents/specs/1.16-warrants.md`)
+uses them.
+
+| Rule | Source | Tag |
+|---|---|---|
+| A warrant of arrest is "a written order from a magistrate, directed to a peace officer or some other person specially named, commanding him to take the body of the person accused of an offense" | CCP art. 15.01 | V |
+| It names the person whose arrest is ordered or, if unknown, gives some reasonably definite description; states that the person is accused of some offense, naming it; and is signed by the magistrate, whose office is named | CCP art. 15.02 | V |
+| The officer need not have the warrant in hand at the arrest, and shows it on request as soon as possible. A warrant may be forwarded by secure facsimile or other secure electronic means | CCP arts. 15.26, 15.08 | V |
+| A capias is a writ issued by a judge of the court having jurisdiction after commitment or bail and before trial (or by the clerk at the judge's direction), commanding a peace officer to arrest a person accused and bring them before that court, immediately or on a stated day | CCP art. 23.01 | V |
+| A capias pro fine is a writ issued after judgment and sentence for unpaid fines and costs, commanding an officer to arrest the person convicted and bring them before the court. A justice or municipal court orders one under art. 45A.259 after an undue-hardship hearing (art. 45A.261 is commitment, not a capias) | CCP art. 43.015(2); arts. 45A.259(a), (d), 45A.261 | V |
+| A justice or municipal judge may issue a warrant for the defendant's arrest (former art. 45.014). No warrant for failure to appear at the initial setting unless notice by telephone or regular mail was first given (a date within 30 days and other listed contents). The judge "shall recall an arrest warrant for the defendant's failure to appear if the defendant voluntarily appears and makes a good faith effort to resolve the arrest warrant before the warrant is executed" | CCP art. 45A.104(a), (e), (g) | V |
+| A juvenile court may issue a directive to apprehend a child on probable cause, at the request of a law enforcement or probation officer; any law enforcement or probation officer shall take the child into custody. The section says nothing about entry in a computer system | Family Code 52.015 | V |
+| In a parole or mandatory supervision case the director of the parole division or a designated agent issues the warrant for a releasee's return ("blue warrant"); the board issues one in another case on the governor's order; a summons may be used instead in some cases | Government Code 508.251(a), (c) | V |
+| The judge may issue a warrant for a violation of any condition of community supervision | CCP art. 42A.751(b) | V |
+| A search warrant is executed without delay: within three whole days for a general warrant, exclusive of the days of issue and execution, or a shorter period the magistrate sets; 15 days for a DNA specimen warrant; 10 for some chapter 18B warrants | CCP arts. 18.06, 18.07(a) | V |
+| Bond forfeiture and surety surrender: an arrest warrant by a magistrate under art. 17.19, a capias on forfeiture under ch. 22 | CCP arts. 17.19, 22.01 | SC (TMCEC forms book 2026) |
+| No statute was found requiring an agency to keep a local warrant file, or setting a deadline to enter or clear a warrant in TCIC | | Not proved; the NCIC cycle (`ncic-cjis`) is what the validation default rests on |
 
 ## Mental health screening
 
