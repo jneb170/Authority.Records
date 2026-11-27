@@ -770,3 +770,26 @@ what other decisions are needed: none block the sprint (theme pick, required che
 - Unchanged deadlines for the 03:30 deploy: #295 (audit redaction) and #300 (role guard)
   on `master`; both sessions say by 02:00 if not. #281 (deploy plumbing) only if merged by
   03:00 with its merge report, otherwise 09:30.
+- 00:04 to 00:10 restart replies: no session lost work; several lost a review agent or a
+  CI run to the limit and are re-running it.
+  - Permissions #300: security review found no bypass but nearby gaps, fixed with tests
+    (account takeover by password/MFA reset or reset e-mail change; a demoted admin's
+    stale tab; role names in the wrong case; save order). Documented, not fixed: a
+    permission no role holds cannot be given back inside the agency; agency creation gives
+    its creator default roles unchecked (next slice). Merge expected about 00:45.
+  - Audit #295: free-text mask `[AuditRedact(AuditMask.FreeText)]` is in (SSN and phone
+    shapes in search terms); page-flow test fixed; reviews done; merge expected about 01:00.
+  - Persistence #281: review finished, new head fe00e62 in CI, merges in 25 to 40 minutes
+    with its merge report; PR 3 (host on PostgreSQL) reviewed next.
+  - Data: #277 merged (19d5f4c4, on the tie-breaker); fix PR **#306** open and green
+    (juvenile check and JUVENILE mark through `ReadToDecide`, DPS dash); logo upload exists
+    on the Configurations page since #277, no `/api/v1` route for it yet. Final 1.7 report
+    after #306. **Then brief 1.19.**
+  - NIBRS #275: master merged, migration regenerated, its one CI run started.
+  - API citations #296 green, merging; then cases. Noted for API-1: a deleted record keeps
+    its deleter's lock (every type).
+  - Config #292 green, merging; PR 5 (new-agency setup) review found an account-takeover
+    path that #300 already closes: told to build on #300's rule, not duplicate it.
+  - Indices #307 open (property serials masked in audit criteria); PR 4 (property API)
+    ready behind it. 1.18 PR 2 is #303, green, last review re-running. Arrests (web) #301
+    green, review round 2 re-running. Locations (web) #274 re-running CI.
