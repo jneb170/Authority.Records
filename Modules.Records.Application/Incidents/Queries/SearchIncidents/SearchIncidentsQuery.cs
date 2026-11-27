@@ -24,8 +24,14 @@ namespace Modules.Records.Application.Incidents.Queries.SearchIncidents;
 /// </remarks>
 [RequiresPermission(Permissions.IncidentRead)]
 [Audited(AuditKind.Search)]
+/// <param name="ExcludeVoidedAndArchived">
+/// Leave out voided and archived incidents (1.25 PR 15): what a picker that links an arrest or a citation to an incident
+/// asks, since neither is linked to such an incident (<c>IncidentLinkRules</c>). False keeps them, as the search always
+/// has.
+/// </param>
 public sealed record SearchIncidentsQuery(
     string? Term,
     int PageNumber = 1,
-    int PageSize = ListPaging.DefaultPageSize)
+    int PageSize = ListPaging.DefaultPageSize,
+    bool ExcludeVoidedAndArchived = false)
     : IRequest<IncidentsPage>;

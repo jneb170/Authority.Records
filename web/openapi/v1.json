@@ -2350,6 +2350,12 @@
       },
       "IncidentSearchParameters": {
         "properties": {
+          "excludeVoidedAndArchived": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "page": {
             "format": "int32",
             "type": [
@@ -7608,7 +7614,7 @@
     },
     "/api/v1/incidents/search": {
       "get": {
-        "description": "An empty q lists the agency's newest incidents; q is at most 100 characters. pageSize defaults to 50; over 200 is a 400. Archived reports are included, so hiddenArchivedCount is always 0.",
+        "description": "An empty q lists the agency's newest incidents; q is at most 100 characters. pageSize defaults to 50; over 200 is a 400. Archived and voided reports are included unless excludeVoidedAndArchived is true, as a picker that links an arrest or a citation sends; hiddenArchivedCount is always 0.",
         "parameters": [
           {
             "in": "query",
@@ -7631,6 +7637,13 @@
             "schema": {
               "format": "int32",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ExcludeVoidedAndArchived",
+            "schema": {
+              "type": "boolean"
             }
           }
         ],

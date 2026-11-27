@@ -69,7 +69,12 @@ Wiring is in `Modules.Records.UI/Api/RecordsApi.cs`: `AddRecordsApi` (services, 
   /incidents/search`, `/arrests/search`, `/names/search`, `/locations/search`. A client sends
   typed text there; the GET stays for links and filters that carry none (an empty incident
   search, a status, a date). Free text about no one, such as the charge catalog's `q`, stays a
-  GET. A new list or search with such a filter gets both forms from the start.
+  GET. A new list or search with such a filter gets both forms from the start. The body's
+  property names are camelCase (`q`, `pageSize`, `suspectContains`), while the OpenAPI
+  document spells the GET's query parameters as the record does (`Q`, `PageSize`); the
+  server reads either case, and the generated types follow the document. The incident
+  search's `excludeVoidedAndArchived` leaves out the incidents no arrest or citation is
+  linked to: a picker that links one sends it.
 - **Not built yet:** per-agency client credentials for systems (CAD, other agencies).
   When they come, the tenant comes from the credential, never from the request.
 

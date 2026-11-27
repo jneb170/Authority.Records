@@ -1,3 +1,4 @@
+using Modules.Records.Domain.Common;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -29,6 +30,13 @@ public sealed class SearchIncidentsHandler : IRequestHandler<SearchIncidentsQuer
             .AsNoTracking()
             .WhereVisibleTo(_dbContext.Access)
             .Where(i => i.JurisdictionId == jurisdictionId && !i.IsDeleted);
+
+        if (request.ExcludeVoidedAndArchived)
+        {
+            const string voided = nameof(RecordStatus.Voided);
+            const string archived = nameof(RecordStatus.Archived);
+            query = query.Where(i => i.Status != voided && i.Status != archived);
+        }
 
         if (!string.IsNullOrWhiteSpace(request.Term))
         {

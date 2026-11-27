@@ -59,7 +59,8 @@ public static class IncidentApiEndpoints
         incidents.MapGet("/search", SearchAsync)
             .WithSummary("One page of the incidents whose record number, incident number, description, CFS or local number contain q, newest first")
             .WithDescription($"An empty q lists the agency's newest incidents; q is at most {SearchIncidentsQueryValidator.MaxTermLength} characters. pageSize defaults to {ListPaging.DefaultPageSize}; "
-                + $"over {ListPaging.MaxPageSize} is a 400. Archived reports are included, so hiddenArchivedCount is always 0.");
+                + $"over {ListPaging.MaxPageSize} is a 400. Archived and voided reports are included unless excludeVoidedAndArchived is true, "
+                + "as a picker that links an arrest or a citation sends; hiddenArchivedCount is always 0.");
         incidents.MapPost("/search", (IncidentSearchParameters? search, ISender sender, CancellationToken ct) => SearchAsync(search ?? new(), sender, ct))
             .WithSummary("The incident search, with the term in the body: what to send for anything a person typed")
             .WithDescription("The same search, limits and answer as GET /incidents/search. A POST so that what a person types (which may be the start of an SSN) "
@@ -162,7 +163,8 @@ public static class IncidentApiEndpoints
         sender.Send(new SearchIncidentsQuery(
             parameters.Q,
             parameters.Page ?? 1,
-            parameters.PageSize ?? ListPaging.DefaultPageSize), ct);
+            parameters.PageSize ?? ListPaging.DefaultPageSize,
+            parameters.ExcludeVoidedAndArchived ?? false), ct);
 
     private static async Task<IResult> GetAsync(Guid id, ISender sender, CancellationToken ct) =>
         await sender.Send(new GetIncidentByIdQuery(id), ct) is { } incident
@@ -348,10 +350,12 @@ public sealed record IncidentListParameters(
 /// <param name="Q">Contained in the record number, incident number, description, CFS or local number. Empty lists the newest incidents.</param>
 /// <param name="Page">1-based. A page past the last returns the last page.</param>
 /// <param name="PageSize">Rows per page, 1 to <see cref="ListPaging.MaxPageSize"/>.</param>
+/// <param name="ExcludeVoidedAndArchived">Leave out voided and archived incidents, which no arrest or citation is linked to: for a picker that links one.</param>
 public sealed record IncidentSearchParameters(
     string? Q = null,
     int? Page = null,
-    int? PageSize = null);
+    int? PageSize = null,
+    bool? ExcludeVoidedAndArchived = null);
 
 /// <summary>Paging for the review queues (roadmap 1.1). pageSize defaults to 25.</summary>
 public sealed record ReviewQueueParameters(int? Page = null, int? PageSize = null);

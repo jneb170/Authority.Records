@@ -110,8 +110,9 @@ public sealed class IncidentService : IIncidentService
     public Task ReleaseLockAsync(Guid id) =>
         _sender.Send(new ReleaseIncidentLockCommand(id));
 
-    public Task<IncidentsPage> SearchAsync(string? term, int pageNumber = 1, int pageSize = ListPaging.DefaultPageSize, CancellationToken cancellationToken = default) =>
-        _sender.Send(new SearchIncidentsQuery(term, pageNumber, pageSize), cancellationToken);
+    public Task<IncidentsPage> SearchAsync(string? term, int pageNumber = 1, int pageSize = ListPaging.DefaultPageSize, CancellationToken cancellationToken = default,
+        bool excludeVoidedAndArchived = false) =>
+        _sender.Send(new SearchIncidentsQuery(term, pageNumber, pageSize, excludeVoidedAndArchived), cancellationToken);
 
     public Task SoftDeleteAsync(Guid id) =>
         _sender.Send(new SoftDeleteIncidentCommand(id));
