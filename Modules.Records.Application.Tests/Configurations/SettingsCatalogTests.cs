@@ -124,6 +124,7 @@ public sealed class SettingsCatalogTests
     [InlineData(ConfigurationKeys.OrganizationScope)]
     [InlineData(ConfigurationKeys.ReportApprovalMode)]
     [InlineData(ConfigurationKeys.ReportApprovalNibrsErrors)]
+    [InlineData(ConfigurationKeys.ReportAmendmentMode)]
     public void A_choice_offers_exactly_its_modes(string key)
     {
         IReadOnlyList<string> modes = key switch
@@ -140,6 +141,8 @@ public sealed class SettingsCatalogTests
             ConfigurationKeys.OrganizationScope => OrganizationScopes.All,
             ConfigurationKeys.ReportApprovalMode => ReportApprovalModes.All,
             ConfigurationKeys.ReportApprovalNibrsErrors => ReportApprovalNibrsModes.All,
+            // Only Audited until RequiresReapproval acts (1.1 PR 3c).
+            ConfigurationKeys.ReportAmendmentMode => [ReportAmendmentModes.Audited],
             _ => CaseFilingChecklistModes.All,
         };
         var definition = SettingsCatalog.Get(key);
@@ -224,6 +227,7 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.ReportApprovalRequired, "Arrest" }, { ConfigurationKeys.ReportApprovalRequired, "Citation" }, { ConfigurationKeys.ReportApprovalRequired, " " },
         { ConfigurationKeys.ReportApprovalMode, null }, { ConfigurationKeys.ReportApprovalMode, " SelfApproval " }, { ConfigurationKeys.ReportApprovalMode, "selfapproval" }, { ConfigurationKeys.ReportApprovalMode, "Anyone" },
         { ConfigurationKeys.ReportApprovalNibrsErrors, null }, { ConfigurationKeys.ReportApprovalNibrsErrors, "Block" }, { ConfigurationKeys.ReportApprovalNibrsErrors, "Ignore" },
+        { ConfigurationKeys.ReportAmendmentMode, null }, { ConfigurationKeys.ReportAmendmentMode, "RequiresReapproval" }, { ConfigurationKeys.ReportAmendmentMode, "Never" },
         { ConfigurationKeys.AgencyOri, null }, { ConfigurationKeys.AgencyOri, " tx0000000 " }, { ConfigurationKeys.AgencyOri, "TX-12345" },
         { ConfigurationKeys.NibrsReportsCargoTheft, null }, { ConfigurationKeys.NibrsReportsCargoTheft, "no" }, { ConfigurationKeys.NibrsReportsCargoTheft, "Maybe" },
         { ConfigurationKeys.ReleaseResponseDays, null }, { ConfigurationKeys.ReleaseResponseDays, "5" }, { ConfigurationKeys.ReleaseResponseDays, "0" }, { ConfigurationKeys.ReleaseResponseDays, "61" },
@@ -362,6 +366,8 @@ public sealed class SettingsCatalogTests
                 return (await Modules.Records.Application.Incidents.Review.IncidentReviewSupport.GetPolicyAsync(db, agencyId, ReportApprovalTypes.Incident, ct)).Mode;
             case ConfigurationKeys.ReportApprovalNibrsErrors:
                 return (await Modules.Records.Application.Incidents.Review.IncidentReviewSupport.GetPolicyAsync(db, agencyId, ReportApprovalTypes.Incident, ct)).NibrsMode;
+            case ConfigurationKeys.ReportAmendmentMode:
+                return (await Modules.Records.Application.Incidents.Review.IncidentReviewSupport.GetPolicyAsync(db, agencyId, ReportApprovalTypes.Incident, ct)).AmendmentMode;
             case FilingCustodyDays: return (await Modules.Records.Application.Cases.Filing.CaseFilingSupport.GetSettingsAsync(db, agencyId, ct)).InCustodyDays.ToString();
             case ConfigurationKeys.AgencyOri: return (await AgencyNibrsSettings.GetAsync(db, agencyId, ct)).Ori;
             case ConfigurationKeys.NibrsArrestTypeMap:

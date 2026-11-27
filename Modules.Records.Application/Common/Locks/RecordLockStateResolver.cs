@@ -53,32 +53,32 @@ internal sealed class RecordLockStateResolver(IApplicationDbContextFactory dbFac
 
     public Task<IReadOnlyList<IncidentDto>> ApplyAsync(IReadOnlyList<IncidentDto> dtos, CancellationToken ct) =>
         ApplyAsync(dtos, d => d.Id, d => d.IsLocked,
-            (d, holder) => d with { IsLocked = holder.HasValue, LockedByUserId = holder },
+            (d, holder, _) => d with { IsLocked = holder.HasValue, LockedByUserId = holder },
             db => db.Incidents, narrative: false, ct);
 
     public Task<IReadOnlyList<ArrestDto>> ApplyAsync(IReadOnlyList<ArrestDto> dtos, CancellationToken ct) =>
         ApplyAsync(dtos, d => d.Id, d => d.IsLocked,
-            (d, holder) => d with { IsLocked = holder.HasValue, LockedByUserId = holder },
+            (d, holder, expiresAtUtc) => d with { IsLocked = holder.HasValue, LockedByUserId = holder, LockExpiresAtUtc = expiresAtUtc },
             db => db.Arrests, narrative: false, ct);
 
     public Task<IReadOnlyList<CitationDto>> ApplyAsync(IReadOnlyList<CitationDto> dtos, CancellationToken ct) =>
         ApplyAsync(dtos, d => d.Id, d => d.IsLocked,
-            (d, holder) => d with { IsLocked = holder.HasValue, LockedByUserId = holder },
+            (d, holder, _) => d with { IsLocked = holder.HasValue, LockedByUserId = holder },
             db => db.Citations, narrative: false, ct);
 
     public Task<IReadOnlyList<NameDto>> ApplyAsync(IReadOnlyList<NameDto> dtos, CancellationToken ct) =>
         ApplyAsync(dtos, d => d.Id, d => d.IsLocked,
-            (d, holder) => d with { IsLocked = holder.HasValue, LockedByUserId = holder },
+            (d, holder, _) => d with { IsLocked = holder.HasValue, LockedByUserId = holder },
             db => db.Names, narrative: false, ct);
 
     public Task<IReadOnlyList<LocationDto>> ApplyAsync(IReadOnlyList<LocationDto> dtos, CancellationToken ct) =>
         ApplyAsync(dtos, d => d.Id, d => d.IsLocked,
-            (d, holder) => d with { IsLocked = holder.HasValue, LockedByUserId = holder },
+            (d, holder, _) => d with { IsLocked = holder.HasValue, LockedByUserId = holder },
             db => db.Locations, narrative: false, ct);
 
     public Task<IReadOnlyList<NarrativeDto>> ApplyAsync(IReadOnlyList<NarrativeDto> dtos, CancellationToken ct) =>
         ApplyAsync(dtos, d => d.Id, d => d.IsLocked,
-            (d, holder) => d with { IsLocked = holder.HasValue, LockedByUserId = holder },
+            (d, holder, _) => d with { IsLocked = holder.HasValue, LockedByUserId = holder },
             db => db.Narratives, narrative: true, ct);
 
     public async Task<PagedResult<IncidentDto>> ApplyAsync(PagedResult<IncidentDto> page, CancellationToken ct) =>
@@ -144,7 +144,7 @@ internal sealed class RecordLockStateResolver(IApplicationDbContextFactory dbFac
         IReadOnlyList<TDto> dtos,
         Func<TDto, Guid> idOf,
         Func<TDto, bool> isLocked,
-        Func<TDto, Guid?, TDto> withHolder,
+        Func<TDto, Guid?, DateTime?, TDto> withHolder,
         Func<IApplicationDbContext, IQueryable<TEntity>> records,
         bool narrative,
         CancellationToken ct)
@@ -178,7 +178,9 @@ internal sealed class RecordLockStateResolver(IApplicationDbContextFactory dbFac
                 var holder = row.LockedByUserId.HasValue && LockTimeout.IsActive(row.LockedAtUtc, timeout, now)
                     ? row.LockedByUserId
                     : null;
-                result.Add(withHolder(dto, holder));
+                // When the live lock lapses unless renewed, by this viewer's timeout (1.25 PR 8).
+                DateTime? expiresAtUtc = holder.HasValue && row.LockedAtUtc is { } lockedAt ? lockedAt + timeout : null;
+                result.Add(withHolder(dto, holder, expiresAtUtc));
             }
             else
             {

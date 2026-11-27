@@ -6,6 +6,13 @@ using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Arrests.Commands.UpdateArrestDetails;
 
+/// <summary>
+/// An older details-only save that nothing in the app sends any more: the arrest page and <c>PUT /api/v1/arrests/{id}</c>
+/// save through <see cref="SaveArrestPage.SaveArrestPageCommand"/>. It lacks that command's checks (the read permission of
+/// a newly linked name or location, the location's jurisdiction, the arrest type and snapshot picklists, the record
+/// version), so do not give it a caller or a route. It is kept only for integration tests of other areas, and is to be
+/// deleted once they save through <c>SaveArrestPageCommand</c> (a 1.25 follow-up).
+/// </summary>
 [RequiresPermission(Permissions.ArrestWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Arrest, SubjectKey = nameof(ArrestId))]
 public sealed record UpdateArrestDetailsCommand(

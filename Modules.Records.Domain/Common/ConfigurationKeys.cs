@@ -446,6 +446,13 @@ public static class ConfigurationKeys
     /// </summary>
     public const string ReportApprovalNibrsErrors = "ReportApprovalNibrsErrors";
 
+    /// <summary>
+    /// What a change to an approved report needs (1.1 PR 3). One of <see cref="ReportAmendmentModes"/>: "Audited"
+    /// (default) records the amendment and its reason and keeps the report approved; "RequiresReapproval" sends it back
+    /// for approval on the first change in the amendment.
+    /// </summary>
+    public const string ReportAmendmentMode = "ReportAmendmentMode";
+
     // ---- Prints and exports (1.7) ----
 
     /// <summary>
