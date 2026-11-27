@@ -82,7 +82,9 @@ public sealed class AgencyModulesTests : IDisposable
         await Send(new SetAgencyModuleCommand(ModuleCatalog.Release, Enabled: false, ExpectedVersion: 0));
 
         ActAs(RoleNames.Records, AgencyA);
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new GetReleaseRequestsQuery()));
+        // Refused as the agency's choice, naming the module, not as the user's role (roadmap 1.3).
+        var off = await Assert.ThrowsAsync<ModuleSwitchedOffException>(() => Send(new GetReleaseRequestsQuery()));
+        Assert.Equal(ModuleCatalog.Release, off.Module.Key);
         Assert.False(CurrentUserHas(Permissions.ReleaseRead));
         Assert.False(CurrentUserHas(Permissions.ReleaseIssue));
         // A pseudonym protects the victim whether or not the agency uses the request log (D23).
