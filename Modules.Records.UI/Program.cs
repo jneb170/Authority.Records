@@ -144,6 +144,8 @@ builder.Services.AddScoped<IAdminService, AdminService>();
 // Behind recording proxies: they read and write AuthDbContext without MediatR, so every call is audited here (1.4, D15).
 builder.Services.AddAuditedAdminService<IJurisdictionManagementService, JurisdictionManagementService>();
 builder.Services.AddAuditedAdminService<IAgencyManagementService, AgencyManagementService>();
+// Agency setup goes through MediatR, so the pipeline audits it.
+builder.Services.AddScoped<IAgencySetupService, AgencySetupService>();
 builder.Services.AddAuditedAdminService<IUserManagementService, UserManagementService>();
 builder.Services.AddScoped<IRelationshipService, RelationshipService>();
 

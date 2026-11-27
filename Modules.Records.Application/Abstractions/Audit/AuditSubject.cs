@@ -30,6 +30,9 @@ public static class AuditSubjects
     /// <summary>An item in the property index (roadmap 1.10).</summary>
     public const string PropertyItem = "PropertyItem";
 
+    /// <summary>A vehicle in the vehicle index (roadmap 1.9).</summary>
+    public const string Vehicle = "Vehicle";
+
     /// <summary>A prosecutor filing of a case (its packet, disclosures and filing), by its id.</summary>
     public const string CaseFiling = "CaseFiling";
 
@@ -48,7 +51,7 @@ public static class AuditSubjects
     public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal)
     {
         Incident, Arrest, Citation, Name, Location, Narrative, Case, Mugshot, Involvement, Charge, User, Role,
-        CaseFiling, NameMerge, PropertyItem, ProtectionOrder, Agency, Jurisdiction,
+        CaseFiling, NameMerge, PropertyItem, Vehicle, ProtectionOrder, Agency, Jurisdiction,
     };
 
     /// <summary>
