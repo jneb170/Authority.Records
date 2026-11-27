@@ -240,4 +240,98 @@ public sealed record StateProfile(string Code)
     /// <summary>The disclosure law the filing statement cites: the agency's setting when set, else the state default.</summary>
     public string? DisclosureLaw(string? configured) =>
         string.IsNullOrWhiteSpace(configured) ? DefaultDisclosureLaw : configured.Trim();
+
+    // ---- Public records requests (roadmap 1.19; Texas text read on tcss.legis.texas.gov, 2026-11-27) ----
+
+    /// <summary>
+    /// The state's public records law is on file: its deadlines, business days and reason codes. Texas: the Public
+    /// Information Act, Government Code chapter 552. Elsewhere none is known, so no statutory date is computed and no
+    /// statute is cited; the agency sets its own target (<see cref="ConfigurationKeys.ReleaseResponseDays"/>).
+    /// </summary>
+    public bool HasPublicInformationAct => IsTexas;
+
+    /// <summary>The law's name as screens and copies print it, where it is on file.</summary>
+    public string? PublicRecordsLawName => IsTexas ? "Texas Public Information Act (Gov't Code ch. 552)" : null;
+
+    /// <summary>
+    /// Business days after receiving a written request by which a body that wishes to withhold must ask the Attorney
+    /// General for a decision and tell the requester (Gov't Code 552.301(b), (d)); also the 552.221(d) and (f) limit.
+    /// Null where no law is on file.
+    /// </summary>
+    public int? PublicRecordsDecisionBusinessDays => IsTexas ? 10 : null;
+
+    public string? PublicRecordsDecisionCitation => IsTexas ? "Gov't Code 552.301(b)" : null;
+
+    /// <summary>
+    /// Business days after the information is requested within which it is produced, or the requester is told in
+    /// writing when it will be, that there is none, or which previous determination it is withheld under (Texas:
+    /// 552.221(d), (f), (g)). Counted from the earliest possible receipt, not the mail rule's deemed date.
+    /// </summary>
+    public int? PublicRecordsProductionBusinessDays => IsTexas ? 10 : null;
+
+    public string? PublicRecordsProductionCitation => IsTexas ? "Gov't Code 552.221(d)" : null;
+
+    /// <summary>Business days after receipt by which the comments and the information go to the Attorney General (552.301(e), (e-1)).</summary>
+    public int? PublicRecordsRulingSubmissionBusinessDays => IsTexas ? 15 : null;
+
+    public string? PublicRecordsRulingSubmissionCitation => IsTexas ? "Gov't Code 552.301(e)" : null;
+
+    /// <summary>
+    /// A mailed request whose actual receipt date cannot be established is received on this business day after the
+    /// postmark (552.301(a-1)). Null where no such rule is on file: the clerk enters the date it arrived.
+    /// </summary>
+    public int? MailReceiptBusinessDaysAfterPostmark => IsTexas ? 3 : null;
+
+    /// <summary>
+    /// A request is considered withdrawn if no written answer to a written clarification request arrives by this day
+    /// after it was sent (552.222(d): "by the 61st day"). Null where no such rule is on file.
+    /// </summary>
+    public int? ClarificationWithdrawalDays => IsTexas ? 61 : null;
+
+    /// <summary>The holidays that are never business days for public records deadlines (Texas: 552.0031(a), 662.003(a), (b)).</summary>
+    public IReadOnlyList<StatutoryHoliday> StatutoryPublicRecordsHolidays => IsTexas ? TexasHolidays : [];
+
+    /// <summary>The state lets the officer for public information observe optional holidays (Texas: 552.0031(c), 662.003(c)).</summary>
+    public bool HasOptionalPublicRecordsHolidays => IsTexas;
+
+    public string? OptionalHolidayCitation => IsTexas ? "Gov't Code 552.0031(c)" : null;
+
+    public string? WeekendHolidayObservanceCitation => IsTexas ? "Gov't Code 552.0031(e)" : null;
+
+    /// <summary>
+    /// The most nonbusiness days an agency may designate in a calendar year (Texas: 10, 552.0031(f)). Null where no
+    /// limit is on file: outside Texas the designated days are the agency's own holiday calendar.
+    /// </summary>
+    public int? MaxDesignatedNonBusinessDaysPerYear => IsTexas ? 10 : null;
+
+    public string? DesignatedNonBusinessDaysCitation => IsTexas ? "Gov't Code 552.0031(f)" : null;
+
+    /// <summary>
+    /// The age under which a victim's identifying information may not be released (Texas: younger than 17 under CCP arts.
+    /// 58.105, 58.155 and 58.205, younger than 18 under 58.255 for trafficking; read 2026-11-27). One age covers every
+    /// role a release copy protects, so it is the higher, 18; elsewhere 18 too, the common age of majority. A release
+    /// copy protects anyone under this age or under the agency's adult age, whichever is higher.
+    /// </summary>
+    public int ChildVictimAge => 18;
+
+    private static readonly IReadOnlyList<StatutoryHoliday> TexasHolidays =
+    [
+        new("NewYearsDay", "New Year's Day", "Gov't Code 662.003(a)(1)", y => new DateOnly(y, 1, 1)),
+        new("MartinLutherKingJrDay", "Martin Luther King, Jr., Day", "Gov't Code 662.003(a)(2)", y => HolidayRules.Nth(y, 1, DayOfWeek.Monday, 3)),
+        new("PresidentsDay", "Presidents' Day", "Gov't Code 662.003(a)(3)", y => HolidayRules.Nth(y, 2, DayOfWeek.Monday, 3)),
+        new("MemorialDay", "Memorial Day", "Gov't Code 662.003(a)(4)", y => HolidayRules.Last(y, 5, DayOfWeek.Monday)),
+        new("IndependenceDay", "Independence Day", "Gov't Code 662.003(a)(5)", y => new DateOnly(y, 7, 4)),
+        new("LaborDay", "Labor Day", "Gov't Code 662.003(a)(6)", y => HolidayRules.Nth(y, 9, DayOfWeek.Monday, 1)),
+        new("VeteransDay", "Veterans Day", "Gov't Code 662.003(a)(7)", y => new DateOnly(y, 11, 11)),
+        new("ThanksgivingDay", "Thanksgiving Day", "Gov't Code 662.003(a)(8)", y => HolidayRules.Nth(y, 11, DayOfWeek.Thursday, 4)),
+        new("ChristmasDay", "Christmas Day", "Gov't Code 662.003(a)(9)", y => new DateOnly(y, 12, 25)),
+        new("ConfederateHeroesDay", "Confederate Heroes Day", "Gov't Code 662.003(b)(1)", y => new DateOnly(y, 1, 19)),
+        new("TexasIndependenceDay", "Texas Independence Day", "Gov't Code 662.003(b)(2)", y => new DateOnly(y, 3, 2)),
+        new("SanJacintoDay", "San Jacinto Day", "Gov't Code 662.003(b)(3)", y => new DateOnly(y, 4, 21)),
+        new("EmancipationDay", "Emancipation Day in Texas", "Gov't Code 662.003(b)(4)", y => new DateOnly(y, 6, 19)),
+        new("LyndonBainesJohnsonDay", "Lyndon Baines Johnson Day", "Gov't Code 662.003(b)(5)", y => new DateOnly(y, 8, 27)),
+        new("FridayAfterThanksgiving", "The Friday after Thanksgiving Day", "Gov't Code 662.003(b)(6)", y => HolidayRules.Nth(y, 11, DayOfWeek.Thursday, 4).AddDays(1)),
+        new("ChristmasEve", "24 December", "Gov't Code 662.003(b)(7)", y => new DateOnly(y, 12, 24)),
+        new("DayAfterChristmas", "26 December", "Gov't Code 662.003(b)(8)", y => new DateOnly(y, 12, 26)),
+    ];
 }

@@ -124,14 +124,7 @@ public sealed class PageRefusalExplainer(
     }
 
     /// <summary>The module the agency switched off that keeps <paramref name="module"/> off: itself, or one it depends on.</summary>
-    public ModuleInfo CauseOf(ModuleInfo module)
-    {
-        var agencyId = AgencyId();
-        return modules.IsSwitchedOn(agencyId, module.Key)
-            ? ModuleCatalog.DependenciesOf(module.Key).Select(ModuleCatalog.Find)
-                .FirstOrDefault(d => d is not null && !modules.IsSwitchedOn(agencyId, d.Key)) ?? module
-            : module;
-    }
+    public ModuleInfo CauseOf(ModuleInfo module) => modules.CauseOf(AgencyId(), module) ?? module;
 
     private async Task EnsureActiveAgencyLoadedAsync()
     {

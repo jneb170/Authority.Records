@@ -25,8 +25,6 @@ public sealed class RecordOutputLog(
 {
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
 
-    private const int MaxRetries = 5;
-
     /// <summary>The output being recorded: its number and the moment, in UTC and in the agency's zone.</summary>
     public sealed record Reservation(Guid JurisdictionId, Guid AgencyId, Guid UserId, int Year, long Number, DateTime AtUtc)
     {
@@ -41,49 +39,11 @@ public sealed class RecordOutputLog(
     /// </summary>
     public async Task<Reservation> ReserveAsync(CancellationToken cancellationToken)
     {
-        var jurisdictionId = tenant.GetJurisdictionId();
-        var agencyId = tenant.GetAgencyId();
-        if (agencyId == Guid.Empty)
+        if (tenant.GetAgencyId() == Guid.Empty)
             throw new UnauthorizedAccessException("Printing and exporting records needs an agency.");
-
         var now = _clock.GetUtcNow().UtcDateTime;
-        var year = TimeZoneInfo.ConvertTimeFromUtc(now, timeZones.GetTimeZone(agencyId)).Year;
-
-        AgencySequenceCounter? counter = null;
-        for (var attempt = 0; attempt < MaxRetries; attempt++)
-        {
-            var isNew = false;
-            counter ??= await db.AgencySequenceCounters.FirstOrDefaultAsync(c =>
-                c.JurisdictionId == jurisdictionId &&
-                c.AgencyId == agencyId &&
-                c.CounterKey == RecordOutputs.SequenceKey &&
-                c.Year == year, cancellationToken);
-
-            if (counter is null)
-            {
-                counter = new AgencySequenceCounter(jurisdictionId, agencyId, RecordOutputs.SequenceKey, year);
-                db.AgencySequenceCounters.Add(counter);
-                isNew = true;
-            }
-
-            var number = counter.Increment();
-            try
-            {
-                await db.SaveChangesAsync(cancellationToken);
-                return new Reservation(jurisdictionId, agencyId, tenant.GetUserId(), year, number, now);
-            }
-            catch (DbUpdateConcurrencyException ex) when (!isNew)
-            {
-                await ex.Entries.Single().ReloadAsync(cancellationToken);
-            }
-            catch (DbUpdateException) when (isNew)
-            {
-                db.Detach(counter);
-                counter = null;
-            }
-        }
-
-        throw new InvalidOperationException("Could not number the output after several attempts. Please try again.");
+        var (year, number) = await AgencyNumbers.ReserveAsync(db, tenant, timeZones, RecordOutputs.SequenceKey, now, cancellationToken);
+        return new Reservation(tenant.GetJurisdictionId(), tenant.GetAgencyId(), tenant.GetUserId(), year, number, now);
     }
 
     /// <summary>Adds a print to the log; the caller saves. Inside a request it is <c>Prepared</c> until its audit row confirms it.</summary>
