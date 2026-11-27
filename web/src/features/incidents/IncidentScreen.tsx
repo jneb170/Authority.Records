@@ -293,7 +293,7 @@ function IncidentEditor({
     retry: false,
   });
   const approval = incidentApproval(review);
-  const gates = reviewGates(review);
+  const gates = reviewGates(review, incident);
   const actions = lifecycleActions(incident, user, editing, heldByOther, gates);
   const readinessRef = useRef<HTMLDivElement>(null);
   const doneRef = useRef<HTMLDivElement>(null);

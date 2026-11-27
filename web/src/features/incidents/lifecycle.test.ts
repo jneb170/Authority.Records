@@ -2,7 +2,8 @@ import type { CurrentUser } from '../../auth/session';
 import type { Incident } from './api';
 import { incidentEditability } from './editability';
 import { lifecycleActions, readinessStep } from './lifecycle';
-import type { ReviewGates } from './review/approval';
+import { reviewGates, type ReviewGates } from './review/approval';
+import type { IncidentReview } from './api';
 
 const all = ['incident.write', 'incident.delete', 'incident.reopen', 'incident.archive', 'incident.void'];
 const user = (permissions = all) => ({ userId: 'u', permissions, roles: [] }) as unknown as CurrentUser;
@@ -63,7 +64,6 @@ describe('lifecycle actions offered where review is off, as the classic page off
   });
 });
 
-// 'unknown' is what the screen has until /agency/settings carries the setting: it follows the recommended default.
 describe('lifecycle actions where the review read says approval comes first (1.1, #285)', () => {
   it('never offers Open on a draft that only an approval opens: the review slot offers Submit', () => {
     const gates = { openNeedsApproval: true, closeNeedsApproval: false };
@@ -147,5 +147,26 @@ describe('incident editability', () => {
 
   it('never lets supplements be written here', () => {
     expect(incidentEditability(incident(), user()).sections.supplements).toBe(false);
+  });
+});
+
+describe('the review gates', () => {
+  const review = (reviewStatus: string, closeNeedsApproval: boolean) =>
+    ({ reviewStatus, actions: { openNeedsApproval: false, closeNeedsApproval } }) as unknown as IncidentReview;
+
+  it("are the review read's while it describes the report on screen", () => {
+    expect(reviewGates(review('Approved', false), { reviewStatus: 'Approved' })).toEqual({
+      openNeedsApproval: false,
+      closeNeedsApproval: false,
+    });
+  });
+
+  it('give way to the default while the review describes an earlier state of the report', () => {
+    // Reopened a moment ago: the review still says Approved (and Close allowed), the record says Reopened.
+    const reopened = incident({ status: 'Open', reviewStatus: 'Reopened' });
+    expect(reviewGates(review('Approved', false), reopened)).toBeUndefined();
+    expect(ids(reopened, true, user(), reviewGates(review('Approved', false), reopened) ?? unknown)).not.toContain(
+      'close',
+    );
   });
 });

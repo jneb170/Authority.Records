@@ -119,8 +119,8 @@ const action = (id: LifecycleActionId): LifecycleAction => ({ id, request: id, .
 /**
  * The actions the bar offers for this record, user and mode, in the page's order. `editing` is whether this user holds
  * the lock and is editing; `heldByOther` is whether another user holds it, when the classic page offers no status
- * action (it shows the lock and the takeover instead). `approval` is whether the agency requires report approval
- * (review/approval.ts).
+ * action (it shows the lock and the takeover instead). `gates` are what opening and closing need, from the report's
+ * review (review/approval.ts); undefined, the recommended default holds.
  */
 export function lifecycleActions(
   incident: Incident,
