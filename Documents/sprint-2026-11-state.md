@@ -926,3 +926,36 @@ what other decisions are needed: none block the sprint (theme pick, required che
   (Incidents web switches to a server field NIBRS will add).
 - 00:55 Names (web) closing PR is **#315** (delete flow, `DuplicateReview` to components,
   `createName`/`findMatches` to `web/src/api/names.ts`); merges within the hour.
+
+## 2026-11-27 01:20
+
+- **Merged 01:00 to 01:18:** #292 (Config PR 4b, `61c17763`), #308 (Incidents web shell and
+  the delete/restore flake fix, `183b4f92`), #314 (property API, `fe23383e`, no migration),
+  **#295 (Audit PR 4a, `9f750295`, 01:12: in before the 03:30 deploy)**, #293 (this rule
+  book, `6855a0a6`: `master` now carries every rule to date).
+- **Picker failure (`arrests.spec.ts:189`, `incident-create.spec.ts:34`): cause unknown.**
+  Common factor: a `SearchComboBox` whose option never appears. #300's crawl was red at
+  00:59 (arrests test) and again on the re-run (incident-create test, try and retry).
+  The dispatch-cancel session showed its defect is real (draft **#322**, three failing
+  integration tests on master, record missing from search for about 5 s after an aborted
+  caller) but NOT this failure. **QA owns the cause since 01:15, answer wanted by 02:15**,
+  with Arrests (web). Diagnostic commits `28febb44` + `7ece3e94` (branch
+  `claude/sprint-web-arrests`, in #311) sent to Permissions, Config, Names, Locations, QA.
+  Hypotheses, unconfirmed: search slower than 10 s on PR runners (per-search audit write);
+  React Aria popover closed by an ancestor scroll before the answer arrives. If the second
+  is confirmed, Arrests (web) fixes the shared component in its own PR.
+- **#300 decision (made 01:15, replaces the 02:30 one):** the ruleset will not merge on a
+  red required check and the test is not skipped, so #300 merges on the first green crawl
+  on its head (now `d411ac5d`); re-run the failed job or push the diagnostics once.
+- Broadcasts sent: #308's `requireRead` in `beforeLoad` (`web/src/layout/areas.ts`) to
+  Names, Locations, Arrests (web). `unlessDeleted` moves to `web/src/api/deletedRecords.ts`
+  (takes the detail key) with Incidents (web)'s Print and Export PR; tell the three tracks
+  when it merges. Audit's note on nine- and ten-digit runs (`[SSN]`, `[PHONE]`) sent to
+  Config, done in #319.
+- Open: #317 API PR 8 (ready), #316 1.19 spec, #315 Names closing, #313 1.9 PR 2a
+  (migration holds for #275 or 01:45), #312 1.6D PR 3, #311, #318 shared narratives,
+  #319 Config PR 5 (waits for #300), #322 dispatch fix, #300, #296, #275, #274.
+- Audit: no PR 4d; output confirmation (RecordOutput `Prepared` to `Completed` in the audit
+  transaction) is in 4c, pending the Data track's answer.
+- One-shot reminders set: 01:47 (cause report, migration go-ahead), 02:30 (#300),
+  03:22 (checkpoint deploy).
