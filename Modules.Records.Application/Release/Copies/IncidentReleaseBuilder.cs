@@ -49,7 +49,11 @@ public sealed record ReleaseElement(
 }
 
 /// <summary>A person whose age the clerk must confirm before the copy is issued (D12(c)).</summary>
-public sealed record ReleaseAgeConfirmation(string Key, string Label);
+/// <param name="SwitchedOffModule">
+/// The module of the record the person is on (arrests or citations) when the agency switched it off: nobody can read
+/// that record, so nobody can confirm the age until it is switched on again, and the copy cannot be issued (fails closed).
+/// </param>
+public sealed record ReleaseAgeConfirmation(string Key, string Label, ModuleInfo? SwitchedOffModule = null);
 
 /// <summary>Everything a release copy of one incident is built from (D10 to D15, D22).</summary>
 /// <param name="Refusal">Why no copy of this incident can be prepared or issued (<c>release.juvenile</c>), or null.</param>
@@ -129,15 +133,16 @@ public sealed class IncidentReleaseBuilder(
         if (p.Can(Permissions.RecordsRead))
             elements.AddRange(await PersonsAsync(incident.Id, protections, cancellationToken));
         else if (protections.PersonCount > 0)
-            elements.Add(Unreadable("persons", Persons, "Persons", basic: true));
+            elements.Add(Unreadable(ReleaseCopies.PersonsSection, Persons, "Persons", basic: true));
 
         // ---- Arrests (D22: not in the catalog while the module is switched off) ----
-        if (modules.IsEnabled(tenant.GetAgencyId(), ModuleCatalog.Arrests))
+        var agencyId = tenant.GetAgencyId();
+        if (modules.IsEnabled(agencyId, ModuleCatalog.Arrests))
         {
             if (p.Can(Permissions.ArrestRead))
                 elements.AddRange(await ArrestsAsync(incident.Id, protections, p, cancellationToken));
             else if (protections.ArrestIds.Count > 0)
-                elements.Add(Unreadable("arrests", Arrests, "Arrests", basic: true));
+                elements.Add(Unreadable(ReleaseCopies.ArrestsSection, Arrests, "Arrests", basic: true));
         }
 
         // ---- Narratives ----
@@ -156,7 +161,7 @@ public sealed class IncidentReleaseBuilder(
         }
         else if (await db.NarrativeLinks.AsNoTracking()
                      .AnyAsync(l => l.OwnerType == NarrativeOwnerTypes.Incident && l.OwnerId == incident.Id, cancellationToken))
-            elements.Add(Unreadable("narratives", Narratives, "Narratives", basic: false));
+            elements.Add(Unreadable(ReleaseCopies.NarrativesSection, Narratives, "Narratives", basic: false));
 
         // Free text: the spans the system withholds whatever the clerk decides (D15), then every fingerprint.
         var finished = elements.Select(e => e.IsFreeText && e.Value is { } text
@@ -165,8 +170,18 @@ public sealed class IncidentReleaseBuilder(
             .Select(e => e with { Fingerprint = FingerprintOf(e) })
             .ToList();
 
+        // A linked arrest's or citation's person still needs their age confirmed while that module is switched off; the
+        // confirmation says why nobody can make it.
+        var confirmations = protections.RequiredConfirmations.Select(c =>
+                ReleaseCopies.SectionOf(c.Key) == ReleaseCopies.ArrestsSection ? Off(c, ModuleCatalog.Arrests)
+                : c.Key.StartsWith("citation.", StringComparison.Ordinal) ? Off(c, ModuleCatalog.Citations)
+                : c)
+            .ToList();
+        ReleaseAgeConfirmation Off(ReleaseAgeConfirmation c, string moduleKey) =>
+            modules.IsEnabled(agencyId, moduleKey) ? c : c with { SwitchedOffModule = ModuleCatalog.Find(moduleKey) };
+
         return new ReleaseBuild(incident.Id, incident.RecordNumber, number, finished, protections.Refusal,
-            protections.RequiredConfirmations, protections.HasDeceased);
+            confirmations, protections.HasDeceased);
     }
 
     private static ReleaseElement Plain(string key, string section, string label, string? value, bool basic,

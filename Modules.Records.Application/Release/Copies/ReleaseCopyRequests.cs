@@ -29,7 +29,8 @@ public sealed record ReleaseSpanInput(int Start, int Length, string ReasonCode);
 /// <summary>The clerk's decision on one element (D10, D15).</summary>
 /// <param name="Reviewed">For free text: "I have read this text and withheld what the law requires".</param>
 public sealed record ReleaseDecisionEntry(
-    string Key, string Decision, string? ReasonCode, string? Note, bool Reviewed, IReadOnlyList<ReleaseSpanInput>? Spans);
+    string Key, string Decision, string? ReasonCode, [property: AuditRedact(AuditMask.Omit)] string? Note, bool Reviewed,
+    IReadOnlyList<ReleaseSpanInput>? Spans);
 
 /// <summary>A confirmation the clerk makes: <c>Age</c> for a person (<c>person.{id}</c>, <c>arrest.{id}</c>, <c>citation.{id}</c>) or <c>Location</c>.</summary>
 public sealed record ReleaseConfirmationEntry(string Kind, string Key);
@@ -48,7 +49,10 @@ public sealed record DiscardReleaseCopyCommand(Guid Id, Guid? ExpectedVersion, [
 
 /// <summary>
 /// The workbench (D10 to D17): a copy's elements as they stand today, read through the section queries with the caller's
-/// permissions, each with its protection and the clerk's decision. A value the law protects is never returned.
+/// permissions, each with its protection and the clerk's decision. An element withheld by law, or one the caller cannot
+/// read, has no value. Free text is returned as the caller can already read it, for review, with the mandatory spans the
+/// copy will withhold marked on it (and the pseudonym that replaces a name); a client shows it as the record, never as
+/// the copy.
 /// </summary>
 [RequiresPermission(Permissions.ReleaseRead)]
 [Audited(AuditKind.View, Subject = AuditSubjects.ReleaseCopy, SubjectKey = nameof(Id))]
@@ -139,7 +143,8 @@ public sealed class SetReleaseCopyDecisionsValidator : AbstractValidator<SetRele
     public SetReleaseCopyDecisionsValidator()
     {
         RuleFor(x => x.Id).NotEmpty();
-        RuleFor(x => x.Decisions).NotNull().Must(d => d.Count <= MaxDecisions).WithMessage($"At most {MaxDecisions} decisions at once.");
+        RuleFor(x => x.Decisions).Cascade(CascadeMode.Stop)
+            .NotNull().Must(d => d.Count <= MaxDecisions).WithMessage($"At most {MaxDecisions} decisions at once.");
         RuleForEach(x => x.Decisions).ChildRules(d =>
         {
             d.RuleFor(x => x.Key).NotEmpty().MaximumLength(ReleaseCopies.ElementKeyMaxLength);
@@ -196,25 +201,40 @@ internal static class CopyRules
     public static async Task<ReleaseCopy> FindAsync(IApplicationDbContext db, Guid id, CancellationToken cancellationToken) =>
         await Visible(db).FirstOrDefaultAsync(c => c.Id == id, cancellationToken) ?? throw new InvalidOperationException(NotFound);
 
+    /// <summary>A closed request's copies are not changed until it is reopened with a reason (D7).</summary>
+    public static async Task EnsureRequestOpenAsync(IApplicationDbContext db, ReleaseCopy copy, CancellationToken cancellationToken)
+    {
+        var status = await db.ReleaseRequests.AsNoTracking().WhereVisibleTo(db.Access)
+            .Where(r => r.Id == copy.RequestId).Select(r => r.Status).FirstOrDefaultAsync(cancellationToken)
+            ?? throw new InvalidOperationException(NotFound);
+        if (status == ReleaseRequests.Closed)
+            throw new DomainException("release.closed", "The request is closed. Reopen it first.");
+    }
+
     /// <summary>
     /// The age confirmations the caller sees and may make: a person on the report's only with <c>records.read</c>, a
-    /// linked arrest's or citation's only with that record type's read permission, so nobody attests to the age of a
-    /// person they cannot see (D22). Without it the copy still needs the confirmation (issue checks it), but the caller
-    /// is told only that a person they cannot read needs one, never which.
+    /// linked arrest's or citation's only with that record type's read permission and while its module is on, so nobody
+    /// attests to the age of a person they cannot see (D22). Without it the copy still needs the confirmation (issue
+    /// checks it), but the caller is told only that a person they cannot read needs one, never which.
     /// </summary>
     public static IReadOnlyList<ReleaseAgeConfirmation> ConfirmationsShown(ReleaseBuild build, ICurrentUserContext currentUser) =>
-        build.RequiredAgeConfirmations.Where(c =>
-                (!c.Key.StartsWith("person.", StringComparison.Ordinal) || currentUser.HasPermission(Permissions.RecordsRead))
+        build.RequiredAgeConfirmations.Where(c => c.SwitchedOffModule is null
+                && (!c.Key.StartsWith("person.", StringComparison.Ordinal) || currentUser.HasPermission(Permissions.RecordsRead))
                 && (!c.Key.StartsWith("arrest.", StringComparison.Ordinal) || currentUser.HasPermission(Permissions.ArrestRead))
                 && (!c.Key.StartsWith("citation.", StringComparison.Ordinal) || currentUser.HasPermission(Permissions.CitationRead)))
             .ToList();
 
-    /// <summary>D12(a): a law enforcement record concerning a child is not disclosed to the public (Texas: Family Code 58.008(b)).</summary>
+    /// <summary>
+    /// D12(a): a law enforcement record concerning a child is not disclosed to the public (Texas: Family Code 58.008(b)).
+    /// A deleted arrest or citation of a juvenile still refuses the copy (fails closed): a deletion is not a finding that
+    /// the record was wrong, and it can be undone.
+    /// </summary>
     public static void EnsureReleasable(ReleaseBuild build)
     {
         if (build.Refusal is { } code)
             throw new DomainException(code,
-                "This report concerns a juvenile in an offender role, arrested or cited, and cannot be released to the public.");
+                "This report concerns a juvenile in an offender role, arrested or cited (a deleted arrest or citation counts), " +
+                "and cannot be released to the public.");
     }
 }
 
@@ -256,7 +276,15 @@ public sealed class CreateReleaseCopyHandler(
         var copy = ReleaseCopy.Create(found, sequence, request.Kind, build.IncidentId, build.RecordNumber, initial,
             build.FactsFor(request.Kind), state, tenant.GetUserId(), DateTime.UtcNow);
         db.ReleaseCopies.Add(copy);
-        await db.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException)
+        {
+            // Two copies started under one request at once took the same number (the unique request and sequence).
+            throw new DbUpdateConcurrencyException("Another copy was started under this request at the same time. Try again.", ex);
+        }
         return copy.Id;
     }
 }
@@ -271,6 +299,7 @@ public sealed class SetReleaseCopyDecisionsHandler(
         CopyRules.RequireIncidentRead(currentUser);
         var copy = await CopyRules.FindAsync(db, request.Id, cancellationToken);
         copy.EnsureVersion(request.ExpectedVersion);
+        await CopyRules.EnsureRequestOpenAsync(db, copy, cancellationToken);
 
         // The elements as they stand now, with this preparer's permissions; protections read to decide.
         var build = await builder.BuildAsync(copy.RecordId, cancellationToken);
@@ -297,6 +326,7 @@ public sealed class DiscardReleaseCopyHandler(IApplicationDbContext db, ITenantP
         CopyRules.RequireIncidentRead(currentUser);
         var copy = await CopyRules.FindAsync(db, request.Id, cancellationToken);
         copy.EnsureVersion(request.ExpectedVersion);
+        await CopyRules.EnsureRequestOpenAsync(db, copy, cancellationToken);
         copy.Discard(request.Reason, tenant.GetUserId(), DateTime.UtcNow);
         await db.SaveChangesAsync(cancellationToken);
     }
@@ -353,8 +383,13 @@ public sealed class GetReleaseCopyHandler(
         var shown = CopyRules.ConfirmationsShown(build, currentUser);
         var confirmations = shown.Select(c => new ReleaseRequiredConfirmationDto(
             c.Key, c.Label, copy.Confirmations.Any(x => x.Kind == ReleaseCopies.AgeConfirmation && x.Key == c.Key))).ToList();
-        if (shown.Count < build.RequiredAgeConfirmations.Count)
+        var switchedOff = build.RequiredAgeConfirmations.Where(c => c.SwitchedOffModule is not null).ToList();
+        if (shown.Count + switchedOff.Count < build.RequiredAgeConfirmations.Count)
             confirmations.Add(new ReleaseRequiredConfirmationDto("unreadable", "A person you cannot read about", false));
+        foreach (var module in switchedOff.Select(c => c.SwitchedOffModule!).DistinctBy(m => m.Key))
+            confirmations.Add(new ReleaseRequiredConfirmationDto($"module.{module.Key}",
+                $"{module.Name} is switched off for this agency. A person on a linked record needs their age confirmed, " +
+                "which can be done once it is switched on again.", false));
         var preparers = await users.GetDisplayNamesAsync(copy.Preparers.Select(p => p.UserId), cancellationToken);
 
         return new ReleaseCopyDto(

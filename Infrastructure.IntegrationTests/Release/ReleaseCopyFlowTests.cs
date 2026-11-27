@@ -152,6 +152,41 @@ public sealed class ReleaseCopyFlowTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task An_arrested_person_of_unknown_age_while_arrests_are_switched_off_blocks_the_copy_and_says_why()
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"));
+        await ArrestAsync(report, null, "AR-26-REL3"); // no date of birth
+        var copyId = await CopyAsync(report);
+        var arrestKey = Assert.Single((await WorkbenchAsync(copyId)).RequiredConfirmations).Key;
+        Assert.StartsWith("arrest.", arrestKey);
+
+        await Send(new SetAgencyModuleCommand(ModuleCatalog.Arrests, Enabled: false, ExpectedVersion: 0));
+
+        // Nobody can read the arrest, so nobody can confirm the age: the copy says the module is off, and fails closed.
+        var needed = Assert.Single((await WorkbenchAsync(copyId)).RequiredConfirmations);
+        Assert.Equal(($"module.{ModuleCatalog.Arrests}", false), (needed.Key, needed.Confirmed));
+        Assert.Contains("switched off", needed.Label);
+        Assert.Equal("release.confirmation", (await Assert.ThrowsAsync<DomainException>(() =>
+            DecideAsync(copyId, [], [new(ReleaseCopies.AgeConfirmation, arrestKey)]))).Code);
+    }
+
+    [Fact]
+    public async Task A_closed_requests_copies_are_not_decided_or_discarded_and_decisions_must_be_given()
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"));
+        var copyId = await CopyAsync(report);
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
+            Send(new SetReleaseCopyDecisionsCommand(copyId, null, null!)));
+
+        await Send(new CloseReleaseRequestCommand(report.RequestId, null, ReleaseRequests.Withdrawn, "Withdrawn by phone."));
+
+        Assert.Equal("release.closed", (await Assert.ThrowsAsync<DomainException>(() =>
+            DecideAsync(copyId, [Include("incident.number")]))).Code);
+        Assert.Equal("release.closed", (await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new DiscardReleaseCopyCommand(copyId, null, "Started in error.")))).Code);
+    }
+
+    [Fact]
     public async Task A_cited_person_of_unknown_age_needs_the_clerks_confirmation_which_only_a_citation_reader_sees()
     {
         var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"));

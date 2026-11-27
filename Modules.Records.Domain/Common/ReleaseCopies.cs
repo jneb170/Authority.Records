@@ -39,6 +39,21 @@ public static class ReleaseCopies
 
     public const int NoteMaxLength = 500;
 
+    /// <summary>
+    /// The one element that stands for a whole section the preparer cannot read (D22): its own elements' keys start with
+    /// the prefix, e.g. <c>person.</c> under <c>persons</c>.
+    /// </summary>
+    public const string PersonsSection = "persons";
+    public const string ArrestsSection = "arrests";
+    public const string NarrativesSection = "narratives";
+
+    /// <summary>The section placeholder an element's key falls under, or null for an element no placeholder hides.</summary>
+    public static string? SectionOf(string elementKey) =>
+        elementKey.StartsWith("person.", StringComparison.Ordinal) ? PersonsSection
+        : elementKey.StartsWith("arrest.", StringComparison.Ordinal) ? ArrestsSection
+        : elementKey.StartsWith("narrative.", StringComparison.Ordinal) ? NarrativesSection
+        : null;
+
     /// <summary>An element key ("person.{id}.contact") and a confirmation key ("arrest.{id}") fit in this.</summary>
     public const int ElementKeyMaxLength = 100;
     public const int MaxSpansPerElement = 200;

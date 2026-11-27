@@ -370,14 +370,21 @@ public sealed class ReleaseCopy : AggregateRoot, IMultiTenant, IAgencyOwned, ICo
             decision.Set(ReleaseCopies.Withheld, protectedReason, null, reviewed: false, null, null, byUserId, nowUtc);
         }
 
-        // A decision on an element this caller is not given (a section they cannot read, or one no longer on the record)
-        // is left as it is: the issue rebuilds the elements with the issuer's permissions and checks every one.
-        _decisions.RemoveAll(d => d.IsIncluded && elements.TryGetValue(d.ElementKey, out var facts)
-            && facts.Protection != ReleaseProtection.Unreadable
-            && (d.Fingerprint != facts.Fingerprint
-            || (facts.IsFreeText && !d.Reviewed)
-            || (facts.Protection is ReleaseProtection.NeedsAgeConfirmation or ReleaseProtection.NeedsLocationConfirmation && !IsConfirmed(facts))));
+        // A decision on an element this caller cannot read (the element is Unreadable, or it sits in a section shown to
+        // them as one Unreadable element) is left as it is: the issue rebuilds the elements with the issuer's
+        // permissions and checks every one. An inclusion of an element no longer on the record is dropped.
+        _decisions.RemoveAll(d => d.IsIncluded && (elements.TryGetValue(d.ElementKey, out var facts)
+            ? facts.Protection != ReleaseProtection.Unreadable
+              && (d.Fingerprint != facts.Fingerprint
+                  || (facts.IsFreeText && !d.Reviewed)
+                  || (facts.Protection is ReleaseProtection.NeedsAgeConfirmation or ReleaseProtection.NeedsLocationConfirmation && !IsConfirmed(facts)))
+            : !HiddenBySection(d.ElementKey, elements)));
     }
+
+    private static bool HiddenBySection(string key, IReadOnlyDictionary<string, ReleaseElementFacts> elements) =>
+        ReleaseCopies.SectionOf(key) is { } section
+        && elements.TryGetValue(section, out var placeholder)
+        && placeholder.Protection == ReleaseProtection.Unreadable;
 
     /// <summary>True when the confirmation an element waits for was made.</summary>
     public bool IsConfirmed(ReleaseElementFacts facts) =>

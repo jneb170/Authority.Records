@@ -206,4 +206,29 @@ public sealed class ReleaseCopyTests
         Assert.True(Assert.Single(copy.Decisions, d => d.ElementKey == "incident.number").IsIncluded);
         Assert.Contains(copy.Decisions, d => d.ElementKey == "person.1.name"); // the child, withheld from the start
     }
+
+    [Fact]
+    public void An_inclusion_stays_while_its_section_is_hidden_from_the_preparer_and_goes_when_the_element_leaves_the_record()
+    {
+        var withPerson = new Dictionary<string, ReleaseElementFacts>(Elements)
+        {
+            ["person.4.name"] = new("person.4.name", ReleaseProtection.None, false, 0, "f-adult", null),
+            ["narrative.1"] = new("narrative.1", ReleaseProtection.None, true, 10, "f-narrative", null),
+        };
+        var copy = ReleaseCopy.Create(Request(), 1, ReleaseCopies.Report, Guid.NewGuid(), 10023, [], withPerson, Texas, Clerk, Now);
+        copy.Decide([Include("person.4.name"), Include("narrative.1", reviewed: true)], [], withPerson, Texas, Clerk, Now);
+
+        // A preparer who cannot read persons sees one Unreadable element for the section: the inclusion under it stays.
+        var hidden = Elements.Where(e => !e.Key.StartsWith("person.", StringComparison.Ordinal))
+            .ToDictionary(e => e.Key, e => e.Value);
+        hidden[ReleaseCopies.PersonsSection] = new(ReleaseCopies.PersonsSection, ReleaseProtection.Unreadable, false, 0, "", null);
+        hidden["narrative.1"] = withPerson["narrative.1"];
+        copy.Decide([], [], hidden, Texas, Supervisor, Now);
+        Assert.True(Assert.Single(copy.Decisions, d => d.ElementKey == "person.4.name").IsIncluded);
+
+        // The narrative was taken off the report: its inclusion goes, and a narrative linked again is decided again.
+        copy.Decide([], [], withPerson.Where(e => e.Key != "narrative.1").ToDictionary(e => e.Key, e => e.Value), Texas, Clerk, Now);
+        Assert.DoesNotContain(copy.Decisions, d => d.ElementKey == "narrative.1");
+        Assert.True(Assert.Single(copy.Decisions, d => d.ElementKey == "person.4.name").IsIncluded);
+    }
 }
