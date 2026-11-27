@@ -123,20 +123,12 @@ public abstract class LockableAggregateRoot<TAggregate>
     }
 
     /// <summary>
-    /// Moves a live lock held by another user to the acting user (issue #127), for example when an
-    /// officer has gone off shift with the record still in modify mode. Needs
-    /// <see cref="IModificationContext.CanOverrideLocks"/> and a reason, and raises
-    /// <see cref="LockOverriddenDomainEvent{TAggregate}"/> naming the previous holder, so the audit
-    /// trail shows who took the record from whom and why. The previous holder's next save, renew
-    /// or release is refused by the ordinary lock-ownership checks.
+    /// Every rule of the record's own that <see cref="TakeOverLock"/> checks before it moves the lock: not archived,
+    /// a context that may override locks, a live lock held by someone else, and a record the new holder could lock at
+    /// all. The HTTP API's lock refusal runs it to say whether the caller may take the lock over, so the advice and the
+    /// takeover never disagree (<c>CanTakeOverRecordLockQuery</c>).
     /// </summary>
-    /// <remarks>
-    /// Only a lock that is still live can be taken over. An unlocked record, or one whose lock has
-    /// passed <paramref name="lockTimeout"/>, is free: <see cref="AcquireLock"/> takes it with no
-    /// reason. The rules for locking a record at all (not deleted, voided, archived or closed) apply
-    /// to the new holder as they would to a plain acquire.
-    /// </remarks>
-    public virtual void TakeOverLock(IModificationContext context, string reason, TimeSpan lockTimeout)
+    public virtual void EnsureCanTakeOverLock(IModificationContext context, TimeSpan lockTimeout)
     {
         EnsureNotArchived();
 
@@ -145,21 +137,6 @@ public abstract class LockableAggregateRoot<TAggregate>
             throw new DomainException(
                 "record.lock.takeover.denied",
                 "You are not permitted to take over another user's lock.");
-        }
-
-        var trimmed = reason?.Trim() ?? string.Empty;
-        if (trimmed.Length == 0)
-        {
-            throw new DomainException(
-                "record.lock.takeover.reason",
-                "Give a reason for taking over the lock.");
-        }
-
-        if (trimmed.Length > LockTakeoverRules.ReasonMaxLength)
-        {
-            throw new DomainException(
-                "record.lock.takeover.reason",
-                $"The reason can be at most {LockTakeoverRules.ReasonMaxLength} characters.");
         }
 
         if (!IsLockActive(lockTimeout))
@@ -185,6 +162,40 @@ public abstract class LockableAggregateRoot<TAggregate>
             throw new DomainException(
                 "record.closed.lock",
                 "Closed records cannot be locked.");
+        }
+    }
+
+    /// <summary>
+    /// Moves a live lock held by another user to the acting user (issue #127), for example when an
+    /// officer has gone off shift with the record still in modify mode. Needs
+    /// <see cref="IModificationContext.CanOverrideLocks"/> and a reason, and raises
+    /// <see cref="LockOverriddenDomainEvent{TAggregate}"/> naming the previous holder, so the audit
+    /// trail shows who took the record from whom and why. The previous holder's next save, renew
+    /// or release is refused by the ordinary lock-ownership checks.
+    /// </summary>
+    /// <remarks>
+    /// Only a lock that is still live can be taken over. An unlocked record, or one whose lock has
+    /// passed <paramref name="lockTimeout"/>, is free: <see cref="AcquireLock"/> takes it with no
+    /// reason. The rules for locking a record at all (not deleted, voided, archived or closed) apply
+    /// to the new holder as they would to a plain acquire.
+    /// </remarks>
+    public virtual void TakeOverLock(IModificationContext context, string reason, TimeSpan lockTimeout)
+    {
+        EnsureCanTakeOverLock(context, lockTimeout);
+
+        var trimmed = reason?.Trim() ?? string.Empty;
+        if (trimmed.Length == 0)
+        {
+            throw new DomainException(
+                "record.lock.takeover.reason",
+                "Give a reason for taking over the lock.");
+        }
+
+        if (trimmed.Length > LockTakeoverRules.ReasonMaxLength)
+        {
+            throw new DomainException(
+                "record.lock.takeover.reason",
+                $"The reason can be at most {LockTakeoverRules.ReasonMaxLength} characters.");
         }
 
         var previousHolder = LockedByUserId!.Value;

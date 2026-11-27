@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using MediatR;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Locks;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Involvements.Commands.RefreshReportProperty;
@@ -224,7 +225,7 @@ public static class PropertyApiEndpoints
     private static Task<IResult> TakeOverLockAsync(Guid id, ReasonRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
         ApiRecordWrites.SendAsync(new TakeOverPropertyItemLockCommand(id, request.Reason ?? string.Empty), Locked(id, sender), sender, users, user, ct);
 
-    private static LockedRecord Locked(Guid id, ISender sender) => new(What, id, async ct =>
+    private static LockedRecord Locked(Guid id, ISender sender) => new(LockableRecord.PropertyItem, id, async ct =>
         await sender.Send(new GetPropertyItemByIdQuery(id), ct) is { } item
             ? new LockState(item.IsLocked, item.LockedByUserId)
             : null, "jurisdiction");

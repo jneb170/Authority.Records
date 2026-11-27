@@ -84,9 +84,16 @@
 
     private bool HasReason => !string.IsNullOrWhiteSpace(_reason);
 
-    protected override async Task OnInitializedAsync()
+    private Guid? _askedFor;
+
+    // The answer is for this record (the holder's agency, the record's state), so it is asked again when the page
+    // reuses the button for another record.
+    protected override async Task OnParametersSetAsync()
     {
-        try { _permitted = await RecordLocks.CanTakeOverAsync(Record); }
+        if (_askedFor == RecordId)
+            return;
+        _askedFor = RecordId;
+        try { _permitted = await RecordLocks.CanTakeOverAsync(Record, RecordId); }
         catch { _permitted = false; }
     }
 

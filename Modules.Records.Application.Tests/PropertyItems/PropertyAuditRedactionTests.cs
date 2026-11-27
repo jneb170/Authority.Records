@@ -53,3 +53,58 @@ public sealed class PropertyAuditRedactionTests
         public string? Tokenize(AuditIdentifier identifier, string value) => $"token:{identifier}:{value.Length}";
     }
 }
+
+/// <summary>
+/// <see cref="PropertyItemDetailsInput"/> stands in for the Domain <see cref="Domain.Entities.PropertyItemDetails"/> on
+/// the requests, so the two must not drift: a field on one and not the other would be dropped on a create, or cleared
+/// by a save, which replaces every field.
+/// </summary>
+public sealed class PropertyItemDetailsInputTests
+{
+    [Fact]
+    public void ItHasTheDomainRecordsFields_OfTheSameTypes()
+    {
+        static Dictionary<string, Type> Fields(Type type) => type
+            .GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)
+            .Where(p => p.Name != "EqualityContract")
+            .ToDictionary(p => p.Name, p => Nullable.GetUnderlyingType(p.PropertyType) ?? p.PropertyType);
+
+        Assert.Equal(
+            Fields(typeof(Domain.Entities.PropertyItemDetails)).OrderBy(f => f.Key),
+            Fields(typeof(PropertyItemDetailsInput)).OrderBy(f => f.Key));
+    }
+
+    [Fact]
+    public void ToDetails_KeepsEveryField()
+    {
+        var input = new PropertyItemDetailsInput
+        {
+            PropertyDescriptionCode = "13",
+            IsIdentifiable = false,
+            ArticleTypeCode = "A",
+            Make = "Glock",
+            Model = "19",
+            SerialNumberState = PropertySerialStates.Known,
+            SerialNumber = "ABC123",
+            OwnerAppliedNumber = "OAN1",
+            Color = "BLK",
+            Size = "S",
+            Description = "Pistol",
+            GunTypeCode = "P",
+            GunMakeCode = "GLK",
+            Caliber = "9MM",
+            BarrelLength = 4.0m,
+            Finish = "Matte",
+            Importer = "Imp",
+        };
+        var details = input.ToDetails();
+
+        foreach (var property in typeof(PropertyItemDetailsInput).GetProperties()
+                     .Where(p => p.Name != "EqualityContract"))
+        {
+            var expected = property.GetValue(input);
+            var actual = typeof(Domain.Entities.PropertyItemDetails).GetProperty(property.Name)!.GetValue(details);
+            Assert.True(Equals(expected, actual), $"{property.Name}: {expected} became {actual}");
+        }
+    }
+}

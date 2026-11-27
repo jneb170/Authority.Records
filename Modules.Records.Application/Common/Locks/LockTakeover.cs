@@ -4,9 +4,23 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Implementations;
+using Modules.Records.Application.Narratives;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Primitives;
+using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.Common.Locks;
+
+/// <summary>What a takeover needs once every check has passed: the override context, the record's lock timeout.</summary>
+internal sealed record LockTakeoverGrant(IModificationContext Context, TimeSpan LockTimeout, Guid AgencyId);
+
+/// <summary>The services <see cref="LockTakeover.EnsureAllowedAsync{T}"/> reads.</summary>
+internal sealed record LockTakeoverServices(
+    IApplicationDbContext Db,
+    ITenantProvider Tenant,
+    IModificationContext Modification,
+    ICurrentUserContext CurrentUser,
+    IUserLookupService Users);
 
 /// <summary>
 /// Server-side checks shared by the TakeOver*Lock handlers (issue #127). The handlers, not only the
@@ -15,6 +29,68 @@ namespace Modules.Records.Application.Common.Locks;
 /// </summary>
 internal static class LockTakeover
 {
+    /// <summary>The record a takeover is for: by id, in the caller's jurisdiction, as the query filters let them see it.</summary>
+    public static Task<T?> FindAsync<T>(IQueryable<T> records, Guid id, ITenantProvider tenant, CancellationToken cancellationToken)
+        where T : LockableAggregateRoot<T>, IMultiTenant
+    {
+        var jurisdictionId = tenant.GetJurisdictionId();
+        return records.FirstOrDefaultAsync(r => r.Id == id && r.JurisdictionId == jurisdictionId, cancellationToken);
+    }
+
+    /// <summary>
+    /// Every check a TakeOver*Lock handler makes before it moves the lock, in its order: for a narrative, that the
+    /// caller may reach and change it; the agency's takeover roles; for a shared record (a name, a location, a
+    /// narrative, a property item), that the holder works for the caller's agency; and the record's own rules
+    /// (<see cref="LockableAggregateRoot{TAggregate}.EnsureCanTakeOverLock"/>). Each refusal is the exception the
+    /// takeover answers with. <c>CanTakeOverRecordLockQuery</c> runs the same checks, so the advice a lock refusal
+    /// gives and the takeover itself agree. The take-over command's permission is the pipeline's, checked before.
+    /// </summary>
+    public static async Task<LockTakeoverGrant> EnsureAllowedAsync<T>(
+        T record, LockTakeoverServices services, CancellationToken cancellationToken)
+        where T : LockableAggregateRoot<T>
+    {
+        var (db, tenant, _, currentUser, users) = services;
+        if (record is Narrative narrative)
+        {
+            await AgencyRecordAccess.EnsureCanAccessNarrativeAsync(db, narrative.Id, cancellationToken);
+            await IncidentNarrativeGuard.EnsureCanChangeAsync(
+                db, currentUser, tenant.GetUserId(), narrative.Id, narrative.CreatedBy, NarrativeChange.Edit, cancellationToken);
+        }
+
+        var agencyId = tenant.GetAgencyId();
+        var context = await AuthorizeAsync(db, currentUser, services.Modification, agencyId, cancellationToken);
+
+        // Narratives use their own, much longer timeout, as AcquireNarrativeLock does. A held property item's lock
+        // runs on its holder's agency's timeout, as TakeOverPropertyItemLock reads it.
+        var lockTimeout = record switch
+        {
+            Narrative => await LockTimeoutResolver.ResolveAsync(
+                db, agencyId, ConfigurationKeys.NarrativeLockTimeoutSeconds, ConfigurationKeys.DefaultNarrativeLockTimeoutSeconds, cancellationToken),
+            PropertyItem { LockedByUserId: not null, LockedByAgencyId: { } holder } =>
+                await LockTimeoutResolver.ResolveAsync(db, holder, cancellationToken),
+            _ => await LockTimeoutResolver.ResolveAsync(db, agencyId, cancellationToken),
+        };
+
+        switch (record)
+        {
+            case Name name:
+                await EnsureHolderInAgencyAsync(users, name.GetActiveLockHolder(lockTimeout), agencyId, cancellationToken);
+                break;
+            case Location location when location.IsLockActive(lockTimeout):
+                EnsureHolderInAgency(location.LockedByAgencyId, agencyId);
+                break;
+            case Narrative shared when shared.IsLockActive(lockTimeout):
+                EnsureHolderInAgency(shared.LockedByAgencyId, agencyId);
+                break;
+            case PropertyItem item when item.IsLockActive(lockTimeout):
+                EnsureHolderInAgency(item.LockedByAgencyId, agencyId);
+                break;
+        }
+
+        record.EnsureCanTakeOverLock(context, lockTimeout);
+        return new LockTakeoverGrant(context, lockTimeout, agencyId);
+    }
+
     /// <summary>
     /// Refuses unless the current user holds one of the agency's takeover roles, then returns a
     /// modification context carrying the override permission for this one operation. The ambient
