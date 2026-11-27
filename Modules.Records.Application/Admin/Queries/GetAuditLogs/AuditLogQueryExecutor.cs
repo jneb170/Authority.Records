@@ -1,3 +1,4 @@
+using Modules.Records.Domain.Common;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
@@ -217,6 +218,13 @@ internal static class AuditLogQueryExecutor
             ids,
             cancellationToken);
 
+        // Protection orders (roadmap 1.18): an agency record, so the agency filter keeps another agency's out.
+        await AddAggregateIdsAsync(
+            db.ProtectionOrders.IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                .Where(x => x.RecordNumber == recordNumber).Select(x => x.Id),
+            ids,
+            cancellationToken);
+
         return ids;
     }
 
@@ -323,6 +331,16 @@ internal static class AuditLogQueryExecutor
                 .Where(x => ids.Contains(x.Id))
                 .Select(x => new RecordLinkProjection(x.Id, x.RecordNumber, x.JurisdictionId, null)),
             "/locations/",
+            links,
+            cancellationToken);
+
+        // Roadmap 1.18: orders have no read model and no Blazor page; the link goes to the React app.
+        await AddLinksAsync(
+            rows, "ProtectionOrder",
+            ids => Visible(db.ProtectionOrders, static (q, a) => q.WhereVisibleTo(a))
+                .Where(x => ids.Contains(x.Id))
+                .Select(x => new RecordLinkProjection(x.Id, x.RecordNumber, x.JurisdictionId, (Guid?)x.AgencyId)),
+            "/app/protection-orders/",
             links,
             cancellationToken);
 

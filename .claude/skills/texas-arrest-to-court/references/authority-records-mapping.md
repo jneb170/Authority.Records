@@ -97,7 +97,9 @@ Per arrest: arrest basis (warrantless or warrant, with warrant number and court)
 tracking number (TRN), state ID number, custody disposition and times (booked where,
 released when and how, cited and released), magistration (magistrate, time, probable
 cause found), bail (type, amount, conditions), emergency protective order (issued,
-expiry), probable cause affidavit (narrative type or attachment, sworn time), jail
+expiry; since roadmap 1.18 an order is its own record, `ProtectionOrder`, with the Texas
+types and their statutory durations as advisories, so the arrest only needs to link to it,
+which 1.18's PR 3 adds), probable cause affidavit (narrative type or attachment, sworn time), jail
 observations.
 
 Per arrest charge, turning `ArrestChargeLink` into a real charge instance: offense date,
