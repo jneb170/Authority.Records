@@ -158,7 +158,10 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
                 besideChanged |= Unstamped(ArrestNameSnapshotBuilder.ToDto(snapshot)) != before;
             }
         }
-        else if (nameChanged || snapshot is null || request.RefreshAtTimeOfName)
+        // A reader without name.read reaches here only for the arrest's own name, not refreshed (refused above). An arrest
+        // with no snapshot yet (an older or imported row) gets none from them: the copy would be the index's details,
+        // which the answer would then show them (1.25 review of the arrests' name.read change).
+        else if (nameChanged || (snapshot is null && canReadNames) || request.RefreshAtTimeOfName)
         {
             // A new name, no snapshot yet, or "Copy current Name" (1.25 PR 8): copied afresh from the linked name.
             // Copying the same name again changes the arrest only when the name has changed since.
