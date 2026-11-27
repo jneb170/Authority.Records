@@ -19,7 +19,7 @@ import { TextField } from '../../../components/fields';
 import dialogStyles from '../../../components/ConfirmDialog.module.css';
 import { isTransient } from '../../../locks/useRecordLock';
 import { formatInstant, utcInstant } from '../../../time/zonedTime';
-import { incidentKeys, incidentReviewQuery, type Incident, type IncidentReview } from '../api';
+import { incidentKeys, incidentReviewQuery, unlessDeleted, type Incident, type IncidentReview } from '../api';
 import { focusAfterDialog } from '../focusAfterDialog';
 import styles from '../incidents.module.css';
 
@@ -122,9 +122,12 @@ const labels: Record<ReviewStep, string> = {
 export function ReviewSlot({ incident, hold, zone, clock }: ReviewSlotProps) {
   const queryClient = useQueryClient();
   const user = useCurrentUser();
+  // The same read, with the same options, as the editor's (IncidentScreen.tsx), so neither observer fetches what the
+  // other would not.
   const { data: review, error: readError } = useQuery({
     ...incidentReviewQuery(incident.id),
-    enabled: !incident.isDeleted,
+    enabled: unlessDeleted(queryClient, incident.id),
+    retry: false,
   });
   const [asking, setAsking] = useState<ReviewStep>();
   const [busy, setBusy] = useState(false);
