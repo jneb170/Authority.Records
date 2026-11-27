@@ -6,11 +6,10 @@ using Modules.Records.Domain.DomainEvents;
 
 namespace Modules.Records.Domain.Entities;
 
-// Amendments after approval (roadmap 1.1 PR 3, "Amendments" in Documents/specs/1.1-report-approval.md). Taking an
-// approved report for editing asks for a reason and opens an amendment that records who, when and why; the save-time
-// freeze notes the first change saved in it. Built in three steps (expand, switch, enforce): this is PR 3a, so a plain
-// lock and a save on an approved report still work as before 1.1; PR 3c refuses them without an open amendment and
-// sends an amended report back for approval where the agency requires it.
+// Amendments after approval (roadmap 1.1 PR 3, "Amendments" in Documents/specs/1.1-report-approval.md). An approved
+// report is fixed: taking it for editing asks for a reason and opens an amendment that records who, when and why, and
+// the save-time freeze refuses a change to it by anyone without an open amendment (PR 3c). Where the agency requires
+// re-approval after an amendment, the first change in it sends the report back for approval.
 public sealed partial class Incident
 {
     private readonly List<IncidentAmendment> _amendments = [];
@@ -63,12 +62,25 @@ public sealed partial class Incident
     }
 
     /// <summary>
-    /// A plain acquire (until PR 3c the only way the screens take the lock) is a new edit unless the user already holds
-    /// the lock: it ends any amendment left open, so one whose lock lapsed is not revived under its old reason. Taking the
-    /// lock again while holding it (a reload, "Modify again") stays in the open amendment.
+    /// On an approved report a plain acquire is refused (<c>incident.amendment.required</c>): editing it needs a reason
+    /// (<see cref="StartAmendment"/>). Someone else's live lock is refused first, as it is anywhere, so the refusal names
+    /// the holder and the screens can offer to take it over. The user who already holds it under an open amendment may
+    /// take it again, as after a lapse or a reload, and stays in that amendment. Otherwise a plain acquire is a new edit
+    /// unless the user already holds the lock: it ends any amendment left open.
     /// </summary>
     public override void AcquireLock(IModificationContext context, TimeSpan lockTimeout)
     {
+        if (EditingNeedsAmendment && OpenAmendmentOf(context.UserId) is null)
+        {
+            // The lock's own rules first (not archived, closed or deleted, someone else's live lock), in its order.
+            EnsureNotArchived();
+            AuthorizationPolicy.EnsureCanAcquireLock(this, context);
+            if (IsLockedByAnother(context.UserId, lockTimeout) && !context.CanOverrideLocks)
+                throw new DomainException("record.locked", "Record is currently locked by another user.");
+            Refuse("incident.amendment.required",
+                "This report is approved. Say why you are changing it to start an amendment.");
+        }
+
         var heldAlready = LockedByUserId == context.UserId;
         base.AcquireLock(context, lockTimeout);
         if (!heldAlready)
@@ -105,10 +117,26 @@ public sealed partial class Incident
 
     /// <summary>
     /// The save-time freeze calls this when a save by <paramref name="userId"/> changes what the approved report says:
-    /// the amendment they hold open records its first change, which is what "changed after approval" reads. Nothing is
-    /// refused here yet (PR 3c): a change without an open amendment is saved as before 1.1 and only the audit trail has it.
+    /// the amendment they hold open records its first change, which is what "changed after approval" reads. Where
+    /// <paramref name="requiresReapproval"/>, that first change sends the report back for approval
+    /// (<see cref="ReviewStatuses.Amended"/>). Refused without an open amendment (<c>incident.amendment.required</c>).
     /// </summary>
-    public void NoteAmendmentChange(Guid userId) => OpenAmendmentOf(userId)?.NoteChange(Clock.UtcNow);
+    public void NoteAmendmentChange(Guid userId, bool requiresReapproval)
+    {
+        var amendment = OpenAmendmentOf(userId);
+        if (amendment is null)
+        {
+            Refuse("incident.amendment.required",
+                "This report is approved. Say why you are changing it to start an amendment, then change it.");
+        }
+
+        var first = amendment!.NoteChange(Clock.UtcNow);
+        if (first && requiresReapproval && ReviewStatus == ReviewStatuses.Approved)
+        {
+            ReviewStatus = ReviewStatuses.Amended;
+            AddDomainEvent(new IncidentAmendedDomainEvent(Id, amendment.Id, userId));
+        }
+    }
 
     private void EndOpenAmendments(DateTime nowUtc)
     {

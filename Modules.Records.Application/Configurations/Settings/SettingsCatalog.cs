@@ -399,15 +399,15 @@ public static class SettingsCatalog
             Key = ConfigurationKeys.ReportAmendmentMode,
             Area = SettingAreas.Incidents,
             Title = "Changes after approval",
-            Description = "Changing an approved report records who changed it, when and why, with every change in the audit trail, " +
-                          "and the report stays approved. Sending an amended report back for approval comes with a later release.",
+            Description = "Changing an approved report always asks why and records who changed it, when and why, with every change " +
+                          "in the audit trail. Audited: the report stays approved. Require re-approval: the first change sends it " +
+                          "back for approval before it can close.",
             Kind = SettingKind.Choice,
-            // RequiresReapproval is offered once it acts (1.1 PR 3c): a setting that looks on but does nothing would be
-            // looser than the agency chose.
-            AllowedValues = Choices((ReportAmendmentModes.Audited, "Keep it approved; the audit trail records the change")),
+            AllowedValues = Choices((ReportAmendmentModes.Audited, "Keep it approved; the audit trail records the change"),
+                                    (ReportAmendmentModes.RequiresReapproval, "Send it back for approval")),
             DefaultFor = _ => ReportAmendmentModes.Default,
             ToCanonical = Trim,
-            Check = ChoiceCheck(ConfigurationKeys.ReportAmendmentMode, [ReportAmendmentModes.Audited]),
+            Check = ChoiceCheck(ConfigurationKeys.ReportAmendmentMode, ReportAmendmentModes.All),
         },
 
         // ---- Names ----

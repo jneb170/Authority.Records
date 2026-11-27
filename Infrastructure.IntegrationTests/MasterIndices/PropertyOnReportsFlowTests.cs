@@ -276,6 +276,37 @@ public sealed class PropertyOnReportsFlowTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task AnApprovedReport_TakesPropertyChangesOnlyInAnAmendment()
+    {
+        ActAs(UserA, AgencyA);
+        var incident = await CreateIncidentAsync();
+        var drugs = await ItemAsync(Drugs());
+        var cocaine = await RoleAsync(PicklistTypes.DrugType, "B");
+        var grams = await RoleAsync(PicklistTypes.DrugMeasurement, "GM");
+        var seized = await Send(new LinkPropertyInvolvementCommand(InvolvementOwnerTypes.Incident, incident, drugs, await Role("6"), null,
+            new ReportPropertyFactsInput { DrugLines = [new(cocaine, 3.5m, grams)] }));
+        await using (var db = CreateDb())
+            await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == incident)
+                .ExecuteUpdateAsync(u => u.SetProperty(i => i.ReviewStatus, ReviewStatuses.Approved));
+
+        // Property is linked without the report's lock: the freeze refuses each change for want of an amendment (1.1 PR 3c).
+        static void AmendmentRequired(DomainException ex) => Assert.Equal("incident.amendment.required", ex.Code);
+        AmendmentRequired(await Assert.ThrowsAsync<DomainException>(() => Send(new UpdatePropertyInvolvementCommand(seized,
+            new ReportPropertyFactsInput { DrugLines = [new(cocaine, 4m, grams)] }))));
+        AmendmentRequired(await Assert.ThrowsAsync<DomainException>(async () => await Send(new LinkPropertyInvolvementCommand(
+            InvolvementOwnerTypes.Incident, incident, await ItemAsync(Laptop()), await Role("7"), null))));
+        AmendmentRequired(await Assert.ThrowsAsync<DomainException>(() => Send(new UnlinkInvolvementCommand(MasterIndexTypes.Property, seized))));
+        Assert.Equal(3.5m, Assert.Single(Assert.Single((await Send(new GetReportPropertyQuery(InvolvementOwnerTypes.Incident, incident)))!).DrugLines).Quantity);
+
+        // In an amendment the change is saved and noted on it.
+        await Send(new Modules.Records.Application.Incidents.Review.Commands.StartIncidentAmendmentCommand(incident, "Correct the weight from the lab."));
+        await Send(new UpdatePropertyInvolvementCommand(seized, new ReportPropertyFactsInput { DrugLines = [new(cocaine, 4m, grams)] }));
+        Assert.Equal(4m, Assert.Single(Assert.Single((await Send(new GetReportPropertyQuery(InvolvementOwnerTypes.Incident, incident)))!).DrugLines).Quantity);
+        await using var check = CreateDb();
+        Assert.NotNull(Assert.Single((await check.Incidents.IgnoreQueryFilters().AsNoTracking().SingleAsync(i => i.Id == incident)).Amendments).FirstChangedAtUtc);
+    }
+
+    [Fact]
     public async Task WithoutPropertyRead_TheReportsPropertyIsNeitherShownNorTouched()
     {
         ActAs(UserA, AgencyA);

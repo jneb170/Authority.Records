@@ -951,6 +951,13 @@ else if (_incident is not null)
             _editSnapshot = ComputeEditSnapshot();
             StartLockTimer();
         }
+        catch (DomainException dex) when (acquireLock && dex.Code == "incident.amendment.required")
+        {
+            // The report is approved (it was approved meanwhile, or this user's amendment lapsed): ask why instead of
+            // leaving the user to press Modify again (1.1 PR 3c).
+            await LoadAsync();
+            _showAmendmentDialog = true;
+        }
         catch (Exception ex)
         {
             _actionError = ex.Message;
