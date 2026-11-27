@@ -636,6 +636,8 @@ function IncidentEditor({
               owner={incidentNarrativeOwner(incident.id, user, {
                 isEditing: editing && editability.sections.narratives,
                 onActivity: () => lock.noteActivity(),
+                enabled: unlessDeleted(queryClient, incidentKeys.detail(incident.id)),
+                offersModify: canEdit && !editing && editability.sections.narratives,
               })}
               user={user}
               settings={settings}

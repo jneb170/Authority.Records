@@ -290,3 +290,47 @@ describe('NarrativesSection and the keyboard', () => {
     window.removeEventListener('keydown', reachedWindow);
   });
 });
+
+describe('NarrativesSection and its owner', () => {
+  function showFor(owner: Partial<Parameters<typeof NarrativesSection>[0]['owner']>) {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <NarrativesSection
+          owner={{
+            list: { queryKey: ['owners', 'o2', 'narratives'], queryFn: () => mock.list() as Promise<Narrative[]> },
+            add: mock.add,
+            mayWrite: true,
+            mayDelete: true,
+            isEditing: false,
+            onActivity: () => undefined,
+            noun: 'arrest',
+            ...owner,
+          }}
+          user={user}
+          settings={settings()}
+          addTitleId="new-narrative-title"
+          headingId="sec-narratives"
+        />
+      </QueryClientProvider>,
+    );
+  }
+
+  it('says to press Modify only where the owner offers it', async () => {
+    mock.list.mockResolvedValue([]);
+    showFor({ offersModify: false });
+    expect(await screen.findByText('No narratives on this arrest yet.')).toBeInTheDocument();
+  });
+
+  it('says to press Modify where the owner offers it', async () => {
+    mock.list.mockResolvedValue([]);
+    showFor({ offersModify: true });
+    expect(await screen.findByText(/Press Modify to add one\./)).toBeInTheDocument();
+  });
+
+  it('does not read the list while the owner says not to (a deleted record)', async () => {
+    showFor({ enabled: () => false });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(mock.list).not.toHaveBeenCalled();
+  });
+});
