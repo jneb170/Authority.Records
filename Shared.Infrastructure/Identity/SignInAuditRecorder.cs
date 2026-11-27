@@ -1,0 +1,166 @@
+using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text.Json;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common.Audit;
+
+namespace Shared.Infrastructure.Identity;
+
+/// <summary>
+/// Writes the audit trail's <see cref="AuditCategories.Authentication"/> rows (roadmap 1.4, D13, CJIS AU-2 c (1)):
+/// each sign-in, refused attempt, second step, re-issued session and sign-out, with where it came from and the session
+/// it issued or ended. Used by <see cref="AuditingSignInManager"/>, and by the API's sign-in endpoint for the
+/// refusals it decides itself.
+/// </summary>
+/// <remarks>
+/// <para>
+/// A row that issues a session is written before the session is: if it cannot be written, the sign-in is refused with
+/// <see cref="AuditUnavailableException"/>, because a session with no record of how it began is the unlogged log-on
+/// CJIS AU-2 forbids. Any other row that cannot be written is logged as an error and the attempt goes on as it would
+/// have: a refusal stays a refusal, and a sign-out still signs out.
+/// </para>
+/// <para>
+/// A row takes the account's agency and jurisdiction (D19). A Super account, an unknown user name and an account with
+/// no agency are written with neither.
+/// </para>
+/// </remarks>
+public sealed partial class SignInAuditRecorder(
+    IAuditWriter writer,
+    IAuditOrigin origin,
+    UserManager<ApplicationUser> users,
+    IAuditIdentifierTokenizer tokenizer,
+    ILogger<SignInAuditRecorder> logger)
+{
+    /// <summary>How much of a user name no account has is tokenized.</summary>
+    public const int MaxAttemptedNameLength = 64;
+
+    /// <summary>A new session id: 128 random bits, as 32 hexadecimal digits.</summary>
+    public static string NewSessionId() => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16));
+
+    /// <summary>Records a row about <paramref name="user"/>, attributed to the account's own agency.</summary>
+    public async Task RecordAsync(
+        string action, string step, ApplicationUser user, string message, string? sessionId = null, bool issuesSession = false)
+    {
+        var attribution = await AttributionAsync(user);
+        await WriteAsync(Entry(action, step, message, Guid.TryParse(user.Id, out var id) ? id : null, attribution, sessionId), issuesSession);
+    }
+
+    /// <summary>Records a row about a signed-in principal (a sign-out), attributed to the agency its claims carry.</summary>
+    public Task RecordAsync(string action, string step, ClaimsPrincipal principal, string message)
+    {
+        var userId = Guid.TryParse(principal.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : (Guid?)null;
+        var jurisdiction = Guid.TryParse(principal.FindFirstValue("jurisdiction"), out var j) ? j : (Guid?)null;
+        var agency = Guid.TryParse(principal.FindFirstValue("agency"), out var a) ? a : (Guid?)null;
+        var attribution = agency is { } agencyId && agencyId != Guid.Empty && jurisdiction is { } jurisdictionId
+            ? (jurisdictionId, agencyId)
+            : ((Guid, Guid)?)null;
+        return WriteAsync(Entry(action, step, message, userId, attribution, principal.FindFirstValue(AuditClaims.SessionId)), issuesSession: false);
+    }
+
+    /// <summary>
+    /// Records an attempt with no account behind it: a user name no account has, or an expired second step. The name
+    /// typed is never kept as it is, because it is often a password typed in the wrong box: only its keyed token (D11;
+    /// "provided" until the identifier key exists) and, when it reads as an e-mail address, its domain.
+    /// </summary>
+    public async Task RecordAnonymousAsync(string action, string step, string message, string? attemptedName = null)
+    {
+        var payload = "{}";
+        if (!string.IsNullOrWhiteSpace(attemptedName))
+        {
+            var name = Truncate(attemptedName.Trim(), MaxAttemptedNameLength);
+            payload = JsonSerializer.Serialize(new
+            {
+                attemptedUserName = tokenizer.Tokenize(AuditIdentifier.UserName, name.ToLowerInvariant()) ?? AuditCriteria.Provided,
+                attemptedDomain = await KnownDomainAsync(name),
+            });
+        }
+        await WriteAsync(Entry(action, step, message, userId: null, attribution: null, sessionId: null) with { Payload = payload }, issuesSession: false);
+    }
+
+    /// <summary>
+    /// The typed name's e-mail domain, only when an account's e-mail address uses it: then it says which agency's staff
+    /// were tried. "Tr0ub4dor@Horse.Staple" reads as an address, but no account is at horse.staple, so nothing is kept.
+    /// </summary>
+    private async Task<string?> KnownDomainAsync(string name)
+    {
+        var at = name.LastIndexOf('@');
+        if (at <= 0 || !EmailDomain().IsMatch(name[(at + 1)..]))
+            return null;
+
+        var domain = name[(at + 1)..];
+        var suffix = "@" + domain.ToUpperInvariant();
+        try
+        {
+            return await users.Users.AnyAsync(u => u.NormalizedEmail != null && u.NormalizedEmail.EndsWith(suffix))
+                ? domain.ToLowerInvariant()
+                : null;
+        }
+        catch (Exception exception)
+        {
+            // The domain is a convenience; the row is written without it.
+            logger.LogWarning(exception, "Could not check a sign-in attempt's domain.");
+            return null;
+        }
+    }
+
+    /// <summary>A host name of at least two labels, as an e-mail domain is; "P@ssw0rd!" has none.</summary>
+    [System.Text.RegularExpressions.GeneratedRegex(@"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$", System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
+    private static partial System.Text.RegularExpressions.Regex EmailDomain();
+
+    private AuditAccessEntry Entry(
+        string action, string step, string message, Guid? userId, (Guid Jurisdiction, Guid Agency)? attribution, string? sessionId)
+    {
+        var refused = action is AuthenticationActions.SignInFailed or AuthenticationActions.LockedOut
+            or AuthenticationActions.NotAllowed or AuthenticationActions.SecondFactorFailed
+            or AuthenticationActions.SecondFactorNotEnrolled;
+        return new AuditAccessEntry
+        {
+            Category = AuditCategories.Authentication,
+            ActionType = action,
+            EventType = step,
+            Outcome = refused ? AuditOutcomes.Denied : AuditOutcomes.Succeeded,
+            Severity = refused || action == AuthenticationActions.SessionRevoked ? "Warning" : "Information",
+            OccurredOnUtc = DateTime.UtcNow,
+            JurisdictionId = attribution?.Jurisdiction,
+            AgencyId = attribution?.Agency,
+            UserId = userId,
+            Source = origin.Source,
+            ClientAddress = origin.ClientAddress,
+            SessionId = sessionId,
+            Message = message,
+        };
+    }
+
+    private async Task<(Guid Jurisdiction, Guid Agency)?> AttributionAsync(ApplicationUser user)
+    {
+        if (user.AgencyId == Guid.Empty || user.JurisdictionId == Guid.Empty)
+            return null;
+        // Super belongs to no agency (D19), as its claims say (RecordsUserClaimsPrincipalFactory).
+        return await users.IsInRoleAsync(user, RoleNames.Super) ? null : (user.JurisdictionId, user.AgencyId);
+    }
+
+    private async Task WriteAsync(AuditAccessEntry entry, bool issuesSession)
+    {
+        try
+        {
+            // The behavior's bound, and not the request's token: a client that goes away does not skip its row.
+            using var timeout = new CancellationTokenSource(AuditWriteLimits.WriteTimeout);
+            await writer.WriteAsync(entry, timeout.Token);
+        }
+        catch (Exception exception) when (issuesSession)
+        {
+            logger.LogError(exception, "The audit row for {Action} could not be written, so no session was issued.", entry.ActionType);
+            throw new AuditUnavailableException(exception);
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(exception, "The audit row for {Action} could not be written.", entry.ActionType);
+        }
+    }
+
+    private static string Truncate(string value, int length) => value.Length <= length ? value : value[..length];
+}

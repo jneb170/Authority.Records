@@ -72,7 +72,7 @@ public sealed class UpdatePropertyItemDetailsHandler
         if (item.IsIdentifiable && !details.IsIdentifiable && item.AgencyId != _tenantProvider.GetAgencyId())
             throw new InvalidOperationException(
                 "Only the agency that entered this item can record it as one that cannot be told apart from others.");
-        await PropertyItemRules.EnsureCorrectionFitsReportsAsync(_dbContext, item, details, cancellationToken);
+        await PropertyItemRules.EnsureCorrectionFitsReportsAsync(_dbContext, item, details, _tenantProvider.GetAgencyId(), cancellationToken);
 
         var changed = item.UpdateDetails(details, _modificationContext);
         await _dbContext.SaveChangesAsync(cancellationToken);
