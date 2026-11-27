@@ -503,3 +503,8 @@
   text-align: left;
   vertical-align: top;
 }
+
+.reviewComments {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

@@ -17,10 +17,12 @@ const show = (i: Incident, approval: ApprovalPolicy) =>
   render(<StateBanners incident={i} zone="America/Chicago" clock="24h" approval={approval} />);
 
 describe('review banners say only what the agency setting makes true', () => {
-  it('tells a draft it needs approval where approval is required, and to submit it for review', () => {
+  it('tells a draft it needs approval where approval is required, and leaves who may submit to the review panel', () => {
     show(incident(), 'required');
     expect(screen.getByText('Needs approval')).toBeInTheDocument();
-    expect(screen.getByText(/Submit it for review below/)).toBeInTheDocument();
+    // Read to everyone who can open the report, so it tells nobody to submit: the review panel offers that to those
+    // the server lets submit.
+    expect(screen.queryByText(/Submit it/)).not.toBeInTheDocument();
     expect(screen.queryByText(/still to come/)).not.toBeInTheDocument();
   });
 

@@ -383,7 +383,15 @@ function IncidentEditor({
         incident.status !== 'Archived' &&
         editability.reason && <StatusMessage kind="info">{editability.reason}</StatusMessage>}
 
-      <ReviewSlot incident={incident} editing={editing} zone={zone} clock={clock} />
+      <ReviewSlot
+        incident={incident}
+        // Submitting freezes the report as saved: not while it is being edited or the lock taken, not with values
+        // still unsaved on screen (after a lapsed or lost lock, or handed over from Create report), and not while
+        // someone else holds it.
+        hold={lock.mode !== 'view' || unsaved ? 'editing' : heldByOther ? 'heldByOther' : undefined}
+        zone={zone}
+        clock={clock}
+      />
 
       <LockBanner
         form={formId}

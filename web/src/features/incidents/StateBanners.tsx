@@ -65,7 +65,7 @@ export function StateBanners({
   if (incident.status === 'Draft' && incident.reviewStatus === 'NotSubmitted' && approval === 'required')
     return (
       <StatusMessage kind="info" title="Needs approval">
-        Your agency opens a report when a reviewer approves it. Submit it for review below when it is ready.
+        Your agency opens a report when a reviewer approves it.
       </StatusMessage>
     );
   if (incident.status === 'Open' && incident.reviewStatus === 'Reopened' && approval === 'required')
