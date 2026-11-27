@@ -24,7 +24,21 @@ public sealed record RelinkNameRecordCommand(
     Guid RecordId,
     Guid FromNameId,
     Guid ToNameId,
-    string Reason) : IRequest<RelinkNameRecordResult>;
+    string Reason) : IRequest<RelinkNameRecordResult>, IAuditSubjectSource
+{
+    /// <summary>
+    /// Both names and the record moved, so a row says what was moved from whom to whom, refused or not (1.25 PR 12c: the
+    /// route lets a caller name any record). The names come first, so the row is filed under the name moved from. A NIBRS
+    /// victim or offender, a property owner and a protection order party are recorded by their own row's id, with no
+    /// record type of their own (<c>Unknown</c>).
+    /// </summary>
+    public IEnumerable<AuditSubject> GetAuditSubjects() =>
+    [
+        AuditSubject.ById(AuditSubjects.Name, FromNameId),
+        AuditSubject.ById(AuditSubjects.Name, ToNameId),
+        AuditSubject.ById(AuditSubjects.FromOwnerType(RecordType), RecordId),
+    ];
+}
 
 public sealed record RelinkNameRecordResult(long ToRecordNumber);
 

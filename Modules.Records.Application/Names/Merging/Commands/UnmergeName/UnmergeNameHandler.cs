@@ -11,6 +11,9 @@ namespace Modules.Records.Application.Names.Merging.Commands.UnmergeName;
 
 public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, UnmergeNameResult>
 {
+    /// <summary>The merge itself is not there (another jurisdiction's, or no such id); a name of it not found is another refusal.</summary>
+    public const string MergeNotFoundMessage = "That merge was not found.";
+
     private readonly IApplicationDbContext _db;
     private readonly ITenantProvider _tenantProvider;
     private readonly IModificationContext _modificationContext;
@@ -30,7 +33,7 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
         var merge = await _db.NameMerges
             .Include(m => m.Entries)
             .FirstOrDefaultAsync(m => m.Id == request.MergeId && m.JurisdictionId == jurisdictionId, cancellationToken)
-            ?? throw new DomainException("name.merge.not-found", "That merge was not found.");
+            ?? throw new DomainException("name.merge.not-found", MergeNotFoundMessage);
 
         var survivor = await NameMergeLoading.LoadAsync(_db, _tenantProvider, merge.SurvivorNameId, cancellationToken);
         var retired = await NameMergeLoading.LoadAsync(_db, _tenantProvider, merge.RetiredNameId, cancellationToken);

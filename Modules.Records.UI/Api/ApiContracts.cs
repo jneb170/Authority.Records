@@ -194,6 +194,9 @@ public sealed record CreateNameRequest(
 /// <param name="PrimaryLocationId">The name's home address in the Master Location Index.</param>
 /// <param name="SocialSecurityNumber">A new number, or the masked value a read returned (<c>***-**-1234</c>) to keep
 /// the stored one. Left out, the stored number is cleared.</param>
+/// <param name="SocialSecurityNumberProposalId">With the masked SSN of a proposed update on this name (as
+/// <c>GET /names/{id}/proposed-updates</c> answers it), take that proposal's number (1.25 PR 12a), which never leaves
+/// the server in full. Otherwise ignored.</param>
 public sealed record UpdateNameRequest(
     string? NameType,
     string? LastOrBusinessName,
@@ -230,7 +233,8 @@ public sealed record UpdateNameRequest(
     string? ModusOperandi = null,
     IReadOnlyList<Guid>? ReviewedMatchNameIds = null,
     string? NotDuplicateReason = null,
-    Guid? ExpectedVersion = null)
+    Guid? ExpectedVersion = null,
+    Guid? SocialSecurityNumberProposalId = null)
 {
     public UpdateNameDetailsCommand ToCommand(Guid id) => new(
         id, NameType ?? string.Empty, LastOrBusinessName ?? string.Empty, FirstName, MiddleName,

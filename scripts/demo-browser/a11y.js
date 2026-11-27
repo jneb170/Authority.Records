@@ -88,6 +88,8 @@ const DEFAULT_PAGES = [
     { route: '/app/arrests?status=%22Open%22', clicks: [APP_FREE_ROW], as: 'arrest', dark },
     { route: '/app/arrests?status=%22Open%22', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'arrest editing', dark },
     { route: '/app/arrests/new', dark },
+    { route: '/app/citations', dark },
+    { route: '/app/citations', clicks: [APP_FREE_ROW], as: 'citation', dark },
     { route: '/app/names', dark },
     { route: '/app/names', clicks: ['button:has-text("Refine")'], as: 'name search refine', dark },
     { route: '/app/names', clicks: ['[role="row"][data-href]'], as: 'name profile', dark },

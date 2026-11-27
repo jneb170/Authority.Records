@@ -1106,6 +1106,12 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
         base.EnsureCanModify(context);
     }
 
+    /// <summary>
+    /// The name's edit rules for its photos (1.25 PR 12b), as for its details: not a retired name, and not while another
+    /// user edits it. The name page offers upload, primary and remove only while the user edits the name.
+    /// </summary>
+    public void EnsureCanChangePhotos(IModificationContext context) => EnsureCanModify(context);
+
     public override void AcquireLock(IModificationContext context, TimeSpan lockTimeout)
     {
         EnsureNotRetired();

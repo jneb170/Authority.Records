@@ -202,6 +202,9 @@ public static class RecordsApi
         api.MapCitationApi();
         api.MapCaseApi();
         api.MapNameApi();
+        api.MapNameProfileApi();
+        api.MapMugshotApi();
+        api.MapNameIndexApi();
         api.MapLocationApi();
         api.MapPropertyApi();
         api.MapProtectionOrderApi();

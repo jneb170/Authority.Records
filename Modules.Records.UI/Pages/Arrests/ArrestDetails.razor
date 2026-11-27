@@ -949,7 +949,7 @@ else if (_arrest is not null)
             _modifyMode = true;
             _editVersion = _arrest?.Version;
             _editNameId                   = _arrest.NameId;
-            _editNameDisplay              = _arrest.SuspectName;
+            _editNameDisplay              = SuspectDisplay(_arrest);
             _editNameRecordNumber         = _arrest.NameRecordNumber;
             _editArrestedAt               = _arrest.ArrestedAt;
             _arrestedAtTyped = false;
@@ -979,7 +979,7 @@ else if (_arrest is not null)
             if (_arrest is not null && !_modifyMode)
             {
                 _editNameId                    = _arrest.NameId;
-                _editNameDisplay               = _arrest.SuspectName;
+                _editNameDisplay               = SuspectDisplay(_arrest);
                 _editNameRecordNumber          = _arrest.NameRecordNumber;
                 _editArrestedAt                = _arrest.ArrestedAt;
                 _arrestedAtTyped = false;
@@ -1096,7 +1096,7 @@ else if (_arrest is not null)
             _modifyMode = true;
             _editVersion = _arrest?.Version;
             _editNameId                    = _arrest?.NameId;
-            _editNameDisplay               = _arrest?.SuspectName;
+            _editNameDisplay               = _arrest is null ? null : SuspectDisplay(_arrest);
             _editNameRecordNumber          = _arrest?.NameRecordNumber;
             _editArrestedAt                = _arrest?.ArrestedAt ?? Clock.Now;
             _arrestedAtTyped = false;
@@ -1634,6 +1634,27 @@ else if (_arrest is not null)
         return string.IsNullOrWhiteSpace(name.FirstName)
             ? name.LastOrBusinessName
             : $"{name.LastOrBusinessName}, {name.FirstName}";
+    }
+
+    /// <summary>
+    /// The arrestee as the page shows them: the linked name, or, for a user who cannot read the name index (the arrest
+    /// answers no name or record number then), the arrest's own record of the person, which is never "None" while a name
+    /// is linked (1.25: the server withholds the index's name without name.read).
+    /// </summary>
+    private static string? SuspectDisplay(ArrestDto arrest) =>
+        arrest.SuspectName
+        ?? (arrest.NameId is null ? null
+            : arrest.AtTimeOfName is { } person ? FormatSnapshotDisplay(person)
+            : "A name record you cannot open");
+
+    private static string FormatSnapshotDisplay(NameSnapshotDto person)
+    {
+        if (person.NameType == NameTypes.Business)
+            return person.LastOrBusinessName;
+
+        return string.IsNullOrWhiteSpace(person.FirstName)
+            ? person.LastOrBusinessName
+            : $"{person.LastOrBusinessName}, {person.FirstName}";
     }
 
     private static string? FormatIncidentDisplay(ArrestDto arrest)
