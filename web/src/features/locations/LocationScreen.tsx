@@ -228,9 +228,9 @@ function LocationEditor({
   const sendDelete = async () => {
     // From here no read of this location starts, and one already on its way (the lock's release re-reads the record)
     // is cancelled, so none reaches the server after the delete.
-    locationDeletion.begin(location.id);
-    await queryClient.cancelQueries({ queryKey: locationKeys.detail(location.id) });
     try {
+      locationDeletion.begin(location.id);
+      await queryClient.cancelQueries({ queryKey: locationKeys.detail(location.id) });
       await deleteLocation(location.id);
       leaving.current = true;
       setDeletedNotice({ id: location.id, recordNumber: location.recordNumber });
@@ -241,6 +241,8 @@ function LocationEditor({
       // Leave first: dropping the detail query while this screen still observes it would refetch the deleted record.
       await navigate({ to: '/locations', search: {} });
       queryClient.removeQueries({ queryKey: locationKeys.detail(location.id) });
+      // The screen has left and its query is gone: a later visit (or Undo) reads the location afresh.
+      locationDeletion.end(location.id);
       await queryClient.invalidateQueries({ queryKey: locationKeys.all });
     } catch (e) {
       // Refused (another user took the lock in the meantime, a changed role, already deleted, no connection): say so
@@ -251,7 +253,6 @@ function LocationEditor({
       reset(defaults);
       await queryClient.invalidateQueries({ queryKey: locationKeys.detail(location.id) });
     } finally {
-      // Once the screen has left and its query is gone, a later visit reads the location afresh (and says not found).
       locationDeletion.end(location.id);
       setDeleting(false);
     }
