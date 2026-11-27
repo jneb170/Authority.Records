@@ -86,6 +86,15 @@ public sealed class TypedTextAuditTests
         Assert.EndsWith("Reason: Duplicate of a report for [SSN], called back on [PHONE]", message);
     }
 
+    [Fact]
+    public void A_vehicle_status_removals_reason_is_readable_but_masked_in_its_message()
+    {
+        // Kept readable in the agency's audit trail (roadmap 1.9, #344), so masked as any typed reason.
+        var message = Message(new VehicleStatusRemovedDomainEvent(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Typed));
+
+        Assert.EndsWith("Reason: Duplicate of a report for [SSN], called back on [PHONE]", message);
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("C")]

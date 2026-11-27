@@ -547,7 +547,7 @@ internal static partial class AuditLogEntryFactory
             // The reason is record content, kept readable as a void's is; the row is the recording agency's own.
             case VehicleStatusRemovedDomainEvent removed:
                 return new AuditLogMetadata("Warning", "VehicleStatus", "Removed",
-                    Truncate($"Vehicle status entry removed as entered in error. Reason: {removed.Reason}", AuditMessageMaxLength));
+                    Truncate($"Vehicle status entry removed as entered in error. Reason: {Scrubbed(removed.Reason)}", AuditMessageMaxLength));
         }
 
         // NIBRS arrestee fields (roadmap 1.2): the data elements that changed, never their values, as
