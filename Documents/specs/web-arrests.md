@@ -485,7 +485,9 @@ The section lists the narratives in display order, with title, the start of the 
 `web/src/auth/permissions.ts` gains `arrestWrite`, `arrestDelete`, `recordsWrite` and `recordsDelete`. The incident
 branch already adds `chargeRead`, `picklistRead` and `locationWrite`; merge, do not duplicate. The navigation entry
 keeps `anyOf: [arrest.read]`, as `NavMenu.razor` has it. Permissions only hide what the server refuses, and every
-call still handles a 403.
+call still handles a 403. Every arrest route (the list, a record by id or number, a new arrest) answers "Page not
+found" to a user without `arrest.read` (`requireRead` in `web/src/layout/areas.ts`, from #308), so a role with
+`arrest.write` alone reaches none of them.
 
 | Element | Shown for |
 |---|---|
