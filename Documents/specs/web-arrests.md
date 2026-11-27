@@ -49,15 +49,16 @@ with the rule book's changes. After every merge of `master`, re-check `web/opena
 - [ ] **PR 4b. A new name from the new-arrest form.** "New name…" (name.write): last, first, middle, date of birth,
   sex and race; the index searched first (`POST /names/matches`) with a match to choose instead; the create carries
   the matches passed over, and the server's duplicate check is the Names screens' review panel.
-- [ ] **PR 5a. Lifecycle** (in review). Open, Finalize, Close, Archive (once final), Delete for a draft, with Undo on
+- [x] **PR 5a. Lifecycle** (#327). Open, Finalize, Close, Archive (once final), Delete for a draft, with Undo on
   the list. Outside edit mode, and only while nobody else holds the lock.
   - After a delete no read of the arrest runs again: each one's `enabled` asks the cache when a fetch is decided
     (`unlessDeleted`, `api.ts`), and Undo clears the mark.
   - A save refused for a link to a voided or archived incident (`record.voided`, `record.archived`) is shown on the
     Incidents section in the server's words, everything staged kept.
   - A newer read never wipes an edit the last render had not shown (`keepDirtyValues`, `keepDirty`).
-- [ ] **PR 5b. Narratives**, on the incident screens' narratives section once it moves to `components/` (asked of the
-  conductor, 2026-11-27).
+- [ ] **PR 5b. Narratives** (in review), on the shared narratives card (`components/NarrativesSection.tsx`, #318):
+  add, edit under the narrative's own lock, delete, while the arrest is being edited in Draft or Open
+  (`arrestNarratives.ts`). The record's refresh and edit version move onto the shared `formRefresh` hooks.
 - [ ] **PR 5. Lifecycle and narratives** (split into 5a and 5b above).
   - Open, finalize, close, archive, delete, with restore offered after a delete.
   - Narratives: list, add, edit under the narrative's own lock, delete.
@@ -467,10 +468,15 @@ The section lists the narratives in display order, with title, the start of the 
 - Edit (`records.write` and `arrest.write`) uses the narrative's own lock (`/narratives/{id}/lock`, with the
   agency's `narrativeLockTimeoutSeconds`), separate from the arrest's.
 - Delete is for `records.delete` and `arrest.write`.
-- Add, edit and delete are offered only while the arrest is Draft or Open. The server refuses all three once it is
-  closed, archived or deleted.
-- Add, edit and delete do not wait for the arrest's Save, as on the classic page, and the section says so. While the
-  arrest is being edited they renew its lock first.
+- Add, edit and delete are offered only while the arrest is being edited (Modify) in Draft or Open, as on the
+  classic page. The server refuses all three once it is closed, archived, void or deleted
+  (`IncidentNarrativeGuard.EnsureMayWriteOwnerRecordAsync`), and without `arrest.write`.
+- The card is the incident screens' (`components/NarrativesSection.tsx`), with the arrest as its owner
+  (`arrestNarratives.ts`); it is not rendered at all without `records.read`.
+- Add, edit and delete do not wait for the arrest's Save, as on the classic page, and the section says so. Typing in
+  a narrative renews the arrest's lock too (the card's `onActivity`), so a long narrative does not let it lapse.
+- After the arrest is deleted in this tab, its narratives are not read again: the owner's read answers from the cache
+  (`arrestNarratives.ts`), since the shared card sets the query's `enabled` itself.
 
 ## Keyboard and accessibility
 

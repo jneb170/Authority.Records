@@ -26,7 +26,8 @@ public static class IncidentReviewSupport
         return new ReportReviewPolicy(
             ReportApprovalTypes.FromConfigValue(settings.Effective(ConfigurationKeys.ReportApprovalRequired)).Contains(reportType),
             ReportApprovalModes.FromConfigValue(settings.Effective(ConfigurationKeys.ReportApprovalMode)),
-            ReportApprovalNibrsModes.FromConfigValue(settings.Effective(ConfigurationKeys.ReportApprovalNibrsErrors)));
+            ReportApprovalNibrsModes.FromConfigValue(settings.Effective(ConfigurationKeys.ReportApprovalNibrsErrors)),
+            ReportAmendmentModes.FromConfigValue(settings.Effective(ConfigurationKeys.ReportAmendmentMode)));
     }
 
     /// <summary>

@@ -440,6 +440,10 @@ export function toUpdateRequest(
       atTimeOfName: snapshotEdited ? toSnapshotRequest(values, latest.atTimeOfName ?? undefined, changed) : null,
       // Record versions (#278, "Record versions" in the http-api-conventions skill).
       expectedVersion,
+      // API 1.25 PR 8: null keeps what the arrest says (a time typed here is known, as before the field existed); the
+      // screen offers no "time unknown" box or "Copy current Name" yet.
+      arrestedAtTimeUnknown: null,
+      refreshAtTimeOfName: false,
     } satisfies Required<UpdateArrestRequest>,
   };
 }
