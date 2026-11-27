@@ -109,7 +109,8 @@ internal sealed class ProtectionOrderPresenter
     {
         var (status, soon) = StatusOf(order);
         return ProtectionOrderRules.StatusSentence(status, order.ExpiryKind, order.ExpiresOn, order.ExpiresAtTime,
-            order.EffectiveOn, _today, soon, RuleFor(order), order.ServiceState(), order.StandingTermination());
+            order.EffectiveOn, _today, soon, RuleFor(order), order.ServiceState(), order.StandingTermination(),
+            _agency.State.ProtectionOrderStateSystem);
     }
 
     public ProtectionOrderDto ToDto(ProtectionOrder order)

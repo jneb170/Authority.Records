@@ -20,6 +20,7 @@ import {
   MapPinned,
   ScrollText,
   Settings,
+  ShieldAlert,
   ShieldCheck,
   SlidersHorizontal,
   Tags,
@@ -67,6 +68,12 @@ export const navigation: NavSection[] = [
         href: '/names/duplicates',
       },
       { label: 'Locations', icon: icon(MapPin), anyOf: [Permissions.locationRead], to: '/locations' },
+      {
+        label: 'Protection orders',
+        icon: icon(ShieldAlert),
+        anyOf: [Permissions.protectionOrderRead],
+        to: '/protection-orders',
+      },
     ],
   },
   {
