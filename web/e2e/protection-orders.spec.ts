@@ -112,3 +112,35 @@ test('enter an order from the court’s document, then correct it under the lock
 function escapeRegExp(text: string) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
+
+test('record service on an order, then withdraw it as entered in error', async ({ page }) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  // An order in effect: one past its expiry cannot be served (the server refuses it).
+  await page.goto('/app/protection-orders?status=InEffect');
+  await page.locator('[role="row"][data-href]').first().click();
+  await expect(page.getByRole('heading', { level: 1, name: /^Protection order #\d+$/ })).toBeVisible();
+
+  const where = `Lobby ${Date.now()}`;
+  await page.getByRole('button', { name: 'Record service' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Record service' });
+  await dialog.getByRole('textbox', { name: 'At (24-hour, HH:MM)' }).fill('09:15');
+  await dialog.getByRole('textbox', { name: /^Where/ }).fill(where);
+  await dialog.getByRole('button', { name: 'Record service' }).click();
+  // Exactly: "No service recorded." contains the words too.
+  await expect(page.getByText('Service recorded.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Service' }).getByText(where)).toBeVisible();
+
+  await page.getByRole('button', { name: 'Withdraw an entry' }).click();
+  const withdraw = page.getByRole('dialog', { name: 'Withdraw an entry' });
+  await withdraw.getByRole('button', { name: /^Choose the entry/ }).click();
+  await page
+    .getByRole('option', { name: /^Service, / })
+    .last()
+    .click();
+  await withdraw.getByRole('textbox', { name: /^Why it is withdrawn/ }).fill('Entered on the wrong order');
+  await withdraw.getByRole('button', { name: 'Withdraw an entry' }).click();
+  await expect(page.getByText('Entry withdrawn.', { exact: true })).toBeVisible();
+  await expect(page.getByText(/Withdrawn by .*: Entered on the wrong order/).first()).toBeVisible();
+  noErrors();
+});
