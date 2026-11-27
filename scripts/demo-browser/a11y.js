@@ -95,6 +95,9 @@ const DEFAULT_PAGES = [
     { route: '/app/names/new', dark },
     { route: '/app/protection-orders', dark },
     { route: '/app/protection-orders', clicks: ['[role="row"][data-href]'], as: 'protection order', dark },
+    // The list has no lock column; nothing else locks the demo's orders.
+    { route: '/app/protection-orders', clicks: ['[role="row"][data-href]', 'button:has-text("Modify")'], as: 'protection order editing', dark },
+    { route: '/app/protection-orders/new', dark },
   ]),
 ];
 

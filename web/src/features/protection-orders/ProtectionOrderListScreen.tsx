@@ -4,8 +4,11 @@
 // the name index, whose profile lists their orders.
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { useNavigate } from '@tanstack/react-router';
-import { Search, X } from 'lucide-react';
+import { Link, useNavigate } from '@tanstack/react-router';
+import { Plus, Search, X } from 'lucide-react';
+import { Permissions } from '../../auth/permissions';
+import { hasPermission, useCurrentUser } from '../../auth/session';
+import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import { Button } from '../../components/Button';
 import { DataTable, type DataColumn } from '../../components/DataTable';
 import { PageHeader } from '../../components/PageHeader';
@@ -27,6 +30,12 @@ export function ProtectionOrderListScreen({ params }: { params: ProtectionOrderL
   const navigate = useNavigate({ from: '/protection-orders' });
   const { data: page, error, isFetching } = useQuery(protectionOrderListQuery(params));
   const items = page?.items ?? [];
+  const user = useCurrentUser();
+  // As the new order's route: write, and name.read for its parties.
+  const canCreate = hasPermission(user, Permissions.protectionOrderWrite) && hasPermission(user, Permissions.nameRead);
+  const bindings = useShortcuts({
+    new: canCreate ? () => void navigate({ to: '/protection-orders/new' }) : undefined,
+  });
 
   useEffect(() => {
     document.title = 'Protection orders — Authority Records';
@@ -85,6 +94,15 @@ export function ProtectionOrderListScreen({ params }: { params: ProtectionOrderL
         eyebrow="Records"
         title="Protection orders"
         meta={total !== undefined ? `${total.toLocaleString()} protection orders` : 'Protection orders'}
+        actions={
+          canCreate && (
+            <Link className={styles.primaryLink} to="/protection-orders/new">
+              <Plus aria-hidden="true" />
+              New protection order
+              {bindings?.new && <kbd aria-hidden="true">{showBinding(bindings.new)}</kbd>}
+            </Link>
+          )
+        }
       />
       <p className={styles.note}>
         Per this agency's records. Confirm an order in your state's system or NCIC, or with the issuing court, before
