@@ -31,8 +31,7 @@ export const Limits = {
 } as const;
 
 const isoDate = /^\d{4}-\d{2}-\d{2}$/;
-const optionalText = (max: number, label: string) =>
-  z.string().max(max, `${label} can be at most ${max} characters.`);
+const optionalText = (max: number, label: string) => z.string().max(max, `${label} can be at most ${max} characters.`);
 
 const party = z.object({
   partyId: z.string().nullable(),
@@ -125,7 +124,11 @@ export const orderFormSchema = z
     // "A person may be named on an order only once."
     const ids = [v.restrained?.nameId, ...v.protectedParties.map((p) => p.nameId)].filter(Boolean);
     if (new Set(ids).size !== ids.length)
-      ctx.addIssue({ code: 'custom', path: ['protectedParties'], message: 'A person may be named on an order only once.' });
+      ctx.addIssue({
+        code: 'custom',
+        path: ['protectedParties'],
+        message: 'A person may be named on an order only once.',
+      });
     // "A condition may be listed once."
     const conditionIds = v.conditions.map((c) => c.conditionId).filter(Boolean);
     if (new Set(conditionIds).size !== conditionIds.length)
@@ -133,12 +136,20 @@ export const orderFormSchema = z
     // A distance needs its unit (the validator's DistanceUnit rule).
     v.places.forEach((p, i) => {
       if (p.minimumDistance && !p.distanceUnit)
-        ctx.addIssue({ code: 'custom', path: ['places', i, 'distanceUnit'], message: 'Choose the unit of the distance.' });
+        ctx.addIssue({
+          code: 'custom',
+          path: ['places', i, 'distanceUnit'],
+          message: 'Choose the unit of the distance.',
+        });
     });
     // CreateProtectionOrderCommandValidator: a date when the order states one, after the issue date.
     if (v.expiryKind === 'Date') {
       if (!isoDate.test(v.expiresOn))
-        ctx.addIssue({ code: 'custom', path: ['expiresOn'], message: 'An expiry date is required when the order states one.' });
+        ctx.addIssue({
+          code: 'custom',
+          path: ['expiresOn'],
+          message: 'An expiry date is required when the order states one.',
+        });
       else if (v.issuedOn && v.expiresOn <= v.issuedOn)
         ctx.addIssue({ code: 'custom', path: ['expiresOn'], message: 'The expiry date must be after the issue date.' });
     }
@@ -227,7 +238,11 @@ export function orderValues(order: ProtectionOrder): OrderFormValues {
     otherTerms: order.otherTerms ?? '',
     restrained: restrained ? partyValues(restrained) : null,
     protectedParties: order.parties.filter((p) => p.role === 'Protected').map(partyValues),
-    conditions: order.conditions.map((c) => ({ conditionId: c.conditionId, appliesTo: c.appliesTo, details: c.details ?? '' })),
+    conditions: order.conditions.map((c) => ({
+      conditionId: c.conditionId,
+      appliesTo: c.appliesTo,
+      details: c.details ?? '',
+    })),
     places: order.places.map((p) => ({
       placeId: p.id,
       kind: p.kind,
@@ -265,7 +280,9 @@ function partyInput(p: PartyValues, role: Schemas['ProtectionOrderPartyRole']): 
 export function toDetails(v: OrderFormValues, withheld = false): OrderDetails {
   const address =
     withheld ||
-    [v.restrainedStreet, v.restrainedCity, v.restrainedState, v.restrainedZip, v.restrainedCounty].every((x) => !x.trim())
+    [v.restrainedStreet, v.restrainedCity, v.restrainedState, v.restrainedZip, v.restrainedCounty].every(
+      (x) => !x.trim(),
+    )
       ? null
       : {
           street: blank(v.restrainedStreet),
@@ -293,7 +310,11 @@ export function toDetails(v: OrderFormValues, withheld = false): OrderDetails {
       ...(v.restrained ? [partyInput(v.restrained, 'Restrained')] : []),
       ...v.protectedParties.map((p) => partyInput(p, 'Protected')),
     ],
-    conditions: v.conditions.map((c) => ({ conditionId: c.conditionId, appliesTo: c.appliesTo, details: blank(c.details) })),
+    conditions: v.conditions.map((c) => ({
+      conditionId: c.conditionId,
+      appliesTo: c.appliesTo,
+      details: blank(c.details),
+    })),
     places: v.places.map((p) => ({
       placeId: p.placeId,
       kind: p.kind,
