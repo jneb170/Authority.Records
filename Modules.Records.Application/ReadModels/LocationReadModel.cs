@@ -1,4 +1,5 @@
 using Modules.Records.Application.DTOs;
+using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.ReadModels;
 
@@ -77,6 +78,47 @@ public sealed class LocationReadModel
         };
     }
 
+    /// <summary>
+    /// The row for <paramref name="location"/> as it stands now. This and <see cref="Refresh"/> are the one mapping
+    /// from a location to its row, which the projection (<c>LocationReadModelSync</c>) uses for every event.
+    /// </summary>
+    public static LocationReadModel From(Location location)
+    {
+        var readModel = new LocationReadModel { Id = location.Id };
+        readModel.Refresh(location);
+        return readModel;
+    }
+
+    /// <summary>
+    /// Copies every column from <paramref name="location"/> as it stands, so a late or repeated event cannot put older
+    /// content back. A deleted location has no row; the caller removes it.
+    /// </summary>
+    public void Refresh(Location location)
+    {
+        RecordNumber    = location.RecordNumber;
+        JurisdictionId  = location.JurisdictionId;
+        StreetNumber    = location.StreetNumber;
+        PreDirectionId  = location.PreDirectionId;
+        StreetAddress   = location.StreetAddress;
+        StreetTypeId    = location.StreetTypeId;
+        PostDirectionId = location.PostDirectionId;
+        City            = location.City;
+        StateId         = location.StateId;
+        CountryId       = location.CountryId;
+        Zip             = location.Zip;
+        AptSuite        = location.AptSuite;
+        Coordinates     = location.Coordinates;
+        CommonPlaceName = location.CommonPlaceName;
+        Comments        = location.Comments;
+        Address         = location.Address;
+        IsLocked        = location.IsLocked;
+        LockedByUserId  = location.IsLocked ? location.LockedByUserId : null;
+        CreatedBy       = location.CreatedBy;
+        ModifiedBy      = location.ModifiedBy;
+        CreatedAtUtc    = location.CreatedAt;
+        UpdatedAtUtc    = location.ModifiedAt ?? location.CreatedAt;
+    }
+
     public void ApplyDetailsChanged(
         string? streetNumber,
         Guid? preDirectionId,
@@ -114,12 +156,6 @@ public sealed class LocationReadModel
     {
         IsLocked       = true;
         LockedByUserId = userId;
-    }
-
-    public void ApplyLockReleased()
-    {
-        IsLocked       = false;
-        LockedByUserId = null;
     }
 
     public void ApplyModifiedAudit(Guid? modifiedBy, DateTime? modifiedAt, DateTime? createdAtFallback = null)

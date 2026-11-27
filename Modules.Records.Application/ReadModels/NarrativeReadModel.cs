@@ -1,4 +1,5 @@
 using Modules.Records.Application.DTOs;
+using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.ReadModels;
 
@@ -41,23 +42,39 @@ public sealed class NarrativeReadModel
         };
     }
 
-    public void ApplyContentChanged(string title, string content)
+    /// <summary>
+    /// The row for <paramref name="narrative"/> as it stands now. This and <see cref="Refresh"/> are the one mapping
+    /// from a narrative to its row, which the projection (<c>NarrativeReadModelSync</c>) uses for every event.
+    /// </summary>
+    public static NarrativeReadModel From(Narrative narrative)
     {
-        Title        = title;
-        Content      = content;
-        UpdatedAtUtc = DateTime.UtcNow;
+        var readModel = new NarrativeReadModel { Id = narrative.Id };
+        readModel.Refresh(narrative);
+        return readModel;
+    }
+
+    /// <summary>
+    /// Copies every column from <paramref name="narrative"/> as it stands, so a late or repeated event cannot put older
+    /// content back. A deleted narrative has no row; the caller removes it.
+    /// </summary>
+    public void Refresh(Narrative narrative)
+    {
+        RecordNumber   = narrative.RecordNumber;
+        JurisdictionId = narrative.JurisdictionId;
+        Title          = narrative.Title;
+        Content        = narrative.Content;
+        IsLocked       = narrative.IsLocked;
+        LockedByUserId = narrative.IsLocked ? narrative.LockedByUserId : null;
+        CreatedBy      = narrative.CreatedBy;
+        ModifiedBy     = narrative.ModifiedBy;
+        CreatedAtUtc   = narrative.CreatedAt;
+        UpdatedAtUtc   = narrative.ModifiedAt ?? narrative.CreatedAt;
     }
 
     public void ApplyLockAcquired(Guid userId)
     {
         IsLocked       = true;
         LockedByUserId = userId;
-    }
-
-    public void ApplyLockReleased()
-    {
-        IsLocked       = false;
-        LockedByUserId = null;
     }
 
     public void ApplyModifiedAudit(Guid? modifiedBy, DateTime? modifiedAt)

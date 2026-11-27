@@ -1,6 +1,7 @@
 using Modules.Records.Domain.Common;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.ReadModels;
 
@@ -66,6 +67,48 @@ public sealed class CitationReadModel
         };
     }
 
+    /// <summary>
+    /// The row for <paramref name="citation"/> as it stands now. This and <see cref="Refresh"/> are the one mapping
+    /// from a citation to its row: the projection (<c>CitationReadModelSync</c>) and the read-model rebuild both use
+    /// it, so the two cannot drift.
+    /// </summary>
+    public static CitationReadModel From(Citation citation)
+    {
+        var readModel = new CitationReadModel { Id = citation.Id };
+        readModel.Refresh(citation);
+        return readModel;
+    }
+
+    /// <summary>
+    /// Copies every column from <paramref name="citation"/> as it stands, so a late or repeated event cannot put older
+    /// content back. A deleted citation has no row; the caller removes it.
+    /// </summary>
+    public void Refresh(Citation citation)
+    {
+        RecordNumber              = citation.RecordNumber;
+        JurisdictionId            = citation.JurisdictionId;
+        AgencyId                  = citation.AgencyId;
+        OwningUnitId              = citation.OwningUnitId;
+        DefendantNameId           = citation.DefendantNameId;
+        Description               = citation.Description;
+        IssueDate                 = citation.IssueDate;
+        IssuedAtUtc               = citation.IssuedAtUtc;
+        IssuedAtOffsetMinutes     = citation.IssuedAtOffsetMinutes;
+        TimeZoneId                = citation.TimeZoneId;
+        CourtAppearanceTimeZoneId = citation.CourtAppearanceTimeZoneId;
+        IssuedAtTimeUnknown       = citation.IssuedAtTimeUnknown;
+        IsIssued                  = citation.IsIssued;
+        IsLocked                  = citation.IsLocked;
+        LockedByUserId            = citation.IsLocked ? citation.LockedByUserId : null;
+        CreatedBy                 = citation.CreatedBy;
+        ModifiedBy                = citation.ModifiedBy;
+        CreatedAtUtc              = citation.CreatedAt;
+        UpdatedAtUtc              = citation.ModifiedAt ?? citation.CreatedAt;
+        CourtId                   = citation.CourtId;
+        CitationNum               = citation.CitationNum;
+        LocationId                = citation.LocationId;
+    }
+
     public void ApplyModifiedAudit(Guid? modifiedBy, DateTime? modifiedAt, DateTime? createdAtFallback = null)
     {
         ModifiedBy   = modifiedBy;
@@ -82,9 +125,6 @@ public sealed class CitationReadModel
         CourtAppearanceTimeZoneId = courtAppearanceTimeZoneId;
         IssuedAtTimeUnknown = issuedAtTimeUnknown;
     }
-
-    /// <summary>The defendant link moved (a merge, an unmerge or a relink).</summary>
-    public void ApplyDefendantLink(Guid? defendantNameId) => DefendantNameId = defendantNameId;
 
     public CitationDto ToDto(
         string? defendantName = null,
@@ -125,8 +165,4 @@ public sealed class CitationReadModel
     public void ApplyIssued() { IsIssued = true; UpdatedAtUtc = DateTime.UtcNow; }
     // Taking or releasing the lock is not an edit: UpdatedAtUtc and ModifiedBy keep describing the last change.
     public void ApplyLockAcquired(Guid userId) { IsLocked = true; LockedByUserId = userId; }
-    public void ApplyLockReleased() { IsLocked = false; LockedByUserId = null; }
-
-    /// <summary>Copies the record's owning unit (roadmap 1.3).</summary>
-    public void ApplyOwningUnit(Guid? unitId) => OwningUnitId = unitId;
 }

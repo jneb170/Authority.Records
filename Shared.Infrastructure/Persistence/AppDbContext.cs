@@ -289,6 +289,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
         AssignSqliteRecordNumbers();
         StampOwningUnits();
         Guid? tenantId = null;
+        var outboxMessages = new List<OutboxMessage>();
 
         var domainEntities = ChangeTracker.Entries<AggregateRoot>()
             .Where(e =>
@@ -327,7 +328,9 @@ public class AppDbContext : DbContext, IApplicationDbContext
 
             foreach (var domainEvent in domainEvents)
             {
-                OutboxMessages.Add(new OutboxMessage(domainEvent, tenantId.Value));
+                var outboxMessage = new OutboxMessage(domainEvent, tenantId.Value);
+                OutboxMessages.Add(outboxMessage);
+                outboxMessages.Add(outboxMessage);
 
                 aggregatesById.TryGetValue(domainEvent.AggregateId, out var aggregate);
                 AuditLogReadModels.Add(AuditLogEntryFactory.CreateFromDomainEvent(
@@ -360,7 +363,10 @@ public class AppDbContext : DbContext, IApplicationDbContext
         // Projection handlers are idempotent, so the outbox processor's later
         // dispatch is a safe no-op.
         if (domainEvents.Count > 0)
-            await DispatchCommittedEventsAsync(domainEvents, tenantId);
+        {
+            var delivered = await DispatchCommittedEventsAsync(domainEvents, tenantId);
+            await MarkDeliveredAsync(outboxMessages.Take(delivered).ToList());
+        }
 
         return result;
     }
@@ -398,7 +404,8 @@ public class AppDbContext : DbContext, IApplicationDbContext
     /// processor delivers them in <c>OccurredOnUtc</c> order. Nothing is lost: every outbox row was written in the same
     /// transaction, and none is marked processed here.
     /// </summary>
-    private async Task DispatchCommittedEventsAsync(IReadOnlyList<IDomainEvent> domainEvents, Guid? tenantId)
+    /// <returns>How many events, from the first, were delivered to all their handlers.</returns>
+    private async Task<int> DispatchCommittedEventsAsync(IReadOnlyList<IDomainEvent> domainEvents, Guid? tenantId)
     {
         for (var i = 0; i < domainEvents.Count; i++)
         {
@@ -416,8 +423,42 @@ public class AppDbContext : DbContext, IApplicationDbContext
                     tenantId,
                     leftToOutbox.Select(domainEvent => domainEvent.AggregateId).Distinct().ToArray(),
                     leftToOutbox.Select(domainEvent => domainEvent.GetType().Name).Distinct().ToArray());
-                return;
+                return i;
             }
+        }
+
+        return domainEvents.Count;
+    }
+
+    /// <summary>
+    /// Marks the outbox rows of the events the immediate dispatch delivered as processed, so the outbox processor
+    /// delivers only what the immediate dispatch could not: the events it gave up on, and every event of a save whose
+    /// process stopped before this point (at-least-once still holds, and the projections are replay-safe). Without it
+    /// the processor delivered every event a second time, minutes late under load. If the processor has claimed a row in
+    /// the meantime, its <c>RowVersion</c> no longer matches, the update is refused, and the processor delivers that
+    /// event again, which is harmless.
+    /// </summary>
+    private async Task MarkDeliveredAsync(IReadOnlyList<OutboxMessage> delivered)
+    {
+        if (delivered.Count == 0)
+            return;
+
+        foreach (var message in delivered)
+        {
+            message.MarkProcessed();
+            Entry(message).Property(nameof(OutboxMessage.RowVersion)).CurrentValue = Guid.NewGuid().ToByteArray();
+        }
+
+        try
+        {
+            // The DbContext's own save: this one carries no domain events, and the caller's token is not for it.
+            await base.SaveChangesAsync(CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            foreach (var message in delivered)
+                Entry(message).State = EntityState.Detached;
+            _logger.LogDebug(ex, "Could not mark {Count} delivered outbox messages processed; the outbox processor will deliver them again.", delivered.Count);
         }
     }
 

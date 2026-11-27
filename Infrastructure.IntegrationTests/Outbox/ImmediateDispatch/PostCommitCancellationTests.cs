@@ -226,6 +226,24 @@ public sealed class PostCommitCancellationTests : IDisposable
         Assert.True(await ReadModelExistsAsync(incident.Id), "the dispatch ran with a usable timeout");
     }
 
+    [Fact]
+    public async Task An_event_the_immediate_dispatch_delivered_is_marked_processed_and_not_delivered_again()
+    {
+        var incident = NewIncident("Delivered once");
+        using (var scope = _provider.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.Incidents.Add(incident);
+            await db.SaveChangesAsync();
+        }
+
+        using var check = _provider.CreateScope();
+        var message = await check.ServiceProvider.GetRequiredService<AppDbContext>().OutboxMessages.AsNoTracking()
+            .SingleAsync(m => m.AggregateId == incident.Id);
+        Assert.NotNull(message.ProcessedOnUtc);
+        Assert.True(await ReadModelExistsAsync(incident.Id));
+    }
+
     private Task RunOutboxPassAsync() => new OutboxProcessor(
         _provider,
         _provider.GetRequiredService<DomainEventTypeRegistry>(),
