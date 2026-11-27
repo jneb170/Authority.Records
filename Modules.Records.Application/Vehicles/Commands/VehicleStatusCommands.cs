@@ -47,7 +47,7 @@ public sealed class RecordVehicleStatusCommandValidator : AbstractValidator<Reco
 /// <summary>
 /// Removes a status entry made in error, with a reason (D8). Supervisory whatever the agency's settings say: a removal
 /// rewrites the vehicle's history and could end a hold, so it must not be a way round a supervised release. The entry
-/// stays in the agency's history, shown as removed.
+/// stays in the agency's history, shown as removed, and the reason is readable in the agency's audit trail.
 /// </summary>
 [RequiresPermission(Permissions.VehicleSupervise)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Vehicle, SubjectKey = nameof(VehicleId))]
@@ -122,6 +122,15 @@ public sealed class VehicleStatusHandlers :
         var entry = await _db.VehicleStatusEntries
             .FirstOrDefaultAsync(e => e.Id == request.EntryId && e.VehicleId == request.VehicleId, cancellationToken)
             ?? throw new InvalidOperationException("Status entry not found.");
+
+        // The reason is kept readable in the audit trail, so it may not repeat the vehicle's numbers (D21). The vehicle
+        // is read only for them, deleted or not; nothing of it is returned.
+        var vehicle = await _db.Vehicles.AsNoTracking()
+            .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+            .Include(v => v.Plates)
+            .FirstOrDefaultAsync(v => v.Id == entry.VehicleId, cancellationToken);
+        if (vehicle is not null)
+            VehicleReasonRules.EnsureNumbersLeftOut(request.Reason, VehicleReasonRules.NumbersOf(vehicle));
 
         entry.Remove(request.Reason, _tenantProvider.GetUserId());
         await _db.SaveChangesAsync(cancellationToken);

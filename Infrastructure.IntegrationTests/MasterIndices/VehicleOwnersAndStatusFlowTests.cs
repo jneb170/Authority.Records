@@ -324,6 +324,9 @@ public sealed class VehicleOwnersAndStatusFlowTests : MasterIndexHarness
         var owner = await CreateNameAsync("Zebulon", "Quigley");
         await OwnerAsync(vehicle, owner);
         var entry = await RecordStatusAsync(vehicle, AgencyA, VehicleStatusValues.Evidence, remarks: "Held for the lab, bay four");
+        // Kept readable, so the reason may not hold the vehicle's VIN (D21).
+        Assert.Equal("vehicle.reason.number", (await Assert.ThrowsAsync<DomainException>(
+            () => Send(new RemoveVehicleStatusCommand(vehicle, entry, $"Was {Vin}, not this one")))).Code);
         await Send(new RemoveVehicleStatusCommand(vehicle, entry, "Logged against the wrong case"));
 
         await using var db = CreateDb();
