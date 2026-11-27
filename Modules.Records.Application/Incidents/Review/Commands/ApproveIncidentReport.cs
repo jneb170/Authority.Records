@@ -1,3 +1,4 @@
+using Modules.Records.Application.Common.Actions;
 using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
@@ -39,9 +40,16 @@ public sealed class ApproveIncidentReportHandler(
     ILifecyclePolicy<Incident> lifecyclePolicy,
     ICaseAssigneeDirectory caseAssignees,
     IReportReviewerScope reviewerScope)
-    : IRequestHandler<ApproveIncidentReportCommand>
+    : IRequestHandler<ApproveIncidentReportCommand>, ITransitionCheck<ApproveIncidentReportCommand>
 {
-    public async Task Handle(ApproveIncidentReportCommand request, CancellationToken cancellationToken)
+    public Task Handle(ApproveIncidentReportCommand request, CancellationToken cancellationToken) =>
+        RunAsync(request, save: true, cancellationToken);
+
+    /// <summary>Every check the command makes, and the approval on the loaded report, without saving (1.25 PR 10).</summary>
+    Task ITransitionCheck<ApproveIncidentReportCommand>.CheckAsync(ApproveIncidentReportCommand request, CancellationToken cancellationToken) =>
+        RunAsync(request, save: false, cancellationToken);
+
+    private async Task RunAsync(ApproveIncidentReportCommand request, bool save, CancellationToken cancellationToken)
     {
         var incident = await IncidentReviewSupport.LoadAsync(db, tenantProvider, request.IncidentId, cancellationToken);
         var policy = await IncidentReviewSupport.GetPolicyAsync(db, incident.AgencyId, ReportApprovalTypes.Incident, cancellationToken);
@@ -59,6 +67,8 @@ public sealed class ApproveIncidentReportHandler(
 
         var (errors, _) = await IncidentReviewSupport.CountNibrsFindingsAsync(db, incident, cancellationToken);
         incident.ApproveReport(request.ReviewId, modificationContext, policy, lifecyclePolicy, contributors, errors, request.Note);
+        if (!save)
+            return;
 
         if (wasDraft)
             await IncidentOpening.StartCaseIntakeAsync(db, caseAssignees, incident, modificationContext.UserId, cancellationToken);

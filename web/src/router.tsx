@@ -11,6 +11,7 @@ import { citationRoutes } from './features/citations/routes';
 import { incidentRoutes } from './features/incidents/routes';
 import { locationRoutes } from './features/locations/routes';
 import { nameRoutes } from './features/names/routes';
+import { propertyRoutes } from './features/property/routes';
 import { rootRoute, signInRoute, signedInRoute } from './routes/base';
 
 const homeRoute = createRoute({
@@ -33,6 +34,7 @@ const routeTree = rootRoute.addChildren([
     ...nameRoutes,
     ...arrestRoutes,
     ...citationRoutes,
+    ...propertyRoutes,
     ...agencyRoutes,
     // Each area's routes go here, one line each.
   ]),

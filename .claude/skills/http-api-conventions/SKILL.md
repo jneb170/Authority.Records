@@ -163,7 +163,7 @@ in the remarks on `ApiProblems`:
 | 400 | `bad-request`, `antiforgery` | A body that is not valid JSON or does not bind; a missing or bad token |
 | 401 | `unauthenticated` | Not signed in |
 | 403 | `forbidden`, `module-switched-off`, `mfa-required` | `AuthorizationBehavior` (and a lock takeover the agency's `LockTakeoverRoles` does not allow); the request's module is switched off for the agency (403, not 404: the route and records exist, and the refusal is the agency's configuration, which its users may know); a session without a second factor |
-| 404 | `not-found` | `ApiProblems.NotFound("incident")` (scope "agency"), `NotFound("name", "jurisdiction")` for the shared indices, or a handler's "Name record not found.", whose first word (or "Property item") gives the record and the scope |
+| 404 | `not-found` | `ApiProblems.NotFound("incident")` (scope "agency"), `NotFound("name", "jurisdiction")` for the shared indices, or a handler's "Name record not found.", whose first word (or "Property item", "Protection order") gives the record and the scope |
 | 409 | the domain's `record.lock*` code | A lock refusal, with `lockedBy` and `canTakeOver` when another user holds it, and `takenOver` when the caller's own lock was taken over |
 | 409 | `record.lock.takeover.conflict` | A lock takeover that lost a race with another takeover or a save |
 | 409 | `concurrency` | `DbUpdateConcurrencyException` |
@@ -346,11 +346,45 @@ between (1.25 PR 5).
   citation (the charging document the defendant holds), need the caller's own lock in the aggregate
   (`Citation.Issue`, `UpdateDetails`), as a save past Draft does. Another user's lock is
   `record.lock.ownership`, which brings the take-over notice (1.25 slice C).
+- **Allowed actions are `GET /{id}/actions`** (1.25 PR 10: incidents and arrests; citations
+  and cases come with their slices). Each lifecycle action is `{ allowed, code, reason }`,
+  asked of the action's own command:
+  - its `[RequiresPermission]` first (`forbidden`), then its handler's own checks, run on a
+    handler and database context of their own that are never saved (`ITransitionCheck`,
+    `TransitionChecks`). Nothing else of the pipeline runs: there is no change to audit;
+  - a refusal carries the code and message the command would answer with (`record.locked`,
+    `incident.review.required`, `record.invalid.transition` and the rest);
+  - `action.no-change` where the command would go through and change nothing (closing a
+    closed record), and `record.deleted` for a deleted record's actions other than restore,
+    whose commands answer 404;
+  - a void's or reopen's reason, or a return's comments, is not asked for: the answer says
+    whether it would go through with one;
+  - an incident's also carry the review's `submit`, `withdraw`, `approve` and `return`, asked
+    of the review's own commands the same way, for the review waiting now (with none, the
+    decisions are refused as the commands refuse an unknown review);
+  - the permission comes first, then the command's checks, and `action.no-change` only for
+    a command that would go through: a refusal is never hidden behind "nothing to change".
+
+  It is a route of its own, not a field of the record: the record's DTO is also what lists,
+  saves and transitions answer, and the actions run a dozen checks. A screen reads it with
+  the record and again after each change. It is audited as a view of the record, as its
+  readiness, review and lock reads are: it tells where the record stands, and a refusal can
+  quote what it lacks. The checks inside write no rows: asking is not an attempt. A deleted
+  arrest's actions answer only a caller with `arrest.delete`, who may restore it; to anyone
+  else it is a 404, as on its other routes.
+
+  **A new lifecycle command** implements `ITransitionCheck<TCommand>` explicitly: `Handle`
+  and the check share one `RunAsync(request, save, ct)` that returns before the save (and
+  before anything else that writes, such as an incident's case intake on open) when `save`
+  is false. Then add it to its record's actions query.
 - **Soft delete is `DELETE /{id}`** (204), restore `POST /{id}/restore`, under the type's
   delete permission. Only a draft incident or citation is deleted, a citation only before it
-  is issued (`incident.delete.not-draft`, `citation.delete.not-draft`, in the aggregates). A deleted incident still reads, with `isDeleted` set, because the
+  is issued (`incident.delete.not-draft`, `citation.delete.not-draft`, in the aggregates). A delete that takes a
+  reason (a protection order) takes `{ "reason": "..." }` in the DELETE's body (`ReasonRequest`, `[FromBody]`), never in
+  the query string. A deleted incident still reads, with `isDeleted` set, because the
   incident page shows it read-only and its read model keeps it; a deleted arrest, citation, name,
-  location, property item or narrative is a 404 on every route but restore until restored. A deleted list is offered only through a paged
+  location, property item or narrative is a 404 on every route but restore (and an arrest's
+  `actions`, for a caller who may restore it) until restored. A deleted list is offered only through a paged
   query (`GET /incidents/deleted`).
 - **Read by record number** is `GET /{type}/by-number/{recordNumber:long}`, because the
   pages' addresses use record numbers and a client router will too.
@@ -364,7 +398,10 @@ between (1.25 PR 5).
   instead (an entry of the property on an incident,
   `/incidents/{id}/property/{involvementId}`), the endpoint reads the parent's list first and
   answers 404 for a child that is not on the parent the route names
-  (`PropertyApiEndpoints.NotOnIncidentAsync`), so the parent id is never ignored. Once the
+  (`PropertyApiEndpoints.NotOnIncidentAsync`), so the parent id is never ignored. A command that
+  takes both ids (a protection order's history entry, `/protection-orders/{id}/service/{entryId}/withdraw`)
+  lets the aggregate refuse an entry that is not on it with a code of its own
+  (`protection-order.entry.not-found`), which the endpoint answers as the 404. Once the
   route's records are known to be there, a handler's "Location record not found." is about an
   id in the body, not the route: `ApiProblems.ForReferencedRecord` answers it as a 422.
 
@@ -427,7 +464,9 @@ between (1.25 PR 5).
   string from the start, with `[JsonConverter(typeof(JsonStringEnumConverter<T>))]` on
   the enum: the settings view's `SettingKind` and `SettingStatus`
   (`/api/v1/configuration/settings`) are, and a citation's `ViolationFlagKey` and
-  `ViolationFlagSource`, whose numbers are not stable (the key is stored by name).
+  `ViolationFlagSource`, whose numbers are not stable (the key is stored by name). A domain enum is made a string
+  for HTTP only, by a converter in the HTTP JSON options, so the audit trail and the outbox keep numbers: the
+  protection orders' enumerations (`ProtectionOrderApiEndpoints.AddJsonConverters`, 1.18) are.
 - **Paging.** Lists answer `PagedResult<T>` (or `IncidentsPage`) from the list page's own
   query, with `page` (1-based; past the last returns the last), `pageSize` (default
   `ListPaging.DefaultPageSize`, over `ListPaging.MaxPageSize` is a 400 from the query's
