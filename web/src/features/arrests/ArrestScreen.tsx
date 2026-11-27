@@ -56,6 +56,7 @@ import { ArresteePicker } from './ArresteePicker';
 import { IncidentLinks } from './IncidentLinks';
 import { dropHandover, peekHandover } from './handover';
 import { hasLinkChanges, noLinks, reconcileLinks, type StagedLinks } from './links';
+import { ArrestActions } from './ArrestActions';
 import { ArrestCharges } from './ArrestCharges';
 import { ArrestLocation } from './ArrestLocation';
 import { NarrativesSection } from './RelatedSections';
@@ -838,6 +839,7 @@ function ArrestEditor({
               canReadLocations={can.locations}
             />
           </Form>
+          <ArrestActions arrest={arrest} user={user} editing={editing} heldByOther={heldByOther} />
           {can.charges && (
             <ArrestCharges
               arrest={arrest}

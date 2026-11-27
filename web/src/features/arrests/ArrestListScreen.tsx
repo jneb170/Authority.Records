@@ -2,9 +2,9 @@
 // (GET /api/v1/arrests, as ArrestList.razor does), and each row opens the arrest
 // (Documents/specs/web-arrests.md, "List").
 import { useEffect, useState, type FormEvent } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { Link, useNavigate } from '@tanstack/react-router';
-import { Plus, Search, X } from 'lucide-react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
+import { Plus, Search, Undo2, X } from 'lucide-react';
 import { useAgencySettings } from '../../api/agency';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
@@ -15,9 +15,11 @@ import { PageHeader } from '../../components/PageHeader';
 import { Pager } from '../../components/Pager';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusBadge } from '../../components/StatusBadge';
+import { StatusMessage } from '../../components/StatusMessage';
 import { SelectField, TextField } from '../../components/fields';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import { ArrestSort, arrestListQuery, displayNamesQuery, type Arrest, type ArrestListParams } from './api';
+import { restoreArrest } from './lifecycle';
 import { statusOptions } from './listSearch';
 import { identifierNotSearched, looksLikeIdentifier, safeNameTerm } from './searchTerm';
 import { formatWallClock } from './wallClock';
@@ -136,6 +138,7 @@ export function ArrestListScreen({ params }: { params: ArrestListParams }) {
           )
         }
       />
+      <DeletedNotice />
       {settingsError !== undefined && settingsError !== null && (
         <ProblemMessage error={settingsError} action="Could not load your agency's settings" />
       )}
@@ -292,5 +295,47 @@ function Filters({
         )}
       </div>
     </form>
+  );
+}
+
+/**
+ * "Arrest #n deleted." with Undo, after the record's Delete (lifecycle.ts: the history entry's state, never the URL).
+ * Undo restores it (arrest.delete, which the delete needed too) and opens it again. Until a deleted-arrests list
+ * exists, this is the only way back over the API (spec, "Lifecycle").
+ */
+function DeletedNotice() {
+  const deleted = useRouterState({ select: (s) => s.location.state.arrestDeleted });
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const [dismissed, setDismissed] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<unknown>();
+  if (!deleted || dismissed === deleted.id) return null;
+  const undo = async () => {
+    setBusy(true);
+    setProblem(undefined);
+    try {
+      await restoreArrest(deleted.id);
+      await queryClient.invalidateQueries({ queryKey: ['arrests'] });
+      await navigate({ to: '/arrests/$arrestId', params: { arrestId: deleted.id } });
+    } catch (e) {
+      setProblem(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <StatusMessage kind="success" dismissible onDismiss={() => setDismissed(deleted.id)}>
+        Arrest #{deleted.recordNumber} deleted.{' '}
+        <Button variant="quiet" isDisabled={busy} onPress={() => void undo()}>
+          <Undo2 aria-hidden="true" />
+          Undo
+        </Button>
+      </StatusMessage>
+      {problem !== undefined && problem !== null && (
+        <ProblemMessage error={problem} action={`Could not restore arrest #${deleted.recordNumber}`} />
+      )}
+    </>
   );
 }
