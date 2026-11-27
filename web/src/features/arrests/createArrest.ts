@@ -151,6 +151,10 @@ export function toFollowUpRequest(
     chargeIdsToRemove: [],
     atTimeOfName: null,
     expectedVersion: created.version ?? null,
+    // API 1.25 PR 8: null keeps the flag the create set (the time is sent back as created), and nothing is copied
+    // afresh from the name. The create itself now takes arrestTypeId and chargeIds, which can replace this follow-up.
+    arrestedAtTimeUnknown: null,
+    refreshAtTimeOfName: false,
   } satisfies Required<UpdateArrestRequest>;
 }
 

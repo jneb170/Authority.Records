@@ -1,4 +1,5 @@
 using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.Incidents;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -41,6 +42,9 @@ public sealed class UnlinkArrestFromIncidentHandler : IRequestHandler<UnlinkArre
             return;
 
         arrest.EnsureCanChangeNibrs(_modificationContext);
+
+        // A link to a voided or archived incident stays as it is (1.25 PR 8), as the incident's own records do.
+        await IncidentLinkRules.EnsureLinksMayChangeAsync(_dbContext, [request.IncidentId], cancellationToken);
 
         link.Unlink(userId);
         _dbContext.IncidentArrestLinks.Remove(link);

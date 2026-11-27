@@ -616,10 +616,16 @@ describe('the arrest record', () => {
   });
 
   it.each([
-    ['record.voided', 'This incident has been voided.'],
-    ['record.archived', 'This incident has been archived.'],
+    ['incident.link.voided', 'This incident has been voided.'],
+    ['incident.link.archived', 'This incident has been archived.'],
   ])("shows a %s refusal on the incidents in the server's words, keeping what was staged", async (code, detail) => {
-    saveAnswer = new ApiProblem(422, { status: 422, code, title: 'Incident not linkable', detail });
+    saveAnswer = new ApiProblem(422, {
+      status: 422,
+      code,
+      title: 'Incident not linkable',
+      detail,
+      incidentId: crypto.randomUUID(),
+    });
     mount();
     await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
     await screen.findByText(/You are editing/);
@@ -632,6 +638,24 @@ describe('the arrest record', () => {
     expect(within(incidents).getByText(/The incident links were not saved/)).toBeInTheDocument();
     expect(within(incidents).queryByText(/not saved\. (Waiting for review|One of the incidents)/)).toBeNull();
     expect(screen.getByText('To be linked on save')).toBeInTheDocument();
+  });
+
+  it("shows record.voided as the save's own error even with an incident link staged: it is about the arrest", async () => {
+    saveAnswer = new ApiProblem(422, {
+      status: 422,
+      code: 'record.voided',
+      title: 'Voided',
+      detail: 'This arrest is void.',
+    });
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    await userEvent.type(screen.getByRole('combobox', { name: 'Link an incident' }), '222');
+    await screen.findByRole('option', { name: /26-000222/ });
+    await userEvent.keyboard('{ArrowDown}{Enter}');
+    await userEvent.click(firstSave());
+    expect(await screen.findByText(/This arrest is void\./)).toBeInTheDocument();
+    expect(screen.queryByText(/The incident links were not saved/)).toBeNull();
   });
 
   it("shows record.archived as the save's own error when no incident link was staged (the arrest itself)", async () => {
