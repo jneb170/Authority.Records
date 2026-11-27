@@ -763,12 +763,14 @@ function IncidentEditor({
             </section>
           )}
 
-          {hasPermission(user, Permissions.arrestRead) && !incident.isDeleted && (
-            <IncidentArrestsSection incident={incident} user={user} settings={settings} headingId="sec-arrests" />
-          )}
-          {hasPermission(user, Permissions.citationRead) && !incident.isDeleted && (
-            <IncidentCitationsSection incident={incident} user={user} settings={settings} headingId="sec-citations" />
-          )}
+          {(hasPermission(user, Permissions.arrestRead) || hasPermission(user, Permissions.arrestWrite)) &&
+            !incident.isDeleted && (
+              <IncidentArrestsSection incident={incident} user={user} settings={settings} headingId="sec-arrests" />
+            )}
+          {(hasPermission(user, Permissions.citationRead) || hasPermission(user, Permissions.citationWrite)) &&
+            !incident.isDeleted && (
+              <IncidentCitationsSection incident={incident} user={user} settings={settings} headingId="sec-citations" />
+            )}
         </div>
 
         <aside className={styles.card} aria-labelledby="facts-title">

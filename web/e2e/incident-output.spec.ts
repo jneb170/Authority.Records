@@ -61,7 +61,11 @@ test('a report lists its linked arrests and citations, and each row opens its re
   // The seeded report with the most arrests, from the list sorted by arrest count.
   const list = await page.request.get('/api/v1/incidents?Sort=arrests&Descending=true&PageSize=1');
   expect(list.status()).toBe(200);
-  const top = ((await list.json()) as { page: { items: { id: string; arrestCount: number | null }[] } }).page.items[0];
+  const top = (
+    (await list.json()) as {
+      page: { items: { id: string; arrestCount: number | null; citationCount: number | null }[] };
+    }
+  ).page.items[0];
   if (!top || !top.arrestCount) throw new Error('The demo has no report with a linked arrest.');
   await page.goto(`/app/incidents/${top.id}`);
 
@@ -69,7 +73,12 @@ test('a report lists its linked arrests and citations, and each row opens its re
   const table = arrests.getByRole('grid', { name: 'Arrests' });
   // Header row plus one row per linked arrest, as many as the report's own count.
   await expect(table.getByRole('row')).toHaveCount(top.arrestCount + 1);
-  await expect(page.getByRole('region', { name: 'Citations' })).toBeVisible();
+  const citations = page.getByRole('region', { name: 'Citations' });
+  if (top.citationCount)
+    await expect(citations.getByRole('grid', { name: 'Citations' }).getByRole('row')).toHaveCount(
+      top.citationCount + 1,
+    );
+  else await expect(citations.getByText('No citations are linked to this report.')).toBeVisible();
   await expect(page.getByRole('region', { name: 'People' }).getByRole('link')).toHaveAttribute(
     'href',
     /^\/incidents\/\d+$/,

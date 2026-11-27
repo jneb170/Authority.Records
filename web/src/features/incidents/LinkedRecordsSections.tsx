@@ -1,7 +1,7 @@
 // The arrests and citations linked to a report (spec web-incidents, PR 5), as the classic page lists them: each row
 // opens the record, and "Add arrest" or "Add citation" starts one linked to this report. A section for a record type
-// the user cannot read is not rendered at all (the caller withholds it), never shown empty: "No arrests" would be
-// false (rule of 2026-11-26). Neither needs the report's lock: a link is saved with the arrest or citation.
+// the user cannot read is never shown empty: "No arrests" would be false (rule of 2026-11-26). A role that may add
+// one but not read them sees the section with its Add link alone, as the Record card offered it before. Neither needs the report's lock: a link is saved with the arrest or citation.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { ExternalLink, Plus } from 'lucide-react';
@@ -80,6 +80,7 @@ function Section<T>({
   emptyText,
   loadingText,
   add,
+  canRead,
 }: {
   title: string;
   headingId: string;
@@ -91,6 +92,8 @@ function Section<T>({
   emptyText: string;
   loadingText: string;
   add: ReactNode;
+  /** False for a role that may add but not read: only the Add link shows, never a list or "none linked". */
+  canRead: boolean;
 }) {
   return (
     <section className={styles.card} aria-labelledby={headingId}>
@@ -100,13 +103,13 @@ function Section<T>({
       {error ? (
         <ProblemMessage error={error} action={`Could not load the ${title.toLowerCase()} on this report`} />
       ) : null}
-      {!error && !rows && (
+      {canRead && !error && !rows && (
         <p aria-busy="true" className={styles.muted}>
           {loadingText}
         </p>
       )}
-      {rows && rows.length === 0 && <p className={styles.muted}>{emptyText}</p>}
-      {rows && rows.length > 0 && (
+      {canRead && rows && rows.length === 0 && <p className={styles.muted}>{emptyText}</p>}
+      {canRead && rows && rows.length > 0 && (
         <DataTable label={title} columns={columns} rows={rows} rowKey={rowKey} rowHref={rowHref} />
       )}
       {add}
@@ -116,9 +119,11 @@ function Section<T>({
 
 export function IncidentArrestsSection({ incident, user, settings, headingId }: SectionProps) {
   const queryClient = useQueryClient();
+  const canRead = hasPermission(user, Permissions.arrestRead);
+  const notDeleted = unlessDeleted(queryClient, incidentKeys.detail(incident.id));
   const { data, error } = useQuery({
     ...incidentArrestsQuery(incident.id),
-    enabled: unlessDeleted(queryClient, incidentKeys.detail(incident.id)),
+    enabled: () => canRead && notDeleted(),
   });
   const names = useHolderNames(
     user,
@@ -162,15 +167,18 @@ export function IncidentArrestsSection({ incident, user, settings, headingId }: 
       emptyText="No arrests are linked to this report."
       loadingText="Loading the arrests…"
       add={add}
+      canRead={canRead}
     />
   );
 }
 
 export function IncidentCitationsSection({ incident, user, settings, headingId }: SectionProps) {
   const queryClient = useQueryClient();
+  const canRead = hasPermission(user, Permissions.citationRead);
+  const notDeleted = unlessDeleted(queryClient, incidentKeys.detail(incident.id));
   const { data, error } = useQuery({
     ...incidentCitationsQuery(incident.id),
-    enabled: unlessDeleted(queryClient, incidentKeys.detail(incident.id)),
+    enabled: () => canRead && notDeleted(),
   });
   const names = useHolderNames(
     user,
@@ -219,6 +227,7 @@ export function IncidentCitationsSection({ incident, user, settings, headingId }
       emptyText="No citations are linked to this report."
       loadingText="Loading the citations…"
       add={add}
+      canRead={canRead}
     />
   );
 }

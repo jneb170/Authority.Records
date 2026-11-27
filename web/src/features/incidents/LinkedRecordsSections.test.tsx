@@ -12,6 +12,7 @@ import { IncidentArrestsSection, IncidentCitationsSection, linkRefusal } from '.
 let arrests: LinkedArrest[] = [];
 let citations: LinkedCitation[] = [];
 const namesAsked = vi.fn();
+const arrestsAsked = vi.fn();
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, to, search }: { children: ReactNode; to: string; search?: { incident?: string } }) => (
@@ -22,7 +23,10 @@ vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
   incidentArrestsQuery: (id: string) => ({
     queryKey: ['incidents', 'detail', id, 'arrests'],
-    queryFn: () => Promise.resolve(arrests),
+    queryFn: () => {
+      arrestsAsked(id);
+      return Promise.resolve(arrests);
+    },
   }),
   incidentCitationsQuery: (id: string) => ({
     queryKey: ['incidents', 'detail', id, 'citations'],
@@ -88,6 +92,7 @@ beforeEach(() => {
   arrests = [];
   citations = [];
   namesAsked.mockReset();
+  arrestsAsked.mockReset();
 });
 
 describe('the arrests on the report', () => {
@@ -154,8 +159,32 @@ describe('the arrests on the report', () => {
     arrests = [arrest({ isLocked: true, lockedByUserId: 'u2' })];
     show(<IncidentArrestsSection incident={incident()} user={user('arrest.read')} settings={settings} headingId="h" />);
     const table = await screen.findByRole('grid', { name: 'Arrests' });
-    expect(within(table).getByText(/^Locked/)).not.toHaveTextContent('D. Reyes');
+    expect(within(table).getByText('Locked')).toBeInTheDocument();
     expect(namesAsked).not.toHaveBeenCalled();
+  });
+
+  it('offers Add arrest to a role that may add but not read, with no list and no "none linked"', async () => {
+    arrests = [arrest()];
+    show(
+      <IncidentArrestsSection incident={incident()} user={user('arrest.write')} settings={settings} headingId="h" />,
+    );
+    expect(screen.getByRole('link', { name: 'Add arrest' })).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(arrestsAsked).not.toHaveBeenCalled();
+    expect(screen.queryByRole('grid')).not.toBeInTheDocument();
+    expect(screen.queryByText(/No arrests/)).not.toBeInTheDocument();
+  });
+
+  it('does not read the arrests of a report the cache already knows is deleted', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(['incidents', 'detail', 'inc-1'], incident({ isDeleted: true }));
+    render(
+      <QueryClientProvider client={client}>
+        <IncidentArrestsSection incident={incident()} user={user('arrest.read')} settings={settings} headingId="h" />
+      </QueryClientProvider>,
+    );
+    await new Promise((r) => setTimeout(r, 20));
+    expect(arrestsAsked).not.toHaveBeenCalled();
   });
 });
 
@@ -201,6 +230,28 @@ describe('the citations on the report', () => {
       await screen.findByText('A citation can be added to this report once its review is decided.'),
     ).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /Add citation/ })).not.toBeInTheDocument();
+  });
+});
+
+describe('the citations on the report, refused or withheld', () => {
+  it('offers no Add citation without citation.write', async () => {
+    show(
+      <IncidentCitationsSection incident={incident()} user={user('citation.read')} settings={settings} headingId="h" />,
+    );
+    await screen.findByText('No citations are linked to this report.');
+    expect(screen.queryByRole('link', { name: /Add citation/ })).not.toBeInTheDocument();
+  });
+
+  it('says a voided report takes no new citations', async () => {
+    show(
+      <IncidentCitationsSection
+        incident={incident({ isVoided: true })}
+        user={user('citation.read', 'citation.write')}
+        settings={settings}
+        headingId="h"
+      />,
+    );
+    expect(await screen.findByText('A voided report takes no new citations.')).toBeInTheDocument();
   });
 });
 
