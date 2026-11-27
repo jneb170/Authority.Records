@@ -30,7 +30,7 @@ import {
   type ArrestListParams,
 } from './api';
 import { restoreArrest } from './lifecycle';
-import { statusOptions, typedArrestList as typedList } from './listSearch';
+import { readArrestTyped, statusOptions, typedArrestList as typedList } from './listSearch';
 import { identifierNotSearched, looksLikeIdentifier, safeNameTerm } from './searchTerm';
 import { formatWallClock } from './wallClock';
 import styles from './arrests.module.css';
@@ -40,8 +40,8 @@ const typingPauseMs = 300;
 
 export function ArrestListScreen({ params: inUrl }: { params: ArrestListParams }) {
   const navigate = useNavigate({ from: '/arrests' });
-  const typed = useTypedSearch<{ q: string }>(typedList);
-  const params: ArrestListParams = { ...inUrl, q: safeNameTerm(typed?.q) };
+  const typed = readArrestTyped(useTypedSearch(typedList));
+  const params: ArrestListParams = { ...inUrl, q: safeNameTerm(typed.q) };
   const user = useCurrentUser();
   const { data: settings, error: settingsError } = useAgencySettings();
   const { data, error, isFetching } = useQuery(arrestListQuery(params));

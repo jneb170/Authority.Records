@@ -93,6 +93,8 @@ export const newNameTypedSearch = z.object({
   dob: isoDate,
 });
 
+export const newNameTypedKeys = Object.keys(newNameTypedSearch.shape);
+
 /** The typed seed kept in a history entry, read back; none when there is none. */
 export const readNewNameTyped = (state: unknown) => newNameTypedSearch.catch({}).parse(state ?? {});
 

@@ -18,6 +18,14 @@ const date = z
 /** The list's key in the history entry's typed search (the suspect's name, `q`). */
 export const typedArrestList = 'arrests';
 
+/**
+ * The typed search, from the history entry's state: checked as the URL is, as state can come from an older version or
+ * a link (GetArrestsPageQueryValidator: a suspect at most 100 characters; longer would be a 400, so no filter).
+ */
+export const arrestTypedSearch = z.object({ q: text(100) });
+export const arrestTypedKeys = Object.keys(arrestTypedSearch.shape);
+export const readArrestTyped = (state: unknown) => arrestTypedSearch.catch({}).parse(state ?? {});
+
 export const arrestListSearch = z.object({
   from: date,
   to: date,

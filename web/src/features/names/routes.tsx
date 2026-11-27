@@ -4,7 +4,7 @@
 // (SSN, licence) is ever either: the URL is kept in browser history and proxy logs. A user who cannot read names gets "Page not found" on every one of them
 // (requireRead, layout/areas.ts), except the new-name form for a role that may create names without reading them.
 import { createRoute } from '@tanstack/react-router';
-import { useTypedSearch } from '../../components/typedSearch';
+import { dropTypedFromAddress, urlSearchWithout, useTypedSearch } from '../../components/typedSearch';
 import { signedInRoute } from '../../routes/base';
 import { creatable, readable } from './guards';
 import { NameCreateScreen } from './NameCreateScreen';
@@ -12,7 +12,9 @@ import { NameListScreen } from './NameListScreen';
 import { NameScreen } from './NameScreen';
 import {
   nameListSearch,
+  nameTypedKeys,
   newNameSearch,
+  newNameTypedKeys,
   readNameTyped,
   readNewNameTyped,
   typedNameList,
@@ -23,8 +25,11 @@ import {
 const list = createRoute({
   getParentRoute: () => signedInRoute,
   path: '/names',
-  beforeLoad: readable,
-  validateSearch: nameListSearch,
+  beforeLoad: (ctx) => {
+    readable(ctx);
+    dropTypedFromAddress(ctx.location, nameTypedKeys);
+  },
+  validateSearch: urlSearchWithout(nameListSearch, nameTypedKeys),
   component: function NameListRoute() {
     const search = list.useSearch();
     const typed = readNameTyped(useTypedSearch(typedNameList));
@@ -35,8 +40,11 @@ const list = createRoute({
 const create = createRoute({
   getParentRoute: () => signedInRoute,
   path: '/names/new',
-  beforeLoad: creatable,
-  validateSearch: newNameSearch,
+  beforeLoad: (ctx) => {
+    creatable(ctx);
+    dropTypedFromAddress(ctx.location, newNameTypedKeys);
+  },
+  validateSearch: urlSearchWithout(newNameSearch, newNameTypedKeys),
   component: function NewNameRoute() {
     const typed = readNewNameTyped(useTypedSearch(typedNewName));
     return <NameCreateScreen seed={{ ...create.useSearch(), ...typed }} />;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { arrestListSearch, statusOptions, withDefaults } from './listSearch';
+import { arrestListSearch, readArrestTyped, statusOptions, withDefaults } from './listSearch';
 import { identifierNotSearched, looksLikeIdentifier, looksLikeSsn, safeNameTerm } from './searchTerm';
 import { ageOn, formatWallClock, formatWallDate, toWallInput } from './wallClock';
 
@@ -18,6 +18,13 @@ describe('the arrest list in the URL', () => {
     expect(safeNameTerm('Smith')).toBe('Smith');
     expect(safeNameTerm('123-45-6789')).toBeUndefined();
     expect(safeNameTerm('DL 4455667')).toBeUndefined();
+  });
+
+  it('reads back a kept suspect search as text, and drops one longer than the server allows', () => {
+    expect(readArrestTyped({ q: 'Smith' }).q).toBe('Smith');
+    expect(readArrestTyped({ q: 12345 }).q).toBe('12345');
+    expect(readArrestTyped({ q: 'x'.repeat(101) }).q).toBeUndefined();
+    expect(readArrestTyped(undefined)).toEqual({});
   });
 
   it('offers the four statuses, and a value from the URL as typed', () => {

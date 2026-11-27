@@ -3,14 +3,20 @@
 // them too but an address is never in a URL (listSearch.ts). A user who cannot read locations (location.read not in their role) gets "Page not
 // found" on every one of them (requireRead, layout/areas.ts).
 import { createRoute } from '@tanstack/react-router';
-import { useTypedSearch } from '../../components/typedSearch';
+import { dropTypedFromAddress, urlSearchWithout, useTypedSearch } from '../../components/typedSearch';
 import { Permissions } from '../../auth/permissions';
 import { requireRead } from '../../layout/areas';
 import { signedInRoute } from '../../routes/base';
 import { LocationListScreen } from './LocationListScreen';
 import { LocationNewScreen } from './LocationNewScreen';
 import { LocationScreen } from './LocationScreen';
-import { locationListSearch, readLocationTyped, typedLocationList, withDefaults } from './listSearch';
+import {
+  locationListSearch,
+  locationTypedKeys,
+  readLocationTyped,
+  typedLocationList,
+  withDefaults,
+} from './listSearch';
 
 const readable = ({ context }: { context: { user: Parameters<typeof requireRead>[0] } }) =>
   requireRead(context.user, Permissions.locationRead);
@@ -18,8 +24,11 @@ const readable = ({ context }: { context: { user: Parameters<typeof requireRead>
 const list = createRoute({
   getParentRoute: () => signedInRoute,
   path: '/locations',
-  beforeLoad: readable,
-  validateSearch: locationListSearch,
+  beforeLoad: (ctx) => {
+    readable(ctx);
+    dropTypedFromAddress(ctx.location, locationTypedKeys);
+  },
+  validateSearch: urlSearchWithout(locationListSearch, locationTypedKeys),
   component: function LocationListRoute() {
     const typed = readLocationTyped(useTypedSearch(typedLocationList));
     return <LocationListScreen params={withDefaults({ ...list.useSearch(), ...typed })} />;

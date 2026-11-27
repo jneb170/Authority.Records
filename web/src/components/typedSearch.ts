@@ -2,7 +2,8 @@
 // proxy logs and the server's request logs keep it. The API takes it in a POST body (#342, `POST /…/search`), and a
 // list keeps it in its history entry's state instead of the URL, so Back and Forward still restore it, as the citation
 // list does (#365). Filters that are codes, the sort and the page stay in the URL.
-import { useMatch, useRouterState, type ParsedLocation } from '@tanstack/react-router';
+import { redirect, useMatch, useRouterState, type ParsedLocation } from '@tanstack/react-router';
+import type { z } from 'zod';
 
 /** One list's typed search fields (the list checks them again when it reads them back, as it does its URL). */
 export type TypedSearch = Readonly<Record<string, string | number | undefined>>;
@@ -56,3 +57,33 @@ export const typedSearchState =
     ...prev,
     typedSearch: { ...prev.typedSearch, [list]: values === undefined ? prev.typedSearch?.[list] : values },
   });
+
+/**
+ * A list route's `validateSearch`: its URL schema, with each typed field forced to undefined. The router merges what
+ * `validateSearch` returns into the address's raw search rather than replacing it, so a field the schema merely leaves
+ * out would still be read from an old bookmark or a hand-made link, unchecked, and carried into every later address.
+ */
+export const urlSearchWithout =
+  <S extends z.ZodType>(schema: S, typedKeys: readonly string[]) =>
+  (raw: Record<string, unknown>): z.infer<S> =>
+    ({
+      ...(schema.parse(raw) as object),
+      ...Object.fromEntries(typedKeys.map((k) => [k, undefined])),
+    }) as z.infer<S>;
+
+/**
+ * For a list route's `beforeLoad`: an address that carries a typed field (an old bookmark, a hand-made link) is
+ * replaced by the same page without it, so the text leaves the address bar and the history entry at once and is never
+ * searched. What was typed is not kept: it came from a URL, which is exactly where it must not be.
+ */
+export function dropTypedFromAddress(
+  location: { pathname: string; search: object } | undefined,
+  typedKeys: readonly string[],
+) {
+  if (!location) return;
+  const raw = location.search as Record<string, unknown>;
+  if (!typedKeys.some((k) => k in raw)) return;
+  const rest = Object.fromEntries(Object.entries(raw).filter(([k]) => !typedKeys.includes(k)));
+  // The page's own path, so its type is not one route's; the search is what the page already validates.
+  throw redirect({ to: location.pathname as never, search: rest as never, replace: true });
+}

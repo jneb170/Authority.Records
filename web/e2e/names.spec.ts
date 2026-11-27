@@ -40,6 +40,23 @@ test('search by part of a name, refine, and open the profile; Back restores the 
   noErrors();
 });
 
+test('an old address that carries a name is replaced by the list without it, and nothing is searched from it', async ({
+  page,
+}) => {
+  const noErrors = watchForErrors(page);
+  const bodies: string[] = [];
+  page.on('request', (r) => {
+    if (new URL(r.url()).pathname === '/api/v1/names/search') bodies.push(r.postData() ?? '');
+  });
+  await signInAsVisitor(page);
+  await page.goto('/app/names?q=Carter&ageMin=18');
+  await expect(page.getByRole('heading', { name: 'Recently added' })).toBeVisible();
+  await expect(page).not.toHaveURL(/Carter|ageMin/);
+  await expect(page.getByRole('searchbox', { name: /Part of a name/ })).toHaveValue('');
+  expect(bodies.filter((b) => b.includes('Carter'))).toEqual([]);
+  noErrors();
+});
+
 test('the results sort in the URL', async ({ page }) => {
   const noErrors = watchForErrors(page);
   await signInAsVisitor(page);
