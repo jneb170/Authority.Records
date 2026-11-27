@@ -46,15 +46,16 @@ public static class RolePermissions
             // Every agency permission another default role holds, but the restricted-access ones (RestrictedAccess): the
             // agency administrator gives users their roles, and may give only what they hold (D37).
             [RoleNames.Admin] = Set([.. Reads, .. Writes, .. Supervision, .. Administration, Permissions.NameMerge, Permissions.CaseWork, Permissions.RecordsExport,
-                Permissions.ProtectionOrderWrite]),
-            [RoleNames.Command] = Set([.. Reads, Permissions.AuditRead, Permissions.RecordsExport]),
+                Permissions.ProtectionOrderWrite, Permissions.RecordsPseudonym, Permissions.ReleaseRead, Permissions.ReleaseWrite]),
+            [RoleNames.Command] = Set([.. Reads, Permissions.AuditRead, Permissions.RecordsExport, Permissions.ReleaseRead]),
             [RoleNames.Supervisor] = Set([.. Reads, .. Writes, .. Supervision, Permissions.NameMerge, Permissions.CaseWork, Permissions.RecordsExport,
-                Permissions.ProtectionOrderWrite]),
+                Permissions.ProtectionOrderWrite, Permissions.RecordsPseudonym, Permissions.ReleaseRead, Permissions.ReleaseWrite]),
             [RoleNames.Officer] = Set([.. Reads, .. Writes, Permissions.CaseWork]),
-            [RoleNames.Investigator] = Set([.. Reads, .. Writes, Permissions.CaseWork]),
-            // Records processes vehicle releases (roadmap 1.9, D8).
+            [RoleNames.Investigator] = Set([.. Reads, .. Writes, Permissions.CaseWork, Permissions.RecordsPseudonym]),
+            // Records processes vehicle releases (roadmap 1.9, D8) and records releases (roadmap 1.19).
             [RoleNames.Records] = Set([.. Reads, .. Writes, Permissions.NameMerge, Permissions.IncidentClear, Permissions.RecordsExport,
-                Permissions.VehicleSupervise, Permissions.ProtectionOrderWrite, Permissions.ProtectionOrderConfidential]),
+                Permissions.VehicleSupervise, Permissions.ProtectionOrderWrite, Permissions.ProtectionOrderConfidential,
+                Permissions.RecordsPseudonym, Permissions.ReleaseRead, Permissions.ReleaseWrite, Permissions.ReleasePrepare, Permissions.ReleaseIssue]),
             [RoleNames.Dispatcher] = Set(Reads),
             [RoleNames.Analyst] = Set([.. Reads, Permissions.RecordsExport]),
         };
@@ -76,7 +77,12 @@ public static class RolePermissions
     /// user administration from restricted access (<c>UserRoleAssignmentRule</c>). A track that adds such a permission
     /// adds it here.
     /// </summary>
-    public static readonly IReadOnlySet<string> RestrictedAccess = Set(Permissions.ProtectionOrderConfidential);
+    public static readonly IReadOnlySet<string> RestrictedAccess = Set(
+        Permissions.ProtectionOrderConfidential,
+        // A duty kept apart from administration (roadmap 1.19): preparing a public copy is the records unit's work.
+        Permissions.ReleasePrepare,
+        // A duty kept apart from administration (roadmap 1.19): an issued copy has left the agency and cannot be recalled.
+        Permissions.ReleaseIssue);
 
     /// <summary>The permissions <paramref name="role"/> holds by default; none for an unknown role.</summary>
     public static IReadOnlySet<string> For(string role)
