@@ -344,6 +344,30 @@ tighten or loosen that.
   `/reopen` (audited under the pair), and `POST /names/duplicates/scan`, whose `FullScan` is the
   page's `false` (decision 3).
 
+## Persons on an incident (1.25 slice F)
+
+- **The routes** are the incident page's persons section (`ReportPersonService`):
+  `GET /incidents/{id}/persons` (`ReportPersonsDto`: the people by role with the report's copy of
+  each, and the people of the incident's linked arrests and citations), `POST` the same path with
+  `{ nameId, roleId }` (201 with the entry's id, or 200 with `linkedToExisting` for the same name
+  in the same role; no date of involvement, which the page never sends, so the age follows the
+  report's own date), `PUT .../{involvementId}` (the whole row: role, statement taken,
+  estimated age, description at the time; a role change answers the new entry's id),
+  `POST .../{involvementId}/refresh` and `DELETE .../{involvementId}`.
+- **No lock** in the commands: the report's links are records of their own. The page offers them
+  only while the user edits the incident, so over HTTP a person may change while another user
+  edits it, as the incident's property may; the review freeze still holds an approved or pending
+  report. The report's status rules are the commands': a voided or archived incident takes no
+  change, and a closed one keeps its copies (no refresh).
+- **The routes name the incident**, read first: one not there, or deleted (it has no persons
+  section), is a 404, and so is an entry that is not a person on it. A name or role the body
+  names that is not there is a 422 (`ForReferencedRecord`).
+- **`name.read`** for what comes from or copies the name record: a link without it is refused as
+  the name not being there (as an arrest's new name is), and a refresh with a 403. The list gives
+  such a reader the report's own copy of each person but no record number of the index (`null`),
+  no comparison with the record, and only the linked arrests and citations that have a copy of
+  their person, as an arrest's own answer does.
+
 ## Arrests: what a screen sends and reads (1.25 PR 8)
 
 - **Without `name.read`** an arrest (read, list, save answer) names the person in its own words:

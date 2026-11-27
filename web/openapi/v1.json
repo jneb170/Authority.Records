@@ -7050,6 +7050,45 @@
         ],
         "type": "object"
       },
+      "LinkPersonRequest": {
+        "properties": {
+          "nameId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "roleId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "nameId",
+          "roleId"
+        ],
+        "type": "object"
+      },
+      "LinkPersonResponse": {
+        "properties": {
+          "involvementId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "linkedToExisting": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "involvementId",
+          "linkedToExisting"
+        ],
+        "type": "object"
+      },
       "LinkPropertyRequest": {
         "properties": {
           "facts": {
@@ -7144,6 +7183,89 @@
         },
         "required": [
           "link"
+        ],
+        "type": "object"
+      },
+      "LinkedArresteeDto": {
+        "properties": {
+          "ageAtTime": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "date": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "dateOfBirth": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "nameId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nameRecordNumber": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "race": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "recordNum": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "recordType": {
+            "type": "string"
+          },
+          "sex": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "recordType",
+          "recordId",
+          "recordNumber",
+          "recordNum",
+          "date",
+          "nameId",
+          "nameRecordNumber",
+          "displayName",
+          "dateOfBirth",
+          "ageAtTime",
+          "sex",
+          "race"
         ],
         "type": "object"
       },
@@ -14151,6 +14273,290 @@
         ],
         "type": "object"
       },
+      "ReportPersonDto": {
+        "properties": {
+          "ageAtTime": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "descriptionAtTime": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "estimatedAgeHigh": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "estimatedAgeLow": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "involvedOn": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "involvementId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "linkedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "nameId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "nameRecordDeleted": {
+            "type": "boolean"
+          },
+          "nameRecordDiffers": {
+            "type": "boolean"
+          },
+          "nameRecordNumber": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "roleId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "roleLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "roleValue": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sequenceNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "snapshot": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReportPersonSnapshotDto"
+              }
+            ]
+          },
+          "statementTaken": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        },
+        "required": [
+          "involvementId",
+          "nameId",
+          "nameRecordNumber",
+          "nameRecordDeleted",
+          "roleId",
+          "roleValue",
+          "roleLabel",
+          "sequenceNumber",
+          "involvedOn",
+          "snapshot",
+          "ageAtTime",
+          "statementTaken",
+          "estimatedAgeLow",
+          "estimatedAgeHigh",
+          "descriptionAtTime",
+          "nameRecordDiffers",
+          "linkedAtUtc"
+        ],
+        "type": "object"
+      },
+      "ReportPersonSnapshotDto": {
+        "properties": {
+          "address": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "capturedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "dateOfBirth": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "ethnicity": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "eyeColor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "firstName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "hairColor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "heightInches": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "isUnidentified": {
+            "type": "boolean"
+          },
+          "lastOrBusinessName": {
+            "type": "string"
+          },
+          "middleName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nameType": {
+            "type": "string"
+          },
+          "phone": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "phoneExtension": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "race": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sex": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "skinTone": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sourceNameRecordNumber": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "suffix": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "weightLbs": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "nameType",
+          "displayName",
+          "lastOrBusinessName",
+          "firstName",
+          "middleName",
+          "suffix",
+          "sex",
+          "race",
+          "ethnicity",
+          "dateOfBirth",
+          "heightInches",
+          "weightLbs",
+          "hairColor",
+          "eyeColor",
+          "skinTone",
+          "isUnidentified",
+          "address",
+          "phone",
+          "phoneExtension",
+          "sourceNameRecordNumber",
+          "capturedAtUtc"
+        ],
+        "type": "object"
+      },
+      "ReportPersonsDto": {
+        "properties": {
+          "arrestees": {
+            "items": {
+              "$ref": "#/components/schemas/LinkedArresteeDto"
+            },
+            "type": "array"
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/ReportPersonDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "people",
+          "arrestees"
+        ],
+        "type": "object"
+      },
       "ReportPropertyDrugLineDto": {
         "properties": {
           "drugTypeCode": {
@@ -16330,6 +16736,51 @@
         },
         "required": [
           "details"
+        ],
+        "type": "object"
+      },
+      "UpdateReportPersonRequest": {
+        "properties": {
+          "descriptionAtTime": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "estimatedAgeHigh": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "estimatedAgeLow": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "roleId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "statementTaken": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        },
+        "required": [
+          "roleId",
+          "statementTaken",
+          "estimatedAgeLow",
+          "estimatedAgeHigh",
+          "descriptionAtTime"
         ],
         "type": "object"
       },
@@ -21579,6 +22030,204 @@
           }
         },
         "summary": "Open a draft incident",
+        "tags": [
+          "Incidents"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/persons": {
+      "get": {
+        "description": "people are linked to the report in a role (roles of the agency's NameInvolvementRole picklist); snapshot is the report's copy of the person, and nameRecordDiffers says the name record has changed since. arrestees are read from the incident's linked arrests and citations of your agency that you may read.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportPersonsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The people on the incident, by role then number, with the report's copy of each, and its linked arrests' and citations' people",
+        "tags": [
+          "Incidents"
+        ]
+      },
+      "post": {
+        "description": "Needs name.read: the report copies the name record's details. The same name in the same role again is a 200 with the existing entry's id and linkedToExisting. The person's age is reckoned on the report's own date, as on the page. A name or role in the body that is not there is a 422. Refused on a voided or archived incident.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkPersonRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkPersonResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkPersonResponse"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Put a person from the name index on the incident in a role; 201 with the entry's id",
+        "tags": [
+          "Incidents"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/persons/{involvementId}": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "involvementId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Take the person off the incident (kept as history); the number is not reused",
+        "tags": [
+          "Incidents"
+        ]
+      },
+      "put": {
+        "description": "Replaces every field, as the page's row does. A role change moves the person, with the rest, to a new entry in the new role with the next number (a new id); otherwise the id is kept.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "involvementId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateReportPersonRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvolvementIdResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Save the person's row: role, statement taken, estimated age and the description at the time; 200 with the entry's id",
+        "tags": [
+          "Incidents"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/persons/{involvementId}/refresh": {
+      "post": {
+        "description": "Needs name.read. Refused once the incident is closed or archived (it keeps what it said), and when the name record was deleted.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "involvementId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Replace the report's copy of the person with the name record as it is now",
         "tags": [
           "Incidents"
         ]
