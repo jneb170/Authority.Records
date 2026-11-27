@@ -61,7 +61,13 @@ public sealed class UpdateProtectionOrderHandler : IRequestHandler<UpdateProtect
             : request.Details;
         var (details, typeValue) = await ProtectionOrderRules.ResolveAsync(_db, _tenant, agency, input, order, cancellationToken);
 
+        var withheld = order.SnapshotWithheldAddresses();
         order.Update(details, _modification, agency.Today(DateTime.UtcNow));
+        // Removing the protected person whose address it is would show that address to every reader of the order:
+        // refused, so no correction made without the confidential details turns a victim's address into a public one
+        // (D11). Nothing is saved: the context is this handler's own.
+        if (order.ShowsWithheldSince(withheld))
+            throw Domain.Entities.ProtectionOrder.Invalid(ProtectionOrderRules.WithheldAddressShownMessage);
         order.SetRestrainedPersonIsJuvenile(await ProtectionOrderRules.RestrainedPersonIsJuvenileAsync(_db, agency, order, cancellationToken));
         await _db.SaveChangesAsync(cancellationToken);
 

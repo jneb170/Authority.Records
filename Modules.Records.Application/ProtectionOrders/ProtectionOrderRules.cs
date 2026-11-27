@@ -16,6 +16,12 @@ internal static class ProtectionOrderRules
 
     /// <summary>The refusal of another order a request names (superseding, related) that the caller cannot see.</summary>
     public const string OtherOrderNotFoundMessage = "The other protection order was not found.";
+
+    /// <summary>The refusal of a correction that would show a protected person's address to every reader (D11).</summary>
+    public const string WithheldAddressShownMessage =
+        "This correction removes a protected person whose address is on the order (the restrained person's address, or "
+        + "a place of service), so every reader would then see it. Keep them on the order until their address is "
+        + "recorded for the person who replaces them, or merge their duplicate name records instead.";
     private const string ForbiddenMessage = "You don't have permission to do this.";
 
     /// <summary>
