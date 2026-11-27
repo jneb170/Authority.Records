@@ -190,7 +190,7 @@ public sealed class ProtectionOrderApiTests(ApiTestHost host) : IClassFixture<Ap
         Assert.Equal(HttpStatusCode.OK, (await adminClient.PutAsync($"/api/v1/modules/{ModuleCatalog.ProtectionOrders}",
             new { enabled = false, expectedVersion = 0 })).StatusCode);
 
-        // The module's permissions are gone: 403 as for a role without them, with nothing of the order in the body.
+        // The module is switched off: 403 (`module-switched-off`), with nothing of the order in the body.
         foreach (var answer in new[]
         {
             await clerk.GetAsync($"/api/v1/protection-orders/{id}"),

@@ -163,6 +163,9 @@ public sealed class OrganizationApiTests(ApiTestHost host) : IClassFixture<ApiTe
         await FieldAsync(await admin.PostAsync($"/api/v1/personnel/{officer.UserId}/assignments",
             new { unitId = unit, position = Member, kind = Primary }), "startsOn");
         await FieldAsync(await admin.PostAsync("/api/v1/shifts", new { name = "Odd", startsAt = "06:00:00" }), "endsAt");
+        // A time that is not a time of day is a field error, not an unreadable body (QA).
+        await FieldAsync(await admin.PostAsync("/api/v1/shifts", new { name = "Odd", startsAt = "25:00", endsAt = "06:00" }), "startsAt");
+        await FieldAsync(await admin.PostAsync("/api/v1/shifts", new { name = "Odd", startsAt = "06:00", endsAt = "six" }), "endsAt");
         await FieldAsync(await admin.PutAsync($"/api/v1/modules/{ModuleCatalog.Arrests}/units", new { limited = true, expectedVersion = 0 }), "UnitIds");
         await FieldAsync(await admin.PutAsync($"/api/v1/records/vehicles/{Guid.NewGuid()}/owning-unit", new { unitId = unit }), "RecordType");
         await FieldAsync(await admin.PutAsync($"/api/v1/records/incidents/{Guid.NewGuid()}/owning-unit", new { unitId = Guid.Empty }), "UnitId");
@@ -408,6 +411,27 @@ public sealed class OrganizationApiTests(ApiTestHost host) : IClassFixture<ApiTe
     }
 
     [Fact]
+    public async Task AShiftsTimes_AsTheApiWritesThem_CanBeSentBackUnchanged()
+    {
+        var (_, admin) = await NewAgencyAsync();
+        using var adminScope = admin;
+        // A one-digit hour, and a time with a fraction, which is how the API writes a TimeOnly that has one.
+        var id = (await JsonAsync(await admin.PostAsync("/api/v1/shifts",
+            new { name = "Early", startsAt = "7:00", endsAt = "15:30:00.5000000" }), HttpStatusCode.Created)).GetProperty("id").GetGuid();
+
+        var shift = (await JsonAsync(await admin.GetAsync("/api/v1/shifts"))).EnumerateArray()
+            .Single(s => s.GetProperty("id").GetGuid() == id);
+        Assert.Equal("07:00:00", shift.GetProperty("startsAt").GetString());
+        await JsonAsync(await admin.PutAsync($"/api/v1/shifts/{id}", new
+        {
+            name = "Early",
+            startsAt = shift.GetProperty("startsAt").GetString(),
+            endsAt = shift.GetProperty("endsAt").GetString(),
+            expectedVersion = shift.GetProperty("version").GetInt64(),
+        }));
+    }
+
+    [Fact]
     public async Task AModuleLimitedToAUnit_IsRefusedToEveryoneElse_UntilTheLimitIsLifted()
     {
         var (agency, admin) = await NewAgencyAsync();
@@ -429,8 +453,10 @@ public sealed class OrganizationApiTests(ApiTestHost host) : IClassFixture<ApiTe
         {
             Assert.Equal(HttpStatusCode.OK, (await insideClient.GetAsync("/api/v1/incidents")).StatusCode);
             Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(await outsideClient.GetAsync("/api/v1/incidents"), HttpStatusCode.Forbidden)));
-            var permissions = (await JsonAsync(await outsideClient.GetAsync("/api/v1/auth/me"))).GetProperty("permissions")
-                .EnumerateArray().Select(p => p.GetString()).ToList();
+            var me = await JsonAsync(await outsideClient.GetAsync("/api/v1/auth/me"));
+            var permissions = me.GetProperty("permissions").EnumerateArray().Select(p => p.GetString()).ToList();
+            // Limited to units, not switched off: the refusal stays forbidden and the module is not listed as off (1.3).
+            Assert.Empty(me.GetProperty("switchedOffModules").EnumerateArray());
             Assert.DoesNotContain(Permissions.IncidentRead, permissions);
             Assert.DoesNotContain(Permissions.CaseRead, permissions); // cases depend on incidents
             Assert.Contains(Permissions.ArrestRead, permissions);

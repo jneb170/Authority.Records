@@ -227,6 +227,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1.24 | Administrative modules: personnel, equipment, fleet, permits, civil process | 1 | L each | 2 | Not built |
 | 1.25 | Authenticated HTTP API over the MediatR requests | 1 | L | 4 | In progress: sign-in, incidents with their lifecycle and report review, narratives, arrests, citations, names, locations, property (1.10), protection orders (1.18), lock takeover, record versions, lookups, map settings, user names |
 | 1.26 | Agency configuration and setup: settings catalog with defaults, new-agency setup, export and import | 1 | L | 5 | Key and value settings, editable picklists |
+| 1.27 | Victim pseudonyms on internal records (CCP ch. 58): a statutory duty not yet met | 1 | L | 5 | Pseudonyms recorded and substituted in release copies, prints and exports (1.19); internal screens show both names |
 | 1G.1 | NCIC, TCIC and TLETS queries | 1G | XL | 5 | Not built |
 | 1G.2 | CAD interface | 1G | L per vendor | 5 | `CFSNum` field only |
 | 1G.3 | Texas NIBRS certification with DPS | 1G | XL | 5 | Not started |
@@ -900,6 +901,38 @@ today's key and value list into the base for the
 **Done when.** A new agency can be set up using only defaults and start entering reports;
 every existing setting appears in the catalog with its default; and exporting one
 agency's configuration and importing it into another gives identical settings.
+
+### 1.27 Victim pseudonyms on internal records (CCP ch. 58)
+
+Effort L · Value 5 · Status: **a statutory duty not yet met.** 1.19 records a victim's pseudonym and substitutes it on every release copy, print and export; internal screens show the true name with the pseudonym beside it (1.19 spec, D26) · Depends on: 1.19
+
+**Why.** For a victim of a sex offense, stalking, invasive visual recording or indecent
+assault, or trafficking who returns the pseudonym form, the agency must "remove the victim's
+name and substitute the pseudonym for the name on all reports, files, and records in the
+agency's possession" (Code Crim. Proc. arts. 58.103(d)(1), 58.153(c)(1), 58.253(c)(1); read
+2026-11-27). Only family violence is narrower: art. 58.208 does not require a political
+subdivision to use the pseudonym in a record not intended for distribution to the public and
+not the subject of a Chapter 552 request. Disclosing the name, address or phone of such a
+victim to someone not assisting in the investigation or prosecution is an offense (58.107,
+58.156, 58.256).
+
+**Scope.**
+- Substitute the pseudonym on internal screens for subchapters C, D and F, enforced in the
+  queries rather than the screens: the report's persons (`GetReportPersonsQuery`), the name
+  profile's involvements, name search and its counts, the relationships graph, the case filing
+  packet, protection orders, property owners, linked arrests and citations, and the audit
+  trail's subjects. A withheld involvement is shown as withheld, never as none, and no person
+  row carries an id that resolves to the true name.
+- Who may see the true name: those assisting the investigation and the records unit, as a
+  permission, with every view of it audited.
+- Free text (narratives, supplements, descriptions) that already holds the true name: the
+  release workbench's mandatory spans are the starting point, but internal text needs its own
+  review and correction flow.
+- One test per path.
+
+**Done when.** No internal screen, list, search, export, print or audit view shows a
+pseudonym victim's true name to a user without the permission, on the incident or on any
+record linked to it.
 
 ## Tier 1G: Standard, but gated by an outside party
 
