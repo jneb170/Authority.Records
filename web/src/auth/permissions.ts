@@ -10,6 +10,8 @@ export const Permissions = {
   incidentVoid: 'incident.void',
   incidentApprove: 'incident.approve',
   caseRead: 'case.read',
+  caseWork: 'case.work',
+  caseSupervise: 'case.supervise',
   arrestRead: 'arrest.read',
   arrestWrite: 'arrest.write',
   arrestDelete: 'arrest.delete',
