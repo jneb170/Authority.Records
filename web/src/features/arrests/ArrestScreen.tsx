@@ -245,7 +245,8 @@ function ArrestEditor({
   // edits (formRefresh.ts). Only a new read resets; a change in what is staged does not, so a 204's cleared snapshot
   // is not replaced by the read before the save.
   // Paused while this screen's own save is out: its answer lands in the cache before it has finished, and a refresh
-  // then would end the form's submitting state and offer Save again (formRefresh.ts).
+  // then would end the form's submitting state and offer Save again (formRefresh.ts). The hook does not gate the
+  // buttons: Save, Release and their keys wait for `saving` as well as `isSubmitting`.
   const [saving, setSaving] = useState(false);
   useRefreshFromRead(form, defaults, { paused: saving });
   // The version the edit began from (record versions, #278): it follows each read until the first change, typed or
@@ -549,8 +550,8 @@ function ArrestEditor({
     new: mayWrite && !editing ? () => void navigate({ to: '/arrests/new', search: {} }) : undefined,
     // Also while someone else holds the lock: the server's refusal names them and says whether a take-over is offered.
     modify: mayModify && !editing && !lock.takenOver ? () => void lock.startEditing() : undefined,
-    save: editing && !formState.isSubmitting ? () => void submit() : undefined,
-    release: editing && !formState.isSubmitting ? () => void release() : undefined,
+    save: editing && !formState.isSubmitting && !saving ? () => void submit() : undefined,
+    release: editing && !formState.isSubmitting && !saving ? () => void release() : undefined,
   });
 
   // Leaving with unsaved edits asks first, also after the lock lapsed or was lost (the values wait for Modify again).
@@ -744,7 +745,7 @@ function ArrestEditor({
         lock={lock}
         holder={holder}
         canEdit={mayModify}
-        isSaving={formState.isSubmitting}
+        isSaving={formState.isSubmitting || saving}
         onRelease={() => void release()}
         shortcuts={{
           modify: showBinding(bindings?.modify),
