@@ -103,6 +103,15 @@ public sealed class ApiProblemsTests
     }
 
     [Fact]
+    public void PropertyItemNotFound_Is404InTheJurisdiction()
+    {
+        var missing = Assert.IsType<ProblemHttpResult>(ApiProblems.ForException(ThrownByTheApplication("Property item not found.")));
+
+        Assert.Equal(StatusCodes.Status404NotFound, missing.StatusCode);
+        Assert.Equal("No property item with that id exists in your jurisdiction.", missing.ProblemDetails.Detail);
+    }
+
+    [Fact]
     public void FrameworkInvalidOperation_AndAnythingElse_AreServerErrors()
     {
         InvalidOperationException framework;

@@ -118,6 +118,17 @@ export const arrestNarrativesQuery = (id: string) =>
 export const saveArrest = (id: string, body: UpdateArrestRequest) =>
   unwrap(() => api.PUT('/api/v1/arrests/{id}', { params: { path: { id } }, body })) as Promise<Arrest | undefined>;
 
+/** The incident a new arrest starts from (?incident=), for its number and record number. Needs incident.read. */
+export const fromIncidentQuery = (id: string) =>
+  queryOptions({
+    queryKey: ['incidents', 'detail', id],
+    queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/incidents/{id}', { signal, params: { path: { id } } })),
+  });
+
+/** The create: 201 with the arrest, or only { recordNumber } for a role that may create but not read arrests. */
+export const postArrest = (body: components['schemas']['CreateArrestRequest']) =>
+  unwrap(() => api.POST('/api/v1/arrests', { body })) as Promise<Arrest | { recordNumber: number }>;
+
 export const arrestLockRoutes = (id: string) => ({
   acquire: () => unwrap(() => api.POST('/api/v1/arrests/{id}/lock', { params: { path: { id } } })),
   renew: () => unwrap(() => api.POST('/api/v1/arrests/{id}/lock/renew', { params: { path: { id } } })),

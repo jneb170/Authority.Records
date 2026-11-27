@@ -119,6 +119,46 @@ public static class NibrsRules
         new("557", E, "Offender", "DE 4, DE 36", "An incident cleared exceptionally cannot have only the unknown offender (00)."),
         new("558", E, "Offender", "DE 4, DE 37-39", "An incident cleared exceptionally needs an offender with known age, sex and race."),
         new("559", E, "Offender", "DE 6, 37-39", "A justifiable homicide needs at least one offender with known age, sex and race."),
+
+        // Charges (roadmap 1.2, specification section 2A).
+        new("RMS-008", W, "Offense", "DE 3, 6", "A linked charge was not in effect on the incident date.", Rms),
+
+        // Arrestee Segment (roadmap 1.2).
+        new("071", E, "Arrestee", "DE 4, 5, 42", "An arrestee cannot be arrested on or before the exceptional clearance date."),
+        new("601", E, "Arrestee", "DE 43, 45, 46, 47, 48, 49", "A mandatory arrestee field is blank."),
+        new("605", E, "Arrestee", "DE 42", "The arrest date cannot be after today."),
+        new("617", E, "Arrestee", "DE 41", "The arrest transaction number uses only A-Z, 0-9 and hyphens."),
+        new("652", E, "Arrestee", "DE 47, 52", "The disposition is required for an arrestee under 18."),
+        new("653", E, "Arrestee", "DE 47, 52", "The disposition is entered only for an arrestee under 18."),
+        new("656", E, "Arrestee", "DE 36, Segment 6", "An incident cannot have more arrestees than offenders, or arrestees with only the unknown offender."),
+        new("665", E, "Arrestee", "DE 3, 42", "The arrest date cannot be earlier than the incident date."),
+        new("669", E, "Arrestee", "DE 6", "A justifiable homicide cannot have arrestees."),
+        new("1601", W, "Arrestee", "DE 47", "An arrestee under 3 may be a sequence number entered as an age."),
+        new("1608", W, "Arrestee", "DE 45, 47", "Driving under the influence with an arrestee under 13."),
+        new("1609", W, "Arrestee", "DE 45, 47", "Homicide, rape or robbery with an arrestee under 11."),
+        new("1610", W, "Arrestee", "DE 7", "An incident whose offenses are all unfounded should have no arrestee."),
+        new("1640", W, "Arrestee", "DE 47, 52", "An age range spanning 18 with a juvenile average and no disposition."),
+        new("1641", W, "Arrestee", "DE 47", "Age 99 means over 98, not unknown."),
+        new("1651", W, "Arrestee", "DE 47", "An age range of 01 to 98 or 99 says nothing."),
+        new("RMS-002", E, "Arrestee", "DE 41", "The arrest transaction number is at most 12 characters.", Rms),
+        new("RMS-004", W, "Arrestee", "Segment 6", "A linked arrest or citation is not reported until it is opened or issued.", Rms),
+        new("RMS-005", W, "Arrestee", "DE 45", "Records reported as one apprehension have different arrest offenses: the primary record's is reported.", Rms),
+        new("RMS-006", W, "Arrestee", "Segment 6, 7", "Several records are reported as one apprehension of the same person.", Rms),
+        new("RMS-007", E, "Arrestee", "DE 41", "Another arrest or citation of the agency gives the same arrest transaction number.", Rms),
+
+        // Group B Arrest Report Segment (roadmap 1.2).
+        new("088", E, "Group B", "DE 2, 41", "A Group B arrest transaction number cannot equal an incident number of the agency."),
+        new("701", E, "Group B", "DE 1, 43, 45, 46, 47, 48, 49", "A mandatory Group B arrest field is blank."),
+        new("705", E, "Group B", "DE 42", "The arrest date cannot be after today."),
+        new("717", E, "Group B", "DE 41", "The arrest transaction number uses only A-Z, 0-9 and hyphens."),
+        new("752", E, "Group B", "DE 47, 52", "The disposition is required for an arrestee under 18."),
+        new("753", E, "Group B", "DE 47, 52", "The disposition is entered only for an arrestee under 18."),
+        new("1701", W, "Group B", "DE 47", "An arrestee under 3 may be a sequence number entered as an age."),
+        new("1708", W, "Group B", "DE 45, 47", "Driving under the influence with an arrestee under 13."),
+        new("1740", W, "Group B", "DE 47, 52", "An age range spanning 18 with a juvenile average and no disposition."),
+        new("1741", W, "Group B", "DE 47", "Age 99 means over 98, not unknown."),
+        new("1751", W, "Group B", "DE 47", "An age range of 01 to 98 or 99 says nothing."),
+        new("RMS-003", W, "Group B", "DE 45, Segment 6", "The arrest offense is Group A, but no linked incident reports a Group A offense yet.", Rms),
     ];
 
     private static readonly Dictionary<string, NibrsRule> ByNumber = All.ToDictionary(r => r.Number);

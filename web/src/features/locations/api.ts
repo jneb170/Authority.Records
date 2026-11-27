@@ -7,6 +7,7 @@ import type { components } from '../../api/schema.gen';
 export type Location = components['schemas']['LocationDto'];
 export type LocationsPage = components['schemas']['PagedResultOfLocationDto'];
 export type LocationRequest = components['schemas']['LocationRequest'];
+export type UpdateLocationRequest = components['schemas']['UpdateLocationRequest'];
 export type PicklistItem = components['schemas']['PicklistItemDto'];
 
 /** The list's filters, sort and page, as they appear in the URL (see routes.tsx). */
@@ -104,7 +105,7 @@ export const createLocation = async (body: LocationRequest) => {
   return { location: isLocation(created) ? created : undefined, recordNumber };
 };
 
-export const saveLocation = async (id: string, body: LocationRequest) => {
+export const saveLocation = async (id: string, body: UpdateLocationRequest) => {
   const saved: unknown = await unwrap(() => api.PUT('/api/v1/locations/{id}', { params: { path: { id } }, body }));
   return isLocation(saved) ? saved : undefined;
 };
@@ -114,4 +115,56 @@ export const locationLockRoutes = (id: string) => ({
   renew: () => unwrap(() => api.POST('/api/v1/locations/{id}/lock/renew', { params: { path: { id } } })),
   release: () => unwrap(() => api.DELETE('/api/v1/locations/{id}/lock', { params: { path: { id } } })),
   releaseUrl: `/api/v1/locations/${encodeURIComponent(id)}/lock`,
+});
+
+/** Soft delete (needs location.delete; refused while another user holds the lock). The location then reads as 404. */
+export const deleteLocation = (id: string) =>
+  unwrap(() => api.DELETE('/api/v1/locations/{id}', { params: { path: { id } } }));
+
+/** Undo a delete (location.delete). Answers the restored location. */
+export const restoreLocation = (id: string) =>
+  unwrap(() => api.POST('/api/v1/locations/{id}/restore', { params: { path: { id } } }));
+
+const sortedIds = (ids: readonly (string | null | undefined)[]) =>
+  [...new Set(ids.filter((id): id is string => Boolean(id)))].sort();
+
+/**
+ * Users' display names by id (GET /api/v1/users/display-names, records.read; names only, the jurisdiction's users).
+ * Ids it does not know are left out, so a caller shows its neutral wording for them.
+ */
+export const displayNamesQuery = (ids: readonly (string | null | undefined)[]) => {
+  const wanted = sortedIds(ids).slice(0, 100);
+  return queryOptions({
+    queryKey: ['users', 'display-names', wanted] as const,
+    queryFn: ({ signal }) =>
+      unwrap(() => api.GET('/api/v1/users/display-names', { signal, params: { query: { ids: wanted } } })),
+    enabled: wanted.length > 0,
+    staleTime: 5 * 60_000,
+  });
+};
+
+/**
+ * Picklist items' labels by id, retired items and other agencies' items in the jurisdiction included
+ * (GET /api/v1/picklist-items, picklist.read): the labels for ids the agency's own active list does not have.
+ */
+export const picklistLabelsQuery = (ids: readonly (string | null | undefined)[]) => {
+  const wanted = sortedIds(ids);
+  return queryOptions({
+    queryKey: ['picklists', 'labels', wanted] as const,
+    queryFn: ({ signal }) =>
+      unwrap(() => api.GET('/api/v1/picklist-items', { signal, params: { query: { ids: wanted } } })),
+    enabled: wanted.length > 0,
+    staleTime: 10 * 60_000,
+  });
+};
+
+/**
+ * The jurisdiction's Google Maps browser key (null when it has none) and the agency's map start point
+ * (GET /api/v1/locations/map-settings, location.read). Served only to location readers, unlike /agency/settings.
+ */
+export const mapSettingsQuery = queryOptions({
+  // Not under locationKeys.all: saving or locking a location must not refetch the map settings.
+  queryKey: ['map-settings'] as const,
+  queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/locations/map-settings', { signal })),
+  staleTime: 10 * 60_000,
 });

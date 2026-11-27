@@ -67,6 +67,13 @@ public sealed class GetCitationsPageHandler : IRequestHandler<GetCitationsPageQu
         return new PagedResult<CitationDto>(dtos, totalCount, pageNumber, request.PageSize);
     }
 
+    /// <remarks>
+    /// The issue date sorts by the instant, computed from the wall-clock column: less its stored #134 offset, which is
+    /// <c>IssuedAtUtc</c> (the citation keeps the two naming the same instant), or moved by the agency's offset on a
+    /// row the backfill has not reached. Coalescing <c>IssuedAtUtc</c> with the wall-clock column instead puts
+    /// timestamp with and without time zone in one expression, which PostgreSQL refuses (roadmap 1.6D). The one
+    /// difference: a time saved before #134 inside a spring-forward gap keeps its wall clock and sorts an hour early.
+    /// </remarks>
     private static IOrderedQueryable<CitationReadModel> Sort(IQueryable<CitationReadModel> query, string field, bool descending, double legacyUtcShiftMinutes)
     {
         IOrderedQueryable<CitationReadModel> ordered = (field, descending) switch
@@ -75,8 +82,8 @@ public sealed class GetCitationsPageHandler : IRequestHandler<GetCitationsPageQu
             (CitationListSortFields.CitationNum, true)  => query.OrderByDescending(c => c.CitationNum),
             (CitationListSortFields.Description, false) => query.OrderBy(c => c.Description),
             (CitationListSortFields.Description, true)  => query.OrderByDescending(c => c.Description),
-            (CitationListSortFields.IssueDate,   false) => query.OrderBy(c => c.IssuedAtUtc ?? c.IssueDate.AddMinutes(legacyUtcShiftMinutes)),
-            (CitationListSortFields.IssueDate,   true)  => query.OrderByDescending(c => c.IssuedAtUtc ?? c.IssueDate.AddMinutes(legacyUtcShiftMinutes)),
+            (CitationListSortFields.IssueDate,   false) => query.OrderBy(c => c.IssueDate.AddMinutes(c.IssuedAtOffsetMinutes != null ? -c.IssuedAtOffsetMinutes.Value : legacyUtcShiftMinutes)),
+            (CitationListSortFields.IssueDate,   true)  => query.OrderByDescending(c => c.IssueDate.AddMinutes(c.IssuedAtOffsetMinutes != null ? -c.IssuedAtOffsetMinutes.Value : legacyUtcShiftMinutes)),
             (CitationListSortFields.Issued,      false) => query.OrderBy(c => c.IsIssued),
             (CitationListSortFields.Issued,      true)  => query.OrderByDescending(c => c.IsIssued),
             (_,                                  false) => query.OrderBy(c => c.RecordNumber),

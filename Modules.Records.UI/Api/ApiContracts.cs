@@ -5,12 +5,22 @@ using System.Text.RegularExpressions;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Configurations.Transfer;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.Incidents.Queries.FindPossibleDuplicateIncidents;
+using Modules.Records.Application.Involvements.Commands.LinkPropertyInvolvement;
+using Modules.Records.Application.Involvements.Commands.UpdateInvolvement;
+using Modules.Records.Application.Involvements.Commands.UpdatePropertyInvolvement;
+using Modules.Records.Application.Involvements.ReportProperty;
 using Modules.Records.Application.Locations.Commands.CreateLocation;
 using Modules.Records.Application.Locations.Commands.UpdateLocationDetails;
 using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Application.Names.Commands.UpdateNameDetails;
 using Modules.Records.Application.Names.Queries.FindNameMatches;
+using Modules.Records.Application.PropertyItems;
+using Modules.Records.Application.PropertyItems.Commands.UpdatePropertyItemDetails;
+using Modules.Records.Application.PropertyItems.Queries.SearchPropertyBySerial;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.ValueObjects;
 
 namespace Modules.Records.UI.Api;
@@ -639,3 +649,90 @@ public sealed record ImportConfigurationRequest(
     public ImportAgencyConfigurationCommand ToCommand() =>
         new(Document!, Sections ?? Document?.Sections ?? [], BaseFingerprint ?? string.Empty, ChangeStateAndTimeZone);
 }
+
+/// <summary>
+/// A save of a property item (roadmap 1.10), sent while holding its lock when someone else may hold it. Like every
+/// save it replaces every field of <see cref="Details"/>: a field left out is cleared (<c>serialNumberState</c> left
+/// out is <c>Unknown</c>), and <c>isIdentifiable</c> is required, as on a create. Errors are keyed
+/// <c>Details.SerialNumber</c>, as the body nests them.
+/// </summary>
+public sealed record UpdatePropertyItemRequest(PropertyItemDetailsInput? Details)
+{
+    // Details left out: the command's validator answers it, keyed Details.
+    public UpdatePropertyItemDetailsCommand ToCommand(Guid propertyItemId) => new(propertyItemId, Details!);
+
+    // The serial and owner-applied numbers stay out of logs.
+    public override string ToString() => nameof(UpdatePropertyItemRequest);
+}
+
+/// <summary>
+/// A search of the property index by part of a serial or owner-applied number (a partly legible serial). Sent in a
+/// POST body because a number never travels in a URL. <see cref="Fragment"/> needs at least 4 letters and digits.
+/// </summary>
+/// <param name="Page">1-based. A page past the last returns the last page.</param>
+/// <param name="PageSize">Rows per page, 1 to <see cref="ListPaging.MaxPageSize"/>.</param>
+public sealed record PropertySerialSearchRequest(string? Fragment, int? Page = null, int? PageSize = null)
+{
+    public SearchPropertyBySerialQuery ToQuery() => new(Fragment ?? string.Empty, Page ?? 1, PageSize ?? ListPaging.DefaultPageSize);
+
+    // The fragment stays out of logs.
+    public override string ToString() => $"{nameof(PropertySerialSearchRequest)} {{ Page = {Page} }}";
+}
+
+/// <summary>
+/// A property item put on a report in a role (the agency's <c>PropertyInvolvementRole</c> picklist: stolen, recovered,
+/// seized ...), with what the report says about it. <see cref="InvolvedOn"/> is the date of the loss, seizure or find,
+/// a calendar date (<c>2026-11-20</c>); for a recovery it is the date recovered, and required. The report is the route's.
+/// </summary>
+public sealed record LinkPropertyRequest(
+    Guid? PropertyItemId,
+    Guid? RoleId,
+    [property: JsonConverter(typeof(CalendarDateJsonConverter))] DateTime? InvolvedOn = null,
+    ReportPropertyFactsInput? Facts = null)
+{
+    public LinkPropertyInvolvementCommand ToCommand(string ownerType, Guid ownerId) => new(
+        ownerType, ownerId, PropertyItemId ?? Guid.Empty, RoleId ?? Guid.Empty, InvolvedOn, Facts);
+
+    // The remarks and value stay out of logs.
+    public override string ToString() => $"{nameof(LinkPropertyRequest)} {{ PropertyItemId = {PropertyItemId}, RoleId = {RoleId} }}";
+}
+
+/// <summary>
+/// A save of what a report says about a property item: quantity, total value or unknown, whose estimate, where, the
+/// owner, remarks and drug lines. Like every save it replaces all of <see cref="Facts"/>, drug lines included: a fact
+/// left out is cleared. <see cref="Facts"/> itself is required (a 400 keyed <c>Facts</c>), so a body that sends the
+/// facts flat clears nothing. Errors are keyed <c>Facts.Value</c>, as the body nests them.
+/// </summary>
+public sealed record UpdateReportPropertyRequest(ReportPropertyFactsInput? Facts)
+{
+    // Facts left out: the command's validator answers it, keyed Facts.
+    public UpdatePropertyInvolvementCommand ToCommand(Guid involvementId) => new(involvementId, Facts!);
+
+    // The remarks and value stay out of logs.
+    public override string ToString() => nameof(UpdateReportPropertyRequest);
+}
+
+/// <summary>
+/// A new role or date for an entry on a report. Both are sent: the role is required, and a date left out is cleared.
+/// <see cref="InvolvedOn"/> is a calendar date (<c>2026-11-20</c>).
+/// </summary>
+public sealed record ChangeInvolvementRoleRequest(
+    Guid? RoleId,
+    [property: JsonConverter(typeof(CalendarDateJsonConverter))] DateTime? InvolvedOn = null)
+{
+    public UpdateInvolvementCommand ToCommand(string indexType, Guid involvementId) =>
+        new(indexType, involvementId, RoleId ?? Guid.Empty, InvolvedOn);
+}
+
+/// <summary>
+/// The entry that now holds an index record on a report: the new entry's id, or after a role change the id of the
+/// entry in the new role (a change of the date alone keeps the id).
+/// </summary>
+public sealed record InvolvementIdResponse(Guid InvolvementId);
+
+/// <summary>
+/// The entry a link ended on. <see cref="LinkedToExisting"/> is true (and the answer a 200, not a 201) when the item
+/// was already on the report in that role: the existing entry is answered unchanged, and the facts sent were not
+/// applied. Save them with <c>PUT .../property/{involvementId}</c>.
+/// </summary>
+public sealed record LinkPropertyResponse(Guid InvolvementId, bool LinkedToExisting);
