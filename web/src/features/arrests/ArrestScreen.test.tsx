@@ -2,7 +2,7 @@
 // are replaced, so this checks what the screen shows from what the API returns.
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
@@ -408,6 +408,29 @@ describe('the arrest record', () => {
     await userEvent.click(firstSave());
     await waitFor(() => expect(saved).toHaveLength(1));
     expect(saved[0]).toMatchObject({ expectedVersion: 'version-1' });
+  });
+
+  it('keeps a keystroke a newer read lands with, still unsaved, and saves it against the version the edit began from', async () => {
+    saved.length = 0;
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    const number = screen.getByRole('textbox', { name: 'Arrest number' });
+    // The keystroke and another user's newer version arrive in the same render: the form's last render was clean.
+    // (React batches the two, so the reset already saw the edit here; this holds the reset to it if that changes.)
+    act(() => {
+      fireEvent.input(number, { target: { value: 'AR-77' } });
+      record = { ...base, arrestTypeId: 'type-set-by-another-user', version: 'version-2' };
+      client.setQueryData(['arrests', 'detail', id], record);
+    });
+    expect(number).toHaveValue('AR-77');
+    // Still unsaved: Release asks first.
+    await userEvent.click(screen.getByRole('button', { name: /^Release/ }));
+    const ask = await screen.findByRole('alertdialog');
+    await userEvent.click(within(ask).getByRole('button', { name: /Keep editing|Cancel/ }));
+    await userEvent.click(firstSave());
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({ arrestNum: 'AR-77', expectedVersion: 'version-1' });
   });
 
   it('after a save, the next save sends the version that save made', async () => {

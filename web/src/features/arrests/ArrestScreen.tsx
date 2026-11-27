@@ -212,7 +212,7 @@ function ArrestEditor({
     shouldFocusError: false,
     defaultValues: defaults,
   });
-  const { control, handleSubmit, reset: resetForm, formState, watch } = form;
+  const { control, handleSubmit, reset: resetForm, getValues, formState, watch } = form;
   const { field: location } = useController({ name: 'locationId', control });
   const reset = useCallback(
     (values: ArrestFormValues, version: string | null) => {
@@ -233,14 +233,21 @@ function ArrestEditor({
   useEffect(() => {
     linksNow.current = links;
   }, [links]);
+  // `isDirty` is the last render's: a keystroke it has not shown yet is kept (keepDirtyValues) and still counts as
+  // unsaved (keepDirty, for the leave guard), never wiped. A value kept that way was typed over the read the edit
+  // began from, so the baseline and the version stay with that read.
   useEffect(() => {
-    if (!formState.isDirty) {
-      resetForm(defaults);
-      setBaseline(defaults);
-      if (!hasLinkChanges(linksNow.current)) setBaseVersion(arrest.version ?? null);
-      setStartedNameId(arrest.nameId);
-    }
-  }, [defaults, formState.isDirty, resetForm, arrest.nameId, arrest.version]);
+    if (formState.isDirty) return;
+    resetForm(defaults, { keepDirtyValues: true, keepDirty: true });
+    const now = getValues();
+    const typed = (Object.keys(defaults) as (keyof ArrestFormValues)[]).some(
+      (k) => JSON.stringify(now[k]) !== JSON.stringify(defaults[k]),
+    );
+    if (typed) return;
+    setBaseline(defaults);
+    if (!hasLinkChanges(linksNow.current)) setBaseVersion(arrest.version ?? null);
+    setStartedNameId(arrest.nameId);
+  }, [defaults, formState.isDirty, resetForm, getValues, arrest.nameId, arrest.version]);
 
   // Renew the lock on input, as the Blazor page does on activity. A typed time drops the choice made for the time
   // before it, so a repeated hour is answered for the time it belongs to and an old choice never overrides the
