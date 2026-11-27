@@ -1,3 +1,4 @@
+using Modules.Records.Application.Common.Actions;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -6,7 +7,7 @@ using Modules.Records.Domain.Abstractions;
 
 namespace Modules.Records.Application.Incidents.Commands.ReopenIncident;
 
-public sealed class ReopenIncidentHandler : IRequestHandler<ReopenIncidentCommand>
+public sealed class ReopenIncidentHandler : IRequestHandler<ReopenIncidentCommand>, ITransitionCheck<ReopenIncidentCommand>
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
@@ -22,7 +23,13 @@ public sealed class ReopenIncidentHandler : IRequestHandler<ReopenIncidentComman
         _modificationContext = modificationContext;
     }
 
-    public async Task Handle(ReopenIncidentCommand request, CancellationToken cancellationToken)
+    public Task Handle(ReopenIncidentCommand request, CancellationToken cancellationToken) => RunAsync(request, save: true, cancellationToken);
+
+    /// <summary>Every check the command makes, and the transition on the loaded record, without saving (1.25 PR 10).</summary>
+    Task ITransitionCheck<ReopenIncidentCommand>.CheckAsync(ReopenIncidentCommand request, CancellationToken cancellationToken) =>
+        RunAsync(request, save: false, cancellationToken);
+
+    private async Task RunAsync(ReopenIncidentCommand request, bool save, CancellationToken cancellationToken)
     {
         var incident = await _dbContext.Incidents
             .FirstOrDefaultAsync(i =>
@@ -37,6 +44,9 @@ public sealed class ReopenIncidentHandler : IRequestHandler<ReopenIncidentComman
         var review = await Incidents.Review.IncidentReviewSupport.GetPolicyAsync(
             _dbContext, incident.AgencyId, Domain.Common.ReportApprovalTypes.Incident, cancellationToken);
         incident.Reopen(request.Reason, _modificationContext, lockTimeout, review.ApprovalRequired);
+
+        if (!save)
+            return;
 
         await _dbContext.SaveChangesAsync(cancellationToken);
     }

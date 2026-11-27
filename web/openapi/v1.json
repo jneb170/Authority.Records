@@ -428,6 +428,42 @@
         ],
         "type": "object"
       },
+      "ArrestActionsDto": {
+        "properties": {
+          "archive": {
+            "$ref": "#/components/schemas/RecordActionDto"
+          },
+          "arrestId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "close": {
+            "$ref": "#/components/schemas/RecordActionDto"
+          },
+          "delete": {
+            "$ref": "#/components/schemas/RecordActionDto"
+          },
+          "finalize": {
+            "$ref": "#/components/schemas/RecordActionDto"
+          },
+          "open": {
+            "$ref": "#/components/schemas/RecordActionDto"
+          },
+          "restore": {
+            "$ref": "#/components/schemas/RecordActionDto"
+          }
+        },
+        "required": [
+          "arrestId",
+          "open",
+          "finalize",
+          "close",
+          "archive",
+          "delete",
+          "restore"
+        ],
+        "type": "object"
+      },
       "ArrestDto": {
         "properties": {
           "agencyId": {
@@ -3140,6 +3176,62 @@
           "Skipped",
           "Refused"
         ]
+      },
+      "IncidentActionsDto": {
+        "properties": {
+          "approve": {
+            "$ref": "#/components/schemas/RecordActionDto"
+          },
+          "archive": {
+            "$ref": "#/components/schemas/RecordActionDto"
+          },
+          "close": {
+            "$ref": "#/components/schemas/RecordActionDto"
+          },
+          "delete": {
+            "$ref": "#/components/schemas/RecordActionDto"
+          },
+          "incidentId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "open": {
+            "$ref": "#/components/schemas/RecordActionDto"
+          },
+          "reopen": {
+            "$ref": "#/components/schemas/RecordActionDto"
+          },
+          "restore": {
+            "$ref": "#/components/schemas/RecordActionDto"
+          },
+          "return": {
+            "$ref": "#/components/schemas/RecordActionDto"
+          },
+          "submit": {
+            "$ref": "#/components/schemas/RecordActionDto"
+          },
+          "void": {
+            "$ref": "#/components/schemas/RecordActionDto"
+          },
+          "withdraw": {
+            "$ref": "#/components/schemas/RecordActionDto"
+          }
+        },
+        "required": [
+          "incidentId",
+          "open",
+          "close",
+          "archive",
+          "void",
+          "reopen",
+          "delete",
+          "restore",
+          "submit",
+          "withdraw",
+          "approve",
+          "return"
+        ],
+        "type": "object"
       },
       "IncidentAmendmentDto": {
         "properties": {
@@ -6396,6 +6488,10 @@
               "null",
               "string"
             ]
+          },
+          "version": {
+            "format": "uuid",
+            "type": "string"
           }
         },
         "required": [
@@ -8648,6 +8744,31 @@
         ],
         "type": "object"
       },
+      "RecordActionDto": {
+        "properties": {
+          "allowed": {
+            "type": "boolean"
+          },
+          "code": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "allowed",
+          "code",
+          "reason"
+        ],
+        "type": "object"
+      },
       "RecordChargeDto": {
         "properties": {
           "chargeId": {
@@ -10678,6 +10799,13 @@
                 "$ref": "#/components/schemas/PropertyItemDetailsInput"
               }
             ]
+          },
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
@@ -11295,6 +11423,38 @@
           }
         },
         "summary": "Save the arrest's fields, its arrestee snapshot, and its incident and charge links (requires the lock)",
+        "tags": [
+          "Arrests"
+        ]
+      }
+    },
+    "/api/v1/arrests/{id}/actions": {
+      "get": {
+        "description": "Each action is { allowed, code, reason }, as for incidents (GET /incidents/{id}/actions).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArrestActionsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "What you may do with the arrest now: each lifecycle action, allowed or with the refusal its command would give",
         "tags": [
           "Arrests"
         ]
@@ -13756,6 +13916,38 @@
           }
         },
         "summary": "Save the incident's fields and charge links (requires the lock)",
+        "tags": [
+          "Incidents"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/actions": {
+      "get": {
+        "description": "Each action is { allowed, code, reason }, asked of the action's own command without saving. The code is the one the command would refuse with (record.locked, incident.review.required, forbidden...), action.no-change where it would change nothing, or record.deleted for a deleted incident's actions other than restore. Read it with the incident and after each change.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentActionsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "What you may do with the incident now: each lifecycle and review action, allowed or with the refusal its command would give",
         "tags": [
           "Incidents"
         ]

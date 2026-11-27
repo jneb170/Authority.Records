@@ -17,6 +17,7 @@ Modules.Records.Application.Arrests.Commands.SoftDeleteArrest.SoftDeleteArrestCo
 Modules.Records.Application.Arrests.Commands.TakeOverArrestLock.TakeOverArrestLockCommand	Admin,Investigator,Officer,Records,Supervisor	arrests
 Modules.Records.Application.Arrests.Commands.UnlinkArrestFromIncident.UnlinkArrestFromIncidentCommand	Admin,Investigator,Officer,Records,Supervisor	arrests
 Modules.Records.Application.Arrests.Commands.UpdateArrestDetails.UpdateArrestDetailsCommand	Admin,Investigator,Officer,Records,Supervisor	arrests
+Modules.Records.Application.Arrests.Queries.GetArrestActions.GetArrestActionsQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	arrests
 Modules.Records.Application.Arrests.Queries.GetArrestById.GetArrestByIdQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	arrests
 Modules.Records.Application.Arrests.Queries.GetArrestByRecordNumber.GetArrestByRecordNumberQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	arrests
 Modules.Records.Application.Arrests.Queries.GetArrestsByIncident.GetArrestsByIncidentQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	arrests
@@ -158,6 +159,7 @@ Modules.Records.Application.Incidents.Nibrs.Commands.SetIncidentCargoTheftComman
 Modules.Records.Application.Incidents.Nibrs.Queries.GetIncidentNibrsQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	incidents
 Modules.Records.Application.Incidents.Queries.FindPossibleDuplicateIncidents.FindPossibleDuplicateIncidentsQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	incidents
 Modules.Records.Application.Incidents.Queries.GetDeletedIncidents.GetDeletedIncidentsQuery	Admin,Supervisor	incidents
+Modules.Records.Application.Incidents.Queries.GetIncidentActions.GetIncidentActionsQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	incidents
 Modules.Records.Application.Incidents.Queries.GetIncidentById.GetIncidentByIdQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	incidents
 Modules.Records.Application.Incidents.Queries.GetIncidentByRecordNumber.GetIncidentByRecordNumberQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	incidents
 Modules.Records.Application.Incidents.Queries.GetIncidentReadiness.GetIncidentReadinessQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	incidents
@@ -390,3 +392,6 @@ Modules.Records.Application.Incidents.Nibrs.Commands.SetTexasFamilyViolenceComma
 Modules.Records.Application.Incidents.Nibrs.Commands.AddTexasSexOffenseCommand	Admin,Investigator,Officer,Records,Supervisor	incidents
 Modules.Records.Application.Incidents.Nibrs.Commands.UpdateTexasSexOffenseCommand	Admin,Investigator,Officer,Records,Supervisor	incidents
 Modules.Records.Application.Incidents.Nibrs.Commands.RemoveTexasSexOffenseCommand	Admin,Investigator,Officer,Records,Supervisor	incidents
+Modules.Records.Application.Nibrs.Reports.RecordNibrsAcceptanceCommand	Admin,Records,Supervisor	records
+Modules.Records.Application.Nibrs.Reports.RecordNibrsDeletionCommand	Admin,Records,Supervisor	records
+Modules.Records.Application.Nibrs.Reports.GetNibrsWorkQueueQuery	Admin,Records,Supervisor	records
