@@ -262,17 +262,21 @@ public sealed class ParentIdQueryGuardTests : MasterIndexHarness
         var constructor = type.GetConstructors().OrderByDescending(c => c.GetParameters().Length).First();
         var parameters = constructor.GetParameters();
         var ownerTypes = parameters.Any(p => p.Name == "OwnerType") ? AgencyOwnerTypes : [null];
+        // Every shared index a query by index entry takes, each with the seeded entry of that index.
+        string?[] indexTypes = parameters.Any(p => p.Name == "IndexType") ? [MasterIndexTypes.Name, MasterIndexTypes.Location] : [null];
 
         foreach (var ownerType in ownerTypes)
+        foreach (var indexType in indexTypes)
         {
-            var args = parameters.Select(p => ValueFor(p, ownerType, b)).ToArray();
+            var args = parameters.Select(p => ValueFor(p, ownerType, indexType, b)).ToArray();
             yield return (type, constructor.Invoke(args));
         }
     }
 
-    private static object? ValueFor(ParameterInfo p, string? ownerType, ParentRecords b)
+    private static object? ValueFor(ParameterInfo p, string? ownerType, string? indexType, ParentRecords b)
     {
         var name = p.Name!;
+        if (name == "IndexEntryId" && indexType == MasterIndexTypes.Location) return b.LocationId;
         if (p.ParameterType == typeof(Guid) || p.ParameterType == typeof(Guid?))
         {
             if (name.EndsWith("OwnerId", StringComparison.Ordinal))
@@ -292,7 +296,7 @@ public sealed class ParentIdQueryGuardTests : MasterIndexHarness
             if (name.EndsWith("ItemId", StringComparison.Ordinal)) return Guid.NewGuid();
         }
 
-        if (name == "IndexType") return MasterIndexTypes.Name;
+        if (name == "IndexType") return indexType ?? MasterIndexTypes.Name;
 
         if (name == "OwnerType") return ownerType;
         if (name.Contains("Cfs", StringComparison.OrdinalIgnoreCase)) return b.CfsNumber;

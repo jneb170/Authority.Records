@@ -55,6 +55,21 @@ public sealed class DeletedRecordCatalogTests
         }
     }
 
+    /// <summary>The record types the theory below checks against RecordAccess, and those restored by id only.</summary>
+    private static readonly string[] CheckedRecordTypes = ["Incident", "Arrest", "Citation", "Narrative", "Name", "Location", "PropertyItem"];
+
+    // No list or read shows a deleted order (1.18): it is restored by id, by protection-order.delete, so RecordAccess has
+    // no rule for it yet. A list of deleted orders would need one, and an entry in the theory.
+    private static readonly string[] RestoredByIdOnly = ["ProtectionOrder"];
+
+    [Fact]
+    public void Every_record_type_in_the_catalog_is_checked_against_RecordAccess_or_said_to_be_restored_by_id_only()
+    {
+        var recordTypes = DeletedRecordCatalog.All.Where(e => e.Kind == DeletedRecordCatalog.Kind.Record).Select(e => e.Type);
+        Assert.Equal(recordTypes.Order(StringComparer.Ordinal),
+            CheckedRecordTypes.Concat(RestoredByIdOnly).Order(StringComparer.Ordinal));
+    }
+
     [Theory]
     [InlineData("Incident", Permissions.IncidentRead)]
     [InlineData("Arrest", Permissions.ArrestRead)]
