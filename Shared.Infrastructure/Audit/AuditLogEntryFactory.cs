@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.ReadModels;
@@ -11,7 +12,7 @@ using Modules.Records.Domain.Entities;
 
 namespace Shared.Infrastructure.Audit;
 
-internal static class AuditLogEntryFactory
+internal static partial class AuditLogEntryFactory
 {
     /// <summary>
     /// Event properties that name the user who performed the action, checked in order.
@@ -62,7 +63,7 @@ internal static class AuditLogEntryFactory
             metadata = metadata with
             {
                 Message = Truncate(
-                    $"{metadata.RecordType} lock taken over from {previousName ?? "another user"}. Reason: {ReadProperty(domainEvent, "Reason")}",
+                    $"{metadata.RecordType} lock taken over from {previousName ?? "another user"}. Reason: {Scrubbed(ReadProperty(domainEvent, "Reason"))}",
                     AuditMessageMaxLength)
             };
         }
@@ -80,7 +81,7 @@ internal static class AuditLogEntryFactory
             actionType: metadata.ActionType,
             userId: userId,
             message: metadata.Message,
-            payload: JsonSerializer.Serialize(domainEvent, domainEvent.GetType()),
+            payload: Payload(domainEvent),
             userDisplayName: displayName,
             agencyId: agencyId);
     }
@@ -116,6 +117,55 @@ internal static class AuditLogEntryFactory
     }
 
     private const string PreviousLockHolderPropertyName = "PreviousHolderUserId";
+
+    // ---- Typed text (roadmap 1.4, the conductor's ruling after #333) ----------------------------------------------
+
+    /// <summary>Until the identifier key exists (PR 5), a scrubbed run is written as [SSN] or [PHONE].</summary>
+    private static readonly IAuditIdentifierTokenizer TypedTextTokenizer = new NoAuditIdentifierTokenizer();
+
+    /// <summary>
+    /// The text a user typed into a change, such as the reason for a void, a reopen, an amendment, a lock take-over, an
+    /// exceptional clearance, a name merge or unmerge, or a protection order's change, or a location's comments. It is
+    /// record content: the record keeps it as typed, and the audit row keeps it readable for the auditor, but every
+    /// SSN- or phone-shaped run is replaced as in search text (<see cref="AuditCriteria.ScrubFreeText"/>). A property
+    /// of an event is typed text when it holds text and its name ends in one of these.
+    /// </summary>
+    [System.Text.RegularExpressions.GeneratedRegex(@"(Reason|Comments?|Notes?|Remarks|Explanation|Justification)$",
+        System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
+    private static partial System.Text.RegularExpressions.Regex TypedTextName();
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, string[]> TypedTextByType = new();
+
+    /// <summary>The typed-text properties of an event type (<see cref="TypedTextName"/>): what its row scrubs.</summary>
+    public static IReadOnlyList<string> TypedTextProperties(Type eventType) => TypedTextByType.GetOrAdd(eventType, static t => t
+        .GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)
+        .Where(p => p.PropertyType == typeof(string) && TypedTextName().IsMatch(p.Name))
+        .Select(p => p.Name)
+        .ToArray());
+
+    /// <summary>Typed text as a change row's message carries it, scrubbed.</summary>
+    private static string? Scrubbed(object? typed) =>
+        typed is string text ? AuditCriteria.ScrubFreeText(text, TypedTextTokenizer) : typed?.ToString();
+
+    /// <summary>The event as its row's payload, every typed-text property scrubbed as the message's is.</summary>
+    public static string Payload(IDomainEvent domainEvent)
+    {
+        var type = domainEvent.GetType();
+        var typed = TypedTextProperties(type);
+        if (typed.Count == 0)
+            return JsonSerializer.Serialize(domainEvent, type);
+
+        var node = JsonSerializer.SerializeToNode(domainEvent, type);
+        if (node is System.Text.Json.Nodes.JsonObject properties)
+        {
+            foreach (var name in typed)
+            {
+                if (properties[name] is System.Text.Json.Nodes.JsonValue value && value.TryGetValue<string>(out var text))
+                    properties[name] = Scrubbed(text);
+            }
+        }
+        return node?.ToJsonString() ?? "null";
+    }
 
     /// <summary>Matches the audit row's Message column length.</summary>
     private const int AuditMessageMaxLength = 512;
@@ -182,7 +232,7 @@ internal static class AuditLogEntryFactory
             // CreateFromDomainEvent rewrites the message with the previous holder's name.
             var recordType = type.GenericTypeArguments[0].Name;
             return new AuditLogMetadata("Warning", recordType, "LockOverridden",
-                $"{recordType} lock taken over from another user. Reason: {ReadProperty(domainEvent, "Reason")}");
+                $"{recordType} lock taken over from another user. Reason: {Scrubbed(ReadProperty(domainEvent, "Reason"))}");
         }
 
         if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(LifecycleStatusChangedDomainEvent<>))
@@ -201,7 +251,7 @@ internal static class AuditLogEntryFactory
         if (domainEvent is IncidentVoidedDomainEvent voided)
         {
             return new AuditLogMetadata("Warning", "Incident", "Voided",
-                $"Incident voided (was {voided.PreviousStatus}). Reason: {voided.Reason}");
+                $"Incident voided (was {voided.PreviousStatus}). Reason: {Scrubbed(voided.Reason)}");
         }
 
         // Supervisor review (roadmap 1.1). No comments or notes: they stay on the report, for its authors and reviewers.
@@ -225,7 +275,7 @@ internal static class AuditLogEntryFactory
             // Amendments after approval (PR 3): the reason is the one text an amendment carries, as a void's is.
             case IncidentAmendmentStartedDomainEvent started:
                 return new AuditLogMetadata("Information", "Incident", "AmendmentStarted",
-                    Truncate($"Amendment of the approved report started. Reason: {started.Reason}", AuditMessageMaxLength));
+                    Truncate($"Amendment of the approved report started. Reason: {Scrubbed(started.Reason)}", AuditMessageMaxLength));
         }
 
         // The court appearance and the earlier-hearing demand live on the offense details, which raise no events of
@@ -404,14 +454,14 @@ internal static class AuditLogEntryFactory
             if (clearance.Code is null)
             {
                 return new AuditLogMetadata("Warning", "Incident", "ExceptionalClearanceRemoved", Truncate(
-                    $"Exceptional clearance removed (was {clearance.PreviousCode} on {clearance.PreviousDate:yyyy-MM-dd}).{selfApproved} Reason: {clearance.Reason}",
+                    $"Exceptional clearance removed (was {clearance.PreviousCode} on {clearance.PreviousDate:yyyy-MM-dd}).{selfApproved} Reason: {Scrubbed(clearance.Reason)}",
                     AuditMessageMaxLength));
             }
 
             var label = Modules.Records.Domain.Common.Nibrs.NibrsCodes.ClearedExceptionally.Describe(clearance.Code);
             var through = clearance.CaseId is null ? string.Empty : " by closing its case";
             var replaced = clearance.PreviousCode is null ? string.Empty : $" (was {clearance.PreviousCode} on {clearance.PreviousDate:yyyy-MM-dd})";
-            var reason = clearance.Reason is null ? string.Empty : $" Reason: {clearance.Reason}";
+            var reason = clearance.Reason is null ? string.Empty : $" Reason: {Scrubbed(clearance.Reason)}";
             var confirmed = clearance.ConditionsConfirmedByUserId is { } by && by != clearance.UserId
                 ? "The four conditions were confirmed by whoever asked for the case's closure."
                 : "The four conditions were confirmed.";
