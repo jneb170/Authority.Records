@@ -1,6 +1,8 @@
 using Infrastructure.IntegrationTests.MasterIndices;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Charges.Commands.LinkChargeToIncident;
+using Modules.Records.Application.Charges.Queries.GetChargesInEffect;
+using Modules.Records.Application.Charges.Queries.SearchCharges;
 using Modules.Records.Application.Incidents.Commands.SaveIncidentPage;
 using Modules.Records.Application.Incidents.Nibrs.Queries;
 using Modules.Records.Domain.Common;
@@ -79,6 +81,33 @@ public sealed class ChargeInEffectFlowTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task A_seed_rows_statute_date_is_checked_too()
+    {
+        // PC 38.02(b-1), the detained driver's refusal, was added by S.B. 1551 effective 2023-09-01.
+        var seed = Path.Combine(RepositoryRoot(), "Documents", "charges.tx.json");
+        await Send(new Modules.Records.Application.Charges.Commands.SeedCharges.SeedChargesCommand(await File.ReadAllTextAsync(seed)));
+        Guid chargeId;
+        await using (var db = CreateDb())
+            chargeId = await db.Charges.Where(c => c.StatuteCitation == "38.02(b-1)").Select(c => c.Id).SingleAsync();
+
+        var before = await IncidentOnAsync(new DateTime(2023, 8, 31, 20, 0, 0));
+        var ex = await Assert.ThrowsAsync<DomainException>(() => Send(new LinkChargeToIncidentCommand(before, chargeId)));
+        Assert.Equal("charge.not-in-effect", ex.Code);
+        Assert.Contains("from 2023-09-01", ex.Message);
+
+        var on = await IncidentOnAsync(new DateTime(2023, 9, 1, 20, 0, 0));
+        await Send(new LinkChargeToIncidentCommand(on, chargeId));
+    }
+
+    private static string RepositoryRoot()
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+            if (File.Exists(Path.Combine(dir.FullName, "Documents", "charges.tx.json")))
+                return dir.FullName;
+        throw new InvalidOperationException("Documents/charges.tx.json not found above the test output.");
+    }
+
+    [Fact]
     public async Task A_charge_closed_before_the_incident_date_is_refused()
     {
         // The only list here, so its start is not known; its end, set by the newer list, is.
@@ -139,5 +168,49 @@ public sealed class ChargeInEffectFlowTests : MasterIndexHarness
 
         var dto = await Send(new GetIncidentNibrsQuery(incidentId));
         Assert.DoesNotContain(dto.Findings, f => f.ErrorNumber == "RMS-008");
+    }
+
+    [Fact]
+    public async Task A_picker_on_an_older_date_offers_the_first_lists_rows_and_a_dated_row_only_from_its_date()
+    {
+        var firstList = await ChargeAsync(from: new DateOnly(2025, 9, 1));
+        Guid dated;
+        await using (var db = CreateDb())
+        {
+            var charge = new Charge(JurisdictionId, AgencyA, UsStates.Texas, "FAIL TO ID DETAINED DRIVER", "All Other Offenses", "B",
+                "Society", "90Z", OffenseLevel.ClassCMisdemeanor, true, "PC", "38.02(b-1)");
+            charge.SetEffectivePeriod(new DateOnly(2023, 9, 1), null);
+            db.Charges.Add(charge);
+            await db.SaveChangesAsync();
+            dated = charge.Id;
+        }
+
+        // The dated row is not the catalog's first list: it does not push the list's rows out of 2024.
+        var in2024 = await Send(new SearchChargesQuery(EffectiveOn: new DateOnly(2024, 6, 15)));
+        Assert.Contains(in2024, c => c.Id == firstList);
+        Assert.Contains(in2024, c => c.Id == dated);
+
+        var in2022 = await Send(new SearchChargesQuery(EffectiveOn: new DateOnly(2022, 6, 15)));
+        Assert.Contains(in2022, c => c.Id == firstList);
+        Assert.DoesNotContain(in2022, c => c.Id == dated);
+    }
+
+    [Fact]
+    public async Task A_screen_asks_which_charges_were_in_effect_and_gets_the_rules_answer()
+    {
+        var firstList = await ChargeAsync(from: new DateOnly(2025, 9, 1));
+        Guid addedLater;
+        await using (var db = CreateDb())
+        {
+            var charge = Charge.FromDpsList(JurisdictionId, AgencyA, "73990999", "NEW OFFENSE", "PC", "1.01",
+                OffenseLevel.ClassBMisdemeanor, 2, new DateOnly(2026, 9, 1));
+            db.Charges.Add(charge);
+            await db.SaveChangesAsync();
+            addedLater = charge.Id;
+        }
+
+        var answers = await Send(new GetChargesInEffectQuery(new DateOnly(2024, 6, 15), [addedLater, firstList, Guid.NewGuid()]));
+
+        Assert.Equal([(addedLater, false), (firstList, true)], answers.Select(a => (a.ChargeId, a.InEffect)).ToArray());
     }
 }

@@ -187,6 +187,12 @@ public static class CaseFilingSupport
         await ChargeAvailability.EnsureOfferedAsync(db, caseRecord.AgencyId,
             catalog.Values.Where(c => alreadyOnFiling?.Contains(c.Id) != true).ToList(), cancellationToken);
 
+        // What the catalog knows of each period (specification 1.2, section 2A): a row of the first
+        // state list imported has no known start.
+        var firstListDate = offenseDate is not null && catalog.Values.Any(c => c.DpsListVersion is not null)
+            ? await ChargeEffectivePeriods.FirstListDateAsync(db, caseRecord.AgencyId, cancellationToken)
+            : null;
+
         var details = new List<CaseFilingChargeDetails>();
         foreach (var input in charges)
         {
@@ -195,7 +201,7 @@ public static class CaseFilingSupport
             if (!charge.IsActive && !MayBeRetired(charge.Id))
                 throw new InvalidOperationException(
                     $"\"{charge.OffenseName}\" is retired from the charge catalog. Remove it or choose an active charge.");
-            if (offenseDate is { } occurred && !charge.IsEffectiveOn(occurred))
+            if (offenseDate is { } occurred && !ChargeEffectivePeriods.IsEffectiveOn(charge, firstListDate, occurred))
                 throw new InvalidOperationException(
                     $"\"{charge.OffenseName}\" was not in effect on the offense date. Choose the version in effect then.");
 
