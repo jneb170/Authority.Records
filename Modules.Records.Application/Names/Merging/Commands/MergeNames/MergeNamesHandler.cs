@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Names.Matching;
 using Modules.Records.Application.ProtectionOrders;
+using Modules.Records.Application.Warrants;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -122,6 +123,21 @@ public sealed class MergeNamesHandler : IRequestHandler<MergeNamesCommand, Merge
             .ToList();
         foreach (var order in restrainingSurvivor)
             await ProtectionOrderRules.RefreshJuvenileAsync(_db, order, survivor.DateOfBirth, cancellationToken);
+
+        // Warrant subjects in every agency (roadmap 1.16, D27), deleted and sealed warrants too, so a warrant never stays on
+        // a merged-away name and drops off the survivor's record. Not counted in what the reviewer is told: the warrant
+        // may be another agency's, or sealed. A warrant open for editing by another user stops the merge, unnamed.
+        var warrants = await _db.Warrants
+            .IgnoreQueryFilters([QueryFilterNames.Agency, QueryFilterNames.SoftDelete])
+            .Where(w => w.JurisdictionId == jurisdictionId && w.SubjectNameId == retiredId)
+            .ToListAsync(cancellationToken);
+        foreach (var warrant in warrants)
+        {
+            var timeout = await locks.TimeoutForAsync(warrant.AgencyId, cancellationToken);
+            locks.Move(warrant.AgencyId, () => warrant.MoveSubject(retiredId, survivorId, merge.Id, null, userId, timeout));
+            merge.Record(NameMergeEntryKinds.WarrantSubject, warrant.Id);
+            await WarrantRules.RefreshJuvenileForAgencyAsync(_db, warrant, survivor.DateOfBirth, cancellationToken);
+        }
 
         // Current involvements only: unlinked ones are history of what the report once said.
         var involvements = await _db.NameInvolvements

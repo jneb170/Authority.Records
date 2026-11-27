@@ -6,6 +6,7 @@ using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Incidents.Nibrs;
 using Modules.Records.Application.Involvements;
 using Modules.Records.Application.ProtectionOrders;
+using Modules.Records.Application.Warrants;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -52,6 +53,7 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
             NameLinkRecordTypes.CaseFiling => access.CanReadCases,
             NameLinkRecordTypes.IncidentVictim or NameLinkRecordTypes.IncidentOffender => access.CanReadIncidents,
             NameLinkRecordTypes.ProtectionOrderParty => access.CanReadProtectionOrders,
+            NameLinkRecordTypes.WarrantSubject => access.CanReadWarrants,
             _ => true, // involvements check their report below
         };
         if (!readable)
@@ -146,6 +148,22 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
                     ?? throw NotFound();
                 var movedPartyId = order.MoveNameLink(request.FromNameId, target.Id, null, reason, userId, lockTimeout);
                 await ProtectionOrderRules.RefreshJuvenileAfterNameMoveAsync(_db, order, movedPartyId, cancellationToken);
+                await _db.SaveChangesAsync(cancellationToken);
+                break;
+
+            case NameLinkRecordTypes.WarrantSubject:
+                // Relinking changes who a warrant commands the arrest of (roadmap 1.16, D27), so it also needs the
+                // warrant's write permission, and refuses while another user has the warrant open.
+                if (!_currentUser.HasPermission(Permissions.WarrantWrite))
+                    throw new UnauthorizedAccessException("You don't have permission to do this.");
+                var warrant = await _db.Warrants
+                    .WhereVisibleTo(access)
+                    .FirstOrDefaultAsync(w => w.Id == request.RecordId && w.SubjectNameId == request.FromNameId, cancellationToken)
+                    ?? throw NotFound();
+                if (target.NameType == NameTypes.Business)
+                    throw new DomainException("name.link.target", "A warrant's subject must be a person, not a business.");
+                warrant.MoveSubject(request.FromNameId, target.Id, null, reason, userId, lockTimeout);
+                await WarrantRules.RefreshJuvenileAsync(_db, warrant, cancellationToken);
                 await _db.SaveChangesAsync(cancellationToken);
                 break;
 

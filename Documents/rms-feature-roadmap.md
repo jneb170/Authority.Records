@@ -745,7 +745,7 @@ Effort L · Value 5 · Status: not built · Depends on: builds on 1.2; before go
 
 ### 1.16 Warrants
 
-Effort L · Value 4 · Status: specified in `Documents/specs/1.16-warrants.md`; to be built in the 2026-11 sprint · Depends on: builds on #180; before go-live, 1.3; later stage with 1.9
+Effort L · Value 4 · Status: specified in `Documents/specs/1.16-warrants.md`; the warrant record (PR 2) built in the application layer; its history, HTTP API and React screens to come in the 2026-11 sprint · Depends on: builds on #180; before go-live, 1.3; later stage with 1.9
 
 **Scope.** Local warrant file: type, issuing court and judge, charges, bond, the wanted
 person, service attempts, served or recalled, and the person's warrant status on their name

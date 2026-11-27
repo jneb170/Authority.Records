@@ -12,14 +12,14 @@ public static class RolePermissions
     private static readonly string[] Reads =
     [
         Permissions.IncidentRead, Permissions.ArrestRead, Permissions.CitationRead, Permissions.NameRead,
-        Permissions.LocationRead, Permissions.PropertyRead, Permissions.VehicleRead, Permissions.ProtectionOrderRead, Permissions.RecordsRead, Permissions.CaseRead, Permissions.ChargeRead,
+        Permissions.LocationRead, Permissions.PropertyRead, Permissions.VehicleRead, Permissions.ProtectionOrderRead, Permissions.WarrantRead, Permissions.RecordsRead, Permissions.CaseRead, Permissions.ChargeRead,
         Permissions.PicklistRead, Permissions.ConfigRead, Permissions.RecordsPrint,
     ];
 
     private static readonly string[] Writes =
     [
         Permissions.IncidentWrite, Permissions.ArrestWrite, Permissions.CitationWrite, Permissions.NameWrite,
-        Permissions.LocationWrite, Permissions.PropertyWrite, Permissions.VehicleWrite, Permissions.ProtectionOrderServe, Permissions.RecordsWrite,
+        Permissions.LocationWrite, Permissions.PropertyWrite, Permissions.VehicleWrite, Permissions.ProtectionOrderServe, Permissions.WarrantServe, Permissions.RecordsWrite,
     ];
 
     /// <summary>Supervisory acts on records and the agency set-up supervisors share with administrators.</summary>
@@ -28,8 +28,14 @@ public static class RolePermissions
         Permissions.IncidentDelete, Permissions.IncidentReopen, Permissions.IncidentArchive, Permissions.IncidentVoid,
         Permissions.IncidentApprove, Permissions.IncidentClear,
         Permissions.ArrestDelete, Permissions.CitationDelete, Permissions.NameDelete, Permissions.LocationDelete,
-        Permissions.PropertyDelete, Permissions.VehicleDelete, Permissions.VehicleSupervise, Permissions.ProtectionOrderDelete, Permissions.RecordsDelete, Permissions.CaseSupervise, Permissions.ChargeSeed, Permissions.AdminPicklists,
+        Permissions.PropertyDelete, Permissions.VehicleDelete, Permissions.VehicleSupervise, Permissions.ProtectionOrderDelete, Permissions.WarrantDelete, Permissions.RecordsDelete, Permissions.CaseSupervise, Permissions.ChargeSeed, Permissions.AdminPicklists,
         Permissions.DemoTestData,
+    ];
+
+    /// <summary>The warrants desk (roadmap 1.16, D23): entering, closing, recalling and validating warrants.</summary>
+    private static readonly string[] WarrantDesk =
+    [
+        Permissions.WarrantWrite, Permissions.WarrantRecall, Permissions.WarrantValidate,
     ];
 
     private static readonly string[] Administration =
@@ -46,17 +52,19 @@ public static class RolePermissions
             // Every agency permission another default role holds, but the restricted-access ones (RestrictedAccess): the
             // agency administrator gives users their roles, and may give only what they hold (D37).
             [RoleNames.Admin] = Set([.. Reads, .. Writes, .. Supervision, .. Administration, Permissions.NameMerge, Permissions.CaseWork, Permissions.RecordsExport,
-                Permissions.ProtectionOrderWrite, Permissions.RecordsPseudonym, Permissions.ReleaseRead, Permissions.ReleaseWrite]),
+                Permissions.ProtectionOrderWrite, .. WarrantDesk, Permissions.RecordsPseudonym, Permissions.ReleaseRead, Permissions.ReleaseWrite]),
             [RoleNames.Command] = Set([.. Reads, Permissions.AuditRead, Permissions.RecordsExport, Permissions.ReleaseRead]),
             [RoleNames.Supervisor] = Set([.. Reads, .. Writes, .. Supervision, Permissions.NameMerge, Permissions.CaseWork, Permissions.RecordsExport,
-                Permissions.ProtectionOrderWrite, Permissions.RecordsPseudonym, Permissions.ReleaseRead, Permissions.ReleaseWrite]),
+                Permissions.ProtectionOrderWrite, .. WarrantDesk, Permissions.RecordsPseudonym, Permissions.ReleaseRead, Permissions.ReleaseWrite]),
             [RoleNames.Officer] = Set([.. Reads, .. Writes, Permissions.CaseWork]),
             [RoleNames.Investigator] = Set([.. Reads, .. Writes, Permissions.CaseWork, Permissions.RecordsPseudonym]),
             // Records processes vehicle releases (roadmap 1.9, D8) and records releases (roadmap 1.19).
             [RoleNames.Records] = Set([.. Reads, .. Writes, Permissions.NameMerge, Permissions.IncidentClear, Permissions.RecordsExport,
                 Permissions.VehicleSupervise, Permissions.ProtectionOrderWrite, Permissions.ProtectionOrderConfidential,
+                .. WarrantDesk, Permissions.WarrantConfidential,
                 Permissions.RecordsPseudonym, Permissions.ReleaseRead, Permissions.ReleaseWrite, Permissions.ReleasePrepare, Permissions.ReleaseIssue]),
-            [RoleNames.Dispatcher] = Set(Reads),
+            // Dispatchers take a court's recall at any hour (roadmap 1.16, D23).
+            [RoleNames.Dispatcher] = Set([.. Reads, Permissions.WarrantRecall]),
             [RoleNames.Analyst] = Set([.. Reads, Permissions.RecordsExport]),
         };
 
@@ -79,6 +87,8 @@ public static class RolePermissions
     /// </summary>
     public static readonly IReadOnlySet<string> RestrictedAccess = Set(
         Permissions.ProtectionOrderConfidential,
+        // Sealed warrants (roadmap 1.16, D21): need to know, the Records role only by default.
+        Permissions.WarrantConfidential,
         // A duty kept apart from administration (roadmap 1.19): preparing a public copy is the records unit's work.
         Permissions.ReleasePrepare,
         // A duty kept apart from administration (roadmap 1.19): an issued copy has left the agency and cannot be recalled.

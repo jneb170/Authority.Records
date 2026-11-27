@@ -272,6 +272,7 @@ public sealed class GetMapMarkersHandlerTests
         public DbSet<VehiclePlate> VehiclePlates => throw new NotImplementedException();
         public DbSet<VehicleReadModel> VehicleReadModels => throw new NotImplementedException();
         public DbSet<ProtectionOrder> ProtectionOrders => throw new NotImplementedException();
+        public DbSet<Warrant> Warrants => throw new NotImplementedException();
         public DbSet<PropertyInvolvement> PropertyInvolvements => throw new NotImplementedException();
         public DbSet<PropertyReportItemNumber> PropertyReportItemNumbers => throw new NotImplementedException();
         public DbSet<PropertyItemReadModel> PropertyItemReadModels => throw new NotImplementedException();

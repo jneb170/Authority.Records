@@ -103,6 +103,13 @@ public static class PicklistTypes
     public const string ProtectionOrderRelationship  = "ProtectionOrderRelationship";  // What the restrained person is to the protected person
     public const string ProtectionOrderServiceMethod = "ProtectionOrderServiceMethod";
 
+    // Warrants (roadmap 1.16). Types have state defaults written "TX:..." for Texas (D4); the eighteen NCIC caution
+    // and medical condition codes cannot be switched off (D12).
+    public const string WarrantType          = "WarrantType";
+    public const string WarrantCaution       = "WarrantCaution";
+    public const string WarrantBondType      = "WarrantBondType";
+    public const string WarrantAttemptResult = "WarrantAttemptResult";
+
     // Master Organization Index (phase 6)
     public const string OrganizationType = "OrganizationType"; // Gang, club, school, government body, other agency
 
@@ -166,6 +173,10 @@ public static class PicklistTypes
         ProtectionOrderCondition,
         ProtectionOrderRelationship,
         ProtectionOrderServiceMethod,
+        WarrantType,
+        WarrantCaution,
+        WarrantBondType,
+        WarrantAttemptResult,
         OrganizationType
     ];
 }

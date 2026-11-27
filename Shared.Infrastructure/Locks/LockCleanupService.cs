@@ -60,10 +60,11 @@ public sealed class LockCleanupService
         var expiredPropertyItems = (await CollectHeldPropertyItemLocksAsync(db, ct)).Where(IsExpired).ToList();
         var expiredVehicles = (await CollectHeldVehicleLocksAsync(db, ct)).Where(IsExpired).ToList();
         var expiredProtectionOrders = (await CollectHeldProtectionOrderLocksAsync(db, ct)).Where(IsExpired).ToList();
+        var expiredWarrants = (await CollectHeldWarrantLocksAsync(db, ct)).Where(IsExpired).ToList();
 
         var total = expiredNames.Count + expiredIncidents.Count + expiredArrests.Count
             + expiredCitations.Count + expiredLocations.Count + expiredNarratives.Count + expiredPropertyItems.Count
-            + expiredVehicles.Count + expiredProtectionOrders.Count;
+            + expiredVehicles.Count + expiredProtectionOrders.Count + expiredWarrants.Count;
         if (total == 0)
             return;
 
@@ -77,6 +78,7 @@ public sealed class LockCleanupService
         await ReleaseEntityLocksAsync(db, expiredPropertyItems.Select(x => x.Id).ToList(), "PropertyItems", ct);
         await ReleaseEntityLocksAsync(db, expiredVehicles.Select(x => x.Id).ToList(), "Vehicles", ct);
         await ReleaseEntityLocksAsync(db, expiredProtectionOrders.Select(x => x.Id).ToList(), "ProtectionOrders", ct);
+        await ReleaseEntityLocksAsync(db, expiredWarrants.Select(x => x.Id).ToList(), "Warrants", ct);
         await ReleaseReadModelLocksAsync(
             db,
             expiredNames.Select(x => x.Id).ToList(),
@@ -121,15 +123,16 @@ public sealed class LockCleanupService
             .Concat(BuildAuditEntries(expiredNarratives, "Narrative", now))
             .Concat(BuildAuditEntries(expiredPropertyItems, "PropertyItem", now))
             .Concat(BuildAuditEntries(expiredVehicles, "Vehicle", now))
-            .Concat(BuildAuditEntries(expiredProtectionOrders, "ProtectionOrder", now));
+            .Concat(BuildAuditEntries(expiredProtectionOrders, "ProtectionOrder", now))
+            .Concat(BuildAuditEntries(expiredWarrants, "Warrant", now));
 
         db.AuditLogReadModels.AddRange(auditEntries);
         await db.SaveChangesAsync(ct);
 
         _logger.LogInformation(
-            "Released {Count} expired lock(s): {Names} name(s), {Incidents} incident(s), {Arrests} arrest(s), {Citations} citation(s), {Locations} location(s), {Narratives} narrative(s), {PropertyItems} property item(s), {Vehicles} vehicle(s), {ProtectionOrders} protection order(s).",
+            "Released {Count} expired lock(s): {Names} name(s), {Incidents} incident(s), {Arrests} arrest(s), {Citations} citation(s), {Locations} location(s), {Narratives} narrative(s), {PropertyItems} property item(s), {Vehicles} vehicle(s), {ProtectionOrders} protection order(s), {Warrants} warrant(s).",
             total, expiredNames.Count, expiredIncidents.Count, expiredArrests.Count, expiredCitations.Count, expiredLocations.Count, expiredNarratives.Count, expiredPropertyItems.Count,
-            expiredVehicles.Count, expiredProtectionOrders.Count);
+            expiredVehicles.Count, expiredProtectionOrders.Count, expiredWarrants.Count);
     }
 
     // -----------------------------------------------------------------------
@@ -218,6 +221,14 @@ public sealed class LockCleanupService
             .IgnoreQueryFilters()
             .Where(o => o.LockedAtUtc != null)
             .Select(o => new ExpiredLockRecord(o.Id, o.AgencyId, o.JurisdictionId, o.LockedByUserId!.Value, o.LockedAtUtc!.Value, o.Version))
+            .ToListAsync(ct);
+
+    private static async Task<List<ExpiredLockRecord>> CollectHeldWarrantLocksAsync(
+        AppDbContext db, CancellationToken ct) =>
+        await db.Warrants
+            .IgnoreQueryFilters()
+            .Where(w => w.LockedAtUtc != null)
+            .Select(w => new ExpiredLockRecord(w.Id, w.AgencyId, w.JurisdictionId, w.LockedByUserId!.Value, w.LockedAtUtc!.Value, w.Version))
             .ToListAsync(ct);
 
     // Location is the shared Master Location Index — jurisdiction-scoped, with no permanent AgencyId.

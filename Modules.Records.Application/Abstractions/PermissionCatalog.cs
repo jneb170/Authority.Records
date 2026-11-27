@@ -50,6 +50,13 @@ public static class PermissionCatalog
         new(Permissions.ProtectionOrderWrite, "Protection orders", "Enter and change protection orders and their history"),
         new(Permissions.ProtectionOrderConfidential, "Protection orders", "See and change a protected person's contact details and the protected places"),
         new(Permissions.ProtectionOrderDelete, "Protection orders", "Delete and restore a protection order entered in error"),
+        new(Permissions.WarrantRead, "Warrants", "View warrants, and the active warrants on a person's name record"),
+        new(Permissions.WarrantServe, "Warrants", "Record a confirmation, a service attempt, a locate or the service of a warrant"),
+        new(Permissions.WarrantRecall, "Warrants", "Record that the court recalled or quashed a warrant"),
+        new(Permissions.WarrantWrite, "Warrants", "Enter and change warrants, close them and record their state file entries"),
+        new(Permissions.WarrantValidate, "Warrants", "Record a warrant's second-party check and its validations"),
+        new(Permissions.WarrantConfidential, "Warrants", "See and seal sealed warrants"),
+        new(Permissions.WarrantDelete, "Warrants", "Delete and restore a warrant entered in error"),
 
         new(Permissions.RecordsRead, "On every record", "View narratives, people on reports, mugshots, related records, the dashboard and map"),
         new(Permissions.RecordsWrite, "On every record", "Add and edit narratives, people on reports, mugshots and related records"),

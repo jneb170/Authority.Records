@@ -1,0 +1,409 @@
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Admin.Queries.GetAuditLogs;
+using Modules.Records.Application.Names.Commands.SoftDeleteName;
+using Modules.Records.Application.Names.Merging.Commands.MergeNames;
+using Modules.Records.Application.Names.Merging.Commands.UnmergeName;
+using Modules.Records.Application.Names.Merging.Queries.GetNameMergePreview;
+using Modules.Records.Application.Warrants;
+using Modules.Records.Application.Warrants.Commands;
+using Modules.Records.Application.Warrants.Queries;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Common.Implementations;
+using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Warrants;
+using Xunit;
+
+namespace Infrastructure.IntegrationTests.MasterIndices;
+
+/// <summary>
+/// Warrants through the real pipeline on SQLite (roadmap 1.16, PR 2): entry, who sees what (other agencies, the read
+/// permission, sealed warrants under both notice modes), the state gate, locks and versions, delete, name merges and
+/// deletes, and what reaches the outbox and the audit trail.
+/// </summary>
+public sealed class WarrantFlowTests : MasterIndexHarness
+{
+    private static readonly IReadOnlySet<string> RecordsClerk = RolePermissions.For(RoleNames.Records);
+    private static readonly IReadOnlySet<string> Officer = RolePermissions.For(RoleNames.Officer);
+    private static readonly IReadOnlySet<string> Supervisor = RolePermissions.For(RoleNames.Supervisor);
+    private static readonly IReadOnlySet<string> Dispatcher = RolePermissions.For(RoleNames.Dispatcher);
+
+    private const string WarrantNumber = "MC-2026-07731";
+    private const string SealReason = "Sealed indictment; co-defendants at large";
+
+    private static DateOnly AgencyToday() =>
+        DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, AgencyTimeZone.FromConfigValue(null)));
+
+    private async Task<long> NameNumberAsync(Guid nameId)
+    {
+        await using var db = CreateDb();
+        return await db.Names.Where(n => n.Id == nameId).Select(n => n.RecordNumber).SingleAsync();
+    }
+
+    private async Task<WarrantDetails> DetailsAsync(Guid subject, string typeValue = TexasWarrantTypes.CapiasProFine)
+    {
+        var options = await Send(new GetWarrantOptionsQuery());
+        var today = AgencyToday();
+        return new WarrantDetails
+        {
+            TypeId = options.Types.Single(t => t.Value == typeValue).Id,
+            WarrantNumber = WarrantNumber,
+            CourtCaseNumber = "C-118-2026",
+            IssuingCourtName = "Springfield Municipal Court",
+            IssuedOn = today.AddDays(-10),
+            ReceivedOn = today.AddDays(-9),
+            SubjectNameId = subject,
+            SubjectNameAsOnWarrant = "SAMPLE, JOHN",
+            Level = WarrantLevel.Misdemeanor,
+            Charges = [new(null, "Failure to appear (traffic)", 1, "5015", "C-118-2026")],
+            BondKind = WarrantBondKind.Amount,
+            BondAmount = 425m,
+            BondTypeId = options.BondTypes.Single(b => b.Value == "Cash").Id,
+            CautionIds = [options.Cautions.Single(c => c.Value == NcicCautionCodes.ArmedAndDangerous).Id],
+            Extradition = ExtraditionLimit.InStatePickupOnly,
+            ExtraditionLimits = "Within the county only",
+        };
+    }
+
+    private async Task<CreateWarrantResult> CreateWarrantAsync(Guid subject)
+    {
+        ActWith(RecordsClerk);
+        return await Send(new CreateWarrantCommand(await DetailsAsync(subject)));
+    }
+
+    private async Task SetAgencySettingAsync(Guid agencyId, string key, string value)
+    {
+        await using var db = CreateDb();
+        db.AgencyConfigurations.Add(new AgencyConfiguration(JurisdictionId, agencyId, key, value));
+        await db.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task A_records_clerk_enters_a_capias_pro_fine_and_it_reads_back_active()
+    {
+        var subject = await CreateNameAsync("Sample", "John", dob: new DateTime(1990, 5, 1));
+        var created = await CreateWarrantAsync(subject);
+        var warrant = (await Send(new GetWarrantByIdQuery(created.Id)))!;
+
+        Assert.True(created.RecordNumber >= 60000);
+        Assert.Empty(created.Advisories);
+        Assert.Equal(WarrantStatus.Active, warrant.Status);
+        Assert.StartsWith("Active warrant.", warrant.StatusSentence);
+        Assert.EndsWith("Per this agency's records: confirm before acting.", warrant.StatusSentence);
+        Assert.Contains("43.015", warrant.TypeLabel);
+        Assert.Equal("Sample, John", warrant.Subject.DisplayName);
+        Assert.Equal("D", warrant.ExtraditionCode);
+        Assert.Equal(NcicCautionCodes.ArmedAndDangerous, Assert.Single(warrant.Cautions).Value);
+        Assert.Equal(425m, warrant.Bond.Amount);
+        Assert.Equal("Cash bond", warrant.Bond.BondTypeLabel);
+        Assert.Contains("Height", warrant.PackCheckMissing);
+        Assert.Equal(created.Id, (await Send(new GetWarrantByRecordNumberQuery(created.RecordNumber)))!.Id);
+        Assert.Equal(created.Id, Assert.Single((await Send(new GetWarrantsPageQuery(Search: WarrantNumber.ToLowerInvariant()))).Items).Id);
+    }
+
+    [Fact]
+    public async Task Officers_read_warrants_on_the_name_record_and_cannot_enter_them()
+    {
+        var subject = await CreateNameAsync("Sample", "Jack");
+        var created = await CreateWarrantAsync(subject);
+
+        ActWith(Officer);
+        var onName = Assert.Single(await Send(new GetWarrantsForNameQuery(subject)));
+        Assert.Equal(created.Id, onName.Id);
+        Assert.True(onName.IsActive);
+        Assert.False(onName.Restricted);
+        Assert.Equal("Failure to appear (traffic)", Assert.Single(onName.Offenses));
+        var marker = Assert.Single(await Send(new GetActiveWarrantsForNamesQuery([subject, await CreateNameAsync("Clear", "Person")])));
+        Assert.Equal((subject, 1), (marker.NameId, marker.ActiveCount));
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new CreateWarrantCommand(new WarrantDetails())));
+
+        ActWith(Dispatcher);
+        Assert.NotNull(await Send(new GetWarrantByIdQuery(created.Id)));
+    }
+
+    [Fact]
+    public async Task Another_agency_and_a_role_without_the_read_permission_see_no_warrant_and_no_sign_of_one()
+    {
+        var subject = await CreateNameAsync("Sample", "Joe");
+        var other = await CreateNameAsync("Sample", "Joseph");
+        var created = await CreateWarrantAsync(subject);
+
+        ActAs(UserB, AgencyB);
+        ActWith(RecordsClerk);
+        Assert.Null(await Send(new GetWarrantByIdQuery(created.Id)));
+        Assert.Empty((await Send(new GetWarrantsPageQuery())).Items);
+        Assert.Empty(await Send(new GetWarrantsForNameQuery(subject)));
+        Assert.Empty(await Send(new GetActiveWarrantsForNamesQuery([subject])));
+        await Assert.ThrowsAnyAsync<Exception>(() => Send(new SealWarrantCommand(created.Id, "x")));
+
+        ActAs(UserA, AgencyA);
+        ActWith(new HashSet<string>(RecordsClerk.Where(p => p != Permissions.WarrantRead)));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new GetWarrantsPageQuery()));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new GetWarrantsForNameQuery(subject)));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new GetActiveWarrantsForNamesQuery([subject])));
+        var preview = (await Send(new GetNameMergePreviewQuery(await NameNumberAsync(other), await NameNumberAsync(subject))))!;
+        Assert.Null(preview.First.Warrants);
+        Assert.Null(preview.Second.Warrants);
+
+        ActWith(RecordsClerk);
+        preview = (await Send(new GetNameMergePreviewQuery(await NameNumberAsync(other), await NameNumberAsync(subject))))!;
+        Assert.Equal(1, preview.Second.Warrants);
+    }
+
+    [Fact]
+    public async Task A_sealed_warrant_is_absent_for_readers_without_the_sealed_permission()
+    {
+        var subject = await CreateNameAsync("Sample", "Sealed");
+        var other = await CreateNameAsync("Sample", "Other");
+        var created = await CreateWarrantAsync(subject);
+        ActWith(RecordsClerk);
+        await Send(new SealWarrantCommand(created.Id, SealReason));
+
+        // The records unit sees it.
+        Assert.True((await Send(new GetWarrantByIdQuery(created.Id)))!.IsSealed);
+        Assert.Single(await Send(new GetWarrantsForNameQuery(subject)));
+
+        // An officer, a supervisor and the agency administrator do not: not found, absent from every list and count.
+        foreach (var role in new[] { Officer, Supervisor, RolePermissions.For(RoleNames.Admin) })
+        {
+            ActWith(role);
+            Assert.Null(await Send(new GetWarrantByIdQuery(created.Id)));
+            Assert.Null(await Send(new GetWarrantByRecordNumberQuery(created.RecordNumber)));
+            Assert.Empty((await Send(new GetWarrantsPageQuery())).Items);
+            Assert.Empty(await Send(new GetWarrantsForNameQuery(subject)));
+            Assert.Empty(await Send(new GetActiveWarrantsForNamesQuery([subject])));
+        }
+        ActWith(Supervisor);
+        Assert.Equal(0, (await Send(new GetNameMergePreviewQuery(await NameNumberAsync(other), await NameNumberAsync(subject))))!.Second.Warrants);
+        var edit = await DetailsAsync(subject);
+        await Assert.ThrowsAnyAsync<Exception>(() => Send(new UpdateWarrantCommand(created.Id, edit)));
+    }
+
+    [Fact]
+    public async Task Under_the_restricted_notice_an_officer_learns_only_that_a_restricted_warrant_exists()
+    {
+        await SetAgencySettingAsync(AgencyA, ConfigurationKeys.SealedWarrantNotice, SealedWarrantNoticeModes.RestrictedNotice);
+        var subject = await CreateNameAsync("Sample", "Notice");
+        var created = await CreateWarrantAsync(subject);
+        ActWith(RecordsClerk);
+        await Send(new SealWarrantCommand(created.Id, SealReason));
+
+        ActWith(Officer);
+        var item = Assert.Single(await Send(new GetWarrantsForNameQuery(subject)));
+        Assert.True(item.Restricted);
+        Assert.Null(item.Id);
+        Assert.Null(item.RecordNumber);
+        Assert.Null(item.WarrantNumber);
+        Assert.Null(item.IssuingCourtName);
+        Assert.Empty(item.Offenses);
+        Assert.Empty(item.Cautions);
+        Assert.Contains("restricted", item.StatusSentence);
+        var marker = Assert.Single(await Send(new GetActiveWarrantsForNamesQuery([subject])));
+        Assert.True(marker.Restricted);
+        Assert.Equal(0, marker.ActiveCount);
+        Assert.Null(await Send(new GetWarrantByIdQuery(created.Id)));
+        Assert.Empty((await Send(new GetWarrantsPageQuery())).Items);
+
+        // The records unit sees the warrant itself, not a notice.
+        ActWith(RecordsClerk);
+        Assert.False(Assert.Single(await Send(new GetWarrantsForNameQuery(subject))).Restricted);
+    }
+
+    [Fact]
+    public async Task An_agency_outside_Texas_is_never_offered_nor_allowed_a_Texas_type()
+    {
+        await SetAgencySettingAsync(AgencyB, ConfigurationKeys.AgencyState, "OK");
+        ActAs(UserB, AgencyB);
+        ActWith(RecordsClerk);
+        var options = await Send(new GetWarrantOptionsQuery());
+        Assert.DoesNotContain(options.Types, t => t.Value.StartsWith("TX:", StringComparison.Ordinal));
+        Assert.Contains(options.Types, t => t.Value == "ARREST");
+
+        await using (var db = CreateDb())
+        {
+            db.PicklistItems.Add(new PicklistItem(JurisdictionId, AgencyB, PicklistTypes.WarrantType,
+                TexasWarrantTypes.DirectiveToApprehend, "Directive to apprehend a child (Family Code 52.015)", 99));
+            await db.SaveChangesAsync();
+        }
+        Guid texasTypeId;
+        await using (var db = CreateDb())
+            texasTypeId = await db.PicklistItems.IgnoreQueryFilters()
+                .Where(p => p.AgencyId == AgencyB && p.Value == TexasWarrantTypes.DirectiveToApprehend).Select(p => p.Id).SingleAsync();
+
+        var details = await DetailsAsync(await CreateNameAsync("Okla", "Homa"), "ARREST");
+        var refused = await Assert.ThrowsAsync<DomainException>(() => Send(new CreateWarrantCommand(details with { TypeId = texasTypeId })));
+        Assert.Contains("another state", refused.Message);
+        Assert.DoesNotContain((await Send(new GetWarrantOptionsQuery())).Types, t => t.Value.StartsWith("TX:", StringComparison.Ordinal));
+        await Send(new CreateWarrantCommand(details));
+    }
+
+    [Fact]
+    public async Task Edits_go_under_the_lock_and_a_stale_version_is_refused()
+    {
+        var subject = await CreateNameAsync("Sample", "Locked");
+        var created = await CreateWarrantAsync(subject);
+        var read = (await Send(new GetWarrantByIdQuery(created.Id)))!;
+        var details = await DetailsAsync(subject) with { JudgeName = "Hon. A. Synthetic" };
+
+        ActAs(UserB, AgencyA);
+        ActWith(RecordsClerk);
+        await Send(new AcquireWarrantLockCommand(created.Id));
+
+        ActAs(UserA, AgencyA);
+        await Assert.ThrowsAnyAsync<DomainException>(() => Send(new UpdateWarrantCommand(created.Id, details, read.Version)));
+
+        ActAs(UserB, AgencyA);
+        await Send(new UpdateWarrantCommand(created.Id, details, read.Version));
+        await Assert.ThrowsAnyAsync<Exception>(() => Send(new UpdateWarrantCommand(created.Id, details with { JudgeName = "Hon. B" }, read.Version)));
+        await Send(new ReleaseWarrantLockCommand(created.Id));
+
+        // An officer reads but cannot take the lock: only writers edit the facts (D26).
+        ActWith(Officer);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new AcquireWarrantLockCommand(created.Id)));
+    }
+
+    [Fact]
+    public async Task A_warrant_entered_in_error_is_deleted_by_a_supervisor_and_restored()
+    {
+        var created = await CreateWarrantAsync(await CreateNameAsync("Sample", "Error"));
+        ActWith(RecordsClerk);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new SoftDeleteWarrantCommand(created.Id, "Entered twice")));
+
+        ActWith(Supervisor);
+        await Send(new SoftDeleteWarrantCommand(created.Id, "Entered twice"));
+        Assert.Null(await Send(new GetWarrantByIdQuery(created.Id)));
+        await Send(new RestoreWarrantCommand(created.Id));
+        Assert.NotNull(await Send(new GetWarrantByIdQuery(created.Id)));
+    }
+
+    [Fact]
+    public async Task A_second_warrant_with_the_same_number_from_the_same_court_is_advised()
+    {
+        var subject = await CreateNameAsync("Sample", "Twice");
+        var first = await CreateWarrantAsync(subject);
+        var second = await CreateWarrantAsync(subject);
+
+        var advisory = Assert.Single(second.Advisories);
+        Assert.Equal("possible-duplicate", advisory.Code);
+        Assert.Contains(first.RecordNumber.ToString(), advisory.Message);
+    }
+
+    [Fact]
+    public async Task A_merge_carries_the_warrant_to_the_survivor_and_an_unmerge_brings_it_back()
+    {
+        var retired = await CreateNameAsync("Sample", "Retired");
+        var survivor = await CreateNameAsync("Sample", "Survivor");
+        var created = await CreateWarrantAsync(retired);
+
+        ActWith(Supervisor);
+        var merge = await Send(new MergeNamesCommand(survivor, retired, [], "Same person"));
+        ActWith(Officer);
+        Assert.Equal(created.Id, Assert.Single(await Send(new GetWarrantsForNameQuery(survivor))).Id);
+        Assert.Equal(survivor, Assert.Single(await Send(new GetActiveWarrantsForNamesQuery([survivor]))).NameId);
+
+        ActWith(Supervisor);
+        await Send(new UnmergeNameCommand(merge.MergeId, "Not the same person"));
+        ActWith(Officer);
+        Assert.Equal(created.Id, Assert.Single(await Send(new GetWarrantsForNameQuery(retired))).Id);
+        Assert.Empty(await Send(new GetWarrantsForNameQuery(survivor)));
+    }
+
+    [Fact]
+    public async Task A_merge_stops_while_another_user_has_the_warrant_open()
+    {
+        var retired = await CreateNameAsync("Sample", "Open");
+        var survivor = await CreateNameAsync("Sample", "Kept");
+        var created = await CreateWarrantAsync(retired);
+        ActAs(UserB, AgencyA);
+        ActWith(RecordsClerk);
+        await Send(new AcquireWarrantLockCommand(created.Id));
+
+        ActAs(UserA, AgencyA);
+        ActWith(Supervisor);
+        var refused = await Assert.ThrowsAnyAsync<DomainException>(() => Send(new MergeNamesCommand(survivor, retired, [], "Same person")));
+        Assert.DoesNotContain(created.RecordNumber.ToString(), refused.Message);
+        Assert.DoesNotContain("warrant", refused.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task A_name_with_an_active_warrant_in_any_agency_cannot_be_deleted()
+    {
+        var subject = await CreateNameAsync("Sample", "Kept");
+        await CreateWarrantAsync(subject);
+
+        ActAs(UserB, AgencyB);
+        ActWith(null);
+        var refused = await Assert.ThrowsAsync<DomainException>(() => Send(new SoftDeleteNameCommand(subject)));
+        Assert.Equal("name.delete.linked", refused.Code);
+        Assert.DoesNotContain("warrant", refused.Message, StringComparison.OrdinalIgnoreCase);
+
+        await Send(new SoftDeleteNameCommand(await CreateNameAsync("Sample", "Free")));
+    }
+
+    [Fact]
+    public async Task No_outbox_message_or_audit_row_holds_a_name_a_number_or_the_seal_reason()
+    {
+        var subject = await CreateNameAsync("Sample", "Audit");
+        var created = await CreateWarrantAsync(subject);
+        ActWith(RecordsClerk);
+        await Send(new UpdateWarrantCommand(created.Id, await DetailsAsync(subject) with { Notes = "Lives on Elm" }));
+        await Send(new SealWarrantCommand(created.Id, SealReason));
+
+        await using var db = CreateDb();
+        var outbox = await db.OutboxMessages.Where(o => o.AggregateId == created.Id).Select(o => o.Content).ToListAsync();
+        var audit = await db.AuditLogReadModels.IgnoreQueryFilters()
+            .Where(a => a.AggregateId == created.Id).Select(a => a.Message + " " + a.Payload).ToListAsync();
+
+        Assert.NotEmpty(outbox);
+        Assert.Contains(audit, a => a.Contains("Warrant sealed"));
+        foreach (var text in outbox.Concat(audit))
+        {
+            Assert.DoesNotContain(WarrantNumber, text);
+            Assert.DoesNotContain("SAMPLE, JOHN", text);
+            Assert.DoesNotContain("Elm", text);
+            Assert.DoesNotContain(SealReason, text);
+        }
+
+        // The audit search finds the warrant by its record number.
+        ActWith(null);
+        var rows = (await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(RecordNumber: created.RecordNumber)))).Items;
+        Assert.NotEmpty(rows);
+    }
+
+    [Fact]
+    public async Task A_link_needs_the_linked_types_read_permission_and_is_withheld_without_it()
+    {
+        var created = await CreateWarrantAsync(await CreateNameAsync("Sample", "Linked"));
+        ActWith(null);
+        var incidentId = await CreateIncidentAsync();
+
+        ActWith(new HashSet<string>(RecordsClerk.Where(p => p != Permissions.IncidentRead)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new LinkWarrantRecordsCommand(created.Id, incidentId, null, null)));
+
+        ActWith(RecordsClerk);
+        await Send(new LinkWarrantRecordsCommand(created.Id, incidentId, null, null));
+        Assert.Equal(incidentId, (await Send(new GetWarrantByIdQuery(created.Id)))!.LinkedIncident!.Id);
+
+        // A reader without incident.read sees no link, and their link save keeps it.
+        ActWith(new HashSet<string>(RecordsClerk.Where(p => p != Permissions.IncidentRead)));
+        Assert.Null((await Send(new GetWarrantByIdQuery(created.Id)))!.LinkedIncident);
+        await Send(new LinkWarrantRecordsCommand(created.Id, null, null, null));
+        ActWith(RecordsClerk);
+        Assert.NotNull((await Send(new GetWarrantByIdQuery(created.Id)))!.LinkedIncident);
+    }
+
+    [Fact]
+    public async Task A_juvenile_subject_marks_the_warrant_for_record_restrictions_and_stays_visible()
+    {
+        var today = AgencyToday();
+        var child = await CreateNameAsync("Sample", "Junior", dob: today.AddYears(-14).ToDateTime(TimeOnly.MinValue));
+        var created = await CreateWarrantAsync(child);
+
+        await using (var db = CreateDb())
+            Assert.True(await db.Warrants.IgnoreQueryFilters().Where(w => w.Id == created.Id).Select(w => w.SubjectIsJuvenile).SingleAsync());
+        ActWith(Officer);
+        Assert.Single(await Send(new GetWarrantsForNameQuery(child)));
+    }
+}

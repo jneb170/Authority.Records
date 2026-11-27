@@ -1,0 +1,31 @@
+namespace Modules.Records.Domain.DomainEvents;
+
+// Warrant events (roadmap 1.16) carry ids, enum values and changed field names only. Names, numbers as written, notes
+// and the seal's reason stay in the warrant's tables and out of the outbox and audit payloads.
+
+/// <summary>A warrant was entered.</summary>
+public sealed record WarrantCreatedDomainEvent(Guid WarrantId, Guid AgencyId, Guid ChangedByUserId) : DomainEvent;
+
+/// <summary>The warrant's facts, charges or cautions changed; <see cref="ChangedFields"/> names which.</summary>
+public sealed record WarrantDetailsUpdatedDomainEvent(Guid WarrantId, IReadOnlyList<string> ChangedFields, Guid ChangedByUserId) : DomainEvent;
+
+/// <summary>The incident, citation or case the warrant came from changed (D14): ids only.</summary>
+public sealed record WarrantLinksChangedDomainEvent(Guid WarrantId, Guid? IncidentId, Guid? CitationId, Guid? CaseId, Guid ChangedByUserId) : DomainEvent;
+
+/// <summary>The warrant was sealed (D21). The reason stays on the warrant.</summary>
+public sealed record WarrantSealedDomainEvent(Guid WarrantId, Guid ChangedByUserId) : DomainEvent;
+
+/// <summary>The warrant was unsealed (D21).</summary>
+public sealed record WarrantUnsealedDomainEvent(Guid WarrantId, Guid ChangedByUserId) : DomainEvent;
+
+/// <summary>
+/// A name merge, unmerge or relink moved the subject from one name to another (D27): <paramref name="MergeId"/> for a
+/// merge or an unmerge, the reviewer's <paramref name="Reason"/> for a relink.
+/// </summary>
+public sealed record WarrantSubjectMovedDomainEvent(
+    Guid WarrantId, Guid FromNameId, Guid ToNameId, Guid? MergeId, string? Reason, Guid ChangedByUserId) : DomainEvent;
+
+/// <summary>A warrant entered in error was deleted (D25). The reason stays on the warrant.</summary>
+public sealed record WarrantSoftDeletedDomainEvent(Guid WarrantId, Guid DeletedByUserId) : DomainEvent;
+
+public sealed record WarrantRestoredDomainEvent(Guid WarrantId, Guid RestoredByUserId) : DomainEvent;

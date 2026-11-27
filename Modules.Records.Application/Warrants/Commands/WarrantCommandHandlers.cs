@@ -1,0 +1,233 @@
+using MediatR;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common;
+using Modules.Records.Application.Common.Locks;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Factories;
+
+namespace Modules.Records.Application.Warrants.Commands;
+
+public sealed class CreateWarrantHandler : IRequestHandler<CreateWarrantCommand, CreateWarrantResult>
+{
+    private readonly IApplicationDbContext _db;
+    private readonly ITenantProvider _tenant;
+
+    public CreateWarrantHandler(IApplicationDbContext db, ITenantProvider tenant)
+    {
+        _db = db;
+        _tenant = tenant;
+    }
+
+    public async Task<CreateWarrantResult> Handle(CreateWarrantCommand request, CancellationToken cancellationToken)
+    {
+        var agencyId = _tenant.GetAgencyId();
+        var agency = await WarrantAgency.ReadAsync(_db, agencyId, cancellationToken);
+        var details = await WarrantRules.ResolveAsync(_db, _tenant, agency, request.Details, existing: null, cancellationToken);
+
+        var warrant = new WarrantFactory().Create(
+            _tenant.GetJurisdictionId(), agencyId, details, agency.Today(DateTime.UtcNow), _tenant.GetUserId());
+        await WarrantRules.RefreshJuvenileAsync(_db, warrant, cancellationToken);
+
+        _db.Warrants.Add(warrant);
+        await _db.SaveChangesAsync(cancellationToken);
+
+        return new CreateWarrantResult(warrant.Id, warrant.RecordNumber, await WarrantRules.AdvisoriesAsync(_db, warrant, cancellationToken));
+    }
+}
+
+public sealed class UpdateWarrantHandler : IRequestHandler<UpdateWarrantCommand, IReadOnlyList<WarrantAdvisoryDto>>
+{
+    private readonly IApplicationDbContext _db;
+    private readonly ITenantProvider _tenant;
+    private readonly IModificationContext _modification;
+
+    public UpdateWarrantHandler(IApplicationDbContext db, ITenantProvider tenant, IModificationContext modification)
+    {
+        _db = db;
+        _tenant = tenant;
+        _modification = modification;
+    }
+
+    public async Task<IReadOnlyList<WarrantAdvisoryDto>> Handle(UpdateWarrantCommand request, CancellationToken cancellationToken)
+    {
+        var warrant = await WarrantRules.FindAsync(_db, request.WarrantId, cancellationToken);
+        warrant.EnsureVersion(request.ExpectedVersion, "warrant");
+        var agency = await WarrantAgency.ReadAsync(_db, warrant.AgencyId, cancellationToken);
+        var details = await WarrantRules.ResolveAsync(_db, _tenant, agency, request.Details, warrant, cancellationToken);
+
+        warrant.Update(details, _modification, agency.Today(DateTime.UtcNow));
+        await WarrantRules.RefreshJuvenileAsync(_db, warrant, cancellationToken);
+        await _db.SaveChangesAsync(cancellationToken);
+
+        return await WarrantRules.AdvisoriesAsync(_db, warrant, cancellationToken);
+    }
+}
+
+public sealed class LinkWarrantRecordsHandler : IRequestHandler<LinkWarrantRecordsCommand>
+{
+    private readonly IApplicationDbContext _db;
+    private readonly IModificationContext _modification;
+
+    public LinkWarrantRecordsHandler(IApplicationDbContext db, IModificationContext modification)
+    {
+        _db = db;
+        _modification = modification;
+    }
+
+    public async Task Handle(LinkWarrantRecordsCommand request, CancellationToken cancellationToken)
+    {
+        var warrant = await WarrantRules.FindAsync(_db, request.WarrantId, cancellationToken);
+        var access = _db.Access;
+
+        // D14: a link to a type the caller cannot read is kept as it is, so it can be neither cleared nor replaced from
+        // a view that does not show it; a record named must be one the caller can read.
+        var incidentId = access.CanReadIncidents ? request.IncidentId : warrant.IncidentId;
+        var citationId = access.CanReadCitations ? request.CitationId : warrant.CitationId;
+        var caseId = access.CanReadCases ? request.CaseId : warrant.CaseId;
+        if (!access.CanReadIncidents && request.IncidentId is not null && request.IncidentId != warrant.IncidentId)
+            throw new InvalidOperationException("Incident not found.");
+        if (!access.CanReadCitations && request.CitationId is not null && request.CitationId != warrant.CitationId)
+            throw new InvalidOperationException("Citation not found.");
+        if (!access.CanReadCases && request.CaseId is not null && request.CaseId != warrant.CaseId)
+            throw new InvalidOperationException("Case not found.");
+
+        await WarrantRules.EnsureLinkableAsync(_db,
+            incidentId != warrant.IncidentId ? incidentId : null,
+            citationId != warrant.CitationId ? citationId : null,
+            caseId != warrant.CaseId ? caseId : null,
+            cancellationToken);
+
+        if (warrant.LinkRecords(incidentId, citationId, caseId, _modification))
+            await _db.SaveChangesAsync(cancellationToken);
+    }
+}
+
+public sealed class SealWarrantHandlers : IRequestHandler<SealWarrantCommand>, IRequestHandler<UnsealWarrantCommand>
+{
+    private readonly IApplicationDbContext _db;
+    private readonly ICurrentUserContext _user;
+    private readonly IModificationContext _modification;
+
+    public SealWarrantHandlers(IApplicationDbContext db, ICurrentUserContext user, IModificationContext modification)
+    {
+        _db = db;
+        _user = user;
+        _modification = modification;
+    }
+
+    public async Task Handle(SealWarrantCommand request, CancellationToken cancellationToken)
+    {
+        WarrantRules.EnsurePermission(_user, Permissions.WarrantWrite);
+        var warrant = await WarrantRules.FindAsync(_db, request.WarrantId, cancellationToken);
+        warrant.Seal(request.Reason, _modification);
+        await _db.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task Handle(UnsealWarrantCommand request, CancellationToken cancellationToken)
+    {
+        WarrantRules.EnsurePermission(_user, Permissions.WarrantWrite);
+        var warrant = await WarrantRules.FindAsync(_db, request.WarrantId, cancellationToken);
+        warrant.Unseal(_modification);
+        await _db.SaveChangesAsync(cancellationToken);
+    }
+}
+
+public sealed class SoftDeleteWarrantHandler : IRequestHandler<SoftDeleteWarrantCommand>
+{
+    private readonly IApplicationDbContext _db;
+    private readonly ITenantProvider _tenant;
+
+    public SoftDeleteWarrantHandler(IApplicationDbContext db, ITenantProvider tenant)
+    {
+        _db = db;
+        _tenant = tenant;
+    }
+
+    public async Task Handle(SoftDeleteWarrantCommand request, CancellationToken cancellationToken)
+    {
+        var warrant = await WarrantRules.FindAsync(_db, request.WarrantId, cancellationToken);
+        // Not while someone else has it open: their save would follow a record that is gone.
+        var timeout = await LockTimeoutResolver.ResolveAsync(_db, warrant.AgencyId, cancellationToken);
+        if (warrant.IsLockedByAnother(_tenant.GetUserId(), timeout))
+            throw new DomainException("record.locked", "This warrant is being edited by another user. Try again when it is released.");
+
+        warrant.SoftDelete(_tenant.GetUserId(), request.Reason);
+        await _db.SaveChangesAsync(cancellationToken);
+    }
+}
+
+public sealed class RestoreWarrantHandler : IRequestHandler<RestoreWarrantCommand>
+{
+    private readonly IApplicationDbContext _db;
+    private readonly ITenantProvider _tenant;
+
+    public RestoreWarrantHandler(IApplicationDbContext db, ITenantProvider tenant)
+    {
+        _db = db;
+        _tenant = tenant;
+    }
+
+    public async Task Handle(RestoreWarrantCommand request, CancellationToken cancellationToken)
+    {
+        var warrant = await WarrantRules.FindAsync(_db, request.WarrantId, cancellationToken, includeDeleted: true);
+        warrant.Restore(_tenant.GetUserId());
+        await _db.SaveChangesAsync(cancellationToken);
+    }
+}
+
+/// <summary>
+/// The edit lock on a warrant's facts (D26): one agency's record, under that agency's lock timeout. Only a writer takes
+/// it; what happens to the warrant (service, a recall, a validation) is recorded without it.
+/// </summary>
+public sealed class WarrantLockHandlers :
+    IRequestHandler<AcquireWarrantLockCommand>,
+    IRequestHandler<RenewWarrantLockCommand>,
+    IRequestHandler<ReleaseWarrantLockCommand>,
+    IRequestHandler<TakeOverWarrantLockCommand>
+{
+    private readonly IApplicationDbContext _db;
+    private readonly ITenantProvider _tenant;
+    private readonly IModificationContext _modification;
+    private readonly ICurrentUserContext _user;
+
+    public WarrantLockHandlers(IApplicationDbContext db, ITenantProvider tenant, IModificationContext modification, ICurrentUserContext user)
+    {
+        _db = db;
+        _tenant = tenant;
+        _modification = modification;
+        _user = user;
+    }
+
+    public async Task Handle(AcquireWarrantLockCommand request, CancellationToken cancellationToken)
+    {
+        WarrantRules.EnsurePermission(_user, Permissions.WarrantWrite);
+        var warrant = await WarrantRules.FindAsync(_db, request.WarrantId, cancellationToken);
+        var timeout = await LockTimeoutResolver.ResolveAsync(_db, warrant.AgencyId, cancellationToken);
+        warrant.AcquireLock(_modification, timeout);
+        await _db.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task Handle(RenewWarrantLockCommand request, CancellationToken cancellationToken)
+    {
+        var warrant = await WarrantRules.FindAsync(_db, request.WarrantId, cancellationToken);
+        warrant.RenewLock(_modification);
+        await _db.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task Handle(ReleaseWarrantLockCommand request, CancellationToken cancellationToken)
+    {
+        var warrant = await WarrantRules.FindAsync(_db, request.WarrantId, cancellationToken);
+        warrant.ReleaseLock(_modification);
+        await _db.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task Handle(TakeOverWarrantLockCommand request, CancellationToken cancellationToken)
+    {
+        var warrant = await WarrantRules.FindAsync(_db, request.WarrantId, cancellationToken);
+        var context = await LockTakeover.AuthorizeAsync(_db, _user, _modification, _tenant.GetAgencyId(), cancellationToken);
+        var timeout = await LockTimeoutResolver.ResolveAsync(_db, warrant.AgencyId, cancellationToken);
+        warrant.TakeOverLock(context, request.Reason, timeout);
+        await LockTakeover.SaveAsync(_db, cancellationToken);
+    }
+}

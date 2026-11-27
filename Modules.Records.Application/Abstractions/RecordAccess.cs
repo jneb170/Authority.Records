@@ -24,7 +24,9 @@ public sealed class RecordAccess
         bool names,
         bool locations,
         bool protectionOrders,
-        bool release)
+        bool release,
+        bool warrants,
+        bool sealedWarrants)
     {
         AgencyId = agencyId;
         UserId = userId;
@@ -36,6 +38,8 @@ public sealed class RecordAccess
         CanReadLocations = locations;
         CanReadProtectionOrders = protectionOrders;
         CanReadRelease = release;
+        CanReadWarrants = warrants;
+        CanReadSealedWarrants = warrants && sealedWarrants;
     }
 
     /// <summary>The active agency; <see cref="Guid.Empty"/> matches no agency-owned record.</summary>
@@ -54,6 +58,12 @@ public sealed class RecordAccess
     /// <summary>The agency's protection orders (roadmap 1.18): the module switched on and <see cref="Permissions.ProtectionOrderRead"/> held.</summary>
     public bool CanReadProtectionOrders { get; }
 
+    /// <summary>The agency's warrants (roadmap 1.16): the module switched on and <see cref="Permissions.WarrantRead"/> held.</summary>
+    public bool CanReadWarrants { get; }
+
+    /// <summary>Sealed warrants too (roadmap 1.16, D21): <see cref="Permissions.WarrantConfidential"/> held as well.</summary>
+    public bool CanReadSealedWarrants { get; }
+
     /// <summary>The public information request log and release copies (roadmap 1.19, <see cref="Permissions.ReleaseRead"/>).</summary>
     public bool CanReadRelease { get; }
 
@@ -71,14 +81,16 @@ public sealed class RecordAccess
             hasPermission(Permissions.NameRead),
             hasPermission(Permissions.LocationRead),
             hasPermission(Permissions.ProtectionOrderRead),
-            hasPermission(Permissions.ReleaseRead));
+            hasPermission(Permissions.ReleaseRead),
+            hasPermission(Permissions.WarrantRead),
+            hasPermission(Permissions.WarrantConfidential));
     }
 
     /// <summary>
     /// Every record type of <paramref name="agencyId"/>: what a context with no user-aware access sees (design time,
     /// tests that build a context by hand). The request guard still refuses a user without the permission.
     /// </summary>
-    public static RecordAccess AllOf(Guid agencyId, Guid userId = default) => new(agencyId, userId, true, true, true, true, true, true, true, true);
+    public static RecordAccess AllOf(Guid agencyId, Guid userId = default) => new(agencyId, userId, true, true, true, true, true, true, true, true, true, true);
 
     /// <summary>
     /// True when the user can read records of <paramref name="ownerType"/>, one of the owner types narratives,

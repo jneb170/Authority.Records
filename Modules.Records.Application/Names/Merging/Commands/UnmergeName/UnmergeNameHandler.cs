@@ -2,6 +2,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.ProtectionOrders;
+using Modules.Records.Application.Warrants;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -107,6 +108,24 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
                 var timeout = await locks.TimeoutForAsync(order.AgencyId, cancellationToken);
                 locks.Move(order.AgencyId, () => order.MoveNameLink(survivorId, retiredId, merge.Id, null, userId, timeout));
                 await ProtectionOrderRules.RefreshJuvenileAfterNameMoveAsync(_db, order, party.Id, cancellationToken);
+            }
+        }
+
+        // Warrant subjects (roadmap 1.16, D27) move back unless the warrant has since been corrected to another person.
+        // Left out of the counts the reviewer sees.
+        var warrantIds = Ids(merge, NameMergeEntryKinds.WarrantSubject);
+        if (warrantIds.Count > 0)
+        {
+            foreach (var warrant in await _db.Warrants
+                         .IgnoreQueryFilters([QueryFilterNames.Agency, QueryFilterNames.SoftDelete])
+                         .Where(w => w.JurisdictionId == jurisdictionId && warrantIds.Contains(w.Id))
+                         .ToListAsync(cancellationToken))
+            {
+                if (warrant.SubjectNameId != survivorId)
+                    continue;
+                var timeout = await locks.TimeoutForAsync(warrant.AgencyId, cancellationToken);
+                locks.Move(warrant.AgencyId, () => warrant.MoveSubject(survivorId, retiredId, merge.Id, null, userId, timeout));
+                await WarrantRules.RefreshJuvenileAsync(_db, warrant, cancellationToken);
             }
         }
 

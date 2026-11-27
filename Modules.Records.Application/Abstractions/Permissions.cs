@@ -89,6 +89,23 @@ public static class Permissions
     /// <summary>Delete and restore an order entered in error. Supervisory.</summary>
     public const string ProtectionOrderDelete = "protection-order.delete";
 
+    // Warrants (roadmap 1.16). An agency record whose subject links to the shared name index. Officers and dispatchers
+    // read warrants; entering one from the court's paper is a records task; service is an officer's. Sealed warrants
+    // need their own permission (D21).
+    public const string WarrantRead = "warrant.read";
+    /// <summary>Record a confirmation, a service attempt, a locate or the service of a warrant (D15, D16, D31, D33).</summary>
+    public const string WarrantServe = "warrant.serve";
+    /// <summary>Record that the court recalled or quashed a warrant, at any hour (D23; CCP art. 45A.104(g)).</summary>
+    public const string WarrantRecall = "warrant.recall";
+    /// <summary>Enter and change warrants, every closing entry and the state file entries.</summary>
+    public const string WarrantWrite = "warrant.write";
+    /// <summary>Record a warrant's second-party check and its validations (D17, D18).</summary>
+    public const string WarrantValidate = "warrant.validate";
+    /// <summary>See and seal sealed warrants (D21). Need to know (CJIS AC-6): the Records role only by default.</summary>
+    public const string WarrantConfidential = "warrant.confidential";
+    /// <summary>Delete and restore a warrant entered in error before anything was recorded on it (D25). Supervisory.</summary>
+    public const string WarrantDelete = "warrant.delete";
+
     // What hangs off any record: narratives, people on reports, mugshots, related records, and the
     // dashboard, map and activity feed built from them. A later stage checks the owning record too.
     public const string RecordsRead = "records.read";
@@ -184,6 +201,7 @@ public static class Permissions
         PropertyRead, PropertyWrite, PropertyDelete,
         VehicleRead, VehicleWrite, VehicleDelete, VehicleSupervise,
         ProtectionOrderRead, ProtectionOrderServe, ProtectionOrderWrite, ProtectionOrderConfidential, ProtectionOrderDelete,
+        WarrantRead, WarrantServe, WarrantRecall, WarrantWrite, WarrantValidate, WarrantConfidential, WarrantDelete,
         RecordsRead, RecordsWrite, RecordsDelete, RecordsPrint, RecordsExport, RecordsPseudonym,
         ReleaseRead, ReleaseWrite, ReleasePrepare, ReleaseIssue,
         CaseRead, CaseWork, CaseSupervise,

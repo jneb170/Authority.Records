@@ -3,6 +3,8 @@ using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.ProtectionOrders;
 using Modules.Records.Application.ProtectionOrders;
+using Modules.Records.Application.Warrants;
+using Modules.Records.Domain.Warrants;
 
 namespace Modules.Records.Application.Configurations.Settings;
 
@@ -250,6 +252,55 @@ public static class SettingsCatalog
                 $"ProtectionOrderExpiringSoonDays must be a whole number of days between 0 and {ProtectionOrderStatusRules.MaxExpiringSoonDays}."),
             // ProtectionOrderSettings.ExpiringSoonDays: a valid whole number, otherwise the default.
             ResolveWith = (stored, _state) => ProtectionOrderSettings.ExpiringSoonDays(stored).ToString(),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.WarrantFirstValidationDays,
+            Area = SettingAreas.Warrants,
+            Title = "First warrant validation (days)",
+            Description = "How many days after a warrant is entered in the state file (or, when no entry is recorded, after it was received) " +
+                          "its first validation falls due. NCIC validates wanted person records 60 to 90 days after entry; the agency's " +
+                          "CJIS Systems Agency's manual governs.",
+            Kind = SettingKind.WholeNumber,
+            Minimum = WarrantValidationLimits.MinFirstDays,
+            Maximum = WarrantValidationLimits.MaxFirstDays,
+            DefaultFor = _ => ConfigurationKeys.DefaultWarrantFirstValidationDays.ToString(),
+            ToCanonical = WholeNumber,
+            Check = WholeNumberCheck(WarrantValidationLimits.MinFirstDays, WarrantValidationLimits.MaxFirstDays,
+                $"WarrantFirstValidationDays must be a whole number of days between {WarrantValidationLimits.MinFirstDays} and {WarrantValidationLimits.MaxFirstDays}."),
+            ResolveWith = (stored, _state) => WarrantSettings.FirstValidationDays(stored).ToString(),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.WarrantValidationMonths,
+            Area = SettingAreas.Warrants,
+            Title = "Warrant validation after the first (months)",
+            Description = "How many months after its last validation an active warrant falls due again. NCIC validates wanted person " +
+                          "records every year; an agency may validate more often.",
+            Kind = SettingKind.WholeNumber,
+            Minimum = WarrantValidationLimits.MinMonths,
+            Maximum = WarrantValidationLimits.MaxMonths,
+            DefaultFor = _ => ConfigurationKeys.DefaultWarrantValidationMonths.ToString(),
+            ToCanonical = WholeNumber,
+            Check = WholeNumberCheck(WarrantValidationLimits.MinMonths, WarrantValidationLimits.MaxMonths,
+                $"WarrantValidationMonths must be a whole number of months between {WarrantValidationLimits.MinMonths} and {WarrantValidationLimits.MaxMonths}."),
+            ResolveWith = (stored, _state) => WarrantSettings.ValidationMonths(stored).ToString(),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.SealedWarrantNotice,
+            Area = SettingAreas.Warrants,
+            Title = "Sealed warrants: what other readers see",
+            Description = "A sealed warrant's details are seen only by users who may read sealed warrants. Hidden: everyone else sees " +
+                          "nothing of it. Restricted notice: officers see that a restricted warrant exists on the person, with no " +
+                          "details, and are told to contact the warrants unit before release.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices(
+                (SealedWarrantNoticeModes.Hidden, "Hidden"),
+                (SealedWarrantNoticeModes.RestrictedNotice, "Restricted notice")),
+            DefaultFor = _ => SealedWarrantNoticeModes.Default,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.SealedWarrantNotice, SealedWarrantNoticeModes.All),
         },
         new()
         {

@@ -234,6 +234,13 @@ internal static class AuditLogQueryExecutor
             ids,
             cancellationToken);
 
+        // Warrants (roadmap 1.16): an agency record, so the agency filter keeps another agency's out.
+        await AddAggregateIdsAsync(
+            db.Warrants.IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                .Where(x => x.RecordNumber == recordNumber).Select(x => x.Id),
+            ids,
+            cancellationToken);
+
         return ids;
     }
 
@@ -350,6 +357,17 @@ internal static class AuditLogQueryExecutor
                 .Where(x => ids.Contains(x.Id))
                 .Select(x => new RecordLinkProjection(x.Id, x.RecordNumber, x.JurisdictionId, (Guid?)x.AgencyId)),
             "/app/protection-orders/",
+            links,
+            cancellationToken);
+
+        // Roadmap 1.16: warrants have no read model and no Blazor page; the link goes to the React app, and a sealed
+        // warrant is linked only for a reader who may see it (D21).
+        await AddLinksAsync(
+            rows, "Warrant",
+            ids => Visible(db.Warrants, static (q, a) => q.WhereVisibleTo(a))
+                .Where(x => ids.Contains(x.Id))
+                .Select(x => new RecordLinkProjection(x.Id, x.RecordNumber, x.JurisdictionId, (Guid?)x.AgencyId)),
+            "/app/warrants/",
             links,
             cancellationToken);
 

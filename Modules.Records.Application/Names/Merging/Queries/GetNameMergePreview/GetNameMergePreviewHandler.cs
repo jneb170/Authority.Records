@@ -104,10 +104,13 @@ public sealed class GetNameMergePreviewHandler : IRequestHandler<GetNameMergePre
         int? protectionOrders = access.CanReadProtectionOrders
             ? await _db.ProtectionOrders.WhereVisibleTo(access).CountAsync(o => o.Parties.Any(p => p.NameId == name.Id), cancellationToken)
             : null;
+        int? warrants = access.CanReadWarrants
+            ? await _db.Warrants.WhereVisibleTo(access).CountAsync(w => w.SubjectNameId == name.Id, cancellationToken)
+            : null;
 
         return new NameMergeSideDto(
             name.Id, name.RecordNumber, name.NameType, DisplayName(name), name.DateOfBirth,
-            arrests, citations, filings, involvements, nibrsSegments, photos, detailRows, protectionOrders);
+            arrests, citations, filings, involvements, nibrsSegments, photos, detailRows, protectionOrders, warrants);
     }
 
     private async Task<IReadOnlyList<NameMergeFieldDto>> FieldsAsync(Name first, Name second, CancellationToken cancellationToken)

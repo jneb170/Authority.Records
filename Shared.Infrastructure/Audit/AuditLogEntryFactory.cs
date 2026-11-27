@@ -628,6 +628,16 @@ internal static class AuditLogEntryFactory
             case ProtectionOrderPartyNameMovedDomainEvent:
                 return new AuditLogMetadata("Information", "ProtectionOrder", "PartyNameMoved",
                     "Protection order party moved to another name by a name merge, unmerge or relink.");
+            case WarrantLinksChangedDomainEvent:
+                return new AuditLogMetadata("Information", "Warrant", "LinksChanged",
+                    "Warrant's incident, citation or case links changed.");
+            case WarrantSealedDomainEvent:
+                return new AuditLogMetadata("Warning", "Warrant", "Sealed", "Warrant sealed.");
+            case WarrantUnsealedDomainEvent:
+                return new AuditLogMetadata("Warning", "Warrant", "Unsealed", "Warrant unsealed.");
+            case WarrantSubjectMovedDomainEvent:
+                return new AuditLogMetadata("Information", "Warrant", "SubjectMoved",
+                    "Warrant subject moved to another name by a name merge, unmerge or relink.");
             case ProtectionOrderHistoryRecordedDomainEvent history:
                 var what = history.Kind switch
                 {

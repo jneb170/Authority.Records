@@ -31,7 +31,7 @@ public sealed class GetNameMergesHandler : IRequestHandler<GetNameMergesQuery, I
             {
                 m.Id, m.SurvivorNameId, m.RetiredNameId, m.MergedAtUtc, m.MergedByUserId, m.Reason, m.EvidenceCodes,
                 // Protection order parties are left out (roadmap 1.18, D28).
-                EntryCount = m.Entries.Count(e => e.Kind != NameMergeEntryKinds.ProtectionOrderParty), m.UnmergedAtUtc, m.UnmergedByUserId, m.UnmergeReason
+                EntryCount = m.Entries.Count(e => e.Kind != NameMergeEntryKinds.ProtectionOrderParty && e.Kind != NameMergeEntryKinds.WarrantSubject), m.UnmergedAtUtc, m.UnmergedByUserId, m.UnmergeReason
             })
             .ToListAsync(cancellationToken);
         if (merges.Count == 0)

@@ -273,6 +273,23 @@ public static class ConfigurationKeys
     public const int DefaultProtectionOrderExpiringSoonDays = 14;
 
     /// <summary>
+    /// Days from a warrant's state file entry (or, when none is recorded, the date it was received) to its first
+    /// validation (roadmap 1.16, D18, D22). Whole number 30 to 90: no later than the NCIC cycle in the ncic-cjis digest.
+    /// </summary>
+    public const string WarrantFirstValidationDays = "WarrantFirstValidationDays";
+    public const int DefaultWarrantFirstValidationDays = 90;
+
+    /// <summary>Months between a warrant's validations after the first (roadmap 1.16, D18, D22). Whole number 1 to 12.</summary>
+    public const string WarrantValidationMonths = "WarrantValidationMonths";
+    public const int DefaultWarrantValidationMonths = 12;
+
+    /// <summary>
+    /// What a reader of warrants without the sealed-warrant permission learns of a sealed warrant (roadmap 1.16, D21):
+    /// <c>Hidden</c> (nothing, the default) or <c>RestrictedNotice</c> (that a restricted warrant exists, no details).
+    /// </summary>
+    public const string SealedWarrantNotice = "SealedWarrantNotice";
+
+    /// <summary>
     /// How close in time, in minutes, an existing incident at the same location has to have occurred
     /// for a new one to be flagged as a possible duplicate report of the same call (roadmap 2.7). The
     /// warning never stops the report. A whole number from 0 to 1440, where 0 checks only the CFS

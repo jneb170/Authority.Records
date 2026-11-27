@@ -233,13 +233,19 @@ public static class NameMergeEntryKinds
     /// </summary>
     public const string ProtectionOrderParty = "ProtectionOrderParty";
 
+    /// <summary>
+    /// A warrant's subject moved to the survivor (roadmap 1.16, D27). Detail holds the warrant's id. Left out of every
+    /// count a user sees, as protection order parties are: the warrant may be another agency's, or sealed.
+    /// </summary>
+    public const string WarrantSubject = "WarrantSubject";
+
     /// <summary>The kinds counted where a user sees how many changes a merge recorded.</summary>
-    public static bool IsCounted(string kind) => kind != ProtectionOrderParty;
+    public static bool IsCounted(string kind) => kind is not (ProtectionOrderParty or WarrantSubject);
 
     public static readonly IReadOnlyList<string> All =
     [
         Field, ProfileItem, AddedAlias, AddedDateOfBirth, RemovedDateOfBirth,
-        Arrest, Citation, CaseFiling, Involvement, PropertyOwner, IncidentVictim, IncidentOffender, Mugshot, EmployerReference, ProtectionOrderParty
+        Arrest, Citation, CaseFiling, Involvement, PropertyOwner, IncidentVictim, IncidentOffender, Mugshot, EmployerReference, ProtectionOrderParty, WarrantSubject
     ];
 
     public static bool IsSupported(string? kind) => kind is not null && All.Contains(kind);

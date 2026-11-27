@@ -70,6 +70,17 @@ internal static class AgencyScopeExtensions
             ? query.Where(_ => false)
             : query.Where(x => x.AgencyId == access.AgencyId);
 
+    /// <summary>
+    /// The agency's warrants (roadmap 1.16), for users who can read them; a sealed warrant only for users who may read
+    /// sealed warrants (D21).
+    /// </summary>
+    public static IQueryable<Warrant> WhereVisibleTo(this IQueryable<Warrant> query, RecordAccess access)
+        => !access.CanReadWarrants || access.AgencyId == Guid.Empty
+            ? query.Where(_ => false)
+            : access.CanReadSealedWarrants
+                ? query.Where(x => x.AgencyId == access.AgencyId)
+                : query.Where(x => x.AgencyId == access.AgencyId && !x.IsSealed);
+
     public static IQueryable<Incident> WhereVisibleTo(this IQueryable<Incident> query, RecordAccess access)
         => !access.CanReadIncidents || access.AgencyId == Guid.Empty
             ? query.Where(_ => false)
