@@ -1,3 +1,5 @@
+using Modules.Records.Application.ReadModels;
+using Modules.Records.Domain.Common;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -30,6 +32,14 @@ public sealed class SearchIncidentsHandler : IRequestHandler<SearchIncidentsQuer
             .WhereVisibleTo(_dbContext.Access)
             .Where(i => i.JurisdictionId == jurisdictionId && !i.IsDeleted);
 
+        if (request.ExcludeVoidedAndArchived)
+        {
+            const string voided = nameof(RecordStatus.Voided);
+            const string archived = nameof(RecordStatus.Archived);
+            query = query.Where(i => i.Status != voided && i.Status != archived);
+        }
+
+        IOrderedQueryable<IncidentReadModel> ordered;
         if (!string.IsNullOrWhiteSpace(request.Term))
         {
             var term = request.Term.Trim();
@@ -39,11 +49,27 @@ public sealed class SearchIncidentsHandler : IRequestHandler<SearchIncidentsQuer
                 (i.Description != null && i.Description.Contains(term)) ||
                 (i.CFSNum != null && i.CFSNum.Contains(term)) ||
                 (i.LocalNum != null && i.LocalNum.Contains(term)));
+
+            // 1.25 PR 15: the record a person typed the number of comes first. An exact record, incident, CFS or local
+            // number, then one that starts with the term, then every other match, each newest first. Without it, an
+            // older report's exact number could fall off the first page behind newer ones that merely contain it.
+            ordered = query.OrderBy(i =>
+                    i.RecordNumber.ToString() == term || i.IncidentNum == term || i.CFSNum == term || i.LocalNum == term ? 0
+                    : i.RecordNumber.ToString().StartsWith(term)
+                        || (i.IncidentNum != null && i.IncidentNum.StartsWith(term))
+                        || (i.CFSNum != null && i.CFSNum.StartsWith(term))
+                        || (i.LocalNum != null && i.LocalNum.StartsWith(term)) ? 1
+                    : 2)
+                .ThenByDescending(i => i.RecordNumber);
+        }
+        else
+        {
+            ordered = query.OrderByDescending(i => i.RecordNumber);
         }
 
-        // Id breaks a tie in record number, so every match lands on exactly one page.
-        var (items, totalCount, page) = await query
-            .OrderByDescending(i => i.RecordNumber)
+        // Id breaks a tie in record number, so every match lands on exactly one page. The page says how many matched in
+        // all (totalCount), so a picker can ask the user to narrow a search that matched more than it shows.
+        var (items, totalCount, page) = await ordered
             .ThenBy(i => i.Id)
             .ReadPageAsync(request.PageNumber, request.PageSize, cancellationToken);
 

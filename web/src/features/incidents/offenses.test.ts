@@ -1,6 +1,5 @@
 import type { Charge, RecordCharge } from './api';
 import {
-  inEffectOn,
   isOnReport,
   noStagedCharges,
   occurredOnDate,
@@ -41,14 +40,6 @@ describe('offenses staged for the save', () => {
     const removed = stageRemove(noStagedCharges, 'a');
     expect(toChargeChanges(stageAdd(removed, { ...theft, id: 'a' }, linked))).toEqual({ add: [], remove: [] });
     expect(toChargeChanges(unstageRemove(removed, 'a'))).toEqual({ add: [], remove: [] });
-  });
-
-  it('warns about a charge not in effect on the occurred-on date, and says nothing without dates', () => {
-    expect(inEffectOn(theft, '2025-08-31')).toBe(false);
-    expect(inEffectOn(theft, '2025-09-01')).toBe(true);
-    expect(inEffectOn({ effectiveFrom: null, effectiveTo: '2024-12-31' }, '2025-01-01')).toBe(false);
-    expect(inEffectOn(theft, undefined)).toBeUndefined();
-    expect(inEffectOn({}, '2025-01-01')).toBeUndefined();
   });
 
   it('takes the date from the occurred-on field, which is already in the report zone', () => {

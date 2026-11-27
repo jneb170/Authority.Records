@@ -19,6 +19,7 @@ public sealed class TakeOverArrestLockHandler(
 {
     public async Task Handle(TakeOverArrestLockCommand request, CancellationToken cancellationToken)
     {
+        LockTakeover.EnsureMayTakeOver(currentUser);
         var record = await LockTakeover.FindAsync(dbContext.Arrests, request.ArrestId, tenantProvider, cancellationToken)
             ?? throw new InvalidOperationException("Arrest not found.");
 
