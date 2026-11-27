@@ -47,7 +47,7 @@ import { LifecycleBar } from './LifecycleBar';
 import { lifecycleActions, readinessStep } from './lifecycle';
 import { NarrativesSection } from '../../components/NarrativesSection';
 import { incidentNarrativeOwner } from './incidentNarratives';
-import { incidentApproval } from './review/approval';
+import { incidentApproval, reviewGates } from './review/approval';
 import { ReadinessPanel } from './ReadinessPanel';
 import { ReviewSlot } from './review/ReviewSlot';
 import { StateBanners } from './StateBanners';
@@ -293,7 +293,8 @@ function IncidentEditor({
     retry: false,
   });
   const approval = incidentApproval(review);
-  const actions = lifecycleActions(incident, user, editing, heldByOther, approval);
+  const gates = reviewGates(review);
+  const actions = lifecycleActions(incident, user, editing, heldByOther, gates);
   const readinessRef = useRef<HTMLDivElement>(null);
   const doneRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -466,7 +467,7 @@ function IncidentEditor({
         <ReadinessPanel
           ref={readinessRef}
           incidentId={incident.id}
-          next={readinessStep(incident, approval)}
+          next={readinessStep(incident, gates, editing)}
           targets={{
             OccurredOn: [fieldId(formId, 'occurredOn')],
             Location: [fieldId(formId, 'locationId'), 'incident-location'],

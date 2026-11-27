@@ -13,5 +13,21 @@ export function incidentApproval(review: IncidentReview | undefined): ApprovalPo
   return review.approvalRequired ? 'required' : 'off';
 }
 
-/** Whether the screen follows the approval rules: where it is required, and until the review says. */
-export const followsApproval = (policy: ApprovalPolicy) => policy !== 'off';
+/**
+ * What opening and closing this report need (#285): the review read's `actions.openNeedsApproval` and
+ * `actions.closeNeedsApproval`, from the aggregate's own OpenNeedsApproval and CloseNeedsApproval that the open and
+ * close commands refuse by, so the bar cannot disagree with them. Both false where the agency does not review the
+ * report's type; `closeNeedsApproval` is also true while a review is pending. Undefined until the review answers.
+ */
+export interface ReviewGates {
+  openNeedsApproval: boolean;
+  closeNeedsApproval: boolean;
+}
+
+export function reviewGates(review: IncidentReview | undefined): ReviewGates | undefined {
+  if (!review) return undefined;
+  return {
+    openNeedsApproval: review.actions.openNeedsApproval,
+    closeNeedsApproval: review.actions.closeNeedsApproval,
+  };
+}

@@ -8,7 +8,7 @@
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, type CurrentUser } from '../../auth/session';
 import type { Incident } from './api';
-import { followsApproval, type ApprovalPolicy } from './review/approval';
+import type { ReviewGates } from './review/approval';
 
 export type LifecycleActionId = 'open' | 'close' | 'archive' | 'reopen' | 'void' | 'delete' | 'restore';
 
@@ -127,7 +127,7 @@ export function lifecycleActions(
   user: CurrentUser,
   editing: boolean,
   heldByOther = false,
-  approval: ApprovalPolicy = 'unknown',
+  gates?: ReviewGates,
 ): LifecycleAction[] {
   const may = (permission: string) => hasPermission(user, permission);
   if (incident.isDeleted) return may(Permissions.incidentDelete) ? [action('restore')] : [];
@@ -135,22 +135,15 @@ export function lifecycleActions(
   if (heldByOther && !editing) return [];
   const list: LifecycleAction[] = [];
   const s = incident.status;
-  // Report approval (1.1): where the agency requires it, a draft is opened by a reviewer's approval, never directly
-  // (OpenIncidentHandler refuses `incident.review.required` for every draft), and a report that awaits approval again
-  // (reopened, returned, amended) closes only once approved (Incident.Close). Where review is off, both follow the
-  // record's status alone. Nothing changes while a report waits for review, whatever the setting. The review actions
-  // themselves are the approval screens' (review/ReviewSlot.tsx).
-  const review = incident.reviewStatus;
-  const reviewed = followsApproval(approval);
-  if (review === 'Pending') editing = false;
+  // Report approval (1.1): the server says per report whether opening or closing needs a reviewer's approval first
+  // (review/approval.ts, #285); where it does, Submit is the review slot's (review/ReviewSlot.tsx), never Open or
+  // Close here. Until the review answers, a draft offers no Open (the recommended default requires approval) and an
+  // open report offers Close only once approved or opened without review. Nothing changes while a report waits for
+  // review.
+  if (incident.reviewStatus === 'Pending') editing = false;
   if (editing) {
-    if (s === 'Draft' && !reviewed && may(Permissions.incidentWrite)) list.push(action('open'));
-    if (
-      s === 'Open' &&
-      (!reviewed || review === 'NotRequired' || review === 'Approved') &&
-      may(Permissions.incidentWrite)
-    )
-      list.push(action('close'));
+    if (s === 'Draft' && gates && !gates.openNeedsApproval && may(Permissions.incidentWrite)) list.push(action('open'));
+    if (s === 'Open' && closeAllowed(incident, gates) && may(Permissions.incidentWrite)) list.push(action('close'));
     if (s === 'Draft' && may(Permissions.incidentDelete)) list.push(action('delete'));
   } else {
     if (s === 'Closed' && may(Permissions.incidentReopen)) list.push(action('reopen'));
@@ -160,17 +153,26 @@ export function lifecycleActions(
   return list;
 }
 
+/** Close needs no approval first: as the server says, or, before it answers, once approved or opened without review. */
+function closeAllowed(incident: Incident, gates: ReviewGates | undefined): boolean {
+  if (gates) return !gates.closeNeedsApproval;
+  return incident.reviewStatus === 'NotRequired' || incident.reviewStatus === 'Approved';
+}
+
 /**
  * What the readiness list checks the report for, in its heading ("Before you …"): the next step the bar or the review
- * offers. Where the agency requires approval, the required fields are checked when the report is submitted for review;
- * where the API cannot say whether it does, the heading names both steps.
+ * slot offers. Where approval comes first, the required fields are checked when the report is submitted for review,
+ * which the slot offers in read mode only, so while editing the step says to save and release first (the review
+ * slot's own wording). Before the review answers, the heading names both steps.
  */
-export function readinessStep(incident: Incident, approval: ApprovalPolicy = 'unknown'): string {
-  const own = incident.status === 'Draft' ? 'open' : 'close';
-  const settled =
-    approval === 'off' ||
-    (incident.status === 'Open' && (incident.reviewStatus === 'NotRequired' || incident.reviewStatus === 'Approved'));
-  if (settled) return `${own} this report`;
-  if (approval === 'required') return 'submit this report for review';
-  return `${own} this report or submit it for review`;
+export function readinessStep(incident: Incident, gates?: ReviewGates, editing = false): string {
+  const draft = incident.status === 'Draft';
+  const own = draft ? 'open this report' : 'close this report';
+  if (!gates) {
+    if (!draft && closeAllowed(incident, gates)) return own;
+    return `${own} or submit it for review`;
+  }
+  const needsApproval = draft ? gates.openNeedsApproval : gates.closeNeedsApproval;
+  if (!needsApproval) return own;
+  return editing ? 'save and release this report, then submit it for review' : 'submit this report for review';
 }
