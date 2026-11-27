@@ -43,6 +43,7 @@ public static class ModuleCatalog
     public const string Reference = "reference";
     public const string Administration = "administration";
     public const string Audit = "audit";
+    public const string Release = "release";
 
     /// <summary>Every module, in the order the administrator sees them.</summary>
     public static readonly IReadOnlyList<ModuleInfo> All =
@@ -60,6 +61,7 @@ public static class ModuleCatalog
         new(Reference, "Reference data", ["charge", "picklist", "config"], Switchable: false, [], "Charges, picklists and the agency's settings."),
         new(Administration, "Administration", ["admin", "demo"], Switchable: false, [], "Users, roles, settings and reference data."),
         new(Audit, "Audit", ["audit"], Switchable: false, [], "The audit log."),
+        new(Release, "Records release", ["release"], Switchable: true, [], "Public information requests, their deadlines and redacted release copies."),
     ];
 
     private static readonly IReadOnlyDictionary<string, ModuleInfo> ByKey =

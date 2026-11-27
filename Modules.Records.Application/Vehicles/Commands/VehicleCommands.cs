@@ -400,10 +400,22 @@ public sealed class VehiclePlateHandlers :
 [Audited(AuditKind.Change, Subject = AuditSubjects.Vehicle, SubjectKey = nameof(VehicleId))]
 public sealed record SoftDeleteVehicleCommand(Guid VehicleId) : IRequest;
 
-/// <summary>Restores a deleted vehicle.</summary>
+/// <summary>
+/// Restores a deleted vehicle. Another vehicle given its VIN while it was deleted meets the VIN rule (D10) as a create
+/// would: under Block, with nothing to tell the two apart, the restore is refused and the other vehicle offered;
+/// otherwise <see cref="ReviewedMatchVehicleIds"/> and <see cref="NotDuplicateReason"/> are needed, and restoring past
+/// it is audited.
+/// </summary>
 [RequiresPermission(Permissions.VehicleDelete)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Vehicle, SubjectKey = nameof(VehicleId))]
-public sealed record RestoreVehicleCommand(Guid VehicleId) : IRequest;
+public sealed record RestoreVehicleCommand(
+    Guid VehicleId,
+    IReadOnlyList<Guid>? ReviewedMatchVehicleIds = null,
+    string? NotDuplicateReason = null) : IRequest
+{
+    public override string ToString() =>
+        $"{nameof(RestoreVehicleCommand)} {{ VehicleId = {VehicleId}, Reviewed = {ReviewedMatchVehicleIds?.Count ?? 0} }}";
+}
 
 public sealed class SoftDeleteVehicleCommandValidator : AbstractValidator<SoftDeleteVehicleCommand>
 {
@@ -412,7 +424,13 @@ public sealed class SoftDeleteVehicleCommandValidator : AbstractValidator<SoftDe
 
 public sealed class RestoreVehicleCommandValidator : AbstractValidator<RestoreVehicleCommand>
 {
-    public RestoreVehicleCommandValidator() => RuleFor(x => x.VehicleId).NotEmpty();
+    public RestoreVehicleCommandValidator()
+    {
+        RuleFor(x => x.VehicleId).NotEmpty();
+        RuleFor(x => x.NotDuplicateReason).MaximumLength(VehicleDuplicateOverrideAudit.ReasonMaxLength);
+        RuleFor(x => x.ReviewedMatchVehicleIds!.Count).LessThanOrEqualTo(VehicleCommandSupport.MaxReviewedMatches)
+            .When(x => x.ReviewedMatchVehicleIds is not null);
+    }
 }
 
 public sealed class VehicleDeleteHandlers : IRequestHandler<SoftDeleteVehicleCommand>, IRequestHandler<RestoreVehicleCommand>
@@ -451,23 +469,26 @@ public sealed class VehicleDeleteHandlers : IRequestHandler<SoftDeleteVehicleCom
             .FirstOrDefaultAsync(v => v.Id == request.VehicleId && v.JurisdictionId == jurisdictionId, cancellationToken)
             ?? throw new InvalidOperationException("Vehicle not found.");
 
-        // A vehicle given this VIN while this one was deleted: under Block, restoring would leave two vehicles with one
-        // conforming VIN and nothing to tell them apart (D10), so the restore is refused and the other vehicle offered.
-        if (vehicle.IsDeleted && vehicle.VinState == VehicleVinStates.Known
-            && (await VehicleSettings.GetAsync(_db, _tenantProvider.GetAgencyId(), cancellationToken)).DuplicateVinMatch
-               == VehicleDuplicateVinMatchModes.Block)
+        // A vehicle given this VIN while this one was deleted meets the VIN rule (D10), and only it, as a create would:
+        // under Block, with nothing to tell the two apart, the restore is refused and the other vehicle offered;
+        // otherwise it needs the review and a reason, and is audited.
+        var overridden = VehicleDuplicateCheckResult.None;
+        if (vehicle.IsDeleted && vehicle.VinState == VehicleVinStates.Known)
         {
             var twins = (await new VehicleMatchFinder(_db)
                     .FindAsync(jurisdictionId, VehicleMatchFinder.ProfileOf(vehicle), vehicle.Id, cancellationToken))
-                .Where(s => s.HasSameVin && !s.IsContradicted)
+                .Where(s => s.HasSameVin)
                 .ToList();
-            if (twins.Count > 0)
-                throw new PossibleDuplicateVehicleException(
-                    await VehicleMatchFinder.ToDtosAsync(_db, _tenantProvider, twins, cancellationToken),
-                    reasonRequired: false, reasonMissing: false, vinIndexed: true, blocked: true);
+            VehicleReasonRules.EnsureNumbersLeftOut(request.NotDuplicateReason,
+                VehicleReasonRules.NumbersOf(vehicle).Concat(VehicleReasonRules.NumbersOf(twins)));
+            overridden = await VehicleDuplicateCheck.CheckAsync(_db, _tenantProvider,
+                await VehicleSettings.GetAsync(_db, _tenantProvider.GetAgencyId(), cancellationToken), twins,
+                request.ReviewedMatchVehicleIds, request.NotDuplicateReason, cancellationToken);
         }
 
         vehicle.Restore(_tenantProvider.GetUserId());
+        VehicleDuplicateOverrideAudit.Add(_db, _tenantProvider, vehicle, VehicleDuplicateOverrideAudit.Actions.Restored,
+            overridden, request.NotDuplicateReason);
         await _db.SaveChangesAsync(cancellationToken);
     }
 }

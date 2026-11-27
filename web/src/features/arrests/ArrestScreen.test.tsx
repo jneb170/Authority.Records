@@ -105,6 +105,13 @@ vi.mock('./api', async (original) => ({
               details: { incidentNum: '26-000999', description: 'Voided report' },
             },
             {
+              id: 'aaaa0000-0000-4000-8000-0000000000fe',
+              recordNumber: 10098,
+              status: 'Archived',
+              reviewStatus: 'None',
+              details: { incidentNum: '26-000998', description: 'Archived report' },
+            },
+            {
               id: incB,
               recordNumber: 10022,
               status: 'Open',
@@ -718,29 +725,36 @@ describe('the arrest record', () => {
   });
 
   it.each([
-    ['incident.link.voided', 'This incident has been voided.'],
-    ['incident.link.archived', 'This incident has been archived.'],
-  ])("shows a %s refusal on the incidents in the server's words, keeping what was staged", async (code, detail) => {
-    saveAnswer = new ApiProblem(422, {
-      status: 422,
-      code,
-      title: 'Incident not linkable',
-      detail,
-      incidentId: crypto.randomUUID(),
-    });
-    mount();
-    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
-    await screen.findByText(/You are editing/);
-    await userEvent.type(screen.getByRole('combobox', { name: 'Link an incident' }), '222');
-    await screen.findByRole('option', { name: /26-000222/ });
-    await userEvent.keyboard('{ArrowDown}{Enter}');
-    await userEvent.click(firstSave());
-    const incidents = screen.getByRole('region', { name: /Incidents/ });
-    expect(await within(incidents).findByText(new RegExp(detail))).toBeInTheDocument();
-    expect(within(incidents).getByText(/The incident links were not saved/)).toBeInTheDocument();
-    expect(within(incidents).queryByText(/not saved\. (Waiting for review|One of the incidents)/)).toBeNull();
-    expect(screen.getByText('To be linked on save')).toBeInTheDocument();
-  });
+    ['incident.link.voided', 'This incident has been voided.', 'Voided'],
+    ['incident.link.archived', 'This incident has been archived.', 'Archived'],
+  ])(
+    "shows a %s refusal on the incidents in the server's words, on the incident it names",
+    async (code, detail, why) => {
+      saveAnswer = new ApiProblem(422, {
+        status: 422,
+        code,
+        title: 'Incident not linkable',
+        detail,
+        incidentId: incB,
+        incidentRecordNumber: 10022,
+      });
+      mount();
+      await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+      await screen.findByText(/You are editing/);
+      await userEvent.type(screen.getByRole('combobox', { name: 'Link an incident' }), '222');
+      await screen.findByRole('option', { name: /26-000222/ });
+      await userEvent.keyboard('{ArrowDown}{Enter}');
+      await userEvent.click(firstSave());
+      const incidents = screen.getByRole('region', { name: /Incidents/ });
+      expect(await within(incidents).findByText(new RegExp(detail))).toBeInTheDocument();
+      expect(
+        within(incidents).getByText(new RegExp(`The incident links were not saved: 26-000222 is ${why.toLowerCase()}`)),
+      ).toBeInTheDocument();
+      expect(within(incidents).getByText(`${why}: the link was refused`)).toBeInTheDocument();
+      expect(within(incidents).queryByText(/not saved\. (Waiting for review|One of the incidents)/)).toBeNull();
+      expect(screen.getByText('To be linked on save')).toBeInTheDocument();
+    },
+  );
 
   it("shows record.voided as the save's own error even with an incident link staged: it is about the arrest", async () => {
     saveAnswer = new ApiProblem(422, {
@@ -798,6 +812,8 @@ describe('the arrest record', () => {
     await userEvent.type(screen.getByRole('combobox', { name: 'Link an incident' }), '26');
     expect(await screen.findByRole('option', { name: /26-000222/ })).toBeInTheDocument();
     expect(screen.queryByRole('option', { name: /26-000999/ })).toBeNull();
+    // Nor an archived one: the server refuses both (incident.link.voided, incident.link.archived).
+    expect(screen.queryByRole('option', { name: /26-000998/ })).toBeNull();
   });
 
   it('keeps keyboard focus on the row a staging button changed, and announces it', async () => {
