@@ -715,7 +715,7 @@ function IncidentEditor({
             <h2 id="sec-narratives" tabIndex={-1} className={`${styles.cardTitle} ${styles.anchorTarget}`}>
               Narratives
             </h2>
-            {editing && editability.modifyNeedsReason && (
+            {editing && editability.canModify && !editability.sections.narratives && (
               <p className={styles.muted}>
                 This report is approved, so its narratives are fixed. Add a supplement on the case to say more.
               </p>

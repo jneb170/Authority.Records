@@ -133,6 +133,7 @@ internal static class IncidentReviewFreeze
                 // Texas sexual assault segment lines (roadmap 1.2, DPS segment 9).
                 case IncidentTexasSexOffense texasSexOffense:
                     content.Add(texasSexOffense.IncidentId);
+                    amended.Add(texasSexOffense.IncidentId);
                     break;
 
                 case IncidentArrestLink arrestLink:
@@ -238,17 +239,17 @@ internal static class IncidentReviewFreeze
                     "This report is waiting for review, so it can't be changed. Its author can withdraw the submission.");
             }
 
-            if (statusBefore != ReviewStatuses.Approved)
-                continue;
-
-            if (narrativeContent.Contains(incident.Id))
+            // The narratives approved with the report stay as approved, also once an amendment has sent it back for
+            // approval (Amended): supplements add to them.
+            if (statusBefore is ReviewStatuses.Approved or ReviewStatuses.Amended && narrativeContent.Contains(incident.Id))
             {
                 throw new DomainException(
                     "incident.narrative.approved",
                     "This report is approved, so its narratives are fixed. Add a supplement to the case instead.");
             }
 
-            if (amended.Contains(incident.Id))
+            // An amended report is back in review, edited as a reopened one is until it is approved again.
+            if (statusBefore == ReviewStatuses.Approved && amended.Contains(incident.Id))
                 await NoteAmendmentAsync(db, actor, incident.Id, incident.AgencyId, tracked?.Entity, cancellationToken);
         }
 
@@ -258,8 +259,8 @@ internal static class IncidentReviewFreeze
 
     /// <summary>
     /// The change to the approved report is made under the actor's open amendment, or refused. Read from the aggregate,
-    /// never a read model. The amendment notes its first change, which sends the report back for approval where the
-    /// agency requires re-approval after an amendment.
+    /// never a read model. The amendment notes its first change, and a change sends the report back for approval where
+    /// the agency requires approval and re-approval after an amendment, read when the change is saved.
     /// </summary>
     private static async Task NoteAmendmentAsync(
         AppDbContext db, Guid actor, Guid incidentId, Guid agencyId, Incident? tracked, CancellationToken cancellationToken)
@@ -268,7 +269,8 @@ internal static class IncidentReviewFreeze
         var incident = tracked ?? await db.Incidents.IgnoreQueryFilters().FirstAsync(i => i.Id == incidentId, cancellationToken);
         var policy = await Modules.Records.Application.Incidents.Review.IncidentReviewSupport.GetPolicyAsync(
             db, agencyId, ReportApprovalTypes.Incident, cancellationToken);
-        incident.NoteAmendmentChange(actor, policy.AmendmentRequiresReapproval);
+        // Sent back only where the agency still requires approval of incident reports: otherwise nobody would review it.
+        incident.NoteAmendmentChange(actor, policy.ApprovalRequired && policy.AmendmentRequiresReapproval);
     }
 
     private static async Task RecordContributorsAsync(

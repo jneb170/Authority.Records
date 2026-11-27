@@ -118,8 +118,9 @@ public sealed partial class Incident
     /// <summary>
     /// The save-time freeze calls this when a save by <paramref name="userId"/> changes what the approved report says:
     /// the amendment they hold open records its first change, which is what "changed after approval" reads. Where
-    /// <paramref name="requiresReapproval"/>, that first change sends the report back for approval
-    /// (<see cref="ReviewStatuses.Amended"/>). Refused without an open amendment (<c>incident.amendment.required</c>).
+    /// <paramref name="requiresReapproval"/> (the agency's setting as the change is saved, so also after a switch in the
+    /// middle of an amendment), the change sends the report back for approval (<see cref="ReviewStatuses.Amended"/>).
+    /// Refused without an open amendment (<c>incident.amendment.required</c>).
     /// </summary>
     public void NoteAmendmentChange(Guid userId, bool requiresReapproval)
     {
@@ -130,8 +131,8 @@ public sealed partial class Incident
                 "This report is approved. Say why you are changing it to start an amendment, then change it.");
         }
 
-        var first = amendment!.NoteChange(Clock.UtcNow);
-        if (first && requiresReapproval && ReviewStatus == ReviewStatuses.Approved)
+        amendment!.NoteChange(Clock.UtcNow);
+        if (requiresReapproval && ReviewStatus == ReviewStatuses.Approved)
         {
             ReviewStatus = ReviewStatuses.Amended;
             AddDomainEvent(new IncidentAmendedDomainEvent(Id, amendment.Id, userId));

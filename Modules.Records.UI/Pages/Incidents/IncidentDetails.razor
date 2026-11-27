@@ -584,7 +584,9 @@ else if (_incident is not null)
 
     private string DetailsTabUrl => $"/incidents/{RecordNumber}";
 
-    private bool NarrativesFixed => _incident?.ReviewStatus == Modules.Records.Domain.Common.ReviewStatuses.Approved;
+    // An approved report's narratives stay as approved, also once an amendment has sent it back for approval.
+    private bool NarrativesFixed => _incident?.ReviewStatus is Modules.Records.Domain.Common.ReviewStatuses.Approved
+        or Modules.Records.Domain.Common.ReviewStatuses.Amended;
 
     private string AmendmentMessage =>
         "This report is approved. Why are you changing it? Your reason is recorded on the report with your name, and every change you save is in the audit trail." +
