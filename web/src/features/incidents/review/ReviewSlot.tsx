@@ -20,7 +20,7 @@ import dialogStyles from '../../../components/ConfirmDialog.module.css';
 import { isTransient } from '../../../locks/useRecordLock';
 import { formatInstant, utcInstant } from '../../../time/zonedTime';
 import { incidentKeys, incidentReviewQuery, unlessDeleted, type Incident, type IncidentReview } from '../api';
-import { focusAfterDialog } from '../focusAfterDialog';
+import { focusAfterDialog } from '../../../components/focusAfterDialog';
 import styles from '../incidents.module.css';
 
 /** The domain's limit on return comments (ReportReviewRules.MaxCommentsLength). */

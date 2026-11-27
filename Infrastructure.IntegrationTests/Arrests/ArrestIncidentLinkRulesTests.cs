@@ -1,3 +1,4 @@
+using Modules.Records.Application.Incidents;
 using Infrastructure.IntegrationTests.MasterIndices;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Arrests.Commands.LinkArrestToIncident;
@@ -31,9 +32,17 @@ public sealed class ArrestIncidentLinkRulesTests : MasterIndexHarness
         await Send(new VoidIncidentCommand(linked, "Duplicate report"));
         await Send(new VoidIncidentCommand(voided, "Duplicate report"));
 
-        Assert.Equal("record.voided", (await Assert.ThrowsAsync<DomainException>(() => Send(new UnlinkArrestFromIncidentCommand(arrestId, linked)))).Code);
-        Assert.Equal("record.voided", (await Assert.ThrowsAsync<DomainException>(() => Send(new LinkArrestToIncidentCommand(arrestId, voided)))).Code);
-        Assert.Equal("record.archived", (await Assert.ThrowsAsync<DomainException>(() => Send(new LinkArrestToIncidentCommand(arrestId, archived)))).Code);
+        static void Refused(IncidentLinkRefusedException refused, string code, Guid incidentId)
+        {
+            Assert.Equal(code, refused.Code);
+            Assert.Equal(incidentId, refused.IncidentId);
+        }
+        Refused(await Assert.ThrowsAsync<IncidentLinkRefusedException>(() => Send(new UnlinkArrestFromIncidentCommand(arrestId, linked))),
+            IncidentLinkRefusedException.VoidedCode, linked);
+        Refused(await Assert.ThrowsAsync<IncidentLinkRefusedException>(() => Send(new LinkArrestToIncidentCommand(arrestId, voided))),
+            IncidentLinkRefusedException.VoidedCode, voided);
+        Refused(await Assert.ThrowsAsync<IncidentLinkRefusedException>(() => Send(new LinkArrestToIncidentCommand(arrestId, archived))),
+            IncidentLinkRefusedException.ArchivedCode, archived);
 
         // An open incident still links and unlinks, and re-linking one already linked is a no-op even once it is voided.
         await Send(new LinkArrestToIncidentCommand(arrestId, open));

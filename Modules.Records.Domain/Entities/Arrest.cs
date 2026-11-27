@@ -389,6 +389,33 @@ namespace Modules.Records.Domain.Entities
         // -------------------------------------------------------
         // Soft delete overrides
         // -------------------------------------------------------
+        /// <summary>The delete's refusal past Draft, as an incident's (<c>incident.delete.not-draft</c>) and a citation's.</summary>
+        public const string DeleteNotDraftCode = "arrest.delete.not-draft";
+
+        /// <summary>
+        /// Deletes a draft arrest (the owner's rule of 26 Nov 2026, 1.25 PR 8). Once opened, an arrest is part of the
+        /// record, as an incident and an issued citation are, so it is never deleted: fixed, not an agency setting. Never
+        /// under another user's live lock either, as the page offers the delete only to the user editing the arrest. A
+        /// restore is not restricted, so an arrest deleted before the rule can still be brought back.
+        /// </summary>
+        public void Delete(Guid userId, TimeSpan lockTimeout)
+        {
+            if (IsDeleted)
+                return;
+
+            if (Status != RecordStatus.Draft)
+                throw new DomainException(
+                    DeleteNotDraftCode,
+                    "Only a draft arrest can be deleted. An opened arrest is part of the record.");
+
+            if (IsLocked && LockedByUserId != userId && IsLockActive(lockTimeout))
+                throw new DomainException(
+                    "record.locked",
+                    "This arrest is being edited by another user. It can't be deleted until they release it.");
+
+            SoftDelete(userId);
+        }
+
         public override void SoftDelete(Guid userId)
         {
             base.SoftDelete(userId);

@@ -60,7 +60,10 @@ public sealed class Charge : AggregateRoot, IMultiTenant
     /// <summary>Eight-digit DPS offense code: four digits of NCIC category and four Texas digits.</summary>
     public string? DpsOffenseCode { get; private set; }
 
-    /// <summary>First offense date the row applies to. Null on agency-defined rows means "always".</summary>
+    /// <summary>
+    /// First offense date the row applies to: the DPS list's effective date on an imported row, or the date the
+    /// statute took effect on an agency-defined or seed row (<see cref="SetEffectivePeriod"/>). Null means always.
+    /// </summary>
     public DateOnly? EffectiveFrom { get; private set; }
 
     /// <summary>Last offense date the row applies to. Null while the row is current.</summary>
@@ -250,6 +253,25 @@ public sealed class Charge : AggregateRoot, IMultiTenant
 
         AddDomainEvent(new ChargeNibrsMappingAppliedDomainEvent(Id, DpsOffenseCode!, kind.ToString(), candidates, UcrCode));
         return true;
+    }
+
+    /// <summary>
+    /// Sets the offense dates an agency-defined or seed row applies to, such as the date the statute that created
+    /// the offense took effect (roadmap 1.2, section 2A). A DPS row's period comes from the lists it was imported
+    /// from (<see cref="EndEffectivePeriod"/>). Null leaves that end open.
+    /// </summary>
+    public void SetEffectivePeriod(DateOnly? effectiveFrom, DateOnly? effectiveTo)
+    {
+        EnsureAgencyDefined();
+        if (effectiveFrom is { } from && effectiveTo is { } to && to < from)
+            throw new DomainException("charge.effective_order",
+                $"\"{OffenseName}\" can't stop applying ({to:yyyy-MM-dd}) before it starts ({from:yyyy-MM-dd}).");
+        if (EffectiveFrom == effectiveFrom && EffectiveTo == effectiveTo)
+            return;
+
+        EffectiveFrom = effectiveFrom;
+        EffectiveTo = effectiveTo;
+        AddDomainEvent(new ChargeEffectivePeriodSetDomainEvent(Id, effectiveFrom, effectiveTo));
     }
 
     /// <summary>Edits an agency-defined row.</summary>

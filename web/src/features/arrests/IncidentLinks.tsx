@@ -4,14 +4,15 @@
 // Each staging button replaces itself (Unlink becomes Undo, Make primary disappears), so focus moves to the row it
 // acted on, which says what changed, and a polite status announces it.
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { Star, Trash2, Undo2 } from 'lucide-react';
 import { Button } from '../../components/Button';
+import { ApiProblem } from '../../api/problems';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { SearchComboBox } from '../../components/SearchComboBox';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
-import { arrestIncidentsQuery, incidentSearchQuery, type Arrest, type IncidentResult } from './api';
+import { arrestIncidentsQuery, unlessDeleted, incidentSearchQuery, type Arrest, type IncidentResult } from './api';
 import { stageAdd, stagePrimary, stageRemove, undoRemove, type IncidentRef, type StagedLinks } from './links';
 import { looksLikeSsn } from './searchTerm';
 import { useAnnouncement } from './useAnnouncement';
@@ -51,7 +52,11 @@ export function IncidentLinks({
   refusal,
   onActivity,
 }: IncidentLinksProps) {
-  const { data, error, isPending } = useQuery(arrestIncidentsQuery(arrest.id));
+  const queryClient = useQueryClient();
+  const { data, error, isPending } = useQuery({
+    ...arrestIncidentsQuery(arrest.id),
+    enabled: unlessDeleted(queryClient, arrest.id),
+  });
   const [announcement, setAnnouncement] = useAnnouncement();
   const linked = (data ?? []).map((l) => ({
     id: l.incidentId,
@@ -87,9 +92,12 @@ export function IncidentLinks({
         <ProblemMessage
           error={refusal}
           action={
-            awaiting.length > 0
-              ? `The incident links were not saved. Waiting for review: ${awaiting.join(', ')}`
-              : 'The incident links were not saved. One of the incidents you are linking, unlinking or making primary is waiting for review'
+            !(refusal instanceof ApiProblem && refusal.code === 'incident.review.pending')
+              ? // A voided or archived incident (record.voided, record.archived): the server's words name it.
+                'The incident links were not saved'
+              : awaiting.length > 0
+                ? `The incident links were not saved. Waiting for review: ${awaiting.join(', ')}`
+                : 'The incident links were not saved. One of the incidents you are linking, unlinking or making primary is waiting for review'
           }
         />
       )}
