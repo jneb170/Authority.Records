@@ -5,6 +5,7 @@ import {
   locationValues,
   parseCoordinates,
   toLocationRequest,
+  toUpdateLocationRequest,
 } from './locationForm';
 import type { Location } from './api';
 import { serverFieldKey } from '../../components/form';
@@ -108,6 +109,14 @@ describe('location form', () => {
     expect(body.zip).toBe('75075');
     expect(body.comments).toBe('Dog in the yard');
     expect(body.city).toBe('Plano');
+  });
+
+  it('sends the version the edit began from, not the newest read, so a save over a newer one is refused', () => {
+    const loaded = 'a1b2c3d4-0000-4000-8000-000000000001';
+    const latest = { ...stored, zip: '75075', version: 'a1b2c3d4-0000-4000-8000-000000000002' };
+    const body = toUpdateLocationRequest(locationValues(stored), latest, () => false, loaded);
+    expect(body.expectedVersion).toBe(loaded);
+    expect(body).toMatchObject({ streetAddress: 'Maple', zip: '75075' });
   });
 
   it('builds a new location from the values alone', () => {
