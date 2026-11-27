@@ -65,6 +65,12 @@
     /// <summary>Display name of the user who holds the lock now, if known.</summary>
     [Parameter] public string? HolderName { get; set; }
 
+    /// <summary>
+    /// The user who holds the lock now, as the page shows them. The takeover is refused when someone else holds it by
+    /// the time it is sent (1.25 PR 7), so it never takes the lock from a user the page did not name.
+    /// </summary>
+    [Parameter] public Guid? HolderUserId { get; set; }
+
     /// <summary>Raised once the viewer holds the lock: the page enters modify mode without acquiring it again.</summary>
     [Parameter] public EventCallback OnTakenOver { get; set; }
 
@@ -134,7 +140,7 @@
         _error = null;
         try
         {
-            await RecordLocks.TakeOverAsync(Record, RecordId, _reason!.Trim());
+            await RecordLocks.TakeOverAsync(Record, RecordId, _reason!.Trim(), HolderUserId);
             _open = false;
             await OnTakenOver.InvokeAsync();
         }
