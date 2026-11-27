@@ -121,6 +121,8 @@ public static class DependencyInjection
         services.Configure<ApplicationMaintenanceOptions>(configuration.GetSection("ApplicationMaintenance"));
         services.AddSingleton<IApplicationActivityTracker, ApplicationActivityTracker>();
         services.AddSingleton<ApplicationMaintenanceCoordinator>();
+        // Record restrictions recomputed by the read-model rebuild (roadmap 1.3).
+        services.AddTransient<Modules.Records.Application.Abstractions.IRecordRestrictionMaintenance, Persistence.RecordRestrictionMaintenance>();
 
         // -------------------------------------------------------
         // Outbox Message Cleanup Service

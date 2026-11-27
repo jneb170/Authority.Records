@@ -72,6 +72,8 @@ public abstract class MasterIndexHarness : IDisposable
         services.AddSingleton<IUserLookupService>(new TestUserNames(UserNames));
         services.AddSingleton<ICaseAssigneeDirectory>(new NoCaseAssignees()); // OpenCaseCommand needs one
         services.AddSingleton<IMugshotStorageService>(StoredFiles); // the record prints read the agency's logo
+        // The rebuild recomputes record restrictions (roadmap 1.3), as AddInfrastructure registers it.
+        services.AddTransient<IRecordRestrictionMaintenance, RecordRestrictionMaintenance>();
 
         Provider = services.BuildServiceProvider();
 

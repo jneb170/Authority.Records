@@ -1,0 +1,92 @@
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
+
+namespace Modules.Records.Domain.Entities;
+
+/// <summary>
+/// The restrictions an incident, arrest or citation carries now (roadmap 1.3, D11): one row per restricted record, none
+/// for a record without restrictions. Written by the persistence layer in the transaction of the save that changed
+/// them (D14), and read by the visibility rule with a correlated <c>EXISTS</c>, so the aggregates, their read models and
+/// every child reached through them are hidden alike without each copy carrying the flags.
+/// </summary>
+public sealed class RestrictedRecord : IMultiTenant, IAgencyOwned
+{
+    /// <summary>The record's id: an incident, arrest or citation id (ids are unique across types).</summary>
+    public Guid RecordId { get; private set; }
+
+    public Guid JurisdictionId { get; private set; }
+    public Guid AgencyId { get; private set; }
+
+    /// <summary>See <see cref="RestrictableRecordTypes"/>.</summary>
+    public string RecordType { get; private set; } = string.Empty;
+
+    /// <summary>The <see cref="RecordRestrictions"/> flags, as an integer so the query can test bits on every provider.</summary>
+    public int Restrictions { get; private set; }
+
+    public DateTime ChangedAtUtc { get; private set; }
+
+    private RestrictedRecord() { } // EF
+
+    public RestrictedRecord(Guid recordId, Guid jurisdictionId, Guid agencyId, string recordType, RecordRestrictions restrictions, DateTime nowUtc)
+    {
+        if (!RestrictableRecordTypes.All.Contains(recordType))
+            throw new ArgumentException($"Unknown restrictable record type: {recordType}.", nameof(recordType));
+        RecordId       = recordId;
+        JurisdictionId = jurisdictionId;
+        AgencyId       = agencyId;
+        RecordType     = recordType;
+        Restrictions   = (int)restrictions;
+        ChangedAtUtc   = nowUtc;
+    }
+
+    public RecordRestrictions Flags => (RecordRestrictions)Restrictions;
+
+    public void Set(RecordRestrictions restrictions, DateTime nowUtc)
+    {
+        if ((int)restrictions == Restrictions)
+            return;
+        Restrictions = (int)restrictions;
+        ChangedAtUtc = nowUtc;
+    }
+}
+
+/// <summary>
+/// A user who qualifies to see a restricted record through their part in it (roadmap 1.3, D20, D21): its author, a
+/// contributor, the case's investigator or a task assignee. One row per record, user and reason, written in the same
+/// transaction as the change that creates the part, and read by the visibility rule with a correlated <c>EXISTS</c>.
+/// Written for every record whether or not it is restricted now, so a record that becomes restricted later stays
+/// visible to those who took part. Author and contributor rows are never removed; investigator and task rows follow
+/// the case.
+/// </summary>
+public sealed class RecordAccessGrant : IMultiTenant, IAgencyOwned
+{
+    public Guid Id { get; private set; }
+    public Guid JurisdictionId { get; private set; }
+    public Guid AgencyId { get; private set; }
+
+    /// <summary>See <see cref="RestrictableRecordTypes"/>.</summary>
+    public string RecordType { get; private set; } = string.Empty;
+
+    public Guid RecordId { get; private set; }
+    public Guid UserId { get; private set; }
+    public RecordAccessReason Reason { get; private set; }
+    public DateTime GrantedAtUtc { get; private set; }
+
+    private RecordAccessGrant() { } // EF
+
+    public RecordAccessGrant(Guid jurisdictionId, Guid agencyId, string recordType, Guid recordId, Guid userId, RecordAccessReason reason, DateTime nowUtc)
+    {
+        if (!RestrictableRecordTypes.All.Contains(recordType))
+            throw new ArgumentException($"Unknown restrictable record type: {recordType}.", nameof(recordType));
+        if (userId == Guid.Empty)
+            throw new ArgumentException("A grant needs a user.", nameof(userId));
+        Id             = Guid.NewGuid();
+        JurisdictionId = jurisdictionId;
+        AgencyId       = agencyId;
+        RecordType     = recordType;
+        RecordId       = recordId;
+        UserId         = userId;
+        Reason         = reason;
+        GrantedAtUtc   = nowUtc;
+    }
+}

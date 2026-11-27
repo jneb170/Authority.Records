@@ -22,16 +22,21 @@ public sealed class RebuildReadModelsHandler
     private readonly IApplicationDbContext _db;
     private readonly ITenantProvider _tenantProvider;
 
-    public RebuildReadModelsHandler(IApplicationDbContext db, ITenantProvider tenantProvider)
+    private readonly IRecordRestrictionMaintenance? _restrictions;
+
+    public RebuildReadModelsHandler(IApplicationDbContext db, ITenantProvider tenantProvider, IRecordRestrictionMaintenance? restrictions = null)
     {
         _db             = db;
         _tenantProvider = tenantProvider;
+        _restrictions   = restrictions;
     }
 
     public async Task<RebuildReadModelsResult> Handle(
         RebuildReadModelsCommand request,
         CancellationToken cancellationToken)
     {
+        // Every record's read model is rebuilt, restricted ones included, whoever asks (roadmap 1.3, D19).
+        using var system = SystemAccess.Begin();
         var sw  = Stopwatch.StartNew();
         var jid = _tenantProvider.GetJurisdictionId();
 
@@ -473,6 +478,10 @@ public sealed class RebuildReadModelsHandler
             .ToListAsync(cancellationToken);
         _db.VehicleReadModels.AddRange(vehicles.Select(VehicleReadModel.From));
         await _db.SaveChangesAsync(cancellationToken);
+
+        // Restrictions and access grants are recomputed from the records too (roadmap 1.3, D14).
+        if (_restrictions is not null)
+            await _restrictions.RecomputeAsync(jid, cancellationToken);
 
         sw.Stop();
         return new RebuildReadModelsResult(

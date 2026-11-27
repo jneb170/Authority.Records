@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.ReadModels;
@@ -29,25 +30,27 @@ internal static class AgencyScopeExtensions
         if (!access.CanReadIncidents || access.AgencyId == Guid.Empty)
             return query.Where(_ => false);
         var agencyId = access.AgencyId;
-        return access.CanSeeDeletedIncidents
+        query = access.CanSeeDeletedIncidents
             ? query.Where(x => x.AgencyId == agencyId)
             : query.Where(x => x.AgencyId == agencyId && !x.IsDeleted);
+        return query.WhereRestrictionsAllow(access, x => x.Id);
     }
 
     public static IQueryable<ArrestReadModel> WhereVisibleTo(this IQueryable<ArrestReadModel> query, RecordAccess access)
         => !access.CanReadArrests || access.AgencyId == Guid.Empty
             ? query.Where(_ => false)
-            : query.Where(x => x.AgencyId == access.AgencyId);
+            : query.Where(x => x.AgencyId == access.AgencyId).WhereRestrictionsAllow(access, x => x.Id);
 
     public static IQueryable<CitationReadModel> WhereVisibleTo(this IQueryable<CitationReadModel> query, RecordAccess access)
         => !access.CanReadCitations || access.AgencyId == Guid.Empty
             ? query.Where(_ => false)
-            : query.Where(x => x.AgencyId == access.AgencyId);
+            : query.Where(x => x.AgencyId == access.AgencyId).WhereRestrictionsAllow(access, x => x.Id);
 
+    /// <summary>The agency's cases the user can read; a case follows its incident's restrictions and grants.</summary>
     public static IQueryable<CaseReadModel> WhereVisibleTo(this IQueryable<CaseReadModel> query, RecordAccess access)
         => !access.CanReadCases || access.AgencyId == Guid.Empty
             ? query.Where(_ => false)
-            : query.Where(x => x.AgencyId == access.AgencyId);
+            : query.Where(x => x.AgencyId == access.AgencyId).WhereRestrictionsAllow(access, x => x.IncidentId);
 
     /// <summary>
     /// Involvements of the agency's reports, only on report types the user can read, and only of names and locations
@@ -84,7 +87,8 @@ internal static class AgencyScopeExtensions
             query = query.Where(x => x.OwnerType != InvolvementOwnerTypes.Arrest || db.ArrestReadModels.Any(a => a.Id == x.OwnerId));
         if (!access.CanSeeDeletedCitations)
             query = query.Where(x => x.OwnerType != InvolvementOwnerTypes.Citation || db.CitationReadModels.Any(c => c.Id == x.OwnerId));
-        return query;
+        // A person on a restricted report goes with the report.
+        return query.WhereRestrictionsAllow(access, x => x.OwnerId);
     }
 
     /// <summary>The shared name index, for users who can read names.</summary>
@@ -106,9 +110,11 @@ internal static class AgencyScopeExtensions
         if (!access.CanReadIncidents || access.AgencyId == Guid.Empty)
             return query.Where(_ => false);
         var agencyId = access.AgencyId;
-        return access.CanSeeDeletedIncidents
+        query = access.CanSeeDeletedIncidents
             ? query.Where(x => x.AgencyId == agencyId)
             : query.Where(x => x.AgencyId == agencyId && !x.IsDeleted);
+        // The Visibility filter applies this already; repeated for a query that switches every filter off.
+        return query.WhereRestrictionsAllow(access, x => x.Id);
     }
 
     public static IQueryable<Arrest> WhereVisibleTo(this IQueryable<Arrest> query, RecordAccess access)
@@ -116,9 +122,11 @@ internal static class AgencyScopeExtensions
         if (!access.CanReadArrests || access.AgencyId == Guid.Empty)
             return query.Where(_ => false);
         var agencyId = access.AgencyId;
-        return access.CanSeeDeletedArrests
+        query = access.CanSeeDeletedArrests
             ? query.Where(x => x.AgencyId == agencyId)
             : query.Where(x => x.AgencyId == agencyId && !x.IsDeleted);
+        // The Visibility filter applies this already; repeated for a query that switches every filter off.
+        return query.WhereRestrictionsAllow(access, x => x.Id);
     }
 
     public static IQueryable<Citation> WhereVisibleTo(this IQueryable<Citation> query, RecordAccess access)
@@ -126,9 +134,11 @@ internal static class AgencyScopeExtensions
         if (!access.CanReadCitations || access.AgencyId == Guid.Empty)
             return query.Where(_ => false);
         var agencyId = access.AgencyId;
-        return access.CanSeeDeletedCitations
+        query = access.CanSeeDeletedCitations
             ? query.Where(x => x.AgencyId == agencyId)
             : query.Where(x => x.AgencyId == agencyId && !x.IsDeleted);
+        // The Visibility filter applies this already; repeated for a query that switches every filter off.
+        return query.WhereRestrictionsAllow(access, x => x.Id);
     }
 
     /// <summary>
@@ -191,11 +201,37 @@ internal static class AgencyScopeExtensions
             ? query.Where(_ => false)
             : query.Where(x => x.AgencyId == access.AgencyId && x.OwnerType == InvolvementOwnerTypes.Incident);
 
+    /// <summary>
+    /// Keeps the rows whose restrictable record (an incident, arrest or citation id, picked by <paramref name="recordId"/>)
+    /// the user may see (roadmap 1.3, D11 to D21): one that carries no restriction the user does not qualify for, or one
+    /// they took part in. The same test as the aggregates' Visibility filter, in SQL as two correlated <c>EXISTS</c>.
+    /// </summary>
+    internal static IQueryable<T> WhereRestrictionsAllow<T>(
+        this IQueryable<T> query, RecordAccess access, Expression<Func<T, Guid>> recordId)
+    {
+        if (access.SeesEveryRestriction || SystemAccess.IsActive)
+            return query;
+        var restricted = access.RestrictedRecords!;
+        var grants = access.Grants!;
+        var unqualified = access.UnqualifiedRestrictions;
+        var userId = access.UserId;
+        Expression<Func<Guid, bool>> allows = id =>
+            !restricted.Any(r => r.RecordId == id && (r.Restrictions & unqualified) != 0)
+            || grants.Any(g => g.RecordId == id && g.UserId == userId);
+        var body = new ReplaceParameter(allows.Parameters[0], recordId.Body).Visit(allows.Body);
+        return query.Where(Expression.Lambda<Func<T, bool>>(body, recordId.Parameters[0]));
+    }
+
+    private sealed class ReplaceParameter(ParameterExpression from, Expression to) : ExpressionVisitor
+    {
+        protected override Expression VisitParameter(ParameterExpression node) => node == from ? to : base.VisitParameter(node);
+    }
+
     // ---- Reads to decide, not to show ----
     //
     // A protective check (withholding a juvenile's row, marking a print JUVENILE, a restriction decided from a linked
     // record) must not weaken because the caller sees less. ReadToDecide reads what the check needs whatever the
-    // caller's read permissions and module switches, deleted rows included (a deleted name still holds a true date of
+    // caller's read permissions, module switches and record restrictions, deleted rows included (a deleted name still holds a true date of
     // birth), but never outside the jurisdiction or, for agency-owned records, the caller's active agency. Its values
     // decide and are never shown: never select them into a DTO, a page, a CSV or a PDF, and take the ids from rows the
     // caller already got. Without an active agency nothing agency-owned is read, so the check must fail closed
@@ -205,19 +241,19 @@ internal static class AgencyScopeExtensions
     public static IQueryable<Incident> ReadToDecide(this IQueryable<Incident> query, RecordAccess access)
         => access.AgencyId == Guid.Empty
             ? query.Where(_ => false)
-            : query.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).Where(x => x.AgencyId == access.AgencyId);
+            : query.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Visibility]).Where(x => x.AgencyId == access.AgencyId);
 
     /// <summary>The active agency's arrests, deleted ones included, read only to decide a protective check.</summary>
     public static IQueryable<Arrest> ReadToDecide(this IQueryable<Arrest> query, RecordAccess access)
         => access.AgencyId == Guid.Empty
             ? query.Where(_ => false)
-            : query.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).Where(x => x.AgencyId == access.AgencyId);
+            : query.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Visibility]).Where(x => x.AgencyId == access.AgencyId);
 
     /// <summary>The active agency's citations, deleted ones included, read only to decide a protective check.</summary>
     public static IQueryable<Citation> ReadToDecide(this IQueryable<Citation> query, RecordAccess access)
         => access.AgencyId == Guid.Empty
             ? query.Where(_ => false)
-            : query.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).Where(x => x.AgencyId == access.AgencyId);
+            : query.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Visibility]).Where(x => x.AgencyId == access.AgencyId);
 
     /// <summary>
     /// The jurisdiction's names (a shared index, D29), deleted ones included, read only to decide a protective check.
