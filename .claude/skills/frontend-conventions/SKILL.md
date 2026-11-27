@@ -35,7 +35,7 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
 | `web/src/auth/` | Session (`session.ts`), cross-tab session events (`sessionEvents.ts`), the return-path check (`returnPath.ts`), permission names (`permissions.ts`) |
 | `web/src/components/` | Shared components: `Button`, `fields.tsx`, `form.tsx`, `DataTable`, `Pager`, `PageHeader`, `StatusMessage`, `ProblemMessage`, `ConfirmDialog`, `StatusBadge`, `LockBadge`, `SearchComboBox` (search-as-you-type picker over server results), `LocationPicker`, `ChargePicker`, `DuplicateReview.tsx` (possible duplicate names: `MatchList` and `MatchCard`, and the 409 review `DuplicateReviewPanel` with `duplicateProblem`), `useDebounced` |
 | `web/src/locks/` | `useRecordLock.ts`, `LockBanner.tsx`, `TakeOverDialog.tsx`, `takeOverRoutes.ts`, `lockEvents.ts` |
-| `web/src/layout/` | `AppFrame` (skip link, landmarks, drawer), `AppShell` (signed-in layout), `navigation.tsx`, `shortcuts.ts`, `focusHeading.ts` |
+| `web/src/layout/` | `AppFrame` (skip link, landmarks, drawer), `AppShell` (signed-in layout), `navigation.tsx`, `shortcuts.ts`, `focusHeading.ts` and `useFocusOnNavigate.ts` |
 | `web/src/routes/base.tsx`, `web/src/router.tsx` | Root, sign-in and signed-in routes; the route tree |
 | `web/src/theme/` | `tokens.css` (every visual value), `global.css`, `fonts.ts`, `preferences.ts` (theme and density) |
 | `web/src/time/zonedTime.ts` | Instants in an IANA zone, the agency's clock-change rules |
@@ -68,6 +68,10 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
 - **Query options per area** with a key factory (`incidentKeys`, `incidentListQuery`, `incidentQuery` in
   `web/src/features/incidents/api.ts`). A mutation invalidates the keys it changed (`IncidentScreen.tsx`, after a
   save). Lists use `placeholderData: keepPreviousData` so paging does not flash.
+- **A deleted record's sub-reads stay off.** A read the deleted record no longer has (readiness, review, related
+  lists: 404 once deleted) takes `enabled: unlessDeleted(queryClient, <area>Keys.detail(id))` from
+  `web/src/api/deletedRecords.ts`, checked from the cache when a fetch is decided; on delete, `setQueryData` the record
+  as deleted first (`LifecycleBar.tsx`). Not a per-area copy: features do not import each other.
 - **No polling while the user is idle.** Queries refetch on window focus and after the user's own actions
   only, never on reconnect (`web/src/main.tsx`, the QueryClient defaults). A timer that keeps calling the API keeps the session alive and
   defeats the idle sign-out (spec, "No background keep-alive").
@@ -90,9 +94,11 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
 - **Rows link to the record** with `DataTable`'s `rowHref` (full `/app/...` path); links to a Blazor page are plain
   `<a href>` (a full page load with the same cookie), as in `IncidentScreen.tsx`'s "Open in the classic view".
 - **Focus after navigation** moves to the page's `h1` (`web/src/layout/focusHeading.ts`, used by
-  `web/src/routes/base.tsx`); every screen has exactly one `PageHeader` (`web/src/components/PageHeader.tsx`), which
+  `web/src/layout/useFocusOnNavigate.ts`); every screen has exactly one `PageHeader` (`web/src/components/PageHeader.tsx`), which
   takes the focus when it mounts after its data loads. On the first load nothing is focused, so the skip link is the
-  first Tab stop.
+  first Tab stop. Only a new path moves focus: a navigation on the same path (a search in the URL, a replace that
+  clears history state) leaves it where it is, unless the control that had it went away or was disabled (a Clear
+  button shown only while filtering, the pager at its end), and then the heading takes it.
 - `document.title` is "{Page} — Authority Records" (`IncidentScreen.tsx`).
 
 ## Forms
@@ -120,7 +126,14 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
   while a save is still being answered (the save's own `setQueryData`, then the invalidation) offers Save again with the
   old base version, and the second save is refused as stale against the user's own; skip the refresh until the save is
   answered and gate Save, its shortcut and Enter on it. Pass `keepErrors` so a read does not clear the errors the user
-  is fixing (`sending` in `web/src/features/names/NameScreen.tsx`).
+  is fixing. The hook does both: `useRefreshFromRead(form, latest, { paused: sending })` holds the newest read while the
+  screen's own save is out and applies it once the save is done (`sending` and `sendingRef` in
+  `web/src/features/incidents/IncidentScreen.tsx`); a lifted pause with no newer read changes nothing, so a refused
+  save stays submitted and its errors clear as the user fixes them.
+- **No reset that unregisters the fields.** A `reset` without `keepDirtyValues` or `keepFieldsRef` empties
+  react-hook-form's field registry until the next render, and a keystroke in between is dropped: the old text comes
+  back and the form is clean (Release let a fresh edit go without asking when the lock's read landed as the user began
+  typing). The hook's reset for a read equal to the screen keeps the fields (`formRefresh.race.test.tsx`).
 - **A save sends the version its edit began with** (`expectedVersion`, #278; the "Record versions" rule in
   `Documents/sprint-2026-11.md`): never a version from a later read, which would never be stale (`useEditBaseVersion`).
   A 409 `concurrency` keeps the edits on screen: the names screen shows it as a lost lock (editing ends, the edits stay
@@ -229,6 +242,9 @@ user typed (`incidentForm.ts`), and `toOffsetIso` for the API. The field's descr
 
 - Skip link first and a focusable `main` (`web/src/layout/AppFrame.tsx`); `nav aria-label="Primary"`.
 - One `h1` per page through `PageHeader`; focus moves to it after in-app navigation.
+- A screen that focuses something itself once a navigation lands (a notice read from history state) calls
+  `claimFocus(element)` (`focusHeading.ts`), never `element.focus()` or a timer, so the heading does not take it back a
+  moment later (`NameListScreen.tsx`).
 - Every control has a bound label; required is spelled out; errors are tied to their control and listed in the
   summary (`fields.tsx`, `form.tsx`).
 - Messages: errors `role="alert"` assertive, the rest `role="status"` polite, dismissible, never auto-hidden

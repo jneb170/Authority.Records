@@ -66,3 +66,47 @@ it('is no longer dirty once the user undoes the edit after a newer read', () => 
   act(() => result.current.form.setValue('description', 'As loaded', { shouldDirty: true }));
   expect(result.current.form.formState.isDirty).toBe(false);
 });
+
+function usePausableForm({ defaults, paused }: { defaults: Values; paused: boolean }) {
+  const form = useForm<Values>({ defaultValues: defaults });
+  useRefreshFromRead(form, defaults, { paused });
+  void form.formState.errors;
+  return form;
+}
+
+it('waits while the screen is saving, and refreshes once the save is done', () => {
+  const { result, rerender } = renderHook((props) => usePausableForm(props), {
+    initialProps: { defaults: { description: 'As loaded', cfsNum: '1' }, paused: false },
+  });
+  // The save put its answer in the cache: the newer read arrives while the save is still in flight.
+  rerender({ defaults: { description: 'As loaded', cfsNum: '2' }, paused: true });
+  expect(result.current.getValues().cfsNum).toBe('1');
+  rerender({ defaults: { description: 'As loaded', cfsNum: '2' }, paused: false });
+  expect(result.current.getValues().cfsNum).toBe('2');
+});
+
+it('keeps the errors the user is fixing through a refresh', () => {
+  const { result, rerender } = renderHook((props) => usePausableForm(props), {
+    initialProps: { defaults: { description: 'As loaded', cfsNum: '1' }, paused: false },
+  });
+  act(() => result.current.setValue('description', 'Typed', { shouldDirty: true }));
+  act(() => result.current.setError('description', { type: 'server', message: 'Too long.' }));
+  rerender({ defaults: { description: 'As loaded', cfsNum: '2' }, paused: false });
+  expect(result.current.formState.errors.description?.message).toBe('Too long.');
+});
+
+it('leaves a refused save submitted when the pause lifts with no newer read', async () => {
+  const defaults = { description: 'As loaded', cfsNum: '1' };
+  const { result, rerender } = renderHook((props) => usePausableForm(props), {
+    initialProps: { defaults, paused: false },
+  });
+  void result.current.formState.isSubmitted;
+  rerender({ defaults, paused: true });
+  // The save is refused: the form was submitted, and the server's error is on the field.
+  await act(() => result.current.handleSubmit(() => undefined)());
+  act(() => result.current.setError('description', { type: 'server', message: 'Too long.' }));
+  rerender({ defaults, paused: false });
+  // Still submitted: the resolver re-validates as the user fixes the field, and the error goes with the fix.
+  expect(result.current.formState.isSubmitted).toBe(true);
+  expect(result.current.formState.errors.description?.message).toBe('Too long.');
+});
