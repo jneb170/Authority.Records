@@ -1,6 +1,6 @@
 // Incidents over /api/v1/incidents (Modules.Records.UI/Api/IncidentApiEndpoints.cs). One query-key factory, so every
 // mutation invalidates exactly what it changed.
-import { keepPreviousData, queryOptions, type QueryClient } from '@tanstack/react-query';
+import { keepPreviousData, queryOptions } from '@tanstack/react-query';
 import { api, unwrap } from '../../api/client';
 import type { components } from '../../api/schema.gen';
 
@@ -50,15 +50,6 @@ export const incidentKeys = {
 
 export type IncidentReadiness = components['schemas']['IncidentReadinessDto'];
 export type IncidentReview = components['schemas']['IncidentReviewDto'];
-
-/**
- * For a sub-read of one incident that a deleted record does not have (readiness, review: their routes answer 404):
- * `enabled` evaluated when a fetch is decided, from the cached record. A delete marks the record deleted in the cache
- * at once, and an invalidation in the same tick (the lock's release on leaving edit mode) then skips these reads,
- * where an `enabled` from the last render would still let them through.
- */
-export const unlessDeleted = (queryClient: QueryClient, id: string) => () =>
-  !queryClient.getQueryData<Incident>(incidentKeys.detail(id))?.isDeleted;
 
 /**
  * Where the report stands in review and whether the agency requires approval now (GET /incidents/{id}/review, 1.1).

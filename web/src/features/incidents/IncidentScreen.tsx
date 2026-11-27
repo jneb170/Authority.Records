@@ -27,6 +27,7 @@ import { useRecordLock } from '../../locks/useRecordLock';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import { formatInstant, resolveLocal, utcInstant } from '../../time/zonedTime';
 import { NotFoundScreen } from '../../layout/NotFoundScreen';
+import { unlessDeleted } from '../../api/deletedRecords';
 import { locationQuery } from '../../api/lookups';
 import {
   incidentChargesQuery,
@@ -35,7 +36,6 @@ import {
   incidentQuery,
   incidentReviewQuery,
   printIncidentReport,
-  unlessDeleted,
   saveIncident,
   type Incident,
 } from './api';
@@ -279,7 +279,7 @@ function IncidentEditor({
   // Whether the agency requires approval now: the report's review says (review/approval.ts). A deleted report has none.
   const { data: review } = useQuery({
     ...incidentReviewQuery(incident.id),
-    enabled: unlessDeleted(queryClient, incident.id),
+    enabled: unlessDeleted(queryClient, incidentKeys.detail(incident.id)),
     retry: false,
   });
   const approval = incidentApproval(review);
