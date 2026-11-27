@@ -1,3 +1,4 @@
+using Modules.Records.Application.Common.Actions;
 using MediatR;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common;
@@ -9,7 +10,7 @@ using Modules.Records.Domain.Abstractions;
 
 namespace Modules.Records.Application.Arrests.Commands.FinalizeArrest;
 
-public sealed class FinalizeArrestHandler : IRequestHandler<FinalizeArrestCommand>
+public sealed class FinalizeArrestHandler : IRequestHandler<FinalizeArrestCommand>, ITransitionCheck<FinalizeArrestCommand>
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
@@ -22,7 +23,13 @@ public sealed class FinalizeArrestHandler : IRequestHandler<FinalizeArrestComman
         _tenantProvider = tenantProvider;
     }
 
-    public async Task Handle(FinalizeArrestCommand request, CancellationToken cancellationToken)
+    public Task Handle(FinalizeArrestCommand request, CancellationToken cancellationToken) => RunAsync(request, save: true, cancellationToken);
+
+    /// <summary>Every check the command makes, and the transition on the loaded record, without saving (1.25 PR 10).</summary>
+    Task ITransitionCheck<FinalizeArrestCommand>.CheckAsync(FinalizeArrestCommand request, CancellationToken cancellationToken) =>
+        RunAsync(request, save: false, cancellationToken);
+
+    private async Task RunAsync(FinalizeArrestCommand request, bool save, CancellationToken cancellationToken)
     {
         var arrest = await _dbContext.Arrests
             .FirstOrDefaultAsync(a =>
@@ -40,6 +47,9 @@ public sealed class FinalizeArrestHandler : IRequestHandler<FinalizeArrestComman
             throw new DomainException("arrest.finalize.status", "Only an open or closed arrest can be finalized.");
 
         arrest.Finalize();
+
+        if (!save)
+            return;
 
         await _dbContext.SaveChangesAsync(cancellationToken);
     }

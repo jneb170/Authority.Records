@@ -41,6 +41,12 @@ public sealed record PropertyItemDetails
     public decimal? BarrelLength { get; init; }
     public string? Finish { get; init; }
     public string? Importer { get; init; }
+
+    /// <summary>
+    /// The vehicle index record this item is (roadmap 1.9 D24): only on an item described as a vehicle, which then
+    /// carries no VIN, owner-applied number, make or model of its own. Whether the caller may name it is the caller's.
+    /// </summary>
+    public Guid? VehicleId { get; init; }
 }
 
 /// <summary>
@@ -100,6 +106,12 @@ public sealed class PropertyItem : LockableAggregateRoot<PropertyItem>, IMultiTe
     public string? Finish { get; private set; }
     public string? Importer { get; private set; }
 
+    /// <summary>
+    /// The vehicle index record a vehicle-coded item is (roadmap 1.9 D24). The vehicle holds the identity and
+    /// description; this item holds what NIBRS counts as property, through its involvements.
+    /// </summary>
+    public Guid? VehicleId { get; private set; }
+
     public Guid? DeletedBy { get; private set; }
     public DateTime? DeletedAtUtc { get; private set; }
 
@@ -132,10 +144,18 @@ public sealed class PropertyItem : LockableAggregateRoot<PropertyItem>, IMultiTe
         Id = Guid.NewGuid();
         JurisdictionId = jurisdictionId;
         AgencyId = agencyId;
-        Apply(Validate(details));
+        var next = Validate(details);
+        EnsureNoNewVin(next, previous: null);
+        Apply(next);
 
         AddDomainEvent(new PropertyItemCreatedDomainEvent(Id, JurisdictionId));
     }
+
+    /// <summary>
+    /// The lock and lifecycle check a save makes first, so a handler can tell a stale save it is stale before it checks
+    /// the body against the stored item (codes, the vehicle link, the reports) (<see cref="UpdateDetails"/> checks it again).
+    /// </summary>
+    public void EnsureCanEdit(IModificationContext context) => EnsureCanModify(context);
 
     /// <summary>
     /// Corrects what the item is. A save replaces every field. Raises one event naming the fields
@@ -148,6 +168,7 @@ public sealed class PropertyItem : LockableAggregateRoot<PropertyItem>, IMultiTe
         EnsureCanModify(context);
 
         var next = Validate(details);
+        EnsureNoNewVin(next, previous: this);
         var changed = ChangedFields(next);
         if (changed.Count == 0)
             return changed;
@@ -219,7 +240,30 @@ public sealed class PropertyItem : LockableAggregateRoot<PropertyItem>, IMultiTe
         string? Caliber,
         decimal? BarrelLength,
         string? Finish,
-        string? Importer);
+        string? Importer,
+        Guid? VehicleId);
+
+    /// <summary>
+    /// D24: a vehicle's VIN is recorded on its vehicle record, never in a property item's serial. A vehicle-coded
+    /// item that names no vehicle may not take a serial on create, nor on a save that changes its serial or makes it
+    /// a vehicle; an item entered before D24 keeps the serial it has (a save that leaves it as it was is accepted).
+    /// Any serial counts, whatever its shape: the vehicle index takes a VIN of 5 to 20 characters, and a hull or
+    /// trailer number is a VIN there too, so a 17-character test would let most of the others through.
+    /// </summary>
+    private static void EnsureNoNewVin(Normalized next, PropertyItem? previous)
+    {
+        if (next.VehicleId is not null || next.SerialNumber is null
+            || !NibrsCodes.MotorVehicleDescriptions.Contains(next.PropertyDescriptionCode))
+            return;
+
+        var kept = previous is not null
+                   && previous.IsMotorVehicle
+                   && previous.SerialNumber == next.SerialNumber;
+        if (!kept)
+            throw new DomainException("property.serial",
+                "A vehicle's VIN is recorded on its vehicle record. Add the vehicle to the vehicle index and name it here, "
+                + "and give this item's serial number as none or unknown.");
+    }
 
     private static Normalized Validate(PropertyItemDetails d)
     {
@@ -274,12 +318,34 @@ public sealed class PropertyItem : LockableAggregateRoot<PropertyItem>, IMultiTe
         if (barrelLength is { } barrel && (barrel <= 0 || barrel > BarrelLengthMax))
             throw new DomainException("property.firearm", $"The barrel length must be over 0 and no more than {BarrelLengthMax} inches.");
 
+        var make = Text(d.Make, MakeMaxLength, "property.make", "make");
+        var model = Text(d.Model, ModelMaxLength, "property.model", "model");
+        if (d.VehicleId is { } vehicleId)
+        {
+            if (vehicleId == Guid.Empty)
+                throw new DomainException("property.vehicle", "The vehicle record is not valid.");
+            // One fact, one place (D24): the vehicle record holds what the vehicle is.
+            if (!NibrsCodes.MotorVehicleDescriptions.Contains(description))
+                throw new DomainException("property.vehicle",
+                    "Only an item described as a vehicle (03, 05, 24, 28 or 37) can name a vehicle record.");
+            if (state == PropertySerialStates.Known)
+                throw new DomainException("property.serial",
+                    "An item that names a vehicle record takes its VIN from the vehicle: give its serial number as none or unknown.");
+            if (oan is not null)
+                throw new DomainException("property.owner-applied-number",
+                    "An item that names a vehicle record takes its owner-applied number from the vehicle.");
+            if (make is not null)
+                throw new DomainException("property.make", "An item that names a vehicle record takes its make from the vehicle.");
+            if (model is not null)
+                throw new DomainException("property.model", "An item that names a vehicle record takes its model from the vehicle.");
+        }
+
         return new Normalized(
             description,
             d.IsIdentifiable,
             Code(d.ArticleTypeCode),
-            Text(d.Make, MakeMaxLength, "property.make", "make"),
-            Text(d.Model, ModelMaxLength, "property.model", "model"),
+            make,
+            model,
             state!,
             serial,
             serialAsMarked,
@@ -293,7 +359,8 @@ public sealed class PropertyItem : LockableAggregateRoot<PropertyItem>, IMultiTe
             caliber,
             barrelLength,
             finish,
-            importer);
+            importer,
+            d.VehicleId);
     }
 
     private static string? Code(string? value)
@@ -337,6 +404,7 @@ public sealed class PropertyItem : LockableAggregateRoot<PropertyItem>, IMultiTe
         BarrelLength = n.BarrelLength;
         Finish = n.Finish;
         Importer = n.Importer;
+        VehicleId = n.VehicleId;
     }
 
     private List<string> ChangedFields(Normalized n)
@@ -365,12 +433,13 @@ public sealed class PropertyItem : LockableAggregateRoot<PropertyItem>, IMultiTe
         Check(nameof(BarrelLength), BarrelLength, n.BarrelLength);
         Check(nameof(Finish), Finish, n.Finish);
         Check(nameof(Importer), Importer, n.Importer);
+        Check(nameof(VehicleId), VehicleId, n.VehicleId);
         return changed;
     }
 
     /// <summary>The fields whose change means the item must be matched again (D8).</summary>
     public static readonly IReadOnlySet<string> MatchFields = new HashSet<string>(
         [nameof(PropertyDescriptionCode), nameof(IsIdentifiable), nameof(Make), nameof(SerialNumberState),
-         nameof(SerialNumber), nameof(OwnerAppliedNumber), nameof(GunMakeCode)],
+         nameof(SerialNumber), nameof(OwnerAppliedNumber), nameof(GunMakeCode), nameof(VehicleId)],
         StringComparer.Ordinal);
 }

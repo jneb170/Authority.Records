@@ -184,6 +184,85 @@ public sealed class PropertyInvolvementTests
         Assert.Throws<DomainException>(() => involvement.RefreshSnapshot(Item(), User));
     }
 
+    [Fact]
+    public void TheReportsCopy_OfAnItemNamingAVehicle_TakesTheVehiclesIdentity()
+    {
+        var vehicle = new Vehicle(Jurisdiction, Agency, new VehicleDetails
+        {
+            VinState = VehicleVinStates.Known,
+            Vin = "1ftew1e56kfa12345",
+            ModelYear = 2019,
+            MakeCode = "FORD",
+            Model = "F-150",
+            PrimaryColorCode = "WHI",
+            SecondaryColorCode = "BLK",
+            OwnerAppliedNumber = "TX-44"
+        });
+        var item = new PropertyItem(Jurisdiction, Agency, new PropertyItemDetails
+        {
+            PropertyDescriptionCode = "37", SerialNumberState = PropertySerialStates.Unknown, Description = "Pickup", VehicleId = vehicle.Id
+        });
+
+        var involvement = new PropertyInvolvement(Jurisdiction, Agency, InvolvementOwnerTypes.Incident, Guid.NewGuid(), item,
+            Guid.NewGuid(), null, 1, 1, User, vehicle);
+
+        var copy = involvement.Snapshot!;
+        Assert.Equal(PropertySerialStates.Known, copy.SerialNumberState);
+        Assert.Equal("1FTEW1E56KFA12345", copy.SerialNumber);
+        Assert.Equal("FORD", copy.Make);
+        Assert.Equal("F-150", copy.Model);
+        Assert.Equal("WHI/BLK", copy.Color);
+        Assert.Equal("TX44", copy.OwnerAppliedNumber);
+        Assert.Equal("Pickup", copy.Description);
+
+        Assert.True(copy.TakenFromVehicle);
+
+        // A vehicle the copier cannot see (deleted, or another agency's only) gives nothing: the copy is the item's own.
+        involvement.RefreshSnapshot(item, User, vehicle: null);
+        Assert.False(involvement.Snapshot!.TakenFromVehicle);
+        Assert.Equal(PropertySerialStates.Unknown, involvement.Snapshot.SerialNumberState);
+        Assert.Null(involvement.Snapshot.SerialNumber);
+        Assert.Null(involvement.Snapshot.Make);
+    }
+
+    [Fact]
+    public void TheReportsCopy_KeepsTheItemsColour_WhenTheVehicleHasNone_AndAnUnreadVinIsUnknown()
+    {
+        var vehicle = new Vehicle(Jurisdiction, Agency, new VehicleDetails
+        {
+            VinState = VehicleVinStates.Unknown, MakeCode = "FORD", Model = "F-150", OwnerAppliedNumber = "TX-44"
+        });
+        var item = new PropertyItem(Jurisdiction, Agency, new PropertyItemDetails
+        {
+            PropertyDescriptionCode = "37", SerialNumberState = PropertySerialStates.None, Color = "Primer grey", VehicleId = vehicle.Id
+        });
+
+        var copy = ReportPropertySnapshot.Of(item, User, vehicle);
+
+        Assert.True(copy.TakenFromVehicle);
+        Assert.Equal("Primer grey", copy.Color);
+        Assert.Equal(PropertySerialStates.Unknown, copy.SerialNumberState);
+        Assert.Null(copy.SerialNumber);
+
+        // One colour alone is that code, with no separator.
+        vehicle.UpdateDetails(new VehicleDetails
+        {
+            VinState = VehicleVinStates.Unknown, MakeCode = "FORD", Model = "F-150", OwnerAppliedNumber = "TX-44", PrimaryColorCode = "RED"
+        }, new TestContext(User));
+        Assert.Equal("RED", ReportPropertySnapshot.Of(item, User, vehicle).Color);
+
+        // A VIN state of None (no vehicle record holds one today) is copied as None, not Unknown.
+        typeof(Vehicle).GetProperty(nameof(Vehicle.VinState))!.SetValue(vehicle, PropertySerialStates.None);
+        Assert.Equal(PropertySerialStates.None, ReportPropertySnapshot.Of(item, User, vehicle).SerialNumberState);
+
+        // Not the vehicle the item names: nothing of it is taken.
+        var other = new Vehicle(Jurisdiction, Agency, new VehicleDetails { VinState = VehicleVinStates.Unknown, MakeCode = "HOND", OwnerAppliedNumber = "X1" });
+        var unrelated = ReportPropertySnapshot.Of(item, User, other);
+        Assert.False(unrelated.TakenFromVehicle);
+        Assert.Null(unrelated.Make);
+        Assert.Equal(PropertySerialStates.None, unrelated.SerialNumberState);
+    }
+
     [Theory]
     [InlineData("7", true)]
     [InlineData("2", true)]

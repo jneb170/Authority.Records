@@ -178,12 +178,12 @@ public sealed class LinkProtectionOrderRecordsHandler(IApplicationDbContext db, 
         var incidentId = access.CanReadIncidents ? request.IncidentId : order.IncidentId;
         if (access.CanReadIncidents && incidentId is { } incident
             && !await db.Incidents.WhereVisibleTo(access).AnyAsync(i => i.Id == incident, cancellationToken))
-            throw new InvalidOperationException("Incident not found.");
+            throw new InvalidOperationException("The incident to link was not found.");
 
         var arrestId = access.CanReadArrests ? request.ArrestId : order.ArrestId;
         if (access.CanReadArrests && arrestId is { } arrest
             && !await db.Arrests.WhereVisibleTo(access).AnyAsync(a => a.Id == arrest, cancellationToken))
-            throw new InvalidOperationException("Arrest not found.");
+            throw new InvalidOperationException("The arrest to link was not found.");
 
         if (order.LinkRecords(incidentId, arrestId, modification))
             await db.SaveChangesAsync(cancellationToken);

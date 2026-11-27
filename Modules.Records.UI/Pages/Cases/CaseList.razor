@@ -213,7 +213,7 @@
                                 <td data-label="Custody" class="text-nowrap">
                                     @if (c.DaysInCustodyUnfiled is { } days)
                                     {
-                                        <span class="badge @(c.IsInCustodyFilingOverdue ? "text-bg-danger" : "text-bg-warning")"
+                                        <span class="badge @(c.IsInCustodyFilingOverdue == true ? "text-bg-danger" : "text-bg-warning")"
                                               title="@(_counts?.InCustodyFilingDays > 0 ? $"Deadline: {_counts.InCustodyFilingDays} days from the arrest" : "In custody since the arrest")">
                                             In custody @CasePanel.AgeText(days)
                                         </span>

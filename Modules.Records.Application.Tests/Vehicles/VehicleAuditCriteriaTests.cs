@@ -2,6 +2,7 @@ using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Vehicles.Commands;
+using Modules.Records.Application.Vehicles.Queries;
 using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.Tests.Vehicles;
@@ -37,5 +38,46 @@ public sealed class VehicleAuditCriteriaTests
         foreach (var secret in new[] { Vin, "ZZZ999", "TXDL12345678", "driver's door" })
             Assert.DoesNotContain(secret, criteria, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("HOND", criteria); // codes are kept: they say what was searched for or saved
+    }
+
+    [Fact]
+    public void Searches_KeepTheNumbersOutOfTheCriteria_AndOutOfToString()
+    {
+        var tokenizer = new NoAuditIdentifierTokenizer();
+        IReadOnlyList<object> requests =
+        [
+            new FindVehicleMatchesQuery(Vin, "ZZZ999", "TX", null, "TXDL12345678", "HOND"),
+            new SearchVehiclesByPlateQuery("ZZZ99*", "TX"),
+            new SearchVehiclesByVinQuery(Vin),
+            new CreateVehicleCommand(Details(), Plate(), ReviewedMatchVehicleIds: [Guid.NewGuid()], NotDuplicateReason: "Different truck"),
+        ];
+        var criteria = string.Join("\n", requests.Select(r => AuditCriteria.Serialize(r, tokenizer)));
+        var logged = string.Join("\n", requests.Select(r => r.ToString()));
+
+        foreach (var secret in new[] { Vin, "ZZZ99", "TXDL12345678" })
+        {
+            Assert.DoesNotContain(secret, criteria, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(secret, logged, StringComparison.OrdinalIgnoreCase);
+        }
+        Assert.Contains("HOND", criteria);
+    }
+
+    [Fact]
+    public void StatusRemarksAndRemovalReasons_StayOutOfTheCriteria_AndOutOfToString()
+    {
+        var tokenizer = new NoAuditIdentifierTokenizer();
+        IReadOnlyList<object> requests =
+        [
+            new RecordVehicleStatusCommand(Guid.NewGuid(), Guid.NewGuid(), DateTime.UtcNow.Date, Remarks: "Held for the lab, bay four"),
+            new RemoveVehicleStatusCommand(Guid.NewGuid(), Guid.NewGuid(), "Logged against the wrong case"),
+        ];
+        var criteria = string.Join("\n", requests.Select(r => AuditCriteria.Serialize(r, tokenizer)));
+        var logged = string.Join("\n", requests.Select(r => r.ToString()));
+
+        foreach (var secret in new[] { "bay four", "wrong case" })
+        {
+            Assert.DoesNotContain(secret, criteria, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(secret, logged, StringComparison.OrdinalIgnoreCase);
+        }
     }
 }

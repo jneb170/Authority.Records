@@ -1,19 +1,19 @@
-@* Asks for the reason a record is being voided (issue #122). The reason is required and is
-   kept on the record and in the audit log. *@
+@* Asks for the reason a record is being voided (issue #122), or for another step that needs one (Subtitle,
+   Placeholder and Danger say what the step is). The reason is required and is kept on the record and in the audit log. *@
 @if (Visible)
 {
     <div class="modal d-block ar-modal-backdrop" tabindex="-1" role="dialog" aria-modal="true"
          aria-labelledby="void-dialog-title" @onkeydown="HandleKeyAsync">
         <div class="modal-dialog modal-dialog-centered">
-            <div class="modal-content ar-modal-content ar-modal-content-danger">
+            <div class="modal-content ar-modal-content @(Danger ? "ar-modal-content-danger" : "")">
                 <div class="modal-header ar-modal-header">
                     <div class="ar-modal-title-wrap">
-                        <span class="ar-modal-icon ar-modal-icon-danger">
-                            <i class="bi bi-slash-circle" aria-hidden="true"></i>
+                        <span class="ar-modal-icon @(Danger ? "ar-modal-icon-danger" : "")">
+                            <i class="bi @(Danger ? "bi-slash-circle" : "bi-pencil-square")" aria-hidden="true"></i>
                         </span>
                         <div>
                             <h5 class="modal-title mb-0" id="void-dialog-title">@Title</h5>
-                            <div class="ar-modal-subtitle">The record keeps its number and stays visible, read only.</div>
+                            <div class="ar-modal-subtitle">@Subtitle</div>
                         </div>
                     </div>
                 </div>
@@ -22,13 +22,13 @@
                     <label class="form-label" for="void-reason">Reason <span class="text-danger" aria-hidden="true">*</span></label>
                     <textarea id="void-reason" class="form-control" rows="3" maxlength="@MaxLength"
                               aria-required="true" aria-describedby="void-reason-help"
-                              placeholder="For example: duplicate of incident 26-000123"
+                              placeholder="@Placeholder"
                               @ref="_reasonInput" @bind="_reason" @bind:event="oninput"></textarea>
                     <div id="void-reason-help" class="form-text">@(_reason?.Length ?? 0) / @MaxLength characters</div>
                 </div>
                 <div class="modal-footer ar-modal-footer">
                     <button class="btn btn-secondary" @onclick="Cancel">Cancel</button>
-                    <button class="btn btn-danger" disabled="@(!HasReason)" @onclick="Confirm">@ConfirmLabel</button>
+                    <button class="btn @(Danger ? "btn-danger" : "btn-primary")" disabled="@(!HasReason)" @onclick="Confirm">@ConfirmLabel</button>
                 </div>
             </div>
         </div>
@@ -41,6 +41,10 @@
     [Parameter] public string Message { get; set; } = "Why is this record being voided?";
     [Parameter] public string ConfirmLabel { get; set; } = "Void";
     [Parameter] public int MaxLength { get; set; } = 500;
+    [Parameter] public string Subtitle { get; set; } = "The record keeps its number and stays visible, read only.";
+    [Parameter] public string Placeholder { get; set; } = "For example: duplicate of incident 26-000123";
+    /// <summary>Styled as a step that can't be undone (a void); false for one that only needs a reason.</summary>
+    [Parameter] public bool Danger { get; set; } = true;
     [Parameter] public EventCallback<string> OnConfirm { get; set; }
     [Parameter] public EventCallback OnCancel { get; set; }
 

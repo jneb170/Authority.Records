@@ -233,13 +233,20 @@ public static class NameMergeEntryKinds
     /// </summary>
     public const string ProtectionOrderParty = "ProtectionOrderParty";
 
+    /// <summary>
+    /// A person link on a vehicle moved to the survivor (roadmap 1.9, D5). Detail holds the vehicle's id. Left out of every
+    /// count a user sees: the vehicle may be another agency's unidentified one, which the user cannot see.
+    /// </summary>
+    public const string VehiclePerson = "VehiclePerson";
+
     /// <summary>The kinds counted where a user sees how many changes a merge recorded.</summary>
-    public static bool IsCounted(string kind) => kind != ProtectionOrderParty;
+    public static bool IsCounted(string kind) => kind != ProtectionOrderParty && kind != VehiclePerson;
 
     public static readonly IReadOnlyList<string> All =
     [
         Field, ProfileItem, AddedAlias, AddedDateOfBirth, RemovedDateOfBirth,
-        Arrest, Citation, CaseFiling, Involvement, PropertyOwner, IncidentVictim, IncidentOffender, Mugshot, EmployerReference, ProtectionOrderParty
+        Arrest, Citation, CaseFiling, Involvement, PropertyOwner, IncidentVictim, IncidentOffender, Mugshot, EmployerReference, ProtectionOrderParty,
+        VehiclePerson
     ];
 
     public static bool IsSupported(string? kind) => kind is not null && All.Contains(kind);

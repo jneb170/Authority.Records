@@ -290,6 +290,46 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         return item.Id;
     }
 
+    /// <summary>
+    /// Test arrangement only: adds a vehicle to the vehicle index as entered by <paramref name="agencyId"/> (the vehicle
+    /// API comes with roadmap 1.9 PR 5); its id. With no VIN it is the agency's only (1.9 D1).
+    /// </summary>
+    public async Task<Guid> AddVehicleAsync(Guid agencyId, string? vin, int? modelYear = 2003, string? makeCode = "HOND", string? model = "Accord")
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var db = new global::Shared.Infrastructure.Persistence.AppDbContext(
+            new Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<global::Shared.Infrastructure.Persistence.AppDbContext>()
+                .UseSqlite(connection).Options,
+            new FixedTenant(JurisdictionId, agencyId),
+            new NoDispatch());
+        var vehicle = new Modules.Records.Domain.Entities.Vehicle(JurisdictionId, agencyId, new Modules.Records.Domain.Entities.VehicleDetails
+        {
+            VinState = vin is null ? Modules.Records.Domain.Common.VehicleVinStates.Unknown : Modules.Records.Domain.Common.VehicleVinStates.Known,
+            Vin = vin,
+            ModelYear = modelYear,
+            MakeCode = makeCode,
+            Model = model
+        });
+        db.Vehicles.Add(vehicle);
+        await db.SaveChangesAsync();
+        return vehicle.Id;
+    }
+
+    /// <summary>
+    /// Test arrangement only: makes a vehicle its entering agency's only (1.9 D1), as removing its last identifier would,
+    /// without the guards that refuse it while a shared item names it. For tests of what other agencies are shown.
+    /// </summary>
+    public async Task MakeVehicleUnidentifiedAsync(Guid vehicleId)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE Vehicles SET IsIdentified = 0 WHERE upper(Id) = upper($id)";
+        command.Parameters.AddWithValue("$id", vehicleId.ToString());
+        Assert.Equal(1, await command.ExecuteNonQueryAsync());
+    }
+
     /// <summary>Test arrangement only: makes one of an agency's picklists required on the record pages, as its admin page does.</summary>
     public async Task SetPicklistRequiredAsync(Guid agencyId, string picklistType)
     {
@@ -313,6 +353,17 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         command.CommandText = "SELECT Id FROM Arrests WHERE RecordNumber = $n";
         command.Parameters.AddWithValue("$n", recordNumber);
         return Guid.Parse((string)(await command.ExecuteScalarAsync())!);
+    }
+
+    /// <summary>Test check only: the SSN a name stores, which no answer carries in full.</summary>
+    public async Task<string?> StoredNameSsnAsync(Guid nameId)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT SocialSecurityNumber FROM Names WHERE upper(Id) = upper($id)";
+        command.Parameters.AddWithValue("$id", nameId.ToString());
+        return await command.ExecuteScalarAsync() as string;
     }
 
     /// <summary>The SSN an arrest's arrestee snapshot stores, read from the table: what the API never answers in full.</summary>
@@ -532,6 +583,17 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         Assert.Equal(1, await command.ExecuteNonQueryAsync());
     }
 
+    /// <summary>Removes an arrest's snapshot of its person, as an older or imported arrest has none.</summary>
+    public async Task RemoveArrestSnapshotAsync(Guid arrestId)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "DELETE FROM ArrestNameSnapshots WHERE upper(ArrestId) = upper($id)";
+        command.Parameters.AddWithValue("$id", arrestId.ToString());
+        Assert.Equal(1, await command.ExecuteNonQueryAsync());
+    }
+
     private sealed class FixedTenant(Guid jurisdictionId, Guid agencyId) : Modules.Records.Domain.Abstractions.ITenantProvider
     {
         public Guid GetJurisdictionId() => jurisdictionId;
@@ -611,7 +673,7 @@ public sealed class ApiClient(HttpClient http) : IDisposable
     {
         var request = new HttpRequestMessage(method, url);
         if (body is not null)
-            request.Content = body as HttpContent ?? JsonContent.Create(body, options: Json);
+            request.Content = body as HttpContent ?? JsonContent.Create(body, options: Json); // a form upload sends its own content
         if (withToken && AntiforgeryToken is not null)
             request.Headers.Add("RequestVerificationToken", AntiforgeryToken);
         return Http.SendAsync(request);

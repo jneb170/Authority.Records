@@ -66,11 +66,11 @@ const InsideShell = createContext(false);
  * the layout, when a route's `beforeLoad` throws `notFound()` (requireRead, layout/areas.ts); and inside the layout's
  * Outlet, for an address that starts like a screen's but matches none (`/app/incidents/{id}/x`).
  */
-function SignedInNotFound() {
-  if (useContext(InsideShell)) return <NotFoundScreen />;
+function SignedInNotFound({ data }: { data?: unknown }) {
+  if (useContext(InsideShell)) return <NotFoundScreen data={data} />;
   return (
     <AppShell>
-      <NotFoundScreen />
+      <NotFoundScreen data={data} />
     </AppShell>
   );
 }

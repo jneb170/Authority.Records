@@ -1,3 +1,4 @@
+using Modules.Records.Application.Common.Text;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -14,29 +15,47 @@ public sealed class AddLicenseAddressToNameHandler : IRequestHandler<AddLicenseA
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
     private readonly IModificationContext _modificationContext;
+    private readonly ICurrentUserContext _currentUser;
 
     public AddLicenseAddressToNameHandler(
         IApplicationDbContext dbContext,
         ITenantProvider tenantProvider,
-        IModificationContext modificationContext)
+        IModificationContext modificationContext,
+        ICurrentUserContext currentUser)
     {
         _dbContext           = dbContext;
         _tenantProvider      = tenantProvider;
         _modificationContext = modificationContext;
+        _currentUser         = currentUser;
     }
 
     public async Task<AddLicenseAddressResult> Handle(AddLicenseAddressToNameCommand request, CancellationToken cancellationToken)
     {
+        // The address is found in the location index, or added to it (1.25 PR 12b review): location.read, as choosing an
+        // address's location needs (1.25 PR 12a), and location.write, as adding a location does. Asked before anything is
+        // looked up, so the refusal says nothing about the index or the name.
+        if (!_dbContext.Access.CanReadLocations || !_currentUser.HasPermission(Permissions.LocationWrite))
+            throw new UnauthorizedAccessException(
+                $"You need {Permissions.LocationRead} and {Permissions.LocationWrite} to add the card's address: it is found in or added to the location index.");
+
         var jurisdictionId = _tenantProvider.GetJurisdictionId();
         var agencyId = _tenantProvider.GetAgencyId();
         var name = await NameProfileRules.LoadAsync(_dbContext, _tenantProvider, request.NameId, NameProfileItemKinds.Address, cancellationToken);
 
+        // The card's state and country are the agency's picklist items, as the scan maps them (1.25 PR 12b: they were
+        // taken from the client unchecked).
+        await NameProfileRules.EnsurePicklistItemAsync(_dbContext, _tenantProvider, PicklistTypes.State, request.StateId, null, "state", cancellationToken);
+        await NameProfileRules.EnsurePicklistItemAsync(_dbContext, _tenantProvider, PicklistTypes.Country, request.CountryId, null, "country", cancellationToken);
+
         var directions = await LocationSeedPlaceCommandFactory.LoadPicklistAsync(_dbContext, PicklistTypes.Direction, jurisdictionId, agencyId, cancellationToken);
         var streetTypes = await LocationSeedPlaceCommandFactory.LoadPicklistAsync(_dbContext, PicklistTypes.StreetType, jurisdictionId, agencyId, cancellationToken);
 
-        var street = LicenseStreet.Parse(request.Street1, directions, streetTypes);
-        var city = request.City.Trim();
-        var apt = string.IsNullOrWhiteSpace(request.Street2) ? null : request.Street2.Trim();
+        // Cards print in capitals; the location index is in ordinary case. Here rather than in the page's service
+        // (1.25 PR 12b), so every caller's capitals are cased alike, and a line already in mixed case ("PO Box 12",
+        // "FM 1960", "Apt 4B") is kept as typed.
+        var street = LicenseStreet.Parse(CardCase(request.Street1), directions, streetTypes);
+        var city = CardCase(request.City);
+        var apt = string.IsNullOrWhiteSpace(request.Street2) ? null : CardCase(request.Street2);
         var zip = string.IsNullOrWhiteSpace(request.PostalCode) ? null : request.PostalCode.Trim();
 
         var location = await FindExistingAsync(jurisdictionId, street, city, apt, zip, cancellationToken);
@@ -63,6 +82,12 @@ public sealed class AddLicenseAddressToNameHandler : IRequestHandler<AddLicenseA
 
         return new AddLicenseAddressResult(address.Id, location.RecordNumber, created);
     }
+
+    /// <summary>A card's line in capitals put into ordinary case; one with a lower-case letter is someone's typing, kept.</summary>
+    private static string CardCase(string? line) =>
+        line is null ? string.Empty
+        : line.Any(char.IsLower) ? line.Trim()
+        : NameCaseConverter.ToNameCase(line)?.Trim() ?? string.Empty;
 
     /// <summary>
     /// A location in the index with the same street number, street name, directions, street type,

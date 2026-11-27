@@ -71,7 +71,9 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
 - **A deleted record's sub-reads stay off.** A read the deleted record no longer has (readiness, review, related
   lists: 404 once deleted) takes `enabled: unlessDeleted(queryClient, <area>Keys.detail(id))` from
   `web/src/api/deletedRecords.ts`, checked from the cache when a fetch is decided; on delete, `setQueryData` the record
-  as deleted first (`LifecycleBar.tsx`). Not a per-area copy: features do not import each other.
+  as deleted first (`LifecycleBar.tsx`). Not a per-area copy: features do not import each other. The shared
+  `NarrativesSection` takes it as its owner's `enabled`, and `offersModify` (true only where the record's Modify is
+  shown and would open its narratives) for the empty list's "Press Modify to add one".
 - **No polling while the user is idle.** Queries refetch on window focus and after the user's own actions
   only, never on reconnect (`web/src/main.tsx`, the QueryClient defaults). A timer that keeps calling the API keeps the session alive and
   defeats the idle sign-out (spec, "No background keep-alive").
@@ -166,7 +168,7 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
   a save's `catch` leaves them to it (`e instanceof ApiProblem && e.isLockConflict`, `IncidentScreen.tsx`) rather
   than show the same refusal twice.
 - **Lock take-over** (issue #127) is the banner's, for every record type the API can take a lock over on
-  (incidents, arrests, names, locations, narratives: `web/src/locks/takeOverRoutes.ts`, found from the area's `releaseUrl`).
+  (incidents, arrests, names, locations, narratives, property items: `web/src/locks/takeOverRoutes.ts`, found from the area's `releaseUrl`).
   A screen gets it by passing what it already passes; nothing else:
   - The banner offers **Modify** also while someone else holds the lock. The server's refusal names the holder and
     says whether this user's roles may take over (`canTakeOver`, the agency's `LockTakeoverRoles`); only then, and
@@ -175,8 +177,8 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
     banner neither names them nor offers to take their lock.
   - The take-over route moves whoever's lock it finds, so the hook asks for the lock first: free, the user simply
     gets it; held by someone other than the user the dialog named, nothing is taken and the new holder is offered.
-    (The lock can still change hands in the moment between that check and the take-over; only an expected-holder
-    parameter on the API would close it.) Editing then starts once the record on screen shows this user holding the
+    The take-over then names that holder (`expectedHolderUserId`), so a lock that changed hands in the moment between
+    the check and the take-over is refused (409 `record.lock.takeover.conflict`), not taken. Editing then starts once the record on screen shows this user holding the
     lock, whatever `onLockChanged` returns; if that read does not come, the lock is let go and the dialog says so.
   - The dialog (`TakeOverDialog.tsx`) names whose lock it is, asks for a required reason (250 characters, the
     domain's limit; it goes in the audit trail), focuses the reason, sends on Enter and cancels on Escape. A refused
@@ -212,12 +214,14 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
   still handles a 403 (`ProblemMessage`), because roles can change mid-session.
 - **A record type the user cannot read is withheld, never shown empty** (rule of 2026-11-26). Its module may be
   switched off or its read permission missing; `/auth/me` already leaves out a switched-off module's permissions.
-  - **Routes:** every route of an area has `beforeLoad: ({ context }) => requireRead(context.user, Permissions.xRead)`
-    (`web/src/layout/areas.ts`). The user then gets "Page not found" inside the layout (`NotFoundScreen`), never the
-    screen with a refusal. `web/src/features/incidents/routes.tsx` shows it. The API says which modules are switched
-    off (`/auth/me`'s `switchedOffModules`, and the 403 `module-switched-off`, which names the module and what it needs),
-    so `requireRead` can name the module and the page say "{Module} is switched off for this agency"; that screen work is
-    the web track's.
+  - **Routes:** every route of an area has
+    `beforeLoad: ({ context }) => requireRead(context.user, Permissions.xRead, '<module key>')` (`web/src/layout/areas.ts`;
+    the key is the area's `ModuleCatalog` key: `incidents`, `arrests`, `citations`, `cases`…). The user then gets "Page
+    not found" inside the layout (`NotFoundScreen`), never the screen with a refusal; where the agency has switched the
+    module off (`/auth/me`'s `switchedOffModules`), the page says "{Module} is switched off for this agency", with the
+    module it needs when that is the cause. `web/src/features/incidents/routes.tsx` shows it. A 403
+    `module-switched-off` from any request shows in `ProblemMessage` as "Switched off for this agency" with the server's
+    detail.
   - **Counts, columns, sections and links** of another type show only for its read permission, and not when the API
     withholds the value (null): no header, no empty cell, no zero (the incident list's Arrests column).
   - **Landing:** `/app` lands on the first screen of the menu the user can read (`landingEntry`). "Page not found"

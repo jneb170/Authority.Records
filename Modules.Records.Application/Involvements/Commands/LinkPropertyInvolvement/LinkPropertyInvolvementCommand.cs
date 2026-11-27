@@ -4,6 +4,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Involvements.ReportProperty;
+using Modules.Records.Application.PropertyItems;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -104,9 +105,11 @@ public sealed class LinkPropertyInvolvementHandler : IRequestHandler<LinkPropert
         var itemNumber = await ItemNumberAsync(request.OwnerType, request.OwnerId, item.Id, cancellationToken);
 
         var userId = _tenantProvider.GetUserId();
+        // An item that names a vehicle is copied with the vehicle's identity, as the report's agency sees it (roadmap 1.9 D24).
+        var vehicle = await PropertyItemRules.VehicleForCopyAsync(_dbContext, item, cancellationToken);
         var involvement = new PropertyInvolvement(
             _tenantProvider.GetJurisdictionId(), agencyId, request.OwnerType, request.OwnerId, item,
-            request.RoleId, request.InvolvedOn, sequenceNumber, itemNumber, userId);
+            request.RoleId, request.InvolvedOn, sequenceNumber, itemNumber, userId, vehicle);
         involvement.UpdatePropertyDetails(facts, item.PropertyDescriptionCode, userId);
 
         return await InvolvementRules.SaveNewLinkAsync(_dbContext, involvement, cancellationToken);

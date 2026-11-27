@@ -40,12 +40,14 @@ public sealed class UpdateProtectionOrderHandler : IRequestHandler<UpdateProtect
     private readonly IApplicationDbContext _db;
     private readonly ITenantProvider _tenant;
     private readonly IModificationContext _modification;
+    private readonly ICurrentUserContext _user;
 
-    public UpdateProtectionOrderHandler(IApplicationDbContext db, ITenantProvider tenant, IModificationContext modification)
+    public UpdateProtectionOrderHandler(IApplicationDbContext db, ITenantProvider tenant, IModificationContext modification, ICurrentUserContext user)
     {
         _db = db;
         _tenant = tenant;
         _modification = modification;
+        _user = user;
     }
 
     public async Task<IReadOnlyList<ProtectionOrderAdvisoryDto>> Handle(UpdateProtectionOrderCommand request, CancellationToken cancellationToken)
@@ -61,7 +63,19 @@ public sealed class UpdateProtectionOrderHandler : IRequestHandler<UpdateProtect
             : request.Details;
         var (details, typeValue) = await ProtectionOrderRules.ResolveAsync(_db, _tenant, agency, input, order, cancellationToken);
 
+        var withheld = order.SnapshotWithheldAddresses();
+        var confidential = order.WithConfidentialDetails();
         order.Update(details, _modification, agency.Today(DateTime.UtcNow));
+        // Nothing is saved by a refusal: the context is this handler's own.
+        // Removing a protected person or place deletes their confidential details, so it is for someone who may see
+        // them (D11). Refused whatever the details hold, so the refusal says nothing about them beyond that some exist.
+        var remaining = order.WithConfidentialDetails();
+        if (!_user.HasPermission(Permissions.ProtectionOrderConfidential) && !confidential.IsSubsetOf(remaining))
+            throw Domain.Entities.ProtectionOrder.Invalid(ProtectionOrderRules.RemovalNeedsConfidentialMessage);
+        // And no correction shows a withheld address to every reader: removing the protected person whose address it is
+        // would (D11). Only a holder of the confidential details, who can read the address, gets this far with a removal.
+        if (order.ShowsWithheldSince(withheld))
+            throw Domain.Entities.ProtectionOrder.Invalid(ProtectionOrderRules.WithheldAddressShownMessage);
         order.SetRestrainedPersonIsJuvenile(await ProtectionOrderRules.RestrainedPersonIsJuvenileAsync(_db, agency, order, cancellationToken));
         await _db.SaveChangesAsync(cancellationToken);
 
@@ -148,14 +162,17 @@ public sealed class ProtectionOrderLockHandlers :
     private readonly ITenantProvider _tenant;
     private readonly IModificationContext _modification;
     private readonly ICurrentUserContext _user;
+    private readonly IUserLookupService _users;
 
     public ProtectionOrderLockHandlers(
-        IApplicationDbContext db, ITenantProvider tenant, IModificationContext modification, ICurrentUserContext user)
+        IApplicationDbContext db, ITenantProvider tenant, IModificationContext modification, ICurrentUserContext user,
+        IUserLookupService users)
     {
         _db = db;
         _tenant = tenant;
         _modification = modification;
         _user = user;
+        _users = users;
     }
 
     public async Task Handle(AcquireProtectionOrderLockCommand request, CancellationToken cancellationToken)
@@ -184,13 +201,18 @@ public sealed class ProtectionOrderLockHandlers :
         await _db.SaveChangesAsync(cancellationToken);
     }
 
+    /// <summary>
+    /// Takes over another user's live lock once every check of <see cref="LockTakeover.EnsureAllowedAsync{T}"/> has
+    /// passed (the agency's takeover roles, the holder the caller was shown, the order's own rules), the checks
+    /// <c>CanTakeOverRecordLockQuery</c> runs, so the advice and the takeover agree. An order is its agency's only, so
+    /// the holder is always of the caller's agency.
+    /// </summary>
     public async Task Handle(TakeOverProtectionOrderLockCommand request, CancellationToken cancellationToken)
     {
         var order = await ProtectionOrderRules.FindAsync(_db, request.ProtectionOrderId, cancellationToken);
-        var agencyId = _tenant.GetAgencyId();
-        var context = await LockTakeover.AuthorizeAsync(_db, _user, _modification, agencyId, cancellationToken);
-        var timeout = await LockTimeoutResolver.ResolveAsync(_db, order.AgencyId, cancellationToken);
-        order.TakeOverLock(context, request.Reason, timeout);
+        var grant = await LockTakeover.EnsureAllowedAsync(
+            order, new LockTakeoverServices(_db, _tenant, _modification, _user, _users), request.ExpectedHolderUserId, cancellationToken);
+        order.TakeOverLock(grant.Context, request.Reason, grant.LockTimeout);
         await LockTakeover.SaveAsync(_db, cancellationToken);
     }
 }

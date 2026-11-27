@@ -14,4 +14,9 @@ describe('visibleNavigation', () => {
     expect(labels(['demo.test-data'], false)).toEqual([]);
     expect(labels(['demo.test-data'], true)).toEqual(['Test data']);
   });
+
+  it('shows Property only to a user who may read the property index, never for writing it alone', () => {
+    expect(labels(['property.read'])).toEqual(['Property']);
+    expect(labels(['property.write', 'property.delete', 'records.write'])).not.toContain('Property');
+  });
 });

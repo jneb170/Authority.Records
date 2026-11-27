@@ -85,6 +85,25 @@ internal static class AgencyScopeExtensions
             ? query.Where(_ => false)
             : query.Where(x => x.AgencyId == access.AgencyId);
 
+    /// <summary>
+    /// The active agency's NIBRS report states (roadmap 1.2) whose source record type the user can read: an incident's
+    /// report needs <c>incident.read</c>, a Group B report <c>arrest.read</c> or <c>citation.read</c>, as its source.
+    /// A report stays listed after its source is deleted, which is when the state must be asked to delete it.
+    /// </summary>
+    public static IQueryable<NibrsReportState> WhereVisibleTo(this IQueryable<NibrsReportState> query, RecordAccess access)
+    {
+        if (access.AgencyId == Guid.Empty || !(access.CanReadIncidents || access.CanReadArrests || access.CanReadCitations))
+            return query.Where(_ => false);
+
+        var incidents = access.CanReadIncidents;
+        var arrests = access.CanReadArrests;
+        var citations = access.CanReadCitations;
+        return query.Where(x => x.AgencyId == access.AgencyId
+                                && ((incidents && x.SourceKind == Domain.Common.Nibrs.NibrsReportSourceKind.Incident)
+                                    || (arrests && x.SourceKind == Domain.Common.Nibrs.NibrsReportSourceKind.Arrest)
+                                    || (citations && x.SourceKind == Domain.Common.Nibrs.NibrsReportSourceKind.Citation)));
+    }
+
     /// <summary>The active agency's public information requests, for users who can read the request log (roadmap 1.19).</summary>
     public static IQueryable<ReleaseRequest> WhereVisibleTo(this IQueryable<ReleaseRequest> query, RecordAccess access)
         => !access.CanReadRelease || access.AgencyId == Guid.Empty
