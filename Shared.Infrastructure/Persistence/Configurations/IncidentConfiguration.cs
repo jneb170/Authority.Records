@@ -164,5 +164,37 @@ public sealed class IncidentConfiguration : IEntityTypeConfiguration<Incident>
             o.Property(x => x.Ethnicity).HasMaxLength(1);
         });
         builder.Navigation(x => x.Offenders).HasField("_offenders").UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        // Texas DPS NIBRS addendum (roadmap 1.2): the family violence override and Segment 9 lines.
+        builder.Property(x => x.TexasFamilyViolenceOverride);
+        builder.OwnsMany(x => x.TexasSexOffenses, t =>
+        {
+            t.ToTable("IncidentTexasSexOffenses");
+            t.WithOwner().HasForeignKey(x => x.IncidentId);
+            t.HasKey(x => x.Id);
+            t.Property(x => x.Id).ValueGeneratedNever();
+            t.HasIndex(x => new { x.IncidentId, x.VictimSequenceNumber, x.OffenderSequenceNumber }).IsUnique();
+
+            t.Property(x => x.Codes).HasMaxLength(30).IsRequired();
+            t.Property(x => x.VictimAge).HasMaxLength(4);
+            t.Property(x => x.VictimSex).HasMaxLength(1);
+            t.Property(x => x.VictimRace).HasMaxLength(1);
+            t.Property(x => x.VictimEthnicity).HasMaxLength(1);
+            t.Property(x => x.OffenderAge).HasMaxLength(4);
+            t.Property(x => x.OffenderSex).HasMaxLength(1);
+            t.Property(x => x.OffenderRace).HasMaxLength(1);
+            t.Property(x => x.OffenderEthnicity).HasMaxLength(1);
+            t.Property(x => x.Relationship).HasMaxLength(2);
+            t.Property(x => x.Weapons).HasMaxLength(12).IsRequired();
+            t.Property(x => x.Injuries).HasMaxLength(10).IsRequired();
+            t.Property(x => x.LocationType).HasMaxLength(2);
+            t.Property(x => x.OffenderSuspectedOfUsing).HasMaxLength(6).IsRequired();
+            t.Property(x => x.BiasMotivations).HasMaxLength(15).IsRequired();
+            t.Ignore(x => x.CodeList);
+            t.Ignore(x => x.Extended);
+            t.Ignore(x => x.Line);
+            t.Ignore(x => x.Label);
+        });
+        builder.Navigation(x => x.TexasSexOffenses).HasField("_texasSexOffenses").UsePropertyAccessMode(PropertyAccessMode.Field);
     }
 }

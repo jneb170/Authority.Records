@@ -3499,6 +3499,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                     b.Property<int>("Status")
                         .HasColumnType("INTEGER");
 
+                    b.Property<bool?>("TexasFamilyViolenceOverride")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("TimeZoneId")
                         .HasMaxLength(64)
                         .HasColumnType("TEXT");
@@ -6897,6 +6900,105 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                                 .HasForeignKey("IncidentId");
                         });
 
+                    b.OwnsMany("Modules.Records.Domain.Entities.IncidentTexasSexOffense", "TexasSexOffenses", b1 =>
+                        {
+                            b1.Property<Guid>("Id")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<Guid>("AddedByUserId")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<DateTime>("AddedOnUtc")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("BiasMotivations")
+                                .IsRequired()
+                                .HasMaxLength(15)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("Codes")
+                                .IsRequired()
+                                .HasMaxLength(30)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<bool>("HasExtended")
+                                .HasColumnType("INTEGER");
+
+                            b1.Property<Guid>("IncidentId")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("Injuries")
+                                .IsRequired()
+                                .HasMaxLength(10)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("LocationType")
+                                .HasMaxLength(2)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("OffenderAge")
+                                .HasMaxLength(4)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("OffenderEthnicity")
+                                .HasMaxLength(1)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("OffenderRace")
+                                .HasMaxLength(1)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<int>("OffenderSequenceNumber")
+                                .HasColumnType("INTEGER");
+
+                            b1.Property<string>("OffenderSex")
+                                .HasMaxLength(1)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("OffenderSuspectedOfUsing")
+                                .IsRequired()
+                                .HasMaxLength(6)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("Relationship")
+                                .HasMaxLength(2)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("VictimAge")
+                                .HasMaxLength(4)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("VictimEthnicity")
+                                .HasMaxLength(1)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("VictimRace")
+                                .HasMaxLength(1)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<int>("VictimSequenceNumber")
+                                .HasColumnType("INTEGER");
+
+                            b1.Property<string>("VictimSex")
+                                .HasMaxLength(1)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("Weapons")
+                                .IsRequired()
+                                .HasMaxLength(12)
+                                .HasColumnType("TEXT");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("IncidentId", "VictimSequenceNumber", "OffenderSequenceNumber")
+                                .IsUnique();
+
+                            b1.ToTable("IncidentTexasSexOffenses", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("IncidentId");
+                        });
+
                     b.OwnsMany("Modules.Records.Domain.Entities.IncidentVictim", "Victims", b1 =>
                         {
                             b1.Property<Guid>("Id")
@@ -6996,6 +7098,8 @@ namespace Shared.Infrastructure.Persistence.Migrations.Sqlite
                     b.Navigation("Offenses");
 
                     b.Navigation("Reviews");
+
+                    b.Navigation("TexasSexOffenses");
 
                     b.Navigation("Victims");
                 });
