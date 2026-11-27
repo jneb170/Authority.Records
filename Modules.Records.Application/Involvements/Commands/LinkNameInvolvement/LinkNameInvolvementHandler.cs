@@ -24,6 +24,9 @@ public sealed class LinkNameInvolvementHandler : IRequestHandler<LinkNameInvolve
     {
         var agencyId = await InvolvementRules.ResolveWritableOwnerAgencyAsync(
             _dbContext, request.OwnerType, request.OwnerId, cancellationToken);
+        // Nor an archived incident, as the person's row and refresh refuse it (1.25 slice F review): the page could not
+        // add anyone to one, since an archived incident takes no lock and so never enters modify mode.
+        await ReportPersonRules.EnsureReportMayChangeAsync(_dbContext, request.OwnerType, request.OwnerId, replacingCopy: false, cancellationToken);
 
         // The report copies the name record's details (roadmap 1.3, 1.25 slice F): a reader of names only, as the page's
         // name picker is, and refused as the name not being there, as a new link to an arrest is.

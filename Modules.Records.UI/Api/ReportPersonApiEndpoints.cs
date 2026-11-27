@@ -1,4 +1,3 @@
-using System.Text.Json.Serialization;
 using MediatR;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
@@ -19,9 +18,11 @@ namespace Modules.Records.UI.Api;
 /// are the commands'.
 /// </summary>
 /// <remarks>
-/// <para>As on the page, a person is added, changed and removed without the incident's lock: the report links are
-/// their own records. Linking a name, and refreshing the report's copy from it, need <c>name.read</c>: both copy the
-/// name record's details into the report, which the page's name picker and Refresh button read.</para>
+/// <para>The commands take no lock: the report's links are records of their own. The page offers them only while the
+/// user edits the incident (and so holds its lock); over HTTP a person may be changed while another user edits it, as
+/// the incident's property may. The review freeze still holds an approved or pending report, and the report's status
+/// rules are the commands'. Linking a name, and refreshing the report's copy from it, need <c>name.read</c>: both copy
+/// the name record's details into the report, which the page's name picker and Refresh button read.</para>
 /// <para>The routes name the incident, and the commands are keyed by the entry alone, so an entry that is not on that
 /// incident is a 404. A record the body names that is not there (the name, the role) is a 422.</para>
 /// </remarks>
@@ -39,8 +40,8 @@ internal static class ReportPersonApiEndpoints
         persons.MapPost("/", LinkAsync).Produces<LinkPersonResponse>(StatusCodes.Status201Created).Produces<LinkPersonResponse>()
             .WithSummary("Put a person from the name index on the incident in a role; 201 with the entry's id")
             .WithDescription("Needs name.read: the report copies the name record's details. The same name in the same role again is a 200 "
-                + "with the existing entry's id and linkedToExisting. involvedOn is a calendar date; left out, the report's own date "
-                + "counts. A name or role in the body that is not there is a 422. Refused on a voided incident.");
+                + "with the existing entry's id and linkedToExisting. The person's age is reckoned on the report's own date, as on the "
+                + "page. A name or role in the body that is not there is a 422. Refused on a voided or archived incident.");
         persons.MapPut("/{involvementId:guid}", UpdateAsync).Produces<InvolvementIdResponse>()
             .WithSummary("Save the person's row: role, statement taken, estimated age and the description at the time; 200 with the entry's id")
             .WithDescription("Replaces every field, as the page's row does. A role change moves the person, with the rest, to a new entry "
@@ -78,8 +79,10 @@ internal static class ReportPersonApiEndpoints
 
         return await ReferencingAsync(async () =>
         {
+            // No date of involvement: the page sends none, so the person's age follows the report's own date when it is
+            // corrected (1.25 slice F review).
             var involvementId = await sender.Send(new LinkNameInvolvementCommand(
-                InvolvementOwnerTypes.Incident, id, request.NameId ?? Guid.Empty, request.RoleId ?? Guid.Empty, request.InvolvedOn), ct);
+                InvolvementOwnerTypes.Incident, id, request.NameId ?? Guid.Empty, request.RoleId ?? Guid.Empty, InvolvedOn: null), ct);
             // No route reads one entry: it is on the incident's persons list, which has no Location to give.
             return before.People.Any(p => p.InvolvementId == involvementId)
                 ? TypedResults.Ok(new LinkPersonResponse(involvementId, LinkedToExisting: true))
@@ -119,13 +122,11 @@ internal static class ReportPersonApiEndpoints
     /// <summary>
     /// The commands are keyed by the entry alone. The route names the incident too, so an entry that is not a person on
     /// that incident (another report's, another agency's, a property or location entry, or one already taken off) is a
-    /// 404 rather than a change to a record the route does not name. The read is the page's own persons query.
+    /// 404 rather than a change to a record the route does not name. The read is the page's own persons query, which
+    /// answers nobody for an incident the caller cannot see or that was deleted, so one read (one view row) does.
     /// </summary>
     private static async Task<IResult?> NotOnIncidentAsync(Guid incidentId, Guid involvementId, ISender sender, CancellationToken ct)
     {
-        if (!await IncidentThereAsync(incidentId, sender, ct))
-            return ApiProblems.NotFound("incident");
-
         var persons = await sender.Send(new GetReportPersonsQuery(InvolvementOwnerTypes.Incident, incidentId), ct);
         return persons.People.Any(p => p.InvolvementId == involvementId)
             ? null
@@ -150,10 +151,7 @@ internal static class ReportPersonApiEndpoints
 }
 
 /// <summary>A person from the name index, put on the report in a role (an item of the agency's NameInvolvementRole picklist).</summary>
-public sealed record LinkPersonRequest(
-    Guid? NameId,
-    Guid? RoleId,
-    [property: JsonConverter(typeof(CalendarDateJsonConverter))] DateTime? InvolvedOn = null);
+public sealed record LinkPersonRequest(Guid? NameId, Guid? RoleId);
 
 /// <summary>
 /// The entry a link ended on. <see cref="LinkedToExisting"/> is true (and the answer a 200, not a 201) when the name was

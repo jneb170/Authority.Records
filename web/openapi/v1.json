@@ -7052,13 +7052,6 @@
       },
       "LinkPersonRequest": {
         "properties": {
-          "involvedOn": {
-            "format": "date",
-            "type": [
-              "null",
-              "string"
-            ]
-          },
           "nameId": {
             "format": "uuid",
             "type": [
@@ -14336,7 +14329,10 @@
           },
           "nameRecordNumber": {
             "format": "int64",
-            "type": "integer"
+            "type": [
+              "null",
+              "integer"
+            ]
           },
           "roleId": {
             "format": "uuid",
@@ -14496,7 +14492,10 @@
           },
           "sourceNameRecordNumber": {
             "format": "int64",
-            "type": "integer"
+            "type": [
+              "null",
+              "integer"
+            ]
           },
           "suffix": {
             "type": [
@@ -22068,7 +22067,7 @@
         ]
       },
       "post": {
-        "description": "Needs name.read: the report copies the name record's details. The same name in the same role again is a 200 with the existing entry's id and linkedToExisting. involvedOn is a calendar date; left out, the report's own date counts. A name or role in the body that is not there is a 422. Refused on a voided incident.",
+        "description": "Needs name.read: the report copies the name record's details. The same name in the same role again is a 200 with the existing entry's id and linkedToExisting. The person's age is reckoned on the report's own date, as on the page. A name or role in the body that is not there is a 422. Refused on a voided or archived incident.",
         "parameters": [
           {
             "in": "path",
