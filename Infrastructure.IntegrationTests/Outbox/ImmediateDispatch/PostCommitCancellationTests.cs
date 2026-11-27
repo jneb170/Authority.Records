@@ -5,6 +5,8 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Modules.Records.Application;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Incidents.Commands.CreateIncident;
@@ -17,6 +19,8 @@ using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Factories;
 using Modules.Records.Domain.ValueObjects;
 using Shared.Infrastructure.DomainEvents;
+using Shared.Infrastructure.Maintenance;
+using Shared.Infrastructure.Outbox;
 using Shared.Infrastructure.Persistence;
 
 namespace Infrastructure.IntegrationTests.Outbox.ImmediateDispatch;
@@ -34,6 +38,7 @@ public sealed class PostCommitCancellationTests : IDisposable
     private readonly SqliteConnection _connection;
     private readonly ServiceProvider _provider;
     private readonly CancelAfterCommit _cancelAfterCommit = new();
+    private readonly FailOnce _failOnce = new();
     private readonly Guid _jurisdictionId = Guid.NewGuid();
     private readonly Guid _agencyId = Guid.NewGuid();
     private readonly Guid _userId = Guid.NewGuid();
@@ -56,7 +61,14 @@ public sealed class PostCommitCancellationTests : IDisposable
         services.AddScoped<IDomainEventDispatcher, MediatRDomainEventDispatcher>();
         services.AddSingleton<IUserLookupService>(new TestUserNames(new Dictionary<Guid, string>()));
         services.AddScoped<IncidentFactory>(); // AddApplication() does not register domain factories
+        // Before the application's handlers, so it runs first and its failure skips the projection of that event.
+        services.AddSingleton<INotificationHandler<IncidentCreatedDomainEvent>>(_failOnce);
         services.AddApplication();
+        // The outbox processor's next pass, as the host runs it.
+        services.AddSingleton(new DomainEventTypeRegistry(typeof(IDomainEvent).Assembly));
+        services.AddSingleton<IApplicationActivityTracker, ApplicationActivityTracker>();
+        services.AddSingleton(Options.Create(new ApplicationMaintenanceOptions()));
+        services.AddScoped<DeadLetterQueueWriter>();
         _provider = services.BuildServiceProvider();
 
         using var scope = _provider.CreateScope();
@@ -129,6 +141,44 @@ public sealed class PostCommitCancellationTests : IDisposable
         Assert.Single(page.Page.Items);
     }
 
+    [Fact]
+    public async Task An_event_whose_handler_fails_leaves_it_and_the_later_events_to_the_outbox_which_delivers_them()
+    {
+        var failing = NewIncident("Its handler fails once");
+        var next = NewIncident("After the failure");
+        _failOnce.Target = failing.Id;
+
+        using (var scope = _provider.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.Incidents.Add(failing);
+            db.Incidents.Add(next);
+            await db.SaveChangesAsync();
+        }
+
+        // Left in order for the outbox: a later event's handler may read what the failed one should have written.
+        Assert.False(await ReadModelExistsAsync(failing.Id), "the failed event waits for the outbox");
+        Assert.False(await ReadModelExistsAsync(next.Id), "so does the event after it");
+        using (var scope = _provider.CreateScope())
+        {
+            var messages = await scope.ServiceProvider.GetRequiredService<AppDbContext>().OutboxMessages
+                .Where(m => m.AggregateId == failing.Id || m.AggregateId == next.Id)
+                .ToListAsync();
+            Assert.Equal(2, messages.Count);
+            Assert.All(messages, m => Assert.Null(m.ProcessedOnUtc)); // never marked done by the immediate dispatch
+        }
+
+        await new OutboxProcessor(
+            _provider,
+            _provider.GetRequiredService<DomainEventTypeRegistry>(),
+            _provider.GetRequiredService<IApplicationActivityTracker>(),
+            _provider.GetRequiredService<IOptions<ApplicationMaintenanceOptions>>(),
+            NullLogger<OutboxProcessor>.Instance).ProcessOutboxMessages(CancellationToken.None);
+
+        Assert.True(await ReadModelExistsAsync(failing.Id), "the outbox's next pass delivers the failed event");
+        Assert.True(await ReadModelExistsAsync(next.Id), "and the one after it");
+    }
+
     private Incident NewIncident(string description) => new IncidentFactory().Create(new CreateIncidentRequest
     {
         JurisdictionId = _jurisdictionId,
@@ -190,6 +240,20 @@ public sealed class PostCommitCancellationTests : IDisposable
                 target?.Cancel();
             }
             return base.SavedChangesAsync(eventData, result, cancellationToken);
+        }
+    }
+
+    /// <summary>Fails the first delivery of one incident's creation, as a handler bug or a locked database would.</summary>
+    private sealed class FailOnce : INotificationHandler<IncidentCreatedDomainEvent>
+    {
+        public Guid? Target { get; set; }
+
+        public Task Handle(IncidentCreatedDomainEvent notification, CancellationToken cancellationToken)
+        {
+            if (Target is not { } target || notification.IncidentId != target)
+                return Task.CompletedTask;
+            Target = null;
+            throw new InvalidOperationException("Simulated projection failure.");
         }
     }
 

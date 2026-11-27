@@ -354,32 +354,49 @@ public class AppDbContext : DbContext, IApplicationDbContext
         // Projection handlers are idempotent, so the outbox processor's later
         // dispatch is a safe no-op.
         if (domainEvents.Count > 0)
+            await DispatchCommittedEventsAsync(domainEvents, tenantId);
+
+        return result;
+    }
+
+    /// <summary>
+    /// How long one committed event's in-process handlers may run before the dispatch gives up on it and leaves it to
+    /// the outbox processor. A projection takes milliseconds; this only bounds a handler that hangs (a database locked
+    /// for longer than its command timeout).
+    /// </summary>
+    public static readonly TimeSpan ImmediateDispatchTimeout = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// Brings the read models up to date with a save whose transaction has committed. Nothing the caller does now can
+    /// cancel it: the caller's token (an HTTP request's <c>RequestAborted</c> when a browser aborts its fetch, a
+    /// navigation, a closed tab, a proxy timeout) was for the write, and the write has happened, so a search, list or
+    /// count must show it when the save returns. Each event has a timeout of its own. When an event fails (a handler
+    /// error, or the timeout), it and the events after it are left to the outbox processor, which replays them in order:
+    /// a later event's handler may read what the failed one should have written (a link projection copies the incident's
+    /// number from the incident's read model), and would otherwise write a row that its replay then skips. Nothing is
+    /// lost: every outbox row was written in the same transaction, and none is marked processed here.
+    /// </summary>
+    private async Task DispatchCommittedEventsAsync(IReadOnlyList<IDomainEvent> domainEvents, Guid? tenantId)
+    {
+        for (var i = 0; i < domainEvents.Count; i++)
         {
+            using var timeout = new CancellationTokenSource(ImmediateDispatchTimeout);
             try
             {
-                await _domainEventDispatcher.DispatchAsync(domainEvents, cancellationToken);
+                await _domainEventDispatcher.DispatchAsync(domainEvents[i], timeout.Token);
             }
             catch (Exception ex)
             {
-                var aggregateIds = domainEvents
-                    .Select(domainEvent => domainEvent.AggregateId)
-                    .Distinct()
-                    .ToArray();
-                var eventTypes = domainEvents
-                    .Select(domainEvent => domainEvent.GetType().Name)
-                    .Distinct()
-                    .ToArray();
-
+                var leftToOutbox = domainEvents.Skip(i).ToList();
                 _logger.LogError(
                     ex,
                     "Immediate domain event dispatch failed after commit. Write model changes succeeded and the outbox will retry asynchronously. TenantId: {TenantId}; AggregateIds: {AggregateIds}; EventTypes: {EventTypes}",
                     tenantId,
-                    aggregateIds,
-                    eventTypes);
+                    leftToOutbox.Select(domainEvent => domainEvent.AggregateId).Distinct().ToArray(),
+                    leftToOutbox.Select(domainEvent => domainEvent.GetType().Name).Distinct().ToArray());
+                return;
             }
         }
-
-        return result;
     }
 
     /// <summary>
