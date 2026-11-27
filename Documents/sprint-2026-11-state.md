@@ -1008,3 +1008,34 @@ what other decisions are needed: none block the sprint (theme pick, required che
   close-down.
 - Rule book: four rules added (D37 and RestrictedAccess; forms that refresh from a read;
   a context per call in circuit-lived services; e2e failures explain themselves in the log).
+
+## 2026-11-27 01:58
+
+- 01:46 **#275 merged** (NIBRS arrestees and Group B, `32042b68`, migration AddNibrsArresteeSegment) on the tie-breaker (clean trial merge, local audit tests). #313 (1.9) and #321 (1.18 PR 3) told to regenerate on top; second to merge regenerates again. NIBRS next: PR 3b with `GET /api/v1/charges/in-effect` (**owed**: its PR number to Incidents web).
+- 01:45 **Read-model lost update** (found by Names web, 1 in 30 on names.spec take-over). Cause read from code by the dispatch-cancel session (`session_01NCKqUgeCVgwPtxa8gVihLX`): the immediate dispatch never marks the outbox row processed, so `OutboxProcessor` redelivers every event later and out of order with newer saves; details projectors write the event payload, so an older save regresses the row; `RecordVersionBehavior` stamps the aggregate's version on the stale content, so the save check passes and the stale values overwrite. Affects incidents, arrests, citations, locations, names. Demo data can be damaged (rare; until the nightly reset). **Approved fix:** PR A (no migration): projectors write from the aggregate's current state; mark the outbox row processed after a successful immediate dispatch; shared replay test per record type. PR B (migration): read model stores the ContentVersion of its content and that is what DTOs carry (agree with API-1; tell Persistence). Target: PR A before the 09:30 deploy. Asked whether replay lag after `--fresh` explains the picker failure.
+- 01:46 1.19: pseudonyms: (b) now (release copies and prints substitute; internal screens show the true name plus a marker), (a) internal substitution is a statutory duty for CCP ch. 58 subch. C, D, F (58.208 carve-out only for family violence): follow-up D26, to be a roadmap item and a skill row; on the owner's list. `records.pseudonym` keeps only its write meaning.
+- Board version 32 at 01:47.
+- 01:50 **#300 merged** (D37 guards, `c3ecfd82`): both deadline PRs (#295, #300) are on master for the 03:30 deploy. 02:30 reminder cancelled. Permissions next: module-switched-off problem code + `switchedOffModules` on `/auth/me` (**owed**: tell Incidents web when it merges), then PR 4a. Owed by Permissions: QA re-runs the privilege cases on master.
+- 01:50 NIBRS PR 3b is #329 (draft, no migration): `GET /api/v1/charges/in-effect?on=&ids=`; Incidents (web) has the route.
+- 01:53 QA: the picker failure is on master's code (docs-only #320 failed `arrests.spec:189`
+  on both tries); master push runs were green by luck. Job-log hook is **#320**
+  (`web/e2e/test.ts`, every spec imports `test`/`expect` from `./test`); merges on green;
+  **owed: broadcast "merge master"** to tracks with open web PRs. QA names the cause from the
+  first red run after it. `trace: 'off'` in `web/playwright.config.ts`, so artifacts hold no
+  network evidence anyway. QA fixes the Location 'Ave' race in its own tiny PR after #320.
+- 01:53 The network prompt was QA's; the owner approved it;
+  `productionresultssa0.blob.core.windows.net` is now in the environment's allowed hosts and
+  bought nothing. **Remove at close-down** (update_environment, remove_allowed_hosts) or
+  sooner if the owner says.
+- 01:54 and 02:00 "PostgreSQL smoke" (not required, new with #312) fails intermittently on
+  web-only PRs: shared-context use on PostgreSQL in `PageRefusalResultHandler.HandleAsync:42`
+  (#315) and `UserLookupService.GetDisplayNamesAsync` from `GetRecentActivityHandler`
+  (`Index.razor:379`, #327). Persistence asked for a sweep, not a fix per sighting.
+- 01:55 #313 (vehicle record) regenerated on #275, in CI.
+- 01:58 NIBRS report, unverified: charge handlers load by id with no agency check
+  (cross-agency link/edit/deactivate with a known GUID). Sent to Permissions for PR 4a.
+- 02:00 Arrests (web) review found the draft-only delete rule (owner, 26 Nov 20:00) is not
+  enforced server-side for arrests (`SoftDeleteArrestHandler`, `Arrest.SoftDelete`); sent to
+  API-1 (and citations session to check `Citation`). Also a link-specific refusal code for a
+  save that stages a link to a Voided/Archived incident. Asked both API sessions where #317
+  and #296 stand.
