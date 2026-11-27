@@ -188,3 +188,43 @@ test('a newer read landing while editing keeps the edit, and the save over it is
   await expect(page.getByText('Someone else changed this record')).toBeVisible();
   noErrors();
 });
+
+test('Save cannot be pressed again while the save is still refreshing the report', async ({ page }) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  await page.goto('/app/incidents/new');
+  await page.getByRole('textbox', { name: 'Description' }).fill(`One save ${Date.now()}`);
+  await page.getByRole('button', { name: /Create report/ }).click();
+  await expect(page.getByText('You are editing')).toBeVisible();
+  const id = new URL(page.url()).pathname.split('/').pop() ?? '';
+
+  // Hold the reads that follow the save, so the save stays in flight after its answer is in the cache.
+  const puts: string[] = [];
+  page.on('request', (r) => {
+    if (r.method() === 'PUT' && r.url().endsWith(`/api/v1/incidents/${id}`)) puts.push(r.url());
+  });
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  // Resolved when the first read after the save is held: the save's answer is in the cache by then.
+  let holding: () => void = () => undefined;
+  const isHolding = new Promise<void>((resolve) => (holding = resolve));
+  await page.route(`**/api/v1/incidents/${id}`, async (route) => {
+    if (route.request().method() === 'GET' && puts.length > 0) {
+      holding();
+      await held;
+    }
+    await route.continue();
+  });
+
+  await page.getByRole('textbox', { name: 'Description' }).fill('Saved once.');
+  await page.keyboard.press('Alt+s');
+  await isHolding;
+  // The save's answer is in the cache and its re-read is held: the hotkey, and Enter in a one-line field, do nothing.
+  await page.keyboard.press('Alt+s');
+  await page.getByRole('textbox', { name: 'CFS number' }).press('Enter');
+  release();
+  await expect(page.getByText('Saved.')).toBeVisible();
+  expect(puts).toHaveLength(1);
+  await expect(page.getByText('Someone else changed this record')).toHaveCount(0);
+  noErrors();
+});

@@ -1,6 +1,6 @@
 // Incidents over /api/v1/incidents (Modules.Records.UI/Api/IncidentApiEndpoints.cs). One query-key factory, so every
 // mutation invalidates exactly what it changed.
-import { keepPreviousData, queryOptions, type QueryClient } from '@tanstack/react-query';
+import { keepPreviousData, queryOptions } from '@tanstack/react-query';
 import { api, unwrap } from '../../api/client';
 import type { components } from '../../api/schema.gen';
 
@@ -52,15 +52,6 @@ export type IncidentReadiness = components['schemas']['IncidentReadinessDto'];
 export type IncidentReview = components['schemas']['IncidentReviewDto'];
 
 /**
- * For a sub-read of one incident that a deleted record does not have (readiness, review: their routes answer 404):
- * `enabled` evaluated when a fetch is decided, from the cached record. A delete marks the record deleted in the cache
- * at once, and an invalidation in the same tick (the lock's release on leaving edit mode) then skips these reads,
- * where an `enabled` from the last render would still let them through.
- */
-export const unlessDeleted = (queryClient: QueryClient, id: string) => () =>
-  !queryClient.getQueryData<Incident>(incidentKeys.detail(id))?.isDeleted;
-
-/**
  * Where the report stands in review and whether the agency requires approval now (GET /incidents/{id}/review, 1.1).
  * The editor reads `approvalRequired` from it (review/approval.ts); 1.1's screens read the rest.
  */
@@ -79,6 +70,27 @@ export const incidentListQuery = (params: IncidentListParams) =>
     queryFn: ({ signal }) => fetchIncidentList(params, signal),
     placeholderData: keepPreviousData,
   });
+
+/**
+ * The list as filtered and sorted, every page of it, as CSV (POST /incidents/export). The filters go in the body, as
+ * the list query sends them, never in the URL.
+ */
+export const exportIncidentList = (params: IncidentListParams) => () =>
+  api.POST('/api/v1/incidents/export', {
+    body: {
+      incidentNum: params.q || null,
+      status: params.status || null,
+      createdFrom: params.from || null,
+      createdTo: params.to || null,
+      sort: params.sort ?? null,
+      descending: params.desc ?? null,
+    },
+    parseAs: 'blob',
+  });
+
+/** The report as a PDF with the agency's default sections (POST /incidents/{id}/report). */
+export const printIncidentReport = (id: string) => () =>
+  api.POST('/api/v1/incidents/{id}/report', { params: { path: { id } }, body: null, parseAs: 'blob' });
 
 /** One page of the agency's incidents (GET /incidents), for a query under another key. */
 export const fetchIncidentList = (params: IncidentListParams, signal?: AbortSignal) =>
