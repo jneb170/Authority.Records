@@ -85,6 +85,29 @@ public sealed class VehicleIndexFlowTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task TheReportAVehicleWasCreatedFrom_MustBeTheAgencysOwn_AndIsShownOnlyToIt()
+    {
+        ActAs(UserB, AgencyB);
+        var otherIncident = await CreateIncidentAsync();
+        ActAs(UserA, AgencyA);
+        var incident = await CreateIncidentAsync();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new CreateVehicleCommand(
+            Accord(), CreatedFromOwnerType: InvolvementOwnerTypes.Incident, CreatedFromOwnerId: otherIncident)));
+        var created = await Send(new CreateVehicleCommand(
+            Accord(), CreatedFromOwnerType: InvolvementOwnerTypes.Incident, CreatedFromOwnerId: incident));
+
+        var own = (await Send(new GetVehicleByIdQuery(created.Id)))!;
+        Assert.Equal(InvolvementOwnerTypes.Incident, own.CreatedFromOwnerType);
+        Assert.Equal(incident, own.CreatedFromOwnerId);
+
+        ActAs(UserB, AgencyB);
+        var seen = (await Send(new GetVehicleByIdQuery(created.Id)))!;
+        Assert.Null(seen.CreatedFromOwnerType); // not even the type (D20)
+        Assert.Null(seen.CreatedFromOwnerId);
+    }
+
+    [Fact]
     public async Task UnidentifiedVehicle_IsItsAgencysOnly()
     {
         ActAs(UserA, AgencyA);
@@ -458,6 +481,9 @@ public sealed class VehicleIndexFlowTests : MasterIndexHarness
         ActAs(UserA, AgencyA);
         await Assert.ThrowsAsync<Modules.Records.Domain.Common.Exceptions.RecordVersionConflictException>(
             () => Send(new UpdateVehicleDetailsCommand(created.Id, Accord() with { Model = "Accord EX" }, ExpectedVersion: read.Version)));
+        // A stale save is told so before it is asked for a VIN override reason it could not use.
+        await Assert.ThrowsAsync<Modules.Records.Domain.Common.Exceptions.RecordVersionConflictException>(
+            () => Send(new UpdateVehicleDetailsCommand(created.Id, Accord(BadCheckDigitVin), ExpectedVersion: read.Version)));
         Assert.Equal("Civic", (await Send(new GetVehicleByIdQuery(created.Id)))!.Model);
     }
 

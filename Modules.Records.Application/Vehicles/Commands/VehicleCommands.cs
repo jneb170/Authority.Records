@@ -141,6 +141,10 @@ public sealed class UpdateVehicleDetailsHandler : IRequestHandler<UpdateVehicleD
     public async Task<UpdateVehicleDetailsResult> Handle(UpdateVehicleDetailsCommand request, CancellationToken cancellationToken)
     {
         var vehicle = await VehicleRules.FindAsync(_db, _tenantProvider, request.VehicleId, cancellationToken);
+        // 1.25 PR 5: a save made against an older version is refused once the lock has been checked, before the VIN
+        // warnings, so a stale save is not first asked for a reason it then cannot use.
+        vehicle.EnsureCanEdit(_modificationContext);
+        vehicle.EnsureVersion(request.ExpectedVersion, "vehicle");
         VehicleReasonRules.EnsureOldVinLeftOut(request.VinOverrideReason, vehicle);
         var details = request.Details.ToDetails();
         await VehicleRules.EnsureCodesAsync(_db, _tenantProvider, details, vehicle, cancellationToken);
@@ -150,8 +154,6 @@ public sealed class UpdateVehicleDetailsHandler : IRequestHandler<UpdateVehicleD
         var newWarnings = vehicle.NewVinWarnings(details);
 
         var changed = vehicle.UpdateDetails(details, _modificationContext, request.VinOverrideReason);
-        // 1.25 PR 5: a save made against an older version is refused, once the lock has been checked.
-        vehicle.EnsureVersion(request.ExpectedVersion, "vehicle");
         if (changed.Count == 0)
             return new UpdateVehicleDetailsResult(changed);
 

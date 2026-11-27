@@ -88,8 +88,9 @@ public sealed class VehiclePlateInputValidator : AbstractValidator<VehiclePlateI
             .InclusiveBetween(Vehicle.EarliestModelYear, DateTime.UtcNow.Year + VehiclePlate.ExpiryYearsAhead)
             .When(x => x.ExpiryYear.HasValue)
             .WithMessage($"The expiry year must be from {Vehicle.EarliestModelYear} to {VehiclePlate.ExpiryYearsAhead} years ahead.");
+        // Calendar days, as the aggregate compares them: a time of day sent with either date does not count.
         RuleFor(x => x.ToDate)
-            .GreaterThanOrEqualTo(x => x.FromDate)
+            .Must((plate, to) => to!.Value.Date >= plate.FromDate!.Value.Date)
             .When(x => x.FromDate.HasValue && x.ToDate.HasValue)
             .WithMessage("A plate cannot come off before it went on.");
         VehicleSourceRules.Apply(this, x => x.SourceOwnerType, x => x.SourceOwnerId);

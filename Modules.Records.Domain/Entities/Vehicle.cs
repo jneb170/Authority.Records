@@ -202,6 +202,12 @@ public sealed class Vehicle : LockableAggregateRoot<Vehicle>, IMultiTenant
     /// Corrects what the vehicle is. A save replaces every field. Raises one event naming the fields that
     /// changed, and nothing when none did.
     /// </summary>
+    /// <summary>
+    /// The lock and lifecycle check a save makes first, so a handler can tell a stale save it is stale before it asks for
+    /// a VIN override reason (<see cref="UpdateDetails"/> checks it again).
+    /// </summary>
+    public void EnsureCanEdit(IModificationContext context) => EnsureCanModify(context);
+
     public IReadOnlyList<string> UpdateDetails(VehicleDetails details, IModificationContext context, string? vinOverrideReason = null)
     {
         ArgumentNullException.ThrowIfNull(details);
