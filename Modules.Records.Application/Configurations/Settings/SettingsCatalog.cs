@@ -322,8 +322,8 @@ public static class SettingsCatalog
                     return null;
                 var readOnly = LockTakeoverRoles.NotEditingRecords(roles, ctx.Roles, ctx.AgencyId);
                 return readOnly.Count == 0 ? null
-                    : $"LockTakeoverRoles: {string.Join(", ", readOnly)} cannot edit records in this agency, so cannot take over a record. " +
-                      "Give the role records.write on the Roles page first, or leave it out.";
+                    : $"LockTakeoverRoles: {string.Join(", ", readOnly)} cannot edit records or see who holds a lock in this agency, so cannot take over a record. " +
+                      "Give the role records.write and records.read on the Roles page first, or leave it out.";
             },
             // LockTakeoverRoles.ResolveAsync: any parsable list, the records.write rule not applied.
             ResolveWith = (stored, _state) => stored is not null && LockTakeoverRoles.TryParse(stored, out var roles, out _)

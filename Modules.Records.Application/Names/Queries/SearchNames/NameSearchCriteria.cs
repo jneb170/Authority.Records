@@ -9,7 +9,7 @@ namespace Modules.Records.Application.Names.Queries.SearchNames;
 /// business name, first name and middle name.
 /// </summary>
 public sealed record NameSearchCriteria(
-    string? NameType             = null,
+    [property: AuditKeep] string? NameType             = null,
     [property: AuditRedact(AuditMask.FreeText)] string? NameContains = null,
     Guid?   SexId                = null,
     Guid?   RaceId               = null,

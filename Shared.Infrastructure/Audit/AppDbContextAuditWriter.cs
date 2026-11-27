@@ -1,3 +1,5 @@
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -52,7 +54,7 @@ internal sealed class AppDbContextAuditWriter(
             {
                 await using var lease = contexts.Create();
                 BoundOnSqlite(lease.Context);
-                if (entry.Subjects.Count > 1 && lease.Context is DbContext context)
+                if ((entry.Subjects.Count > 1 || entry.ConfirmsOutputs.Count > 0) && lease.Context is DbContext context)
                 {
                     await WriteWithSubjectsAsync(context, entry, displayName, cancellationToken);
                     return;
@@ -70,10 +72,10 @@ internal sealed class AppDbContextAuditWriter(
     }
 
     /// <summary>
-    /// The row, then its listed subjects in multi-row inserts, in one transaction. A search or export may name up to
-    /// <c>AuditBehavior.MaxSubjects</c> records, and a tracked entity each would not save inside the write timeout.
-    /// Table and column names come from the model and are quoted by the provider, so the same code runs on SQLite,
-    /// SQL Server and PostgreSQL.
+    /// The row, then its listed subjects in multi-row inserts, then the outputs it confirms, in one transaction. A search
+    /// or export may name up to <c>AuditBehavior.MaxSubjects</c> records, and a tracked entity each would not save inside
+    /// the write timeout. Table and column names come from the model and are quoted by the provider, so the same code
+    /// runs on SQLite, SQL Server and PostgreSQL.
     /// </summary>
     private static async Task WriteWithSubjectsAsync(
         DbContext context, AuditAccessEntry entry, string? displayName, CancellationToken cancellationToken)
@@ -84,8 +86,25 @@ internal sealed class AppDbContextAuditWriter(
         context.Set<AuditLogReadModel>().Add(row);
         await context.SaveChangesAsync(cancellationToken);
 
-        await InsertSubjectsAsync(context, row.Id, entry.Subjects, cancellationToken);
+        if (entry.Subjects.Count > 1)
+            await InsertSubjectsAsync(context, row.Id, entry.Subjects, cancellationToken);
+        if (entry.ConfirmsOutputs.Count > 0)
+            await ConfirmOutputsAsync(context, entry.ConfirmsOutputs, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Sets each output the row confirms from <c>Prepared</c> to <c>Completed</c> (roadmap 1.4 with 1.7): an output
+    /// counts as handed over only in the same transaction as the access row that records it. By id, past the tenant
+    /// filter: the ids are the request's own. An output that is not Prepared (already confirmed) is left as it is.
+    /// </summary>
+    private static Task<int> ConfirmOutputsAsync(DbContext context, IReadOnlyList<Guid> outputIds, CancellationToken cancellationToken)
+    {
+        var ids = outputIds.Distinct().ToList();
+        return context.Set<RecordOutput>()
+            .IgnoreQueryFilters()
+            .Where(o => ids.Contains(o.Id) && o.Outcome == RecordOutputs.Prepared)
+            .ExecuteUpdateAsync(set => set.SetProperty(o => o.Outcome, RecordOutputs.Completed), cancellationToken);
     }
 
     /// <summary>Rows per insert: few enough parameters for every provider, and for SQLite's lookup of each by name.</summary>

@@ -82,7 +82,7 @@ public sealed class AgencyModulesTests : IDisposable
         await Send(new SetAgencyModuleCommand(ModuleCatalog.Release, Enabled: false, ExpectedVersion: 0));
 
         ActAs(RoleNames.Records, AgencyA);
-        // Refused as the agency's choice, naming the module (#331), not as the user's role.
+        // Refused as the agency's choice, naming the module, not as the user's role (roadmap 1.3).
         var off = await Assert.ThrowsAsync<ModuleSwitchedOffException>(() => Send(new GetReleaseRequestsQuery()));
         Assert.Equal(ModuleCatalog.Release, off.Module.Key);
         Assert.False(CurrentUserHas(Permissions.ReleaseRead));

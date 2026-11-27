@@ -1,3 +1,4 @@
+using Modules.Records.UI.Services.Audit;
 using Modules.Records.Application.Abstractions;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using System.Data.Common;
@@ -140,10 +141,12 @@ builder.Services.AddScoped<IHotkeyConfigService, HotkeyConfigService>();
 builder.Services.AddScoped<IGoogleMapsConfigService, GoogleMapsConfigService>();
 builder.Services.AddTransient<IGoogleMapsInterop, GoogleMapsInterop>();
 builder.Services.AddScoped<IAdminService, AdminService>();
-builder.Services.AddScoped<IJurisdictionManagementService, JurisdictionManagementService>();
-builder.Services.AddScoped<IAgencyManagementService, AgencyManagementService>();
+// Behind recording proxies: they read and write AuthDbContext without MediatR, so every call is audited here (1.4, D15).
+builder.Services.AddAuditedAdminService<IJurisdictionManagementService, JurisdictionManagementService>();
+builder.Services.AddAuditedAdminService<IAgencyManagementService, AgencyManagementService>();
+// Agency setup goes through MediatR, so the pipeline audits it.
 builder.Services.AddScoped<IAgencySetupService, AgencySetupService>();
-builder.Services.AddScoped<IUserManagementService, UserManagementService>();
+builder.Services.AddAuditedAdminService<IUserManagementService, UserManagementService>();
 builder.Services.AddScoped<IRelationshipService, RelationshipService>();
 
 builder.Services.AddHttpContextAccessor();

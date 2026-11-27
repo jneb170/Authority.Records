@@ -31,13 +31,13 @@ namespace Modules.Records.Application.PropertyItems.Queries.GetPropertyItemsPage
 [RequiresPermission(Permissions.PropertyRead)]
 [Audited(AuditKind.List)]
 public sealed record GetPropertyItemsPageQuery(
-    string? PropertyDescriptionCode = null,
-    string? ArticleTypeCode = null,
+    [property: AuditKeep] string? PropertyDescriptionCode = null,
+    [property: AuditKeep] string? ArticleTypeCode = null,
     [property: AuditRedact(AuditMask.FreeText)] string? Make = null,
     [property: AuditRedact(AuditMask.FreeText)] string? Model = null,
     [property: AuditRedact(AuditMask.FreeText)] string? DescriptionContains = null,
     bool IdentifiableOnly = true,
-    string SortField = PropertyListSortFields.RecordNumber,
+    [property: AuditKeep] string SortField = PropertyListSortFields.RecordNumber,
     bool SortDescending = true,
     int PageNumber = 1,
     int PageSize = ListPaging.DefaultPageSize,

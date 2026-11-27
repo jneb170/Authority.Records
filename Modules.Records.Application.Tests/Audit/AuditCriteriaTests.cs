@@ -138,6 +138,59 @@ public sealed class AuditCriteriaTests
         Assert.Equal("Doyle [SSN]", JsonDocument.Parse(json).RootElement.GetProperty("Term").GetString());
     }
 
+    [Fact]
+    public void Unmarked_text_is_scrubbed_as_typed_text_so_the_criteria_fail_closed()
+    {
+        // A filter named like nothing in particular: its name cannot say whether a user typed an SSN into it.
+        var json = AuditCriteria.Serialize(new Filters("Smith 123-45-6789", "Expires", ["Open", "512 555 0147"]),
+            new NoAuditIdentifierTokenizer());
+        var root = JsonDocument.Parse(json).RootElement;
+
+        Assert.Equal("Smith [SSN]", root.GetProperty("Remark").GetString());
+        Assert.Equal(["Open", "[PHONE]"], root.GetProperty("Labels").EnumerateArray().Select(e => e.GetString()));
+    }
+
+    [Fact]
+    public void Text_marked_to_keep_reads_as_given_but_is_still_scrubbed()
+    {
+        // A caller sets a "code" or a sort key too (GET /api/v1/property?propertyDescriptionCode=123456789), and the
+        // criteria are kept before validation runs: the attribute cannot promise what the value holds.
+        var code = JsonDocument.Parse(AuditCriteria.Serialize(new Filters(null, "Expires", null), new NoAuditIdentifierTokenizer()));
+        var typed = JsonDocument.Parse(AuditCriteria.Serialize(new Filters(null, "123-45-6789", null), new NoAuditIdentifierTokenizer()));
+
+        Assert.Equal("Expires", code.RootElement.GetProperty("SortField").GetString());
+        Assert.Equal("[SSN]", typed.RootElement.GetProperty("SortField").GetString());
+    }
+
+    [Fact]
+    public void An_id_written_as_text_is_kept_whole()
+    {
+        // About one GUID in 34 holds a nine- or ten-digit run in its last group.
+        const string userId = "6727b50c-bbac-4395-a6e8-a0643870660e";
+
+        var json = AuditCriteria.SerializeArguments([("userId", userId)], new NoAuditIdentifierTokenizer());
+
+        Assert.Equal(userId, JsonDocument.Parse(json).RootElement.GetProperty("UserId").GetString());
+        Assert.Equal("Smith [PHONE]", JsonDocument.Parse(AuditCriteria.SerializeArguments(
+            [("remark", "Smith 0643870660")], new NoAuditIdentifierTokenizer())).RootElement.GetProperty("Remark").GetString());
+        // Only the hyphenated form: 32 bare hex characters are text like any other.
+        Assert.Equal("aaaa[SSN]aaaaaaaaaaaaaaaaaaa", JsonDocument.Parse(AuditCriteria.SerializeArguments(
+            [("remark", "aaaa123456789aaaaaaaaaaaaaaaaaaa")], new NoAuditIdentifierTokenizer())).RootElement.GetProperty("Remark").GetString());
+    }
+
+    [Fact]
+    public void Two_reads_that_differ_only_in_a_masked_list_are_told_apart()
+    {
+        // The comparison digest once turned any list into its type name, so these would have coalesced as one read.
+        var first = AuditCriteria.SerializeForComparison(new Filters(null, null, ["Open"]));
+        var second = AuditCriteria.SerializeForComparison(new Filters(null, null, ["Closed"]));
+
+        Assert.NotEqual(first, second);
+        Assert.Equal(first, AuditCriteria.SerializeForComparison(new Filters(null, null, ["Open"])));
+    }
+
+    private sealed record Filters(string? Remark, [property: AuditKeep] string? SortField, IReadOnlyList<string>? Labels);
+
     private sealed record Unmarked(string HomePhone, string Email, string LastName);
 
     private sealed record HoldsADomainRecord(PropertyItemDetails Details);

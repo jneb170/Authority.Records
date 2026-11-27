@@ -17,7 +17,7 @@ namespace Modules.Records.Application.Incidents.Queries.GetIncidentsPage;
 [Audited(AuditKind.List)]
 public sealed record GetIncidentsPageQuery(
     IncidentListFilter? Filter = null,
-    string SortField = IncidentListSortFields.Created,
+    [property: AuditKeep] string SortField = IncidentListSortFields.Created,
     bool SortDescending = true,
     int PageNumber = 1,
     int PageSize = ListPaging.DefaultPageSize)
@@ -31,7 +31,7 @@ public sealed record GetIncidentsPageQuery(
 [Audited(AuditKind.List)]
 public sealed record GetDeletedIncidentsPageQuery(
     IncidentListFilter? Filter = null,
-    string SortField = IncidentListSortFields.Created,
+    [property: AuditKeep] string SortField = IncidentListSortFields.Created,
     bool SortDescending = true,
     int PageNumber = 1,
     int PageSize = ListPaging.DefaultPageSize)

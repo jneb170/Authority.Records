@@ -181,6 +181,33 @@ public sealed class PostgresHostTests(PostgresHost host) : IClassFixture<Postgre
         Assert.All(await Task.WhenAll(calls), Assert.True);
     }
 
+    // The layout's agency context reads its agency and the caller's agencies while an administration page loads its own.
+    [PostgresFact]
+    public async Task TheAdministrationServices_ThatALayoutAndItsPageCallAtOnce_DoNotShareAnAccountsContext()
+    {
+        using var scope = host.Services.CreateScope();
+        var services = scope.ServiceProvider;
+        var agencies = services.GetRequiredService<Modules.Records.UI.Services.IAgencyManagementService>();
+        var jurisdictions = services.GetRequiredService<Modules.Records.UI.Services.IJurisdictionManagementService>();
+        var users = services.GetRequiredService<Modules.Records.UI.Services.IUserManagementService>();
+        var row = (await PostgresTestServer.QueryAsync(host.AuthDatabase,
+            "SELECT \"Id\" || '|' || \"AgencyId\"::text || '|' || \"JurisdictionId\"::text FROM auth.\"AspNetUsers\" " +
+            "WHERE \"Email\" = '" + Modules.Records.UI.Demo.DemoUserDefaults.Email + "'")).Single()!.Split('|');
+        var (userId, agencyId, jurisdictionId) = (row[0], Guid.Parse(row[1]), Guid.Parse(row[2]));
+
+        var calls = Enumerable.Range(0, 10).SelectMany(_ => new Func<Task<bool>>[]
+        {
+            async () => (await agencies.GetByIdAsync(agencyId))?.Id == agencyId,
+            async () => (await agencies.GetByJurisdictionAsync(jurisdictionId)).Any(a => a.Id == agencyId),
+            async () => (await jurisdictions.GetByIdAsync(jurisdictionId))?.Id == jurisdictionId,
+            async () => (await jurisdictions.GetAllAsync()).Any(j => j.Id == jurisdictionId),
+            async () => await users.IsDemoAccountAsync(userId),
+            async () => (await users.GetByIdAsync(userId))?.Id == userId,
+        }).Select(call => Task.Run(call));
+
+        Assert.All(await Task.WhenAll(calls), Assert.True);
+    }
+
     // Index's activity and its review queues section render in one request: on one accounts context the second
     // lookup threw, and the page answered with the error page.
     [PostgresFact]

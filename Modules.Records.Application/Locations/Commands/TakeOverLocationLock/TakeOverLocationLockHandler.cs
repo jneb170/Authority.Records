@@ -19,6 +19,7 @@ public sealed class TakeOverLocationLockHandler(
 {
     public async Task Handle(TakeOverLocationLockCommand request, CancellationToken cancellationToken)
     {
+        LockTakeover.EnsureMayTakeOver(currentUser);
         var record = await LockTakeover.FindAsync(dbContext.Locations, request.LocationId, tenantProvider, cancellationToken)
             ?? throw new InvalidOperationException("Location record not found.");
 
