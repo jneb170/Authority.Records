@@ -40,6 +40,7 @@ public sealed class ModuleApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         var officerA = await host.CreateUserAsync(RoleNames.Officer, ApiTestHost.AgencyA);
         using var clientA = await host.SignedInAsync(officerA);
         Assert.Equal(HttpStatusCode.OK, (await clientB.GetAsync("/api/v1/incidents")).StatusCode);
+        var arrest = await ApiRecords.CreateArrestAsync(clientB);
 
         var off = await adminClient.PutAsync($"/api/v1/modules/{ModuleCatalog.Incidents}", new { enabled = false, expectedVersion = 0 });
         Assert.Equal(HttpStatusCode.OK, off.StatusCode);
@@ -59,7 +60,7 @@ public sealed class ModuleApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
             Assert.Equal(HttpStatusCode.OK, (await clientA.GetAsync("/api/v1/incidents")).StatusCode);
             // A handler that checks incident.read itself (an arrest's incidents) says the same as the request guard.
             var linked = await Problem.ReadAsync(
-                await clientB.GetAsync($"/api/v1/arrests/{Guid.NewGuid()}/incidents"), HttpStatusCode.Forbidden);
+                await clientB.GetAsync($"/api/v1/arrests/{arrest}/incidents"), HttpStatusCode.Forbidden);
             Assert.Equal("module-switched-off", Problem.Code(linked));
             Assert.Equal(ModuleCatalog.Incidents, linked.GetProperty("module").GetString());
 
