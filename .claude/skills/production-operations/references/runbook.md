@@ -337,6 +337,18 @@ Disk fills from SQLite growth, mugshots, the audit trail and outbox tables, and 
 (the deploy runs `docker image prune -f`). A full disk corrupts nothing by itself but
 stops writes and can fail a migration halfway.
 
+### Restore an agency's role to its default (not yet exercised)
+
+Under D37 (`Documents/specs/1.3-permissions-remaining.md`) nobody gives a role a permission they
+do not hold, so if an agency takes a permission away from every role (an administrator who
+unticks `audit.read` everywhere, by mistake or on purpose), nobody in the agency can give it
+back, and Super holds no `admin.roles`. Until 1.3 PR 7 adds a Super-only reset, an operator
+restores the role: take a snapshot, then delete that agency's row for the role from
+`AgencyRoles` in `app.db` (`DELETE FROM AgencyRoles WHERE AgencyId = '<agency id>' AND RoleName
+= '<role>';`), and restart the app so the cached roles are reloaded. The role then follows its
+recommended default. Record who asked, why, and the row's `Permissions` value before deleting
+it; the audit trail keeps the role's earlier changes.
+
 ## When something is wrong
 
 1. **Is it up?** `docker compose ps`; `curl -I https://<site>/account/login`.
