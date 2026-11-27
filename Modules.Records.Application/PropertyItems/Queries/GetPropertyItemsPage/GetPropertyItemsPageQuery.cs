@@ -74,11 +74,13 @@ public sealed class GetPropertyItemsPageHandler
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly ICurrentUserContext _currentUser;
 
-    public GetPropertyItemsPageHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider)
+    public GetPropertyItemsPageHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICurrentUserContext currentUser)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
+        _currentUser = currentUser;
     }
 
     public async Task<PagedResult<PropertyItemListItemDto>> Handle(
@@ -119,10 +121,24 @@ public sealed class GetPropertyItemsPageHandler
         var (rows, totalCount, page) = await Sort(query, request.SortField, request.SortDescending)
             .ReadPageAsync(request.PageNumber, request.PageSize, cancellationToken);
 
-        return new PagedResult<PropertyItemListItemDto>(rows.Select(ToDto).ToList(), totalCount, page, request.PageSize);
+        return new PagedResult<PropertyItemListItemDto>(
+            await ToDtosAsync(_dbContext, _tenantProvider, _currentUser, rows, cancellationToken), totalCount, page, request.PageSize);
     }
 
-    internal static PropertyItemListItemDto ToDto(PropertyItemReadModel r) => new(
+    /// <summary>The rows, each with the vehicle it names when the reader may see that vehicle (D24).</summary>
+    internal static async Task<List<PropertyItemListItemDto>> ToDtosAsync(
+        IApplicationDbContext db, ITenantProvider tenantProvider, ICurrentUserContext currentUser,
+        IReadOnlyList<PropertyItemReadModel> rows, CancellationToken cancellationToken)
+    {
+        var vehicles = await PropertyVehicleSummaries.ForAsync(db, tenantProvider, currentUser, rows.Select(r => r.VehicleId), cancellationToken);
+        return rows.Select(r =>
+        {
+            var vehicle = r.VehicleId is { } id ? vehicles.GetValueOrDefault(id) : null;
+            return ToDto(r) with { VehicleId = vehicle?.Id, Vehicle = vehicle, VehicleWithheld = PropertyItemRules.IsWithheld(r.VehicleId, vehicles) };
+        }).ToList();
+    }
+
+    private static PropertyItemListItemDto ToDto(PropertyItemReadModel r) => new(
         r.Id,
         r.RecordNumber,
         r.PropertyDescriptionCode,

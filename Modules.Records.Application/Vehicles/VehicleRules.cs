@@ -158,9 +158,9 @@ internal static class VehicleRules
     /// <summary>
     /// Refuses a change that would leave a shared vehicle with no identifier (D1) unless the user is of the agency
     /// that entered it and everything recorded on it is that agency's: otherwise the vehicle would vanish from the
-    /// agencies that relied on it. Plates, person links and status entries (removed ones too, which are history) count
-    /// now; later items add involvements and citation links. The status check looks across agencies and answers only
-    /// yes or no.
+    /// agencies that relied on it, or from the shared property items that name it (D24). Plates, person links and
+    /// status entries (removed ones too, which are history) count now, and so do property items; later items add
+    /// involvements and citation links. The status and property checks look across agencies and answer only yes or no.
     /// </summary>
     public static async Task EnsureMayLoseIdentityAsync(
         IApplicationDbContext db, ITenantProvider tenantProvider, Vehicle vehicle, bool wasIdentified, CancellationToken cancellationToken)
@@ -178,6 +178,15 @@ internal static class VehicleRules
                                  .IgnoreQueryFilters([QueryFilterNames.Agency])
                                  .AnyAsync(e => e.VehicleId == vehicle.Id && e.AgencyId != vehicle.AgencyId, cancellationToken);
         if (othersRecorded)
+            throw new DomainException("vehicle.identity",
+                "This vehicle's VIN, plate or owner-applied number cannot all be removed while other agencies have recorded on it.");
+
+        // Roadmap 1.9 D24: a property item naming the vehicle. A shared item (any agency's) would name a vehicle the
+        // other agencies can no longer see, and another agency's own item would name one its agency cannot see. Checked
+        // ignoring the agency filter (a deleted item does not count; its restore is checked instead), yes or no only: the
+        // refusal is the plates check's own, naming no item and no agency.
+        if (await db.PropertyItems.IgnoreQueryFilters([QueryFilterNames.Agency])
+                .AnyAsync(p => p.VehicleId == vehicle.Id && (p.IsIdentifiable || p.AgencyId != vehicle.AgencyId), cancellationToken))
             throw new DomainException("vehicle.identity",
                 "This vehicle's VIN, plate or owner-applied number cannot all be removed while other agencies have recorded on it.");
     }
