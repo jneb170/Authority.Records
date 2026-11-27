@@ -122,9 +122,11 @@ public static class CaseApiEndpoints
         cases.MapPost("/{caseId:guid}/request-closure", RequestClosureAsync).Produces<CaseDetailDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Ask a supervisor to approve closing the case, with its disposition");
         cases.MapPost("/{caseId:guid}/approve-closure", ApproveClosureAsync).Produces<CaseDetailDto>().Produces(StatusCodes.Status204NoContent)
-            .WithSummary("Approve the suspension or closure request waiting on the case (case.supervise)");
+            .WithSummary("Approve the suspension or closure request waiting on the case (case.supervise)")
+            .WithDescription("Names the request approved (requestId, as read in approval.pending.id). A 409 concurrency when another request is waiting now.");
         cases.MapPost("/{caseId:guid}/return-closure", ReturnClosureAsync).Produces<CaseDetailDto>().Produces(StatusCodes.Status204NoContent)
-            .WithSummary("Return the waiting request to the investigator, with a note (case.supervise)");
+            .WithSummary("Return the waiting request to the investigator, with a note (case.supervise)")
+            .WithDescription("Names the request returned (requestId, as read in approval.pending.id). A 409 concurrency when another request is waiting now.");
         cases.MapPost("/{caseId:guid}/withdraw-closure-request", WithdrawClosureRequestAsync).Produces<CaseDetailDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Withdraw your waiting suspension or closure request");
         cases.MapPost("/{caseId:guid}/reopen", ReopenAsync).Produces<CaseDetailDto>().Produces(StatusCodes.Status204NoContent)
@@ -253,11 +255,12 @@ public static class CaseApiEndpoints
         ChangeAsync(new RequestCaseClosureCommand(caseId, request.Disposition ?? string.Empty, request.Reason ?? string.Empty, request.ExceptionalClearance),
             caseId, sender, ct);
 
-    private static Task<IResult> ApproveClosureAsync(Guid caseId, NoteRequest request, ISender sender, CancellationToken ct) =>
-        ChangeAsync(new ApproveCaseClosureCommand(caseId, request.Note), caseId, sender, ct);
+    // The request decided is named, never assumed (the conductor's ruling): an id left out reads as empty and is a 400.
+    private static Task<IResult> ApproveClosureAsync(Guid caseId, ClosureDecisionRequest request, ISender sender, CancellationToken ct) =>
+        ChangeAsync(new ApproveCaseClosureCommand(caseId, request.Note, request.RequestId), caseId, sender, ct);
 
-    private static Task<IResult> ReturnClosureAsync(Guid caseId, NoteRequest request, ISender sender, CancellationToken ct) =>
-        ChangeAsync(new ReturnCaseClosureCommand(caseId, request.Note ?? string.Empty), caseId, sender, ct);
+    private static Task<IResult> ReturnClosureAsync(Guid caseId, ClosureDecisionRequest request, ISender sender, CancellationToken ct) =>
+        ChangeAsync(new ReturnCaseClosureCommand(caseId, request.Note ?? string.Empty, request.RequestId), caseId, sender, ct);
 
     private static Task<IResult> WithdrawClosureRequestAsync(Guid caseId, ISender sender, CancellationToken ct) =>
         ChangeAsync(new WithdrawCaseClosureRequestCommand(caseId), caseId, sender, ct);

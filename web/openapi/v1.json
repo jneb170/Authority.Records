@@ -3705,6 +3705,24 @@
         ],
         "type": "object"
       },
+      "ClosureDecisionRequest": {
+        "properties": {
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "requestId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "requestId"
+        ],
+        "type": "object"
+      },
       "CompleteCaseTaskRequest": {
         "properties": {
           "narrativeId": {
@@ -7873,20 +7891,6 @@
       },
       "NibrsMappingKind": {
         "type": "integer"
-      },
-      "NoteRequest": {
-        "properties": {
-          "note": {
-            "type": [
-              "null",
-              "string"
-            ]
-          }
-        },
-        "required": [
-          "note"
-        ],
-        "type": "object"
       },
       "OffenseLevel": {
         "type": "integer"
@@ -12935,6 +12939,7 @@
     },
     "/api/v1/cases/{caseId}/approve-closure": {
       "post": {
+        "description": "Names the request approved (requestId, as read in approval.pending.id). A 409 concurrency when another request is waiting now.",
         "parameters": [
           {
             "in": "path",
@@ -12950,7 +12955,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/NoteRequest"
+                "$ref": "#/components/schemas/ClosureDecisionRequest"
               }
             }
           },
@@ -13320,6 +13325,7 @@
     },
     "/api/v1/cases/{caseId}/return-closure": {
       "post": {
+        "description": "Names the request returned (requestId, as read in approval.pending.id). A 409 concurrency when another request is waiting now.",
         "parameters": [
           {
             "in": "path",
@@ -13335,7 +13341,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/NoteRequest"
+                "$ref": "#/components/schemas/ClosureDecisionRequest"
               }
             }
           },

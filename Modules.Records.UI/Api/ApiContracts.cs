@@ -948,8 +948,14 @@ public sealed record CreatedItemResponse(Guid Id);
 /// <summary>The disclosure a filing or a later disclosure sent the prosecutor, numbered from 1 on the filing.</summary>
 public sealed record FilingDisclosureResponse(int DisclosureNumber);
 
-/// <summary>A supervisor's note on a decision (approve or return a request).</summary>
-public sealed record NoteRequest(string? Note);
+/// <summary>
+/// A supervisor's decision on the suspension or closure request waiting on a case (approve or return it).
+/// </summary>
+/// <param name="RequestId">The request decided, as read (<c>approval.pending.id</c> on the case). Required: when another
+/// request is waiting now (the one read was withdrawn and asked again), the decision is a 409 <c>concurrency</c>, so a
+/// supervisor never approves a request they did not see.</param>
+/// <param name="Note">A note for the investigator: optional on an approval, required on a return.</param>
+public sealed record ClosureDecisionRequest(Guid RequestId, string? Note = null);
 
 /// <summary>Assign the case to an investigator, optionally in a unit (<c>AssignCaseCommand</c>).</summary>
 public sealed record AssignCaseRequest(Guid? InvestigatorUserId, Guid? UnitId = null, string? Reason = null);

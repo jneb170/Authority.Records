@@ -141,6 +141,29 @@ public sealed partial class CaseTests
     // ---- Approve ----
 
     [Fact]
+    public void ADecision_NamesTheRequestItDecides_AndOneReadThenAskedAgainIsRefused()
+    {
+        // The conductor's ruling (1.25 slice D): request A is read, withdrawn and asked again as B with another
+        // disposition; approving or returning A is refused as a change made since it was read, and changes nothing.
+        var c = AssignedCase();
+        var read = c.RequestClosure(CaseDispositions.Unfounded, "Victim recanted.", incidentHasLinkedArrest: false, DetectiveA, Now, openTaskCount: 0);
+        c.WithdrawClosureRequest(DetectiveA, Now.AddMinutes(1));
+        var askedAgain = c.RequestSuspension(CaseDispositions.LeadsExhausted, "No leads.", DetectiveA, Now.AddMinutes(2), openTaskCount: 0);
+
+        Assert.Equal(RecordVersionConflictException.ConflictCode, Assert.Throws<RecordVersionConflictException>(() =>
+            c.ApproveClosureRequest(null, Sergeant, selfApprovalAllowed: false, incidentHasLinkedArrest: false, openTaskCount: 0, Now.AddDays(1),
+                expectedRequestId: read.Id)).Code);
+        Assert.Throws<RecordVersionConflictException>(() => c.ReturnClosureRequest("Not this one.", Sergeant, Now.AddDays(1), read.Id));
+        Assert.Equal((askedAgain, CaseStatus.Active), (c.PendingClosureRequest, c.Status));
+
+        c.ApproveClosureRequest(null, Sergeant, selfApprovalAllowed: false, incidentHasLinkedArrest: false, openTaskCount: 0, Now.AddDays(1),
+            expectedRequestId: askedAgain.Id);
+        Assert.Equal(CaseStatus.Suspended, c.Status);
+        // Decided, it is no longer the one waiting.
+        Assert.Throws<RecordVersionConflictException>(() => c.EnsurePendingRequestIs(askedAgain.Id));
+    }
+
+    [Fact]
     public void Approve_SuspendsWithWhatWasAsked_ByTheApprover()
     {
         var c = AssignedCase();
