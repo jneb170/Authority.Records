@@ -58,7 +58,7 @@ internal static class ReleaseCopyReport
                         continue;
                     }
                     var citation = decision.PrintedCitation ?? Cite(decision.ReasonCode!);
-                    underRuling |= ReleaseReasons.Find(state, decision.ReasonCode)?.NeedsRuling == true;
+                    underRuling |= state.HasPublicInformationAct && ReleaseReasons.Find(state, decision.ReasonCode)?.NeedsRuling == true;
                     withheldList.Add([element.Label, citation]);
                     if (element.IsFreeText)
                         texts.Add(new ReportText(element.Label, null, $"[Withheld: {citation}]"));
@@ -86,7 +86,7 @@ internal static class ReleaseCopyReport
                         protectedWithheld = true;
                         continue;
                     }
-                    underRuling |= ReleaseReasons.Find(state, span.ReasonCode)?.NeedsRuling == true;
+                    underRuling |= state.HasPublicInformationAct && ReleaseReasons.Find(state, span.ReasonCode)?.NeedsRuling == true;
                     withheldList.Add([$"{element.Label}, part", Cite(span.ReasonCode)]);
                 }
                 var merged = ReleaseSpanFinder.Merge(spans);
@@ -117,7 +117,11 @@ internal static class ReleaseCopyReport
             last.Add(new ReportNote(redactionNotice.Trim()));
         sections.Add(new ReportSection(WithheldSection, "Withheld from this copy", last));
 
-        var report = new RecordReport(header, Title, $"Incident {build.IncidentNumber}", null, sections, []);
+        // The page header and the PDF's title name the incident only when its number is included (D18).
+        var label = decisions.TryGetValue("incident.number", out var number) && number.IsIncluded
+            ? $"Incident {build.IncidentNumber}"
+            : "Incident report";
+        var report = new RecordReport(header, Title, label, null, sections, []);
         return new Composed(report, included, withheld, underRuling);
     }
 }

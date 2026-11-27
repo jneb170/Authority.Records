@@ -1,5 +1,6 @@
 using System.Text;
 using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Admin.Commands.RebuildReadModels;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
@@ -31,6 +32,10 @@ public sealed partial class ReleaseCopyFlowTests
         await DecideAsync(copyId, entries);
     }
 
+    /// <summary>Issues the copy at the version the issuer reads (#278).</summary>
+    private async Task<IssuedReleaseCopyDto> IssueAsync(Guid copyId) =>
+        await Send(new IssueReleaseCopyCommand(copyId, Guid.Parse((await WorkbenchAsync(copyId)).Version)));
+
     private async Task<string> IssuedTextAsync(Guid copyId)
     {
         var file = await Send(new GetReleaseCopyFileQuery(copyId));
@@ -50,15 +55,15 @@ public sealed partial class ReleaseCopyFlowTests
 
         // D19: the preparer may not issue it; another user may not issue it while anything is undecided.
         Assert.Equal("release.separation", (await Assert.ThrowsAsync<DomainException>(() =>
-            Send(new IssueReleaseCopyCommand(copyId, null)))).Code);
+            IssueAsync(copyId))).Code);
         ActAs(UserB, AgencyA);
         Assert.Equal("release.undecided", (await Assert.ThrowsAsync<DomainException>(() =>
-            Send(new IssueReleaseCopyCommand(copyId, null)))).Code);
+            IssueAsync(copyId))).Code);
 
         ActAs(UserA, AgencyA);
         await DecideAllAsync(copyId);
         ActAs(UserB, AgencyA);
-        var issued = await Send(new IssueReleaseCopyCommand(copyId, null));
+        var issued = await IssueAsync(copyId);
 
         await using (var db = CreateDb())
         {
@@ -88,7 +93,7 @@ public sealed partial class ReleaseCopyFlowTests
         Assert.Contains(request!.Entries, e => e.Kind == ReleaseRequests.CopyIssued && e.Note!.Contains(issued.OutputNumber));
         Assert.Contains(request.Copies!, c => c.Id == copyId && c.Status == ReleaseCopies.Issued);
         Assert.Equal("release.copy.not-draft", (await Assert.ThrowsAsync<DomainException>(() =>
-            Send(new IssueReleaseCopyCommand(copyId, null)))).Code);
+            IssueAsync(copyId))).Code);
     }
 
     [Fact]
@@ -102,7 +107,7 @@ public sealed partial class ReleaseCopyFlowTests
         await Send(new RebuildReadModelsCommand()); // the incident query reads its projection
         ActAs(UserB, AgencyA);
         Assert.Equal("release.changed", (await Assert.ThrowsAsync<DomainException>(() =>
-            Send(new IssueReleaseCopyCommand(copyId, null)))).Code);
+            IssueAsync(copyId))).Code);
     }
 
     [Fact]
@@ -112,7 +117,7 @@ public sealed partial class ReleaseCopyFlowTests
         var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"));
         var copyId = await CopyAsync(report);
         await DecideAllAsync(copyId, ("incident.description", ReleaseReasons.TexasLawEnforcementInterference));
-        await Send(new IssueReleaseCopyCommand(copyId, null));
+        await IssueAsync(copyId);
         Assert.Contains("[Withheld: Gov't Code 552.108(a)(1)]", await IssuedTextAsync(copyId));
 
         // D8: withholding under 552.108 needs an Attorney General decision, so closing as released in part waits for it.
@@ -134,12 +139,42 @@ public sealed partial class ReleaseCopyFlowTests
         var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"), ("Childvictim", "Ada", YearsAgo(9), "Victim"));
         var copyId = await CopyAsync(report);
         await DecideAllAsync(copyId, ("incident.description", ReleaseReasons.Privacy));
-        await Send(new IssueReleaseCopyCommand(copyId, null));
+        await IssueAsync(copyId);
 
         var text = await IssuedTextAsync(copyId);
         Assert.Contains("Information confidential by law was withheld.", text);
         foreach (var never in new[] { "Gov't Code", "552.", "Texas", "Childvictim" })
             Assert.DoesNotContain(never, text);
+
+        // No ruling step outside Texas (D8): the request closes as released in part with no warning.
+        Assert.Null((await Send(new GetReleaseRequestQuery(report.RequestId)))!.RulingNeeded);
+        await Send(new CloseReleaseRequestCommand(report.RequestId, null, ReleaseRequests.ReleasedInPart, "Description withheld."));
+    }
+
+    [Fact]
+    public async Task A_withheld_incident_number_is_not_in_the_copys_label_and_the_file_needs_each_included_sections_permission()
+    {
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.ReleaseIssueSeparation, ReleaseRequests.PreparerMayIssue));
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"));
+        var number = Element(await WorkbenchAsync(await CopyAsync(report)), "incident.number").Value!;
+        var copyId = await CopyAsync(report);
+        await DecideAllAsync(copyId, ("incident.number", ReleaseReasons.TexasLawEnforcementInterference));
+        await IssueAsync(copyId);
+
+        Assert.DoesNotContain(number, await IssuedTextAsync(copyId));
+
+        // The copy includes the people: a reader of requests without records.read does not get the file.
+        ActWith(new HashSet<string>(Clerk.Except([Permissions.RecordsRead])));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new GetReleaseCopyFileQuery(copyId)));
+    }
+
+    [Fact]
+    public async Task A_victims_unknown_age_asks_whether_they_were_a_child_under_its_own_key()
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"), ("Ageless", "Sky", null, "Victim"));
+        var name = Element(await WorkbenchAsync(await CopyAsync(report)), $"person.{report.People[1]}.name");
+        Assert.Equal(nameof(ReleaseProtection.NeedsAgeConfirmation), name.Protection);
+        Assert.Equal($"person.{report.People[1]}.child", name.ConfirmationKey);
     }
 
     [Fact]
@@ -157,7 +192,7 @@ public sealed partial class ReleaseCopyFlowTests
         await DecideAllAsync(copyId);
         await DecideAsync(copyId, [new ReleaseDecisionEntry(narrative.Key, ReleaseCopies.Included, null, null, true,
             [new ReleaseSpanInput(rest, " told officers where the stash is".Length, ReleaseReasons.TexasLawEnforcementInterference)])]);
-        await Send(new IssueReleaseCopyCommand(copyId, null));
+        await IssueAsync(copyId);
 
         var text = await IssuedTextAsync(copyId);
         Assert.Contains("Gov't Code 552.108(a)(1)", text);
@@ -178,7 +213,7 @@ public sealed partial class ReleaseCopyFlowTests
             request.RequesterKind, request.ReceivedVia, "Another report.", request.ReceivedAtUtc, IncidentIds: []));
 
         Assert.Equal("release.not-requested", (await Assert.ThrowsAsync<DomainException>(() =>
-            Send(new IssueReleaseCopyCommand(copyId, null)))).Code);
+            IssueAsync(copyId))).Code);
     }
 
     [Fact]
@@ -188,7 +223,7 @@ public sealed partial class ReleaseCopyFlowTests
         var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"));
         var copyId = await CopyAsync(report);
         await DecideAllAsync(copyId);
-        var issued = await Send(new IssueReleaseCopyCommand(copyId, null));
+        var issued = await IssueAsync(copyId);
 
         // As if the request's access row had failed after the save: the output was never confirmed (#330).
         await using (var db = CreateDb())
@@ -199,7 +234,7 @@ public sealed partial class ReleaseCopyFlowTests
         }
         Assert.Equal("release.unconfirmed", (await Assert.ThrowsAsync<DomainException>(() => Send(new GetReleaseCopyFileQuery(copyId)))).Code);
 
-        var again = await Send(new IssueReleaseCopyCommand(copyId, null));
+        var again = await IssueAsync(copyId);
         Assert.Equal((issued.OutputNumber, issued.Sha256), (again.OutputNumber, again.Sha256));
         await using (var db = CreateDb())
         {

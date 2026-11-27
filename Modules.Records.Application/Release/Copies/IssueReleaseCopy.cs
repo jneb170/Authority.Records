@@ -28,16 +28,30 @@ public sealed record IssueReleaseCopyCommand(Guid Id, Guid? ExpectedVersion) : I
 /// <summary>An issued copy: its output number, the SHA-256 of the stored file, and what it included and withheld.</summary>
 public sealed record IssuedReleaseCopyDto(Guid Id, string OutputNumber, string Sha256, int Included, int Withheld, string Version);
 
-/// <summary>The stored file of an issued copy, exactly as it was issued (D21). Null when there is none to read.</summary>
+/// <summary>
+/// The stored file of an issued copy, exactly as it was issued (D21), audited as an export of the incident. The reader
+/// needs each permission the copy's included sections would need to read them in the record (D23). Null when there is
+/// none to read.
+/// </summary>
 [RequiresPermission(Permissions.ReleaseRead)]
-[Audited(AuditKind.View, Subject = AuditSubjects.ReleaseCopy, SubjectKey = nameof(Id))]
+[Audited(AuditKind.Export)]
 public sealed record GetReleaseCopyFileQuery(Guid Id) : IRequest<ReleaseCopyFileDto?>;
 
-public sealed record ReleaseCopyFileDto(string FileName, [property: AuditRedact(AuditMask.Omit)] byte[] Content, string Sha256);
+public sealed record ReleaseCopyFileDto(
+    Guid CopyId, Guid IncidentId, string FileName, [property: AuditRedact(AuditMask.Omit)] byte[] Content, string Sha256) : IAuditSubjects
+{
+    public IEnumerable<AuditSubject> GetAuditSubjects() =>
+        [AuditSubject.ById(AuditSubjects.Incident, IncidentId), AuditSubject.ById(AuditSubjects.ReleaseCopy, CopyId)];
+}
 
 public sealed class IssueReleaseCopyValidator : AbstractValidator<IssueReleaseCopyCommand>
 {
-    public IssueReleaseCopyValidator() => RuleFor(x => x.Id).NotEmpty();
+    public IssueReleaseCopyValidator()
+    {
+        RuleFor(x => x.Id).NotEmpty();
+        // D19: the issuer issues the decisions they read, not ones a preparer changed since (#278).
+        RuleFor(x => x.ExpectedVersion).NotNull().WithMessage("Send the copy's version as you read it.");
+    }
 }
 
 public sealed class GetReleaseCopyFileValidator : AbstractValidator<GetReleaseCopyFileQuery>
@@ -129,10 +143,15 @@ public sealed class GetReleaseCopyFileHandler(IApplicationDbContext db, ITenantP
         CopyRules.RequireIncidentRead(currentUser);
         var copy = await CopyRules.Visible(db).AsNoTracking()
             .Where(c => c.Id == request.Id && c.Status == ReleaseCopies.Issued)
-            .Select(c => new { c.Id, c.RequestId, c.Sequence, c.OutputId })
+            .Select(c => new { c.Id, c.RequestId, c.Sequence, c.OutputId, c.RecordId })
             .FirstOrDefaultAsync(cancellationToken);
         if (copy is null)
             return null;
+        var included = await db.ReleaseCopies.AsNoTracking().Where(c => c.Id == copy.Id)
+            .SelectMany(c => c.Decisions).Where(d => d.Decision == ReleaseCopies.Included).Select(d => d.ElementKey)
+            .ToListAsync(cancellationToken);
+        if (CopyRules.SectionPermissions(included).FirstOrDefault(p => !currentUser.HasPermission(p)) is { } missing)
+            throw new UnauthorizedAccessException($"This copy includes parts of the record that need the {missing} permission to read.");
         // Handed over only once its issue is confirmed by the issuing request's audit row (#330).
         var outcome = await db.RecordOutputs.AsNoTracking().Where(o => o.Id == copy.OutputId).Select(o => o.Outcome).FirstOrDefaultAsync(cancellationToken);
         if (outcome != RecordOutputs.Completed)
@@ -143,6 +162,7 @@ public sealed class GetReleaseCopyFileHandler(IApplicationDbContext db, ITenantP
         var file = await db.ReleaseCopyFiles.AsNoTracking().FirstOrDefaultAsync(f => f.CopyId == copy.Id, cancellationToken);
         if (number is null || file is null)
             return null;
-        return new ReleaseCopyFileDto($"{ReleaseRequests.FormatNumber(number.Year, number.Number)}-{copy.Sequence}.pdf", file.Content, file.Sha256);
+        return new ReleaseCopyFileDto(copy.Id, copy.RecordId,
+            $"{ReleaseRequests.FormatNumber(number.Year, number.Number)}-{copy.Sequence}.pdf", file.Content, file.Sha256);
     }
 }

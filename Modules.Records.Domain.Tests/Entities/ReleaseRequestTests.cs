@@ -425,15 +425,31 @@ public sealed class ReleaseRequestTests
     public void Closing_with_withholding_that_needs_a_ruling_waits_for_the_ruling_request_or_a_previous_determination()
     {
         var request = Log();
+        var facts = new ReleaseClosingFacts(CopiesWithholdUnderRuling: true, CopiesWithholdAnything: true, RulingRequiredToWithhold: true);
 
         Assert.Equal("release.ruling.needed", Assert.Throws<DomainException>(() =>
-            request.Close(ReleaseRequests.ReleasedInPart, "Narrative withheld.", Clerk, Now, issuedCopiesWithholdUnderRuling: true)).Code);
+            request.Close(ReleaseRequests.ReleasedInPart, "Narrative withheld.", Clerk, Now, facts)).Code);
+        Assert.Equal("release.ruling.needed", Assert.Throws<DomainException>(() =>
+            request.Close(ReleaseRequests.OtherDisposition, "Referred.", Clerk, Now, facts)).Code);
+        Assert.Equal("release.disposition.withheld", Assert.Throws<DomainException>(() =>
+            request.Close(ReleaseRequests.ReleasedInFull, "All of it.", Clerk, Now, facts)).Code);
         Assert.True(request.RulingOutstanding(true));
 
         request.RecordStep(ReleaseRequests.PreviousDetermination, new DateOnly(2026, 12, 1), "Open Records Decision No. 684 (2009).", Today, Clerk, Now);
         Assert.False(request.RulingOutstanding(true));
-        request.Close(ReleaseRequests.ReleasedInPart, "Narrative withheld.", Clerk, Now, issuedCopiesWithholdUnderRuling: true);
+        request.Close(ReleaseRequests.ReleasedInPart, "Narrative withheld.", Clerk, Now, facts);
         Assert.True(request.IsClosed);
+    }
+
+    [Fact]
+    public void Withholding_a_whole_record_needs_a_ruling_on_record_where_the_law_asks_for_one_and_a_withdrawal_needs_none()
+    {
+        var texas = new ReleaseClosingFacts(false, false, RulingRequiredToWithhold: true);
+        Assert.Equal("release.ruling.needed", Assert.Throws<DomainException>(() =>
+            Log().Close(ReleaseRequests.Withheld, "All withheld.", Clerk, Now, texas)).Code);
+        Log().Close(ReleaseRequests.Withdrawn, "Withdrawn by phone.", Clerk, Now,
+            new ReleaseClosingFacts(CopiesWithholdUnderRuling: true, CopiesWithholdAnything: true, RulingRequiredToWithhold: true));
+        Log().Close(ReleaseRequests.Withheld, "All withheld.", Clerk, Now, new ReleaseClosingFacts(false, false, RulingRequiredToWithhold: false));
     }
 
     [Fact]

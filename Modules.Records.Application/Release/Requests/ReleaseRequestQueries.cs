@@ -349,9 +349,8 @@ public sealed class GetReleaseRequestHandler(
             incidentIds, state.PublicRecordsLawName, found.ContentVersion.ToString(), copies,
             found.RulingOutstanding(await db.ReleaseCopies.AsNoTracking().ReadToDecide(db.Access)
                 .AnyAsync(c => c.RequestId == found.Id && c.Status == ReleaseCopies.Issued && c.WithholdsUnderRuling, cancellationToken))
-                ? state.HasPublicInformationAct
-                    ? $"An issued copy withholds information under an exception that needs an Attorney General decision: request one by {found.StatutoryDueOn:MM/dd/yyyy} (Gov't Code 552.301(b))."
-                    : "A ruling is needed on what an issued copy withholds."
+                && state.HasPublicInformationAct
+                ? $"An issued copy withholds information under an exception that needs an Attorney General decision: request one by {found.StatutoryDueOn:MM/dd/yyyy} (Gov't Code 552.301(b))."
                 : null,
             found.RulingRequestedLate);
     }

@@ -44,13 +44,14 @@ public static class SettingsCatalog
 
     /// <summary>
     /// The Texas default for <see cref="ConfigurationKeys.ReleaseRedactionNotice"/>: Gov't Code 552.130(c), 552.136(c) and
-    /// 552.147(b) let a body redact without a decision, 552.130(d) and 552.136(d) let the requester ask for one, and
-    /// 552.130(e) and 552.136(e) require the Attorney General's form (read 2026-11-27).
+    /// 552.147(b) and 552.1175(f) let a body redact without a decision, 552.130(d), 552.136(d) and 552.1175(g) let the
+    /// requester ask for one, and 552.130(e), 552.136(e) and 552.1175(h) require the Attorney General's form (read 2026-11-27).
     /// </summary>
     public const string TexasRedactionNotice =
-        "Information withheld under Gov't Code 552.130, 552.136 or 552.147 was redacted without an Attorney General decision, " +
-        "as 552.130(c), 552.136(c) and 552.147(b) allow. You may ask the Attorney General for a decision about information " +
-        "redacted under 552.130 or 552.136 (552.130(d), 552.136(d)); the Attorney General's form is enclosed.";
+        "Information withheld under Gov't Code 552.130, 552.136, 552.147 or 552.1175 was redacted without an Attorney General " +
+        "decision, as 552.130(c), 552.136(c), 552.147(b) and 552.1175(f) allow. You may ask the Attorney General for a decision " +
+        "about information redacted under 552.130, 552.136 or 552.1175 (552.130(d), 552.136(d), 552.1175(g)); the Attorney " +
+        "General's form is enclosed.";
 
     /// <summary>A whole number in its plain form ("060" and "+60" as "60"), so the settings view compares it with the default.</summary>
     private static string WholeNumber(string value) => int.TryParse(value.Trim(), out var number) ? number.ToString() : value.Trim();
