@@ -240,7 +240,7 @@ async function setColorScheme(page, dark, react) {
   const scheme = dark ? 'dark' : 'light';
   await page.emulateMedia({ colorScheme: scheme });
   if (react) {
-    await page.waitForFunction((expected) => document.documentElement.dataset.theme === expected, scheme, { timeout: 3000 }).catch(() => {});
+    await page.waitForFunction((expected) => document.documentElement.dataset.theme === expected, scheme, { timeout: 3000 });
     await page.evaluate(async () => {
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       const finite = document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity);

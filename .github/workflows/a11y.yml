@@ -1,19 +1,19 @@
 name: Accessibility
 
-# Runs the axe-core crawl (scripts/demo-browser/a11y.js), then the React app's Playwright tests (web/e2e), on
-# ready-for-review pull requests with non-doc changes and on pushes to master (coalesced to one run at a time),
-# so a break made by two PRs that were each green alone shows on master itself
+# Runs the axe-core crawl (scripts/demo-browser/a11y.js) and the React app's Playwright tests (web/e2e) in
+# parallel on ready-for-review pull requests with non-doc changes and on pushes to master (coalesced to one
+# run at a time), so a break made by two PRs that were each green alone shows on master itself
 # (issue #132). Draft PRs and docs/assistant-config-only PRs skip the crawl; marking a draft PR ready triggers
-# it via `ready_for_review`. It starts a local, production-equivalent instance of the app on this
-# runner (scripts/run-local-demo.sh: published UI host, Production environment, SQLite,
-# seeded demo data), signs in as a demo visitor and as the local admin, and checks the
-# main pages at desktop and phone width, including the create and Modify forms.
+# it via `ready_for_review`. It publishes once and starts two isolated production-equivalent instances on this
+# runner (scripts/run-local-demo.sh: Production environment, SQLite, seeded demo data on :8080 for the crawl
+# and :8081 for e2e), signs in as a demo visitor and as the local admin, and checks the main pages at desktop
+# and phone width, including the create and Modify forms.
 #
 # The job fails when a serious or critical violation is not covered by
 # scripts/demo-browser/a11y-baseline.json, or when a page cannot be crawled. Minor and
 # moderate findings are reported but don't fail it. The report is uploaded either way.
 #
-# Nothing here touches the live demo: the instance, its databases and the admin's
+# Nothing here touches the live demo: the instances, their databases and the admin's
 # password exist only on the runner.
 
 on:
@@ -29,9 +29,7 @@ permissions:
   contents: read
 
 # A pull request keeps one run, its newest (a new push cancels the one in progress). Pushes to master share one group
-# that is never cancelled: one run goes on while the newest push waits, and the pushes in between are skipped. A
-# 14-minute crawl per merge kept four or five master runs going at once and starved the runners (2026-11-27), so
-# master now gets a result about every fifteen minutes, which still narrows a breaking merge to two or three commits.
+# that is never cancelled: one run goes on while the newest push waits, and the pushes in between are skipped.
 concurrency:
   group: a11y-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -41,7 +39,7 @@ env:
   PLAYWRIGHT_VERSION: '1.63.0'
 
 jobs:
-  # Skip the ~20-minute crawl on draft PRs (it runs once the PR is marked ready_for_review) and on
+  # Skip the crawl + e2e job on draft PRs (it runs once the PR is marked ready_for_review) and on
   # docs/assistant-config-only PRs. Non-PR events (master pushes, workflow_dispatch) always run so
   # a docs-only push coalesced behind a queued code push on master can never skip crawling that code.
   # Uses a job-level `if:` so the required check reports Skipped rather than staying pending forever.
