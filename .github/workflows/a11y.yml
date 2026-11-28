@@ -38,6 +38,7 @@ concurrency:
 
 env:
   DOTNET_VERSION: '10.0.x'
+  PLAYWRIGHT_VERSION: '1.63.0'
 
 jobs:
   # Skip the ~20-minute crawl on draft PRs (it runs once the PR is marked ready_for_review) and on
@@ -135,11 +136,11 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-1.63.0
+          key: playwright-${{ runner.os }}-${{ env.PLAYWRIGHT_VERSION }}
 
       - name: Install Playwright and axe-core
         run: |
-          npm install --no-save --no-package-lock playwright@1.63.0
+          npm install --no-save --no-package-lock "playwright@${PLAYWRIGHT_VERSION}"
           if [ "${{ steps.playwright-cache.outputs.cache-hit }}" = "true" ]; then
             npx playwright install-deps chromium
           else
@@ -157,8 +158,14 @@ jobs:
           p1=$!
           DEMO_WORK_DIR="$E2E_WORK_DIR" DEMO_PORT=8081 scripts/run-local-demo.sh --fresh --no-publish &
           p2=$!
-          wait "$p1"
-          wait "$p2"
+          rc1=0
+          rc2=0
+          wait "$p1" || rc1=$?
+          wait "$p2" || rc2=$?
+          if [ "$rc1" -ne 0 ] || [ "$rc2" -ne 0 ]; then
+            echo "App startup failed (crawl=$rc1, e2e=$rc2)" >&2
+            exit 1
+          fi
 
       # Run the axe-core crawl (against :8080) and the React Playwright e2e suite (against :8081)
       # in parallel. Each writes to its own log so output is printed cleanly in full when both finish.

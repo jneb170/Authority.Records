@@ -32,34 +32,45 @@ async function start({ width = 1440, height = 2200, login = 'demo' } = {}) {
   const proxy = process.env.HTTPS_PROXY ? { server: process.env.HTTPS_PROXY, bypass: '127.0.0.1,localhost' } : undefined;
   const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || undefined;
   const browser = await chromium.launch({ proxy, executablePath });
-  const ctx = await browser.newContext({ viewport: { width, height }, acceptDownloads: true });
+  try {
+    const ctx = await browser.newContext({ viewport: { width, height }, acceptDownloads: true });
 
-  const page = await ctx.newPage();
-  const events = [];
-  page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) events.push(`console.${m.type()}: ${m.text().slice(0, 300)}`); });
-  page.on('pageerror', (e) => events.push(`pageerror: ${e.message.slice(0, 300)}`));
-  page.on('response', (r) => { if (r.status() >= 400) events.push(`http${r.status()}: ${r.url()}`); });
-  page.on('dialog', (d) => { events.push(`dialog: ${d.message()}`); d.accept(); });
+    const page = await ctx.newPage();
+    const events = [];
+    page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) events.push(`console.${m.type()}: ${m.text().slice(0, 300)}`); });
+    page.on('pageerror', (e) => events.push(`pageerror: ${e.message.slice(0, 300)}`));
+    page.on('response', (r) => { if (r.status() >= 400) events.push(`http${r.status()}: ${r.url()}`); });
+    page.on('dialog', (d) => { events.push(`dialog: ${d.message()}`); d.accept(); });
 
-  await page.goto(`${BASE}/Account/Login`);
-  if (login === 'demo') {
-    await Promise.all([page.waitForURL((u) => u.pathname.toLowerCase() !== '/account/login', { timeout: 15000 }), page.click('text=Explore the live demo')]);
-    await page.waitForLoadState('load');
-    await page.waitForTimeout(400);
-  } else if (login) {
-    await page.fill('input[name="Input.Email"]', login.email);
-    await page.fill('input[name="Input.Password"]', login.password);
-    await Promise.all([page.waitForURL((u) => u.pathname.toLowerCase() !== '/account/login', { timeout: 15000 }), page.click('button:has-text("Sign In")')]);
-    await page.waitForLoadState('load');
-    await page.waitForTimeout(300);
-  } else {
-    await page.waitForLoadState('load');
+    await page.goto(`${BASE}/Account/Login`);
+    if (login === 'demo') {
+      await Promise.all([
+        page.waitForURL((u) => u.pathname.toLowerCase() !== '/account/login', { timeout: 10000 }).catch(() => {}),
+        page.click('text=Explore the live demo'),
+      ]);
+      await page.waitForLoadState('load');
+      await page.waitForTimeout(400);
+    } else if (login) {
+      await page.fill('input[name="Input.Email"]', login.email);
+      await page.fill('input[name="Input.Password"]', login.password);
+      await Promise.all([
+        page.waitForURL((u) => u.pathname.toLowerCase() !== '/account/login', { timeout: 10000 }).catch(() => {}),
+        page.click('button:has-text("Sign In")'),
+      ]);
+      await page.waitForLoadState('load');
+      await page.waitForTimeout(300);
+    } else {
+      await page.waitForLoadState('load');
+    }
+
+    const go = async (p, wait = 2000) => { await page.goto(BASE + p, { waitUntil: 'load' }); await page.waitForTimeout(wait); };
+    const shot = (name) => page.screenshot({ path: path.join(SHOTS, `${name}.png`), fullPage: true });
+    const blazorError = () => page.evaluate(() => { const e = document.getElementById('blazor-error-ui'); return !!e && getComputedStyle(e).display !== 'none'; });
+    return { browser, ctx, page, events, go, shot, blazorError, BASE, SHOTS };
+  } catch (e) {
+    await browser.close().catch(() => {});
+    throw e;
   }
-
-  const go = async (p, wait = 2000) => { await page.goto(BASE + p, { waitUntil: 'load' }); await page.waitForTimeout(wait); };
-  const shot = (name) => page.screenshot({ path: path.join(SHOTS, `${name}.png`), fullPage: true });
-  const blazorError = () => page.evaluate(() => { const e = document.getElementById('blazor-error-ui'); return !!e && getComputedStyle(e).display !== 'none'; });
-  return { browser, ctx, page, events, go, shot, blazorError, BASE, SHOTS };
 }
 
 module.exports = { start, BASE, WORK, SHOTS };

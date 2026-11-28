@@ -47,12 +47,12 @@ const DEFAULT_PAGES = [
   { route: '/' },
   { route: '/incidents' }, { route: '/incidents/create' }, { route: '/incidents/10000' },
   { route: '/incidents/10000', modify: true }, { route: '/incidents/10000/relationships' },
-  { route: '/incidents/create', clicks: ['button:has-text("Add Charge")'], as: 'charge search dialog' },
+  { route: '/incidents/create', clicks: ['button:has-text("Add Charge")'], waitFor: '.modal-dialog', as: 'charge search dialog' },
   { route: '/incidents/10000/case' }, { route: '/cases' },
-  { route: '/incidents/10000/case', clicks: ['button:has-text("Log activity")'], as: 'log activity' },
-  { route: '/incidents/10000', clicks: ['button:has-text("Print report")'], as: 'print report dialog' },
+  { route: '/incidents/10000/case', clicks: ['button:has-text("Log activity")'], waitFor: '#case-activity-type', as: 'log activity' },
+  { route: '/incidents/10000', clicks: ['button:has-text("Print report")'], waitFor: '.modal-dialog', as: 'print report dialog' },
   { route: '/arrests' }, { route: '/arrests/create' }, { route: '/arrests/10000' }, { route: '/arrests/10000', modify: true },
-  { route: '/arrests/create', clicks: ['button:has-text("Assign Name")'], as: 'name search dialog' },
+  { route: '/arrests/create', clicks: ['button:has-text("Assign Name")'], waitFor: '.modal-dialog', as: 'name search dialog' },
   { route: '/citations' }, { route: '/citations/create' }, { route: '/citations/10000' }, { route: '/citations/10000', modify: true },
   { route: '/names' }, { route: '/names/create' }, { route: '/names/10000' }, { route: '/names/10000', modify: true },
   { route: '/names/10000', modify: true, clicks: ['button:text-is("Add")'], as: 'add alias' },
@@ -176,22 +176,60 @@ async function signInAdmin(viewport) {
   return t;
 }
 
+// Track in-flight HTTP requests (excluding SignalR /_blazor) so React SPA clicks can wait for their
+// fetches to finish. Playwright's `waitForLoadState('networkidle')` fires only once per full document
+// load and returns immediately on subsequent client-side TanStack Router navigations.
+function trackNetwork(page) {
+  let inflight = 0;
+  let lastQuiet = Date.now();
+  const isTracked = (req) => !req.url().includes('/_blazor');
+  page.on('request', (req) => { if (isTracked(req)) inflight++; });
+  const done = (req) => {
+    if (!isTracked(req)) return;
+    inflight = Math.max(0, inflight - 1);
+    if (inflight === 0) lastQuiet = Date.now();
+  };
+  page.on('requestfinished', done);
+  page.on('requestfailed', done);
+  return async (timeout = 5000, quietMs = 150) => {
+    const deadline = Date.now() + timeout;
+    while (Date.now() < deadline) {
+      if (inflight === 0 && Date.now() - lastQuiet >= quietMs) return;
+      await page.waitForTimeout(30);
+    }
+  };
+}
+
+// Wait for a React screen's fetches and loading indicators to settle (works after both goto and SPA clicks).
+async function waitForReactSettled(page, waitForIdle, timeout = 5000) {
+  await page.waitForTimeout(50);
+  await waitForIdle(timeout, 150);
+  await page.locator('[role="progressbar"], [aria-busy="true"]').first().waitFor({ state: 'hidden', timeout }).catch(() => {});
+  await page.locator('main h1, h1').first().waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
+  // Re-check once in case a child section started fetching after the main record resolved.
+  await waitForIdle(2000, 100);
+  await page.locator('[role="progressbar"], [aria-busy="true"]').first().waitFor({ state: 'hidden', timeout: 3000 }).catch(() => {});
+}
+
 // Navigate and wait for the page to render, replacing the old fixed 2500ms sleep.
-// React /app/ has no SignalR websocket or polling, so networkidle + h1 settles quickly (~200-400ms).
-// Blazor Server keeps a websocket open, so never wait for networkidle there; wait for load, content,
-// and spinners to clear, plus a short settle for the circuit's initial render.
-async function gotoReady(page, route) {
+// React /app/ waits for tracked fetches + h1 + busy indicators. Blazor Server keeps a websocket open,
+// so never wait for networkidle there; wait for /_blazor/negotiate (when blazor.server.js is present)
+// and spinners to clear, plus a short settle so the SignalR circuit's @onclick handlers are live.
+async function gotoReady(page, route, waitForIdle) {
+  const react = isReact(route);
+  const negotiate = !react
+    ? page.waitForResponse((r) => r.url().includes('/_blazor/negotiate'), { timeout: 6000 }).catch(() => null)
+    : null;
   await page.goto(BASE + route, { waitUntil: 'load' });
-  if (isReact(route)) {
-    await page.waitForLoadState('networkidle', { timeout: 6000 }).catch(() => {});
-    await page.locator('main h1, h1').first().waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
-    await page.locator('[role="progressbar"], [aria-busy="true"]').first().waitFor({ state: 'hidden', timeout: 5000 }).catch(() => {});
-    await page.waitForTimeout(100);
+  if (react) {
+    await waitForReactSettled(page, waitForIdle, 6000);
   } else {
+    const hasBlazor = await page.locator('script[src*="blazor.server.js"]').count().catch(() => 0);
+    if (hasBlazor > 0) await negotiate;
     await page.locator('#main-content, main, h1, h2').first().waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
     await page.locator('.spinner-border').first().waitFor({ state: 'hidden', timeout: 8000 }).catch(() => {});
-    // Blazor Server connects its SignalR circuit after static prerender; wait briefly so @onclick handlers are live.
-    await page.waitForTimeout(800);
+    // Give the SignalR circuit a short window after negotiate to finish interactive initialization.
+    await page.waitForTimeout(hasBlazor > 0 ? 500 : 150);
   }
 }
 
@@ -222,10 +260,11 @@ async function setColorScheme(page, dark, react) {
 async function answerAmendment(page) {
   const react = page.getByRole('dialog', { name: 'Change an approved report?' });
   const blazor = page.locator('.modal:has-text("Change an approved report")');
+  const lockRefused = page.getByRole('alert').filter({ hasText: /is editing this|Could not lock|could not be reached/ });
   const settled = page.getByText('You are editing')
     .or(page.locator('text=Modify mode'))
     .or(page.locator('button:has-text("Take over the lock")'))
-    .or(page.getByRole('alert'));
+    .or(lockRefused);
   await react.or(blazor).or(settled).first().waitFor({ timeout: 5000 }).catch(() => {});
   if (await react.isVisible().catch(() => false)) {
     await react.getByRole('textbox').fill('Accessibility crawl');
@@ -287,16 +326,18 @@ async function releaseReactLock(page) {
 // whom the default LockTakeoverRoles lets take over): a second visitor holds the first free incident, this visitor's
 // Modify is refused and offers the take-over. Checked in both light and dark themes: the dialog, editing after the
 // take-over, and the former holder's notice once their Save is refused. Nothing is saved; the lock is released at the end.
-async function crawlTakeOver(t, vp, checkBothThemes) {
+async function crawlTakeOver(t, vp, waitForIdle, checkBothThemes) {
   const h = await start({ width: vp.width, height: vp.height, login: 'demo' });
+  const hWaitForIdle = trackNetwork(h.page);
   try {
-    await setColorScheme(h.page, false, true);
-    await gotoReady(h.page, '/app/incidents');
+    await h.page.emulateMedia({ colorScheme: 'light' });
+    await gotoReady(h.page, '/app/incidents', hWaitForIdle);
     await h.page.locator(APP_FREE_ROW).first().click({ timeout: 10000 });
+    await waitForReactSettled(h.page, hWaitForIdle);
     await h.page.locator('button:has-text("Modify")').first().click({ timeout: 10000 });
     await answerAmendment(h.page);
     await h.page.getByText('You are editing').waitFor({ timeout: 10000 });
-    await gotoReady(t.page, new URL(h.page.url()).pathname);
+    await gotoReady(t.page, new URL(h.page.url()).pathname, waitForIdle);
     await t.page.locator('button:has-text("Modify")').first().click({ timeout: 10000 });
     await answerAmendment(t.page);
     await t.page.locator('button:has-text("Take over the lock")').click({ timeout: 10000 });
@@ -355,12 +396,13 @@ async function runAxe(page) {
         crawlErrors.push(`${vp.name} ${who} sign-in: ${e.message.split('\n')[0]}`);
         continue;
       }
+      const waitForIdle = trackNetwork(t.page);
       for (const p of set) {
         try {
           const react = isReact(p.route);
           await t.page.emulateMedia({ colorScheme: p.dark ? 'dark' : 'light' });
           if (p.takeOver) {
-            await crawlTakeOver(t, vp, async (page, step) => {
+            await crawlTakeOver(t, vp, waitForIdle, async (page, step) => {
               const base = { ...p, as: `${p.as} ${step}` };
               await setColorScheme(page, false, true);
               await recordAxe(page, { ...base, dark: false }, vp);
@@ -370,21 +412,28 @@ async function runAxe(page) {
             });
             continue;
           }
-          await gotoReady(t.page, p.route);
+          await gotoReady(t.page, p.route, waitForIdle);
           if (p.modify) await enterModify(t);
           for (const sel of p.clicks || []) {
             await t.page.locator(sel).first().click({ timeout: 10000 });
             if (sel.includes('Modify')) await answerAmendment(t.page);
             if (react) {
               if (sel.includes('Modify')) await t.page.getByText('You are editing').waitFor({ timeout: 10000 }).catch(() => {});
-              await t.page.waitForLoadState('networkidle', { timeout: 3000 }).catch(() => {});
-              await t.page.waitForTimeout(100);
+              await waitForReactSettled(t.page, waitForIdle, 5000);
             } else {
               await t.page.locator('.spinner-border').first().waitFor({ state: 'hidden', timeout: 5000 }).catch(() => {});
-              await t.page.waitForTimeout(350);
+              await t.page.waitForTimeout(450);
             }
           }
-          if (p.waitFor) await t.page.locator(p.waitFor).first().waitFor({ timeout: 15000 });
+          if (p.waitFor) {
+            const target = t.page.locator(p.waitFor).first();
+            const shown = await target.waitFor({ timeout: 2500 }).then(() => true).catch(() => false);
+            if (!shown && !react && p.clicks?.length === 1) {
+              // Retry once if the Blazor click landed before the SignalR circuit finished binding.
+              await t.page.locator(p.clicks[0]).first().click({ timeout: 5000 }).catch(() => {});
+            }
+            await target.waitFor({ timeout: 15000 });
+          }
           if (p.bothThemes) {
             await setColorScheme(t.page, false, react);
             await recordAxe(t.page, { ...p, dark: false }, vp);
