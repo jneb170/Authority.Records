@@ -1,9 +1,9 @@
 ---
 name: ship
-description: Take a feature from request to merge-ready PR in one go - implement it, build and test, self-review with /code-review, push, open a draft PR, run an independent review agent, then watch the PR and fix its findings and CI failures until both are clean, and finally mark it ready (and merge only when asked). Use when the user types /ship, or asks to "ship", "build and PR", "take this all the way to merge" or otherwise wants the feature, PR, review, fix and merge loop run without check-ins.
+description: Take a feature from request to merge-ready PR in one go - implement it, build and test, self-review, run independent review rounds locally, then push once, open the PR, watch CI and fix any failures until clean (and merge only when asked). Use when the user types /ship, or asks to "ship", "build and PR", "take this all the way to merge" or otherwise wants the feature, review, PR, and CI loop run without check-ins.
 ---
 
-# Ship a feature: implement → PR → independent review → fix → merge
+# Ship a feature: implement → independent review → PR → CI → merge
 
 The user invokes this as `/ship <what to build> [--auto-merge]`. The goal is that the
 user's only touch points are the request itself and, unless `--auto-merge` was given,
@@ -65,21 +65,37 @@ When the change touches anything on `CLAUDE.md`'s Opus 5.5 `xhigh` list (access 
 authentication, audit or another CJIS control, evidence custody, records release,
 sealing), also run the built-in `security-review` skill and fix or note what it finds.
 
-## 4. Commit, push, open the PR
+## 4. Independent review (locally, before pushing), then push and open the PR
 
-1. Commit in focused commits with messages in the repo's style (imperative, describes
-   the behaviour change). Push with `git push -u origin <branch>`, retrying network
-   errors with backoff.
-2. Open a **draft** PR against `master` (there is no PR template). Body sections:
-   **Summary** (what and why), **Changes** (bullets by area), **Testing** (what was run
-   and the result, including UI checks), **Notes** (assumptions made, follow-ups,
-   migrations and their effect on the seeded demo data). The PR stays a draft until it
-   is clean (step 6).
-3. Start the first round of the independent review in the background (see "Independent
-   review" below).
-4. Subscribe to the PR's activity (`subscribe_pr_activity`) so CI results arrive as turns.
-   Then end the turn; do not poll or sleep. The review's result arrives as a task
-   notification.
+Run the independent review rounds **locally before pushing** whenever possible so review
+fixes don't trigger repeated CI builds (especially the ~20-minute `Accessibility crawl`).
+
+1. Commit your verified implementation in focused local commits with messages in the
+   repo's style (imperative, describes the behaviour change).
+2. Run up to **three** rounds of independent review locally against `origin/master...HEAD`
+   (see "Independent review" below), fixing valid findings, re-running local checks, and
+   committing locally between rounds until a round returns no findings, all remaining
+   findings are declined, or three rounds have run.
+3. Push once with `git push -u origin <branch>` (retrying network errors with backoff) and
+   open the PR against `master` (there is no PR template):
+   - Open as **ready for review** when local verification and the independent review are
+     already clean and no further pushes are expected, so `Build & Test`, `Front end` and
+     `Accessibility crawl` run in parallel in a single CI pass.
+   - Open as a **draft** PR when you still expect further pushes or need CI to verify
+     something before marking ready (`a11y.yml` skips `Accessibility crawl` on draft PRs
+     and runs it automatically when the PR is marked ready).
+   - Body sections: **Summary** (what and why), **Changes** (bullets by area),
+     **Testing** (what was run and the result, including UI checks), **Independent
+     review** (brief summary of each round and what changed), and **Notes** (assumptions
+     made, follow-ups, migrations and their effect on the seeded demo data).
+4. If any findings were **declined** during local review, post them as one PR review
+   (`event: "COMMENT"`, body starting with `"Independent review (agent)"`) on the pushed
+   head commit: attach each on-diff finding as an **inline comment** on its line in the
+   diff (with the rationale for declining in the comment or as a reply on that thread),
+   list any off-diff declined findings in the review body, and **leave every declined
+   thread unresolved** for the user to read and resolve.
+5. Subscribe to the PR's activity (`subscribe_pr_activity`, or watch CI runs via `gh`) so
+   CI results arrive as events.
 
 The skill does not request a GitHub Copilot review. If one arrives anyway (for example,
 because a repository ruleset requests one), do not act on it: leave its threads open and
@@ -91,22 +107,23 @@ The step 3 self-review is done by the same agent that wrote the change, with all
 reasoning in view. So every `/ship` also gets a review from fresh agents that see only
 the code.
 
-**Launch** the first round right after the PR is open, with the Agent tool:
+**Launch** the first round locally right after committing (before pushing), with a fresh
+subagent:
 
-- a fresh agent (`general-purpose`), **never a fork**: a fork inherits this conversation
-  and with it the author's view that the change is right;
-- `isolation: "worktree"` and in the background;
-- if the Agent tool offers a different model from the one running this session, pick it,
-  so the reviewer is less likely to share the author's blind spots.
+- a fresh agent (`general-purpose` in Claude Code, or `research` subagent in Antigravity),
+  **never a fork**: a fork inherits this conversation and with it the author's view that
+  the change is right;
+- in Claude Code, `isolation: "worktree"` and in the background; in Antigravity,
+  `Workspace: "inherit"` (read-only `research` subagent);
+- if the tool offers a different model from the one running this session, pick it, so the
+  reviewer is less likely to share the author's blind spots.
 
 **Brief** it as a reviewer that has never seen the work:
 
-- give the PR number, the branch, the base (`origin/master`) and the user's request as
-  they gave it;
-- tell it how to get the code: its worktree may start on another branch, so it fetches
-  the PR branch and checks out its head;
-- point it at `CLAUDE.md`, `ARCHITECTURE.md` for cross-cutting work, and the domain skills
-  in `.claude/skills/` that match the change;
+- give the branch, the base (`origin/master`), the local head commit SHA (and PR number if
+  one is already open), and the user's request as they gave it;
+- point it at `CLAUDE.md` / `AGENTS.md`, `ARCHITECTURE.md` for cross-cutting work, and the
+  domain skills in `.claude/skills/` that match the change;
 - ask it to read the whole diff (`git diff origin/master...HEAD`) and the code around it,
   and look for:
   - correctness bugs and missed cases;
@@ -114,10 +131,9 @@ the code.
   - tests that are missing, or that would pass even if the change were wrong;
   - a screen offering what the server refuses, or hiding what it allows;
   - docs and comments the change made untrue;
-- it may build and run tests in its worktree, but must not commit, push, or post on
-  GitHub;
+- instruct it not to commit, push, or post on GitHub;
 - ask for findings as a list, each with:
-  - file and line in the PR's head commit;
+  - file and line in the head commit;
   - what fails, and the inputs or state that make it fail;
   - severity (`important` or `nit`) and confidence;
   - an empty list if nothing holds up.
@@ -131,45 +147,37 @@ without.
 1. Check each finding yourself against the code, reproducing it where that is cheap.
    Judge each on its merits: a reviewer can be wrong about this repo's conventions
    (transient `AppDbContext`, the HTTP API as thin endpoints over the same MediatR requests, configuration over hard-coded rules).
-2. Post all of them as one PR review on the head commit the reviewer read:
-   - `pull_request_review_write` `create` (with that `commitID`), then
-     `add_comment_to_pending_review` once for each finding on a line in the diff, then
-     `submit_pending` with event `COMMENT`;
-   - start the review body with "Independent review (agent), round N";
-   - list findings that fall outside the diff in the body.
-3. For each thread either
-   - fix it, reply briefly with what changed, and resolve the thread; or
-   - reply with why it was not changed (cite `CLAUDE.md` or the code), including a
-     finding that did not hold up, and **leave the thread unresolved**. Declined threads
-     are for the user to read and resolve; the agent never resolves a thread it did not
-     fix.
-4. Batch the round's fixes into one push, re-running the build and tests first.
+2. For each finding either:
+   - fix it locally, re-run the affected build and tests, and record what changed; or
+   - decline it with a clear rationale (cite `CLAUDE.md` or the code).
+3. Batch the round's fixes into one local commit before launching the next round (or, if
+   reviewing an already-open PR, push once the local review rounds are done and resolve
+   any fixed GitHub threads while leaving declined threads open for the user).
 
 **Round limit**: up to **three** rounds.
 
-- **When another round runs:** only after a push that fixed findings from the previous
+- **When another round runs:** only after committing fixes for findings from the previous
   round, and only while fewer than three rounds have run.
 - **When the review ends:** when a round returns no findings, or a round's findings are
-  all declined (nothing pushed), or the third round has been handled.
+  all declined (nothing changed), or the third round has been handled.
 - **Each round is a new, fresh agent**, launched and briefed as above against the new
   head commit. Its brief adds one thing: the findings declined in earlier rounds, each
   with the reply that declined it. That way it does not raise them again unless it
   thinks the reply is wrong. Do not pass on the findings that were fixed, or how they
   were fixed; checking the new code is its job.
-- **Each round is posted as its own PR review** ("Independent review (agent), round N")
-  and handled as above.
 
 If an agent fails or returns nothing usable, that round ends the review. Say so in the PR
 body's Notes and in the final report.
 
-## 5. Fix loop (driven by PR events)
+## 5. Fix loop (driven by CI / PR events)
 
 On each event:
 
-- **CI failure** (`Build & Test` in `.github/workflows/deploy.yml`): read the job log,
-  reproduce locally where possible, fix the cause, push. Never skip, disable or weaken a
-  test to get green.
-- **Independent review result** (a task notification): handle it as described above.
+- **CI failure** (`Build & Test`, `Front end`, or `Accessibility crawl`): read the job
+  log, reproduce locally where possible, fix the cause, re-verify locally, and push. Never
+  skip, disable or weaken a test to get green.
+- **Independent review result** (if a round runs after a CI fix): handle it as described
+  above.
 
 Every comment or reply posted on GitHub ends with a footer. In a Claude Code cloud
 session, use the footer the session's instructions give. Anywhere else, end it with:
@@ -186,20 +194,26 @@ open** when, in addition, no thread is unresolved.
 
 ## 6. Finish
 
-1. Mark the PR ready for review (`update_pull_request` with `draft: false`).
+1. If the PR is still a draft, mark it ready for review (`update_pull_request` with
+   `draft: false`, or `gh pr ready <pr>`). Because `a11y.yml` skips `Accessibility crawl`
+   on drafts (leaving a stale `Skipped` check until the `ready_for_review` run registers),
+   wait until the newly triggered `ready_for_review` `Accessibility` run has registered on
+   the head commit before checking mergeability, enabling auto-merge, or merging. Wait for
+   it to pass unless enabling auto-merge below.
 2. If the user passed `--auto-merge`:
    - Merge only when the PR is clean with nothing open **and** at least one round of the
      independent review returned. If threads are still open (declined, or from a review
      the skill does not act on) or no round returned, do not merge: stop and ask,
      listing those threads or saying that no review took place.
-   - Otherwise, if the PR can merge now (checks passed, mergeable), merge it with
-     `merge_pull_request` using the `merge` method; the repo merges with merge commits.
-     Do not try to enable auto-merge on a PR that can already merge: GitHub refuses that
-     with "Pull request is in clean status".
-   - If checks are still pending (for example re-triggered by marking the PR ready),
-     enable auto-merge with the merge-commit method so GitHub merges once they pass. If
-     enabling fails because auto-merge is off in the repository settings, tell the user
-     and point them to the setup section below.
+   - Otherwise, if all required checks for the ready PR have passed (never relying on a
+     draft's stale `Skipped` `Accessibility crawl` run) and the PR can merge now, merge it
+     with `merge_pull_request` / `gh pr merge --merge` (the repo merges with merge
+     commits). Do not try to enable auto-merge on a PR that can already merge: GitHub
+     refuses that with "Pull request is in clean status".
+   - If checks are still pending (for example the newly registered `ready_for_review`
+     `Accessibility crawl` run), enable auto-merge with the merge-commit method so GitHub
+     merges once they pass. If enabling fails because auto-merge is off in the repository
+     settings, tell the user and point them to the setup section below.
 3. Otherwise stop and report: PR link, what was built, each round of the independent
    review and what it changed or declined, open threads the user should read, test
    results, and anything the user should look at before merging.
