@@ -101,8 +101,30 @@ jobs:
             exit 0
           fi
 
-          # .NET tests read web/openapi/v1.json (OpenApiSnapshotTests), so only non-openapi web/ files
-          # and unrelated workflow files skip Build & Test.
+          if [ -n "$(grep -vE "$OTHER_WORKFLOWS_RE" "$non_docs_file" || true)" ]; then
+            deploy=true
+          else
+            deploy=false
+          fi
+
+          # Every deployable push to master runs both Build & Test and Front end so a failing
+          # suite on master can never be bypassed by a subsequent merge on the other stack (#120).
+          if [ "$EVENT" != "pull_request" ]; then
+            if [ "$deploy" = "true" ]; then
+              run_all
+            else
+              echo "Only non-deploy workflows changed: skipping builds and deploy."
+              echo "dotnet=false" >> "$GITHUB_OUTPUT"
+              echo "web=false" >> "$GITHUB_OUTPUT"
+              echo "deploy=false" >> "$GITHUB_OUTPUT"
+            fi
+            exit 0
+          fi
+
+          echo "deploy=$deploy" >> "$GITHUB_OUTPUT"
+
+          # On pull requests, .NET tests read web/openapi/v1.json (OpenApiSnapshotTests), so only
+          # non-openapi web/ files and unrelated workflow files skip Build & Test.
           if grep -qE '^web/openapi/' "$non_docs_file" || [ -n "$(grep -vE "^web/|${OTHER_WORKFLOWS_RE}" "$non_docs_file" || true)" ]; then
             echo "dotnet=true" >> "$GITHUB_OUTPUT"
           else
@@ -115,13 +137,6 @@ jobs:
           else
             echo "No web/, Dockerfile or deploy.yml changes: skipping Front end."
             echo "web=false" >> "$GITHUB_OUTPUT"
-          fi
-
-          if [ -n "$(grep -vE "$OTHER_WORKFLOWS_RE" "$non_docs_file" || true)" ]; then
-            echo "deploy=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "Only non-deploy workflows changed: skipping Publish Image and Deploy."
-            echo "deploy=false" >> "$GITHUB_OUTPUT"
           fi
 
   # ─────────────────────────────────────────────
@@ -214,15 +229,8 @@ jobs:
     name: Publish Image
     runs-on: ubuntu-latest
     needs: [changes, build-and-test, front-end]
-    # Explicit result checks are needed because GitHub's default success() skips downstream
-    # jobs when either build-and-test or front-end is legitimately skipped by the changes gate.
-    if: >-
-      !cancelled()
-      && github.event_name != 'pull_request'
-      && needs.changes.result == 'success'
-      && needs.changes.outputs.deploy != 'false'
-      && (needs.build-and-test.result == 'success' || needs.build-and-test.result == 'skipped')
-      && (needs.front-end.result == 'success' || needs.front-end.result == 'skipped')
+    # Implicit success() ensures changes, build-and-test, and front-end all passed (none skipped or failed).
+    if: github.event_name != 'pull_request' && needs.changes.outputs.deploy != 'false'
     permissions:
       contents: read
       packages: write
