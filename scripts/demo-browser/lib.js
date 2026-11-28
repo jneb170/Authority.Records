@@ -30,7 +30,8 @@ const SHOTS = process.env.DEMO_SHOTS_DIR || path.join(WORK, 'shots');
 async function start({ width = 1440, height = 2200, login = 'demo' } = {}) {
   fs.mkdirSync(SHOTS, { recursive: true });
   const proxy = process.env.HTTPS_PROXY ? { server: process.env.HTTPS_PROXY, bypass: '127.0.0.1,localhost' } : undefined;
-  const browser = await chromium.launch({ proxy });
+  const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || undefined;
+  const browser = await chromium.launch({ proxy, executablePath });
   const ctx = await browser.newContext({ viewport: { width, height }, acceptDownloads: true });
 
   const page = await ctx.newPage();
@@ -42,14 +43,18 @@ async function start({ width = 1440, height = 2200, login = 'demo' } = {}) {
 
   await page.goto(`${BASE}/Account/Login`);
   if (login === 'demo') {
-    await page.click('text=Explore the live demo');
+    await Promise.all([page.waitForURL((u) => u.pathname.toLowerCase() !== '/account/login', { timeout: 15000 }), page.click('text=Explore the live demo')]);
+    await page.waitForLoadState('load');
+    await page.waitForTimeout(400);
   } else if (login) {
     await page.fill('input[name="Input.Email"]', login.email);
     await page.fill('input[name="Input.Password"]', login.password);
-    await page.click('button:has-text("Sign In")');
+    await Promise.all([page.waitForURL((u) => u.pathname.toLowerCase() !== '/account/login', { timeout: 15000 }), page.click('button:has-text("Sign In")')]);
+    await page.waitForLoadState('load');
+    await page.waitForTimeout(300);
+  } else {
+    await page.waitForLoadState('load');
   }
-  await page.waitForLoadState('load');
-  await page.waitForTimeout(2000);
 
   const go = async (p, wait = 2000) => { await page.goto(BASE + p, { waitUntil: 'load' }); await page.waitForTimeout(wait); };
   const shot = (name) => page.screenshot({ path: path.join(SHOTS, `${name}.png`), fullPage: true });

@@ -101,15 +101,27 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # The runner context is not available in workflow-level env, so the work directory
-      # (publish output, databases, app log, report) is set here for the later steps.
-      - name: Set the demo work directory
-        run: echo "DEMO_WORK_DIR=$RUNNER_TEMP/authority-demo" >> "$GITHUB_ENV"
+      # The runner context is not available in workflow-level env, so the work directories
+      # (publish output, databases, app log, report) are set here for the later steps.
+      # Crawl and e2e each get their own SQLite databases and port so they can run in parallel
+      # without lock or admin-setting contention while sharing the same published output.
+      - name: Set the demo work directories
+        run: |
+          echo "DEMO_WORK_DIR=$RUNNER_TEMP/authority-demo" >> "$GITHUB_ENV"
+          echo "E2E_WORK_DIR=$RUNNER_TEMP/authority-demo-e2e" >> "$GITHUB_ENV"
 
       - name: Setup .NET ${{ env.DOTNET_VERSION }}
         uses: actions/setup-dotnet@v6
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', 'global.json') }}
+          restore-keys: |
+            nuget-${{ runner.os }}-
 
       # The React app in web/ is built by run-local-demo.sh and checked at /app (Documents/specs/frontend-shell.md).
       - uses: actions/setup-node@v7
@@ -118,25 +130,67 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
 
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-1.63.0
+
       - name: Install Playwright and axe-core
         run: |
           npm install --no-save --no-package-lock playwright@1.63.0
-          npx playwright install --with-deps chromium
+          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" = "true" ]; then
+            npx playwright install-deps chromium
+          else
+            npx playwright install --with-deps chromium
+          fi
           (cd scripts/demo-browser && npm ci)
           (cd web && npm ci --no-audit --no-fund)
 
-      - name: Start the app
-        run: scripts/run-local-demo.sh --fresh
+      - name: Start the apps
+        run: |
+          scripts/run-local-demo.sh --publish-only
+          install -d -m 700 "$E2E_WORK_DIR"
+          cp -al "$DEMO_WORK_DIR/pub" "$E2E_WORK_DIR/pub"
+          scripts/run-local-demo.sh --fresh --no-publish &
+          p1=$!
+          DEMO_WORK_DIR="$E2E_WORK_DIR" DEMO_PORT=8081 scripts/run-local-demo.sh --fresh --no-publish &
+          p2=$!
+          wait "$p1"
+          wait "$p2"
 
-      - name: Crawl
-        run: node scripts/demo-browser/a11y.js
+      # Run the axe-core crawl (against :8080) and the React Playwright e2e suite (against :8081)
+      # in parallel. Each writes to its own log so output is printed cleanly in full when both finish.
+      - name: Crawl and front-end end-to-end tests
+        run: |
+          set +e
+          a11y_log="$RUNNER_TEMP/a11y.log"
+          e2e_log="$RUNNER_TEMP/e2e.log"
 
-      # The React app's end-to-end tests, against the same instance (web/e2e, web/playwright.config.ts). The crawl
-      # has enrolled the local admin's second factor by now; the sign-in test accepts either step for that account.
-      - name: Front-end end-to-end tests
-        if: success() || failure()
-        working-directory: web
-        run: npx playwright test
+          node scripts/demo-browser/a11y.js >"$a11y_log" 2>&1 &
+          a11y_pid=$!
+
+          (cd web && E2E_BASE="http://127.0.0.1:8081" DEMO_WORK_DIR="$E2E_WORK_DIR" npx playwright test) >"$e2e_log" 2>&1 &
+          e2e_pid=$!
+
+          wait "$a11y_pid"
+          a11y_rc=$?
+          wait "$e2e_pid"
+          e2e_rc=$?
+
+          echo "::group::Accessibility crawl log (exit $a11y_rc)"
+          cat "$a11y_log"
+          echo "::endgroup::"
+
+          echo "::group::Front-end end-to-end tests log (exit $e2e_rc)"
+          cat "$e2e_log"
+          echo "::endgroup::"
+
+          if [ "$a11y_rc" -ne 0 ] || [ "$e2e_rc" -ne 0 ]; then
+            echo "Accessibility crawl exit=$a11y_rc, Front-end e2e exit=$e2e_rc" >&2
+            exit 1
+          fi
 
       - name: Upload the end-to-end report
         if: failure()
@@ -158,10 +212,16 @@ jobs:
             ${{ env.DEMO_WORK_DIR }}/a11y/report.txt
           if-no-files-found: ignore
 
-      - name: Show the app log
+      - name: Show the app logs
         if: failure()
-        run: tail -n 200 "$DEMO_WORK_DIR/app.log" || true
+        run: |
+          echo "=== Crawl app log (:8080) ==="
+          tail -n 200 "$DEMO_WORK_DIR/app.log" || true
+          echo "=== E2E app log (:8081) ==="
+          tail -n 200 "$E2E_WORK_DIR/app.log" || true
 
-      - name: Stop the app
+      - name: Stop the apps
         if: always()
-        run: scripts/run-local-demo.sh --stop || true
+        run: |
+          scripts/run-local-demo.sh --stop || true
+          DEMO_WORK_DIR="$E2E_WORK_DIR" scripts/run-local-demo.sh --stop || true

@@ -69,67 +69,61 @@ const DEFAULT_PAGES = [
   { route: '/admin/logs', admin: true },
   { route: '/admin/read-model-rebuild', admin: true },
   { route: '/Account/Login', as: 'signed out', who: 'anon' },
-  // The React front end at /app (Documents/specs/frontend-shell.md), in the system theme the browser asks for:
-  // light, then dark, because each token set has its own contrast.
-  ...[false, true].flatMap((dark) => [
-    { route: '/app/sign-in', who: 'anon', dark },
-    { route: '/app/', as: 'home', dark },
-    { route: '/app/incidents', dark },
-    { route: '/app/incidents', clicks: [APP_FREE_ROW], as: 'incident', dark },
-    { route: '/app/incidents', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'incident editing', dark },
-    { route: '/app/incidents/new', dark },
-    { route: '/app/incidents?deleted=true', as: 'deleted', dark },
+  // The React front end at /app (Documents/specs/frontend-shell.md), checked in both light and dark themes
+  // in-place (web/src/theme/preferences.ts reacts live to prefers-color-scheme changes, so each route is
+  // loaded once and checked in both themes without re-navigating or re-taking locks).
+  ...[
+    { route: '/app/sign-in', who: 'anon' },
+    { route: '/app/', as: 'home' },
+    { route: '/app/incidents' },
+    { route: '/app/incidents', clicks: [APP_FREE_ROW], as: 'incident' },
+    { route: '/app/incidents', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'incident editing' },
+    { route: '/app/incidents/new' },
+    { route: '/app/incidents?deleted=true', as: 'deleted' },
     // Lock take-over between two visitors (crawlTakeOver): the dialog, editing after it, the former holder's notice.
-    { route: '/app/incidents', takeOver: true, as: 'lock take-over', dark },
-    { route: '/app/locations', dark },
-    { route: '/app/locations', clicks: [APP_FREE_ROW], as: 'location', dark },
-    { route: '/app/locations', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'location editing', dark },
-    { route: '/app/locations/new', dark },
-    { route: '/app/arrests', dark },
-    { route: '/app/arrests?status=%22Open%22', clicks: [APP_FREE_ROW], as: 'arrest', dark },
-    { route: '/app/arrests?status=%22Open%22', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'arrest editing', dark },
-    { route: '/app/arrests/new', dark },
-    { route: '/app/citations', dark },
-    { route: '/app/citations', clicks: [APP_FREE_ROW], as: 'citation', dark },
-    { route: '/app/names', dark },
-    { route: '/app/names', clicks: ['button:has-text("Refine")'], as: 'name search refine', dark },
-    { route: '/app/names', clicks: ['[role="row"][data-href]'], as: 'name profile', dark },
-    { route: '/app/names', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'name editing', dark },
-    { route: '/app/names/new', dark },
+    { route: '/app/incidents', takeOver: true, as: 'lock take-over' },
+    { route: '/app/locations' },
+    { route: '/app/locations', clicks: [APP_FREE_ROW], as: 'location' },
+    { route: '/app/locations', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'location editing' },
+    { route: '/app/locations/new' },
+    { route: '/app/arrests' },
+    { route: '/app/arrests?status=%22Open%22', clicks: [APP_FREE_ROW], as: 'arrest' },
+    { route: '/app/arrests?status=%22Open%22', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'arrest editing' },
+    { route: '/app/arrests/new' },
+    { route: '/app/citations' },
+    { route: '/app/citations', clicks: [APP_FREE_ROW], as: 'citation' },
+    { route: '/app/names' },
+    { route: '/app/names', clicks: ['button:has-text("Refine")'], as: 'name search refine' },
+    { route: '/app/names', clicks: ['[role="row"][data-href]'], as: 'name profile' },
+    { route: '/app/names', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'name editing' },
+    { route: '/app/names/new' },
     // The property index (roadmap 1.10): the list, an item, an item in Modify, the new-item form, and the Property
     // section of a seeded incident with its link form open (DemoProperty.cs puts the laptop on 26-004583).
-    { route: '/app/property', dark },
-    { route: '/app/property', clicks: [APP_FREE_ROW], as: 'property item', dark },
-    { route: '/app/property', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'property item editing', dark },
-    { route: '/app/property/new', dark },
-    { route: '/app/incidents?q=26-004583', clicks: ['[role="row"][data-href]'], waitFor: 'h3:has-text("Item 1")', as: 'incident property', dark },
-    { route: '/app/incidents?q=26-004583', clicks: ['[role="row"][data-href]', 'button:has-text("Add property")'], as: 'incident property link', dark },
-    { route: '/app/cases', dark },
-    { route: '/app/cases?queue=screening', as: 'cases to screen', dark },
-    { route: '/app/cases?queue=filing', as: 'cases to file', dark },
-    { route: '/app/cases?queue=tasks', as: 'my case tasks', dark },
-    { route: '/app/cases?queue=open', clicks: ['[role="row"][data-href]'], as: 'case', dark },
-    { route: '/app/cases?queue=approvals', clicks: ['[role="row"][data-href]'], as: 'case awaiting approval', dark },
-    { route: '/app/protection-orders', dark },
-    { route: '/app/protection-orders', clicks: ['[role="row"][data-href]'], as: 'protection order', dark },
-    // The list has no lock column to pick a free row by (APP_FREE_ROW), so the dark pass opens another order: the light
-    // pass's Release can be cut off by the next page load, leaving that order locked by this visitor, whose banner then
-    // offers "Resume editing" rather than Modify.
-    {
-      route: '/app/protection-orders',
-      clicks: [dark ? '[role="row"][data-href] >> nth=1' : '[role="row"][data-href]', 'button:has-text("Modify")'],
-      as: 'protection order editing',
-      dark,
-    },
-    { route: '/app/protection-orders/new', dark },
-  ]),
+    { route: '/app/property' },
+    { route: '/app/property', clicks: [APP_FREE_ROW], as: 'property item' },
+    { route: '/app/property', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'property item editing' },
+    { route: '/app/property/new' },
+    { route: '/app/incidents?q=26-004583', clicks: ['[role="row"][data-href]'], waitFor: 'h3:has-text("Item 1")', as: 'incident property' },
+    { route: '/app/incidents?q=26-004583', clicks: ['[role="row"][data-href]', 'button:has-text("Add property")'], as: 'incident property link' },
+    { route: '/app/cases' },
+    { route: '/app/cases?queue=screening', as: 'cases to screen' },
+    { route: '/app/cases?queue=filing', as: 'cases to file' },
+    { route: '/app/cases?queue=tasks', as: 'my case tasks' },
+    { route: '/app/cases?queue=open', clicks: ['[role="row"][data-href]'], as: 'case' },
+    { route: '/app/cases?queue=approvals', clicks: ['[role="row"][data-href]'], as: 'case awaiting approval' },
+    { route: '/app/protection-orders' },
+    { route: '/app/protection-orders', clicks: ['[role="row"][data-href]'], as: 'protection order' },
+    { route: '/app/protection-orders', clicks: ['[role="row"][data-href]', 'button:has-text("Modify")'], as: 'protection order editing' },
+    { route: '/app/protection-orders/new' },
+  ].map((p) => ({ ...p, bothThemes: true })),
 ];
 
 const pages = process.argv.slice(2).length
-  ? process.argv.slice(2).map((a) => (a.endsWith('#modify') ? { route: a.slice(0, -7), modify: true } : { route: a, admin: a.startsWith('/admin/') }))
+  ? process.argv.slice(2).map((a) => (a.endsWith('#modify') ? { route: a.slice(0, -7), modify: true } : { route: a, admin: a.startsWith('/admin/'), bothThemes: a.startsWith('/app') }))
   : DEFAULT_PAGES;
 const runAdmin = process.env.A11Y_ADMIN !== '0';
 
+const isReact = (route) => route.startsWith('/app');
 const label = (p) => `${p.route}${p.modify ? ' (Modify)' : ''}${p.as ? ` (${p.as})` : ''}${p.dark ? ' (dark)' : ''}`;
 const key = (p) => `${p.route}${p.modify ? '#modify' : ''}${p.as ? `#${p.as.replace(/\s+/g, '-')}` : ''}${p.dark ? '#dark' : ''}`;
 const globToRegex = (g) => new RegExp(`^${g.split('*').map((s) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`);
@@ -163,41 +157,104 @@ async function signInAdmin(viewport) {
     await t.page.fill('input[name="Input.Code"]', totp(key));
     await t.page.click('button:has-text("Turn on two-step sign-in")');
     await t.page.waitForLoadState('load');
-    await t.page.click('text=I\'ve saved my codes');
+    await Promise.all([
+      t.page.waitForURL((u) => !u.pathname.toLowerCase().startsWith('/account/'), { timeout: 10000 }),
+      t.page.click('text=I\'ve saved my codes'),
+    ]);
     await t.page.waitForLoadState('load');
   } else if (at().startsWith('/account/login-mfa')) {
     if (!fs.existsSync(keyFile)) throw new Error(`admin needs a two-step code and ${keyFile} is missing (start the demo with --fresh)`);
     await t.page.fill('input[name="Input.Code"]', totp(fs.readFileSync(keyFile, 'utf8').trim()));
-    await t.page.click('button:has-text("Verify")');
+    await Promise.all([
+      t.page.waitForURL((u) => !u.pathname.toLowerCase().startsWith('/account/'), { timeout: 10000 }),
+      t.page.click('button:has-text("Verify")'),
+    ]);
     await t.page.waitForLoadState('load');
   }
-  await t.page.waitForTimeout(1500);
+  await t.page.waitForTimeout(300);
   if (at().startsWith('/account/')) throw new Error(`admin sign-in stopped at ${at()}`);
   return t;
 }
 
+// Navigate and wait for the page to render, replacing the old fixed 2500ms sleep.
+// React /app/ has no SignalR websocket or polling, so networkidle + h1 settles quickly (~200-400ms).
+// Blazor Server keeps a websocket open, so never wait for networkidle there; wait for load, content,
+// and spinners to clear, plus a short settle for the circuit's initial render.
+async function gotoReady(page, route) {
+  await page.goto(BASE + route, { waitUntil: 'load' });
+  if (isReact(route)) {
+    await page.waitForLoadState('networkidle', { timeout: 6000 }).catch(() => {});
+    await page.locator('main h1, h1').first().waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
+    await page.locator('[role="progressbar"], [aria-busy="true"]').first().waitFor({ state: 'hidden', timeout: 5000 }).catch(() => {});
+    await page.waitForTimeout(100);
+  } else {
+    await page.locator('#main-content, main, h1, h2').first().waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
+    await page.locator('.spinner-border').first().waitFor({ state: 'hidden', timeout: 8000 }).catch(() => {});
+    // Blazor Server connects its SignalR circuit after static prerender; wait briefly so @onclick handlers are live.
+    await page.waitForTimeout(800);
+  }
+}
+
+// Switch color scheme in place; on React pages wait until preferences.ts updates html[data-theme] and any
+// CSS color/background transitions (e.g. Button.module.css var(--transition-fast)) finish before axe reads contrast.
+async function setColorScheme(page, dark, react) {
+  const scheme = dark ? 'dark' : 'light';
+  await page.emulateMedia({ colorScheme: scheme });
+  if (react) {
+    await page.waitForFunction((expected) => document.documentElement.dataset.theme === expected, scheme, { timeout: 3000 }).catch(() => {});
+    await page.evaluate(async () => {
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const finite = document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity);
+      if (finite.length) {
+        await Promise.race([
+          Promise.allSettled(finite.map((a) => a.finished)),
+          new Promise((r) => setTimeout(r, 500)),
+        ]);
+      }
+      await new Promise((r) => requestAnimationFrame(r));
+    });
+  }
+}
+
 // Modify on an approved incident report asks why first (roadmap 1.1 PR 3), in the Blazor page and the React editor
-// alike: give the reason so the crawl reaches the edit form. Does nothing where no dialog opens.
+// alike: give the reason so the crawl reaches the edit form. Races against editing/refusal banners so non-approved
+// records do not stall for 2 seconds waiting for a dialog that will not open.
 async function answerAmendment(page) {
   const react = page.getByRole('dialog', { name: 'Change an approved report?' });
   const blazor = page.locator('.modal:has-text("Change an approved report")');
-  await react.or(blazor).first().waitFor({ timeout: 2000 }).catch(() => {});
+  const settled = page.getByText('You are editing')
+    .or(page.locator('text=Modify mode'))
+    .or(page.locator('button:has-text("Take over the lock")'))
+    .or(page.getByRole('alert'));
+  await react.or(blazor).or(settled).first().waitFor({ timeout: 5000 }).catch(() => {});
   if (await react.isVisible().catch(() => false)) {
     await react.getByRole('textbox').fill('Accessibility crawl');
     await react.getByRole('button', { name: 'Change the report' }).click();
+    await react.waitFor({ state: 'hidden', timeout: 5000 }).catch(() => {});
   } else if (await blazor.isVisible().catch(() => false)) {
     await blazor.locator('textarea').fill('Accessibility crawl');
     await blazor.locator('button:has-text("Change the report")').click();
+    await blazor.waitFor({ state: 'hidden', timeout: 5000 }).catch(() => {});
   }
 }
 
 async function enterModify(t) {
   const btn = t.page.locator('button:has-text("Modify")').first();
+  const modifyBanner = t.page.locator('text=Modify mode').first();
   await btn.waitFor({ state: 'visible', timeout: 10000 });
   await btn.click();
   await answerAmendment(t.page);
-  await t.page.locator('text=Modify mode').first().waitFor({ timeout: 10000 });
-  await t.page.waitForTimeout(800);
+  // If the first click landed during Blazor Server static prerender before SignalR connected, retry once.
+  if (!(await modifyBanner.isVisible().catch(() => false))) {
+    const appeared = await modifyBanner.waitFor({ timeout: 3000 }).then(() => true).catch(() => false);
+    if (!appeared && (await btn.isVisible().catch(() => false))) {
+      await btn.click();
+      await answerAmendment(t.page);
+    }
+  }
+  await modifyBanner.waitFor({ timeout: 10000 });
+  await t.page.locator('.spinner-border').first().waitFor({ state: 'hidden', timeout: 5000 }).catch(() => {});
+  await t.page.waitForTimeout(250);
 }
 
 async function leaveModify(t) {
@@ -205,43 +262,56 @@ async function leaveModify(t) {
   const release = t.page.locator('.record-mode-banner button:has-text("Release")').first();
   if (await release.isVisible().catch(() => false)) {
     await release.click().catch(() => {});
-    await t.page.waitForTimeout(800);
-    // An unsaved-changes prompt: discard, never save, so the crawl leaves the data alone.
+    const modify = t.page.locator('button:has-text("Modify")').first();
     const confirm = t.page.locator('button:text-is("Discard")').first();
-    if (await confirm.isVisible().catch(() => false)) await confirm.click().catch(() => {});
-    await t.page.waitForTimeout(500);
+    await modify.or(confirm).first().waitFor({ timeout: 5000 }).catch(() => {});
+    // An unsaved-changes prompt: discard, never save, so the crawl leaves the data alone.
+    if (await confirm.isVisible().catch(() => false)) {
+      await confirm.click().catch(() => {});
+      await modify.waitFor({ timeout: 5000 }).catch(() => {});
+    }
+    await t.page.waitForTimeout(150);
+  }
+}
+
+async function releaseReactLock(page) {
+  const release = page.locator('button:has-text("Release")').first();
+  if (await release.isVisible().catch(() => false)) {
+    await release.click({ timeout: 5000 }).catch(() => {});
+    // Wait for Release to complete so the next page navigation does not abort the DELETE /lock request.
+    await page.locator('button:has-text("Modify")').first().waitFor({ state: 'visible', timeout: 4000 }).catch(() => {});
   }
 }
 
 // Lock take-over in the React LockBanner, between two visitors (each "Explore the live demo" is its own Supervisor,
 // whom the default LockTakeoverRoles lets take over): a second visitor holds the first free incident, this visitor's
-// Modify is refused and offers the take-over. Checked: the dialog, editing after the take-over, and the former
-// holder's notice once their Save is refused. Nothing is saved; the lock is released at the end.
-async function crawlTakeOver(t, vp, dark, check) {
+// Modify is refused and offers the take-over. Checked in both light and dark themes: the dialog, editing after the
+// take-over, and the former holder's notice once their Save is refused. Nothing is saved; the lock is released at the end.
+async function crawlTakeOver(t, vp, checkBothThemes) {
   const h = await start({ width: vp.width, height: vp.height, login: 'demo' });
   try {
-    await h.page.emulateMedia({ colorScheme: dark ? 'dark' : 'light' });
-    await h.go('/app/incidents', 2500);
+    await setColorScheme(h.page, false, true);
+    await gotoReady(h.page, '/app/incidents');
     await h.page.locator(APP_FREE_ROW).first().click({ timeout: 10000 });
     await h.page.locator('button:has-text("Modify")').first().click({ timeout: 10000 });
     await answerAmendment(h.page);
     await h.page.getByText('You are editing').waitFor({ timeout: 10000 });
-    await t.go(new URL(h.page.url()).pathname, 2500);
+    await gotoReady(t.page, new URL(h.page.url()).pathname);
     await t.page.locator('button:has-text("Modify")').first().click({ timeout: 10000 });
     await answerAmendment(t.page);
     await t.page.locator('button:has-text("Take over the lock")').click({ timeout: 10000 });
     await t.page.getByRole('dialog').waitFor({ timeout: 10000 });
-    await t.page.waitForTimeout(500);
-    await check(t.page, 'dialog');
+    await t.page.waitForTimeout(150);
+    await checkBothThemes(t.page, 'dialog');
     await t.page.keyboard.type('Accessibility crawl');
     await t.page.keyboard.press('Enter');
     await t.page.getByText('You are editing').waitFor({ timeout: 10000 });
-    await check(t.page, 'editing');
+    await checkBothThemes(t.page, 'editing');
     await h.page.locator('button:has-text("Save")').first().click({ timeout: 10000 });
     await h.page.getByText('took over your lock').first().waitFor({ timeout: 10000 });
-    await check(h.page, 'former holder');
+    await checkBothThemes(h.page, 'former holder');
   } finally {
-    await t.page.locator('button:has-text("Release")').first().click({ timeout: 5000 }).catch(() => {});
+    await releaseReactLock(t.page);
     await h.browser.close();
   }
 }
@@ -260,10 +330,18 @@ async function runAxe(page) {
 }
 
 (async () => {
+  const startedAt = Date.now();
   fs.mkdirSync(REPORT_DIR, { recursive: true });
   const baseline = loadBaseline();
   const results = [];
   const crawlErrors = [];
+
+  async function recordAxe(page, p, vp) {
+    const violations = await runAxe(page);
+    results.push({ viewport: vp.name, route: p.route, modify: !!p.modify, as: p.as, key: key(p), path: new URL(page.url()).pathname, violations });
+    const n = violations.reduce((s, v) => s + v.nodes.length, 0);
+    console.log(`${n ? '..' : 'ok'} ${vp.name.padEnd(7)} ${label(p).padEnd(36)} ${n} node(s) in ${violations.length} rule(s)`);
+  }
 
   for (const vp of VIEWPORTS) {
     for (const who of ['visitor', 'admin', 'anon']) {
@@ -279,33 +357,47 @@ async function runAxe(page) {
       }
       for (const p of set) {
         try {
+          const react = isReact(p.route);
           await t.page.emulateMedia({ colorScheme: p.dark ? 'dark' : 'light' });
           if (p.takeOver) {
-            await crawlTakeOver(t, vp, p.dark, async (page, step) => {
-              const q = { ...p, as: `${p.as} ${step}` };
-              const violations = await runAxe(page);
-              results.push({ viewport: vp.name, route: p.route, modify: false, as: q.as, key: key(q), path: new URL(page.url()).pathname, violations });
-              const n = violations.reduce((sum, v) => sum + v.nodes.length, 0);
-              console.log(`${n ? '..' : 'ok'} ${vp.name.padEnd(7)} ${label(q).padEnd(36)} ${n} node(s) in ${violations.length} rule(s)`);
+            await crawlTakeOver(t, vp, async (page, step) => {
+              const base = { ...p, as: `${p.as} ${step}` };
+              await setColorScheme(page, false, true);
+              await recordAxe(page, { ...base, dark: false }, vp);
+              await setColorScheme(page, true, true);
+              await recordAxe(page, { ...base, dark: true }, vp);
+              await setColorScheme(page, false, true);
             });
             continue;
           }
-          await t.go(p.route, 2500);
+          await gotoReady(t.page, p.route);
           if (p.modify) await enterModify(t);
           for (const sel of p.clicks || []) {
             await t.page.locator(sel).first().click({ timeout: 10000 });
             if (sel.includes('Modify')) await answerAmendment(t.page);
-            await t.page.waitForTimeout(1000);
+            if (react) {
+              if (sel.includes('Modify')) await t.page.getByText('You are editing').waitFor({ timeout: 10000 }).catch(() => {});
+              await t.page.waitForLoadState('networkidle', { timeout: 3000 }).catch(() => {});
+              await t.page.waitForTimeout(100);
+            } else {
+              await t.page.locator('.spinner-border').first().waitFor({ state: 'hidden', timeout: 5000 }).catch(() => {});
+              await t.page.waitForTimeout(350);
+            }
           }
           if (p.waitFor) await t.page.locator(p.waitFor).first().waitFor({ timeout: 15000 });
-          const violations = await runAxe(t.page);
-          results.push({ viewport: vp.name, route: p.route, modify: !!p.modify, as: p.as, key: key(p), path: new URL(t.page.url()).pathname, violations });
-          const n = violations.reduce((s, v) => s + v.nodes.length, 0);
-          console.log(`${n ? '..' : 'ok'} ${vp.name.padEnd(7)} ${label(p).padEnd(36)} ${n} node(s) in ${violations.length} rule(s)`);
+          if (p.bothThemes) {
+            await setColorScheme(t.page, false, react);
+            await recordAxe(t.page, { ...p, dark: false }, vp);
+            await setColorScheme(t.page, true, react);
+            await recordAxe(t.page, { ...p, dark: true }, vp);
+            await setColorScheme(t.page, false, react);
+          } else {
+            await recordAxe(t.page, p, vp);
+          }
           if (p.modify) await leaveModify(t);
-          if (p.route.startsWith('/app/') && p.clicks?.some((c) => c.includes('Modify'))) {
+          if (react && p.clicks?.some((c) => c.includes('Modify'))) {
             // Release the React editor's lock too, so the next page and viewport find the record free.
-            await t.page.locator('button:has-text("Release")').first().click({ timeout: 5000 }).catch(() => {});
+            await releaseReactLock(t.page);
           }
         } catch (e) {
           crawlErrors.push(`${vp.name} ${label(p)}: ${e.message.split('\n')[0]}`);
@@ -342,7 +434,8 @@ async function runAxe(page) {
   const report = { base: BASE, generatedAt: new Date().toISOString(), tags: TAGS, viewports: VIEWPORTS, summary: ruleSummary, newSeriousOrCritical: fresh, staleBaselineEntries: stale, crawlErrors, pages: results };
   fs.writeFileSync(path.join(REPORT_DIR, 'report.json'), JSON.stringify(report, null, 2));
 
-  const lines = [`axe-core WCAG 2.1 A/AA crawl of ${BASE} at ${report.generatedAt}`, ''];
+  const elapsedSec = ((Date.now() - startedAt) / 1000).toFixed(1);
+  const lines = [`axe-core WCAG 2.1 A/AA crawl of ${BASE} at ${report.generatedAt} (${results.length} checks in ${elapsedSec}s)`, ''];
   lines.push('Rules (all impacts, all pages and viewports):');
   for (const k of ruleSummary) lines.push(`  ${k.impact.padEnd(8)} ${k.rule.padEnd(28)} ${String(k.nodes).padStart(4)} node(s), ${k.baselined} baselined, on ${k.pages.length} page(s): ${k.help}`);
   if (!ruleSummary.length) lines.push('  none');
