@@ -692,6 +692,7 @@ A React and TypeScript single-page app (decision D0, `Documents/specs/frontend-s
 
 Screens so far (one per line, so two PRs adding different screens merge cleanly):
 
+- Home (`/app/`: for `records.read`, the classic home's welcome, a tile per readable area and the report review queues; the counts, recent activity and the activity map link to the classic page until they have routes, as a count read from a record list would be audited as listing its records, `Documents/specs/web-home.md`).
 - Incidents (`/app/incidents`, the reference list and editor).
 - The Master Location Index (`/app/locations`: list, record, edit under the lock, delete with undo, users' names for the lock holder and the record's authors, other agencies' picklist labels, the Google map where the jurisdiction has a key, and new with a search for the address first, `Documents/specs/web-locations.md`).
 - The Master Name Index (`/app/names`: search, the profile, edit and delete under the lock with the record version, and `/app/names/new` with live possible matches and the server's duplicate check; other areas add a section to the profile through `web/src/features/names/profileSections.tsx`; profile items, mugshots, merging and the licence scan are still on the classic page, `Documents/specs/web-names.md`).

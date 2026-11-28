@@ -73,6 +73,7 @@ const DEFAULT_PAGES = [
   // light, then dark, because each token set has its own contrast.
   ...[false, true].flatMap((dark) => [
     { route: '/app/sign-in', who: 'anon', dark },
+    { route: '/app/', as: 'home', dark },
     { route: '/app/incidents', dark },
     { route: '/app/incidents', clicks: [APP_FREE_ROW], as: 'incident', dark },
     { route: '/app/incidents', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'incident editing', dark },

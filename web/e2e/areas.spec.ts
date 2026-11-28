@@ -1,13 +1,15 @@
-// The shell's landing and "Page not found" (layout/areas.ts): /app lands on the first screen the user can read, and
-// an address that is no screen says so, with one main landmark and a link to that landing.
+// The shell's landing and "Page not found" (layout/areas.ts): /app is the home page for a role the menu offers it to
+// (records.read), and otherwise lands on the first screen the user can read; an address that is no screen says so,
+// with one main landmark and a link to that landing.
 import { expect, test } from './test';
 import { setModule, signInAsAdmin, signInAsVisitor, watchForErrors } from './helpers';
 
-test('/app lands on the first screen the user can read', async ({ page }) => {
+test('/app is the home page for a role with records.read', async ({ page }) => {
   const noErrors = watchForErrors(page);
   await signInAsVisitor(page);
   await page.goto('/app/');
-  await expect(page).toHaveURL(/\/app\/incidents/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible();
+  await expect(page).toHaveURL(/\/app\/$/);
   noErrors();
 });
 
@@ -19,8 +21,8 @@ test('an address that is no screen says so, with one main landmark and a link to
   await page.goto('/app/no-such-screen');
   await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
   await expect(page.getByRole('main')).toHaveCount(1);
-  await page.getByRole('link', { name: 'Go to incidents' }).click();
-  await expect(page).toHaveURL(/\/app\/incidents/);
+  await page.getByRole('link', { name: 'Go to home' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible();
   noErrors();
 });
 
@@ -62,6 +64,10 @@ test('a module the agency switched off says so on its screens, and the menu leav
     }
     await page.setViewportSize({ width: 1280, height: 800 });
     await expect(arrestsEntry).toHaveCount(0);
+    // Nor does the home page show it: no tile, no count.
+    await page.goto('/app/');
+    await expect(page.getByRole('heading', { level: 3, name: 'Incidents' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 3, name: 'Arrests' })).toHaveCount(0);
     // An address that is no screen is still "Page not found".
     await page.goto('/app/no-such-screen');
     await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
