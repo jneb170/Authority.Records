@@ -59,10 +59,12 @@ jobs:
             echo "server=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          changed="$(git diff --no-renames --name-only HEAD^1 HEAD)"
-          printf '%s\n' "$changed"
+          changed_file="$(mktemp)"
+          trap 'rm -f "$changed_file"' EXIT
+          git diff --no-renames --name-only HEAD^1 HEAD > "$changed_file"
+          cat "$changed_file"
           SKIP_RE='^(web/|\.claude/|\.agents/|\.github/copilot-instructions\.md$|Documents/(specs/|frontend-prototypes/|TexasCitation/|[^/]+\.(csv|pdf)$))|\.md$'
-          if printf '%s\n' "$changed" | grep -vE "$SKIP_RE" | grep -q .; then
+          if [ ! -s "$changed_file" ] || [ -n "$(grep -vE "$SKIP_RE" "$changed_file" || true)" ]; then
             echo "server=true" >> "$GITHUB_OUTPUT"
           else
             echo "Only web/, docs, assistant config or Markdown files changed: the smoke is skipped."

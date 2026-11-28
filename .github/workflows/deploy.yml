@@ -9,9 +9,11 @@ on:
     branches: [ main, master ]
   workflow_dispatch:   # allow manual trigger from GitHub UI
 
-# Cancel superseded PR runs immediately; never cancel pushes to master so deploys finish in order.
+# Cancel superseded PR runs immediately; give each push/workflow_dispatch its own group
+# so a docs-only push can never evict a queued code push before it is built and tested.
+# Production deploys themselves are serialized by the `deploy` job's `production-deploy` group.
 concurrency:
-  group: deploy-${{ github.event.pull_request.number || github.ref }}
+  group: deploy-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -51,14 +53,20 @@ jobs:
             echo "deploy=true" >> "$GITHUB_OUTPUT"
           }
 
+          # Write file lists to temp files so grep never reads from a pipe (avoiding SIGPIPE
+          # exit 141 under `set -o pipefail` on large diffs exceeding the 64 KB pipe buffer).
+          changed_file="$(mktemp)"
+          non_docs_file="$(mktemp)"
+          trap 'rm -f "$changed_file" "$non_docs_file"' EXIT
+
           if [ "$EVENT" = "pull_request" ]; then
-            changed="$(git diff --no-renames --name-only HEAD^1 HEAD)"
+            git diff --no-renames --name-only HEAD^1 HEAD > "$changed_file"
           elif [ "$EVENT" = "push" ] && [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ]; then
             if ! git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
               git fetch --no-tags --depth=50 origin "$BEFORE" || true
             fi
             if git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
-              changed="$(git diff --no-renames --name-only "$BEFORE" HEAD)"
+              git diff --no-renames --name-only "$BEFORE" HEAD > "$changed_file"
             else
               echo "Base commit $BEFORE not available; running all jobs."
               run_all
@@ -70,20 +78,22 @@ jobs:
             exit 0
           fi
 
-          if [ -z "$changed" ]; then
+          if [ ! -s "$changed_file" ]; then
             echo "No changed files detected; running all jobs (fail-safe)."
             run_all
             exit 0
           fi
 
-          printf 'Changed files:\n%s\n' "$changed"
+          echo "Changed files:"
+          cat "$changed_file"
 
           # Non-runtime docs and assistant config. Note: Documents/charges.*.json and Documents/dps/**
           # are shipped into the app (Dockerfile / Modules.Records.UI.csproj) and are intentionally NOT excluded.
           DOCS_RE='^(\.claude/|\.agents/|\.github/copilot-instructions\.md$|Documents/(specs/|frontend-prototypes/|TexasCitation/|[^/]+\.(csv|pdf)$))|\.md$'
-          non_docs="$(printf '%s\n' "$changed" | grep -vE "$DOCS_RE" || true)"
+          OTHER_WORKFLOWS_RE='^\.github/workflows/(a11y|postgres-smoke|demo-check|demo-reset|deploy-script)\.yml$'
+          grep -vE "$DOCS_RE" "$changed_file" > "$non_docs_file" || true
 
-          if [ -z "$non_docs" ]; then
+          if [ ! -s "$non_docs_file" ]; then
             echo "Docs/assistant-config only: skipping builds and deploy."
             echo "dotnet=false" >> "$GITHUB_OUTPUT"
             echo "web=false" >> "$GITHUB_OUTPUT"
@@ -91,22 +101,23 @@ jobs:
             exit 0
           fi
 
-          # .NET tests read web/openapi/v1.json (OpenApiSnapshotTests), so only non-openapi web/ files skip .NET.
-          if printf '%s\n' "$non_docs" | grep -qE '^web/openapi/' || printf '%s\n' "$non_docs" | grep -vE '^web/' | grep -q .; then
+          # .NET tests read web/openapi/v1.json (OpenApiSnapshotTests), so only non-openapi web/ files
+          # and unrelated workflow files skip Build & Test.
+          if grep -qE '^web/openapi/' "$non_docs_file" || [ -n "$(grep -vE "^web/|${OTHER_WORKFLOWS_RE}" "$non_docs_file" || true)" ]; then
             echo "dotnet=true" >> "$GITHUB_OUTPUT"
           else
-            echo "Only web/ (excluding web/openapi/) changed: skipping Build & Test."
+            echo "Only web/ (excluding web/openapi/) or non-deploy workflows changed: skipping Build & Test."
             echo "dotnet=false" >> "$GITHUB_OUTPUT"
           fi
 
-          if printf '%s\n' "$non_docs" | grep -qE '^(web/|Dockerfile$|\.github/workflows/deploy\.yml$)'; then
+          if grep -qE '^(web/|Dockerfile$|\.github/workflows/deploy\.yml$)' "$non_docs_file"; then
             echo "web=true" >> "$GITHUB_OUTPUT"
           else
             echo "No web/, Dockerfile or deploy.yml changes: skipping Front end."
             echo "web=false" >> "$GITHUB_OUTPUT"
           fi
 
-          if printf '%s\n' "$non_docs" | grep -vE '^\.github/workflows/(a11y|postgres-smoke|demo-check|demo-reset|deploy-script)\.yml$' | grep -q .; then
+          if [ -n "$(grep -vE "$OTHER_WORKFLOWS_RE" "$non_docs_file" || true)" ]; then
             echo "deploy=true" >> "$GITHUB_OUTPUT"
           else
             echo "Only non-deploy workflows changed: skipping Publish Image and Deploy."

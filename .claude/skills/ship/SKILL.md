@@ -3,7 +3,7 @@ name: ship
 description: Take a feature from request to merge-ready PR in one go - implement it, build and test, self-review, run independent review rounds locally, then push once, open the PR, watch CI and fix any failures until clean (and merge only when asked). Use when the user types /ship, or asks to "ship", "build and PR", "take this all the way to merge" or otherwise wants the feature, review, PR, and CI loop run without check-ins.
 ---
 
-# Ship a feature: implement → PR → independent review → fix → merge
+# Ship a feature: implement → independent review → PR → CI → merge
 
 The user invokes this as `/ship <what to build> [--auto-merge]`. The goal is that the
 user's only touch points are the request itself and, unless `--auto-merge` was given,
@@ -90,8 +90,10 @@ fixes don't trigger repeated CI builds (especially the ~20-minute `Accessibility
      made, follow-ups, migrations and their effect on the seeded demo data).
 4. If any findings were **declined** during local review, post them as one PR review
    (`event: "COMMENT"`, body starting with `"Independent review (agent)"`) on the pushed
-   head commit with your reply explaining why each was declined, and **leave those
-   threads unresolved** for the user to read and resolve.
+   head commit: attach each on-diff finding as an **inline comment** on its line in the
+   diff (with the rationale for declining in the comment or as a reply on that thread),
+   list any off-diff declined findings in the review body, and **leave every declined
+   thread unresolved** for the user to read and resolve.
 5. Subscribe to the PR's activity (`subscribe_pr_activity`, or watch CI runs via `gh`) so
    CI results arrive as events.
 
@@ -192,20 +194,26 @@ open** when, in addition, no thread is unresolved.
 
 ## 6. Finish
 
-1. If the PR is still a draft, mark it ready for review (`update_pull_request` with `draft: false`, or `gh pr ready <pr>`) and wait for `Accessibility crawl` (which `a11y.yml` triggers on `ready_for_review`) to finish green.
+1. If the PR is still a draft, mark it ready for review (`update_pull_request` with
+   `draft: false`, or `gh pr ready <pr>`). Because `a11y.yml` skips `Accessibility crawl`
+   on drafts (leaving a stale `Skipped` check until the `ready_for_review` run registers),
+   wait until the newly triggered `ready_for_review` `Accessibility` run has registered on
+   the head commit before checking mergeability, enabling auto-merge, or merging. Wait for
+   it to pass unless enabling auto-merge below.
 2. If the user passed `--auto-merge`:
    - Merge only when the PR is clean with nothing open **and** at least one round of the
      independent review returned. If threads are still open (declined, or from a review
      the skill does not act on) or no round returned, do not merge: stop and ask,
      listing those threads or saying that no review took place.
-   - Otherwise, if the PR can merge now (checks passed, mergeable), merge it with
-     `merge_pull_request` using the `merge` method; the repo merges with merge commits.
-     Do not try to enable auto-merge on a PR that can already merge: GitHub refuses that
-     with "Pull request is in clean status".
-   - If checks are still pending (for example re-triggered by marking the PR ready),
-     enable auto-merge with the merge-commit method so GitHub merges once they pass. If
-     enabling fails because auto-merge is off in the repository settings, tell the user
-     and point them to the setup section below.
+   - Otherwise, if all required checks for the ready PR have passed (never relying on a
+     draft's stale `Skipped` `Accessibility crawl` run) and the PR can merge now, merge it
+     with `merge_pull_request` / `gh pr merge --merge` (the repo merges with merge
+     commits). Do not try to enable auto-merge on a PR that can already merge: GitHub
+     refuses that with "Pull request is in clean status".
+   - If checks are still pending (for example the newly registered `ready_for_review`
+     `Accessibility crawl` run), enable auto-merge with the merge-commit method so GitHub
+     merges once they pass. If enabling fails because auto-merge is off in the repository
+     settings, tell the user and point them to the setup section below.
 3. Otherwise stop and report: PR link, what was built, each round of the independent
    review and what it changed or declined, open threads the user should read, test
    results, and anything the user should look at before merging.
