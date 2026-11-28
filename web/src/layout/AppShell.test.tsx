@@ -11,7 +11,8 @@ import {
 } from '@tanstack/react-router';
 import { render, screen, within } from '@testing-library/react';
 import { vi } from 'vitest';
-import type { CurrentUser } from '../auth/session';
+import { agencySettingsQuery } from '../api/agency';
+import { sessionQuery, signInOptionsQuery, type CurrentUser } from '../auth/session';
 
 vi.mock('../theme/preferences', () => ({
   usePreferences: () => ({ theme: 'system', density: 'standard' }),
@@ -36,8 +37,8 @@ function mountAt(initialPath: string) {
     basepath: '/app',
     history: createMemoryHistory({ initialEntries: [initialPath] }),
   });
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  client.setQueryData(['session'], {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  client.setQueryData(sessionQuery.queryKey, {
     userId: 'u',
     displayName: 'Demo Visitor',
     email: 'demo@example.com',
@@ -46,8 +47,8 @@ function mountAt(initialPath: string) {
     isDemoUser: false,
     switchedOffModules: [],
   } as unknown as CurrentUser);
-  client.setQueryData(['agency', 'settings'], { agencyName: 'Demo PD' });
-  client.setQueryData(['auth', 'options'], { demoSignIn: false });
+  client.setQueryData(agencySettingsQuery.queryKey, { agencyName: 'Demo PD' } as never);
+  client.setQueryData(signInOptionsQuery.queryKey, { demoSignIn: false } as never);
   render(
     <QueryClientProvider client={client}>
       <RouterProvider router={router} />
@@ -58,6 +59,14 @@ function mountAt(initialPath: string) {
 describe('AppShell navigation current-page indicator', () => {
   it('marks Home current on /app/ and clears it on another screen', async () => {
     mountAt('/app/');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Home' })).toBeInTheDocument();
+    const nav = screen.getByRole('navigation', { name: 'Primary' });
+    expect(within(nav).getByRole('link', { name: 'Home' })).toHaveAttribute('aria-current', 'page');
+    expect(within(nav).getByRole('link', { name: 'Names' })).not.toHaveAttribute('aria-current', 'page');
+  });
+
+  it('keeps Home marked current when /app/ has query parameters', async () => {
+    mountAt('/app/?ref=bookmark');
     expect(await screen.findByRole('heading', { level: 1, name: 'Home' })).toBeInTheDocument();
     const nav = screen.getByRole('navigation', { name: 'Primary' });
     expect(within(nav).getByRole('link', { name: 'Home' })).toHaveAttribute('aria-current', 'page');

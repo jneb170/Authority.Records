@@ -112,7 +112,7 @@ function AppNavLink({ to, children }: { to: string; children: ReactNode }) {
     <Link
       to={to}
       className={frameStyles.navLink}
-      activeOptions={to === '/' ? { exact: true } : undefined}
+      activeOptions={to === '/' ? { exact: true, includeSearch: false } : undefined}
       activeProps={{ 'aria-current': 'page' }}
       onClick={close}
     >

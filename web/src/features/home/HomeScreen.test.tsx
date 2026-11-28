@@ -40,23 +40,26 @@ vi.mock('../../api/agency', () => ({
   useAgencySettings: () => ({ data: { timeZoneId: 'America/Chicago', timeDisplayFormat: '24h' }, error: null }),
 }));
 const page = (items: unknown[]) => ({ items, totalCount: items.length, pageNumber: 1, pageSize: 10 });
-vi.mock('./api', async (original) => ({
-  ...(await original<typeof import('./api')>()),
-  awaitingReviewQuery: {
-    queryKey: ['awaiting'],
-    queryFn: () => {
-      asked.push('awaiting');
-      return failAwaiting ? Promise.reject(new Error('down')) : Promise.resolve(page(awaiting));
+vi.mock('./api', async (original) => {
+  const actual = await original<typeof import('./api')>();
+  return {
+    ...actual,
+    awaitingReviewQuery: {
+      ...actual.awaitingReviewQuery,
+      queryFn: () => {
+        asked.push('awaiting');
+        return failAwaiting ? Promise.reject(new Error('down')) : Promise.resolve(page(awaiting));
+      },
     },
-  },
-  returnedToMeQuery: {
-    queryKey: ['returned'],
-    queryFn: () => {
-      asked.push('returned');
-      return Promise.resolve(page(returned));
+    returnedToMeQuery: {
+      ...actual.returnedToMeQuery,
+      queryFn: () => {
+        asked.push('returned');
+        return Promise.resolve(page(returned));
+      },
     },
-  },
-}));
+  };
+});
 
 const { HomeScreen } = await import('./HomeScreen');
 
@@ -215,5 +218,37 @@ describe('the home page', () => {
     expect(
       screen.getByText(/The counts of arrests, new in the past 7 days, are on the classic home page for now\./),
     ).toBeInTheDocument();
+  });
+
+  it('re-reads both review queues when the user returns to Home, even while the cache is still fresh', async () => {
+    awaiting = [report(1)];
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } });
+    const first = render(
+      <QueryClientProvider client={client}>
+        <HomeScreen />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText('26-000001')).toBeInTheDocument();
+    expect(asked.sort()).toEqual(['awaiting', 'returned']);
+
+    first.unmount();
+    asked.length = 0;
+    awaiting = [];
+    returned = [
+      report(4, {
+        returnComments: 'Missing witness',
+        returnedByName: 'Sgt. Ortiz',
+        returnedAtUtc: '2026-11-27T16:00:00Z',
+      }),
+    ];
+
+    render(
+      <QueryClientProvider client={client}>
+        <HomeScreen />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText('Missing witness')).toBeInTheDocument();
+    expect(screen.queryByText('26-000001')).toBeNull();
+    expect(asked.sort()).toEqual(['awaiting', 'returned']);
   });
 });

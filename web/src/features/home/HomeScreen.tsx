@@ -23,6 +23,7 @@ const classicHome = '/';
 
 /** Today in the agency's zone, as the classic page's header: "Friday, November 27, 2026". */
 function todayIn(timeZone: string | undefined): string {
+  if (!timeZone) return '';
   try {
     return new Intl.DateTimeFormat('en-US', {
       weekday: 'long',
