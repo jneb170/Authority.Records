@@ -103,11 +103,17 @@ function readableTypes(user: CurrentUser): string {
 function Counts({ user }: { user: CurrentUser }) {
   const types = readableTypes(user);
   if (!types) return null;
+  const statusParts = [
+    hasPermission(user, Permissions.incidentRead) && 'open',
+    hasPermission(user, Permissions.citationRead) && 'needing correction',
+  ].filter(Boolean);
+  const detail =
+    statusParts.length > 0 ? `new in the past 7 days and ${statusParts.join(' or ')} now` : 'new in the past 7 days';
   return (
     <ClassicOnly
       title="Current records"
       kicker="Shift summary"
-      text={`The counts of ${types}, new in the past 7 days and open or needing correction now, are on the classic home page for now.`}
+      text={`The counts of ${types}, ${detail}, are on the classic home page for now.`}
     />
   );
 }

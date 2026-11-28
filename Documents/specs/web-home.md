@@ -48,4 +48,4 @@ When each has a route, its section replaces the classic link.
 
 ## Progress
 
-- [ ] PR 1. The home page as above.
+- [x] PR 1. The home page as above.

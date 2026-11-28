@@ -161,13 +161,20 @@ describe('the home page', () => {
 
     // In the agency's zone: 15:00 UTC is 09:00 in Chicago.
     expect(within(awaitingTable).getAllByText(/09:00/).length).toBeGreaterThan(0);
+  });
 
-    // An author who may not approve is not asked for the awaiting queue (the route would refuse).
-    asked.length = 0;
+  it('does not ask an author who may not approve for the reports awaiting review', async () => {
+    returned = [
+      report(3, {
+        returnComments: 'Add the victim',
+        returnedByName: 'Sgt. Ortiz',
+        returnedAtUtc: '2026-11-27T16:00:00Z',
+      }),
+    ];
     permissions = ['records.read', 'incident.read', 'incident.write'];
     mount();
-    await screen.findAllByRole('grid', { name: 'Reports returned to me' });
-    expect(asked).not.toContain('awaiting');
+    await screen.findByRole('grid', { name: 'Reports returned to me' });
+    expect(asked).toEqual(['returned']);
   });
 
   it('does not ask a reviewer who may not write for the reports returned to them', async () => {
@@ -200,5 +207,13 @@ describe('the home page', () => {
         'href',
         '/',
       );
+  });
+
+  it('mentions only the 7-day counts when the user can read arrests alone', () => {
+    permissions = ['records.read', 'arrest.read'];
+    mount();
+    expect(
+      screen.getByText(/The counts of arrests, new in the past 7 days, are on the classic home page for now\./),
+    ).toBeInTheDocument();
   });
 });
