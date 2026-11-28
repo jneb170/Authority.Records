@@ -4,16 +4,17 @@
 //   scripts/run-local-demo.sh --fresh
 //   node scripts/demo-browser/a11y.js                    # or pass routes: node a11y.js /names/create
 //
-// Signs in as a demo visitor (Supervisor) and checks the main pages at 1280x800 and 390x844,
-// including the create forms and each record's edit form in Modify mode. Admin-only pages are
-// checked as admin@demo.authorityrecords.dev (password DEMO_ADMIN_PASSWORD, default
+// Signs in as a demo visitor (Supervisor) and checks the main pages at 1280x800 (desktop) and
+// 390x844 (phone), including the create forms and each record's edit form in Modify mode. Set
+// A11Y_VIEWPORTS=desktop or phone (comma-separated) to crawl a subset of viewports. Admin-only
+// pages are checked as admin@demo.authorityrecords.dev (password DEMO_ADMIN_PASSWORD, default
 // Local-Admin-1!); set A11Y_ADMIN=0 to skip them. When two-step sign-in is on, a fresh admin
 // is enrolled with a TOTP key that is kept in $DEMO_WORK_DIR/a11y/admin-totp-key.txt for later runs.
 //
 // Writes $DEMO_WORK_DIR/a11y/report.json and report.txt (A11Y_REPORT_DIR overrides) and exits 1
 // when a serious or critical violation is not covered by a11y-baseline.json. Minor and moderate
 // findings are reported but don't fail the run. Baseline entries that no longer match anything
-// are listed as stale so the file can be tightened.
+// are listed as stale on full (all-viewport) runs so the file can be tightened.
 //
 // Baseline entries: { "rule": "<axe rule id>", "route": "<page pattern, * wildcard>",
 //   "target": "<optional substring of the node's CSS selector>", "reason": "<why it is accepted>" }.
@@ -36,7 +37,25 @@ const REPORT_DIR = process.env.A11Y_REPORT_DIR || path.join(WORK, 'a11y');
 const BASELINE_FILE = process.env.A11Y_BASELINE || path.join(__dirname, 'a11y-baseline.json');
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
 const FAILING = new Set(['serious', 'critical']);
-const VIEWPORTS = [{ name: 'desktop', width: 1280, height: 800 }, { name: 'phone', width: 390, height: 844 }];
+const ALL_VIEWPORTS = [{ name: 'desktop', width: 1280, height: 800 }, { name: 'phone', width: 390, height: 844 }];
+const VIEWPORTS = (() => {
+  if (process.env.A11Y_VIEWPORTS === undefined || process.env.A11Y_VIEWPORTS.trim() === '') return ALL_VIEWPORTS;
+  const seen = new Set();
+  const selected = [];
+  for (const raw of process.env.A11Y_VIEWPORTS.split(',')) {
+    const name = raw.trim();
+    if (!name || seen.has(name)) continue;
+    const vp = ALL_VIEWPORTS.find((v) => v.name === name);
+    if (!vp) { console.error(`Unknown viewport in A11Y_VIEWPORTS: ${name}`); process.exit(2); }
+    seen.add(name);
+    selected.push(vp);
+  }
+  if (selected.length === 0) {
+    console.error(`No valid viewports in A11Y_VIEWPORTS: ${JSON.stringify(process.env.A11Y_VIEWPORTS)}`);
+    process.exit(2);
+  }
+  return selected;
+})();
 
 // { route, modify?: true, admin?: true, who?: 'anon', clicks?: [selector...], waitFor?: selector, as?: 'label' }.
 // clicks open a dialog or inline form before the check, and waitFor holds the check until that selector shows;
@@ -180,21 +199,22 @@ async function signInAdmin(viewport) {
 // fetches to finish. Playwright's `waitForLoadState('networkidle')` fires only once per full document
 // load and returns immediately on subsequent client-side TanStack Router navigations.
 function trackNetwork(page) {
-  let inflight = 0;
+  const active = new Set();
   let lastQuiet = Date.now();
   const isTracked = (req) => !req.url().includes('/_blazor');
-  page.on('request', (req) => { if (isTracked(req)) inflight++; });
+  page.on('request', (req) => {
+    if (req.isNavigationRequest() && req.frame() === page.mainFrame()) active.clear();
+    if (isTracked(req)) active.add(req);
+  });
   const done = (req) => {
-    if (!isTracked(req)) return;
-    inflight = Math.max(0, inflight - 1);
-    if (inflight === 0) lastQuiet = Date.now();
+    if (active.delete(req) && active.size === 0) lastQuiet = Date.now();
   };
   page.on('requestfinished', done);
   page.on('requestfailed', done);
   return async (timeout = 5000, quietMs = 150) => {
     const deadline = Date.now() + timeout;
     while (Date.now() < deadline) {
-      if (inflight === 0 && Date.now() - lastQuiet >= quietMs) return;
+      if (active.size === 0 && Date.now() - lastQuiet >= quietMs) return;
       await page.waitForTimeout(30);
     }
   };
@@ -471,7 +491,9 @@ async function runAxe(page) {
       }
     }
   }
-  const stale = baseline.filter((b) => b.hits === 0).map(({ rule, route, target, reason }) => ({ rule, route, target, reason }));
+  const stale = VIEWPORTS.length === ALL_VIEWPORTS.length
+    ? baseline.filter((b) => b.hits === 0).map(({ rule, route, target, reason }) => ({ rule, route, target, reason }))
+    : [];
 
   // Totals by rule across all pages and viewports.
   const byRule = {};
