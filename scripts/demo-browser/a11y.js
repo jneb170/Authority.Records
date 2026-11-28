@@ -226,10 +226,11 @@ async function gotoReady(page, route, waitForIdle) {
   } else {
     const hasBlazor = await page.locator('script[src*="blazor.server.js"]').count().catch(() => 0);
     if (hasBlazor > 0) await negotiate;
-    await page.locator('#main-content, main, h1, h2').first().waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
-    await page.locator('.spinner-border').first().waitFor({ state: 'hidden', timeout: 8000 }).catch(() => {});
-    // Give the SignalR circuit a short window after negotiate to finish interactive initialization.
+    // Give the SignalR circuit a short window after negotiate to open and start interactive initialization,
+    // then wait for any interactive loading spinner to clear before returning.
     await page.waitForTimeout(hasBlazor > 0 ? 500 : 150);
+    await page.locator('.spinner-border').first().waitFor({ state: 'hidden', timeout: 8000 }).catch(() => {});
+    await page.locator('#main-content, main, h1, h2').first().waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
   }
 }
 
