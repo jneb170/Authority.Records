@@ -61,10 +61,11 @@ jobs:
           fi
           changed="$(git diff --no-renames --name-only HEAD^1 HEAD)"
           printf '%s\n' "$changed"
-          if printf '%s\n' "$changed" | grep -vE '^(web/|Documents/|\.claude/)|\.md$' | grep -q .; then
+          SKIP_RE='^(web/|\.claude/|\.agents/|\.github/copilot-instructions\.md$|Documents/(specs/|frontend-prototypes/|TexasCitation/|[^/]+\.(csv|pdf)$))|\.md$'
+          if printf '%s\n' "$changed" | grep -vE "$SKIP_RE" | grep -q .; then
             echo "server=true" >> "$GITHUB_OUTPUT"
           else
-            echo "Only web/, Documents/, .claude/ or Markdown files changed: the smoke is skipped."
+            echo "Only web/, docs, assistant config or Markdown files changed: the smoke is skipped."
             echo "server=false" >> "$GITHUB_OUTPUT"
           fi
 

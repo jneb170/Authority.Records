@@ -9,15 +9,117 @@ on:
     branches: [ main, master ]
   workflow_dispatch:   # allow manual trigger from GitHub UI
 
+# Cancel superseded PR runs immediately; never cancel pushes to master so deploys finish in order.
+concurrency:
+  group: deploy-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   DOTNET_VERSION: '10.0.x'
 
 jobs:
   # ─────────────────────────────────────────────
+  # Job 0 – Classify changed paths so docs-only pushes skip builds and deploys,
+  # web-only PRs skip .NET tests, and server-only PRs skip Front end.
+  # Uses job-level `if:` (not `paths-ignore`) so required checks report Skipped
+  # rather than staying pending forever.
+  # ─────────────────────────────────────────────
+  changes:
+    name: Changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      dotnet: ${{ steps.diff.outputs.dotnet }}
+      web: ${{ steps.diff.outputs.web }}
+      deploy: ${{ steps.diff.outputs.deploy }}
+    steps:
+      - uses: actions/checkout@v7
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        with:
+          fetch-depth: 2
+
+      - name: Classify changed files
+        id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          run_all() {
+            echo "dotnet=true" >> "$GITHUB_OUTPUT"
+            echo "web=true" >> "$GITHUB_OUTPUT"
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          }
+
+          if [ "$EVENT" = "pull_request" ]; then
+            changed="$(git diff --no-renames --name-only HEAD^1 HEAD)"
+          elif [ "$EVENT" = "push" ] && [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ]; then
+            if ! git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+              git fetch --no-tags --depth=50 origin "$BEFORE" || true
+            fi
+            if git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+              changed="$(git diff --no-renames --name-only "$BEFORE" HEAD)"
+            else
+              echo "Base commit $BEFORE not available; running all jobs."
+              run_all
+              exit 0
+            fi
+          else
+            # workflow_dispatch or initial push: run everything.
+            run_all
+            exit 0
+          fi
+
+          if [ -z "$changed" ]; then
+            echo "No changed files detected; running all jobs (fail-safe)."
+            run_all
+            exit 0
+          fi
+
+          printf 'Changed files:\n%s\n' "$changed"
+
+          # Non-runtime docs and assistant config. Note: Documents/charges.*.json and Documents/dps/**
+          # are shipped into the app (Dockerfile / Modules.Records.UI.csproj) and are intentionally NOT excluded.
+          DOCS_RE='^(\.claude/|\.agents/|\.github/copilot-instructions\.md$|Documents/(specs/|frontend-prototypes/|TexasCitation/|[^/]+\.(csv|pdf)$))|\.md$'
+          non_docs="$(printf '%s\n' "$changed" | grep -vE "$DOCS_RE" || true)"
+
+          if [ -z "$non_docs" ]; then
+            echo "Docs/assistant-config only: skipping builds and deploy."
+            echo "dotnet=false" >> "$GITHUB_OUTPUT"
+            echo "web=false" >> "$GITHUB_OUTPUT"
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # .NET tests read web/openapi/v1.json (OpenApiSnapshotTests), so only non-openapi web/ files skip .NET.
+          if printf '%s\n' "$non_docs" | grep -qE '^web/openapi/' || printf '%s\n' "$non_docs" | grep -vE '^web/' | grep -q .; then
+            echo "dotnet=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Only web/ (excluding web/openapi/) changed: skipping Build & Test."
+            echo "dotnet=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          if printf '%s\n' "$non_docs" | grep -qE '^(web/|Dockerfile$|\.github/workflows/deploy\.yml$)'; then
+            echo "web=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No web/, Dockerfile or deploy.yml changes: skipping Front end."
+            echo "web=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          if printf '%s\n' "$non_docs" | grep -vE '^\.github/workflows/(a11y|postgres-smoke|demo-check|demo-reset|deploy-script)\.yml$' | grep -q .; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Only non-deploy workflows changed: skipping Publish Image and Deploy."
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  # ─────────────────────────────────────────────
   # Job 1 – Build & unit test
   # ─────────────────────────────────────────────
   build-and-test:
     name: Build & Test
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.dotnet != 'false' }}
     runs-on: ubuntu-latest
 
     steps:
@@ -59,6 +161,8 @@ jobs:
   # ─────────────────────────────────────────────
   front-end:
     name: Front end
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.web != 'false' }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -98,8 +202,16 @@ jobs:
   publish-image:
     name: Publish Image
     runs-on: ubuntu-latest
-    needs: [build-and-test, front-end]
-    if: github.event_name != 'pull_request'
+    needs: [changes, build-and-test, front-end]
+    # Explicit result checks are needed because GitHub's default success() skips downstream
+    # jobs when either build-and-test or front-end is legitimately skipped by the changes gate.
+    if: >-
+      !cancelled()
+      && github.event_name != 'pull_request'
+      && needs.changes.result == 'success'
+      && needs.changes.outputs.deploy != 'false'
+      && (needs.build-and-test.result == 'success' || needs.build-and-test.result == 'skipped')
+      && (needs.front-end.result == 'success' || needs.front-end.result == 'skipped')
     permissions:
       contents: read
       packages: write
