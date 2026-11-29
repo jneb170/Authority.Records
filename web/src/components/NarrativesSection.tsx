@@ -493,6 +493,8 @@ function NarrativeEditor({
   // A save refused as stale whose narrative, read again, still has the text the typing began from: said, and saved again
   // by the user, with the text kept.
   const [notYetSaved, setNotYetSaved] = useState(false);
+  // The narrative's own read answered 404: deleted meanwhile, said here even before the owner's list shows it gone.
+  const [deletedHere, setDeletedHere] = useState(false);
   const dirty = values.title !== saved.title || values.content !== saved.content;
   // Whether the user has typed here: until then a fresh read may replace what the editor shows.
   const typed = useRef(false);
@@ -516,13 +518,19 @@ function NarrativeEditor({
    * What a read of the narrative is, against the text on screen began from: `same` (that text: nobody's change to
    * keep), `behind` (a text this editor's own save replaced: a copy not yet caught up), or `newer` (someone else's).
    */
+  // The newer version on offer, for the reads that answer after it was set (the state an async step began with may be
+  // older).
+  const newerOnOffer = useRef(newer);
+  useEffect(() => {
+    newerOnOffer.current = newer;
+  }, [newer]);
   const compareRead = (read: NarrativeValues): 'same' | 'behind' | 'newer' =>
     sameText(read, baseText.current)
       ? 'same'
       : replacedByOwnSaves.current.some((t) => sameText(read, t))
         ? 'behind'
         : 'newer';
-  const messageId = (which: 'newer' | 'not-saved') => `narrative-${narrative.id}-${which}`;
+  const messageId = (which: 'newer' | 'not-saved' | 'gone') => `narrative-${narrative.id}-${which}`;
   const titleFieldId = `narrative-${narrative.id}-title`;
   useEffect(() => {
     document.getElementById(titleFieldId)?.focus();
@@ -583,9 +591,10 @@ function NarrativeEditor({
         setNewer({ ...latest, version: fresh.version });
         setSaved(latest);
         setNotYetSaved(false);
-      } else if (read === 'same') {
+      } else if (read === 'same' && !newerOnOffer.current) {
         // The same text the typing began from: nobody's change to keep. The version is the narrative's own read's,
-        // which the list's may not have been.
+        // which the list's may not have been. Not while a newer version is on offer: this read is then a copy not
+        // caught up, and the offer stands.
         baseVersion.current = fresh.version;
       }
       // `behind`: a copy from before this editor's own last save, whose version matches nothing; the editor keeps the
@@ -594,7 +603,8 @@ function NarrativeEditor({
       refresh();
     } catch (e) {
       // Deleted meanwhile: the banner says so, not a failed request.
-      if (!(e instanceof NarrativeGone)) setProblem(e);
+      if (e instanceof NarrativeGone) setDeletedHere(true);
+      else setProblem(e);
     }
   };
   useEffect(() => {
@@ -620,6 +630,7 @@ function NarrativeEditor({
     setBusy(true);
     setProblem(undefined);
     setNotYetSaved(false);
+    setKeptMessage(false);
     try {
       const updated = await saveNarrative(narrative.id, {
         title: values.title.trim(),
@@ -628,7 +639,8 @@ function NarrativeEditor({
       });
       if (updated && typeof updated === 'object' && 'version' in updated) baseVersion.current = updated.version;
       // As the server stores it: the title trimmed. The text it replaced is this editor's own, not someone's newer one.
-      replacedByOwnSaves.current = [...replacedByOwnSaves.current, baseText.current];
+      const before = baseText.current;
+      if (!sameText(before, values)) replacedByOwnSaves.current = [...replacedByOwnSaves.current, before].slice(-10);
       baseText.current = { title: values.title.trim(), content: values.content };
       setSaved(values);
       setNewer(undefined);
@@ -659,14 +671,23 @@ function NarrativeEditor({
     try {
       fresh = await readNewest();
     } catch (e) {
-      // Deleted meanwhile: the banner says so. Otherwise the refusal is shown as it came.
-      if (!(e instanceof NarrativeGone)) setProblem(refusal);
+      // Deleted meanwhile: said, and focused (Save was pressed). Otherwise the refusal is shown as it came.
+      if (e instanceof NarrativeGone) {
+        setDeletedHere(true);
+        requestAnimationFrame(() => document.getElementById(messageId('gone'))?.focus());
+      } else setProblem(refusal);
       return;
     }
     // The owner's list too, which may show the narrative as it is now.
     refresh();
     const latest = { title: fresh.title, content: fresh.content };
     const read = compareRead(latest);
+    if (read !== 'newer' && newerOnOffer.current) {
+      // A newer version is already on offer and this read is older than it (a copy not caught up): the offer stands,
+      // with its version, and says again why the save was refused.
+      requestAnimationFrame(() => document.getElementById(messageId('newer'))?.focus());
+      return;
+    }
     if (read !== 'newer') {
       // The version moved on but the text read back is the one the typing began from (a save of the same text, or a
       // read taken before the narrative's copy caught up with its last save), or one this editor's own save replaced
@@ -716,10 +737,12 @@ function NarrativeEditor({
         <h3 className={styles.subTitle}>Edit “{narrative.title || 'Untitled'}”</h3>
         <LeaveGuard dirty={dirty} />
         {lock.mode === 'acquiring' && <p aria-busy="true">Taking the narrative's lock…</p>}
-        {gone && (
-          <StatusMessage kind="warning" title={`This narrative is no longer on the ${owner.noun}`}>
-            Someone deleted it while you were editing. Copy anything you need from the text below, then Cancel.
-          </StatusMessage>
+        {(gone || deletedHere) && (
+          <div id={messageId('gone')} tabIndex={-1} className={styles.anchorTarget}>
+            <StatusMessage kind="warning" title={`This narrative is no longer on the ${owner.noun}`}>
+              Someone deleted it while you were editing. Copy anything you need from the text below, then Cancel.
+            </StatusMessage>
+          </div>
         )}
         {newer && (
           // Focusable: a refused save moves the focus here, since Save was pressed and the text stays as it was.
@@ -736,6 +759,7 @@ function NarrativeEditor({
                     baseText.current = { title: newer.title, content: newer.content };
                     replacedByOwnSaves.current = [];
                     setNewer(undefined);
+                    setKeptMessage(false);
                   }}
                 >
                   Show the newest version
@@ -800,7 +824,11 @@ function NarrativeEditor({
               kind="warning"
               title="Your text is not saved yet"
               dismissible
-              onDismiss={() => setNotYetSaved(false)}
+              onDismiss={() => {
+                setNotYetSaved(false);
+                // The message had the focus: it goes back to the text, which is still to be saved.
+                requestAnimationFrame(() => document.getElementById(`narrative-${narrative.id}-content`)?.focus());
+              }}
             >
               The save was refused because the narrative's version moved on, but the narrative read back still has the
               text yours began from, so there is no newer text to show. The server may not have finished recording its
