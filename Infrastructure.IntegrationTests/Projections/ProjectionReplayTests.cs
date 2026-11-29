@@ -488,28 +488,47 @@ public sealed class ProjectionReplayTests : IDisposable
         });
         await SaveAsync(db => { db.Incidents.Add(incident); db.Incidents.Add(other); });
 
-        await using var db = NewContext();
-        // What the caller staged before the sync cannot be saved: a second row for a record that has one.
-        db.IncidentReadModels.Add(IncidentReadModel.From(other, 0, 0));
-        var stages = 0;
+        // The sync updates its own row, and the change is a real one (a count), so the save carries two commands on
+        // every database. PostgreSQL sends them as one batch, and the batch's failure names both rows, the sync's own
+        // included: the sync must not take that for its own row's conflict and run again over the same failure.
+        Assert.Equal(1, await StagesUntilThrownAsync());
 
-        await Assert.ThrowsAsync<DbUpdateException>(() => RecordReadModelSync.RunAsync(
-            db,
-            async ct =>
-            {
-                stages++;
-                var row = await db.IncidentReadModels.SingleAsync(r => r.Id == incident.Id, ct);
-                row.Refresh(incident, 0, 0);
-                return (incident.Version, row);
-            },
-            _ => Task.FromResult<long?>(incident.Version),
-            CancellationToken.None));
+        // The same when the sync adds its row, as on a record's first delivery: the caller's failure is not taken for
+        // another sync having added this row first, since the row is not there.
+        await SaveAsync(db => db.IncidentReadModels.Where(r => r.Id == incident.Id).ExecuteDeleteAsync());
+        Assert.Equal(1, await StagesUntilThrownAsync());
+        Assert.False(await ReadAsync(db => db.IncidentReadModels.AnyAsync(r => r.Id == incident.Id)), "a failed save writes nothing");
 
-        // SQLite sends each command by itself and names only the failing row, so the failure is thrown at once, for the
-        // caller (the dispatch) to handle. PostgreSQL batches the save and names every entry of the failed batch, the
-        // sync's own row included, so the sync cannot tell whose failure it was: it runs to its last attempt and then
-        // throws the same failure.
-        Assert.Equal(OnPostgres ? RecordReadModelSync.MaxAttempts : 1, stages);
+        async Task<int> StagesUntilThrownAsync()
+        {
+            await using var db = NewContext();
+            // What the caller staged before the sync cannot be saved: a second row for a record that has one.
+            db.IncidentReadModels.Add(IncidentReadModel.From(other, 0, 0));
+            var stages = 0;
+
+            await Assert.ThrowsAsync<DbUpdateException>(() => RecordReadModelSync.RunAsync(
+                db,
+                async ct =>
+                {
+                    stages++;
+                    var row = await db.IncidentReadModels.SingleOrDefaultAsync(r => r.Id == incident.Id, ct);
+                    if (row is null)
+                    {
+                        row = IncidentReadModel.From(incident, 1, 0);
+                        db.IncidentReadModels.Add(row);
+                    }
+                    else
+                    {
+                        row.Refresh(incident, 1, 0);
+                    }
+                    return (incident.Version, row);
+                },
+                _ => Task.FromResult<long?>(incident.Version),
+                CancellationToken.None));
+
+            // Thrown at once, for the caller (the dispatch) to handle.
+            return stages;
+        }
     }
 
     // ── The rebuild, with the projections running ────────────────────────────────────────────────────────────────
