@@ -202,8 +202,11 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
         });
         setDefendant(undefined);
         setCharges([]);
-        setIncidents([]);
-        setStartIncidents([]);
+        // The incident the screen was opened from stays, as on the arrest create: several citations from one stop are
+        // the usual case. Any other incident chosen for this one goes.
+        const kept = incidents.filter((i) => i.id === incidentId);
+        setIncidents(kept);
+        setStartIncidents(kept.map((i) => i.id));
         inFlight.current = false;
         setCreatedNote(`Citation #${answer.recordNumber} created.`);
         say(`Citation #${answer.recordNumber} created. Enter the next one.`);

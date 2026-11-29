@@ -175,6 +175,25 @@ describe('a new citation', () => {
     expect(screen.getByRole('textbox', { name: 'Description' })).toHaveValue('');
   });
 
+  it('keeps the incident it came from when starting another, so the next citation is linked too', async () => {
+    fromIncident = {
+      id: 'iiii0000-0000-4000-8000-000000000001',
+      recordNumber: 10123,
+      status: 'Open',
+      reviewStatus: 'None',
+      details: { incidentNum: '26-000123' },
+    };
+    mount('iiii0000-0000-4000-8000-000000000001');
+    await screen.findByRole('list', { name: 'Incidents the citation will be linked to' });
+    await userEvent.click(screen.getByRole('button', { name: 'Create and start another' }));
+    expect(await screen.findByText('Citation #40009 created.')).toBeInTheDocument();
+    const linked = screen.getByRole('list', { name: 'Incidents the citation will be linked to' });
+    expect(within(linked).getByText('26-000123')).toBeInTheDocument();
+    await create();
+    await waitFor(() => expect(posted).toHaveLength(2));
+    expect(posted[1]).toMatchObject({ incidentRecordNumbers: [10123] });
+  });
+
   it('never sends a create again when the server did not answer', async () => {
     postAnswer = new Error('Network down');
     mount();

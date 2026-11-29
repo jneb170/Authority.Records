@@ -315,7 +315,7 @@ citations have no primary incident), charges (citation-eligible, searched as in 
   was created. Your role cannot open it." Everything typed went in the one POST, so nothing is left unsaved.
 - **An incident the create would refuse** (voided, archived, or a report waiting for review: `IncidentLinkRules`) is
   not preselected from `?incident=`, and the Incidents section says why.
-- "Create and start another" keeps the issue date, court and location. The New hotkey opens the screen.
+- "Create and start another" keeps the issue date, court and location, and the incident the screen was opened from. The New hotkey opens the screen.
 
 ### Issue and delete (PR 7)
 
