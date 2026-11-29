@@ -215,6 +215,21 @@ public sealed class WarrantHistoryTests
     }
 
     [Fact]
+    public void Only_this_agencys_own_state_file_entry_is_left_to_clear_when_closed()
+    {
+        // Another agency keeps the record (D32): an entry noted here is not ours to clear.
+        var theirs = Create(WarrantStateFileOwner.OtherAgency);
+        theirs.RecordStateFileEntry(new(WarrantStateFileEntryKind.Entered, Today, ByText: "Their operator"), Clerk, Today);
+        theirs.RecordStatus(new(WarrantStatusKind.Recalled, Today, Today, WarrantSource.Clerk), Clerk, Today);
+        Assert.False(theirs.StateClearPending());
+
+        var ours = Create();
+        ours.RecordStateFileEntry(new(WarrantStateFileEntryKind.Entered, Today, ByText: "TCIC"), Clerk, Today);
+        ours.RecordStatus(new(WarrantStatusKind.Recalled, Today, Today, WarrantSource.Clerk), Clerk, Today);
+        Assert.True(ours.StateClearPending());
+    }
+
+    [Fact]
     public void Another_agencys_warrant_has_no_check_or_validation_of_ours()
     {
         var warrant = Create(WarrantStateFileOwner.OtherAgency);
@@ -231,6 +246,10 @@ public sealed class WarrantHistoryTests
         Assert.Equal(warrant.ReceivedOn.AddDays(90), warrant.ValidationDueOn(90, 12));
 
         warrant.RecordStateFileEntry(new(WarrantStateFileEntryKind.Entered, Today.AddDays(-20), ByText: "Dispatch"), Clerk, Today);
+        Assert.Equal(Today.AddDays(70), warrant.ValidationDueOn(90, 12));
+
+        // A modification does not restart the first validation's clock (N1).
+        warrant.RecordStateFileEntry(new(WarrantStateFileEntryKind.Modified, Today.AddDays(-5), ByText: "Dispatch"), Clerk, Today);
         Assert.Equal(Today.AddDays(70), warrant.ValidationDueOn(90, 12));
 
         warrant.RecordValidation(new(Today, WarrantValidationContact.Clerk, WarrantValidationOutcome.StillValid), Clerk, Today);
@@ -290,6 +309,9 @@ public sealed class WarrantHistoryTests
     {
         var warrant = Create();
         warrant.RecordConfirmation(new(NowUtc.AddHours(-3), WarrantConfirmedWith.Clerk, WarrantConfirmationOutcome.NotConfirmed), Officer, NowUtc);
+        Assert.True(warrant.NotConfirmed());
+        // A later call that got no answer neither confirms it nor clears the warning (D31).
+        warrant.RecordConfirmation(new(NowUtc.AddHours(-2), WarrantConfirmedWith.Court, WarrantConfirmationOutcome.NoAnswer), Officer, NowUtc);
         Assert.True(warrant.NotConfirmed());
         warrant.RecordConfirmation(new(NowUtc.AddHours(-1), WarrantConfirmedWith.Court, WarrantConfirmationOutcome.Confirmed), Officer, NowUtc);
         Assert.False(warrant.NotConfirmed());

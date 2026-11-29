@@ -784,4 +784,84 @@ public sealed class WarrantFlowTests : MasterIndexHarness
         Assert.Contains(created.Id, worklist);
         Assert.DoesNotContain(deletedWarrant.Id, worklist);
     }
+
+    // ---- PR 3, review round 1 ----
+
+    [Fact]
+    public async Task A_withdrawal_never_makes_a_warrant_active_again_on_a_deleted_name()
+    {
+        var subject = await CreateNameAsync("Sample", "Withdrawn");
+        var created = await CreateWarrantAsync(subject);
+        ActWith(RecordsClerk);
+        var recall = await Send(new RecordWarrantStatusCommand(created.Id, new(WarrantStatusKind.Recalled, AgencyToday(), AgencyToday(), WarrantSource.Clerk)));
+        ActWith(null);
+        await Send(new SoftDeleteNameCommand(subject));
+
+        ActWith(RecordsClerk);
+        var refused = await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new WithdrawWarrantEntryCommand(created.Id, WarrantHistoryKind.Status, recall.EntryId, "Recorded on the wrong warrant")));
+        Assert.Equal("warrant.withdraw.subject-deleted", refused.Code);
+        Assert.Equal(WarrantStatus.Recalled, (await Send(new GetWarrantByIdQuery(created.Id)))!.Status);
+
+        // Its notes can still be kept up to date: a closed warrant's unchanged subject is not looked up again.
+        await Send(new UpdateWarrantCommand(created.Id, await DetailsAsync(subject) with { Notes = "Paper returned to the court" }));
+        Assert.Equal("Paper returned to the court", (await Send(new GetWarrantByIdQuery(created.Id)))!.Notes);
+    }
+
+    [Fact]
+    public async Task A_history_entry_without_its_input_is_a_validation_failure()
+    {
+        var created = await CreateWarrantAsync(await CreateNameAsync("Sample", "Empty"));
+        ActWith(RecordsClerk);
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => Send(new RecordWarrantConfirmationCommand(created.Id, null!)));
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => Send(new RecordWarrantServiceAttemptCommand(created.Id, null!)));
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => Send(new RecordWarrantLocateCommand(created.Id, null!)));
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
+            Send(new RecordWarrantLocateCommand(created.Id, new(" ", AgencyToday()))));
+    }
+
+    [Fact]
+    public async Task A_relink_records_the_two_names_and_its_reason_and_clears_the_check()
+    {
+        var from = await CreateNameAsync("Sample", "Wrong");
+        var to = await CreateNameAsync("Sample", "Right");
+        var created = await CreateWarrantAsync(from);
+        ActAs(UserB, AgencyA);
+        ActWith(Supervisor);
+        await Send(new RecordWarrantSecondPartyCheckCommand(created.Id));
+
+        ActAs(UserA, AgencyA);
+        ActWith(Supervisor);
+        await Send(new RelinkNameRecordCommand(NameLinkRecordTypes.WarrantSubject, created.Id, from, to, "Wrong person chosen at entry"));
+        Assert.Contains(WarrantAttention.CheckPending, (await Send(new GetWarrantByIdQuery(created.Id)))!.Attention);
+
+        await using var db = CreateDb();
+        var row = await db.AuditLogReadModels.IgnoreQueryFilters()
+            .SingleAsync(a => a.AggregateId == created.Id && a.Message == "Warrant subject relinked to another name.");
+        Assert.Contains(from.ToString(), row.Payload);
+        Assert.Contains(to.ToString(), row.Payload);
+        Assert.Contains("\"Reason\"", row.Payload);
+    }
+
+    [Fact]
+    public async Task Two_closings_saved_at_once_cannot_both_stand()
+    {
+        var created = await CreateWarrantAsync(await CreateNameAsync("Sample", "Twice"));
+        var today = AgencyToday();
+        await using var first = CreateDb();
+        await using var second = CreateDb();
+        var a = await first.Warrants.SingleAsync(w => w.Id == created.Id);
+        var b = await second.Warrants.SingleAsync(w => w.Id == created.Id);
+
+        // D5: every closing changes the warrant's row, so the row version refuses the second of two saved at once.
+        a.RecordStatus(new(WarrantStatusKind.Recalled, today, today, WarrantSource.Clerk), UserA, today);
+        b.RecordStatus(new(WarrantStatusKind.Expired, today, today, WarrantSource.Clerk), UserA, today);
+        await first.SaveChangesAsync();
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => second.SaveChangesAsync());
+
+        await using var check = CreateDb();
+        var saved = await check.Warrants.SingleAsync(w => w.Id == created.Id);
+        Assert.Equal(WarrantStatus.Recalled, saved.WarrantStatus);
+        Assert.Single(saved.StatusEntries);
+    }
 }

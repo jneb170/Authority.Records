@@ -802,6 +802,9 @@ internal static partial class AuditLogEntryFactory
                 var entryDone = warrantHistory.Action == Modules.Records.Domain.Warrants.WarrantHistoryAction.Withdrawn ? "withdrawn" : "recorded";
                 return new AuditLogMetadata("Information", "Warrant", $"{warrantHistory.Kind}{warrantHistory.Action}",
                     $"Warrant {entryWord} {entryDone}{WarrantHistoryFacts(warrantHistory)}.");
+            case WarrantSubjectMovedDomainEvent { MergeId: null, ToNameId: not null }:
+                return new AuditLogMetadata("Information", "Warrant", "SubjectMoved",
+                    "Warrant subject relinked to another name.");
             case WarrantSubjectMovedDomainEvent:
                 return new AuditLogMetadata("Information", "Warrant", "SubjectMoved",
                     "Warrant subject moved to another name by a name merge, unmerge or relink.");

@@ -25,10 +25,15 @@ public sealed record WarrantUnsealedDomainEvent(Guid WarrantId, Guid ChangedByUs
 
 /// <summary>
 /// A name merge, unmerge or relink moved the subject to another name (D27): <paramref name="MergeId"/> for a merge or an
-/// unmerge. It names neither person nor the relink's reason (the relink request's own audit row records that), so the
-/// audit trail never ties a sealed warrant to a person for a reader who may not see it (D21).
+/// unmerge, and for a relink the two names and its reason (typed text, scrubbed in the audit row as every reason is).
+/// For a sealed warrant it carries none of them, so the trail does not tie the warrant to a person for a reader who may
+/// not see it (D21).
 /// </summary>
-public sealed record WarrantSubjectMovedDomainEvent(Guid WarrantId, Guid? MergeId, Guid ChangedByUserId) : DomainEvent;
+public sealed record WarrantSubjectMovedDomainEvent(
+    Guid WarrantId, Guid? MergeId, Guid ChangedByUserId,
+    Guid? FromNameId = null,
+    Guid? ToNameId = null,
+    string? Reason = null) : DomainEvent;
 
 /// <summary>A warrant entered in error was deleted (D25). The reason stays on the warrant.</summary>
 public sealed record WarrantSoftDeletedDomainEvent(Guid WarrantId, Guid DeletedByUserId) : DomainEvent;

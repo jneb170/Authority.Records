@@ -107,8 +107,8 @@ public sealed partial class Warrant
 
     /// <summary>
     /// The date the next validation counts from (D18), kept by the aggregate: the last validation that found the warrant
-    /// still valid (<see cref="ValidationBaseIsValidation"/>), else the latest state file entry or modification, else the
-    /// date received.
+    /// still valid (<see cref="ValidationBaseIsValidation"/>), else the latest entry in the state file (a modification
+    /// does not restart the cycle), else the date received.
     /// </summary>
     public DateOnly ValidationBaseOn { get; private set; }
     public bool ValidationBaseIsValidation { get; private set; }
@@ -132,6 +132,14 @@ public sealed partial class Warrant
 
     public WarrantSecondPartyCheck? StandingCheck() => _secondPartyChecks.FirstOrDefault(c => c.SupersededAtUtc is null);
 
+    /// <summary>
+    /// The latest confirmation that answered (D31): a later call that got no answer neither confirms the warrant nor clears
+    /// a "not confirmed".
+    /// </summary>
+    public WarrantConfirmation? LatestAnswer() =>
+        _confirmations.Where(c => !c.IsWithdrawn && c.Outcome != WarrantConfirmationOutcome.NoAnswer)
+            .OrderBy(c => c.ConfirmedAtUtc).ThenBy(c => c.RecordedAtUtc).LastOrDefault();
+
     public WarrantConfirmation? LatestConfirmation() =>
         _confirmations.Where(c => !c.IsWithdrawn).OrderBy(c => c.ConfirmedAtUtc).ThenBy(c => c.RecordedAtUtc).LastOrDefault();
 
@@ -149,9 +157,11 @@ public sealed partial class Warrant
 
     /// <summary>D19: recorded as in the state file while the warrant is closed here, so it must be cleared or cancelled there.</summary>
     public bool StateClearPending() =>
-        !IsActive() && LatestStateFileEntry() is { Kind: WarrantStateFileEntryKind.Entered or WarrantStateFileEntryKind.Modified or WarrantStateFileEntryKind.Located };
+        // Only this agency's own entry (D32): another agency clears the record it keeps. A located record stays in the
+        // file until cleared, so it counts.
+        !IsActive() && KeepsStateFileEntry() && LatestStateFileEntry() is { Kind: WarrantStateFileEntryKind.Entered or WarrantStateFileEntryKind.Modified or WarrantStateFileEntryKind.Located };
 
-    public bool NotConfirmed() => IsActive() && LatestConfirmation()?.Outcome == WarrantConfirmationOutcome.NotConfirmed;
+    public bool NotConfirmed() => IsActive() && LatestAnswer()?.Outcome == WarrantConfirmationOutcome.NotConfirmed;
 
     public bool FoundNoLongerValid() => IsActive() && LatestValidation()?.Outcome == WarrantValidationOutcome.NoLongerValid;
 
@@ -444,8 +454,9 @@ public sealed partial class Warrant
             return;
         }
 
+        // N1, D18: the first validation counts from the entry in the state file; a modification does not restart it.
         var entered = _stateFileEntries
-            .Where(e => !e.IsWithdrawn && e.Kind is WarrantStateFileEntryKind.Entered or WarrantStateFileEntryKind.Modified)
+            .Where(e => !e.IsWithdrawn && e.Kind == WarrantStateFileEntryKind.Entered)
             .OrderBy(e => e.On).ThenBy(e => e.RecordedAtUtc)
             .LastOrDefault();
         ValidationBaseOn = entered?.On ?? ReceivedOn;

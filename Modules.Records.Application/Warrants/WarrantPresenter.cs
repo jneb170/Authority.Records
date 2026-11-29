@@ -215,7 +215,7 @@ internal sealed class WarrantPresenter
             if (warrant.FoundNoLongerValid())
                 parts.Add($"Validation on {Date(warrant.LatestValidation()!.ValidatedOn)} found this warrant no longer valid: do not act on it; confirm with the court.");
             else if (warrant.NotConfirmed())
-                parts.Add($"Not confirmed by the court on {warrant.LatestConfirmation()!.ConfirmedAtUtc:yyyy-MM-dd}: do not act until resolved.");
+                parts.Add($"Not confirmed by the court on {Date(_agency.Today(warrant.LatestAnswer()!.ConfirmedAtUtc))}: do not act until resolved.");
             parts.Add("Active warrant.");
             if (warrant.StandingLocate() is { } locate)
                 parts.Add($"Located: held by {locate.HoldingAgency} since {Date(locate.HeldSince)}; arrange pickup.");

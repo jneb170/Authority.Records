@@ -173,7 +173,8 @@ public sealed partial class Warrant : LockableAggregateRoot<Warrant>, IMultiTena
 
     /// <summary>
     /// The links, the seal and the status move only by their own requests, so none of them moves the version an edit of
-    /// the facts began with (#278); the status is guarded by its own concurrency token instead (D5).
+    /// the facts began with (#278); the row version guards the status instead: every closing changes the row, so a second
+    /// closing saved at once is refused (D5).
     /// </summary>
     public override bool IsSavedSeparately(string column) =>
         column is nameof(IncidentId) or nameof(CitationId) or nameof(CaseId) or nameof(IsSealed) or nameof(SealedReason)
@@ -318,8 +319,11 @@ public sealed partial class Warrant : LockableAggregateRoot<Warrant>, IMultiTena
     /// Moves the subject from <paramref name="fromNameId"/> to <paramref name="toNameId"/> for a name merge, unmerge or
     /// relink (D27), so a warrant never stays on a merged-away name. Index upkeep: it needs no lock, but refuses while
     /// another user is editing the warrant, without naming it.
+    /// A merge or unmerge (<paramref name="mergeId"/> given) keeps the same person. A relink (no merge) corrects a wrong
+    /// person: it needs its reason, is refused once the warrant is closed (its facts are frozen), and is an edit of what
+    /// NCIC carries, so the second-party check no longer stands and the relinker cannot make it (D17).
     /// </summary>
-    public void MoveSubject(Guid fromNameId, Guid toNameId, Guid? mergeId, Guid userId, TimeSpan lockTimeout)
+    public void MoveSubject(Guid fromNameId, Guid toNameId, Guid? mergeId, Guid userId, TimeSpan lockTimeout, string? relinkReason = null)
     {
         if (SubjectNameId != fromNameId)
             throw new InvalidOperationException("The warrant does not name that person.");
@@ -327,8 +331,23 @@ public sealed partial class Warrant : LockableAggregateRoot<Warrant>, IMultiTena
             throw new DomainException("name.link.target", "Choose the name to move the link to.");
         EnsureNotLockedByAnother(userId, lockTimeout, "A record linked to one of these names");
 
+        string? reason = null;
+        if (mergeId is null)
+        {
+            reason = Clean(relinkReason, ReasonMaxLength, "The reason") ?? throw Invalid("A reason is required to relink a warrant's subject.");
+            if (!IsActive())
+                throw new DomainException("warrant.closed",
+                    "This warrant is no longer active, so its subject cannot be changed. Withdraw its closing entry first if it was recorded in error.");
+            FactsLastEditedByUserId = userId;
+            OnEntryFactsChanged(userId);
+        }
+
         SubjectNameId = toNameId;
-        AddDomainEvent(new WarrantSubjectMovedDomainEvent(Id, mergeId, userId));
+        // A sealed warrant's event names neither person, the merge nor the reason, so the trail does not tie it to a
+        // person for a reader who may not see it (D21).
+        AddDomainEvent(IsSealed
+            ? new WarrantSubjectMovedDomainEvent(Id, null, userId)
+            : new WarrantSubjectMovedDomainEvent(Id, mergeId, userId, fromNameId, toNameId, reason));
     }
 
     /// <summary>

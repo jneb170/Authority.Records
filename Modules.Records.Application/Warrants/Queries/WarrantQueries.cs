@@ -147,7 +147,7 @@ public sealed class GetWarrantsPageHandler : IRequestHandler<GetWarrantsPageQuer
 
     /// <summary>D19 in SQL: closed here while the latest state file entry still says it is in the state file.</summary>
     private static readonly System.Linq.Expressions.Expression<Func<Warrant, bool>> StateClearPending = w =>
-        w.WarrantStatus != WarrantStatus.Active && StateClearKinds.Contains(
+        w.WarrantStatus != WarrantStatus.Active && w.StateFileOwner == WarrantStateFileOwner.ThisAgency && StateClearKinds.Contains(
             w.StateFileEntries.Where(e => e.WithdrawnAtUtc == null).OrderByDescending(e => e.On).ThenByDescending(e => e.RecordedAtUtc)
                 .Select(e => (WarrantStateFileEntryKind?)e.Kind).FirstOrDefault());
 
@@ -209,12 +209,12 @@ public sealed class GetWarrantsPageHandler : IRequestHandler<GetWarrantsPageQuer
                 (w.WarrantStatus == WarrantStatus.Served && w.StatusEntries.Any(s => s.WithdrawnAtUtc == null && s.IsLateRecall))
                 || (w.WarrantStatus == WarrantStatus.Active && (
                     w.Locates.Any(l => l.WithdrawnAtUtc == null)
-                    || w.Confirmations.Where(c => c.WithdrawnAtUtc == null).OrderByDescending(c => c.ConfirmedAtUtc).ThenByDescending(c => c.RecordedAtUtc)
+                    || w.Confirmations.Where(c => c.WithdrawnAtUtc == null && c.Outcome != WarrantConfirmationOutcome.NoAnswer).OrderByDescending(c => c.ConfirmedAtUtc).ThenByDescending(c => c.RecordedAtUtc)
                         .Select(c => (WarrantConfirmationOutcome?)c.Outcome).FirstOrDefault() == WarrantConfirmationOutcome.NotConfirmed
                     || w.Validations.Where(v => v.WithdrawnAtUtc == null).OrderByDescending(v => v.ValidatedOn).ThenByDescending(v => v.RecordedAtUtc)
                         .Select(v => (WarrantValidationOutcome?)v.Outcome).FirstOrDefault() == WarrantValidationOutcome.NoLongerValid
                     || deceased.Contains(w.SubjectNameId)))
-                || (w.WarrantStatus != WarrantStatus.Active && StateClearKinds.Contains(
+                || (w.WarrantStatus != WarrantStatus.Active && w.StateFileOwner == WarrantStateFileOwner.ThisAgency && StateClearKinds.Contains(
                     w.StateFileEntries.Where(e => e.WithdrawnAtUtc == null).OrderByDescending(e => e.On).ThenByDescending(e => e.RecordedAtUtc)
                         .Select(e => (WarrantStateFileEntryKind?)e.Kind).FirstOrDefault())));
         }

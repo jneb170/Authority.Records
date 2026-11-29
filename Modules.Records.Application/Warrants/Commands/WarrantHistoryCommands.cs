@@ -127,6 +127,54 @@ public sealed record WithdrawWarrantEntryCommand(
     public override string ToString() => $"{nameof(WithdrawWarrantEntryCommand)} {{ WarrantId = {WarrantId}, Kind = {Kind} }}";
 }
 
+public sealed class RecordWarrantConfirmationCommandValidator : AbstractValidator<RecordWarrantConfirmationCommand>
+{
+    public RecordWarrantConfirmationCommandValidator()
+    {
+        RuleFor(x => x.Input).NotNull();
+        When(x => x.Input is not null, () =>
+        {
+            RuleFor(x => x.Input.ConfirmedAtUtc).NotEmpty();
+            RuleFor(x => x.Input.With).IsInEnum();
+            RuleFor(x => x.Input.Outcome).IsInEnum();
+            RuleFor(x => x.Input.WithWhom).MaximumLength(Warrant.WithWhomMaxLength);
+            RuleFor(x => x.Input.Note).MaximumLength(Warrant.ShortNoteMaxLength);
+        });
+    }
+}
+
+public sealed class RecordWarrantServiceAttemptCommandValidator : AbstractValidator<RecordWarrantServiceAttemptCommand>
+{
+    public RecordWarrantServiceAttemptCommandValidator()
+    {
+        RuleFor(x => x.Input).NotNull();
+        When(x => x.Input is not null, () =>
+        {
+            RuleFor(x => x.Input.AttemptedAtUtc).NotEmpty();
+            RuleFor(x => x.Input.ResultId).NotEmpty().WithMessage("The attempt's result is required.");
+            RuleFor(x => x.Input.ByText).MaximumLength(Warrant.ByTextMaxLength);
+            RuleFor(x => x.Input.AddressTried).MaximumLength(Warrant.PlaceMaxLength);
+            RuleFor(x => x.Input.Note).MaximumLength(Warrant.HistoryNoteMaxLength);
+        });
+    }
+}
+
+public sealed class RecordWarrantLocateCommandValidator : AbstractValidator<RecordWarrantLocateCommand>
+{
+    public RecordWarrantLocateCommandValidator()
+    {
+        RuleFor(x => x.Input).NotNull();
+        When(x => x.Input is not null, () =>
+        {
+            RuleFor(x => x.Input.HoldingAgency).NotEmpty().MaximumLength(Warrant.OwnerAgencyNameMaxLength)
+                .WithMessage("Name the agency holding the person.");
+            RuleFor(x => x.Input.HeldSince).NotEmpty();
+            RuleFor(x => x.Input.HoldingReference).MaximumLength(Warrant.HoldingReferenceMaxLength);
+            RuleFor(x => x.Input.Pickup).MaximumLength(Warrant.PickupMaxLength);
+        });
+    }
+}
+
 public sealed class RecordWarrantServiceCommandValidator : AbstractValidator<RecordWarrantServiceCommand>
 {
     public RecordWarrantServiceCommandValidator()
@@ -330,7 +378,14 @@ public sealed class WarrantHistoryHandlers :
         if (request.Kind == WarrantHistoryKind.Validation)
             WarrantRules.EnsurePermission(_user, Permissions.WarrantValidate);
         var warrant = await WarrantRules.FindAsync(_db, request.WarrantId, cancellationToken);
+        var wasActive = warrant.IsActive();
         warrant.WithdrawEntry(request.Kind, request.EntryId, _tenant.GetUserId(), request.Reason);
+        // D27, as for a restore: a warrant never becomes active again on a name that has since been deleted, where no
+        // name surface would show it. Nothing is saved.
+        if (!wasActive && warrant.IsActive()
+            && await ActiveNames.FindAsync(_db, warrant.SubjectNameId, warrant.JurisdictionId, cancellationToken) is null)
+            throw new DomainException("warrant.withdraw.subject-deleted",
+                "The warrant's subject has been deleted from the name index, so the warrant cannot be made active again. Restore the name first.");
         await _db.SaveChangesAsync(cancellationToken);
     }
 

@@ -242,6 +242,45 @@ public sealed class WarrantTests
     }
 
     [Fact]
+    public void A_relink_corrects_the_person_so_it_needs_a_reason_an_active_warrant_and_clears_the_check()
+    {
+        var other = Guid.NewGuid();
+        var relinker = Guid.NewGuid();
+        var warrant = Create();
+        warrant.RecordSecondPartyCheck(Guid.NewGuid(), null);
+        Assert.False(warrant.CheckPending());
+
+        Assert.Throws<DomainException>(() => warrant.MoveSubject(Subject, other, null, relinker, TimeSpan.FromMinutes(10)));
+        warrant.ClearDomainEvents();
+        warrant.MoveSubject(Subject, other, null, relinker, TimeSpan.FromMinutes(10), "Wrong person chosen at entry");
+
+        // A different person: the check no longer stands, and the relinker cannot make it (D17).
+        Assert.True(warrant.CheckPending());
+        Assert.Throws<DomainException>(() => warrant.RecordSecondPartyCheck(relinker, null));
+        var moved = Assert.IsType<WarrantSubjectMovedDomainEvent>(Assert.Single(warrant.DomainEvents));
+        Assert.Equal((Subject, other, "Wrong person chosen at entry"), (moved.FromNameId!.Value, moved.ToNameId!.Value, moved.Reason));
+
+        // A closed warrant's facts are frozen; a merge (same person) still moves it.
+        warrant.RecordStatus(new(WarrantStatusKind.Recalled, Today, Today, WarrantSource.Clerk), User, Today);
+        var refused = Assert.Throws<DomainException>(() => warrant.MoveSubject(other, Subject, null, relinker, TimeSpan.FromMinutes(10), "Back again"));
+        Assert.Equal("warrant.closed", refused.Code);
+        warrant.MoveSubject(other, Subject, Guid.NewGuid(), relinker, TimeSpan.FromMinutes(10));
+    }
+
+    [Fact]
+    public void A_sealed_warrants_move_names_neither_person_the_merge_nor_the_reason()
+    {
+        var warrant = Create();
+        warrant.Seal("Sealed by order of the court", Context);
+        warrant.ClearDomainEvents();
+        warrant.MoveSubject(Subject, Guid.NewGuid(), null, User, TimeSpan.FromMinutes(10), "Wrong person chosen at entry");
+        warrant.MoveSubject(warrant.SubjectNameId, Guid.NewGuid(), Guid.NewGuid(), User, TimeSpan.FromMinutes(10));
+
+        Assert.All(warrant.DomainEvents.Cast<WarrantSubjectMovedDomainEvent>(), e =>
+            Assert.True(e is { MergeId: null, FromNameId: null, ToNameId: null, Reason: null }));
+    }
+
+    [Fact]
     public void Links_and_the_seal_never_move_the_version_an_edit_began_with()
     {
         var warrant = Create();

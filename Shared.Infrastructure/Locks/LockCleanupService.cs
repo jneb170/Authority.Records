@@ -344,6 +344,13 @@ public sealed class LockCleanupService
                         .SetProperty(p => p.LockedAtUtc, (DateTime?)null)
                         .SetProperty(p => p.LockedByAgencyId, (Guid?)null), ct);
                 break;
+            case "Warrants":
+                await db.Warrants.IgnoreQueryFilters()
+                    .Where(w => ids.Contains(w.Id))
+                    .ExecuteUpdateAsync(s => s
+                        .SetProperty(w => w.LockedByUserId, (Guid?)null)
+                        .SetProperty(w => w.LockedAtUtc, (DateTime?)null), ct);
+                break;
             case "ProtectionOrders":
                 await db.ProtectionOrders.IgnoreQueryFilters()
                     .Where(o => ids.Contains(o.Id))
@@ -359,6 +366,9 @@ public sealed class LockCleanupService
                         .SetProperty(n => n.LockedAtUtc, (DateTime?)null)
                         .SetProperty(n => n.LockedByAgencyId, (Guid?)null), ct);
                 break;
+            default:
+                // A table with no case here would keep its expired locks for ever (warrants did, until 1.16 PR 3).
+                throw new ArgumentOutOfRangeException(nameof(table), table, "No lock release for this table.");
         }
     }
 
@@ -422,10 +432,11 @@ public sealed class LockCleanupService
                 expiredAtUtc,
                 r.LockedByUserId,
                 r.LockedAtUtc,
-                // Incidents, arrests, citations and protection orders are agency-owned; name, location and
-                // property locks are on the shared master index, so their rows stay jurisdiction-wide (#118),
-                // except a property item that cannot be told apart, which is its agency's (1.10, D6).
-                agencyId: aggregateType is "Incident" or "Arrest" or "Citation" or "ProtectionOrder" ? r.AgencyId : r.AuditAgencyId));
+                // Incidents, arrests, citations, protection orders and warrants are agency-owned (a warrant's row must
+                // never reach another agency's log, 1.16 D1); name, location and property locks are on the shared
+                // master index, so their rows stay jurisdiction-wide (#118), except a property item that cannot be
+                // told apart, which is its agency's (1.10, D6).
+                agencyId: aggregateType is "Incident" or "Arrest" or "Citation" or "ProtectionOrder" or "Warrant" ? r.AgencyId : r.AuditAgencyId));
 
     // -----------------------------------------------------------------------
     // Internal projection for query results

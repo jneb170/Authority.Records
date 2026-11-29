@@ -117,6 +117,11 @@ internal static class WarrantRules
             }
         }
 
+        // A closed warrant's facts are frozen (only its notes and paper location change), so its unchanged subject is
+        // kept as it is, even when that name has since been deleted.
+        if (existing is not null && !existing.IsActive() && details.SubjectNameId == existing.SubjectNameId)
+            return details;
+
         var name = await ActiveNames.FindAsync(db, details.SubjectNameId, tenant.GetJurisdictionId(), cancellationToken)
             ?? throw new InvalidOperationException("Name record not found.");
         if (name.NameType == NameTypes.Business)
