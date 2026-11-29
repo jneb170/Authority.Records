@@ -256,12 +256,14 @@ public sealed class CourtOrderTests
     [InlineData(CourtOrders.Remove, CourtOrders.CaseRecord, true, new[] { CourtOrders.Remove, CourtOrders.Retain, CourtOrders.Exempt })]
     [InlineData(CourtOrders.Remove, CourtOrders.NameRecord, false, new[] { CourtOrders.Remove })]
     [InlineData(CourtOrders.ReIdentify, CourtOrders.ArrestRecord, false, new[] { CourtOrders.ReIdentify, CourtOrders.Exempt })]
+    [InlineData(CourtOrders.ReIdentify, CourtOrders.IncidentRecord, false, new[] { CourtOrders.ReIdentify, CourtOrders.Exempt })]
+    [InlineData(CourtOrders.Seal, CourtOrders.CaseRecord, false, new[] { CourtOrders.Seal, CourtOrders.Exempt })]
+    [InlineData("Inspect", CourtOrders.ArrestRecord, false, new string[0])] // inspection orders come with sealing, later
     [InlineData(CourtOrders.ReIdentify, CourtOrders.NameRecord, false, new[] { CourtOrders.Remove })]
     [InlineData(CourtOrders.Restrict, CourtOrders.IncidentRecord, false, new[] { CourtOrders.Restrict, CourtOrders.Exempt })]
     [InlineData(CourtOrders.Restrict, CourtOrders.NameRecord, false, new string[0])]
     [InlineData(CourtOrders.Seal, CourtOrders.ArrestRecord, false, new[] { CourtOrders.Seal, CourtOrders.Exempt })]
     [InlineData(CourtOrders.Seal, CourtOrders.NameRecord, false, new string[0])]
-    [InlineData(CourtOrders.Inspect, CourtOrders.CaseRecord, false, new[] { CourtOrders.Inspect })]
     [InlineData(CourtOrders.Remove, "Warrant", false, new string[0])]
     public void Each_effect_allows_its_own_dispositions_on_each_record_type(string effect, string recordType, bool returnOnly, string[] expected) =>
         Assert.Equal(expected, CourtOrders.AllowedDispositions(effect, recordType, returnOnly));

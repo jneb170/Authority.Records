@@ -23,12 +23,12 @@ public static class CourtOrders
     public const string Restrict = "Restrict";
     /// <summary>Close the record to everyone but the custodian of records.</summary>
     public const string Seal = "Seal";
-    /// <summary>Let a named person see sealed records; changes no record.</summary>
-    public const string Inspect = "Inspect";
+    // A fifth effect, Inspect (an order that lets a named person see sealed records, D19), comes with sealing in a later
+    // slice: an inspection order names a person who has sealed records, so nobody but the custodian of records may
+    // even log one, and that role does not exist yet.
+    public static readonly IReadOnlyList<string> Effects = [Remove, ReIdentify, Restrict, Seal];
 
-    public static readonly IReadOnlyList<string> Effects = [Remove, ReIdentify, Restrict, Seal, Inspect];
-
-    // ---- Dispositions (D11 to D19): one per scope line. Remove, ReIdentify, Restrict, Seal and Inspect double as dispositions. ----
+    // ---- Dispositions (D11 to D18): one per scope line. Remove, ReIdentify, Restrict and Seal double as dispositions. ----
 
     /// <summary>Take one person out of an incident or a case that stays (D14).</summary>
     public const string Obliterate = "Obliterate";
@@ -37,7 +37,7 @@ public static class CourtOrders
     /// <summary>The law exempts the record from the order (D16).</summary>
     public const string Exempt = "Exempt";
 
-    public static readonly IReadOnlyList<string> Dispositions = [Remove, Obliterate, ReIdentify, Restrict, Seal, Inspect, Retain, Exempt];
+    public static readonly IReadOnlyList<string> Dispositions = [Remove, Obliterate, ReIdentify, Restrict, Seal, Retain, Exempt];
 
     // ---- Record types a scope line can name ----
 
@@ -147,7 +147,7 @@ public static class CourtOrders
     public const string AgencyTargetBasis = "Agency target";
 
     /// <summary>
-    /// The dispositions a scope line may take, by the order's effect and the record's type (D11 to D19). An arrest or a
+    /// The dispositions a scope line may take, by the order's effect and the record's type (the table after D20). An arrest or a
     /// citation under a Remove order is deleted or retained, never obliterated: removing one is practicable (D13). An
     /// incident or a case is the report of the offense and names other people, so the person is taken out of it, unless
     /// the order is return-only (D14). A name record is only ever removed, as its own line.
@@ -170,7 +170,6 @@ public static class CourtOrders
             ReIdentify => [ReIdentify, Exempt],
             Restrict => [Restrict, Exempt],
             Seal => [Seal, Exempt],
-            Inspect => [Inspect],
             _ => [],
         };
     }

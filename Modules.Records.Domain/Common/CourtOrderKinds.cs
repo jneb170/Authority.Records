@@ -35,7 +35,8 @@ public sealed record CourtOrderKind(
 }
 
 /// <summary>
-/// The order kinds by state (decision D3, D33). Every state has the generic kinds. Texas adds the kinds its statutes
+/// The order kinds by state (decision D3, D33). Every state has the generic kinds. The inspection kinds (D19) come with
+/// sealing in a later slice. Texas adds the kinds its statutes
 /// define, read from the statute text on 2026-11-29 (tcss.legis.texas.gov: CR.55A, GV.411, FA.58); an agency in
 /// another state never sees them, or a Texas statute cited for it.
 /// </summary>
@@ -45,14 +46,12 @@ public static class CourtOrderKinds
     public const string GenericRemoveIdentity = "REMOVE-IDENTITY";
     public const string GenericRestrict = "RESTRICT";
     public const string GenericSeal = "SEAL";
-    public const string GenericInspect = "INSPECT";
 
     public const string TexasExpunction = "TX-EXPUNCTION";
     public const string TexasExpunctionIdentity = "TX-EXPUNCTION-IDENTITY";
     public const string TexasNondisclosure = "TX-NONDISCLOSURE";
     public const string TexasJuvenileSealing = "TX-JUVENILE-SEALING";
     public const string TexasJuvenileDestruction = "TX-JUVENILE-DESTRUCTION";
-    public const string TexasJuvenileInspection = "TX-JUVENILE-INSPECTION";
 
     /// <summary>Texas: an agency seals not later than 30 business days after receiving the order from DPS (Gov't Code 411.075(d)).</summary>
     public const int TexasNondisclosureBusinessDays = 30;
@@ -67,7 +66,6 @@ public static class CourtOrderKinds
         new(GenericRemoveIdentity, "Order to remove a wrongly named person", CourtOrders.ReIdentify, null, CourtOrderDateRule.AgencyTarget),
         new(GenericRestrict, "Order restricting disclosure to the public", CourtOrders.Restrict, null, CourtOrderDateRule.AgencyTarget),
         new(GenericSeal, "Order to seal records", CourtOrders.Seal, null, CourtOrderDateRule.AgencyTarget),
-        new(GenericInspect, "Order to inspect sealed records", CourtOrders.Inspect, null, CourtOrderDateRule.AgencyTarget),
     ];
 
     private static readonly IReadOnlyList<CourtOrderKind> Texas =
@@ -84,8 +82,6 @@ public static class CourtOrderKinds
             new CourtOrderDateRule(TexasJuvenileSealingDays, false, "Family Code sec. 58.259(a)", TexasJuvenileSealingNoticeDays)),
         new(TexasJuvenileDestruction, "Juvenile records destruction order (no probable cause)", CourtOrders.Remove,
             "Family Code sec. 58.263", CourtOrderDateRule.AgencyTarget),
-        new(TexasJuvenileInspection, "Order to inspect sealed juvenile records", CourtOrders.Inspect,
-            "Family Code sec. 58.260", CourtOrderDateRule.AgencyTarget),
     ];
 
     /// <summary>The kinds an agency in <paramref name="state"/> can log: its state's own first, then the generic ones.</summary>

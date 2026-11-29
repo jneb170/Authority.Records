@@ -344,7 +344,7 @@ public sealed class CourtOrderRegisterFlowTests : MasterIndexHarness
         await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.AgencyState, "OK"));
 
         var kinds = await Send(new GetCourtOrderKindsQuery());
-        Assert.Equal(5, kinds.Count);
+        Assert.Equal(4, kinds.Count);
         Assert.All(kinds, k =>
         {
             Assert.DoesNotContain("TX", k.Code);
