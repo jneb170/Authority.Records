@@ -57,10 +57,16 @@ export function checkNarrative(v: NarrativeValues): Partial<Record<keyof Narrati
 }
 
 /** A server validation error on its field (`Title`, `Content`); anything else stays a problem message. */
-/** Whether two texts of a narrative are the same (its versions may differ without anything having changed). */
+/**
+ * Whether two texts of a narrative are the same (its versions may differ without anything having changed). The server
+ * stores the title trimmed (Narrative.UpdateContent) and the text as sent, so the titles are compared trimmed.
+ */
 function sameText(a: NarrativeValues, b: NarrativeValues) {
-  return a.title === b.title && a.content === b.content;
+  return a.title.trim() === b.title.trim() && a.content === b.content;
 }
+
+/** The narrative is no longer there (404): the owner's list is read again, and the editor's "deleted" banner says so. */
+class NarrativeGone extends Error {}
 
 function placeErrors(error: unknown): Partial<Record<keyof NarrativeValues, string>> | undefined {
   if (!(error instanceof ApiProblem) || error.code !== ProblemCodes.validation) return undefined;
@@ -484,6 +490,9 @@ function NarrativeEditor({
   const [busy, setBusy] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [keptMessage, setKeptMessage] = useState(false);
+  // A save refused as stale whose narrative, read again, still has the text the typing began from: said, and saved again
+  // by the user, with the text kept.
+  const [notYetSaved, setNotYetSaved] = useState(false);
   const dirty = values.title !== saved.title || values.content !== saved.content;
   // Whether the user has typed here: until then a fresh read may replace what the editor shows.
   const typed = useRef(false);
@@ -515,9 +524,9 @@ function NarrativeEditor({
       return await readNarrative(narrative.id);
     } catch (e) {
       if (!(e instanceof ApiProblem && e.code === ProblemCodes.notFound)) throw e;
-      // Deleted meanwhile: the list is read again, which shows it gone.
+      // Deleted meanwhile: the list is read again, which shows it gone (the editor's "no longer on the" banner).
       refresh();
-      throw new Error('This narrative was deleted. Cancel to return to the list.');
+      throw new NarrativeGone('This narrative was deleted. Cancel to return to the list.');
     }
   };
   /** Starts the editor's text, and the version it goes with, from a read. */
@@ -561,8 +570,11 @@ function NarrativeEditor({
         // which the list's may not have been.
         baseVersion.current = fresh.version;
       }
+      // The owner's list too, as the editor's opening always read it: it shows a narrative deleted meanwhile.
+      refresh();
     } catch (e) {
-      setProblem(e);
+      // Deleted meanwhile: the banner says so, not a failed request.
+      if (!(e instanceof NarrativeGone)) setProblem(e);
     }
   };
   useEffect(() => {
@@ -587,6 +599,7 @@ function NarrativeEditor({
     if (Object.keys(found).length) return;
     setBusy(true);
     setProblem(undefined);
+    setNotYetSaved(false);
     try {
       const updated = await saveNarrative(narrative.id, {
         title: values.title.trim(),
@@ -594,7 +607,8 @@ function NarrativeEditor({
         expectedVersion: baseVersion.current,
       });
       if (updated && typeof updated === 'object' && 'version' in updated) baseVersion.current = updated.version;
-      baseText.current = values;
+      // As the server stores it: the title trimmed.
+      baseText.current = { title: values.title.trim(), content: values.content };
       setSaved(values);
       setNewer(undefined);
       // The owner's list, and what it says an edit makes stale (the incident's readiness counts narratives with text).
@@ -620,13 +634,26 @@ function NarrativeEditor({
   // again and offered as "Show the newest version"; the text on screen stays until the user takes it. Without that
   // read the refusal is shown as it came.
   const showRefusedAsStale = async (refusal: unknown) => {
+    let fresh: Narrative;
     try {
-      const fresh = await readNewest();
-      setNewer({ title: fresh.title, content: fresh.content, version: fresh.version });
-      setSaved({ title: fresh.title, content: fresh.content });
-    } catch {
-      setProblem(refusal);
+      fresh = await readNewest();
+    } catch (e) {
+      // Deleted meanwhile: the banner says so. Otherwise the refusal is shown as it came.
+      if (!(e instanceof NarrativeGone)) setProblem(refusal);
+      return;
     }
+    const latest = { title: fresh.title, content: fresh.content };
+    if (sameText(latest, baseText.current)) {
+      // The version moved on but the text did not (a save of the same text, or a read of the narrative taken before
+      // its copy caught up with its last save): nothing of anyone's would be replaced, so the typed text stays and the
+      // next save sends the version just read. Never "Show the newest version", which would throw the typed text away
+      // for the text it began from.
+      baseVersion.current = fresh.version;
+      setNotYetSaved(true);
+      return;
+    }
+    setNewer({ ...latest, version: fresh.version });
+    setSaved(latest);
   };
 
   const cancel = async () => {
@@ -734,6 +761,18 @@ function NarrativeEditor({
             action="Could not save the narrative"
             onDismiss={() => setProblem(undefined)}
           />
+        )}
+        {notYetSaved && (
+          <StatusMessage
+            kind="warning"
+            title="Your text is not saved yet"
+            dismissible
+            onDismiss={() => setNotYetSaved(false)}
+          >
+            This narrative was saved meanwhile, or the server had not finished recording its last save, but its text is
+            still the text yours began from, so nothing of anyone else's would be replaced. Your text is still here:
+            save it again.
+          </StatusMessage>
         )}
         <div className={styles.formActions}>
           <Button type="submit" variant="primary" isDisabled={!editing || busy}>

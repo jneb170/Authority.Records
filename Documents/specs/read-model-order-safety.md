@@ -98,7 +98,7 @@ The conductor's split (2026-11-27 01:50 UTC): PR A changes no model; PR B carrie
         row will get 409 `concurrency`, which its screen should word as "someone saved meanwhile". Done on the React
         screens (Incidents web track, 2026-11-29): the narrative editor takes its version from the narrative's own read
         (`GET /narratives/{id}`) and tells a newer save by its text, a refused save reads the narrative again and
-        offers it, the name screen tells a newer read by the query's count of reads, and the shared title for
+        offers it (or, when its text is unchanged, keeps the typed text and asks for the save again), the name screen tells a newer read by the query's count of reads, and the shared title for
         `concurrency` is "Someone saved this record meanwhile" (frontend-conventions, "Versions from lists and
         lagging copies").
   - One PostgreSQL migration (`AddReadModelContentVersion`): six `uuid NOT NULL DEFAULT` zero columns. Existing rows

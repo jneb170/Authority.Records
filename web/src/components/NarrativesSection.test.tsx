@@ -235,6 +235,69 @@ describe('NarrativesSection and record versions', () => {
     );
   });
 
+  it('keeps the typed text when a save refused as stale finds the narrative’s text unchanged', async () => {
+    // The version moved on but the text did not (a read of a copy not yet caught up, or a save of the same text).
+    show();
+    const { text } = await openEditor();
+    await userEvent.type(text, ' Mine.');
+    mock.save.mockRejectedValueOnce(
+      new ApiProblem(409, { title: 'Conflict', status: 409, code: 'concurrency', detail: 'Changed.' }),
+    );
+    mock.read.mockResolvedValue(narrative({ version: 'v1-again' }));
+    await userEvent.click(screen.getByRole('button', { name: /^Save$/ }));
+
+    expect(await screen.findByText('Your text is not saved yet')).toBeInTheDocument();
+    expect(screen.queryByText('Someone saved this narrative meanwhile')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Show the newest version' })).not.toBeInTheDocument();
+    expect(text).toHaveValue('Officer arrived. Mine.');
+    // Saved again, with the version just read.
+    await userEvent.click(screen.getByRole('button', { name: /^Save$/ }));
+    await waitFor(() =>
+      expect(mock.save).toHaveBeenLastCalledWith('n1', {
+        title: 'Initial report',
+        content: 'Officer arrived. Mine.',
+        expectedVersion: 'v1-again',
+      }),
+    );
+  });
+
+  it('says a narrative deleted meanwhile is gone when a save is refused, not that it was saved', async () => {
+    show();
+    const { text } = await openEditor();
+    await userEvent.type(text, ' Mine.');
+    mock.save.mockRejectedValueOnce(
+      new ApiProblem(409, { title: 'Conflict', status: 409, code: 'concurrency', detail: 'Changed.' }),
+    );
+    mock.list.mockResolvedValue([]);
+    await userEvent.click(screen.getByRole('button', { name: /^Save$/ }));
+
+    expect(await screen.findByText('This narrative is no longer on the report')).toBeInTheDocument();
+    expect(screen.queryByText('Someone saved this record meanwhile')).not.toBeInTheDocument();
+    expect(screen.queryByText('Someone saved this narrative meanwhile')).not.toBeInTheDocument();
+    expect(text).toHaveValue('Officer arrived. Mine.');
+  });
+
+  it('compares a later read with the title as the server stored it, trimmed', async () => {
+    show(5);
+    const { title, text } = await openEditor();
+    await userEvent.type(title, ' ');
+    mock.save.mockResolvedValueOnce(narrative({ version: 'v2', title: 'Initial report' }) as never);
+    await userEvent.click(screen.getByRole('button', { name: 'Save and keep editing' }));
+    expect(await screen.findByText('Saved. You are still editing.')).toBeInTheDocument();
+    await userEvent.type(text, ' More.');
+
+    // The lock lapses; editing again reads the narrative, whose title the server trimmed.
+    mock.renew.mockRejectedValue(new ApiProblem(409, { title: 'Not locked', status: 409 }));
+    await new Promise((r) => setTimeout(r, 1_800));
+    await userEvent.type(text, '!');
+    const retry = await screen.findByRole('button', { name: 'Try to edit again' });
+    mock.read.mockResolvedValue(narrative({ version: 'v2', title: 'Initial report' }));
+    await userEvent.click(retry);
+    await waitFor(() => expect(text).not.toHaveAttribute('readonly'));
+    expect(screen.queryByText('Someone saved this narrative meanwhile')).not.toBeInTheDocument();
+    expect(text).toHaveValue('Officer arrived. More.!');
+  });
+
   it('shows the refusal as it came when the narrative cannot be read after it', async () => {
     show();
     const { text } = await openEditor();

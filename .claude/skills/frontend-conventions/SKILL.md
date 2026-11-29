@@ -170,6 +170,11 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
   - **Two different versions from two reads are not two saves.** Decide "someone saved meanwhile" from the content
     (the narrative editor compares the text) or from the save's refusal, and "a newer read has landed" from the
     query's own count of reads (`dataUpdateCount`, as `NameScreen` does), never from a version that differs.
+  - **A refusal over unchanged content keeps what was typed.** When the read after a 409 still holds the content the
+    edit began from (compared as the server stores it: a narrative's title trimmed), there is nothing newer to show:
+    keep the typed text, take the read's version, and say "not saved yet, save again" (the narrative editor), never
+    "Show the newest version", which would throw the typed text away. The record's own read is a copy too, so it can
+    lag as well; this only stops a list read earlier from being older still.
 - **The server is the authority.** After a 400 `validation`, `applyServerErrors` puts each error on the field it
   names, through one map from the validator's property names (`serverFields` in `IncidentScreen.tsx`); the rest go
   to the summary. Any other problem is a `ProblemMessage`, never a field error.

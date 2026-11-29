@@ -9,8 +9,10 @@ export type UpdateNarrativeRequest = components['schemas']['UpdateNarrativeReque
 
 /**
  * One narrative, read now (GET /narratives/{id}): what an editor starts from once it holds the narrative's lock, and
- * reads again after a save refused as stale. Its `version` is settled against the narrative itself, so an editor
- * takes its base version from here, never from the owner's list, which may have been read before someone saved.
+ * reads again after a save refused as stale. An editor takes its base version from here, never from the owner's list,
+ * which may have been read before someone saved. This read is a copy too (the narrative's read model): while that copy
+ * has not caught up with the narrative's last save its version matches nothing, and a save made with it is refused,
+ * which the editor answers by reading again (NarrativesSection, `showRefusedAsStale`).
  */
 export const readNarrative = (id: string, signal?: AbortSignal) =>
   unwrap(() => api.GET('/api/v1/narratives/{id}', { params: { path: { id } }, signal }));
