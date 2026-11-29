@@ -14,6 +14,11 @@ public sealed class IncidentReadModelConfiguration : IEntityTypeConfiguration<In
 
         builder.HasKey(x => x.Id);
 
+        // A sync saves only the columns that differ from the row as it read it. With the version as a concurrency
+        // token, that save applies only to the row it read: written onto a row another sync wrote in between, it would
+        // leave the newer version beside older content. The sync runs again instead (RecordReadModelSync).
+        builder.Property(x => x.ContentVersion).IsConcurrencyToken();
+
         builder.Property(x => x.Description).IsRequired();
         builder.Property(x => x.CFSNum).HasMaxLength(30).IsRequired().HasDefaultValue(string.Empty);
         builder.Property(x => x.LocalNum).HasMaxLength(30).IsRequired().HasDefaultValue(string.Empty);

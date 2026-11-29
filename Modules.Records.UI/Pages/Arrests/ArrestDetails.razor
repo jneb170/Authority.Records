@@ -768,6 +768,9 @@ else if (_arrest is not null)
 
     <MugshotGallery ArrestId="_arrest.Id" CanModify="_modifyMode" />
 
+    <ArrestNibrsSection Kind="Modules.Records.Domain.Common.Nibrs.NibrsArrestSourceKind.Arrest" RecordId="_arrest.Id" CanModify="_modifyMode"
+                        Today="DateOnly.FromDateTime(Clock.Today)" Revision="_nibrsRevision" />
+
     <NarrativesSection OwnerType="@NarrativeOwnerTypes.Arrest" OwnerId="_arrest.Id" CanModify="_modifyMode" />
 
     @if (_modifyMode)
@@ -967,8 +970,12 @@ else if (_arrest is not null)
         }
     }
 
+    // Bumped each time the record is read again, so the NIBRS section reads its report again (the server refills it).
+    private int _nibrsRevision;
+
     private async Task LoadAsync()
     {
+        _nibrsRevision++;
         _loading = true;
         _error = null;
         try

@@ -29,6 +29,8 @@
   <ItemGroup>
     <!-- Roadmap 1.18: the protection order status cases, shared with the domain tests so the SQL filters and the rule agree. -->
     <Compile Include="..\Modules.Records.Domain.Tests\ProtectionOrders\ProtectionOrderStatusCases.cs" Link="MasterIndices\ProtectionOrderStatusCases.cs" />
+    <!-- Read-model rows for tests that set a row up without its record, shared with the application tests. -->
+    <Compile Include="..\Modules.Records.Application.Tests\ReadModels\ReadModelRows.cs" Link="TestInfrastructure\ReadModelRows.cs" />
   </ItemGroup>
 
 </Project>

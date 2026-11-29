@@ -56,7 +56,10 @@ internal static class CaseActivityClock
         var assessment = await db.CaseSolvabilityAssessments.AsNoTracking()
             .IgnoreQueryFilters([QueryFilterNames.Agency])
             .Where(a => a.CaseId == source.Id)
+            // The latest; two assessed at the same instant are told apart by id, so that every read picks the same
+            // one (the case's read-model sync reads this twice and takes a different answer to mean a change).
             .OrderByDescending(a => a.AssessedOnUtc)
+            .ThenByDescending(a => a.Id)
             .Select(a => new { a.Factors, a.AssessedOnUtc })
             .FirstOrDefaultAsync(cancellationToken);
 
@@ -100,11 +103,12 @@ internal static class CaseActivityClock
         var assessments = await db.CaseSolvabilityAssessments.AsNoTracking()
             .IgnoreQueryFilters([QueryFilterNames.Agency])
             .Where(a => a.JurisdictionId == jurisdictionId)
-            .Select(a => new { a.CaseId, a.Factors, a.AssessedOnUtc })
+            .Select(a => new { a.Id, a.CaseId, a.Factors, a.AssessedOnUtc })
             .ToListAsync(cancellationToken);
+        // The same pick as the single read above, ties included.
         var latestAssessment = assessments
             .GroupBy(a => a.CaseId)
-            .ToDictionary(g => g.Key, g => g.MaxBy(a => a.AssessedOnUtc)!);
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(a => a.AssessedOnUtc).ThenByDescending(a => a.Id).First());
 
         return cases.ToDictionary(
             c => c.Id,

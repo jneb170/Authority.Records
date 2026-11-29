@@ -16,7 +16,7 @@ namespace Infrastructure.IntegrationTests.Postgres;
 /// </summary>
 public sealed class RestrictedJuvenileGrantTests
 {
-    private const string Before = "InitialPostgres";
+    private const string Before = "AddReadModelContentVersion";
 
     [PostgresFact]
     public async Task The_upgrade_gives_the_permission_to_the_edited_roles_whose_defaults_hold_it_and_audits_each()

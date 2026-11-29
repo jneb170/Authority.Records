@@ -12,6 +12,7 @@ using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Involvements.Queries.GetInvolvementsByIndexEntry;
 using Modules.Records.Application.ModuleAccess.Commands.SetAgencyModule;
 using Modules.Records.Application.ReadModels;
+using Modules.Records.Application.Tests.ReadModels;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Implementations;
@@ -64,15 +65,15 @@ public sealed class RecordAccessSurfaceTests : IDisposable
         db.Database.EnsureCreated();
 
         var now = DateTime.UtcNow;
-        var incident = IncidentReadModel.Create(_incidentId, 1001, JurisdictionId, AgencyA,
+        var incident = ReadModelRows.Incident(_incidentId, 1001, JurisdictionId, AgencyA,
             new IncidentDetails { IncidentNum = "INC-1001", LocalNum = "", Description = "Burglary", CFSNum = "" }, RecordStatus.Open, now, _actor.UserId);
         incident.IncrementArrestCount();
         db.IncidentReadModels.Add(incident);
-        db.ArrestReadModels.Add(ArrestReadModel.Create(_arrestId, 2001, JurisdictionId, AgencyA, _nameId, now, now, _actor.UserId, "AR-2001", _incidentId));
-        db.IncidentArrestLinkReadModels.Add(IncidentArrestLinkReadModel.Create(Guid.NewGuid(), JurisdictionId, _incidentId, 1001, "INC-1001", _arrestId, now));
-        db.InvolvementReadModels.Add(InvolvementReadModel.Create(Guid.NewGuid(), JurisdictionId, AgencyA, MasterIndexTypes.Name, _nameId,
+        db.ArrestReadModels.Add(ReadModelRows.Arrest(_arrestId, 2001, JurisdictionId, AgencyA, _nameId, now, now, _actor.UserId, "AR-2001", _incidentId));
+        db.IncidentArrestLinkReadModels.Add(ReadModelRows.IncidentArrestLink(Guid.NewGuid(), JurisdictionId, _incidentId, 1001, "INC-1001", _arrestId, now));
+        db.InvolvementReadModels.Add(ReadModelRows.Involvement(Guid.NewGuid(), JurisdictionId, AgencyA, MasterIndexTypes.Name, _nameId,
             InvolvementOwnerTypes.Incident, _incidentId, Guid.NewGuid(), null, 1, now, _actor.UserId));
-        db.InvolvementReadModels.Add(InvolvementReadModel.Create(Guid.NewGuid(), JurisdictionId, AgencyA, MasterIndexTypes.Name, _nameId,
+        db.InvolvementReadModels.Add(ReadModelRows.Involvement(Guid.NewGuid(), JurisdictionId, AgencyA, MasterIndexTypes.Name, _nameId,
             InvolvementOwnerTypes.Arrest, _arrestId, Guid.NewGuid(), null, 1, now, _actor.UserId));
         db.SaveChanges();
     }
@@ -143,7 +144,7 @@ public sealed class RecordAccessSurfaceTests : IDisposable
         // A later incident with no arrest: newest first puts it first, most arrests first puts the seeded one first.
         await using (var db = CreateDb())
         {
-            db.IncidentReadModels.Add(IncidentReadModel.Create(Guid.NewGuid(), 1002, JurisdictionId, AgencyA,
+            db.IncidentReadModels.Add(ReadModelRows.Incident(Guid.NewGuid(), 1002, JurisdictionId, AgencyA,
                 new IncidentDetails { IncidentNum = "INC-1002", LocalNum = "", Description = "Theft", CFSNum = "" },
                 RecordStatus.Open, DateTime.UtcNow.AddHours(1), _actor.UserId));
             await db.SaveChangesAsync();

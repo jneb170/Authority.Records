@@ -11375,6 +11375,10 @@
           },
           "number": {
             "type": "string"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
           }
         },
         "required": [
@@ -11382,7 +11386,8 @@
           "id",
           "number",
           "isReportable",
-          "isPrimary"
+          "isPrimary",
+          "recordNumber"
         ],
         "type": "object"
       },
@@ -11699,6 +11704,13 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "incidentRecordNumber": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
             ]
           },
           "multipleArresteeIndicator": {

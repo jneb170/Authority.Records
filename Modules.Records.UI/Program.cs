@@ -103,6 +103,9 @@ builder.Services.AddRecordsApi();
 // Roadmap 1.4: every audit row names where its request came from (Web or Api, address, session).
 builder.Services.AddScoped<CircuitClientAddress>();
 builder.Services.AddScoped<Modules.Records.Application.Abstractions.Audit.IAuditOrigin, UiAuditOrigin>();
+// A request still running when its circuit closes (a tab closed while the page loads) is the caller leaving, not an
+// audit failure: the handler marks the circuit closed before Blazor disposes its scope (see CircuitCloseHandler).
+builder.Services.AddScoped<Microsoft.AspNetCore.Components.Server.Circuits.CircuitHandler, CircuitCloseHandler>();
 
 // Re-checks open circuits so a deactivated user's live session ends without a page reload.
 builder.Services.AddScoped<
@@ -136,6 +139,7 @@ builder.Services.AddScoped<IRecordLockService, RecordLockService>();
 builder.Services.AddScoped<IReportPersonService, ReportPersonService>();
 builder.Services.AddScoped<IIncidentNibrsService, IncidentNibrsService>();
 builder.Services.AddScoped<INibrsReportService, NibrsReportService>();
+builder.Services.AddScoped<IArrestNibrsService, ArrestNibrsService>();
 builder.Services.AddScoped<IDriversLicenseScanService, DriversLicenseScanService>();
 builder.Services.AddScoped<IIncidentDuplicateCheckService, IncidentDuplicateCheckService>();
 builder.Services.AddScoped<Modules.Records.UI.Printing.ICitationTexasPrintModelBuilder, Modules.Records.UI.Printing.CitationTexasPrintModelBuilder>();

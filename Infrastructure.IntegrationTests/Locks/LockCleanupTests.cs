@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Modules.Records.Application.ReadModels;
+using Modules.Records.Application.Tests.ReadModels;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Common;
@@ -471,7 +472,7 @@ public sealed class LockCleanupTests : IDisposable
 
     private LocationReadModel LockedLocationReadModel(Guid id, Guid userId, DateTime now, long recordNumber)
     {
-        var rm = LocationReadModel.Create(
+        var rm = ReadModelRows.Location(
             id, recordNumber, _jurisdictionId,
             streetNumber: null, preDirectionId: null, streetAddress: "100 Main",
             streetTypeId: null, postDirectionId: null, city: "Plano",
@@ -491,7 +492,7 @@ public sealed class LockCleanupTests : IDisposable
 
     private CitationReadModel LockedReadModel(Guid id, Guid agencyId, Guid userId, DateTime now, long recordNumber)
     {
-        var rm = CitationReadModel.Create(id, recordNumber, _jurisdictionId, agencyId, "desc", now, now, userId);
+        var rm = ReadModelRows.Citation(id, recordNumber, _jurisdictionId, agencyId, "desc", now, now, userId);
         rm.ApplyLockAcquired(userId);
         return rm;
     }

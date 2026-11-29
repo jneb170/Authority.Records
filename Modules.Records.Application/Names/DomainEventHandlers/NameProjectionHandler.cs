@@ -19,6 +19,7 @@ public sealed class NameProjectionHandler :
     INotificationHandler<NameRestoredDomainEvent>,
     INotificationHandler<NameDescriptorsRecordedDomainEvent>,
     INotificationHandler<LockAcquiredDomainEvent<Name>>,
+    INotificationHandler<RecordContentChangedDomainEvent<Name>>,
     INotificationHandler<LockReleasedDomainEvent<Name>>,
     INotificationHandler<NameMergedDomainEvent>,
     INotificationHandler<NameUnmergedDomainEvent>
@@ -52,6 +53,11 @@ public sealed class NameProjectionHandler :
         => SyncAsync(notification.AggregateId, cancellationToken);
 
     public Task Handle(LockReleasedDomainEvent<Name> notification, CancellationToken cancellationToken)
+        => SyncAsync(notification.AggregateId, cancellationToken);
+
+    // Every save that gives the name a new content version, whatever its other events said or left out (a change
+    // kept in another table): the row takes the new version with the content it belongs to.
+    public Task Handle(RecordContentChangedDomainEvent<Name> notification, CancellationToken cancellationToken)
         => SyncAsync(notification.AggregateId, cancellationToken);
 
     // Whether the retired name is retired, and into which record, and what the survivor holds, as both stand.

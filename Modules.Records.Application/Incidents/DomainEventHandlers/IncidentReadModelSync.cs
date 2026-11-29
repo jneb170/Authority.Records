@@ -14,7 +14,7 @@ namespace Modules.Records.Application.Incidents.DomainEventHandlers;
 internal static class IncidentReadModelSync
 {
     public static Task SyncAsync(IApplicationDbContext db, Guid incidentId, CancellationToken cancellationToken) =>
-        RecordReadModelSync.RunAsync(db, async ct =>
+        RecordReadModelSync.RunAsync<IncidentRowRevision>(db, async ct =>
         {
             // Deleted incidents included (their row stays, flagged), and whatever the reader's agency: the row follows
             // the incident. The jurisdiction filter stays on.
@@ -43,12 +43,32 @@ internal static class IncidentReadModelSync
             {
                 readModel.Refresh(incident, arrestCount, citationCount);
             }
-            return (incident.Version, readModel);
+            return (new IncidentRowRevision(incident.Version, incident.ContentVersion, arrestCount, citationCount), readModel);
         },
-        ct => db.Incidents
-            .IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Agency])
-            .Where(i => i.Id == incidentId)
-            .Select(i => (long?)i.Version)
-            .FirstOrDefaultAsync(ct),
+        async ct =>
+        {
+            var incident = await db.Incidents
+                .IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Agency])
+                .Where(i => i.Id == incidentId)
+                .Select(i => new { i.Version, i.ContentVersion })
+                .FirstOrDefaultAsync(ct);
+            if (incident is null)
+                return null;
+            return new IncidentRowRevision(
+                incident.Version,
+                incident.ContentVersion,
+                // Counted as the row was written: live arrests and citations (D30). Counting every link here would never
+                // match the row of an incident with a deleted arrest, and the sync would run until it gave up.
+                await LiveIncidentLinks.Arrests(db).CountAsync(l => l.IncidentId == incidentId, ct),
+                await LiveIncidentLinks.Citations(db).CountAsync(l => l.IncidentId == incidentId, ct));
+        },
         cancellationToken);
 }
+
+/// <summary>
+/// What an incident's row depends on: the incident (as <see cref="RecordRevision"/>) and how many arrests and
+/// citations are linked to it. The counts too, because a link added or removed moves neither of the incident's
+/// versions: of two links committed at once, the sync that counted one could otherwise write its count over the
+/// other's two, find the incident unmoved and stop there.
+/// </summary>
+internal readonly record struct IncidentRowRevision(long Version, Guid ContentVersion, int ArrestCount, int CitationCount);
