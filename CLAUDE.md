@@ -43,7 +43,7 @@ dotnet test ./Modules.Records.Domain.Tests/Modules.Records.Domain.Tests.csproj -
 
 `Infrastructure.IntegrationTests` takes about a minute and is most of the full run. While iterating, run the affected test project with a `FullyQualifiedName` filter; run the full suite once before pushing.
 
-CI runs every test project, `Infrastructure.IntegrationTests` included (in-memory SQLite), and a failing test blocks publish and deploy. A draft PR gets no CI: the builds, tests, crawl and smoke run once it is marked ready. A push to `master` skips its tests only when `scripts/ci/master-skip.py` finds the same tree already passed as a PR on top of a green `master`. The tests under `Infrastructure.IntegrationTests/Postgres` that need a real PostgreSQL (roadmap 1.6D) run in CI against the PostgreSQL on the runner image (`.github/actions/test-postgres`); locally they are skipped unless `AUTHORITY_TEST_POSTGRES` holds a connection string with no database, for example `Host=localhost;Username=postgres`. No tests carry a `Category` trait, so don't rely on category filters to select them. Check `.github/workflows/deploy.yml` before changing build, migration, publish, or deployment behavior.
+CI runs every test project, `Infrastructure.IntegrationTests` included (in-memory SQLite), and a failing test blocks publish and deploy. A draft PR gets no CI: the builds, tests, crawl and smoke run once it is marked ready. A push to `master` skips its tests only when `scripts/ci/master-skip.py` finds the same tree already passed as a PR on top of a green `master`. The tests under `Infrastructure.IntegrationTests/Postgres` that need a real PostgreSQL (roadmap 1.6D) run in CI against the PostgreSQL on the runner image (`.github/actions/test-postgres`); locally they are skipped unless `AUTHORITY_TEST_POSTGRES` holds a connection string with no database, for example `Host=localhost;Username=postgres`. `scripts/test-postgres.sh` starts the local PostgreSQL, sets that variable and runs `dotnet test` with your arguments (the whole solution, `--no-build -c Release`, by default). No tests carry a `Category` trait, so don't rely on category filters to select them. Check `.github/workflows/deploy.yml` before changing build, migration, publish, or deployment behavior.
 
 ## Running the demo locally (manual QA, screenshots, UI verification)
 
@@ -82,24 +82,7 @@ UI service or /api endpoint → MediatR command/query → domain aggregate(s) vi
 
 ## Key conventions
 
-- **Two entry points, one pipeline.** Blazor pages call UI services in `Modules.Records.UI/Services/*.cs`, which send MediatR requests directly. The authenticated HTTP API (roadmap 1.25) lives in the same host under `/api/v1` (`Modules.Records.UI/Api/`) and sends the same MediatR requests, so permissions, validation, the demo quota, locks and lifecycle rules apply unchanged. Its areas so far, one per line so two PRs adding different areas merge cleanly:
-  - sign-in
-  - incidents
-  - narratives
-  - arrests
-  - citations
-  - cases
-  - names
-  - locations
-  - property
-  - persons on an incident
-  - protection orders
-  - picklists
-  - charges
-  - agency settings (1.26) and the settings and user names the React screens read
-  - the agency's modules
-  - the record prints and list exports
-  - NIBRS
+- **Two entry points, one pipeline.** Blazor pages call UI services in `Modules.Records.UI/Services/*.cs`, which send MediatR requests directly. The authenticated HTTP API (roadmap 1.25) lives in the same host under `/api/v1` (`Modules.Records.UI/Api/`) and sends the same MediatR requests, so permissions, validation, the demo quota, locks and lifecycle rules apply unchanged. Its areas are listed in the `http-api-conventions` skill ("Areas so far").
 
   Endpoints stay thin: no database access, no rules of their own. For `/api` requests the tenant and user come from the signed-in principal only (`HttpTenantProvider`, `HttpCurrentUserContext`), errors are problem details (`ApiProblems`), and unsafe methods need the antiforgery token. Its OpenAPI document is `/api/v1/openapi.json` (signed-in users only outside Development). Read `.claude/skills/http-api-conventions/SKILL.md` before adding or changing an endpoint. Other endpoints are only health (`HealthEndpoints`) and mugshot images (`MugshotEndpoints`).
 - **`AppDbContext` is transient** — each MediatR handler gets its own EF Core context to avoid Blazor Server circuit concurrency issues. Do not change this to scoped.
@@ -131,13 +114,4 @@ UI service or /api endpoint → MediatR command/query → domain aggregate(s) vi
 
 ## Suggesting next steps
 
-Whenever you suggest a next step (a roadmap item, a follow-up fix, a PR to start), name the model and effort to run it with, plus a few words on why. Pick by the cost of a mistake, not the size of the change. Use the first rule that matches, so risk always outranks size and tier:
-
-- **Fable 5.2, `high`:** planning a new step, and building its first slice (the step's first PR), in one of the hardest cross-cutting designs (1.3, 1.6D, 3.2, 3.3). The step's later PRs follow the rules below; for these four that means Opus 5.5 at `xhigh`.
-- **Opus 5.5, `xhigh`:** work that touches access control or authentication, audit or another CJIS Security Policy control, evidence chain of custody, a statutory duty or a legal document, a state or FBI submission, CJIS hosting, or existing data, whatever its size or tier. For example: permissions (1.3, 1.3R), audit (1.4), sessions and sign-in (1.5, 4.5), the HTTP API (1.25), PostgreSQL (1.6D), production and CJIS readiness (1.6I, 1.6), NIBRS (1.2, 1.15, 1G.3), records release (1.19), sealing and expunction (1.20, 3.3), evidence custody (1.11), legacy import (3.2), state interfaces (1G.1, 1G.4), the hosting and AI data decisions (D3, D4), tier 0 issues on security, NIBRS codes, time handling or citations, and any migration that touches existing columns.
-- **Opus 5.5, `high`:** other tier 1 and tier 1G features, and anything of size M, L or XL in `Documents/rms-feature-roadmap.md` (0.1 included).
-- **Sonnet 5.5, `medium`:** small work with none of the risks above: other tier 0 issues, size S items such as tier 2 easy wins and tier 5 polish, doc updates, UI polish.
-
-Anything no rule covers, such as the field client decision (D1), defaults to Opus 5.5 at `high`. Read-only search and summarizing subagents you delegate to are outside these rules: run them on Haiku 5.5 or Sonnet 5.5 at `low`, whatever the topic. `max` is for a single stubborn bug that `xhigh` didn't crack, not for planned work.
-
-Effort here is the reasoning effort to run the suggested work with. It is not a `/code-review` level, and nothing in this section asks for `/code-review` at `max`.
+Whenever you suggest a next step (a roadmap item, a follow-up fix, a PR to start), name the model and effort to run it with, by the rules in the `next-steps` skill (`.claude/skills/next-steps/SKILL.md`): read it before you suggest one.

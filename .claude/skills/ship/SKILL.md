@@ -67,7 +67,7 @@ Run the `code-review` skill on the working tree with `--fix` (use `high` for a l
 cross-cutting change, `medium` otherwise). Re-run the build and tests after its fixes.
 The point is to arrive at the independent review with the obvious issues already gone.
 
-When the change touches anything on `CLAUDE.md`'s Opus 5.5 `xhigh` list (access control,
+When the change touches anything on the `next-steps` skill's Opus 5.5 `xhigh` list (access control,
 authentication, audit or another CJIS control, evidence custody, records release,
 sealing), also run the built-in `security-review` skill and fix or note what it finds.
 
@@ -190,7 +190,7 @@ The diff decides the risk, not the author's view of it.
 - **Up to three rounds** when the diff touches any of: `PermissionCatalog`,
   `Permissions`, `RolePermissions`, `RecordAccess`, audit (`Audit*`, `AuditBehavior`),
   `Identity` or sign-in, a migration, `deploy/`, `.github/`, or the work is on
-  `CLAUDE.md`'s Opus 5.5 `xhigh` list (access control, authentication, audit or another
+  the `next-steps` skill's Opus 5.5 `xhigh` list (access control, authentication, audit or another
   CJIS control, evidence custody, a statutory duty or legal document, a state or FBI
   submission, records release, sealing, PostgreSQL, existing data). Every round reads
   the whole diff.
@@ -208,7 +208,7 @@ Reviewer models (the Agent tool's `model` and `effort`; this skill asks for them
   3.2, 3.3).
 - Other tier 1, M, L or XL work: no reviewer below Sonnet at `high`.
 - Reviewers build and run tests, so they are not the read-only search subagents
-  `CLAUDE.md` lets run on a low model.
+  the `next-steps` skill lets run on a low model.
 
 **Round limit**: the limit above, counted across every pass of local review before each
 push. A further round does not run: if fixes after the last round still need review,
