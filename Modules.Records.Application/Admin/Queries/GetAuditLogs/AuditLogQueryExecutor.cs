@@ -239,11 +239,14 @@ internal static class AuditLogQueryExecutor
             cancellationToken);
 
         // Warrants (roadmap 1.16): an agency record, so the agency filter keeps another agency's out. A sealed one is
-        // found by its number only for a reader who may see sealed warrants (D21), or a platform reader (no access given).
+        // found by its number only for a reader who may see sealed warrants (D21), or a platform reader (no access given),
+        // who reads every jurisdiction and so has no tenant for the aggregate's tenant filters: they are lifted for it.
         var sealedToo = access is null || access.CanReadSealedWarrants;
+        var warrants = access is null
+            ? db.Warrants.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Jurisdiction, QueryFilterNames.Agency])
+            : db.Warrants.IgnoreQueryFilters([QueryFilterNames.SoftDelete]);
         await AddAggregateIdsAsync(
-            db.Warrants.IgnoreQueryFilters([QueryFilterNames.SoftDelete])
-                .Where(x => x.RecordNumber == recordNumber && (sealedToo || !x.IsSealed)).Select(x => x.Id),
+            warrants.Where(x => x.RecordNumber == recordNumber && (sealedToo || !x.IsSealed)).Select(x => x.Id),
             ids,
             cancellationToken);
 
@@ -311,6 +314,14 @@ internal static class AuditLogQueryExecutor
         IQueryable<T> Visible<T>(IQueryable<T> query, Func<IQueryable<T>, RecordAccess, IQueryable<T>> filter) =>
             access is null ? query : filter(query, access);
 
+        // Orders and warrants are read from their aggregate tables, whose tenant filters need the caller's jurisdiction.
+        // The Super log (no access) reads every jurisdiction and has none, so it lifts those two filters, as it reads
+        // the read models unfiltered; deleted records stay out.
+        IQueryable<T> VisibleAggregate<T>(IQueryable<T> query, Func<IQueryable<T>, RecordAccess, IQueryable<T>> filter) where T : class =>
+            access is null
+                ? query.IgnoreQueryFilters([QueryFilterNames.Jurisdiction, QueryFilterNames.Agency])
+                : filter(query, access);
+
         await AddLinksAsync(
             rows, "Incident",
             ids => Visible(db.IncidentReadModels, static (q, a) => q.WhereVisibleTo(a))
@@ -359,7 +370,7 @@ internal static class AuditLogQueryExecutor
         // Roadmap 1.18: orders have no read model and no Blazor page; the link goes to the React app.
         await AddLinksAsync(
             rows, "ProtectionOrder",
-            ids => Visible(db.ProtectionOrders, static (q, a) => q.WhereVisibleTo(a))
+            ids => VisibleAggregate(db.ProtectionOrders, static (q, a) => q.WhereVisibleTo(a))
                 .Where(x => ids.Contains(x.Id))
                 .Select(x => new RecordLinkProjection(x.Id, x.RecordNumber, x.JurisdictionId, (Guid?)x.AgencyId)),
             "/app/protection-orders/by-number/",
@@ -370,7 +381,7 @@ internal static class AuditLogQueryExecutor
         // warrant is linked only for a reader who may see it (D21).
         await AddLinksAsync(
             rows, "Warrant",
-            ids => Visible(db.Warrants, static (q, a) => q.WhereVisibleTo(a))
+            ids => VisibleAggregate(db.Warrants, static (q, a) => q.WhereVisibleTo(a))
                 .Where(x => ids.Contains(x.Id))
                 .Select(x => new RecordLinkProjection(x.Id, x.RecordNumber, x.JurisdictionId, (Guid?)x.AgencyId)),
             "/app/warrants/",

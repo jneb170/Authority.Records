@@ -162,8 +162,8 @@ public sealed class PostgresDatabaseStartupTests
         await host.StartAsync();
 
         Assert.Empty(errors.Messages);
-        Assert.Equal("1", await host.ScalarAsync(host.AppName, "SELECT count(*)::text FROM \"__EFMigrationsHistory\""));
-        Assert.Equal("1", await host.ScalarAsync(host.AuthName, "SELECT count(*)::text FROM \"__EFMigrationsHistory\""));
+        Assert.Equal(MigrationCount<AppDbContext>(), await host.ScalarAsync(host.AppName, "SELECT count(*)::text FROM \"__EFMigrationsHistory\""));
+        Assert.Equal(MigrationCount<AuthDbContext>(), await host.ScalarAsync(host.AuthName, "SELECT count(*)::text FROM \"__EFMigrationsHistory\""));
     }
 
     // A first migration that failed leaves only the (empty) history table: the next start migrates, rather than
@@ -181,7 +181,7 @@ public sealed class PostgresDatabaseStartupTests
 
         await host.StartAsync();
 
-        Assert.Equal("1", await host.ScalarAsync(host.AppName, "SELECT count(*)::text FROM \"__EFMigrationsHistory\""));
+        Assert.Equal(MigrationCount<AppDbContext>(), await host.ScalarAsync(host.AppName, "SELECT count(*)::text FROM \"__EFMigrationsHistory\""));
         Assert.Equal("0", await host.UsersAsync());
     }
 
@@ -217,6 +217,16 @@ public sealed class PostgresDatabaseStartupTests
         Assert.Contains($"'{host.AuthName}' (AuthDbContext) holds AppDbContext's migrations", error.Message);
         Assert.Contains("PostgresAuthConnection", error.Message);
     }
+
+    /// <summary>
+    /// Every migration the context's set defines, as the history table counts them once all are applied: the set grows by
+    /// one with each model change after the cutover, so the tests count it rather than pin the first.
+    /// </summary>
+    private static string MigrationCount<TContext>() where TContext : DbContext =>
+        typeof(TContext).Assembly.GetTypes()
+            .Count(t => System.Reflection.CustomAttributeExtensions.GetCustomAttribute<Microsoft.EntityFrameworkCore.Migrations.MigrationAttribute>(t) is not null
+                && System.Reflection.CustomAttributeExtensions.GetCustomAttribute<Microsoft.EntityFrameworkCore.Infrastructure.DbContextAttribute>(t)?.ContextType == typeof(TContext))
+            .ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     private sealed class ErrorLog : ILoggerProvider
     {
