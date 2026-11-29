@@ -310,6 +310,17 @@ describe('the arrest record', () => {
     expect((await axe(container)).violations).toEqual([]);
   });
 
+  it('offers Print report only with records.print and arrest.read', async () => {
+    user = { userId: 'me', permissions: ['arrest.read'] };
+    const { unmount } = mount();
+    await screen.findByText('You can read this arrest but not edit it.');
+    expect(screen.queryByRole('button', { name: 'Print report' })).toBeNull();
+    unmount();
+    user = { userId: 'me', permissions: ['arrest.read', 'records.print'] };
+    mount();
+    expect(await screen.findByRole('button', { name: 'Print report' })).toBeInTheDocument();
+  });
+
   it('offers no Modify on a closed arrest, and says why', async () => {
     record = { ...base, status: 'Closed' };
     mount();
