@@ -1,0 +1,77 @@
+/* The NIBRS work queue. Tokens only (web/src/theme/tokens.css); the badges reuse the status pairs that
+   web/src/theme/tokens.test.ts checks for contrast. */
+.note {
+  margin: 0 0 var(--space-4);
+  font-size: var(--font-size-200);
+  color: var(--color-text-muted);
+}
+
+.listCard {
+  display: flex;
+  flex-direction: column;
+}
+
+.listCard > nav {
+  margin-top: var(--space-2);
+}
+
+.recordLink {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-weight: 600;
+}
+
+.linkIcon {
+  width: 1em;
+  height: 1em;
+  flex: none;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+}
+
+.muted {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-200);
+}
+
+.mono {
+  font-family: var(--font-mono);
+}
+
+.summary {
+  display: block;
+  max-width: 28rem;
+}
+
+.when {
+  white-space: nowrap;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.125rem var(--space-2);
+  border-radius: var(--status-radius);
+  font-family: var(--status-font);
+  font-size: var(--font-size-100);
+  font-weight: 600;
+  letter-spacing: var(--label-tracking);
+  text-transform: var(--status-transform);
+  white-space: nowrap;
+}
+
+.changed {
+  background: var(--status-draft-bg);
+  color: var(--status-draft-fg);
+}
+
+.deletion {
+  background: var(--status-voided-bg);
+  color: var(--status-voided-fg);
+}

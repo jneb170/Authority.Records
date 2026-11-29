@@ -1,0 +1,170 @@
+// The NIBRS work queue (roadmap 1.2 PR 9; Documents/specs/1.2-nibrs-completion.md, "Work queue" and "UI"): the agency's
+// reports the state accepted that have changed since, to resubmit, or that need deleting at the state, newest change
+// first, a page at a time (GET /api/v1/nibrs/queue). The tab is in the URL (listSearch.ts). The server lists, and counts,
+// only reports whose record this reader may read, and for a reader who cannot open every arrest and citation it does
+// not say that an Arrestee segment changed; the screen shows what it is given. Nothing is recorded here: each row opens
+// its record's classic page, whose NIBRS section shows the report and records the state's acceptance or deletion.
+import { useEffect } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
+import { ExternalLink } from 'lucide-react';
+import { useAgencySettings } from '../../api/agency';
+import { DataTable, type DataColumn } from '../../components/DataTable';
+import { PageHeader } from '../../components/PageHeader';
+import { Pager } from '../../components/Pager';
+import { ProblemMessage } from '../../components/ProblemMessage';
+import { Tabs } from '../../components/Tabs';
+import { formatWallDate } from '../../time/wallClock';
+import { formatInstant, utcInstant } from '../../time/zonedTime';
+import { nibrsQueueQuery, type NibrsQueueItem } from './api';
+import {
+  acceptedNumberLabels,
+  classicHref,
+  emptyText,
+  isQueueStatus,
+  reportTypeLabels,
+  sourceLabels,
+  statusActions,
+  statusLabels,
+  tabLabels,
+} from './labels';
+import { queueTabs, toQueueParams, type NibrsQueueSearch, type NibrsQueueView, type QueueTab } from './listSearch';
+import styles from './nibrs.module.css';
+
+export function NibrsQueueScreen({ view }: { view: NibrsQueueView }) {
+  const navigate = useNavigate({ from: '/nibrs/queue' });
+  const { data: settings, error: settingsError } = useAgencySettings();
+  const { data: page, error, isFetching } = useQuery(nibrsQueueQuery(toQueueParams(view)));
+
+  useEffect(() => {
+    document.title = 'NIBRS work queue — Authority Records';
+  }, []);
+
+  const go = (change: NibrsQueueSearch) =>
+    void navigate({
+      search: (prev: NibrsQueueSearch) => {
+        const next = { ...prev, ...change };
+        return { queue: next.queue, page: next.page, size: next.size };
+      },
+    });
+  const select = (tab: QueueTab) => go({ queue: tab === 'all' ? undefined : tab, page: undefined });
+
+  // Times in the agency's zone and clock; until the settings are read, none is guessed.
+  const when = (utc: string | null | undefined) =>
+    !utc ? '—' : settings ? formatInstant(utcInstant(utc), settings.timeZoneId, settings.timeDisplayFormat) : '…';
+
+  const columns: DataColumn<NibrsQueueItem>[] = [
+    {
+      id: 'record',
+      header: 'Record',
+      isRowHeader: true,
+      phone: 'title',
+      cell: (i) => (
+        <a className={styles.recordLink} href={classicHref(i)}>
+          {sourceLabels[i.sourceKind]} {i.sourceRecordNumber}
+          <ExternalLink aria-hidden="true" className={styles.linkIcon} />
+        </a>
+      ),
+    },
+    {
+      id: 'status',
+      header: 'Status',
+      phone: 'badge',
+      cell: (i) => <QueueStatus status={i.status} />,
+    },
+    {
+      id: 'report',
+      header: 'Report',
+      cell: (i) => (
+        <span className={styles.stack}>
+          <span>{reportTypeLabels[i.reportType]}</span>
+          <span className={styles.muted}>
+            <span className="sr-only">{acceptedNumberLabels[i.reportType]}: </span>
+            <span className={styles.mono}>{i.acceptedNumber}</span>
+          </span>
+        </span>
+      ),
+    },
+    {
+      id: 'change',
+      header: 'What changed',
+      cell: (i) => <span className={styles.summary}>{i.changeSummary ?? '—'}</span>,
+    },
+    { id: 'accepted', header: 'Accepted on', cell: (i) => formatWallDate(i.acceptedOn) },
+    {
+      id: 'changed',
+      header: 'Found changed',
+      cell: (i) => <span className={styles.when}>{when(i.changedAtUtc)}</span>,
+    },
+  ];
+
+  const total = page?.totalCount;
+  return (
+    <>
+      <PageHeader
+        eyebrow="NIBRS"
+        title="NIBRS work queue"
+        meta={total !== undefined ? countText(total, view.tab) : 'Reports to send to the state'}
+      />
+      <p className={styles.note}>
+        Reports the state accepted that have changed since, to resubmit, or that need deleting at the state, newest
+        change first. Each opens on its record's classic page, whose NIBRS section shows the report and records the
+        state's acceptance or deletion. Only reports of records you may open are listed.
+      </p>
+      {settingsError !== undefined && settingsError !== null && (
+        <ProblemMessage error={settingsError} action="Could not load your agency's settings" />
+      )}
+      <Tabs
+        label="NIBRS work queue"
+        tabs={queueTabs.map((t) => ({ key: t, label: tabLabels[t] }))}
+        selectedKey={view.tab}
+        onSelect={(key) => select(key as QueueTab)}
+      >
+        {error ? (
+          <ProblemMessage error={error} action="Could not load the NIBRS work queue" />
+        ) : (
+          <div className={styles.listCard}>
+            <DataTable
+              label={`NIBRS work queue: ${tabLabels[view.tab]}`}
+              columns={columns}
+              rows={page?.items ?? []}
+              rowKey={(i) => i.reportId}
+              isLoading={isFetching}
+              empty={emptyText[view.tab]}
+            />
+            {page && (
+              <Pager
+                label="NIBRS work queue pages"
+                page={page.pageNumber}
+                pageSize={page.pageSize}
+                totalCount={page.totalCount}
+                onPageChange={(p) => go({ page: p })}
+                onPageSizeChange={(size) => go({ size, page: undefined })}
+              />
+            )}
+          </div>
+        )}
+      </Tabs>
+    </>
+  );
+}
+
+/** "3 reports to send", "1 report to resubmit", "No reports to delete". */
+function countText(total: number, tab: QueueTab): string {
+  const what = tab === 'resubmit' ? 'to resubmit' : tab === 'delete' ? 'to delete' : 'to send';
+  if (total === 0) return `No reports ${what}`;
+  return `${total.toLocaleString()} report${total === 1 ? '' : 's'} ${what}`;
+}
+
+/** The status as text on a tinted pill, with what to do; the colour only repeats the words. */
+function QueueStatus({ status }: { status: string }) {
+  if (!isQueueStatus(status)) return <span className={styles.badge}>{status}</span>;
+  return (
+    <span className={styles.stack}>
+      <span className={`${styles.badge} ${status === 'DeletionNeeded' ? styles.deletion : styles.changed}`}>
+        {statusLabels[status]}
+      </span>
+      <span className={styles.muted}>{statusActions[status]}</span>
+    </span>
+  );
+}

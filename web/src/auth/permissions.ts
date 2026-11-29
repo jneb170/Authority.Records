@@ -10,6 +10,7 @@ export const Permissions = {
   incidentVoid: 'incident.void',
   incidentApprove: 'incident.approve',
   incidentClear: 'incident.clear',
+  nibrsReport: 'nibrs.report',
   caseRead: 'case.read',
   caseWork: 'case.work',
   caseSupervise: 'case.supervise',

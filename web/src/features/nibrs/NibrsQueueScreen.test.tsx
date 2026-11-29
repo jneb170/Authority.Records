@@ -1,0 +1,224 @@
+// The NIBRS work queue with the router and the API replaced: each row's record, status, report, change and times; the
+// links to each record type's classic page; the tabs and the request each sends; the empty queue of each tab; and a
+// refusal (roles change mid-session) shown as the server words it.
+import type { ReactNode } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { vi } from 'vitest';
+import { axe } from 'vitest-axe';
+import { ApiProblem } from '../../api/problems';
+import type { NibrsQueueItem, NibrsQueueParams } from './api';
+import type { NibrsQueueView } from './listSearch';
+
+type Nav = { search: (prev: object) => Record<string, unknown> };
+const navigate = vi.fn<(nav: Nav) => void>();
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({ children }: { children: ReactNode }) => <a href="/app/x">{children}</a>,
+  useNavigate: () => navigate,
+}));
+let settingsError: unknown = null;
+vi.mock('../../api/agency', () => ({
+  useAgencySettings: () =>
+    settingsError
+      ? { data: undefined, error: settingsError }
+      : { data: { timeZoneId: 'America/Chicago', timeDisplayFormat: '24h' }, error: null },
+}));
+
+let rows: NibrsQueueItem[] = [];
+let failure: unknown;
+const asked: NibrsQueueParams[] = [];
+vi.mock('./api', async (original) => ({
+  ...(await original<typeof import('./api')>()),
+  nibrsQueueQuery: (params: NibrsQueueParams) => ({
+    queryKey: ['nibrs', 'queue', params],
+    queryFn: () => {
+      asked.push(params);
+      if (failure) return Promise.reject(failure);
+      return Promise.resolve({ items: rows, pageNumber: params.page, pageSize: params.size, totalCount: rows.length });
+    },
+  }),
+}));
+
+const { NibrsQueueScreen } = await import('./NibrsQueueScreen');
+
+function mount(view: Partial<NibrsQueueView> = {}) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <NibrsQueueScreen view={{ tab: 'all', page: 1, size: 50, ...view }} />
+    </QueryClientProvider>,
+  );
+}
+
+const item = (over: Partial<NibrsQueueItem> = {}): NibrsQueueItem => ({
+  reportId: 'r-1',
+  sourceKind: 'Incident',
+  sourceId: '11111111-1111-1111-1111-111111111111',
+  sourceRecordNumber: 10007,
+  reportType: 'GroupAIncident',
+  status: 'ChangedSinceAcceptance',
+  acceptedNumber: '26-004512',
+  acceptedOn: '2026-11-26',
+  changedAtUtc: '2026-11-28T15:00:00',
+  changeSummary: 'Changed since the state accepted it: Offense.',
+  ...over,
+});
+
+/** A tab's accessible name without spaces: jsdom leaves out the space between the tab's flex items. */
+const tabName = (expected: string) => (name: string) => name.replace(/\s+/g, '') === expected.replace(/\s+/g, '');
+
+beforeEach(() => {
+  navigate.mockClear();
+  asked.length = 0;
+  rows = [];
+  failure = undefined;
+  settingsError = null;
+});
+
+describe('the NIBRS work queue', () => {
+  it('lists each report with its record, status, report, change and times, and passes axe', async () => {
+    rows = [
+      item(),
+      item({
+        reportId: 'r-2',
+        sourceRecordNumber: 10011,
+        acceptedNumber: '26-004421',
+        status: 'DeletionNeeded',
+        changeSummary: 'The incident reports no Group A offense now.',
+        acceptedOn: '2026-11-22',
+        changedAtUtc: '2026-11-27T20:30:00',
+      }),
+    ];
+    const { container } = mount();
+    const table = await screen.findByRole('grid', { name: 'NIBRS work queue: All' });
+    await within(table).findByText('Incident 10011');
+    const [, first, second] = within(table).getAllByRole('row');
+    if (!first || !second) throw new Error('Expected two rows.');
+
+    expect(within(first).getByRole('rowheader')).toHaveTextContent('Incident 10007');
+    expect(within(first).getByText('Changed since acceptance')).toBeInTheDocument();
+    expect(within(first).getByText('Resubmit')).toBeInTheDocument();
+    expect(within(first).getByText('Group A incident')).toBeInTheDocument();
+    // The number the state accepted it under, named for a screen reader.
+    expect(within(first).getByText('26-004512')).toBeInTheDocument();
+    expect(within(first).getByText('Incident number (DE 2):', { exact: false })).toBeInTheDocument();
+    expect(within(first).getByText('Changed since the state accepted it: Offense.')).toBeInTheDocument();
+    expect(within(first).getByText('Nov 26, 2026')).toBeInTheDocument();
+    // In the agency's zone and clock: 15:00 UTC is 09:00 in Chicago in November.
+    expect(within(first).getByText(/Nov 28, 2026.*09:00.*CST/)).toBeInTheDocument();
+
+    expect(within(second).getByText('Deletion needed')).toBeInTheDocument();
+    expect(within(second).getByText('Ask the state to delete')).toBeInTheDocument();
+    expect(within(second).getByText('The incident reports no Group A offense now.')).toBeInTheDocument();
+    expect(within(second).getByText(/Nov 27, 2026.*14:30.*CST/)).toBeInTheDocument();
+
+    expect(screen.getByText('2 reports to send')).toBeInTheDocument();
+    expect(asked.at(-1)).toEqual({ status: undefined, page: 1, size: 50 });
+    expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it("opens each record on its own type's classic page, at its NIBRS section", async () => {
+    rows = [
+      item(),
+      item({
+        reportId: 'r-2',
+        sourceKind: 'Arrest',
+        sourceRecordNumber: 20003,
+        reportType: 'GroupBArrest',
+        acceptedNumber: '20003',
+      }),
+      item({
+        reportId: 'r-3',
+        sourceKind: 'Citation',
+        sourceRecordNumber: 30005,
+        reportType: 'GroupBArrest',
+        acceptedNumber: '30005',
+      }),
+    ];
+    mount();
+    expect(await screen.findByRole('link', { name: 'Incident 10007' })).toHaveAttribute(
+      'href',
+      '/incidents/10007#nibrs-section',
+    );
+    expect(screen.getByRole('link', { name: 'Arrest 20003' })).toHaveAttribute('href', '/arrests/20003#nibrs-section');
+    expect(screen.getByRole('link', { name: 'Citation 30005' })).toHaveAttribute(
+      'href',
+      '/citations/30005#nibrs-section',
+    );
+    expect(screen.getAllByText('Group B arrest')).toHaveLength(2);
+    expect(screen.getAllByText('Arrest transaction number (DE 41):', { exact: false })).toHaveLength(2);
+  });
+
+  it('shows a dash for a change the server leaves out', async () => {
+    rows = [item({ changeSummary: null, changedAtUtc: null })];
+    mount();
+    const table = await screen.findByRole('grid', { name: 'NIBRS work queue: All' });
+    await within(table).findByText('Incident 10007');
+    expect(within(table).getAllByText('—')).toHaveLength(2);
+  });
+
+  it('asks for the tab it opens on, and puts a new tab in the URL from its first page on Enter', async () => {
+    mount({ tab: 'delete', page: 3 });
+    expect(await screen.findByRole('tab', { name: tabName('To delete'), selected: true })).toBeInTheDocument();
+    expect(asked.at(-1)).toEqual({ status: 'DeletionNeeded', page: 3, size: 50 });
+
+    screen.getByRole('tab', { name: tabName('To delete') }).focus();
+    await userEvent.keyboard('{ArrowLeft}');
+    expect(navigate).not.toHaveBeenCalled();
+    await userEvent.keyboard('{Enter}');
+    const nav = navigate.mock.calls.at(-1)?.[0];
+    expect(nav?.search({ queue: 'delete', page: 3, size: 100 })).toEqual({
+      queue: 'resubmit',
+      page: undefined,
+      size: 100,
+    });
+
+    screen.getByRole('tab', { name: tabName('To resubmit') }).focus();
+    await userEvent.keyboard('{ArrowLeft}{Enter}');
+    expect(navigate.mock.calls.at(-1)?.[0].search({ queue: 'delete', page: 3 })).toEqual({
+      queue: undefined,
+      page: undefined,
+      size: undefined,
+    });
+  });
+
+  it('asks for reports to resubmit on its tab', async () => {
+    mount({ tab: 'resubmit' });
+    expect(await screen.findByRole('tab', { name: tabName('To resubmit'), selected: true })).toBeInTheDocument();
+    expect(asked.at(-1)).toEqual({ status: 'ChangedSinceAcceptance', page: 1, size: 50 });
+  });
+
+  it.each([
+    ['all', 'Nothing to send: every report the state accepted still matches its record.', 'No reports to send'],
+    ['resubmit', 'No accepted report has changed since the state accepted it.', 'No reports to resubmit'],
+    ['delete', 'No accepted report needs deleting at the state.', 'No reports to delete'],
+  ] as const)('says the %s tab is empty', async (tab, text, meta) => {
+    mount({ tab });
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(screen.getByText(meta)).toBeInTheDocument();
+  });
+
+  it('shows a refusal as the server words it, and no table', async () => {
+    failure = new ApiProblem(403, {
+      title: 'Forbidden',
+      status: 403,
+      code: 'forbidden',
+      detail: 'You do not have permission to do that.',
+    });
+    mount();
+    expect(await screen.findByText('You do not have permission to do that.', { exact: false })).toBeInTheDocument();
+    expect(screen.queryByRole('grid')).not.toBeInTheDocument();
+  });
+
+  it("never guesses a zone: without the agency's settings it says so and shows no time", async () => {
+    settingsError = new ApiProblem(503, { title: 'Service unavailable', status: 503 });
+    rows = [item()];
+    mount();
+    const table = await screen.findByRole('grid', { name: 'NIBRS work queue: All' });
+    await within(table).findByText('Incident 10007');
+    expect(screen.getByText("Could not load your agency's settings", { exact: false })).toBeInTheDocument();
+    expect(within(table).getByText('…')).toBeInTheDocument();
+    expect(within(table).queryByText(/CST/)).not.toBeInTheDocument();
+  });
+});
