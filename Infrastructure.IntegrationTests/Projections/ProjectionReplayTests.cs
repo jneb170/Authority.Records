@@ -458,13 +458,24 @@ public sealed class ProjectionReplayTests : IDisposable
             m.AggregateId == incident.Id && m.Type.Contains(nameof(RecordContentChangedDomainEvent<Incident>)))));
         Assert.Equal(auditRows, await ReadAsync(db => db.AuditLogReadModels.IgnoreQueryFilters().CountAsync()));
 
-        // Delivered again by the outbox, late, it writes the record as it stands.
-        await SaveAsync(async db => (await db.Incidents.SingleAsync(i => i.Id == incident.Id)).UpdateDetails(Details("Newer"), null, Context));
+        // The outbox delivers the notice by itself too. The row is first left behind its record, as when a save's
+        // own dispatch failed: a newer description and version are written straight to the incident's table, with no
+        // event and no projection. Only the notice's delivery can then bring the row up to date.
+        var newer = Guid.NewGuid();
+        await SaveAsync(db => db.Incidents.Where(i => i.Id == incident.Id).ExecuteUpdateAsync(set => set
+            .SetProperty(i => i.Description, "Newer")
+            .SetProperty(i => i.ContentVersion, newer)));
+        Assert.Equal("Charges only", await IncidentReadModelDescriptionAsync(incident.Id));
         await RedeliverAsync<RecordContentChangedDomainEvent<Incident>>(incident.Id, nth: 1);
         Assert.Equal("Newer", await IncidentReadModelDescriptionAsync(incident.Id));
-        Assert.Equal(
-            await ReadAsync(db => db.Incidents.Where(r => r.Id == incident.Id).Select(r => r.ContentVersion).SingleAsync()),
-            await ReadAsync(db => db.IncidentReadModels.Where(r => r.Id == incident.Id).Select(r => r.ContentVersion).SingleAsync()));
+        Assert.Equal(newer, await ReadAsync(db => db.IncidentReadModels.Where(r => r.Id == incident.Id).Select(r => r.ContentVersion).SingleAsync()));
+        // The processor read the notice back from its stored form and delivered it: processed, not failed.
+        var notices = await ReadAsync(db => db.OutboxMessages
+            .Where(m => m.AggregateId == incident.Id && m.Type.Contains(nameof(RecordContentChangedDomainEvent<Incident>)))
+            .OrderBy(m => m.OccurredOnUtc).ToListAsync());
+        Assert.NotNull(notices[1].ProcessedOnUtc);
+        Assert.Null(notices[1].Error);
+        Assert.False(notices[1].IsFailedPermanently);
     }
 
     [Theory, MemberData(nameof(Databases))]
