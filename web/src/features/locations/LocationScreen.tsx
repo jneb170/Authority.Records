@@ -399,8 +399,8 @@ function LocationEditor({
             </Button>
           }
         >
-          Someone else saved this location after you started editing, so your changes were not saved. They stay below,
-          read only, for you to copy; the newest version replaces them.
+          Someone saved this location after you started editing, so your changes were not saved. They stay below, read
+          only, for you to copy; the newest version replaces them.
         </StatusMessage>
       )}
 

@@ -20,7 +20,7 @@ import {
 import { useBlocker } from '@tanstack/react-router';
 import { Pencil, Plus, Save, Trash2, X } from 'lucide-react';
 import type { AgencySettings } from '../api/agency';
-import { deleteNarrative, narrativeLockRoutes, saveNarrative, type Narrative } from '../api/narratives';
+import { deleteNarrative, narrativeLockRoutes, readNarrative, saveNarrative, type Narrative } from '../api/narratives';
 import { ApiProblem, ProblemCodes, type LockHolder } from '../api/problems';
 import { Permissions } from '../auth/permissions';
 import { hasPermission, type CurrentUser } from '../auth/session';
@@ -57,6 +57,11 @@ export function checkNarrative(v: NarrativeValues): Partial<Record<keyof Narrati
 }
 
 /** A server validation error on its field (`Title`, `Content`); anything else stays a problem message. */
+/** Whether two texts of a narrative are the same (its versions may differ without anything having changed). */
+function sameText(a: NarrativeValues, b: NarrativeValues) {
+  return a.title === b.title && a.content === b.content;
+}
+
 function placeErrors(error: unknown): Partial<Record<keyof NarrativeValues, string>> | undefined {
   if (!(error instanceof ApiProblem) || error.code !== ProblemCodes.validation) return undefined;
   const placed: Partial<Record<keyof NarrativeValues, string>> = {};
@@ -482,12 +487,19 @@ function NarrativeEditor({
   const dirty = values.title !== saved.title || values.content !== saved.content;
   // Whether the user has typed here: until then a fresh read may replace what the editor shows.
   const typed = useRef(false);
-  // A version saved by someone else since this editor read the narrative, found when the lock was taken again after a
-  // lapse: pointed out, because a save replaces the whole text.
+  // A version someone saved since this editor's text began (another user while this one's lock had lapsed, or this
+  // user in another tab), found when the lock was taken again or when a save was refused as stale: pointed out,
+  // because a save replaces the whole text.
   const [newer, setNewer] = useState<NarrativeValues & { version: string | undefined }>();
   // The version the editor's text began from (#278), sent with each save: a save over a version someone else saved
-  // meanwhile is refused with `concurrency` rather than replacing their text.
+  // meanwhile is refused with `concurrency` rather than replacing their text. The list's version stands only until the
+  // narrative's own read answers (`begin`): the list may have been read before someone saved, or from a copy of the
+  // narrative that had not yet caught up with its last save, which hands out a version that matches nothing.
   const baseVersion = useRef(narrative.version);
+  // The text the editor's base version goes with: what a newer read is compared with. Two reads of the same text can
+  // carry different versions (a copy not yet caught up gets a new one on every read), so a version that differs is
+  // never by itself taken for someone else's save.
+  const baseText = useRef<NarrativeValues>({ title: narrative.title, content: narrative.content });
   const titleFieldId = `narrative-${narrative.id}-title`;
   useEffect(() => {
     document.getElementById(titleFieldId)?.focus();
@@ -496,12 +508,25 @@ function NarrativeEditor({
   // Take the narrative's lock, then read the narrative again: the list may predate another user's save, and saving
   // that older text would undo it (as NarrativesSection.BeginEditAsync reloads on the classic page). The refusal
   // (another writer) is shown, and the text stays.
-  // The newest version, read once the lock is this editor's.
+  // The newest version, read once the lock is this editor's: the narrative's own read, whose version is settled
+  // against the narrative itself (readNarrative), not the owner's list.
   const readNewest = async () => {
-    const list = await queryClient.fetchQuery({ ...owner.list, staleTime: 0 });
-    const fresh = list.find((n) => n.id === narrative.id);
-    if (!fresh) throw new Error('This narrative was deleted. Cancel to return to the list.');
-    return fresh;
+    try {
+      return await readNarrative(narrative.id);
+    } catch (e) {
+      if (!(e instanceof ApiProblem && e.code === ProblemCodes.notFound)) throw e;
+      // Deleted meanwhile: the list is read again, which shows it gone.
+      refresh();
+      throw new Error('This narrative was deleted. Cancel to return to the list.');
+    }
+  };
+  /** Starts the editor's text, and the version it goes with, from a read. */
+  const startFrom = (fresh: Narrative) => {
+    const latest = { title: fresh.title, content: fresh.content };
+    setValues(latest);
+    setSaved(latest);
+    baseVersion.current = fresh.version;
+    baseText.current = latest;
   };
   // After a take-over, the text starts from the newest version: the previous holder may have saved just before.
   const startFromNewest = async () => {
@@ -511,9 +536,7 @@ function NarrativeEditor({
       throw new NewestReadNotSeen();
     });
     typed.current = false;
-    setValues({ title: fresh.title, content: fresh.content });
-    setSaved({ title: fresh.title, content: fresh.content });
-    baseVersion.current = fresh.version;
+    startFrom(fresh);
     setNewer(undefined);
   };
   // Take-over (#265), offered as the server's refusal allows it (`canTakeOver`, from the agency's LockTakeoverRoles),
@@ -527,14 +550,16 @@ function NarrativeEditor({
       const fresh = await readNewest();
       const latest = { title: fresh.title, content: fresh.content };
       if (!typed.current) {
-        setValues(latest);
-        setSaved(latest);
-        baseVersion.current = fresh.version;
-      } else if (fresh.version !== baseVersion.current) {
-        // The text on screen began from an older version: it stays, and the save would be refused until the user
-        // starts from the newest one.
+        startFrom(fresh);
+      } else if (!sameText(latest, baseText.current)) {
+        // Someone saved other text since the text on screen began: it stays, and the save would be refused until the
+        // user starts from the newest one.
         setNewer({ ...latest, version: fresh.version });
         setSaved(latest);
+      } else {
+        // The same text the typing began from: nobody's change to keep. The version is the narrative's own read's,
+        // which the list's may not have been.
+        baseVersion.current = fresh.version;
       }
     } catch (e) {
       setProblem(e);
@@ -569,6 +594,7 @@ function NarrativeEditor({
         expectedVersion: baseVersion.current,
       });
       if (updated && typeof updated === 'object' && 'version' in updated) baseVersion.current = updated.version;
+      baseText.current = values;
       setSaved(values);
       setNewer(undefined);
       // The owner's list, and what it says an edit makes stale (the incident's readiness counts narratives with text).
@@ -582,9 +608,24 @@ function NarrativeEditor({
     } catch (e) {
       const placed = placeErrors(e);
       if (placed) setErrors(placed);
+      else if (e instanceof ApiProblem && e.code === ProblemCodes.concurrency) await showRefusedAsStale(e);
       else setProblem(e);
     } finally {
       setBusy(false);
+    }
+  };
+
+  // A save refused as stale (409 `concurrency`): someone saved since the text on screen began, or the version it
+  // began with came from a copy of the narrative that had not caught up with its last save. The narrative is read
+  // again and offered as "Show the newest version"; the text on screen stays until the user takes it. Without that
+  // read the refusal is shown as it came.
+  const showRefusedAsStale = async (refusal: unknown) => {
+    try {
+      const fresh = await readNewest();
+      setNewer({ title: fresh.title, content: fresh.content, version: fresh.version });
+      setSaved({ title: fresh.title, content: fresh.content });
+    } catch {
+      setProblem(refusal);
     }
   };
 
@@ -628,13 +669,14 @@ function NarrativeEditor({
         {newer && (
           <StatusMessage
             kind="warning"
-            title="Someone saved a newer version"
+            title="Someone saved this narrative meanwhile"
             actions={
               <Button
                 onPress={() => {
                   typed.current = false;
                   setValues({ title: newer.title, content: newer.content });
                   baseVersion.current = newer.version;
+                  baseText.current = { title: newer.title, content: newer.content };
                   setNewer(undefined);
                 }}
               >
@@ -642,8 +684,9 @@ function NarrativeEditor({
               </Button>
             }
           >
-            While your lock had lapsed, another user changed this narrative, so saving your text is refused. Copy
-            anything of yours you need, then show the newest version and work from theirs.
+            It was saved after your text began (by another user while your lock had lapsed, or by you somewhere else),
+            so saving your text is refused. Copy anything of yours you need, then show the newest version and work from
+            it.
           </StatusMessage>
         )}
         {lostLock && (

@@ -159,6 +159,17 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
   A 409 `concurrency` keeps the edits on screen: the names screen shows it as a lost lock (editing ends, the edits stay
   read only and guarded, no Save or Modify, and **Show the newest version** reads the record again once the discard is
   confirmed).
+- **Versions from lists and lagging copies.** A list row or a record read is a copy of the record (its read model),
+  and a copy that has not yet caught up with the record's last save carries a version that matches nothing, a new one
+  on every read (`RecordVersionBehavior`; http-api-conventions, "Record versions"). So:
+  - **A save takes its base version from the record's own read**, made when editing begins, never from a list row
+    (the narrative editor reads `GET /narratives/{id}`, `readNarrative`, once it holds the lock).
+  - **A 409 `concurrency` is worded "someone saved this meanwhile"**, never "someone else" (it may be the same user
+    in another tab, or a read taken a moment before the copy caught up), with a way to read the record again
+    (**Show the newest version**). `ProblemMessage`'s title for the code says so.
+  - **Two different versions from two reads are not two saves.** Decide "someone saved meanwhile" from the content
+    (the narrative editor compares the text) or from the save's refusal, and "a newer read has landed" from the
+    query's own count of reads (`dataUpdateCount`, as `NameScreen` does), never from a version that differs.
 - **The server is the authority.** After a 400 `validation`, `applyServerErrors` puts each error on the field it
   names, through one map from the validator's property names (`serverFields` in `IncidentScreen.tsx`); the rest go
   to the summary. Any other problem is a `ProblemMessage`, never a field error.

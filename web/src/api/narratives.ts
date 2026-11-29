@@ -7,6 +7,14 @@ import { api, unwrap } from './client';
 export type Narrative = components['schemas']['NarrativeDto'];
 export type UpdateNarrativeRequest = components['schemas']['UpdateNarrativeRequest'];
 
+/**
+ * One narrative, read now (GET /narratives/{id}): what an editor starts from once it holds the narrative's lock, and
+ * reads again after a save refused as stale. Its `version` is settled against the narrative itself, so an editor
+ * takes its base version from here, never from the owner's list, which may have been read before someone saved.
+ */
+export const readNarrative = (id: string, signal?: AbortSignal) =>
+  unwrap(() => api.GET('/api/v1/narratives/{id}', { params: { path: { id } }, signal }));
+
 /** Saves a narrative's title and text; requires the narrative's own lock. */
 export const saveNarrative = (id: string, body: UpdateNarrativeRequest) =>
   unwrap(() => api.PUT('/api/v1/narratives/{id}', { params: { path: { id } }, body }));

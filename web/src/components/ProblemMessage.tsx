@@ -7,7 +7,9 @@ const titles: Record<string, string> = {
   [ProblemCodes.forbidden]: 'You do not have permission to do that',
   [ProblemCodes.moduleSwitchedOff]: 'Switched off for this agency',
   [ProblemCodes.notFound]: 'Not found',
-  [ProblemCodes.concurrency]: 'Someone else changed this record',
+  // Not "someone else": the same user may have saved it in another tab, and a read taken a moment before the record's
+  // copy caught up with its last save is refused the same way.
+  [ProblemCodes.concurrency]: 'Someone saved this record meanwhile',
   [ProblemCodes.demoLimit]: 'Demo limit reached',
   [ProblemCodes.rateLimited]: 'Too many attempts',
   [ProblemCodes.serverError]: 'Something went wrong',

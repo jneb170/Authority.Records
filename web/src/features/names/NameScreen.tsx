@@ -64,11 +64,19 @@ export function NameScreen({ id }: { id: string }) {
   const queryClient = useQueryClient();
   // Never read again once deleted here: the deleted name answers 404.
   const readable = unlessDeleted(queryClient, id);
-  const { data: name, error } = useQuery({
+  const {
+    data: name,
+    error,
+    // Read so that every read that lands renders the screen again, also one that brings the same name back.
+    dataUpdatedAt,
+  } = useQuery({
     ...nameQuery(id),
     refetchOnWindowFocus: true,
     enabled: valid ? readable : false,
   });
+  // How many reads of the name have landed (each fetch, or a save's answer put in the cache): a read after a refused
+  // save is one that lands once the count has moved on.
+  const reads = dataUpdatedAt ? (queryClient.getQueryState(nameQuery(id).queryKey)?.dataUpdateCount ?? 0) : 0;
   // The agency's settings decide "today" (for ages), the zone and clock of the record's times and the lock timeout:
   // never guessed.
   const { data: settings, error: settingsError } = useAgencySettings();
@@ -81,7 +89,7 @@ export function NameScreen({ id }: { id: string }) {
   if (settingsError) return <ProblemMessage error={settingsError} action="Could not load your agency's settings" />;
   if (!name || !settings) return <p aria-busy="true">Loading the name…</p>;
   // Keyed on the record, so nothing of one name's screen (its notice, its form) carries over to another.
-  return <NameProfile key={name.id} name={name} settings={settings} />;
+  return <NameProfile key={name.id} name={name} reads={reads} settings={settings} />;
 }
 
 function NameNotFound() {
@@ -107,7 +115,16 @@ function NameNotFound() {
   );
 }
 
-function NameProfile({ name, settings }: { name: Name; settings: AgencySettings }) {
+function NameProfile({
+  name,
+  reads,
+  settings,
+}: {
+  name: Name;
+  /** How many reads of the name have landed: one after a refused save is a newer read. */
+  reads: number;
+  settings: AgencySettings;
+}) {
   const user = useCurrentUser();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -165,8 +182,15 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
   // Someone saved a newer version after this edit began (409 `concurrency`, #278): shown as a lost lock. The changes
   // stay on screen read only, no Save or Modify is offered, and "Show the newest version" starts again from theirs.
   const [stale, setStale] = useState(false);
-  // The version the refused save began from: the newer one has been read once the record shows another.
-  const [staleOn, setStaleOn] = useState<string>();
+  // How many reads had landed when the save was refused: the record has been read again once another lands. Not
+  // "once it shows another version": a copy of the name that had not caught up with its last save gets a new version
+  // on every read, so two versions are never by themselves two saves. A ref, so the count is the one at the refusal,
+  // not at the render that started the save.
+  const [staleAfter, setStaleAfter] = useState<number>();
+  const readsNow = useRef(reads);
+  useEffect(() => {
+    readsNow.current = reads;
+  }, [reads]);
   const staleRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (stale) staleRef.current?.focus();
@@ -281,7 +305,7 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
         // With nothing changed there is nothing to keep: the refusal says why, and the newer read shows.
         if (formState.isDirty) {
           setStale(true);
-          setStaleOn(sentVersion);
+          setStaleAfter(readsNow.current);
         } else setSaveError(e);
         await lock.stopEditing().catch(() => undefined);
         void queryClient.invalidateQueries({ queryKey: nameKeys.all });
@@ -331,7 +355,7 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
   // left to copy, so the stale message, and the "Discard your changes?" it may have opened, give way to the newest
   // version, said and focused as "Show the newest version" would. Not before that read lands: edits typed back to the
   // record as shown are not the newest version.
-  if (stale && !unsaved && name.version !== staleOn) {
+  if (stale && !unsaved && staleAfter !== undefined && reads > staleAfter) {
     setStale(false);
     setConfirmRelease(false);
     setNewestError(undefined);

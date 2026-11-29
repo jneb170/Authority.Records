@@ -11,6 +11,8 @@ import type { CurrentUser } from '../auth/session';
 
 const mock = vi.hoisted(() => ({
   list: vi.fn<() => Promise<unknown>>(),
+  // The narrative's own read (GET /narratives/{id}); by default what the list holds for it, unless a test says otherwise.
+  read: vi.fn<(id: string) => Promise<unknown>>(),
   save: vi.fn(async () => undefined),
   add: vi.fn(async () => undefined),
   acquire: vi.fn(async () => undefined),
@@ -23,6 +25,7 @@ vi.mock('@tanstack/react-router', () => ({ useBlocker: () => ({ status: 'idle' }
 vi.mock('../api/narratives', async (original) => ({
   ...(await original<typeof import('../api/narratives')>()),
   saveNarrative: mock.save,
+  readNarrative: mock.read,
   narrativeLockRoutes: (id: string) => ({
     acquire: mock.acquire,
     renew: mock.renew,
@@ -111,6 +114,11 @@ beforeEach(() => {
   mock.release.mockResolvedValue(undefined);
   mock.takeOver.mockResolvedValue(undefined);
   mock.list.mockResolvedValue([narrative()]);
+  mock.read.mockImplementation(async (id: string) => {
+    const found = ((await mock.list()) as Narrative[]).find((n) => n.id === id);
+    if (!found) throw new ApiProblem(404, { title: 'Not found', status: 404, code: 'not-found' });
+    return found;
+  });
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -157,10 +165,92 @@ describe('NarrativesSection keeps what was typed', () => {
     mock.list.mockResolvedValue([narrative({ version: 'v2', content: 'Officer arrived. Their change.' })]);
     await userEvent.click(retry);
 
-    expect(await screen.findByText('Someone saved a newer version')).toBeInTheDocument();
+    expect(await screen.findByText('Someone saved this narrative meanwhile')).toBeInTheDocument();
     expect(text).toHaveValue('Officer arrived. Mine.!');
     await userEvent.click(screen.getByRole('button', { name: 'Show the newest version' }));
     expect(text).toHaveValue('Officer arrived. Their change.');
+  });
+});
+
+describe('NarrativesSection and record versions', () => {
+  it('takes the version it saves with from the narrative’s own read, not from the list', async () => {
+    // The list's copy had not caught up with the last save, so its version matches nothing on the server.
+    mock.list.mockResolvedValue([narrative({ version: 'list-copy-behind' })]);
+    mock.read.mockResolvedValue(narrative({ version: 'v9' }));
+    show();
+    const { text } = await openEditor();
+    expect(mock.read).toHaveBeenCalledWith('n1');
+    await userEvent.type(text, ' Mine.');
+    await userEvent.click(screen.getByRole('button', { name: /^Save$/ }));
+    await waitFor(() =>
+      expect(mock.save).toHaveBeenCalledWith('n1', expect.objectContaining({ expectedVersion: 'v9' })),
+    );
+  });
+
+  it('does not take another version of the same text for someone else’s save', async () => {
+    // Typed, then the lock lapsed (the shortest lock renews on input after a third of it; the server then refuses).
+    show(5);
+    const { text } = await openEditor();
+    await userEvent.type(text, ' Mine.');
+    mock.renew.mockRejectedValue(new ApiProblem(409, { title: 'Not locked', status: 409 }));
+    await new Promise((r) => setTimeout(r, 1_800));
+    await userEvent.type(text, '!');
+    const retry = await screen.findByRole('button', { name: 'Try to edit again' });
+
+    // Nobody saved: the narrative's text is the one the typing began from, read under another version (a copy that
+    // had not caught up with its last save gets a new one on every read).
+    mock.read.mockResolvedValue(narrative({ version: 'v1-read-again' }));
+    await userEvent.click(retry);
+    await waitFor(() => expect(text).not.toHaveAttribute('readonly'));
+    expect(screen.queryByText('Someone saved this narrative meanwhile')).not.toBeInTheDocument();
+    expect(text).toHaveValue('Officer arrived. Mine.!');
+    await userEvent.click(screen.getByRole('button', { name: /^Save$/ }));
+    await waitFor(() =>
+      expect(mock.save).toHaveBeenCalledWith('n1', expect.objectContaining({ expectedVersion: 'v1-read-again' })),
+    );
+  });
+
+  it('says a save refused as stale was saved meanwhile, keeps the text, and offers the newest version', async () => {
+    show();
+    const { text } = await openEditor();
+    await userEvent.type(text, ' Mine.');
+    mock.save.mockRejectedValueOnce(
+      new ApiProblem(409, { title: 'Conflict', status: 409, code: 'concurrency', detail: 'Changed.' }),
+    );
+    mock.read.mockResolvedValue(narrative({ version: 'v3', content: 'Officer arrived. Theirs.' }));
+    await userEvent.click(screen.getByRole('button', { name: /^Save$/ }));
+
+    expect(await screen.findByText('Someone saved this narrative meanwhile')).toBeInTheDocument();
+    expect(text).toHaveValue('Officer arrived. Mine.');
+    await userEvent.click(screen.getByRole('button', { name: 'Show the newest version' }));
+    expect(text).toHaveValue('Officer arrived. Theirs.');
+    await userEvent.type(text, ' Again.');
+    await userEvent.click(screen.getByRole('button', { name: /^Save$/ }));
+    await waitFor(() =>
+      expect(mock.save).toHaveBeenLastCalledWith('n1', {
+        title: 'Initial report',
+        content: 'Officer arrived. Theirs. Again.',
+        expectedVersion: 'v3',
+      }),
+    );
+  });
+
+  it('shows the refusal as it came when the narrative cannot be read after it', async () => {
+    show();
+    const { text } = await openEditor();
+    await userEvent.type(text, ' Mine.');
+    mock.save.mockRejectedValueOnce(
+      new ApiProblem(409, {
+        title: 'Conflict',
+        status: 409,
+        code: 'concurrency',
+        detail: 'Changed after you opened it.',
+      }),
+    );
+    mock.read.mockRejectedValue(new ApiProblem(500, { title: 'Server error', status: 500 }));
+    await userEvent.click(screen.getByRole('button', { name: /^Save$/ }));
+    expect(await screen.findByText('Someone saved this record meanwhile')).toBeInTheDocument();
+    expect(text).toHaveValue('Officer arrived. Mine.');
   });
 });
 
