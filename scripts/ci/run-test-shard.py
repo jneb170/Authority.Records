@@ -21,15 +21,17 @@ import sys
 
 TEST_HEADER = "The following Tests are available:"
 TEST_LINE_RE = re.compile(r"^    ([^\s()]+)\.([^\s().]+)(?:\(|$)")
-FILTER_META_CHARS = set("|&!=~()\\")
+VALID_CLASS_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_.+]*$")
 
 
 def discover_classes(assembly: str) -> dict[str, int]:
     """Return {fully_qualified_class_name: discovered_test_count}."""
+    env = {**os.environ, "DOTNET_CLI_UI_LANGUAGE": "en"}
     proc = subprocess.run(
         ["dotnet", "test", assembly, "--list-tests", "-v", "quiet"],
         capture_output=True,
         text=True,
+        env=env,
         check=False,
     )
     if proc.returncode != 0:
@@ -46,10 +48,15 @@ def discover_classes(assembly: str) -> dict[str, int]:
             if TEST_HEADER in line:
                 in_list = True
             continue
+        if not line.startswith("    "):
+            continue
         match = TEST_LINE_RE.match(line)
-        if match:
-            cls = match.group(1)
-            counts[cls] += 1
+        if not match:
+            raise SystemExit(
+                f"ERROR: Unrecognized test entry in `--list-tests` output for {assembly}: {line!r}"
+            )
+        cls = match.group(1)
+        counts[cls] += 1
 
     if not in_list or not counts:
         sys.stderr.write(proc.stdout)
@@ -62,20 +69,19 @@ def discover_classes(assembly: str) -> dict[str, int]:
 def validate_classes(classes: list[str]) -> None:
     """Reject class names that would break or collide under VSTest `FullyQualifiedName~Class.` filters."""
     for cls in classes:
-        bad = [ch for ch in cls if ch in FILTER_META_CHARS]
-        if bad:
+        if not VALID_CLASS_RE.match(cls):
             raise SystemExit(
-                f"ERROR: Class name {cls!r} contains VSTest filter metacharacters {bad!r}."
+                f"ERROR: Class name {cls!r} is not a plain CLR identifier safe for VSTest filtering."
             )
 
-    # Every class filter is `FullyQualifiedName~<cls>.`. Verify no `<a.>` is a substring of `<b.>`.
-    # O(N^2) over ~100-200 classes takes <1 ms.
-    with_dot = [(cls, cls + ".") for cls in classes]
+    # VSTest's `~` operator is case-insensitive (OrdinalIgnoreCase). Verify no `<a.>` is a
+    # substring of `<b.>` across all discovered classes. O(N^2) over ~100-200 classes takes <1 ms.
+    with_dot = [(cls, (cls + ".").lower()) for cls in classes]
     for a, a_dot in with_dot:
         for b, b_dot in with_dot:
             if a != b and a_dot in b_dot:
                 raise SystemExit(
-                    f"ERROR: VSTest filter collision: {a_dot!r} matches class {b!r}."
+                    f"ERROR: VSTest filter collision: {a + '.'!r} matches class {b!r}."
                 )
 
 
@@ -162,7 +168,18 @@ def main() -> int:
         return 0
 
     test_filter = "|".join(f"FullyQualifiedName~{cls}." for cls in selected)
-    proc = subprocess.run(["dotnet", "test", args.assembly, "--filter", test_filter], check=False)
+    proc = subprocess.run(
+        [
+            "dotnet",
+            "test",
+            args.assembly,
+            "--filter",
+            test_filter,
+            "--",
+            "RunConfiguration.TreatNoTestsAsError=true",
+        ],
+        check=False,
+    )
     return proc.returncode
 
 

@@ -150,3 +150,24 @@ public sealed class PostgresHost : WebApplicationFactory<Program>, IAsyncLifetim
         await PostgresTestServer.DropAsync(AuthDatabase);
     }
 }
+
+/// <summary>
+/// CI must run the UI PostgreSQL tests, not skip them. GitHub Actions sets <c>CI=true</c>; the
+/// <c>ui-tests</c> job in <c>.github/workflows/deploy.yml</c> starts PostgreSQL and sets
+/// <see cref="PostgresTestServer.EnvironmentVariable"/>.
+/// </summary>
+public sealed class PostgresTestsRunInCiTests
+{
+    [Fact]
+    public void InCi_ThePostgresServerIsConfigured()
+    {
+        var inCi = string.Equals(Environment.GetEnvironmentVariable("CI"), "true", StringComparison.OrdinalIgnoreCase);
+        if (!inCi)
+            return;
+
+        Assert.True(
+            PostgresTestServer.ConnectionString is not null,
+            $"CI is set but {PostgresTestServer.EnvironmentVariable} is not, so every UI PostgreSQL test was skipped. " +
+            "The ui-tests job in .github/workflows/deploy.yml must start PostgreSQL and set the variable.");
+    }
+}
