@@ -9,7 +9,6 @@ using Modules.Records.Application.Names.Duplicates;
 using Modules.Records.Application.Names.Matching;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Abstractions;
-using Modules.Records.Application.Involvements.DomainEventHandlers;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Primitives;
 
@@ -335,7 +334,7 @@ public sealed class RebuildReadModelsHandler
         var involvementReadModels = nameInvolvements.Cast<InvolvementLink>()
             .Concat(locationInvolvements)
             .Concat(propertyInvolvements)
-            .Select(InvolvementProjectionHandler.ToReadModel)
+            .Select(InvolvementReadModel.From)
             .ToList();
 
         await AddRebuiltRowsAsync(_db.InvolvementReadModels, involvementReadModels, row => row.Id, jid, cancellationToken);

@@ -1,6 +1,5 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
-using Modules.Records.Application.Cases.Filing;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
@@ -11,8 +10,8 @@ namespace Modules.Records.Application.Cases.DomainEventHandlers;
 /// <summary>
 /// Keeps <see cref="CaseReadModel"/> in step with the <see cref="Domain.Entities.Case"/> aggregate,
 /// its activity log, its tasks, its incident and the supplements on it. Every event re-projects the whole row
-/// from the source tables, so replaying events (outbox retry, double dispatch) or receiving them
-/// out of order always converges on the current state.
+/// from the source tables (<see cref="CaseReadModelSync"/>), so replaying events (outbox retry, double dispatch) or
+/// receiving them out of order always converges on the current state.
 /// </summary>
 public sealed class CaseProjectionHandler(IApplicationDbContext db) :
     INotificationHandler<CaseOpenedDomainEvent>,
@@ -180,7 +179,10 @@ public sealed class CaseProjectionHandler(IApplicationDbContext db) :
 
     private async Task ProjectIncidentCaseAsync(Guid incidentId, CancellationToken cancellationToken)
     {
+        // Every agency's: the event may have been raised by another agency's save (an arrest of theirs linked to
+        // this incident), and the case's row follows it all the same.
         var caseId = await db.Cases.AsNoTracking()
+            .IgnoreQueryFilters([QueryFilterNames.Agency])
             .Where(c => c.IncidentId == incidentId)
             .Select(c => (Guid?)c.Id)
             .FirstOrDefaultAsync(cancellationToken);
@@ -188,32 +190,6 @@ public sealed class CaseProjectionHandler(IApplicationDbContext db) :
             await ProjectAsync(id, cancellationToken);
     }
 
-    private async Task ProjectAsync(Guid caseId, CancellationToken cancellationToken)
-    {
-        // Background dispatch (outbox) runs with no signed-in user and is jurisdiction-wide;
-        // a user's dispatch is limited to their agency, which owns the case it just changed.
-        var source = await db.Cases.AsNoTracking()
-            .FirstOrDefaultAsync(c => c.Id == caseId, cancellationToken);
-        if (source is null)
-            return;
-
-        var incident = await CaseIncident.ReadAsync(db, source.IncidentId, cancellationToken);
-        var progress = await CaseActivityClock.ReadAsync(db, source, cancellationToken);
-        progress = progress with { Filing = await CaseFilingClock.ReadAsync(db, source, cancellationToken) };
-
-        var readModel = await db.CaseReadModels.FirstOrDefaultAsync(c => c.Id == caseId, cancellationToken);
-        if (readModel is null)
-            db.CaseReadModels.Add(CaseReadModel.From(source, incident, progress));
-        else
-            readModel.Apply(source, incident, progress);
-
-        try
-        {
-            await db.SaveChangesAsync(cancellationToken);
-        }
-        catch (DbUpdateException) when (readModel is null)
-        {
-            // A concurrent dispatch inserted the row first; it projected the same aggregate state.
-        }
-    }
+    private Task ProjectAsync(Guid caseId, CancellationToken cancellationToken)
+        => CaseReadModelSync.SyncAsync(db, caseId, cancellationToken);
 }

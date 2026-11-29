@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Infrastructure.IntegrationTests.Postgres;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using MediatR;
@@ -43,6 +44,7 @@ public sealed class ProjectionReplayTests : IDisposable
     private static readonly DateTime IssuedAt = new(2026, 11, 1, 15, 0, 0, DateTimeKind.Unspecified);
 
     private readonly BeforeReadModelWrite _beforeReadModelWrite = new();
+    private readonly BeforeReadModelRead _beforeReadModelRead = new();
     private SqliteConnection? _connection;
     private PostgresTestDatabase? _postgres;
     private ServiceProvider _provider = null!;
@@ -86,12 +88,12 @@ public sealed class ProjectionReplayTests : IDisposable
         if (_postgres is { } postgres)
             services.AddDbContext<AppDbContext>(
                 (sp, o) => o.UseNpgsql(postgres.ConnectionString).AddInterceptors(
-                    new AuditInterceptor(sp.GetRequiredService<IModificationContext>()), _beforeReadModelWrite),
+                    new AuditInterceptor(sp.GetRequiredService<IModificationContext>()), _beforeReadModelWrite, _beforeReadModelRead),
                 ServiceLifetime.Transient);
         else
             services.AddDbContext<AppDbContext, SqliteTestAppDbContext>(
                 (sp, o) => o.UseSqlite(_connection!).AddInterceptors(
-                    new AuditInterceptor(sp.GetRequiredService<IModificationContext>()), _beforeReadModelWrite),
+                    new AuditInterceptor(sp.GetRequiredService<IModificationContext>()), _beforeReadModelWrite, _beforeReadModelRead),
                 ServiceLifetime.Transient);
         services.AddTransient<IApplicationDbContext>(sp => sp.GetRequiredService<AppDbContext>());
         services.AddScoped<ITenantProvider>(_ => new FixedTenant(_jurisdictionId, _agencyId, _userId));
@@ -1605,7 +1607,226 @@ public sealed class ProjectionReplayTests : IDisposable
                 await db.MugshotLinkReadModels.AsNoTracking().SingleAsync(r => r.Id == photoLink.Id)));
     }
 
+    // ── The second look, for the other rows written from current state ───────────────────────────────────────────
+    // Property items, vehicles, involvements, cases and a name's match keys were already written from what stands,
+    // but with no second look: of two saves at once, the slower sync could write the older state last and stop.
+
+    [Theory, MemberData(nameof(Databases))]
+    public async Task A_property_item_sync_that_read_the_item_before_a_newer_save_writes_the_newer_state_in_the_end(string database)
+    {
+        Start(database);
+        var item = new PropertyItem(_jurisdictionId, _agencyId, ItemDetails("FIRST001"));
+        await SaveAsync(db => db.PropertyItems.Add(item));
+
+        _beforeReadModelWrite.Arm(
+            context => context.ChangeTracker.Entries<PropertyItemReadModel>()
+                .Any(e => e.State == EntityState.Modified && e.Entity.Id == item.Id),
+            () => SaveAsync(async db => (await db.PropertyItems.SingleAsync(p => p.Id == item.Id)).UpdateDetails(ItemDetails("NEWER003"), Context)));
+        await SaveAsync(async db => (await db.PropertyItems.SingleAsync(p => p.Id == item.Id)).UpdateDetails(ItemDetails("OLDER002"), Context));
+
+        Assert.True(_beforeReadModelWrite.Fired, "the newer save ran while the older one's sync was writing");
+        Assert.Equal("NEWER003", await ReadAsync(db => db.PropertyItemReadModels.Where(r => r.Id == item.Id).Select(r => r.SerialNumber).SingleAsync()));
+
+        static PropertyItemDetails ItemDetails(string serialNumber) => new()
+        {
+            PropertyDescriptionCode = "07", SerialNumberState = PropertySerialStates.Known, SerialNumber = serialNumber,
+        };
+    }
+
+    [Theory, MemberData(nameof(Databases))]
+    public async Task A_vehicle_sync_that_read_the_vehicle_before_a_newer_save_writes_the_newer_state_in_the_end(string database)
+    {
+        Start(database);
+        var vehicle = new Vehicle(_jurisdictionId, _agencyId, new VehicleDetails { MakeCode = "HOND" });
+        await SaveAsync(db => db.Vehicles.Add(vehicle));
+
+        _beforeReadModelWrite.Arm(
+            context => context.ChangeTracker.Entries<VehicleReadModel>()
+                .Any(e => e.State == EntityState.Modified && e.Entity.Id == vehicle.Id),
+            () => SaveAsync(async db => (await db.Vehicles.Include(v => v.Plates).SingleAsync(v => v.Id == vehicle.Id))
+                .UpdateDetails(new VehicleDetails { MakeCode = "TOYT" }, Context)));
+        await SaveAsync(async db => (await db.Vehicles.Include(v => v.Plates).SingleAsync(v => v.Id == vehicle.Id))
+            .UpdateDetails(new VehicleDetails { MakeCode = "FORD" }, Context));
+
+        Assert.True(_beforeReadModelWrite.Fired, "the newer save ran while the older one's sync was writing");
+        Assert.Equal("TOYT", await ReadAsync(db => db.VehicleReadModels.Where(r => r.Id == vehicle.Id).Select(r => r.MakeCode).SingleAsync()));
+    }
+
+    [Theory, MemberData(nameof(Databases))]
+    public async Task An_involvement_sync_that_read_the_involvement_before_a_newer_save_writes_the_newer_state_in_the_end(string database)
+    {
+        Start(database);
+        var (incident, name, involvement) = await NewInvolvementAsync("Involved twice");
+        var older = new DateTime(2026, 11, 2, 0, 0, 0, DateTimeKind.Unspecified);
+        var newer = new DateTime(2026, 11, 3, 0, 0, 0, DateTimeKind.Unspecified);
+
+        _beforeReadModelWrite.Arm(
+            context => context.ChangeTracker.Entries<InvolvementReadModel>()
+                .Any(e => e.State == EntityState.Modified && e.Entity.Id == involvement.Id),
+            () => SaveAsync(async db => (await db.NameInvolvements.SingleAsync(i => i.Id == involvement.Id)).ChangeInvolvedOn(newer, _userId)));
+        await SaveAsync(async db => (await db.NameInvolvements.SingleAsync(i => i.Id == involvement.Id)).ChangeInvolvedOn(older, _userId));
+
+        Assert.True(_beforeReadModelWrite.Fired, "the newer save ran while the older one's sync was writing");
+        Assert.Equal(newer, await ReadAsync(db => db.InvolvementReadModels.Where(r => r.Id == involvement.Id).Select(r => r.InvolvedOn).SingleAsync()));
+    }
+
+    [Theory, MemberData(nameof(Databases))]
+    public async Task An_involvement_moved_to_another_name_gets_its_row_even_when_the_row_was_missing(string database)
+    {
+        Start(database);
+        var (incident, name, involvement) = await NewInvolvementAsync("Moved");
+        var survivor = NewName("Survivor");
+        await SaveAsync(db => db.Names.Add(survivor));
+        // The involvement's row is lost (its link event's projection failed).
+        await SaveAsync(db => db.InvolvementReadModels.Where(r => r.Id == involvement.Id).ExecuteDeleteAsync());
+
+        // A merge moves the involvement to the surviving name. The move's projection used to change the row it found
+        // and do nothing when there was none; it writes the row from the involvement as it stands.
+        await SaveAsync(async db => (await db.NameInvolvements.SingleAsync(i => i.Id == involvement.Id))
+            .MoveToName(name.Id, survivor.Id, mergeId: null, reason: "Same person", _userId));
+
+        Assert.Equal(survivor.Id, await ReadAsync(db => db.InvolvementReadModels
+            .Where(r => r.Id == involvement.Id).Select(r => (Guid?)r.IndexEntryId).SingleOrDefaultAsync()));
+
+        // And an unlinked involvement has no row, whichever of its events is delivered afterwards.
+        await SaveAsync(async db => (await db.NameInvolvements.SingleAsync(i => i.Id == involvement.Id)).Unlink(_userId));
+        await RedeliverAsync<NameLinkMovedDomainEvent>(involvement.Id, nth: 0);
+        await RedeliverAsync<InvolvementLinkedDomainEvent>(involvement.Id, nth: 0);
+        Assert.False(await ReadAsync(db => db.InvolvementReadModels.AnyAsync(r => r.Id == involvement.Id)));
+    }
+
+    [Theory, MemberData(nameof(Databases))]
+    public async Task A_case_sync_that_read_the_case_before_a_newer_save_writes_the_newer_state_in_the_end(string database)
+    {
+        Start(database);
+        var incident = NewIncident("With a case");
+        await SaveAsync(db => db.Incidents.Add(incident));
+        var opened = await OpenCaseAsync(incident.Id);
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        // Assigned already, so that each reassignment below raises one event and so runs one sync (a first assignment
+        // also changes the status, whose event's sync would write the row again).
+        await SaveAsync(async db => (await db.Cases.SingleAsync(c => c.Id == opened)).Assign(Guid.NewGuid(), null, null, _userId, DateTime.UtcNow));
+
+        _beforeReadModelWrite.Arm(
+            context => context.ChangeTracker.Entries<CaseReadModel>()
+                .Any(e => e.State == EntityState.Modified && e.Entity.Id == opened),
+            () => SaveAsync(async db => (await db.Cases.SingleAsync(c => c.Id == opened)).Assign(second, null, "Reassigned again", _userId, DateTime.UtcNow)));
+        await SaveAsync(async db => (await db.Cases.SingleAsync(c => c.Id == opened)).Assign(first, null, "Reassigned", _userId, DateTime.UtcNow));
+
+        Assert.True(_beforeReadModelWrite.Fired, "the second reassignment ran while the first one's sync was writing");
+        Assert.Equal(second, await ReadAsync(db => db.CaseReadModels.Where(r => r.Id == opened).Select(r => r.PrimaryInvestigatorUserId).SingleAsync()));
+    }
+
+    [Theory, MemberData(nameof(Databases))]
+    public async Task A_case_sync_that_read_the_incident_before_a_newer_save_of_it_writes_the_newer_summary_in_the_end(string database)
+    {
+        Start(database);
+        var incident = NewIncident("With a case");
+        await SaveAsync(db => db.Incidents.Add(incident));
+        var opened = await OpenCaseAsync(incident.Id);
+
+        // The case's row carries its incident's summary. A save of the incident moves nothing of the case itself, so
+        // only what the row was made from, read again, tells the slower sync that it is behind.
+        _beforeReadModelWrite.Arm(
+            context => context.ChangeTracker.Entries<CaseReadModel>()
+                .Any(e => e.State == EntityState.Modified && e.Entity.Id == opened),
+            () => SaveAsync(db => DescribeOpenIncidentAsync(db, incident.Id, "Newer")));
+        await SaveAsync(db => DescribeOpenIncidentAsync(db, incident.Id, "Older"));
+
+        Assert.True(_beforeReadModelWrite.Fired, "the newer save of the incident ran while the older one's case sync was writing");
+        Assert.Equal("Newer", await ReadAsync(db => db.CaseReadModels.Where(r => r.Id == opened).Select(r => r.IncidentSummary).SingleAsync()));
+    }
+
+    [Theory, MemberData(nameof(Databases))]
+    public async Task A_case_of_another_agency_follows_an_event_raised_in_this_agencys_scope(string database)
+    {
+        Start(database);
+        // An incident and its case of another agency of the jurisdiction. This test's contexts are scoped to the first
+        // agency, as a signed-in user's are: they do not see either through the agency filter.
+        var otherAgency = Guid.NewGuid();
+        var incident = new IncidentFactory().Create(new CreateIncidentRequest
+        {
+            JurisdictionId = _jurisdictionId,
+            AgencyId = otherAgency,
+            Details = Details("Another agency's"),
+        });
+        await SaveAsync(db => db.Incidents.Add(incident));
+        var opened = await OpenCaseAsync(incident.Id);
+        Assert.False(await ReadAsync(db => db.Cases.AnyAsync(c => c.Id == opened)), "the case is out of this agency's sight");
+
+        // A save made in this agency's scope that changes what the case's row shows (here its incident, as a merge or
+        // a cross-agency link would): the event is dispatched in that scope, and the row follows all the same.
+        await SaveAsync(db => DescribeOpenIncidentAsync(db, incident.Id, "Renamed from another agency"));
+
+        Assert.Equal("Renamed from another agency",
+            await ReadAsync(db => db.CaseReadModels.Where(r => r.Id == opened).Select(r => r.IncidentSummary).SingleAsync()));
+    }
+
+    [Theory, MemberData(nameof(Databases))]
+    public async Task A_match_key_sync_that_read_the_name_before_a_newer_save_writes_the_newer_keys_in_the_end(string database)
+    {
+        Start(database);
+        var name = NewName("First");
+        await SaveAsync(db => db.Names.Add(name));
+
+        // The rename to "Older" projects. Its key sync has read the name and is about to read the name's keys when a
+        // rename to "Newer" commits and its own sync replaces the keys. The slower sync then finds the "Newer" keys,
+        // takes them for stale, and puts the "Older" ones in their place: nothing fails, so only the name, read
+        // again, tells it that it is behind.
+        _beforeReadModelRead.Arm(
+            command => command.Contains("FROM \"NameMatchKeyReadModels\""),
+            () => SaveAsync(async db => Rename(await db.Names.SingleAsync(n => n.Id == name.Id), "Newer")));
+        await SaveAsync(async db => Rename(await db.Names.SingleAsync(n => n.Id == name.Id), "Older"));
+
+        Assert.True(_beforeReadModelRead.Fired, "the newer rename ran between the older sync's read of the name and of its keys");
+        var keys = await ReadAsync(db => db.NameMatchKeyReadModels.Where(k => k.NameId == name.Id).Select(k => k.LastNameKey).Distinct().ToListAsync());
+        Assert.Equal(["NEWER"], keys.Select(k => k.ToUpperInvariant()));
+    }
+
     // ── Helpers ──────────────────────────────────────────────────────────────────────────────────────────────────
+
+    /// <summary>An incident, a name and the name's involvement in the incident, saved and projected.</summary>
+    private async Task<(Incident Incident, Name Name, NameInvolvement Involvement)> NewInvolvementAsync(string lastName)
+    {
+        var incident = NewIncident("With an involvement");
+        var name = NewName(lastName);
+        await SaveAsync(db => { db.Incidents.Add(incident); db.Names.Add(name); });
+        Guid role;
+        using (var scope = _provider.CreateScope())
+            role = await scope.ServiceProvider.GetRequiredService<ISender>()
+                .Send(new CreatePicklistItemCommand(PicklistTypes.NameInvolvementRole, "VIC", "Victim", 1));
+        var involvement = new NameInvolvement(
+            _jurisdictionId, _agencyId, InvolvementOwnerTypes.Incident, incident.Id, name.Id, role, involvedOn: null, sequenceNumber: 1, _userId);
+        await SaveAsync(db => db.NameInvolvements.Add(involvement));
+        Assert.True(await ReadAsync(db => db.InvolvementReadModels.AnyAsync(r => r.Id == involvement.Id)));
+        return (incident, name, involvement);
+    }
+
+    /// <summary>Opens the incident (a case cannot be opened on a draft) and a case on it. Returns the case's id.</summary>
+    private async Task<Guid> OpenCaseAsync(Guid incidentId)
+    {
+        await SaveAsync(db => db.Incidents.IgnoreQueryFilters([QueryFilterNames.Agency]).Where(i => i.Id == incidentId)
+            .ExecuteUpdateAsync(set => set.SetProperty(i => i.Status, RecordStatus.Open)));
+        var caseId = Guid.Empty;
+        await SaveAsync(async db =>
+        {
+            var incident = await db.Incidents.IgnoreQueryFilters([QueryFilterNames.Agency]).SingleAsync(i => i.Id == incidentId);
+            var opened = CaseFactory.Open(incident, _userId, DateTime.UtcNow);
+            db.Cases.Add(opened);
+            caseId = opened.Id;
+        });
+        Assert.True(await ReadAsync(db => db.CaseReadModels.AnyAsync(r => r.Id == caseId)));
+        return caseId;
+    }
+
+    /// <summary>Changes an opened incident's description (an opened report is locked to be changed), whichever agency's it is.</summary>
+    private async Task DescribeOpenIncidentAsync(AppDbContext db, Guid incidentId, string description)
+    {
+        var incident = await db.Incidents.IgnoreQueryFilters([QueryFilterNames.Agency]).SingleAsync(i => i.Id == incidentId);
+        incident.AcquireLock(Context, LockTimeout);
+        incident.UpdateDetails(Details(description), null, Context);
+    }
 
     private Incident NewIncident(string description) => new IncidentFactory().Create(new CreateIncidentRequest
     {
@@ -1738,6 +1959,32 @@ public sealed class ProjectionReplayTests : IDisposable
                 await then();
             }
             return await base.SavingChangesAsync(eventData, result, cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// Runs another save once, just before the first query whose text <c>when</c> picks, as a concurrent request would
+    /// commit in the window between two reads of one sync.
+    /// </summary>
+    private sealed class BeforeReadModelRead : DbCommandInterceptor
+    {
+        private Func<string, bool>? _when;
+        private Func<Task>? _then;
+
+        public bool Fired { get; private set; }
+
+        public void Arm(Func<string, bool> when, Func<Task> then) => (_when, _then, Fired) = (when, then, false);
+
+        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            if (_when is { } when && _then is { } then && command.CommandText.StartsWith("SELECT", StringComparison.Ordinal) && when(command.CommandText))
+            {
+                (_when, _then) = (null, null);
+                Fired = true;
+                await then();
+            }
+            return await base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
         }
     }
 
