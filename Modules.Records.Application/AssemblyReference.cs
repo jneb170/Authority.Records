@@ -46,6 +46,8 @@ namespace Modules.Records.Application
             // Defaults apply unless a host binds the "Demo:RateLimit" section.
             services.AddOptions<DemoRateLimitOptions>();
             services.AddOptions<DemoModeOptions>();
+            // Defaults apply unless a host binds the "Import" section (roadmap 3.2).
+            services.AddOptions<Import.ImportOptions>();
 
             // Hosts (Shared.Infrastructure / UI) replace this with a real
             // implementation; the null default keeps consumers safe for tests

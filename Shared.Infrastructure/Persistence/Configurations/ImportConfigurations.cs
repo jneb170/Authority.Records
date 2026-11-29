@@ -18,9 +18,10 @@ public sealed class ImportProjectConfiguration : IEntityTypeConfiguration<Import
         builder.Property(x => x.Description).HasMaxLength(ImportProject.DescriptionMaxLength);
         builder.Property(x => x.Status).HasMaxLength(20).IsRequired();
 
-        // The legacy system's name is the namespace of its keys, so an agency has it once. Compared as stored; the
-        // create handler refuses a name that differs only by case.
-        builder.HasIndex(x => new { x.AgencyId, x.LegacySystem }).IsUnique();
+        // The legacy system's name is the namespace of its keys. The create handler refuses a second project for the
+        // same system, whatever the case; the index is not unique because a later slice lets a closed project be
+        // followed by a new one for the same system.
+        builder.HasIndex(x => new { x.AgencyId, x.LegacySystem });
 
         builder.OwnsMany(x => x.ExclusionRules, r =>
         {

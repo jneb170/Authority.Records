@@ -75,7 +75,8 @@ public sealed class SetAgencyModuleUnitsHandler(
             // A module never changed is unlimited; lifting a limit it does not have changes nothing.
             if (!request.Limited)
                 return 0;
-            row = AgencyModule.Create(jurisdictionId, agencyId, request.ModuleKey);
+            // The row starts as the module is until an agency chooses: limiting a module switches nothing on or off.
+            row = AgencyModule.Create(jurisdictionId, agencyId, request.ModuleKey, ModuleCatalog.Find(request.ModuleKey)?.OnByDefault ?? true);
             db.AgencyModules.Add(row);
         }
 

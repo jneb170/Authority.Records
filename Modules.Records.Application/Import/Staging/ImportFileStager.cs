@@ -10,7 +10,7 @@ namespace Modules.Records.Application.Import.Staging;
 
 /// <summary>What staging a file asks for.</summary>
 internal sealed record StageFileRequest(
-    string SourceTable, string FileName, Stream Content, char Delimiter, string Encoding, ImportSourceFile? Supersedes);
+    string SourceTable, string FileName, string Kind, Stream Content, char Delimiter, string Encoding);
 
 /// <summary>
 /// Stages one extract file (roadmap 3.2, "Intake and staging"): reads it once, writes its rows verbatim in batches,
@@ -30,7 +30,7 @@ internal sealed class ImportFileStager(IApplicationDbContext db, ImportOptions o
     public async Task<ImportSourceFile> StageAsync(ImportProject project, StageFileRequest request, CancellationToken cancellationToken)
     {
         var file = ImportSourceFile.Begin(
-            project, request.SourceTable, request.FileName, request.Delimiter, request.Encoding, request.Supersedes?.Id);
+            project, request.SourceTable, request.FileName, request.Kind, request.Delimiter, request.Encoding);
         db.ImportSourceFiles.Add(file);
         await db.SaveChangesAsync(cancellationToken);
 
@@ -57,7 +57,8 @@ internal sealed class ImportFileStager(IApplicationDbContext db, ImportOptions o
                 if (reader.BytesRead > options.MaxFileBytes)
                     throw TooLarge();
 
-                if (rules.FirstOrDefault(r => r.Rule.Excludes(r.Ordinal < row.Values.Count ? row.Values[r.Ordinal] : null)) is { } match)
+                var match = rules.FirstOrDefault(r => r.Rule.Excludes(r.Ordinal < row.Values.Count ? row.Values[r.Ordinal] : null));
+                if (match.Rule is not null)
                 {
                     // The content stops here: it is never written, hashed or profiled.
                     excluded++;
@@ -103,7 +104,16 @@ internal sealed class ImportFileStager(IApplicationDbContext db, ImportOptions o
             await WriteAsync(file, batch, rows, cancellationToken);
             db.ImportColumnProfiles.AddRange(profiler.Build(file));
             file.CompleteStaging(sha256, reader.BytesRead, new ImportFileCounts(rows, excluded, malformed, reader.BlankLines), Now());
-            request.Supersedes?.Supersede(file.Id);
+            if (file.Kind == ImportFileKinds.Full)
+            {
+                // A full extract replaces the table's earlier files: runs stop reading them. Their rows stay until
+                // someone removes the files.
+                var earlier = await db.ImportSourceFiles
+                    .Where(f => f.ProjectId == project.Id && f.Id != file.Id && f.Status == ImportFileStatuses.Staged)
+                    .ToListAsync(cancellationToken);
+                foreach (var other in earlier.Where(f => SameTable(f.SourceTable, file.SourceTable)))
+                    other.Supersede(file.Id);
+            }
             await db.SaveChangesAsync(cancellationToken);
             return file;
         }
@@ -173,6 +183,9 @@ internal sealed class ImportFileStager(IApplicationDbContext db, ImportOptions o
         }
         return resolved;
     }
+
+    /// <summary>Source table names are compared without case: "Arrests" and "ARRESTS" are one table.</summary>
+    internal static bool SameTable(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
     internal static int IndexOf(IReadOnlyList<string> headers, string column)
     {

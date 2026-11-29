@@ -561,6 +561,10 @@ public sealed class GetRecordRelationshipsHandlerTests
         public DbSet<VictimPseudonym> VictimPseudonyms => throw new NotImplementedException();
         public DbSet<ReleaseCopy> ReleaseCopies => throw new NotImplementedException();
         public DbSet<ReleaseCopyFile> ReleaseCopyFiles => throw new NotImplementedException();
+        public DbSet<Modules.Records.Domain.Entities.Import.ImportProject> ImportProjects => throw new NotImplementedException();
+        public DbSet<Modules.Records.Domain.Entities.Import.ImportSourceFile> ImportSourceFiles => throw new NotImplementedException();
+        public DbSet<Modules.Records.Domain.Entities.Import.ImportStagedRow> ImportStagedRows => throw new NotImplementedException();
+        public DbSet<Modules.Records.Domain.Entities.Import.ImportColumnProfile> ImportColumnProfiles => throw new NotImplementedException();
         public DbSet<CaseReadModel> CaseReadModels => throw new NotImplementedException();
         public DbSet<IncidentReadModel> IncidentReadModels { get; set; } = null!;
         public DbSet<ArrestReadModel> ArrestReadModels { get; set; } = null!;

@@ -25,7 +25,7 @@ public sealed class RecordAccess
         bool locations,
         bool protectionOrders,
         bool release,
-        bool importStaging)
+        bool import)
     {
         AgencyId = agencyId;
         UserId = userId;
@@ -37,7 +37,7 @@ public sealed class RecordAccess
         CanReadLocations = locations;
         CanReadProtectionOrders = protectionOrders;
         CanReadRelease = release;
-        CanReadImportStaging = importStaging;
+        CanReadImport = import;
     }
 
     /// <summary>The active agency; <see cref="Guid.Empty"/> matches no agency-owned record.</summary>
@@ -60,10 +60,11 @@ public sealed class RecordAccess
     public bool CanReadRelease { get; }
 
     /// <summary>
-    /// The agency's legacy import projects and what they staged (roadmap 3.2): the module switched on and
-    /// <see cref="Permissions.ImportPrepare"/> held. Staged rows are raw legacy records, so nothing else reads them.
+    /// The agency's legacy import projects and their files (roadmap 3.2): the module switched on and
+    /// <see cref="Permissions.ImportPrepare"/> or <see cref="Permissions.ImportStagedData"/> held. The staged rows
+    /// themselves need the second, which their request checks.
     /// </summary>
-    public bool CanReadImportStaging { get; }
+    public bool CanReadImport { get; }
 
     /// <summary>Access as the user's permissions give it, asked through <paramref name="hasPermission"/>.</summary>
     public static RecordAccess For(Guid agencyId, Guid userId, Func<string, bool> hasPermission)
@@ -80,7 +81,7 @@ public sealed class RecordAccess
             hasPermission(Permissions.LocationRead),
             hasPermission(Permissions.ProtectionOrderRead),
             hasPermission(Permissions.ReleaseRead),
-            hasPermission(Permissions.ImportPrepare));
+            hasPermission(Permissions.ImportPrepare) || hasPermission(Permissions.ImportStagedData));
     }
 
     /// <summary>

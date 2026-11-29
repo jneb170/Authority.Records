@@ -162,11 +162,17 @@ public static class Permissions
     // Legacy import (roadmap 3.2). Neither gives access to the agency's own records: what a load creates is read
     // with each record type's permission.
     /// <summary>
-    /// Prepare a conversion: projects, staging extract files, exclusion rules, and reading the staged rows, which are
-    /// the legacy system's raw records.
+    /// Prepare a conversion: projects, staging extract files, exclusion rules, file lists and column profiles. Not
+    /// the staged rows themselves.
     /// </summary>
     public const string ImportPrepare = "import.prepare";
-    /// <summary>Approve mappings, run a load, sign it off, and empty or purge staged data. Reads need <see cref="ImportPrepare"/> too.</summary>
+    /// <summary>
+    /// Read the staged rows of a legacy import: the old system's raw records, juvenile, sealed and sensitive ones
+    /// among them. A restricted-access permission (<see cref="RolePermissions.RestrictedAccess"/>): the records unit
+    /// holds it by default, the administrator does not.
+    /// </summary>
+    public const string ImportStagedData = "import.staged-data";
+    /// <summary>Approve mappings, run a load, sign it off, and purge staged data (from the item's later slices).</summary>
     public const string ImportLoad = "import.load";
 
     /// <summary>Generate fake records. Refused outside demo mode whoever holds it.</summary>
@@ -208,7 +214,7 @@ public static class Permissions
         ChargeRead, ChargeSeed, PicklistRead, ConfigRead,
         AdminCharges, AdminPicklists, AdminCodeTables, AdminConfig, AdminNameIndex, AdminMaintenance, AdminUsers, AdminAgencies, AdminRoles, AdminOrg,
         AuditRead,
-        ImportPrepare, ImportLoad,
+        ImportPrepare, ImportStagedData, ImportLoad,
         DemoTestData,
         SuperAuditRead, SuperJurisdictions, AgencySetUp,
     ];

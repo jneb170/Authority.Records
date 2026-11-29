@@ -28,6 +28,18 @@ public static class ImportFileStatuses
     public static bool IsCurrent(string status) => status is Staging or Staged;
 }
 
+/// <summary>Whether a file is a source table's whole extract or only what changed (roadmap 3.2, "Full and delta files").</summary>
+public static class ImportFileKinds
+{
+    /// <summary>The table's complete extract: it replaces the table's earlier files.</summary>
+    public const string Full = "Full";
+
+    /// <summary>Rows added or changed since the earlier files, which stay current beside it.</summary>
+    public const string Delta = "Delta";
+
+    public static readonly IReadOnlyList<string> All = [Full, Delta];
+}
+
 /// <summary>What the reader counted while a file was staged.</summary>
 public sealed record ImportFileCounts(long Rows, long Excluded, long Malformed, long BlankLines);
 
@@ -53,6 +65,9 @@ public sealed class ImportSourceFile : AggregateRoot, IMultiTenant, IAgencyOwned
 
     /// <summary>The name the file arrived under, without a path.</summary>
     public string FileName { get; private set; } = string.Empty;
+
+    /// <summary>See <see cref="ImportFileKinds"/>.</summary>
+    public string Kind { get; private set; } = ImportFileKinds.Full;
 
     /// <summary>The delimiter the file was read with, one character.</summary>
     public string Delimiter { get; private set; } = ",";
@@ -96,9 +111,6 @@ public sealed class ImportSourceFile : AggregateRoot, IMultiTenant, IAgencyOwned
     /// <summary>When rows were last written while staging: a file in <c>Staging</c> with no recent progress was abandoned.</summary>
     public DateTime? LastProgressAtUtc { get; private set; }
 
-    /// <summary>The file this one replaced, when it was sent as a replacement.</summary>
-    public Guid? SupersedesFileId { get; private set; }
-
     public DateTime? RemovedAtUtc { get; private set; }
     public Guid? RemovedByUserId { get; private set; }
 
@@ -109,9 +121,11 @@ public sealed class ImportSourceFile : AggregateRoot, IMultiTenant, IAgencyOwned
 
     /// <summary>A file whose rows are about to be staged.</summary>
     public static ImportSourceFile Begin(
-        ImportProject project, string sourceTable, string fileName, char delimiter, string declaredEncoding, Guid? supersedesFileId = null)
+        ImportProject project, string sourceTable, string fileName, string kind, char delimiter, string declaredEncoding)
     {
         ArgumentNullException.ThrowIfNull(project);
+        if (!ImportFileKinds.All.Contains(kind))
+            throw new DomainException("import.file.kind", "Say whether the file is the table's full extract or a delta.");
         return new ImportSourceFile
         {
             Id = Guid.NewGuid(),
@@ -119,11 +133,18 @@ public sealed class ImportSourceFile : AggregateRoot, IMultiTenant, IAgencyOwned
             AgencyId = project.AgencyId,
             ProjectId = project.Id,
             SourceTable = ImportProject.Required(sourceTable, ImportProject.SourceTableMaxLength, "import.source-table", "Name the source table."),
-            FileName = ImportProject.Required(Path.GetFileName(fileName ?? string.Empty), FileNameMaxLength, "import.file.name", "The file needs a name."),
+            FileName = ImportProject.Required(WithoutPath(fileName), FileNameMaxLength, "import.file.name", "The file needs a name."),
             Delimiter = delimiter.ToString(),
             DeclaredEncoding = ImportProject.Required(declaredEncoding, EncodingMaxLength, "import.file.encoding", "Say which encoding the file is in."),
-            SupersedesFileId = supersedesFileId,
+            Kind = kind,
         };
+    }
+
+    /// <summary>The name after the last slash of either kind: a browser on Windows may send a whole path, and a path is nobody's business.</summary>
+    private static string WithoutPath(string? fileName)
+    {
+        var name = fileName ?? string.Empty;
+        return name[(name.LastIndexOfAny(['/', '\\']) + 1)..];
     }
 
     /// <summary>Records the header once it is read, before any row is staged.</summary>

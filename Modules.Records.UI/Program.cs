@@ -70,6 +70,9 @@ if (!string.IsNullOrWhiteSpace(dataProtectionKeysPath))
 // variables (deploy/aws/app.env on the Lightsail host).
 builder.Services.AddOptions<Modules.Records.Application.Common.DemoRateLimitOptions>()
     .BindConfiguration(Modules.Records.Application.Common.DemoRateLimitOptions.SectionName);
+// Legacy import limits (roadmap 3.2): file size, rows, columns; override with Import__* environment variables.
+builder.Services.AddOptions<Modules.Records.Application.Import.ImportOptions>()
+    .BindConfiguration(Modules.Records.Application.Import.ImportOptions.SectionName);
 
 // Per-visitor demo accounts (issues #90-#92): each "Explore the live demo" click gets its own user.
 builder.Services.AddOptions<DemoVisitorOptions>().BindConfiguration(DemoVisitorOptions.SectionName);

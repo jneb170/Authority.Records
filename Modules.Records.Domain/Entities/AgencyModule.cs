@@ -49,8 +49,13 @@ public sealed class AgencyModule : AggregateRoot, IMultiTenant
         ModuleKey = moduleKey;
     }
 
-    /// <summary>The agency's first change to <paramref name="moduleKey"/>; until then the module is on.</summary>
-    public static AgencyModule Create(Guid jurisdictionId, Guid agencyId, string moduleKey)
+    /// <summary>
+    /// The agency's first change to <paramref name="moduleKey"/>. Until then the module is as its catalogue entry has
+    /// it, which <paramref name="onUntilChosen"/> carries here: on for every module but one that is off until an
+    /// agency switches it on (legacy import, roadmap 3.2). The row starts in that state, so the change that follows
+    /// is a change (and is audited), and limiting a module to units never switches it on by the way.
+    /// </summary>
+    public static AgencyModule Create(Guid jurisdictionId, Guid agencyId, string moduleKey, bool onUntilChosen = true)
     {
         if (jurisdictionId == Guid.Empty)
             throw new ArgumentException("A module setting belongs to a jurisdiction.", nameof(jurisdictionId));
@@ -59,7 +64,7 @@ public sealed class AgencyModule : AggregateRoot, IMultiTenant
         if (string.IsNullOrWhiteSpace(moduleKey) || moduleKey.Trim().Length > ModuleKeyMaxLength)
             throw new ArgumentException("A module has a key.", nameof(moduleKey));
 
-        return new AgencyModule(jurisdictionId, agencyId, moduleKey.Trim());
+        return new AgencyModule(jurisdictionId, agencyId, moduleKey.Trim()) { IsEnabled = onUntilChosen };
     }
 
     /// <summary>
