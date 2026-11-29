@@ -1005,6 +1005,49 @@ public sealed class ProjectionReplayTests : IDisposable
     }
 
     [Theory, MemberData(nameof(Databases))]
+    public async Task A_name_saved_during_every_attempt_to_write_its_keys_is_settled_before_the_rebuild_ends(string database)
+    {
+        Start(database);
+        var incident = NewIncident("Rebuilt after the names");
+        var name = NewName("First");
+        await SaveAsync(db => { db.Incidents.Add(incident); db.Names.Add(name); });
+
+        // The name is renamed while the rebuild adds the name rows, so the rebuild writes its keys again at the end.
+        // There, a rename commits between each attempt's read of the name and of its keys: the sync writes keys older
+        // than the name three times and gives up. Nothing else would correct them (the last rename's own projection
+        // ran before the sync's last write), so the rebuild runs the sync again, and that one finds the name still.
+        string[] surnames = ["Alder", "Birch", "Cedar"];
+        var renames = 0;
+        Func<Task> renameDuringTheKeySync = null!;
+        renameDuringTheKeySync = async () =>
+        {
+            var surname = surnames[renames++];
+            await SaveAsync(async db => Rename(await db.Names.SingleAsync(n => n.Id == name.Id), surname));
+            if (renames < RecordReadModelSync.MaxAttempts)
+                _beforeReadModelRead.Arm(IsReadOfTheNamesKeys, renameDuringTheKeySync);
+        };
+        _beforeReadModelWrite.Arm(
+            context => context.ChangeTracker.Entries<NameReadModel>()
+                .Any(e => e.State == EntityState.Added && e.Entity.Id == name.Id),
+            async () =>
+            {
+                await SaveAsync(async db => Rename(await db.Names.SingleAsync(n => n.Id == name.Id), "Renamed"));
+                _beforeReadModelRead.Arm(IsReadOfTheNamesKeys, renameDuringTheKeySync);
+            });
+        await RebuildAsync();
+
+        Assert.Equal(RecordReadModelSync.MaxAttempts, renames);
+        var keys = await ReadAsync(db => db.NameMatchKeyReadModels.Where(k => k.NameId == name.Id).Select(k => k.LastNameKey).Distinct().ToListAsync());
+        Assert.Equal(["CEDAR"], keys.Select(k => k.ToUpperInvariant()));
+        // And the types rebuilt after the names have their rows.
+        Assert.True(await ReadAsync(db => db.IncidentReadModels.AnyAsync(r => r.Id == incident.Id)));
+
+        // A sync's read of one name's keys (the rebuild's own reads of the keys table name no single name).
+        static bool IsReadOfTheNamesKeys(string command) =>
+            command.Contains("FROM \"NameMatchKeyReadModels\"") && command.Contains("\"NameId\" = ");
+    }
+
+    [Theory, MemberData(nameof(Databases))]
     public async Task An_involvement_item_or_vehicle_removed_while_the_rebuild_adds_its_row_has_no_row_afterwards(string database)
     {
         Start(database);
@@ -1736,6 +1779,67 @@ public sealed class ProjectionReplayTests : IDisposable
     }
 
     [Theory, MemberData(nameof(Databases))]
+    public async Task An_involvement_of_another_agency_is_projected_from_this_agencys_scope(string database)
+    {
+        Start(database);
+        // A report of another agency of the jurisdiction, and a person of the shared name index involved in it. This
+        // test's contexts are scoped to the first agency, as a signed-in user's are, and do not see the involvement
+        // through the agency filter.
+        var otherAgency = Guid.NewGuid();
+        var incident = new IncidentFactory().Create(new CreateIncidentRequest
+        {
+            JurisdictionId = _jurisdictionId,
+            AgencyId = otherAgency,
+            Details = Details("Another agency's"),
+        });
+        var retired = NewName("Retired");
+        var survivor = NewName("Survivor");
+        await SaveAsync(db => { db.Incidents.Add(incident); db.Names.Add(retired); db.Names.Add(survivor); });
+        var involvement = new NameInvolvement(
+            _jurisdictionId, otherAgency, InvolvementOwnerTypes.Incident, incident.Id, retired.Id, await NewRoleAsync(),
+            involvedOn: null, sequenceNumber: 1, _userId);
+        await SaveAsync(db => db.NameInvolvements.Add(involvement));
+        Assert.False(await ReadAsync(db => db.NameInvolvements.AnyAsync(i => i.Id == involvement.Id)), "the involvement is out of this agency's sight");
+
+        // Its row is written all the same, in the scope of the save that raised its event.
+        Assert.Equal(retired.Id, await IndexEntryAsync());
+
+        // A merge made in this agency moves it to the surviving name: the row follows.
+        await SaveAsync(async db => (await db.NameInvolvements.IgnoreQueryFilters([QueryFilterNames.Agency]).SingleAsync(i => i.Id == involvement.Id))
+            .MoveToName(retired.Id, survivor.Id, mergeId: null, reason: "Same person", _userId));
+        Assert.Equal(survivor.Id, await IndexEntryAsync());
+
+        Task<Guid?> IndexEntryAsync() => ReadAsync(db => db.InvolvementReadModels
+            .Where(r => r.Id == involvement.Id).Select(r => (Guid?)r.IndexEntryId).SingleOrDefaultAsync());
+    }
+
+    [Theory, MemberData(nameof(Databases))]
+    public async Task An_involvement_or_a_name_this_context_cannot_see_keeps_its_row_and_its_keys(string database)
+    {
+        Start(database);
+        var (incident, name, involvement) = await NewInvolvementAsync("Unseen");
+        Assert.True(await ReadAsync(db => db.NameMatchKeyReadModels.AnyAsync(k => k.NameId == name.Id)));
+
+        // The involvement and the name belong to another jurisdiction from here on; this test's contexts stay in the
+        // first one, so they see neither, and both the row and the keys (read models are not filtered).
+        var other = Guid.NewGuid();
+        await SaveAsync(async db =>
+        {
+            await db.NameInvolvements.Where(i => i.Id == involvement.Id).ExecuteUpdateAsync(set => set.SetProperty(i => i.JurisdictionId, other));
+            await db.Names.Where(n => n.Id == name.Id).ExecuteUpdateAsync(set => set.SetProperty(n => n.JurisdictionId, other));
+        });
+        Assert.False(await ReadAsync(db => db.Names.AnyAsync(n => n.Id == name.Id)), "the name is out of this context's sight");
+
+        // An event of each, delivered to a context that cannot see what it names: not seeing an involvement or a name
+        // is no evidence that it was unlinked or deleted, and its row and its keys are left alone.
+        await RedeliverAsync<InvolvementLinkedDomainEvent>(involvement.Id, nth: 0);
+        await RedeliverAsync<NameCreatedDomainEvent>(name.Id, nth: 0);
+
+        Assert.True(await ReadAsync(db => db.InvolvementReadModels.AnyAsync(r => r.Id == involvement.Id)));
+        Assert.True(await ReadAsync(db => db.NameMatchKeyReadModels.AnyAsync(k => k.NameId == name.Id)));
+    }
+
+    [Theory, MemberData(nameof(Databases))]
     public async Task A_case_sync_that_read_the_case_before_a_newer_save_writes_the_newer_state_in_the_end(string database)
     {
         Start(database);
@@ -1877,15 +1981,19 @@ public sealed class ProjectionReplayTests : IDisposable
         var incident = NewIncident("With an involvement");
         var name = NewName(lastName);
         await SaveAsync(db => { db.Incidents.Add(incident); db.Names.Add(name); });
-        Guid role;
-        using (var scope = _provider.CreateScope())
-            role = await scope.ServiceProvider.GetRequiredService<ISender>()
-                .Send(new CreatePicklistItemCommand(PicklistTypes.NameInvolvementRole, "VIC", "Victim", 1));
         var involvement = new NameInvolvement(
-            _jurisdictionId, _agencyId, InvolvementOwnerTypes.Incident, incident.Id, name.Id, role, involvedOn: null, sequenceNumber: 1, _userId);
+            _jurisdictionId, _agencyId, InvolvementOwnerTypes.Incident, incident.Id, name.Id, await NewRoleAsync(), involvedOn: null, sequenceNumber: 1, _userId);
         await SaveAsync(db => db.NameInvolvements.Add(involvement));
         Assert.True(await ReadAsync(db => db.InvolvementReadModels.AnyAsync(r => r.Id == involvement.Id)));
         return (incident, name, involvement);
+    }
+
+    /// <summary>A role a name can have in a report.</summary>
+    private async Task<Guid> NewRoleAsync()
+    {
+        using var scope = _provider.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<ISender>()
+            .Send(new CreatePicklistItemCommand(PicklistTypes.NameInvolvementRole, "VIC", "Victim", 1));
     }
 
     /// <summary>Opens the incident (a case cannot be opened on a draft) and a case on it. Returns the case's id.</summary>

@@ -59,9 +59,13 @@ internal static class NameMatchKeyReadModelSync
                     // removed the keys this one read, or added the ones it was adding.
                     await db.SaveChangesAsync(cancellationToken);
                 }
-                catch (DbUpdateException) when (attempt < RecordReadModelSync.MaxAttempts)
+                catch (DbUpdateException)
                 {
+                    // Nothing of this save was written. Forget it, whether to run again or, after the last attempt,
+                    // to fail and leave the event to the outbox: the caller's context is left with nothing staged.
                     Forget(db, existing, desired);
+                    if (attempt >= RecordReadModelSync.MaxAttempts)
+                        throw;
                     continue;
                 }
             }

@@ -131,22 +131,7 @@ public sealed class RebuildReadModelsHandler
         await _db.NameMatchKeyReadModels
             .Where(k => k.JurisdictionId == jid && namesWithoutKeys.Contains(k.NameId))
             .ExecuteDeleteAsync(cancellationToken);
-        // Unlike a row, a set of keys is not told by one key: a projection that writes a name's keys between the
-        // check above and the save, for a name renamed meanwhile, does not collide with the rebuild's (the two sets
-        // share no surname form), and both are left. That projection found the name unmoved and stopped, so the
-        // rebuild looks again itself: the keys of every name saved since it read them are written from the name as it
-        // stands now. A save that commits after this finds the rebuild's keys and replaces the set whole.
-        var readRevisions = names.ToDictionary(n => n.Id, n => new RecordRevision(n.Version, n.ContentVersion));
-        var revisionsNow = await _db.Names
-            .Where(n => n.JurisdictionId == jid)
-            .Select(n => new { n.Id, n.Version, n.ContentVersion })
-            .ToListAsync(cancellationToken);
-        foreach (var now in revisionsNow)
-        {
-            if (readRevisions.TryGetValue(now.Id, out var read) && read == new RecordRevision(now.Version, now.ContentVersion))
-                continue;
-            await NameMatchKeyReadModelSync.SyncAsync(_db, now.Id, cancellationToken);
-        }
+        // (A name renamed while these keys were added is settled at the end of the rebuild, step 13.)
         // The keys were cleared and rebuilt (new kinds of key included after an upgrade), and a
         // scan running meanwhile saw them part-built, so the next duplicate scan looks at every name.
         await NameDuplicateScanRequests.RequestFullScanAsync(_db, jid, cancellationToken);
@@ -420,6 +405,25 @@ public sealed class RebuildReadModelsHandler
             .Where(r => r.JurisdictionId == jid && deletedVehicles.Contains(r.Id))
             .ExecuteDeleteAsync(cancellationToken);
 
+        // ── 13. The match keys of names saved while the rebuild ran ──────────
+        // Unlike a row, a set of keys is not told by one key: a projection that wrote a name's keys between step 2a's
+        // check of which names have keys and its save, for a name renamed meanwhile, did not collide with the
+        // rebuild's (the two sets share no surname form), and both were left. That projection found the name unmoved
+        // and stopped, so the rebuild looks again itself: the keys of every name saved since it read them are written
+        // from the name as it stands now. A save that commits after this finds one set and replaces it whole. Last,
+        // so that a name that cannot be settled fails the rebuild with every type's rows in place.
+        var readRevisions = names.ToDictionary(n => n.Id, n => new RecordRevision(n.Version, n.ContentVersion));
+        var revisionsNow = await _db.Names
+            .Where(n => n.JurisdictionId == jid)
+            .Select(n => new { n.Id, n.Version, n.ContentVersion })
+            .ToListAsync(cancellationToken);
+        foreach (var now in revisionsNow)
+        {
+            if (readRevisions.TryGetValue(now.Id, out var read) && read == new RecordRevision(now.Version, now.ContentVersion))
+                continue;
+            await SettleMatchKeysAsync(now.Id, cancellationToken);
+        }
+
         sw.Stop();
         return new RebuildReadModelsResult(
             NamesRebuilt:          nameReadModels.Count,
@@ -440,6 +444,30 @@ public sealed class RebuildReadModelsHandler
 
     /// <summary>How many times a type's rows are added before the rebuild gives up on them.</summary>
     private const int MaxAddAttempts = 3;
+
+    /// <summary>
+    /// Writes a name's match keys from the name as it stands, and does not leave before a sync of them has finished
+    /// with the name unmoved. A sync gives up when the name was saved during each of its attempts, and by then it has
+    /// written keys older than the name: a projection leaves that to the outbox, which delivers its event again, but
+    /// the rebuild has no event, so it runs the sync again itself (up to <see cref="MaxAddAttempts"/> times, each of
+    /// several attempts; a name still being saved after that fails the rebuild, which says so rather than leave keys
+    /// nothing would correct).
+    /// </summary>
+    private async Task SettleMatchKeysAsync(Guid nameId, CancellationToken cancellationToken)
+    {
+        for (var round = 1; ; round++)
+        {
+            try
+            {
+                await NameMatchKeyReadModelSync.SyncAsync(_db, nameId, cancellationToken);
+                return;
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or DbUpdateException && round < MaxAddAttempts)
+            {
+                // The name moved during every attempt of this round. Again, from the name as it stands now.
+            }
+        }
+    }
 
     /// <summary>
     /// Adds a type's rebuilt rows. The projections keep running while the rebuild does, so an event delivered after the

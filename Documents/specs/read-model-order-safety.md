@@ -162,11 +162,26 @@ The conductor's split (2026-11-27 01:50 UTC): PR A changes no model; PR B carrie
         - A name's keys written by a rename's projection while the rebuild adds its own do not collide with them
           (no surname form in common), so both sets were left, and only the outbox's second delivery of the rename
           put that right. The rebuild now writes again, from the name as it stands, the keys of every name saved
-          since it read them (code review, 2026-11-29). Test.
+          since it read them (code review, 2026-11-29). Test. It does so as its last step, and runs the sync again
+          for a name that was saved during every attempt: a sync that gives up has written keys older than the name,
+          which a projection leaves to the outbox's delivery of its event, and the rebuild has no event (independent
+          review: the first cut ran it after the keys and could have stopped the rebuild there, with the later types'
+          rows cleared; catching and going on would have left those keys). Test.
         - A case's row was not written again when a merge, an unmerge or a relink moved an arrest's person or a
           filing's defendant (`NameLinkMovedDomainEvent` is the only event of that), though a filing covers the
           arrests of its defendant: the case stayed in or out of "To file" until its next event. The case projection
           handles the move now (code review, 2026-11-29). Test.
+        - Independent review (one round, nothing important): two tests added (an involvement of another agency is
+          projected from this agency's scope; an involvement or a name this context cannot see keeps its row and its
+          keys), each failing when its safeguard is taken out; the latest solvability assessment is picked with a
+          tie-break on id, so that the case sync's two reads cannot disagree for two assessments at one instant.
+          Accepted cost: a merge that moves N arrests or filings of one incident syncs that case N times in process
+          (each sync reads its sources twice); a save cut off by the dispatch's timeout is left to the outbox as
+          before.
+        - Known and older, not closed here, and not made worse (same review): two inputs to a row change with no
+          event at all, so neither delivery ever covered them. Changing which identifier types are state ids
+          re-keys no name until a rebuild. Changing an agency's time zone does not write again the cases whose
+          arrests have no stored instant yet (rows the time backfill has not reached).
   - [ ] Before (c): check every handler of a domain event (projections and the others: the NIBRS tracker, the review
         freeze, notifications) for reads that keep the agency filter, as the case projection did. In process an event
         is handled in the scope of whoever saved; such a read skips another agency's record and has relied on the
