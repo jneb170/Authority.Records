@@ -1,0 +1,62 @@
+@* The one line the classic name page shows about protection orders (roadmap 1.18, the conductor's 2026-11-26 ruling):
+   how many orders of the agency name the person, and the most urgent one's status, linking to the person's profile in
+   the new app, where the orders are listed. Read only, and shown only to a user who may read protection orders:
+   anyone else sees nothing at all, never "none". *@
+@using MediatR
+@using Modules.Records.Application.Abstractions
+@using Modules.Records.Application.ProtectionOrders
+@using Modules.Records.Application.ProtectionOrders.Queries
+@inject ISender Sender
+@inject ICurrentUserContext CurrentUser
+
+@if (_line is not null)
+{
+    <p class="name-protection-orders alert alert-secondary py-2" role="note" aria-label="Protection orders">
+        <i class="bi bi-shield-exclamation me-1" aria-hidden="true"></i>
+        @_line
+        <a href="@($"/app/names/{NameId}")" class="ms-1">View the protection orders</a>
+    </p>
+}
+
+@code {
+    [Parameter, EditorRequired] public Guid NameId { get; set; }
+
+    private string? _line;
+    private Guid _loadedFor;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_loadedFor == NameId)
+            return;
+        _loadedFor = NameId;
+        _line = null;
+        if (!CurrentUser.HasPermission(Permissions.ProtectionOrderRead))
+            return;
+
+        try
+        {
+            _line = Describe(await Sender.Send(new GetProtectionOrdersForNameQuery(NameId)));
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // A role that may read orders but not names: the section needs both, so the line is withheld too.
+            _line = null;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Never silence it: a reader must not take a failed read for "no orders".
+            _line = "The protection orders on this person could not be loaded.";
+        }
+    }
+
+    /// <summary>The count and the most urgent order (the section lists in-force orders first), in the server's words.</summary>
+    internal static string Describe(IReadOnlyList<ProtectionOrderOnNameDto> orders)
+    {
+        if (orders.Count == 0)
+            return "No protection orders on record for this person in this agency.";
+
+        var first = orders[0];
+        var count = orders.Count == 1 ? "1 protection order" : $"{orders.Count} protection orders";
+        return $"{count} on record in this agency. Order #{first.RecordNumber}: {first.StatusSentence}";
+    }
+}

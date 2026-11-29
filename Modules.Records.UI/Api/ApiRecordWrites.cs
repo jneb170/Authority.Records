@@ -1,3 +1,4 @@
+using Modules.Records.Application.Users.Queries.GetUserDisplayNames;
 using System.Security.Claims;
 using MediatR;
 using Modules.Records.Application.Abstractions;
@@ -120,7 +121,7 @@ internal static class ApiRecordWrites
         var detail = refusal.Message;
 
         var me = CallerOf(user);
-        var nameOf = Namer(users, user, ct);
+        var nameOf = Namer(sender, ct);
 
         if (state is { IsLocked: true, LockedByUserId: { } holder } && holder != me)
         {
@@ -177,7 +178,7 @@ internal static class ApiRecordWrites
             return ApiProblems.NotFound(record.What, record.Scope);
 
         var me = CallerOf(user);
-        var nameOf = Namer(users, user, ct);
+        var nameOf = Namer(sender, ct);
         LockHolderResponse? lockedBy = null;
         var canTakeOver = false;
         if (state is { IsLocked: true, LockedByUserId: { } holder })
@@ -208,14 +209,23 @@ internal static class ApiRecordWrites
         Guid.TryParse(user.FindFirstValue(ClaimTypes.NameIdentifier), out var userId) ? userId : Guid.Empty;
 
     /// <summary>
-    /// Users are named as <c>GET /users/display-names</c> names them: a name only, never the e-mail address, and only a
-    /// user in the caller's jurisdiction (the shared indices are edited across its agencies).
+    /// Users are named by the request <c>GET /users/display-names</c> sends (<see cref="GetUserDisplayNamesQuery"/>): a
+    /// name only, never the e-mail address, only a user in the caller's jurisdiction (the shared indices are edited
+    /// across its agencies), and only for a caller with <c>records.read</c>, the permission that shows who holds a lock.
+    /// Without it the holder is not named (agreed with the Permissions track after #314's review), as the takeover is
+    /// not offered.
     /// </summary>
-    private static Func<Guid, Task<string?>> Namer(IUserLookupService users, ClaimsPrincipal user, CancellationToken ct)
+    private static Func<Guid, Task<string?>> Namer(ISender sender, CancellationToken ct) => async id =>
     {
-        var jurisdiction = Guid.TryParse(user.FindFirstValue("jurisdiction"), out var jurisdictionId) ? jurisdictionId : Guid.Empty;
-        return async id => (await users.GetNamesInJurisdictionAsync([id], jurisdiction, ct)).GetValueOrDefault(id);
-    }
+        try
+        {
+            return (await sender.Send(new GetUserDisplayNamesQuery([id]), ct)).GetValueOrDefault(id);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return null;
+        }
+    };
 
     /// <summary>
     /// The takeover of the caller's lock on the record, if that is what refused them, with the taker named afresh (the
@@ -254,5 +264,10 @@ internal sealed record LockState(bool IsLocked, Guid? LockedByUserId);
 internal sealed record LockedRecord(LockableRecord Record, Guid Id, Func<CancellationToken, Task<LockState?>> ReadLock, string Scope = "agency")
 {
     /// <summary>The record type as the problem details name it ("incident", "name").</summary>
-    public string What => Record == LockableRecord.PropertyItem ? "property item" : Record.ToString().ToLowerInvariant();
+    public string What => Record switch
+    {
+        LockableRecord.PropertyItem => "property item",
+        LockableRecord.ProtectionOrder => "protection order",
+        _ => Record.ToString().ToLowerInvariant(),
+    };
 }

@@ -11,9 +11,11 @@ namespace Modules.Records.Application.Cases.Commands.ReturnCaseClosure;
 /// Sends the waiting suspension or closure request back to the investigator with what still has to
 /// be done. The case stays open and in their list. Supervisors and admins only.
 /// </summary>
+/// <param name="RequestId">The request the supervisor read (<c>CaseApprovalDto.Pending.Id</c>): refused as a change made
+/// since (409 <c>concurrency</c>) when another request is waiting now. The API requires it.</param>
 [RequiresPermission(Permissions.CaseSupervise)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Case, SubjectKey = nameof(CaseId))]
-public sealed record ReturnCaseClosureCommand(Guid CaseId, string Note) : IRequest;
+public sealed record ReturnCaseClosureCommand(Guid CaseId, string Note, Guid? RequestId = null) : IRequest;
 
 public sealed class ReturnCaseClosureValidator : AbstractValidator<ReturnCaseClosureCommand>
 {
@@ -22,6 +24,7 @@ public sealed class ReturnCaseClosureValidator : AbstractValidator<ReturnCaseClo
         RuleFor(x => x.CaseId).NotEmpty();
         RuleFor(x => x.Note).NotEmpty().WithMessage("Say what still has to be done.")
             .MaximumLength(Case.MaxReasonLength);
+        RuleFor(x => x.RequestId).NotEqual(Guid.Empty).WithMessage("Name the request you are returning.");
     }
 }
 
@@ -31,7 +34,7 @@ public sealed class ReturnCaseClosureHandler(IApplicationDbContext db, ITenantPr
     public async Task Handle(ReturnCaseClosureCommand request, CancellationToken cancellationToken)
     {
         var caseRecord = await CaseCommandSupport.LoadAsync(db, request.CaseId, cancellationToken);
-        caseRecord.ReturnClosureRequest(request.Note, tenantProvider.GetUserId(), DateTime.UtcNow);
+        caseRecord.ReturnClosureRequest(request.Note, tenantProvider.GetUserId(), DateTime.UtcNow, request.RequestId);
         await db.SaveChangesAsync(cancellationToken);
     }
 }

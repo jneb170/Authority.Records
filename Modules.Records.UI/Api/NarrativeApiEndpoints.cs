@@ -90,7 +90,8 @@ public static class NarrativeApiEndpoints
     private static Task<IResult> ChangeAsync(IRequest command, Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
         ApiRecordWrites.ChangeAsync(command, Locked(id, sender), c => sender.Send(new GetNarrativeByIdQuery(id), c), sender, users, user, ct);
 
-    private static LockedRecord Locked(Guid id, ISender sender) => new(LockableRecord.Narrative, id, async ct =>
+    /// <summary>The narrative's lock as its read reports it, for a lock refusal (also supplement review submit).</summary>
+    internal static LockedRecord Locked(Guid id, ISender sender) => new(LockableRecord.Narrative, id, async ct =>
         await sender.Send(new GetNarrativeByIdQuery(id), ct) is { } narrative
             ? new LockState(narrative.IsLocked, narrative.LockedByUserId)
             : null);

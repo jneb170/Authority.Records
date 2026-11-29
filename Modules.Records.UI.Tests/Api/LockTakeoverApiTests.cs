@@ -153,6 +153,7 @@ public sealed class LockTakeoverApiTests(ApiTestHost host) : IClassFixture<ApiTe
     [InlineData("locations")]
     [InlineData("narratives")]
     [InlineData("arrests")]
+    [InlineData("citations")]
     public async Task EveryLockableRecordInTheApi_CanBeTakenOver(string area)
     {
         var supervisorAccount = await host.CreateUserAsync(RoleNames.Supervisor);
@@ -163,6 +164,7 @@ public sealed class LockTakeoverApiTests(ApiTestHost host) : IClassFixture<ApiTe
             "names" => await CreatePersonAsync(holder),
             "locations" => await CreateLocationAsync(holder),
             "arrests" => await CreateArrestAsync(holder),
+            "citations" => await CreateCitationAsync(holder),
             _ => (await JsonAsync(await holder.PostAsync($"/api/v1/incidents/{await CreateIncidentAsync(holder)}/narratives",
                 new { title = "Statement", content = "Text" }), HttpStatusCode.Created)).GetProperty("id").GetGuid(),
         };
@@ -184,7 +186,7 @@ public sealed class LockTakeoverApiTests(ApiTestHost host) : IClassFixture<ApiTe
         using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
         var paths = (await JsonAsync(await client.GetAsync("/api/v1/openapi.json"))).GetProperty("paths");
 
-        foreach (var area in new[] { "incidents", "names", "locations", "narratives", "arrests" })
+        foreach (var area in new[] { "incidents", "names", "locations", "narratives", "arrests", "citations" })
         {
             Assert.True(paths.TryGetProperty($"/api/v1/{area}/{{id}}/lock/take-over", out _), area);
             Assert.True(paths.GetProperty($"/api/v1/{area}/{{id}}/lock").TryGetProperty("get", out _), area);
@@ -194,7 +196,7 @@ public sealed class LockTakeoverApiTests(ApiTestHost host) : IClassFixture<ApiTe
         Assert.True(schemas.GetProperty("RecordLockResponse").GetProperty("properties").TryGetProperty("canTakeOver", out _));
     }
 
-    public static TheoryData<string> LockableAreas => new() { "incidents", "arrests", "names", "locations", "narratives" };
+    public static TheoryData<string> LockableAreas => new() { "incidents", "arrests", "citations", "names", "locations", "narratives" };
 
     /// <summary>
     /// 1.25 PR 7: <c>GET /{id}/lock</c> answers what the lock refusal answers (the holder, whether the caller may take
@@ -289,30 +291,32 @@ public sealed class LockTakeoverApiTests(ApiTestHost host) : IClassFixture<ApiTe
     /// 1.25 PR 7: a takeover sent for the holder the client was shown is refused as a conflict when someone else holds
     /// the lock by then, and moves nothing; sent for the holder now, it goes through.
     /// </summary>
-    [Fact]
-    public async Task ATakeoverForAHolderWhoNoLongerHoldsTheLock_IsAConflict_AndMovesNothing()
+    [Theory]
+    [InlineData("names")]
+    [InlineData("citations")]
+    public async Task ATakeoverForAHolderWhoNoLongerHoldsTheLock_IsAConflict_AndMovesNothing(string area)
     {
         var holderAccount = await host.CreateUserAsync(RoleNames.Officer);
         var secondAccount = await host.CreateUserAsync(RoleNames.Supervisor);
         using var holder = await host.SignedInAsync(holderAccount);
         using var first = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor));
         using var second = await host.SignedInAsync(secondAccount);
-        var id = await CreatePersonAsync(holder);
-        Assert.Equal(HttpStatusCode.NoContent, (await holder.PostAsync($"/api/v1/names/{id}/lock")).StatusCode);
+        var id = await CreateInAsync(area, holder);
+        Assert.Equal(HttpStatusCode.NoContent, (await holder.PostAsync($"/api/v1/{area}/{id}/lock")).StatusCode);
 
         // The first supervisor is shown the officer; the second takes the lock over before the first sends theirs.
-        Assert.Equal(HttpStatusCode.NoContent, (await second.PostAsync($"/api/v1/names/{id}/lock/take-over",
+        Assert.Equal(HttpStatusCode.NoContent, (await second.PostAsync($"/api/v1/{area}/{id}/lock/take-over",
             new { reason = "Records review", expectedHolderUserId = holderAccount.UserId })).StatusCode);
-        var conflict = await Problem.ReadAsync(await first.PostAsync($"/api/v1/names/{id}/lock/take-over",
+        var conflict = await Problem.ReadAsync(await first.PostAsync($"/api/v1/{area}/{id}/lock/take-over",
             new { reason = "Records review", expectedHolderUserId = holderAccount.UserId }), HttpStatusCode.Conflict);
 
         Assert.Equal("record.lock.takeover.conflict", Problem.Code(conflict));
-        Assert.Equal(secondAccount.UserId, (await JsonAsync(await first.GetAsync($"/api/v1/names/{id}"))).GetProperty("lockedByUserId").GetGuid());
-        Assert.Equal(HttpStatusCode.NoContent, (await first.PostAsync($"/api/v1/names/{id}/lock/take-over",
+        Assert.Equal(secondAccount.UserId, (await JsonAsync(await first.GetAsync($"/api/v1/{area}/{id}"))).GetProperty("lockedByUserId").GetGuid());
+        Assert.Equal(HttpStatusCode.NoContent, (await first.PostAsync($"/api/v1/{area}/{id}/lock/take-over",
             new { reason = "Records review", expectedHolderUserId = secondAccount.UserId })).StatusCode);
 
         // An empty id is not a user.
-        var empty = await Problem.ReadAsync(await second.PostAsync($"/api/v1/names/{id}/lock/take-over",
+        var empty = await Problem.ReadAsync(await second.PostAsync($"/api/v1/{area}/{id}/lock/take-over",
             new { reason = "Records review", expectedHolderUserId = Guid.Empty }), HttpStatusCode.BadRequest);
         Assert.Equal("validation", Problem.Code(empty));
     }
@@ -329,12 +333,67 @@ public sealed class LockTakeoverApiTests(ApiTestHost host) : IClassFixture<ApiTe
         Assert.Equal(HttpStatusCode.NotFound, (await agencyB.GetAsync($"/api/v1/incidents/{id}/lock")).StatusCode);
     }
 
+    /// <summary>
+    /// A takeover needs <c>records.read</c>, the permission that shows who holds a lock, beside the record's write
+    /// permission (agreed with the Permissions track after #314's review). So for a role an agency left without it, the
+    /// lock refusal and the lock read neither name the holder nor offer a takeover, and the takeover itself is refused:
+    /// the advice and the command agree, for every lockable record.
+    /// </summary>
+    [Theory]
+    [InlineData("incidents")]
+    [InlineData("arrests")]
+    [InlineData("names")]
+    [InlineData("locations")]
+    [InlineData("narratives")]
+    [InlineData("property")]
+    public async Task ARoleWithoutRecordsRead_IsNeitherShownTheHolderNorOfferedATakeover_AndIsRefusedOne(string area)
+    {
+        // The agency's roles are set before anyone in it signs in, as the agency's role cache is read once.
+        var agency = Guid.NewGuid();
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Supervisor,
+            RolePermissions.For(RoleNames.Supervisor).Where(p => p != Permissions.RecordsRead).ToArray());
+        var holderAccount = await host.CreateUserAsync(RoleNames.Officer, agency);
+        using var holder = await host.SignedInAsync(holderAccount);
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
+        var id = await CreateInAsync(area, holder);
+        var path = $"/api/v1/{area}/{id}";
+        Assert.Equal(HttpStatusCode.NoContent, (await holder.PostAsync($"{path}/lock")).StatusCode);
+
+        // A narrative is read under records.read itself, so for this role its refusal names no holder at all and its lock
+        // read is the read's 403; the other records are read under their own permission and name no one.
+        static void NamesNoOneAndOffersNothing(JsonElement answer)
+        {
+            Assert.False(answer.TryGetProperty("canTakeOver", out var offer) && offer.GetBoolean(), answer.GetRawText());
+            Assert.False(answer.TryGetProperty("lockedBy", out var by) && by.GetProperty("displayName").ValueKind != JsonValueKind.Null,
+                answer.GetRawText());
+        }
+        NamesNoOneAndOffersNothing(await Problem.ReadAsync(await supervisor.PostAsync($"{path}/lock"), HttpStatusCode.Conflict));
+        var lockRead = await supervisor.GetAsync($"{path}/lock");
+        if (area == "narratives")
+            Assert.Equal(HttpStatusCode.Forbidden, lockRead.StatusCode);
+        else
+            NamesNoOneAndOffersNothing(await JsonAsync(lockRead));
+
+        var refusedTakeover = await Problem.ReadAsync(
+            await supervisor.PostAsync($"{path}/lock/take-over", new { reason = "Officer is off shift" }), HttpStatusCode.Forbidden);
+        Assert.Equal("forbidden", Problem.Code(refusedTakeover));
+        Assert.Equal(holderAccount.UserId, (await JsonAsync(await holder.GetAsync($"{path}/lock"))).GetProperty("lockedBy").GetProperty("userId").GetGuid());
+
+        // The control: the agency's administrator, a takeover role that keeps records.read, is offered it and takes it.
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
+        Assert.True((await Problem.ReadAsync(await admin.PostAsync($"{path}/lock"), HttpStatusCode.Conflict)).GetProperty("canTakeOver").GetBoolean());
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await admin.PostAsync($"{path}/lock/take-over", new { reason = "Officer is off shift" })).StatusCode);
+    }
+
     private static async Task<Guid> CreateInAsync(string area, ApiClient client) => area switch
     {
         "incidents" => await CreateIncidentAsync(client),
         "names" => await CreatePersonAsync(client),
         "locations" => await CreateLocationAsync(client),
         "arrests" => await CreateArrestAsync(client),
+        "citations" => await CreateCitationAsync(client),
+        "property" => await CreatePropertyItemAsync(client),
         _ => (await JsonAsync(await client.PostAsync($"/api/v1/incidents/{await CreateIncidentAsync(client)}/narratives",
             new { title = "Statement", content = "Text" }), HttpStatusCode.Created)).GetProperty("id").GetGuid(),
     };

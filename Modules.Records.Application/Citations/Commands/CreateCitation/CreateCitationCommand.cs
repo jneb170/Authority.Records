@@ -17,4 +17,10 @@ public sealed record CreateCitationCommand(
     // time happened twice as the clocks went back, and whether the officer entered a date with no time of day.
     string? EntryTimeZoneId = null,
     AmbiguousTimeChoice? IssueDateChoice = null,
-    bool IssueTimeUnknown = false) : IRequest<long>, IRateLimitedCommand;
+    bool IssueTimeUnknown = false,
+    // 1.25, citations to page parity: the defendant, the place, the court and the charges, so a create is one call and
+    // cannot half-succeed (as the arrest's, 1.25 PR 8). The same checks as the save, made before a number is taken.
+    Guid? DefendantNameId = null,
+    Guid? LocationId = null,
+    Guid? CourtId = null,
+    IReadOnlyList<Guid>? ChargeIds = null) : IRequest<long>, IRateLimitedCommand;

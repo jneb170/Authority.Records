@@ -18,8 +18,10 @@ import {
   ListChecks,
   MapPin,
   MapPinned,
+  Package,
   ScrollText,
   Settings,
+  ShieldAlert,
   ShieldCheck,
   SlidersHorizontal,
   Tags,
@@ -54,11 +56,11 @@ export const navigation: NavSection[] = [
   {
     title: 'Operations',
     entries: [
-      { label: 'Home', icon: icon(Home), anyOf: [Permissions.recordsRead], href: '/' },
+      { label: 'Home', icon: icon(Home), anyOf: [Permissions.recordsRead], to: '/' },
       { label: 'Incidents', icon: icon(FileText), anyOf: [Permissions.incidentRead], to: '/incidents' },
-      { label: 'Cases', icon: icon(Briefcase), anyOf: [Permissions.caseRead], href: '/cases' },
+      { label: 'Cases', icon: icon(Briefcase), anyOf: [Permissions.caseRead], to: '/cases' },
       { label: 'Arrests', icon: icon(Gavel), anyOf: [Permissions.arrestRead], to: '/arrests' },
-      { label: 'Citations', icon: icon(Ticket), anyOf: [Permissions.citationRead], href: '/citations' },
+      { label: 'Citations', icon: icon(Ticket), anyOf: [Permissions.citationRead], to: '/citations' },
       { label: 'Names', icon: icon(Users), anyOf: [Permissions.nameRead], to: '/names' },
       {
         label: 'Possible duplicate names',
@@ -67,6 +69,14 @@ export const navigation: NavSection[] = [
         href: '/names/duplicates',
       },
       { label: 'Locations', icon: icon(MapPin), anyOf: [Permissions.locationRead], to: '/locations' },
+      // A new module: React screens only, no Blazor page (roadmap 1.10).
+      { label: 'Property', icon: icon(Package), anyOf: [Permissions.propertyRead], to: '/property' },
+      {
+        label: 'Protection orders',
+        icon: icon(ShieldAlert),
+        anyOf: [Permissions.protectionOrderRead],
+        to: '/protection-orders',
+      },
     ],
   },
   {

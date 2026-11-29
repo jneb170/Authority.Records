@@ -24,7 +24,8 @@ public sealed class IncidentProjectionHandler :
     INotificationHandler<IncidentReviewSubmittedDomainEvent>,
     INotificationHandler<IncidentReviewWithdrawnDomainEvent>,
     INotificationHandler<IncidentReviewApprovedDomainEvent>,
-    INotificationHandler<IncidentReviewReturnedDomainEvent>
+    INotificationHandler<IncidentReviewReturnedDomainEvent>,
+    INotificationHandler<IncidentAmendedDomainEvent>
 {
     private readonly IApplicationDbContext _dbContext;
 
@@ -67,6 +68,10 @@ public sealed class IncidentProjectionHandler :
         => SyncAsync(notification.IncidentId, cancellationToken);
 
     public Task Handle(IncidentReviewReturnedDomainEvent notification, CancellationToken cancellationToken)
+        => SyncAsync(notification.IncidentId, cancellationToken);
+
+    // An amendment under RequiresReapproval sends the report back for approval (1.1 PR 3c); the sync copies it.
+    public Task Handle(IncidentAmendedDomainEvent notification, CancellationToken cancellationToken)
         => SyncAsync(notification.IncidentId, cancellationToken);
 
     public Task Handle(LockAcquiredDomainEvent<Incident> notification, CancellationToken cancellationToken)

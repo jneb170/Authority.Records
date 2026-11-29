@@ -8,8 +8,17 @@ name: PostgreSQL smoke
 #
 # The PostgreSQL is the one installed on the runner image (.github/actions/test-postgres), as in Build & Test,
 # so nothing is pulled. Not a required check. Until the cutover the accessibility crawl stays on SQLite.
+#
+# It runs on every push to master, and on a pull request only when it changes something other than the React app,
+# the documents and the agents' notes: a PR that changes only those cannot change how the server starts or answers on
+# PostgreSQL, and the queue of CI runs is the sprint's bottleneck. master's run covers what such a PR merges into.
+# The "Changes" job decides, and the smoke job is skipped by its `if:`, not by a `paths-ignore` on the trigger: a
+# workflow that path filtering skips leaves a required check pending forever, while a job skipped by `if:` reports
+# Skipped, which a required check accepts. So the smoke can become required without blocking those PRs.
 
 on:
+  push:
+    branches: [ main, master ]
   pull_request:
     branches: [ main, master ]
   workflow_dispatch:
@@ -17,16 +26,57 @@ on:
 permissions:
   contents: read
 
+# A PR's newer push cancels its older run. On master a run is never cancelled, only queued behind the one running
+# (the newest waiting run replaces an older waiting one), so master's latest commit is always smoked.
 concurrency:
   group: postgres-smoke-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   DOTNET_VERSION: '10.0.x'
 
 jobs:
+  changes:
+    name: Changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      server: ${{ steps.diff.outputs.server }}
+    steps:
+      # A pull request's checkout is its merge commit, whose first parent is the base branch's tip: the diff between
+      # the two is exactly what merging the PR changes.
+      - uses: actions/checkout@v7
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 2
+
+      - name: Decide whether the server could have changed
+        id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" != "pull_request" ]; then
+            echo "server=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          changed_file="$(mktemp)"
+          trap 'rm -f "$changed_file"' EXIT
+          git diff --no-renames --name-only HEAD^1 HEAD > "$changed_file"
+          cat "$changed_file"
+          SKIP_RE='^(web/|\.claude/|\.agents/|\.github/copilot-instructions\.md$|Documents/(specs/|frontend-prototypes/|TexasCitation/|[^/]+\.(csv|pdf)$))|\.md$'
+          if [ ! -s "$changed_file" ] || [ -n "$(grep -vE "$SKIP_RE" "$changed_file" || true)" ]; then
+            echo "server=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Only web/, docs, assistant config or Markdown files changed: the smoke is skipped."
+            echo "server=false" >> "$GITHUB_OUTPUT"
+          fi
+
   smoke:
     name: PostgreSQL smoke
+    needs: changes
+    # Runs unless the decision says, positively, that only web/, documents or Markdown changed: a Changes job that
+    # failed or gave no answer runs the smoke rather than skipping it, since a required check accepts Skipped.
+    if: ${{ !cancelled() && needs.changes.outputs.server != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

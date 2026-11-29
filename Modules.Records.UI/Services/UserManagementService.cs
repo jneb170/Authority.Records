@@ -1,5 +1,6 @@
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common.Audit;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using System.Security.Claims;
@@ -11,12 +12,18 @@ using Shared.Infrastructure.Persistence;
 
 namespace Modules.Records.UI.Services;
 
+/// <summary>
+/// User administration. Every call reads and writes through an accounts context of its own
+/// (<see cref="AccountsContextLease"/>), never the circuit's: the layout's agency context and the page both call in at
+/// once, and on one shared context the second call threw (roadmap 1.6D). Within a call, the user manager and the context
+/// are the lease's pair, so a user's stamp, roles and agencies are written on one context, in the order each method
+/// gives (each its own save, not one transaction, as before).
+/// </summary>
 public sealed class UserManagementService(
-    UserManager<ApplicationUser> userManager,
-    AuthDbContext authDb,
     IServiceScopeFactory serviceScopeFactory,
     IConfiguration configuration,
     AuthenticationStateProvider authStateProvider,
+    IAuditOrigin auditOrigin,
     ILogger<UserManagementService> logger) : IUserManagementService
 {
     /// <summary>Returned when an agency admin acts on a user or agency outside their own agencies (#118).</summary>
@@ -31,14 +38,15 @@ public sealed class UserManagementService(
 
     public async Task<bool> IsDemoAccountAsync(string userId)
     {
-        var user = await userManager.FindByIdAsync(userId);
-        return user is not null && await IsDemoAccountAsync(user);
+        await using var accounts = AccountsContextLease.Create(serviceScopeFactory);
+        var user = await accounts.Users.FindByIdAsync(userId);
+        return user is not null && await IsDemoAccountAsync(accounts, user);
     }
 
-    private async Task<bool> IsDemoAccountAsync(ApplicationUser user)
+    private async Task<bool> IsDemoAccountAsync(AccountsContextLease accounts, ApplicationUser user)
         => DemoUserMatching.IsDemoEmail(user.Email, _demoEmail)
            || DemoUserMatching.IsDemoEmail(user.UserName, _demoEmail)
-           || (await userManager.GetClaimsAsync(user)).Any(c => c.Type == DemoUserMatching.DemoVisitorClaimType);
+           || (await accounts.Users.GetClaimsAsync(user)).Any(c => c.Type == DemoUserMatching.DemoVisitorClaimType);
 
     public async Task<List<UserDto>> GetAllAsync()
     {
@@ -69,7 +77,8 @@ public sealed class UserManagementService(
 
     public async Task<List<UserDto>> GetManageableUsersAsync(Guid jurisdictionId)
     {
-        var callerAgencies = await GetCallerAgencyIdsAsync();
+        await using var accounts = AccountsContextLease.Create(serviceScopeFactory);
+        var callerAgencies = await GetCallerAgencyIdsAsync(accounts);
         if (callerAgencies is null)
             return await GetByJurisdictionAsync(jurisdictionId);
 
@@ -90,13 +99,17 @@ public sealed class UserManagementService(
         return await BuildUserDtosAsync(readDb, users);
     }
 
-    public async Task<IReadOnlySet<Guid>?> GetManageableAgencyIdsAsync() => await GetCallerAgencyIdsAsync();
+    public async Task<IReadOnlySet<Guid>?> GetManageableAgencyIdsAsync()
+    {
+        await using var accounts = AccountsContextLease.Create(serviceScopeFactory);
+        return await GetCallerAgencyIdsAsync(accounts);
+    }
 
     /// <summary>
     /// The caller's agencies, or null when the caller is a Super user, who manages every
     /// jurisdiction and is not limited to agencies.
     /// </summary>
-    private async Task<HashSet<Guid>?> GetCallerAgencyIdsAsync()
+    private async Task<HashSet<Guid>?> GetCallerAgencyIdsAsync(AccountsContextLease accounts)
     {
         // Read from the auth state directly: ITenantProvider depends on ActiveAgencyContext,
         // which depends on this service, so injecting it would be a dependency cycle.
@@ -107,17 +120,17 @@ public sealed class UserManagementService(
         var callerId = caller.FindFirst(ClaimTypes.NameIdentifier)?.Value;
         return string.IsNullOrEmpty(callerId)
             ? []
-            : await AgencyMembership.GetAgencyIdsAsync(authDb, callerId);
+            : await AgencyMembership.GetAgencyIdsAsync(accounts.Context, callerId);
     }
 
     private static IdentityResult Refused() =>
         IdentityResult.Failed(new IdentityError { Code = "OutsideAgency", Description = OutsideYourAgencies });
 
     /// <summary>D37 for <paramref name="roles"/> given in each of <paramref name="agencies"/>, as the overload below.</summary>
-    private Task<IdentityResult?> RoleGrantRefusalAsync(IReadOnlySet<Guid> callerAgencies, IReadOnlyCollection<string> roles, IEnumerable<Guid> agencies)
+    private Task<IdentityResult?> RoleGrantRefusalAsync(AccountsContextLease accounts, IReadOnlySet<Guid> callerAgencies, IReadOnlyCollection<string> roles, IEnumerable<Guid> agencies)
     {
         var agencyList = agencies.Where(a => a != Guid.Empty).Distinct().ToList();
-        return RoleGrantRefusalAsync(callerAgencies, roles.SelectMany(role => agencyList.Select(agency => (role, agency))));
+        return RoleGrantRefusalAsync(accounts, callerAgencies, roles.SelectMany(role => agencyList.Select(agency => (role, agency))));
     }
 
     /// <summary>
@@ -125,13 +138,13 @@ public sealed class UserManagementService(
     /// when the caller holds, in each of those agencies, every permission the role grants there. Enforced here, server
     /// side, because no MediatR request fronts user administration yet (1.3 PR 7 adds <c>SetUserRolesCommand</c>).
     /// </summary>
-    private async Task<IdentityResult?> RoleGrantRefusalAsync(IReadOnlySet<Guid> callerAgencies, IEnumerable<(string Role, Guid AgencyId)> grants)
+    private async Task<IdentityResult?> RoleGrantRefusalAsync(AccountsContextLease accounts, IReadOnlySet<Guid> callerAgencies, IEnumerable<(string Role, Guid AgencyId)> grants)
     {
         var list = grants.ToList();
         if (list.Count == 0)
             return null;
 
-        var callerRoles = await GetCallerStoredRolesAsync();
+        var callerRoles = await GetCallerStoredRolesAsync(accounts);
         // Resolved per call, not injected: the role permissions reach the database through contexts whose tenant
         // provider depends on this service (see GetCallerAgencyIdsAsync).
         using var scope = serviceScopeFactory.CreateScope();
@@ -175,13 +188,13 @@ public sealed class UserManagementService(
     /// The caller's roles as stored, not as their sign-in or open circuit remembers them, so an administrator whose
     /// roles were just taken away cannot keep giving them from an open tab (D37).
     /// </summary>
-    private async Task<IReadOnlySet<string>> GetCallerStoredRolesAsync()
+    private async Task<IReadOnlySet<string>> GetCallerStoredRolesAsync(AccountsContextLease accounts)
     {
         var callerId = await GetCallerIdAsync();
-        var caller = callerId is null ? null : await userManager.FindByIdAsync(callerId);
+        var caller = callerId is null ? null : await accounts.Users.FindByIdAsync(callerId);
         return caller is null
             ? new HashSet<string>(StringComparer.Ordinal)
-            : (await userManager.GetRolesAsync(caller)).ToHashSet(StringComparer.Ordinal);
+            : (await accounts.Users.GetRolesAsync(caller)).ToHashSet(StringComparer.Ordinal);
     }
 
     /// <summary>
@@ -190,15 +203,15 @@ public sealed class UserManagementService(
     /// every permission the user's roles grant there (D37, <see cref="UserRoleAssignmentRule.RefusesAccountTakeover"/>).
     /// Super, outside every agency, is not limited; nor is a user resetting their own.
     /// </summary>
-    private async Task<IdentityResult?> AccountTakeoverRefusalAsync(ApplicationUser user)
+    private async Task<IdentityResult?> AccountTakeoverRefusalAsync(AccountsContextLease accounts, ApplicationUser user)
     {
-        var callerAgencies = await GetCallerAgencyIdsAsync();
+        var callerAgencies = await GetCallerAgencyIdsAsync(accounts);
         if (callerAgencies is null || user.Id == await GetCallerIdAsync())
             return null;
 
-        var targetRoles = await userManager.GetRolesAsync(user);
-        var targetAgencies = await AgencyMembership.GetAgencyIdsAsync(authDb, user.Id);
-        var callerRoles = await GetCallerStoredRolesAsync();
+        var targetRoles = await accounts.Users.GetRolesAsync(user);
+        var targetAgencies = await AgencyMembership.GetAgencyIdsAsync(accounts.Context, user.Id);
+        var callerRoles = await GetCallerStoredRolesAsync(accounts);
         using var scope = serviceScopeFactory.CreateScope();
         var rolePermissions = scope.ServiceProvider.GetRequiredService<IAgencyRolePermissions>();
         return UserRoleAssignmentRule.RefusesAccountTakeover(rolePermissions, callerRoles.Contains, callerAgencies, targetRoles, targetAgencies)
@@ -215,8 +228,8 @@ public sealed class UserManagementService(
     /// member of every agency they set up, so an agency's own administrator would otherwise share an agency with them
     /// and could reset, edit or delete a more privileged account.
     /// </summary>
-    private async Task<IdentityResult?> SuperOnlyRefusalAsync(ApplicationUser user) =>
-        user.AgencyId == Guid.Empty && await GetCallerAgencyIdsAsync() is not null
+    private async Task<IdentityResult?> SuperOnlyRefusalAsync(AccountsContextLease accounts, ApplicationUser user) =>
+        user.AgencyId == Guid.Empty && await GetCallerAgencyIdsAsync(accounts) is not null
             ? IdentityResult.Failed(new IdentityError
             {
                 Code = UserRoleAssignmentRule.ManagedBySuperOnlyCode,
@@ -239,12 +252,12 @@ public sealed class UserManagementService(
     /// D27's default mode, Warn, so the row is the control, and it is written before anything is saved. If it cannot be
     /// written the grant is refused, as a read is when its row cannot be (roadmap 1.4, D9).
     /// </summary>
-    private async Task<IdentityResult?> AuditRestrictedAccessGivenAsync(string targetUserId, IReadOnlyCollection<(string Role, Guid AgencyId)> grants)
+    private async Task<IdentityResult?> AuditRestrictedAccessGivenAsync(AccountsContextLease accounts, string targetUserId, IReadOnlyCollection<(string Role, Guid AgencyId)> grants)
     {
         if (grants.Count == 0)
             return null;
 
-        var callerRoles = await GetCallerStoredRolesAsync();
+        var callerRoles = await GetCallerStoredRolesAsync(accounts);
         using var scope = serviceScopeFactory.CreateScope();
         var rolePermissions = scope.ServiceProvider.GetRequiredService<IAgencyRolePermissions>();
         var byAgency = grants
@@ -257,7 +270,9 @@ public sealed class UserManagementService(
             return null;
 
         var caller = (await authStateProvider.GetAuthenticationStateAsync()).User;
-        var origin = scope.ServiceProvider.GetService<IAuditOrigin>() ?? SystemAuditOrigin.Instance;
+        // The caller's own origin (the circuit's or the request's), not one from the new scope, which knows neither and
+        // would record a person's grant over the web as System, with no address or session (CJIS AU-3).
+        var origin = auditOrigin;
         try
         {
             var writer = scope.ServiceProvider.GetRequiredService<IAuditWriter>();
@@ -278,6 +293,8 @@ public sealed class UserManagementService(
                     ClientAddress = origin.ClientAddress,
                     SessionId = origin.SessionId,
                     RequestName = "UserManagement.AssignRoles",
+                    // Joined to the administration call that gave the role, as its Account rows are (roadmap 1.4).
+                    CorrelationId = AccountAuditContext.Current?.CorrelationId,
                     Message = $"Role {string.Join(", ", roles)} given with restricted access the administrator does not hold "
                               + $"({string.Join(", ", permissions)}), under D27's Warn mode.",
                     Payload = System.Text.Json.JsonSerializer.Serialize(new { targetUserId, roles, permissions }),
@@ -301,7 +318,8 @@ public sealed class UserManagementService(
         Guid jurisdictionId, Guid primaryAgencyId,
         IEnumerable<string> roles, IEnumerable<Guid> agencyIds)
     {
-        var callerAgencies = await GetCallerAgencyIdsAsync();
+        await using var accounts = AccountsContextLease.Create(serviceScopeFactory);
+        var callerAgencies = await GetCallerAgencyIdsAsync(accounts);
         if (callerAgencies is not null &&
             (!callerAgencies.Contains(primaryAgencyId) || agencyIds.Any(a => !callerAgencies.Contains(a))))
             return (Refused(), null);
@@ -312,7 +330,7 @@ public sealed class UserManagementService(
         if (UnknownRoleRefusal(roleList) is { } unknownRole)
             return (unknownRole, null);
         if (callerAgencies is not null
-            && await RoleGrantRefusalAsync(callerAgencies, roleList, agencyList.Append(primaryAgencyId)) is { } refusal)
+            && await RoleGrantRefusalAsync(accounts, callerAgencies, roleList, agencyList.Append(primaryAgencyId)) is { } refusal)
             return (refusal, null);
 
         var user = new ApplicationUser
@@ -327,23 +345,23 @@ public sealed class UserManagementService(
             AgencyId = primaryAgencyId,
         };
 
-        var result = await userManager.CreateAsync(user, password);
+        var result = await accounts.Users.CreateAsync(user, password);
         if (!result.Succeeded) return (result, null);
 
         if (callerAgencies is not null && roleList.Count > 0
-            && await AuditRestrictedAccessGivenAsync(user.Id,
+            && await AuditRestrictedAccessGivenAsync(accounts, user.Id,
                 roleList.SelectMany(role => agencyList.Append(primaryAgencyId).Where(a => a != Guid.Empty).Distinct().Select(a => (role, a))).ToList())
                 is { } unaudited)
             return (unaudited, user.Id);
 
         if (roleList.Count > 0)
-            await userManager.AddToRolesAsync(user, roleList);
+            await accounts.Users.AddToRolesAsync(user, roleList);
 
         if (agencyList.Count > 0)
         {
-            authDb.UserAgencies.AddRange(
+            accounts.Context.UserAgencies.AddRange(
                 agencyList.Select(aId => ApplicationUserAgency.Create(user.Id, aId)));
-            await authDb.SaveChangesAsync();
+            await accounts.Context.SaveChangesAsync();
         }
 
         return (result, user.Id);
@@ -353,15 +371,16 @@ public sealed class UserManagementService(
         string userId, string firstName, string lastName, string email, bool isActive,
         Guid primaryAgencyId, IEnumerable<string> roles, IEnumerable<Guid> agencyIds)
     {
-        var user = await userManager.FindByIdAsync(userId);
+        await using var accounts = AccountsContextLease.Create(serviceScopeFactory);
+        var user = await accounts.Users.FindByIdAsync(userId);
         if (user is null)
             return IdentityResult.Failed(new IdentityError { Description = "User not found." });
-        if (await SuperOnlyRefusalAsync(user) is { } superOnly)
+        if (await SuperOnlyRefusalAsync(accounts, user) is { } superOnly)
             return superOnly;
 
         // Nobody changes their own roles (roadmap 1.3, D27), Super included; editing the rest of one's own account is
         // allowed. Checked before anything is written.
-        var currentRoles = await userManager.GetRolesAsync(user);
+        var currentRoles = await accounts.Users.GetRolesAsync(user);
         var desiredRoles = roles.ToList();
         var toAdd = desiredRoles.Except(currentRoles).ToList();
         var toRemove = currentRoles.Except(desiredRoles).ToList();
@@ -376,15 +395,15 @@ public sealed class UserManagementService(
 
         // Changing the email a password reset goes to lets the caller take the account over (D37).
         if (!string.Equals(user.Email, email, StringComparison.OrdinalIgnoreCase)
-            && await AccountTakeoverRefusalAsync(user) is { } takeover)
+            && await AccountTakeoverRefusalAsync(accounts, user) is { } takeover)
             return takeover;
 
         var requestedAgencies = agencyIds.ToList();
-        var callerAgencies = await GetCallerAgencyIdsAsync();
+        var callerAgencies = await GetCallerAgencyIdsAsync(accounts);
         List<(string Role, Guid AgencyId)> grantList = [];
         if (callerAgencies is not null)
         {
-            var targetAgencies = await AgencyMembership.GetAgencyIdsAsync(authDb, userId);
+            var targetAgencies = await AgencyMembership.GetAgencyIdsAsync(accounts.Context, userId);
             if (!targetAgencies.Overlaps(callerAgencies))
                 return Refused();
 
@@ -393,7 +412,7 @@ public sealed class UserManagementService(
             if (requestedAgencies.Any(a => !callerAgencies.Contains(a)))
                 return Refused();
 
-            var existingAssignments = await authDb.UserAgencies
+            var existingAssignments = await accounts.Context.UserAgencies
                 .Where(ua => ua.UserId == userId)
                 .Select(ua => ua.AgencyId)
                 .ToListAsync();
@@ -414,12 +433,12 @@ public sealed class UserManagementService(
             var grants = toAdd.SelectMany(role => finalAgencies.Select(agency => (role, agency)))
                 .Concat(kept.SelectMany(role => finalAgencies.Where(a => !targetAgencies.Contains(a)).Select(agency => (role, agency))));
             grantList = grants.ToList();
-            if (await RoleGrantRefusalAsync(callerAgencies, grantList) is { } refusal)
+            if (await RoleGrantRefusalAsync(accounts, callerAgencies, grantList) is { } refusal)
                 return refusal;
         }
 
         // Restricted access given under D27's Warn mode is recorded before anything is saved (fail closed).
-        if (await AuditRestrictedAccessGivenAsync(userId, grantList) is { } unaudited)
+        if (await AuditRestrictedAccessGivenAsync(accounts, userId, grantList) is { } unaudited)
             return unaudited;
 
         user.FirstName = firstName;
@@ -433,7 +452,7 @@ public sealed class UserManagementService(
         var primaryChanged = user.AgencyId != primaryAgencyId;
         user.AgencyId = primaryAgencyId;
 
-        var existing = await authDb.UserAgencies.Where(ua => ua.UserId == userId).ToListAsync();
+        var existing = await accounts.Context.UserAgencies.Where(ua => ua.UserId == userId).ToListAsync();
         var agenciesChanged = primaryChanged
             || !existing.Select(ua => ua.AgencyId).ToHashSet().SetEquals(requestedAgencies);
         var accessChanged = toAdd.Count > 0 || toRemove.Count > 0 || agenciesChanged;
@@ -441,23 +460,23 @@ public sealed class UserManagementService(
         // Deactivation, and any change of roles or agencies, rotates the security stamp (saving the other changes in the
         // same write), so the user's existing sign-ins fail validation on their next check and carry no old roles (D37).
         var result = deactivating || accessChanged
-            ? await userManager.UpdateSecurityStampAsync(user)
-            : await userManager.UpdateAsync(user);
+            ? await accounts.Users.UpdateSecurityStampAsync(user)
+            : await accounts.Users.UpdateAsync(user);
         if (!result.Succeeded) return result;
 
         // Removals first, then the agencies, then the roles added, so a failure part-way never leaves a role in an agency
         // the check did not cover.
-        if (toRemove.Count > 0) await userManager.RemoveFromRolesAsync(user, toRemove);
+        if (toRemove.Count > 0) await accounts.Users.RemoveFromRolesAsync(user, toRemove);
 
-        authDb.UserAgencies.RemoveRange(existing);
+        accounts.Context.UserAgencies.RemoveRange(existing);
         var desiredAgencies = requestedAgencies;
         if (desiredAgencies.Count > 0)
-            authDb.UserAgencies.AddRange(desiredAgencies.Select(aId => ApplicationUserAgency.Create(userId, aId)));
-        await authDb.SaveChangesAsync();
+            accounts.Context.UserAgencies.AddRange(desiredAgencies.Select(aId => ApplicationUserAgency.Create(userId, aId)));
+        await accounts.Context.SaveChangesAsync();
 
         if (toAdd.Count > 0)
         {
-            var added = await userManager.AddToRolesAsync(user, toAdd);
+            var added = await accounts.Users.AddToRolesAsync(user, toAdd);
             if (!added.Succeeded) return added;
         }
 
@@ -466,50 +485,53 @@ public sealed class UserManagementService(
 
     public async Task<IdentityResult> ResetPasswordAsync(string userId, string newPassword)
     {
-        var user = await userManager.FindByIdAsync(userId);
+        await using var accounts = AccountsContextLease.Create(serviceScopeFactory);
+        var user = await accounts.Users.FindByIdAsync(userId);
         if (user is null)
             return IdentityResult.Failed(new IdentityError { Description = "User not found." });
-        if (await SuperOnlyRefusalAsync(user) is { } superOnly)
+        if (await SuperOnlyRefusalAsync(accounts, user) is { } superOnly)
             return superOnly;
 
-        if (!await CanManageUserAsync(userId))
+        if (!await CanManageUserAsync(accounts, userId))
             return Refused();
-        if (await AccountTakeoverRefusalAsync(user) is { } takeover)
+        if (await AccountTakeoverRefusalAsync(accounts, user) is { } takeover)
             return takeover;
 
-        var token = await userManager.GeneratePasswordResetTokenAsync(user);
-        return await userManager.ResetPasswordAsync(user, token, newPassword);
+        var token = await accounts.Users.GeneratePasswordResetTokenAsync(user);
+        return await accounts.Users.ResetPasswordAsync(user, token, newPassword);
     }
 
     public async Task<IdentityResult> ChangePasswordAsync(string userId, string currentPassword, string newPassword)
     {
-        var user = await userManager.FindByIdAsync(userId);
+        await using var accounts = AccountsContextLease.Create(serviceScopeFactory);
+        var user = await accounts.Users.FindByIdAsync(userId);
         if (user is null)
             return IdentityResult.Failed(new IdentityError { Description = "User not found." });
 
         // The shared demo account's password is public, and changing it rotates the security stamp,
         // which signs every other visitor out within a minute (issue #91). Enforced here, not only in the UI.
-        if (await IsDemoAccountAsync(user))
+        if (await IsDemoAccountAsync(accounts, user))
             return IdentityResult.Failed(new IdentityError { Code = "DemoAccount", Description = DemoPasswordChangeRefused });
 
-        return await userManager.ChangePasswordAsync(user, currentPassword, newPassword);
+        return await accounts.Users.ChangePasswordAsync(user, currentPassword, newPassword);
     }
 
     public async Task<IdentityResult> UnlockAsync(string userId)
     {
-        var user = await userManager.FindByIdAsync(userId);
+        await using var accounts = AccountsContextLease.Create(serviceScopeFactory);
+        var user = await accounts.Users.FindByIdAsync(userId);
         if (user is null)
             return IdentityResult.Failed(new IdentityError { Description = "User not found." });
-        if (await SuperOnlyRefusalAsync(user) is { } superOnly)
+        if (await SuperOnlyRefusalAsync(accounts, user) is { } superOnly)
             return superOnly;
 
-        if (!await CanManageUserAsync(userId))
+        if (!await CanManageUserAsync(accounts, userId))
             return Refused();
 
-        var result = await userManager.SetLockoutEndDateAsync(user, null);
+        var result = await accounts.Users.SetLockoutEndDateAsync(user, null);
         if (!result.Succeeded) return result;
 
-        result = await userManager.ResetAccessFailedCountAsync(user);
+        result = await accounts.Users.ResetAccessFailedCountAsync(user);
         if (result.Succeeded)
             logger.LogWarning("User {UserId} unlocked by {AdminId}.", userId, await GetCallerIdAsync());
         return result;
@@ -517,24 +539,25 @@ public sealed class UserManagementService(
 
     public async Task<IdentityResult> ResetMfaAsync(string userId)
     {
-        var user = await userManager.FindByIdAsync(userId);
+        await using var accounts = AccountsContextLease.Create(serviceScopeFactory);
+        var user = await accounts.Users.FindByIdAsync(userId);
         if (user is null)
             return IdentityResult.Failed(new IdentityError { Description = "User not found." });
-        if (await SuperOnlyRefusalAsync(user) is { } superOnly)
+        if (await SuperOnlyRefusalAsync(accounts, user) is { } superOnly)
             return superOnly;
 
-        if (!await CanManageUserAsync(userId))
+        if (!await CanManageUserAsync(accounts, userId))
             return Refused();
-        if (await AccountTakeoverRefusalAsync(user) is { } takeover)
+        if (await AccountTakeoverRefusalAsync(accounts, user) is { } takeover)
             return takeover;
 
         // Both calls rotate the security stamp, so the user's open sessions end within a minute.
         // A new key voids the old app entry; recovery codes are replaced when the user re-enrolls
         // and cannot be redeemed meanwhile, because recovery sign-in needs two-factor enabled.
-        var result = await userManager.SetTwoFactorEnabledAsync(user, false);
+        var result = await accounts.Users.SetTwoFactorEnabledAsync(user, false);
         if (!result.Succeeded) return result;
 
-        result = await userManager.ResetAuthenticatorKeyAsync(user);
+        result = await accounts.Users.ResetAuthenticatorKeyAsync(user);
         if (result.Succeeded)
             logger.LogWarning("Authenticator app for user {UserId} reset by {AdminId}.", userId, await GetCallerIdAsync());
         return result;
@@ -545,29 +568,30 @@ public sealed class UserManagementService(
 
     public async Task<IdentityResult> DeleteAsync(string userId)
     {
-        var user = await userManager.FindByIdAsync(userId);
+        await using var accounts = AccountsContextLease.Create(serviceScopeFactory);
+        var user = await accounts.Users.FindByIdAsync(userId);
         if (user is null)
             return IdentityResult.Failed(new IdentityError { Description = "User not found." });
-        if (await SuperOnlyRefusalAsync(user) is { } superOnly)
+        if (await SuperOnlyRefusalAsync(accounts, user) is { } superOnly)
             return superOnly;
 
-        if (!await CanManageUserAsync(userId))
+        if (!await CanManageUserAsync(accounts, userId))
             return Refused();
 
-        var agencies = await authDb.UserAgencies.Where(ua => ua.UserId == userId).ToListAsync();
-        authDb.UserAgencies.RemoveRange(agencies);
-        await authDb.SaveChangesAsync();
+        var agencies = await accounts.Context.UserAgencies.Where(ua => ua.UserId == userId).ToListAsync();
+        accounts.Context.UserAgencies.RemoveRange(agencies);
+        await accounts.Context.SaveChangesAsync();
 
-        return await userManager.DeleteAsync(user);
+        return await accounts.Users.DeleteAsync(user);
     }
 
-    private async Task<bool> CanManageUserAsync(string userId)
+    private async Task<bool> CanManageUserAsync(AccountsContextLease accounts, string userId)
     {
-        var callerAgencies = await GetCallerAgencyIdsAsync();
+        var callerAgencies = await GetCallerAgencyIdsAsync(accounts);
         if (callerAgencies is null)
             return true;
 
-        var targetAgencies = await AgencyMembership.GetAgencyIdsAsync(authDb, userId);
+        var targetAgencies = await AgencyMembership.GetAgencyIdsAsync(accounts.Context, userId);
         return targetAgencies.Overlaps(callerAgencies);
     }
 

@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.Roles;
 using Modules.Records.UI.Services;
 using Modules.Records.UI.Tests.Demo;
@@ -221,6 +222,26 @@ public sealed class UserRoleAssignmentTests : IDisposable
     }
 
     [Fact]
+    public async Task The_restricted_access_warning_is_joined_to_the_administration_call_that_gave_it()
+    {
+        // Roadmap 1.4, PR 4b part 2: the administration proxy sets the call's caller around it (AccountAuditContext);
+        // the warning row takes the call's correlation id, as its Account rows do, so the two read together.
+        var admin = await UserAsync("admin@a.test", [RoleNames.Admin], AgencyA);
+        var clerk = await UserAsync("clerk@a.test", [RoleNames.Officer], AgencyA);
+        var call = Guid.NewGuid();
+
+        IdentityResult given;
+        using (AccountAuditContext.Begin(new AccountAuditContext.Caller(
+                   (Guid.NewGuid(), AgencyA, Guid.Parse(admin.Id)), WebOrigin.Source, WebOrigin.ClientAddress, WebOrigin.SessionId, call)))
+            given = await UpdateAsync(admin, clerk, [RoleNames.Records]);
+
+        Assert.True(given.Succeeded, string.Join(" ", given.Errors.Select(e => e.Description)));
+        var row = Assert.Single(_audit.Entries);
+        Assert.Equal(UserRoleAssignmentRule.RestrictedAccessGivenAction, row.ActionType);
+        Assert.Equal(call, row.CorrelationId);
+    }
+
+    [Fact]
     public async Task An_administrator_gives_a_role_that_opens_restricted_access_they_do_not_hold_under_Ds27_default()
     {
         // Records holds protection-order.confidential, which Admin never does by default (restricted access, D27): user
@@ -240,6 +261,8 @@ public sealed class UserRoleAssignmentTests : IDisposable
         Assert.Equal((AuditCategories.Account, UserRoleAssignmentRule.RestrictedAccessGivenAction, "Warning", AgencyA),
             (row.Category, row.ActionType, row.Severity, row.AgencyId!.Value));
         Assert.Equal(Guid.Parse(admin.Id), row.UserId);
+        // Where the administrator was: the caller's own origin, not System from a scope that knows no request (AU-3).
+        Assert.Equal((WebOrigin.Source, WebOrigin.ClientAddress, WebOrigin.SessionId), (row.Source, row.ClientAddress, row.SessionId));
         Assert.Contains(clerk.Id, row.Payload);
         Assert.Contains(Permissions.ProtectionOrderConfidential, row.Message);
         Assert.Contains(RoleNames.Records, row.Message);
@@ -394,15 +417,19 @@ public sealed class UserRoleAssignmentTests : IDisposable
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
             [new Claim(ClaimTypes.NameIdentifier, caller.Id), .. roles.Select(r => new Claim(ClaimTypes.Role, r))], "test"));
         return new UserManagementService(
-            users,
-            scope.ServiceProvider.GetRequiredService<AuthDbContext>(),
             scope.ServiceProvider.GetRequiredService<IServiceScopeFactory>(),
             _host.Configuration,
             new FixedAuthState(principal),
+            WebOrigin,
             NullLogger<UserManagementService>.Instance);
     }
 
     public void Dispose() => _host.Dispose();
+
+    /// <summary>The administrator's circuit, as <c>UiAuditOrigin</c> reports it.</summary>
+    private static readonly FixedAuditOrigin WebOrigin = new(AuditSources.Web, "203.0.113.7", "session-of-the-admin");
+
+    private sealed record FixedAuditOrigin(string Source, string? ClientAddress, string? SessionId) : IAuditOrigin;
 
     private sealed class CapturingAuditWriter : IAuditWriter
     {

@@ -6,11 +6,13 @@ import { expect } from './test';
 
 /**
  * Signs in as a new demo visitor (each one is its own account: its own locks and create quota) through the sign-in
- * screen's "Explore the live demo", and waits for the incident list.
+ * screen's "Explore the live demo", which lands on the home page, then opens the incident list, where the specs start.
  */
 export async function signInAsVisitor(page: Page) {
   await page.goto('/app/sign-in');
   await page.getByRole('button', { name: 'Explore the live demo' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible();
+  await page.goto('/app/incidents');
   await expect(page.getByRole('heading', { level: 1, name: 'Incidents' })).toBeVisible();
 }
 
@@ -49,6 +51,24 @@ export async function openFreeIncident(page: Page, which = 0) {
     .nth(which)
     .click();
   await expect(page.getByRole('button', { name: /^Modify/ })).toBeVisible();
+}
+
+/**
+ * Presses Modify on the incident on screen, as a user does: where the report is approved (roadmap 1.1 PR 3), Modify asks
+ * why first, so the reason dialog is answered with `reason`. Whether it asks is the screen's to decide (it asks the
+ * server when Modify is pressed), so this waits for what the screen does: the dialog, editing, or the banner's refusal
+ * (someone else holds the report), and answers the dialog only if it opens.
+ */
+export async function pressModify(page: Page, reason = 'Correcting the report in an end-to-end test.') {
+  const dialog = page.getByRole('dialog', { name: 'Change an approved report?' });
+  const editing = page.getByText('You are editing');
+  const refused = page.getByRole('alert').filter({ hasText: /is editing this|Could not lock|could not be reached/ });
+  await page.getByRole('button', { name: /^Modify/ }).click();
+  await expect(dialog.or(editing).or(refused).first()).toBeVisible();
+  if (!(await dialog.isVisible())) return;
+  await dialog.getByRole('textbox', { name: /Why are you changing it/ }).fill(reason);
+  await dialog.getByRole('button', { name: 'Change the report' }).click();
+  await expect(dialog).toHaveCount(0);
 }
 
 /** The signed-in user's display name, as other users' lock refusals name them. */
@@ -151,4 +171,24 @@ export async function resetAgencySetting(page: Page, key: string): Promise<void>
 export async function restoreAgencySetting(page: Page, setting: AgencySetting): Promise<void> {
   if (setting.storedValue === null) await resetAgencySetting(page, setting.key);
   else await setAgencySetting(page, setting.key, setting.storedValue);
+}
+
+/**
+ * Switches one of the agency's modules on or off through the modules API (roadmap 1.3), as its administrator, and
+ * answers whether the agency had it switched on before, so a test can put it back in a finally.
+ */
+export async function setModule(page: Page, key: string, enabled: boolean): Promise<boolean> {
+  const list = await page.request.get('/api/v1/modules');
+  expect(list.status(), await list.text()).toBe(200);
+  const modules = (await list.json()) as { key: string; isSwitchedOn: boolean; version: number }[];
+  const module = modules.find((m) => m.key === key);
+  if (!module) throw new Error(`The modules API lists no module ${key}.`);
+  if (module.isSwitchedOn !== enabled) {
+    const response = await page.request.put(`/api/v1/modules/${encodeURIComponent(key)}`, {
+      headers: await antiforgery(page),
+      data: { enabled, expectedVersion: module.version },
+    });
+    expect(response.status(), await response.text()).toBe(200);
+  }
+  return module.isSwitchedOn;
 }

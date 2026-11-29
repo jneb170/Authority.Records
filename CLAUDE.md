@@ -2,13 +2,16 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-## Sprint in progress until 2026-11-29 03:30 UTC
+## Sprint paused since 2026-11-27 06:30 UTC
 
-A 60-hour multi-session sprint is running. **Read `Documents/sprint-2026-11.md` before any
-work, and again after a context compaction.** Until it ends, that file overrides this one
-and the `ship` skill where they differ: `master` need not be demo-ready, a push to `master`
-does not deploy, sprint PRs merge themselves once clean, and new modules get React screens
-only. Remove this section when the sprint ends.
+The multi-session sprint of 2026-11-26 (`Documents/sprint-2026-11.md`) stopped early, when
+the owner's usage ran out. Until the owner restarts it, this file and the `ship` skill apply
+unchanged: `master` must be demo-ready, a push to `master` deploys, and no PR merges itself.
+Two things from the sprint stand: new modules get React screens only, and the rules the
+tracks agreed in the rule book's later sections still describe the code. To pick the work
+up, read "Paused" at the end of `Documents/sprint-2026-11-state.md`: it lists every open
+draft PR, and each of those carries a "Resume here" note at the top of its body. Remove
+this section when the sprint is closed for good.
 
 ## Build and test commands
 
@@ -75,7 +78,7 @@ Authority.Records is a law-enforcement records management system (RMS) for incid
 UI service or /api endpoint → MediatR command/query → domain aggregate(s) via IApplicationDbContext and factories → EF Core persistence → domain event dispatch → read-model/projector updates
 ```
 
-**Core aggregates:** `Incident` (Draft → Open → Closed → Archived, with supervisor reopen from Closed), `Arrest`, `Citation`, `Charge` (reference data), `Case` (the investigative file on an incident), and the master-index records `Name`, `Location`, `Narrative` and `PropertyItem`. Cross-aggregate relationships are `IncidentArrestLink` and `IncidentCitationLink`.
+**Core aggregates:** `Incident` (Draft → Open → Closed → Archived, with supervisor reopen from Closed), `Arrest`, `Citation`, `Charge` (reference data), `Case` (the investigative file on an incident), and the master-index records `Name`, `Location`, `Narrative`, `PropertyItem` and `Vehicle` (with its plates, person links and, per agency, `VehicleStatusEntry`). Cross-aggregate relationships are `IncidentArrestLink` and `IncidentCitationLink`.
 
 ## Key conventions
 
@@ -85,14 +88,18 @@ UI service or /api endpoint → MediatR command/query → domain aggregate(s) vi
   - narratives
   - arrests
   - citations
+  - cases
   - names
   - locations
   - property
+  - persons on an incident
+  - protection orders
   - picklists
   - charges
   - agency settings (1.26) and the settings and user names the React screens read
   - the agency's modules
   - the record prints and list exports
+  - NIBRS
 
   Endpoints stay thin: no database access, no rules of their own. For `/api` requests the tenant and user come from the signed-in principal only (`HttpTenantProvider`, `HttpCurrentUserContext`), errors are problem details (`ApiProblems`), and unsafe methods need the antiforgery token. Its OpenAPI document is `/api/v1/openapi.json` (signed-in users only outside Development). Read `.claude/skills/http-api-conventions/SKILL.md` before adding or changing an endpoint. Other endpoints are only health (`HealthEndpoints`) and mugshot images (`MugshotEndpoints`).
 - **`AppDbContext` is transient** — each MediatR handler gets its own EF Core context to avoid Blazor Server circuit concurrency issues. Do not change this to scoped.

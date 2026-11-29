@@ -31,10 +31,18 @@ with the rule book's changes, and re-checks `web/openapi/v1.json` after every me
       (`features/incidents/incidentNarratives.ts`).
 - [x] **Print and Export** (#332, merged 2026-11-27, with the form refresh fixes). `PrintReportButton` and `ExportCsvButton` in `components/DownloadButtons.tsx`
       on the incident list and record; `unlessDeleted` in `api/deletedRecords.ts`; "Add arrest" on the record.
-- [ ] **Open and Close from the review's gates** (#285; in review), with Add arrest off on voided and archived reports.
-- [ ] **PR 5. People, arrests and citations on the report.** Report persons (find or create a name, role, the
+- [x] **Open and Close from the review's gates** (#349, merged 2026-11-27), with Add arrest off on voided and archived reports.
+- [x] **The charge warning from the server** (#353, merged 2026-11-27): "Not in effect on the occurred-on date" from `GET /charges/in-effect` (#329).
+- [x] **PR 5. People, arrests and citations on the report.** Report persons (find or create a name, role, the
       details at the time, refresh, remove); the linked arrests and citations with "Add arrest" and "Add citation".
-      Needs 1.25 slices B, C and F; until each lands its section shows the count and links to the classic page.
+  - [x] **5a. Arrests and citations** (#383, merged 2026-11-27): the report's linked arrests and citations
+        (`features/incidents/LinkedRecordsSections.tsx`, from `GET /incidents/{id}/arrests` and `/citations`), each
+        row opening its record; "Add arrest" (`/app/arrests/new?incident=`) and "Add citation" (the classic create page
+        until citations have a React one), withheld where the server refuses the link (voided, archived, review
+        pending). Lock holders' names from `api/users.ts`.
+  - [x] **5b. People** (in review): the People card (`features/incidents/PeopleSection.tsx`, `people.ts`) over
+        `/incidents/{id}/persons` (1.25 slice F, #387) replaces the link to the classic page. See
+        [People, arrests and citations](#people-arrests-and-citations-pr-5).
 - [ ] **PR 6. NIBRS segments** (Opus 5.5 `xhigh`). Offenses (with "Add from charges"), victims, offenders, the
       check findings, and the administrative segment and clearance. Needs the NIBRS track's `/incidents/{id}/nibrs`
       routes and the offense, victim and offender writes, whose owner is not yet decided (see
@@ -66,7 +74,8 @@ PRs 3 to 6 follow whichever endpoints merge first; the order above is the prefer
 | Lifecycle, delete, restore, deleted list, readiness, duplicates, by number, lock takeover | 1.25 slice A | on `master` (#241) |
 | User display names (voided by, reopened by, narrative authors) | a small 1.25 PR after slice A | planned |
 | Arrests, citations and their links to incidents | 1.25 slices B and C | planned |
-| Report persons, relationships, the map key | 1.25 slice F | planned |
+| Report persons | `/incidents/{id}/persons` (1.25 slice F, 13a) | on `master` (#387) |
+| Relationships, the map key | 1.25 slice F | planned |
 | The case on an incident | 1.25 slice D | planned |
 | NIBRS view, administrative segment, clearance | 1.2 PR 6 (NIBRS track) | planned |
 | Submit, approve, return, withdraw, the review queues | 1.1 PR 4 (Incidents track) | on `master` (#279); the screens are 1.1's (PR 5b) |
@@ -261,11 +270,22 @@ In edit mode, for the permissions the server checks (`incident.write` and `recor
 
 ### People, arrests and citations (PR 5)
 
-As the Blazor sections (see the table above): find or create a name through the name search the Names track
-builds (`features/names/`, reused, not copied), the role picklist (`NameInvolvementRole`, required), and the
-details at the time (statement taken, estimated age when there is no date of birth, description). Remove confirms
-and says the sequence number is not reused. Permissions as the server checks them for each request. Identifiers
-stay masked as the API sends them.
+As the Blazor sections (see the table above): find or create a name through the name search the Arrests track
+built (`features/arrests/ArresteePicker.tsx`'s `NameSearch` and `NewNameDialog.tsx`, people only, as the classic
+`NameSearchModal`; reused, not copied), the role picklist (`NameInvolvementRole`, required), and the details at the
+time (statement taken, estimated age when there is no date of birth, description). Remove confirms and says the
+sequence number is not reused. Permissions as the server checks them for each request. Identifiers stay masked as the
+API sends them.
+
+**People are changed without the report's lock (5b).** The person commands take none, as the report's property does,
+so the card offers each change wherever the server takes it (`peopleRules` in `people.ts`), not only in Modify as the
+classic page does: never hide what the server allows. Every change needs `records.write`; a voided, archived, deleted
+or pending report takes none; a closed one keeps its copies (no refresh); an approved report takes one only under this
+user's open amendment (`incident.amendment.required`, 1.1 PR 3c), which the review lists while their lock holds, so
+the card says to press Modify and give the reason. Adding and refreshing copy the name record and need `name.read`; a
+role is chosen with `picklist.read`, and without it a row is saved with its role unchanged. A user without `name.read`
+sees the report's copies without the name index's numbers, as the API sends them. Input in the card renews the lock
+while the report is being edited.
 
 ### NIBRS (PR 6)
 

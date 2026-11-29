@@ -17,10 +17,15 @@ namespace Shared.Infrastructure.Persistence;
 /// <list type="bullet">
 /// <item>A save that changes an incident report, or one of its children, while the report waits for review is
 /// refused (<c>incident.review.pending</c>), except the review transition itself.</item>
-/// <item>A save that changes what an approved report says, by a user holding an amendment of it open, is noted on that
-/// amendment (1.1 PR 3a): its first change is what "changed after approval" reads. Not enforced yet: PR 3c refuses such
-/// a change without an open amendment. An exceptional clearance (a case closure clears the report) is a disposition
-/// recorded and audited as such, not an amendment.</item>
+/// <item>A save that changes what an approved report says needs the acting user's open amendment on it (1.1 PR 3c,
+/// <c>incident.amendment.required</c>); its first change is noted on the amendment ("changed after approval") and,
+/// where the agency requires re-approval after an amendment, sends the report back for approval. An approved report's
+/// own narratives are fixed even in an amendment (<c>incident.narrative.approved</c>); supplements add to it. An
+/// exceptional clearance (a case closure clears the report) is a disposition recorded and audited as such, not an
+/// amendment.</item>
+/// <item>A supplement (1.1 PR 6) is a report of its own: its text is refused a change while it waits for review
+/// (<c>supplement.review.pending</c>) and once it is approved (<c>incident.supplement.approved</c>), and whoever changes
+/// it is recorded as one of its writers.</item>
 /// <item>The acting user is recorded as a contributor to each report whose content the save changes: the
 /// contributors since the last approval are among the report's authors, who may not decide its review.</item>
 /// </list>
@@ -87,11 +92,15 @@ internal static class IncidentReviewFreeze
         var content = new HashSet<Guid>();
         // Of the content, what an amendment covers: everything but a clearance-only change to the incident row.
         var amended = new HashSet<Guid>();
+        // Of the content, the report's own narratives, which an approved report never changes.
+        var narrativeContent = new HashSet<Guid>();
         var links = new HashSet<Guid>();
         var transitions = new HashSet<Guid>();
         var changedNarratives = new HashSet<Guid>();
         var lockedNarratives = new HashSet<Guid>();
+        var heldLockNarratives = new HashSet<Guid>();
         var drugInvolvements = new HashSet<Guid>();
+        var removedSupplements = new List<NarrativeLink>();
 
         foreach (var entry in db.ChangeTracker.Entries()
                      .Where(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted))
@@ -129,6 +138,7 @@ internal static class IncidentReviewFreeze
                 // Texas sexual assault segment lines (roadmap 1.2, DPS segment 9).
                 case IncidentTexasSexOffense texasSexOffense:
                     content.Add(texasSexOffense.IncidentId);
+                    amended.Add(texasSexOffense.IncidentId);
                     break;
 
                 case IncidentArrestLink arrestLink:
@@ -166,17 +176,31 @@ internal static class IncidentReviewFreeze
                     amended.Add(number.OwnerId);
                     break;
 
+                // A supplement taken off its report: as a change to its text (1.1 PR 6).
+                case NarrativeLink { IsSupplement: true } supplementLink when entry.State == EntityState.Deleted:
+                    removedSupplements.Add(supplementLink);
+                    break;
+
                 case NarrativeLink narrativeLink when narrativeLink.OwnerType == NarrativeOwnerTypes.Incident && !narrativeLink.IsSupplement:
                     content.Add(narrativeLink.OwnerId);
+                    narrativeContent.Add(narrativeLink.OwnerId);
                     break;
 
                 case Narrative narrative when entry.State != EntityState.Added:
                     // Taking or releasing a narrative's lock is not a change to what the report says: frozen while
                     // pending, but not counted as authorship, as for the incident row itself.
                     if (AuditInterceptor.IsLockOnlyChange(db.Entry<AggregateRoot>(narrative)))
+                    {
                         lockedNarratives.Add(narrative.Id);
+                        // Acquiring, renewing or taking over a lock (never releasing one) also contends with a
+                        // supplement's submission so a concurrent submit and lock cannot both land.
+                        if (narrative.IsLocked)
+                            heldLockNarratives.Add(narrative.Id);
+                    }
                     else
+                    {
                         changedNarratives.Add(narrative.Id);
+                    }
                     break;
             }
         }
@@ -189,9 +213,16 @@ internal static class IncidentReviewFreeze
                             && l.OwnerType == NarrativeOwnerTypes.Incident && !l.IsSupplement)
                 .Select(l => new { l.NarrativeId, l.OwnerId })
                 .ToListAsync(cancellationToken);
-            content.UnionWith(owners.Where(o => changedNarratives.Contains(o.NarrativeId)).Select(o => o.OwnerId));
+            var narrativeOwners = owners.Where(o => changedNarratives.Contains(o.NarrativeId)).Select(o => o.OwnerId).ToList();
+            content.UnionWith(narrativeOwners);
+            narrativeContent.UnionWith(narrativeOwners);
             links.UnionWith(owners.Where(o => lockedNarratives.Contains(o.NarrativeId)).Select(o => o.OwnerId));
         }
+
+        // Supplements are reports of their own (1.1 PR 6): their text and edit locks are fixed while they wait for
+        // review and once they are approved, and whoever changes their text is one of their writers.
+        if (changedNarratives.Count > 0 || heldLockNarratives.Count > 0 || removedSupplements.Count > 0)
+            await ApplySupplementRulesAsync(db, actor, changedNarratives, heldLockNarratives, removedSupplements, cancellationToken);
 
         if (drugInvolvements.Count > 0)
         {
@@ -205,6 +236,7 @@ internal static class IncidentReviewFreeze
 
         content.ExceptWith(transitions);
         amended.ExceptWith(transitions);
+        narrativeContent.ExceptWith(transitions);
         links.ExceptWith(transitions);
         var touched = content.Union(links).ToList();
         if (touched.Count == 0)
@@ -212,7 +244,7 @@ internal static class IncidentReviewFreeze
 
         var incidents = await db.Incidents.AsNoTracking().IgnoreQueryFilters()
             .Where(i => touched.Contains(i.Id))
-            .Select(i => new { i.Id, i.ReviewStatus, i.JurisdictionId, i.AgencyId, i.LockedByUserId })
+            .Select(i => new { i.Id, i.ReviewStatus, i.JurisdictionId, i.AgencyId })
             .ToListAsync(cancellationToken);
 
         foreach (var incident in incidents)
@@ -230,10 +262,18 @@ internal static class IncidentReviewFreeze
                     "This report is waiting for review, so it can't be changed. Its author can withdraw the submission.");
             }
 
-            // Only where the actor holds the report's lock can they hold an amendment of it, so only then is it loaded.
-            var lockedBy = tracked?.Entity.LockedByUserId ?? incident.LockedByUserId;
-            if (statusBefore == ReviewStatuses.Approved && amended.Contains(incident.Id) && lockedBy == actor)
-                await NoteAmendmentAsync(db, actor, incident.Id, tracked?.Entity, cancellationToken);
+            // The narratives approved with the report stay as approved, also once an amendment has sent it back for
+            // approval (Amended): supplements add to them.
+            if (statusBefore is ReviewStatuses.Approved or ReviewStatuses.Amended && narrativeContent.Contains(incident.Id))
+            {
+                throw new DomainException(
+                    "incident.narrative.approved",
+                    "This report is approved, so its narratives are fixed. Add a supplement to the case instead.");
+            }
+
+            // An amended report is back in review, edited as a reopened one is until it is approved again.
+            if (statusBefore == ReviewStatuses.Approved && amended.Contains(incident.Id))
+                await NoteAmendmentAsync(db, actor, incident.Id, incident.AgencyId, tracked?.Entity, cancellationToken);
         }
 
         await RecordContributorsAsync(db, actor, incidents.Where(i => content.Contains(i.Id))
@@ -241,15 +281,62 @@ internal static class IncidentReviewFreeze
     }
 
     /// <summary>
-    /// The actor's open amendment of the approved report, if any, notes its first change. Read from the aggregate, never
-    /// a read model. A change without one is saved as before 1.1 (PR 3c refuses it).
+    /// A save that changes, deletes or restores a supplement's text, acquires/renews/takes over its edit lock, or takes
+    /// the supplement off its report: refused while it waits for review or once it is approved, read from its link (the
+    /// aggregate, never a read model); otherwise a text change records the actor as one of its writers, and the link's
+    /// concurrency token takes part in the save so a concurrent submission cannot land beside it.
+    /// </summary>
+    private static async Task ApplySupplementRulesAsync(
+        AppDbContext db,
+        Guid actor,
+        IReadOnlySet<Guid> changedNarratives,
+        IReadOnlySet<Guid> heldLockNarratives,
+        IReadOnlyList<NarrativeLink> removed,
+        CancellationToken cancellationToken)
+    {
+        foreach (var link in removed)
+            link.EnsureSupplementTextMayChange();
+
+        if (changedNarratives.Count == 0 && heldLockNarratives.Count == 0)
+            return;
+
+        var checkedNarratives = changedNarratives.Count == 0
+            ? heldLockNarratives
+            : heldLockNarratives.Count == 0
+                ? changedNarratives
+                : new HashSet<Guid>(changedNarratives.Concat(heldLockNarratives));
+
+        // Tracked, so the writer recorded here and the concurrency-token touch are saved with the change.
+        var supplements = await db.NarrativeLinks.IgnoreQueryFilters()
+            .Where(l => checkedNarratives.Contains(l.NarrativeId) && l.IsSupplement)
+            .ToListAsync(cancellationToken);
+        var now = DateTime.UtcNow;
+        foreach (var link in supplements)
+        {
+            link.EnsureSupplementTextMayChange();
+            if (changedNarratives.Contains(link.NarrativeId))
+                link.NoteSupplementWriter(actor, now);
+            // The link takes part in this save, so a submission committing meanwhile (which moves its token) fails this
+            // change or lock, or this save fails the submission, rather than both landing together.
+            if (db.Entry(link).State is EntityState.Unchanged or EntityState.Modified)
+                db.TouchConcurrencyToken(link);
+        }
+    }
+
+    /// <summary>
+    /// The change to the approved report is made under the actor's open amendment, or refused. Read from the aggregate,
+    /// never a read model. The amendment notes its first change, and a change sends the report back for approval where
+    /// the agency requires approval and re-approval after an amendment, read when the change is saved.
     /// </summary>
     private static async Task NoteAmendmentAsync(
-        AppDbContext db, Guid actor, Guid incidentId, Incident? tracked, CancellationToken cancellationToken)
+        AppDbContext db, Guid actor, Guid incidentId, Guid agencyId, Incident? tracked, CancellationToken cancellationToken)
     {
-        // Tracked so the amendment's stamp is saved with this change.
+        // Tracked so the amendment's stamp and a move to Amended are saved with this change, and any event is dispatched.
         var incident = tracked ?? await db.Incidents.IgnoreQueryFilters().FirstAsync(i => i.Id == incidentId, cancellationToken);
-        incident.NoteAmendmentChange(actor);
+        var policy = await Modules.Records.Application.Incidents.Review.IncidentReviewSupport.GetPolicyAsync(
+            db, agencyId, ReportApprovalTypes.Incident, cancellationToken);
+        // Sent back only where the agency still requires approval of incident reports: otherwise nobody would review it.
+        incident.NoteAmendmentChange(actor, policy.ApprovalRequired && policy.AmendmentRequiresReapproval);
     }
 
     private static async Task RecordContributorsAsync(

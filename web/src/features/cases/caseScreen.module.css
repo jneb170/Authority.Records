@@ -1,0 +1,391 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.muted {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-200);
+}
+
+.text {
+  color: var(--color-text);
+}
+
+.strong {
+  margin: 0;
+  font-weight: 600;
+}
+
+.warn {
+  color: var(--color-danger);
+  font-weight: 600;
+}
+
+.reason {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.card {
+  padding: var(--space-4) var(--space-5) var(--space-5);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-raised);
+}
+
+.card p {
+  margin: 0 0 var(--space-1);
+}
+
+.cardTitle {
+  margin: 0 0 var(--space-1);
+  font-size: var(--font-size-500);
+  outline: none;
+}
+
+.cardLead {
+  margin: 0 0 var(--space-3);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-300);
+}
+
+.incidentSummary {
+  margin: 0 0 var(--space-3);
+  font-size: var(--font-size-400);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+  gap: var(--space-3) var(--space-4);
+  margin: 0;
+  font-size: var(--font-size-300);
+}
+
+.facts dt {
+  color: var(--color-text-muted);
+  font-family: var(--font-label);
+  font-size: var(--label-size);
+  letter-spacing: var(--label-tracking);
+  text-transform: var(--label-transform);
+}
+
+.facts dd {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  margin: var(--space-1) 0 0;
+}
+
+.factWide {
+  grid-column: 1 / -1;
+}
+
+.banner {
+  padding: var(--space-3) var(--space-4);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+}
+
+.banner p {
+  margin: 0 0 var(--space-1);
+}
+
+.bannerInfo {
+  background: var(--color-info-subtle);
+}
+
+.bannerInfo .muted {
+  color: var(--color-text);
+}
+
+.bannerWarning {
+  background: var(--color-warning-subtle);
+}
+
+.bannerWarning .muted {
+  color: var(--color-text);
+}
+
+.scoreLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-3);
+}
+
+.score {
+  font-size: var(--font-size-500);
+  font-weight: 600;
+}
+
+.factorList {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  gap: var(--space-1) var(--space-4);
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--font-size-300);
+}
+
+.present {
+  color: var(--color-text);
+}
+
+.absent {
+  color: var(--color-text-muted);
+}
+
+.factorMark {
+  display: inline-block;
+  min-width: 2rem;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-100);
+  font-weight: 600;
+}
+
+.details {
+  margin-top: var(--space-3);
+  font-size: var(--font-size-300);
+}
+
+.details summary {
+  min-height: var(--touch-target);
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
+
+.items {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  padding-top: var(--space-3);
+  border-top: var(--border-width) solid var(--color-border);
+  font-size: var(--font-size-300);
+}
+
+.item:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.item p {
+  margin: 0 0 var(--space-1);
+}
+
+.itemTitle,
+.itemHeading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-1);
+  font-size: var(--font-size-300);
+  font-weight: 600;
+}
+
+.flag {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 var(--space-2);
+  border-radius: var(--status-radius);
+  font-family: var(--status-font);
+  font-size: var(--font-size-100);
+  font-weight: 600;
+  letter-spacing: var(--label-tracking);
+  text-transform: var(--status-transform);
+  white-space: nowrap;
+}
+
+.flagDanger {
+  composes: flag;
+  background: var(--color-danger-subtle);
+  color: var(--color-danger);
+}
+
+.flagWarning {
+  composes: flag;
+  background: var(--color-warning-subtle);
+  color: var(--color-text);
+}
+
+.flagInfo {
+  composes: flag;
+  background: var(--color-info-subtle);
+  color: var(--color-info);
+}
+
+.flagNeutral {
+  composes: flag;
+  background: var(--status-draft-bg);
+  color: var(--status-draft-fg);
+}
+
+.struckText {
+  text-decoration: line-through;
+}
+
+.charges {
+  margin: 0 0 var(--space-1);
+  padding-left: var(--space-5);
+}
+
+.undisclosed {
+  margin-top: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--color-warning-subtle);
+}
+
+.undisclosed .muted {
+  color: var(--color-text);
+}
+
+.headerMeta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.breadcrumb ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-2);
+  padding: 0;
+  list-style: none;
+  font-size: var(--font-size-300);
+}
+
+.breadcrumb li + li::before {
+  content: '/';
+  margin-right: var(--space-2);
+  color: var(--color-text-muted);
+}
+
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.stepDone {
+  outline: none;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.stepForm {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  align-items: start;
+  gap: var(--space-3) var(--space-4);
+}
+
+.stepForm > :global(*):has(textarea),
+.stepForm > [role='status'],
+.stepForm > [role='alert'],
+.stepButtons {
+  grid-column: 1 / -1;
+}
+
+.stepButtons {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.warnings {
+  margin: 0;
+  padding-left: var(--space-5);
+}
+
+.itemActions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.solvabilityForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+
+.factorFieldset {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr));
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.factorFieldset legend {
+  margin-bottom: var(--space-2);
+  font-weight: 600;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.chargeFieldset {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.chargeFieldset legend {
+  padding: 0 var(--space-1);
+  font-weight: 600;
+}
+
+.chargeRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 7rem auto;
+  align-items: end;
+  gap: var(--space-3);
+}
+
+.checklistRow {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  gap: var(--space-3);
+}
+
+.certification {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 40rem) {
+  .chargeRow {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -102,7 +102,14 @@
                                 <tr>
                                     <td class="text-nowrap">@RoleText(p)</td>
                                     <td>
-                                        <a href="/names/@p.NameRecordNumber">@(p.Snapshot?.DisplayName ?? $"Name No. {p.NameRecordNumber}")</a>
+                                        @if (p.NameRecordNumber is { } nameNumber)
+                                        {
+                                            <a href="/names/@nameNumber">@(p.Snapshot?.DisplayName ?? $"Name No. {nameNumber}")</a>
+                                        }
+                                        else
+                                        {
+                                            @(p.Snapshot?.DisplayName ?? "Person")
+                                        }
                                         @if (p.Snapshot?.IsUnidentified == true)
                                         {
                                             <span class="badge text-bg-secondary ms-1">Unidentified</span>
@@ -204,7 +211,9 @@
                                                 <dd class="col-sm-9">
                                                     @if (p.Snapshot is { } copy)
                                                     {
-                                                        @($"From name No. {copy.SourceNameRecordNumber} on {Clock.Format(copy.CapturedAtUtc, Clock.DateTimePattern, withZone: true)}")
+                                                        @(copy.SourceNameRecordNumber is { } sourceNumber
+                                                            ? $"From name No. {sourceNumber} on {Clock.Format(copy.CapturedAtUtc, Clock.DateTimePattern, withZone: true)}"
+                                                            : $"Recorded on {Clock.Format(copy.CapturedAtUtc, Clock.DateTimePattern, withZone: true)}")
                                                     }
                                                     else
                                                     {

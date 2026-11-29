@@ -56,6 +56,8 @@ export const ProblemCodes = {
   lockTakeoverFree: 'record.lock.takeover.free',
   /** A lock take-over of the caller's own lock (422). */
   lockTakeoverOwn: 'record.lock.takeover.own',
+  /** 403: the agency switched off the module the request needs (or a module it depends on). Its detail says which. */
+  moduleSwitchedOff: 'module-switched-off',
 } as const;
 
 /** An API error. Thrown by `unwrap` and by the query and mutation hooks. */

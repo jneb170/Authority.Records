@@ -25,7 +25,9 @@ internal sealed class IdentityTestHost : IDisposable
 
     public IConfiguration Configuration { get; }
 
-    public IdentityTestHost(Dictionary<string, string?>? settings = null, Action<IServiceCollection>? configure = null)
+    /// <param name="auditAccountChanges">Saves to the accounts database go through the account audit interceptor, as in
+    /// the host (roadmap 1.4, D14), so every change is also an Account row in <see cref="AuditRows"/>.</param>
+    public IdentityTestHost(Dictionary<string, string?>? settings = null, Action<IServiceCollection>? configure = null, bool auditAccountChanges = false)
     {
         _connection = new SqliteConnection("DataSource=:memory:");
         _connection.Open();
@@ -36,7 +38,13 @@ internal sealed class IdentityTestHost : IDisposable
         services.AddLogging();
         services.AddHttpContextAccessor();
         services.AddSingleton(Configuration);
-        services.AddDbContext<AuthDbContext>(o => o.UseSqlite(_connection));
+        services.AddScoped<AccountAuditInterceptor>();
+        services.AddDbContext<AuthDbContext>((sp, o) =>
+        {
+            o.UseSqlite(_connection);
+            if (auditAccountChanges)
+                o.AddInterceptors(sp.GetRequiredService<AccountAuditInterceptor>());
+        });
         services.AddRecordsIdentity();
         // Sign-ins are audit rows (roadmap 1.4); the sign-in manager needs a writer. SignInPageAuditTests checks the rows.
         services.AddSingleton<IAuditWriter>(new CapturedAuditRows());
@@ -47,6 +55,10 @@ internal sealed class IdentityTestHost : IDisposable
         using var scope = Provider.CreateScope();
         scope.ServiceProvider.GetRequiredService<AuthDbContext>().Database.EnsureCreated();
     }
+
+    /// <summary>The rows the host's audit writer was given, sign-ins and account changes alike.</summary>
+    internal IReadOnlyList<AuditAccessEntry> AuditRows =>
+        Provider.GetRequiredService<IAuditWriter>() is CapturedAuditRows rows ? rows.Entries : [];
 
     /// <summary>A scope with an HttpContext, as SignInManager requires.</summary>
     public IServiceScope CreateRequestScope()

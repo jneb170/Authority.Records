@@ -44,8 +44,13 @@ public sealed class SaveCitationPageCommandValidator : AbstractValidator<SaveCit
             .CustomAsync(async (at, context, cancellationToken) =>
             {
                 var cmd = context.InstanceToValidate;
-                if (await EntryTimeValidation.IsEnteredAsync(dbFactory, db => db.Citations.Where(c => c.Id == cmd.CitationId).Select(c => new StoredRecordTime(c.IssueDate, c.IssuedAtUtc, c.IssuedAtOffsetMinutes)), at, cmd.IssueDateChoice, cancellationToken))
-                    EntryTimeValidation.AddFailures(context, agencyClock, at, cmd.EntryTimeZoneId, cmd.IssueDateChoice, "Issue time cannot be in the future.");
+                // With "time unknown" only the date is stored (midnight), so only the date is checked, as on create and
+                // as the arrest's save does (the review of 1.25 PR 11a).
+                var dateOnly = cmd.IssueTimeUnknown == true;
+                var entered = dateOnly ? at.Date : at;
+                var choice = dateOnly ? null : cmd.IssueDateChoice;
+                if (await EntryTimeValidation.IsEnteredAsync(dbFactory, db => db.Citations.Where(c => c.Id == cmd.CitationId).Select(c => new StoredRecordTime(c.IssueDate, c.IssuedAtUtc, c.IssuedAtOffsetMinutes)), entered, choice, cancellationToken))
+                    EntryTimeValidation.AddFailures(context, agencyClock, entered, cmd.EntryTimeZoneId, choice, "Issue time cannot be in the future.");
             });
 
         RuleFor(x => x.IncidentIdsToAdd)
@@ -66,6 +71,12 @@ public sealed class SaveCitationPageCommandValidator : AbstractValidator<SaveCit
 
         // The defendant as they were holds what a name holds, under the name's rules (1.25 PR 6, as an arrest's arrestee).
         RuleFor(x => x.AtTimeOfName!).SetValidator(new NameSnapshotInputValidator(agencyClock)).When(x => x.AtTimeOfName is not null);
+
+        RuleFor(x => x.RefreshAtTimeOfName)
+            .Must((cmd, refresh) => !refresh || cmd.AtTimeOfName is null)
+            .WithMessage("Send the defendant as they were, or copy them afresh from the name, not both.")
+            .Must((cmd, refresh) => !refresh || cmd.DefendantNameId is not null)
+            .WithMessage("Choose the defendant's name to copy them from.");
 
         RuleFor(x => x.OfficerProfile!).SetValidator(new CitationOfficerProfileInputValidator()).When(x => x.OfficerProfile is not null);
 

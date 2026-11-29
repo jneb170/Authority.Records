@@ -1,3 +1,4 @@
+using Modules.Records.Application.Common.Actions;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -8,7 +9,7 @@ using Modules.Records.Domain.Services;
 
 namespace Modules.Records.Application.Incidents.Commands.CloseIncident;
 
-public sealed class CloseIncidentHandler : IRequestHandler<CloseIncidentCommand>
+public sealed class CloseIncidentHandler : IRequestHandler<CloseIncidentCommand>, ITransitionCheck<CloseIncidentCommand>
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
@@ -30,7 +31,13 @@ public sealed class CloseIncidentHandler : IRequestHandler<CloseIncidentCommand>
         _closeDomainService = closeDomainService;
     }
 
-    public async Task Handle(CloseIncidentCommand request, CancellationToken cancellationToken)
+    public Task Handle(CloseIncidentCommand request, CancellationToken cancellationToken) => RunAsync(request, save: true, cancellationToken);
+
+    /// <summary>Every check the command makes, and the transition on the loaded record, without saving (1.25 PR 10).</summary>
+    Task ITransitionCheck<CloseIncidentCommand>.CheckAsync(CloseIncidentCommand request, CancellationToken cancellationToken) =>
+        RunAsync(request, save: false, cancellationToken);
+
+    private async Task RunAsync(CloseIncidentCommand request, bool save, CancellationToken cancellationToken)
     {
         var incident = await _dbContext.Incidents
             .FirstOrDefaultAsync(i =>
@@ -48,14 +55,20 @@ public sealed class CloseIncidentHandler : IRequestHandler<CloseIncidentCommand>
             await IncidentReportReadiness.EnsureCompleteAsync(_dbContext, incident, "close", cancellationToken);
             await Narratives.IncidentNarrativeGuard.EnsureNoReportNarrativeBeingEditedAsync(
                 _dbContext, incident.Id, cancellationToken);
+            // A supplement waiting for review holds the close until it is decided or withdrawn (1.1 PR 6); force never skips it.
+            await Review.Supplements.SupplementReviewSupport.EnsureNonePendingAsync(_dbContext, incident.Id, "closed", cancellationToken);
         }
 
         // A report that still awaits approval doesn't close while the agency requires it (roadmap 1.1). Read now,
         // so turning approval off lets a reopened report close; force never skips it.
         var review = await Review.IncidentReviewSupport.GetPolicyAsync(
             _dbContext, incident.AgencyId, Domain.Common.ReportApprovalTypes.Incident, cancellationToken);
+
         var lockTimeout = await LockTimeoutResolver.ResolveAsync(_dbContext, incident.AgencyId, cancellationToken);
         incident.Close(_modificationContext, _lifecyclePolicy, request.Force, lockTimeout, approvalRequiredNow: review.ApprovalRequired);
+
+        if (!save)
+            return;
 
         await _dbContext.SaveChangesAsync(cancellationToken);
     }

@@ -19,6 +19,7 @@ using Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
 using Modules.Records.Application.Incidents.Commands.TakeOverIncidentLock;
 using Modules.Records.Application.Incidents.Commands.VoidIncident;
 using Modules.Records.Application.Incidents.Queries.FindPossibleDuplicateIncidents;
+using Modules.Records.Application.Incidents.Queries.GetIncidentActions;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.Incidents.Queries.GetIncidentByRecordNumber;
 using Modules.Records.Application.Incidents.Queries.GetIncidentReadiness;
@@ -26,6 +27,7 @@ using Modules.Records.Application.Incidents.Queries.GetIncidentsPage;
 using Modules.Records.Application.Incidents.Queries.SearchIncidents;
 using Modules.Records.Application.Incidents.Review.Commands;
 using Modules.Records.Application.Incidents.Review.Queries;
+using Modules.Records.Application.Incidents.Review.Supplements;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Application.Narratives.Queries.GetNarrativesByOwner;
 using Modules.Records.Domain.Common;
@@ -59,7 +61,12 @@ public static class IncidentApiEndpoints
         incidents.MapGet("/search", SearchAsync)
             .WithSummary("One page of the incidents whose record number, incident number, description, CFS or local number contain q, newest first")
             .WithDescription($"An empty q lists the agency's newest incidents; q is at most {SearchIncidentsQueryValidator.MaxTermLength} characters. pageSize defaults to {ListPaging.DefaultPageSize}; "
-                + $"over {ListPaging.MaxPageSize} is a 400. Archived reports are included, so hiddenArchivedCount is always 0.");
+                + $"over {ListPaging.MaxPageSize} is a 400. Archived and voided reports are included unless excludeVoidedAndArchived is true, "
+                + "as a picker that links an arrest or a citation sends; hiddenArchivedCount is always 0.");
+        incidents.MapPost("/search", (IncidentSearchParameters? search, ISender sender, CancellationToken ct) => SearchAsync(search ?? new(), sender, ct))
+            .WithSummary("The incident search, with the term in the body: what to send for anything a person typed")
+            .WithDescription("The same search, limits and answer as GET /incidents/search. A POST so that what a person types (which may be the start of an SSN) "
+                + "never travels in a URL, which proxy logs and browser history keep. Nothing is changed.");
         incidents.MapGet("/deleted", ListDeletedAsync)
             .WithSummary("One page of the agency's deleted incidents, filtered and sorted as the list, for finding one to restore");
         incidents.MapPost("/possible-duplicates", FindPossibleDuplicatesAsync)
@@ -80,6 +87,11 @@ public static class IncidentApiEndpoints
         incidents.MapPost("/{id:guid}/restore", RestoreAsync).Produces<IncidentDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Restore a deleted incident");
 
+        incidents.MapGet("/{id:guid}/actions", GetActionsAsync).Produces<IncidentActionsDto>()
+            .WithSummary("What you may do with the incident now: each lifecycle and review action, allowed or with the refusal its command would give")
+            .WithDescription("Each action is { allowed, code, reason }, asked of the action's own command without saving. The code is the one "
+                + "the command would refuse with (record.locked, incident.review.required, forbidden...), action.no-change where it would change "
+                + "nothing, or record.deleted for a deleted incident's actions other than restore. Read it with the incident and after each change.");
         incidents.MapGet("/{id:guid}/readiness", GetReadinessAsync)
             .WithSummary("What the incident still needs before it can be opened or closed, under the agency's required-fields setting");
         incidents.MapPost("/{id:guid}/open", OpenAsync).Produces<IncidentDto>().Produces(StatusCodes.Status204NoContent)
@@ -123,6 +135,25 @@ public static class IncidentApiEndpoints
         incidents.MapGet("/reviews/returned", ReturnedToMeAsync).Produces<PagedResult<ReviewQueueItemDto>>()
             .WithSummary("Reports returned to you (as creator or last submitter), newest return first, with the comments");
 
+        // Supplement review (1.1 PR 6): a supplement written on the case page is submitted, approved or returned as its
+        // report is, keyed by its narrative. Each change answers with the supplement's review as it now stands.
+        incidents.MapGet("/{id:guid}/supplements/{narrativeId:guid}/review", GetSupplementReviewAsync).Produces<SupplementReviewDto>()
+            .WithSummary("A supplement's review: its state, history and what you may do now")
+            .WithDescription("Return comments and approval notes are given only to the supplement's authors, those who submitted it and holders of incident.approve.");
+        incidents.MapPost("/{id:guid}/supplements/{narrativeId:guid}/review/submit", SubmitSupplementAsync).Produces<SupplementReviewDto>().Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Submit the supplement for supervisor review")
+            .WithDescription("By one of its writers or a holder of case.supervise. Its text can't change until it is approved, returned or withdrawn (supplement.review.pending).");
+        incidents.MapPost("/{id:guid}/supplements/{narrativeId:guid}/review/withdraw", WithdrawSupplementAsync).Produces<SupplementReviewDto>().Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Withdraw the supplement's pending submission (its author or submitter only)");
+        incidents.MapPost("/{id:guid}/supplements/{narrativeId:guid}/review/approve", ApproveSupplementAsync).Produces<SupplementReviewDto>().Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Approve the supplement's pending submission reviewId; it is fixed from then on")
+            .WithDescription("Needs incident.approve. Refused (422) for its authors unless the agency allows self-approval, and for a reviewId that is no longer the pending one (supplement.review.stale).");
+        incidents.MapPost("/{id:guid}/supplements/{narrativeId:guid}/review/return", ReturnSupplementAsync).Produces<SupplementReviewDto>().Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Return the supplement's pending submission reviewId to its authors, with the comments they must address");
+        incidents.MapGet("/reviews/supplements/awaiting", SupplementsAwaitingReviewAsync).Produces<PagedResult<SupplementQueueItemDto>>()
+            .WithSummary("Supplements waiting for review that you may decide, oldest first")
+            .WithDescription("Needs incident.approve. Leaves out supplements you wrote, changed or submitted, unless the agency allows self-approval and you wrote them.");
+
         incidents.MapGet("/{id:guid}/lock", GetLockAsync).Produces<RecordLockResponse>()
             .WithSummary("The incident's edit lock as it stands, without taking it")
             .WithDescription("Who holds a live lock, whether you may take it over now, and who took your own lock over while they still hold it: the lock refusal's answers, read without taking, renewing or changing anything.");
@@ -164,7 +195,8 @@ public static class IncidentApiEndpoints
         sender.Send(new SearchIncidentsQuery(
             parameters.Q,
             parameters.Page ?? 1,
-            parameters.PageSize ?? ListPaging.DefaultPageSize), ct);
+            parameters.PageSize ?? ListPaging.DefaultPageSize,
+            parameters.ExcludeVoidedAndArchived ?? false), ct);
 
     private static async Task<IResult> GetAsync(Guid id, ISender sender, CancellationToken ct) =>
         await sender.Send(new GetIncidentByIdQuery(id), ct) is { } incident
@@ -187,6 +219,11 @@ public static class IncidentApiEndpoints
     private static Task<IReadOnlyList<PossibleDuplicateIncidentDto>> FindPossibleDuplicatesAsync(
         PossibleDuplicateIncidentsRequest request, ISender sender, CancellationToken ct) =>
         sender.Send(request.ToQuery(), ct);
+
+    private static async Task<IResult> GetActionsAsync(Guid id, ISender sender, CancellationToken ct) =>
+        await sender.Send(new GetIncidentActionsQuery(id), ct) is { } actions
+            ? TypedResults.Ok(actions)
+            : ApiProblems.NotFound("incident");
 
     private static Task<IncidentReadinessDto> GetReadinessAsync(Guid id, ISender sender, CancellationToken ct) =>
         sender.Send(new GetIncidentReadinessQuery(id), ct);
@@ -285,6 +322,45 @@ public static class IncidentApiEndpoints
     private static Task<PagedResult<ReviewQueueItemDto>> ReturnedToMeAsync([AsParameters] ReviewQueueParameters parameters, ISender sender, CancellationToken ct) =>
         sender.Send(new GetReportsReturnedToMeQuery(parameters.Page ?? 1, parameters.PageSize ?? 25), ct);
 
+    private static Task<SupplementReviewDto> GetSupplementReviewAsync(Guid id, Guid narrativeId, ISender sender, CancellationToken ct) =>
+        sender.Send(new GetSupplementReviewQuery(id, narrativeId), ct);
+
+    private static Task<IResult> SubmitSupplementAsync(Guid id, Guid narrativeId, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        SupplementChangeAsync(c => sender.Send(new SubmitSupplementForReviewCommand(id, narrativeId), c), id, narrativeId, sender, users, user, ct);
+
+    private static Task<IResult> WithdrawSupplementAsync(Guid id, Guid narrativeId, ReviewDecisionRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        SupplementChangeAsync(c => sender.Send(new WithdrawSupplementReviewCommand(id, narrativeId, request.ReviewId ?? Guid.Empty), c), id, narrativeId, sender, users, user, ct);
+
+    private static Task<IResult> ApproveSupplementAsync(Guid id, Guid narrativeId, ReviewDecisionRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        SupplementChangeAsync(c => sender.Send(new ApproveSupplementCommand(id, narrativeId, request.ReviewId ?? Guid.Empty, request.Note), c), id, narrativeId, sender, users, user, ct);
+
+    private static Task<IResult> ReturnSupplementAsync(Guid id, Guid narrativeId, ReturnReviewRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        SupplementChangeAsync(c => sender.Send(new ReturnSupplementCommand(id, narrativeId, request.ReviewId ?? Guid.Empty, request.Comments ?? string.Empty), c), id, narrativeId, sender, users, user, ct);
+
+    private static Task<PagedResult<SupplementQueueItemDto>> SupplementsAwaitingReviewAsync([AsParameters] ReviewQueueParameters parameters, ISender sender, CancellationToken ct) =>
+        sender.Send(new GetSupplementsAwaitingReviewQuery(parameters.Page ?? 1, parameters.PageSize ?? 25), ct);
+
+    /// <summary>
+    /// A supplement review step, then its review read back (204 for a role that may take the step but not read the report).
+    /// A lock refusal (another user editing the supplement when it is submitted) is the lock conflict, as for any change.
+    /// </summary>
+    private static async Task<IResult> SupplementChangeAsync(
+        Func<CancellationToken, Task> send, Guid id, Guid narrativeId, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct)
+    {
+        try
+        {
+            await send(ct);
+        }
+        catch (Modules.Records.Domain.Common.Exceptions.DomainException ex) when (ApiProblems.IsLockConflict(ex))
+        {
+            return await ApiRecordWrites.LockConflictAsync(ex, NarrativeApiEndpoints.Locked(narrativeId, sender), sender, users, user, ct);
+        }
+
+        return await ApiRecordWrites.ReadBackAsync(() => sender.Send(new GetSupplementReviewQuery(id, narrativeId), ct)) is { } review
+            ? TypedResults.Ok(review)
+            : TypedResults.NoContent();
+    }
+
     /// <summary>
     /// A review step, then the review read back (204 for a role that may take the step but not read the report). A lock
     /// refusal (another user editing when the report is submitted) is the lock conflict, as for any change.
@@ -306,7 +382,8 @@ public static class IncidentApiEndpoints
             : TypedResults.NoContent();
     }
 
-    private static LockedRecord Locked(Guid id, ISender sender) => new(LockableRecord.Incident, id, async ct =>
+    /// <summary>The incident's lock as its read reports it, for a lock refusal (also the NIBRS segments', <c>NibrsApiEndpoints</c>).</summary>
+    internal static LockedRecord Locked(Guid id, ISender sender) => new(LockableRecord.Incident, id, async ct =>
         await sender.Send(new GetIncidentByIdQuery(id), ct) is { } incident
             ? new LockState(incident.IsLocked, incident.LockedByUserId)
             : null);
@@ -353,14 +430,19 @@ public sealed record IncidentListParameters(
     int? Page = null,
     int? PageSize = null);
 
-/// <summary>The incident search's term and page as query string values. Every one is optional.</summary>
+/// <summary>
+/// The incident search's term and page: query string values for <c>GET /incidents/search</c>, or the JSON body of
+/// <c>POST /incidents/search</c>, which a client uses for anything a person typed. Every one is optional.
+/// </summary>
 /// <param name="Q">Contained in the record number, incident number, description, CFS or local number. Empty lists the newest incidents.</param>
 /// <param name="Page">1-based. A page past the last returns the last page.</param>
 /// <param name="PageSize">Rows per page, 1 to <see cref="ListPaging.MaxPageSize"/>.</param>
+/// <param name="ExcludeVoidedAndArchived">Leave out voided and archived incidents, which no arrest or citation is linked to: for a picker that links one.</param>
 public sealed record IncidentSearchParameters(
     string? Q = null,
     int? Page = null,
-    int? PageSize = null);
+    int? PageSize = null,
+    bool? ExcludeVoidedAndArchived = null);
 
 /// <summary>Paging for the review queues (roadmap 1.1). pageSize defaults to 25.</summary>
 public sealed record ReviewQueueParameters(int? Page = null, int? PageSize = null);

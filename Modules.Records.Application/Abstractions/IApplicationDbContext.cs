@@ -33,6 +33,8 @@ public interface IApplicationDbContext
     DbSet<PropertyItem> PropertyItems { get; }
     DbSet<Vehicle> Vehicles { get; }
     DbSet<VehiclePlate> VehiclePlates { get; }
+    DbSet<VehiclePersonLink> VehiclePersonLinks { get; }
+    DbSet<VehicleStatusEntry> VehicleStatusEntries { get; }
     DbSet<ProtectionOrder> ProtectionOrders { get; }
     DbSet<Mugshot> Mugshots { get; }
     DbSet<MugshotLink> MugshotLinks { get; }
@@ -52,12 +54,17 @@ public interface IApplicationDbContext
     DbSet<CaseFilingExport> CaseFilingExports { get; }
     /// <summary>The output log: every print and export (1.7).</summary>
     DbSet<RecordOutput> RecordOutputs { get; }
+    /// <summary>What the state program holds of each NIBRS report (roadmap 1.2): accepted, changed since, or to delete.</summary>
+    DbSet<NibrsReportState> NibrsReportStates { get; }
     /// <summary>The image each agency prints at the top of its reports (1.7).</summary>
     DbSet<AgencyPrintLogo> AgencyPrintLogos { get; }
     /// <summary>Public information requests (1.19).</summary>
     DbSet<ReleaseRequest> ReleaseRequests { get; }
     /// <summary>Victim pseudonyms on incidents (1.19, CCP ch. 58).</summary>
     DbSet<VictimPseudonym> VictimPseudonyms { get; }
+    DbSet<ReleaseCopy> ReleaseCopies { get; }
+    /// <summary>Issued release copies' files, stored as issued (1.19, D21).</summary>
+    DbSet<ReleaseCopyFile> ReleaseCopyFiles { get; }
     DbSet<NameInvolvement> NameInvolvements { get; }
     DbSet<LocationInvolvement> LocationInvolvements { get; }
     DbSet<PropertyInvolvement> PropertyInvolvements { get; }
@@ -114,6 +121,14 @@ public interface IApplicationDbContext
     /// such as a name merge moving a report's links to the surviving record.
     /// </summary>
     void ExemptNextSaveFromReviewFreeze(string exemption) { }
+
+    /// <summary>
+    /// Moves a tracked aggregate's concurrency token in the next save without changing anything else of it (no content
+    /// version, no "modified by", no event), so another save of that aggregate based on what was read before conflicts
+    /// (409). For a write whose rule depends on another record staying as it was read, such as a property item naming a
+    /// vehicle that must keep an identifier (roadmap 1.9 D24).
+    /// </summary>
+    void TouchConcurrencyToken(Modules.Records.Domain.Common.Primitives.AggregateRoot entity) { }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken);
 }

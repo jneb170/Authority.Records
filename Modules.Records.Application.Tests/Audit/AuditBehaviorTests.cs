@@ -327,6 +327,7 @@ public sealed class AuditBehaviorTests
         Assert.Equal(AuditOutcomes.NotFound, RequestExceptionClassifier.Classify(NotFoundFromOurCode()));
         Assert.True(RequestExceptionClassifier.IsNotFound("Incident record not found."));
         Assert.Equal("property item", RequestExceptionClassifier.NotFoundRecordType("Property item not found."));
+        Assert.Equal("protection order", RequestExceptionClassifier.NotFoundRecordType("Protection order not found."));
         Assert.False(RequestExceptionClassifier.IsNotFound("One or more charges were not found."));
     }
 
@@ -389,6 +390,24 @@ public sealed class AuditBehaviorTests
             new NoAuditIdentifierTokenizer(), _coalescer).Handle(new ViewThing(1), _ => Task.FromResult<string?>("x"), default);
 
         Assert.Equal(["203.0.113.9", "198.51.100.7"], _writer.Entries.Select(e => e.ClientAddress));
+    }
+
+    [Fact]
+    public async Task An_account_change_saved_inside_a_request_takes_the_requests_actor_and_origin()
+    {
+        // PR 4b part 2: an account change saved through a scope of its own reads its caller here (AccountAuditContext).
+        // The scope is the request's own, so it ends with the request; nothing here needs to restore it.
+        AccountAuditContext.Caller? seen = null;
+        await new AuditBehavior<ChangeThing, Unit>(_writer, new AddressOrigin("198.51.100.7"), new Tenant(Jurisdiction, Agency, User),
+            new NoAuditIdentifierTokenizer(), _coalescer).Handle(new ChangeThing(Guid.NewGuid()), _ =>
+        {
+            seen = AccountAuditContext.Current;
+            return Task.FromResult(Unit.Value);
+        }, default);
+
+        Assert.NotNull(seen);
+        Assert.Equal(((Guid?)Jurisdiction, (Guid?)Agency, (Guid?)User), seen.Actor);
+        Assert.Equal((AuditSources.Web, "198.51.100.7"), (seen.Source, seen.ClientAddress));
     }
 
     [Fact]

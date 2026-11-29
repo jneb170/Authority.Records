@@ -74,7 +74,7 @@ public sealed class ReleaseCopyTests
         var decision = Assert.Single(copy.Decisions, d => d.ElementKey == "incident.description");
         Assert.True(decision.Reviewed);
         Assert.Equal([new ReleaseClerkSpan(2, 3, ReleaseReasons.TexasLawEnforcementInterference), new ReleaseClerkSpan(20, 5, ReleaseReasons.Privacy)],
-            decision.ClerkSpans);
+            decision.ClerkSpans());
     }
 
     [Fact]
@@ -185,5 +185,116 @@ public sealed class ReleaseCopyTests
 
         copy.Decide([new ReleaseDecisionInput("incident.description", ReleaseCopies.Included, null, "Health and Safety Code 81.046", true, [span])],
             [], Elements, Texas, Clerk, Now);
+    }
+
+    [Fact]
+    public void A_part_the_preparer_cannot_read_cannot_be_decided_by_them_and_keeps_another_preparers_decision()
+    {
+        var copy = Copy();
+        copy.Decide([Include("incident.number")], [], Elements, Texas, Clerk, Now);
+
+        // Another preparer who cannot read the number, and is not given the persons at all.
+        var theirs = new Dictionary<string, ReleaseElementFacts>
+        {
+            ["incident.number"] = new("incident.number", ReleaseProtection.Unreadable, false, 0, "", null),
+            ["persons"] = new("persons", ReleaseProtection.Unreadable, false, 0, "", null),
+        };
+        Assert.Equal("release.unreadable", Assert.Throws<DomainException>(() =>
+            copy.Decide([Withhold("incident.number")], [], theirs, Texas, Supervisor, Now)).Code);
+        copy.Decide([], [], theirs, Texas, Supervisor, Now);
+
+        Assert.True(Assert.Single(copy.Decisions, d => d.ElementKey == "incident.number").IsIncluded);
+        Assert.Contains(copy.Decisions, d => d.ElementKey == "person.1.name"); // the child, withheld from the start
+    }
+
+    [Fact]
+    public void An_inclusion_stays_while_its_section_is_hidden_from_the_preparer_and_goes_when_the_element_leaves_the_record()
+    {
+        var withPerson = new Dictionary<string, ReleaseElementFacts>(Elements)
+        {
+            ["person.4.name"] = new("person.4.name", ReleaseProtection.None, false, 0, "f-adult", null),
+            ["narrative.1"] = new("narrative.1", ReleaseProtection.None, true, 10, "f-narrative", null),
+        };
+        var copy = ReleaseCopy.Create(Request(), 1, ReleaseCopies.Report, Guid.NewGuid(), 10023, [], withPerson, Texas, Clerk, Now);
+        copy.Decide([Include("person.4.name"), Include("narrative.1", reviewed: true)], [], withPerson, Texas, Clerk, Now);
+
+        // A preparer who cannot read persons sees one Unreadable element for the section: the inclusion under it stays.
+        var hidden = Elements.Where(e => !e.Key.StartsWith("person.", StringComparison.Ordinal))
+            .ToDictionary(e => e.Key, e => e.Value);
+        hidden[ReleaseCopies.PersonsSection] = new(ReleaseCopies.PersonsSection, ReleaseProtection.Unreadable, false, 0, "", null);
+        hidden["narrative.1"] = withPerson["narrative.1"];
+        copy.Decide([], [], hidden, Texas, Supervisor, Now);
+        Assert.True(Assert.Single(copy.Decisions, d => d.ElementKey == "person.4.name").IsIncluded);
+
+        // The narrative was taken off the report: its inclusion goes, and a narrative linked again is decided again.
+        copy.Decide([], [], withPerson.Where(e => e.Key != "narrative.1").ToDictionary(e => e.Key, e => e.Value), Texas, Clerk, Now);
+        Assert.DoesNotContain(copy.Decisions, d => d.ElementKey == "narrative.1");
+        Assert.True(Assert.Single(copy.Decisions, d => d.ElementKey == "person.4.name").IsIncluded);
+    }
+
+    [Fact]
+    public void A_copy_is_issuable_only_when_every_item_is_decided_as_it_stands_and_every_age_is_confirmed()
+    {
+        var elements = new Dictionary<string, ReleaseElementFacts>
+        {
+            ["incident.number"] = new("incident.number", ReleaseProtection.None, false, 0, "f-number", null),
+            ["person.1.name"] = new("person.1.name", ReleaseProtection.Withheld, false, 0, "f-child", null),
+        };
+        var copy = ReleaseCopy.Create(Request(), 1, ReleaseCopies.Report, Guid.NewGuid(), 10023, [], elements, Texas, Clerk, Now);
+
+        Assert.Equal("release.undecided", Assert.Throws<DomainException>(() => copy.EnsureIssuable(elements, [], Texas)).Code);
+        copy.Decide([Include("incident.number")], [], elements, Texas, Clerk, Now);
+        copy.EnsureIssuable(elements, [], Texas);
+
+        // A person whose age the copy needs confirmed, and the record changed since the number was decided.
+        Assert.Equal("release.confirmation-needed", Assert.Throws<DomainException>(() => copy.EnsureIssuable(elements, ["arrest.1"], Texas)).Code);
+        var changed = new Dictionary<string, ReleaseElementFacts>(elements)
+        {
+            ["incident.number"] = new("incident.number", ReleaseProtection.None, false, 0, "f-number-2", null),
+        };
+        Assert.Equal("release.changed", Assert.Throws<DomainException>(() => copy.EnsureIssuable(changed, [], Texas)).Code);
+        var unreadable = new Dictionary<string, ReleaseElementFacts>(elements)
+        {
+            [ReleaseCopies.NarrativesSection] = new(ReleaseCopies.NarrativesSection, ReleaseProtection.Unreadable, false, 0, "", null),
+        };
+        Assert.Equal("release.unreadable", Assert.Throws<DomainException>(() => copy.EnsureIssuable(unreadable, [], Texas)).Code);
+
+        // The agency's state changed since: the protected reason decided under Texas is not Oklahoma's.
+        Assert.Equal("release.changed", Assert.Throws<DomainException>(() => copy.EnsureIssuable(elements, [], StateProfile.FromConfigValue("OK"))).Code);
+
+        copy.MarkIssued(Guid.NewGuid(), "ab12", 1, 1, false, Supervisor, Now);
+        Assert.Equal("release.copy.not-draft", Assert.Throws<DomainException>(() => copy.EnsureIssuable(elements, [], Texas)).Code);
+    }
+
+    [Fact]
+    public void A_release_output_names_the_request_and_its_counts_never_the_requester()
+    {
+        var output = RecordOutput.Release(Guid.NewGuid(), Guid.NewGuid(), 2026, 99, "Incident", Guid.NewGuid(), 10023,
+            ["offense-report", "withheld"], "R-2026-000012", 5, 3, Clerk, Now, prepared: true);
+
+        Assert.Equal((RecordOutputs.Release, RecordOutputs.IncidentRelease, RecordOutputs.Prepared), (output.Kind, output.OutputType, output.Outcome));
+        Assert.Equal(("Request R-2026-000012", 5, 3), (output.Recipient, output.RowCount, output.WithheldCount));
+        Assert.Throws<ArgumentException>(() => RecordOutput.Release(Guid.NewGuid(), Guid.NewGuid(), 2026, 99, "Incident", Guid.NewGuid(), 10023,
+            [], " ", 5, 3, Clerk, Now));
+    }
+
+    [Fact]
+    public void A_name_withheld_for_the_clerks_reason_that_is_now_protected_is_decided_again_before_issue()
+    {
+        var adult = new Dictionary<string, ReleaseElementFacts>
+        {
+            ["person.4.name"] = new("person.4.name", ReleaseProtection.None, false, 0, "f-adult", null),
+        };
+        var copy = ReleaseCopy.Create(Request(), 1, ReleaseCopies.Report, Guid.NewGuid(), 10023, [], adult, Texas, Clerk, Now);
+        copy.Decide([Withhold("person.4.name", ReleaseReasons.Privacy)], [], adult, Texas, Clerk, Now);
+        copy.EnsureIssuable(adult, [], Texas);
+
+        var child = new Dictionary<string, ReleaseElementFacts>
+        {
+            ["person.4.name"] = new("person.4.name", ReleaseProtection.Withheld, false, 0, "", null),
+        };
+        Assert.Equal("release.changed", Assert.Throws<DomainException>(() => copy.EnsureIssuable(child, [], Texas)).Code);
+        copy.Decide([], [], child, Texas, Clerk, Now); // the next save withholds it as protected
+        copy.EnsureIssuable(child, [], Texas);
     }
 }

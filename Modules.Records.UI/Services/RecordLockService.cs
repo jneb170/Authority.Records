@@ -10,6 +10,7 @@ using Modules.Records.Application.Locations.Commands.TakeOverLocationLock;
 using Modules.Records.Application.Names.Commands.TakeOverNameLock;
 using Modules.Records.Application.Narratives.Commands.TakeOverNarrativeLock;
 using Modules.Records.Application.PropertyItems.Commands.PropertyItemLocks;
+using Modules.Records.Application.ProtectionOrders.Commands;
 using Modules.Records.Domain.Common.Exceptions;
 
 namespace Modules.Records.UI.Services;
@@ -66,6 +67,7 @@ public sealed class RecordLockService(ISender sender, IAgencyClock clock) : IRec
         LockableRecord.Location => sender.Send(new TakeOverLocationLockCommand(id, reason, expectedHolderUserId)),
         LockableRecord.Narrative => sender.Send(new TakeOverNarrativeLockCommand(id, reason, expectedHolderUserId)),
         LockableRecord.PropertyItem => sender.Send(new TakeOverPropertyItemLockCommand(id, reason, expectedHolderUserId)),
+        LockableRecord.ProtectionOrder => sender.Send(new TakeOverProtectionOrderLockCommand(id, reason, expectedHolderUserId)),
         _ => throw new ArgumentOutOfRangeException(nameof(type), type, null),
     };
 

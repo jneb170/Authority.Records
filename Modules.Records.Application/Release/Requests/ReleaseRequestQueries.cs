@@ -120,7 +120,14 @@ public sealed record ReleaseRequestDto(
     IReadOnlyList<ReleaseRequestEntryDto> Entries,
     IReadOnlyList<Guid>? IncidentIds,
     string? LawName,
-    string Version);
+    string Version,
+    // Roadmap 1.19 PR 3a: the copies prepared under the request, of incidents the caller can see; null without
+    // incident.read, never shown as none.
+    IReadOnlyList<Copies.ReleaseCopySummaryDto>? Copies = null,
+    // D8: an issued copy withholds under a code that needs a ruling, and none is recorded as requested; the warning text.
+    string? RulingNeeded = null,
+    // D8: the ruling was requested after the law's date.
+    bool RulingRequestedLate = false);
 
 /// <summary>The agency's nonbusiness weekdays in a range, with why each is one, for the screens' date hints.</summary>
 [RequiresPermission(Permissions.ReleaseRead)]
@@ -316,6 +323,13 @@ public sealed class GetReleaseRequestHandler(
             incidentIds = linked.Count == 0 ? [] : await db.Incidents.AsNoTracking().WhereVisibleTo(access)
                 .Where(i => linked.Contains(i.Id)).Select(i => i.Id).ToListAsync(cancellationToken);
         }
+        IReadOnlyList<Copies.ReleaseCopySummaryDto>? copies = null;
+        if (access.CanReadIncidents)
+            copies = await Copies.CopyRules.Visible(db).AsNoTracking()
+                .Where(c => c.RequestId == found.Id)
+                .OrderBy(c => c.Sequence)
+                .Select(c => new Copies.ReleaseCopySummaryDto(c.Id, c.Sequence, c.Kind, c.Status, c.RecordId, c.RecordNumber, c.CreatedAtUtc, c.IssuedAtUtc))
+                .ToListAsync(cancellationToken);
 
         return new ReleaseRequestDto(
             found.Id, found.DisplayNumber, found.RequesterName, found.RequesterOrganization, found.RequesterContact,
@@ -332,7 +346,13 @@ public sealed class GetReleaseRequestHandler(
                 clock.DaysLeft, clock.Flag),
             found.Entries.OrderBy(e => e.AtUtc).Select(e => new ReleaseRequestEntryDto(
                 e.Kind, ReleaseRequests.EntryLabel(e.Kind, state), e.OnDate, e.Note, e.AtUtc, names.GetValueOrDefault(e.ByUserId))).ToList(),
-            incidentIds, state.PublicRecordsLawName, found.ContentVersion.ToString());
+            incidentIds, state.PublicRecordsLawName, found.ContentVersion.ToString(), copies,
+            found.RulingOutstanding(await db.ReleaseCopies.AsNoTracking().ReadToDecide(db.Access)
+                .AnyAsync(c => c.RequestId == found.Id && c.Status == ReleaseCopies.Issued && c.WithholdsUnderRuling, cancellationToken))
+                && state.HasPublicInformationAct
+                ? $"An issued copy withholds information under an exception that needs an Attorney General decision: request one by {found.StatutoryDueOn:MM/dd/yyyy} (Gov't Code 552.301(b))."
+                : null,
+            found.RulingRequestedLate);
     }
 }
 

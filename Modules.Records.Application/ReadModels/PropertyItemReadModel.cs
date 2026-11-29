@@ -35,6 +35,9 @@ public sealed class PropertyItemReadModel
     public string? Caliber { get; private set; }
     public string? Color { get; private set; }
     public string? Description { get; private set; }
+
+    /// <summary>The vehicle index record the item is (roadmap 1.9 D24); such an item is never a match candidate.</summary>
+    public Guid? VehicleId { get; private set; }
     public bool IsLocked { get; private set; }
     public Guid? LockedByUserId { get; private set; }
     public Guid CreatedBy { get; private set; }
@@ -73,6 +76,7 @@ public sealed class PropertyItemReadModel
         Caliber = item.Caliber;
         Color = item.Color;
         Description = item.Description;
+        VehicleId = item.VehicleId;
         IsLocked = item.LockedByUserId is not null;
         LockedByUserId = item.LockedByUserId;
         CreatedBy = item.CreatedBy;

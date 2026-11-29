@@ -24,15 +24,32 @@ export const chargeSearchQuery = (q: string, effectiveOn: string | undefined, ci
     staleTime: 60_000,
   });
 
+/**
+ * Whether each charge was in effect on a date (GET /charges/in-effect, the server's rule: a row of the first state list
+ * the agency imported counts as in effect before that list's date, so a charge's raw dates must not be compared on
+ * screen). 1 to 100 ids, charge.read. Charges outside the agency's catalogue are left out of the answer.
+ */
+export const chargesInEffectQuery = (on: string, ids: readonly string[]) => {
+  const sorted = [...new Set(ids)].sort();
+  return queryOptions({
+    queryKey: ['charges', 'in-effect', on, sorted],
+    queryFn: ({ signal }) =>
+      unwrap(() => api.GET('/api/v1/charges/in-effect', { signal, params: { query: { on, ids: sorted } } })),
+    staleTime: 60_000,
+  });
+};
+
+/** The charges of a record in effect on a date, by id; undefined where the server has not said (or does not know). */
+export const inEffectById = (answer: readonly { chargeId: string; inEffect: boolean }[] | undefined) =>
+  new Map((answer ?? []).map((a) => [a.chargeId, a.inEffect]));
+
 export const locationSearchQuery = (text: string, pageSize = 25) =>
   queryOptions({
     queryKey: ['locations', 'search', text, pageSize],
     queryFn: ({ signal }) =>
       unwrap(() =>
-        api.GET('/api/v1/locations', {
-          signal,
-          params: { query: { AddressContains: text, Page: 1, PageSize: pageSize } },
-        }),
+        // POST /locations/search, so an address never travels in a URL (#342).
+        api.POST('/api/v1/locations/search', { signal, body: { addressContains: text, page: 1, pageSize } }),
       ),
     staleTime: 30_000,
   });

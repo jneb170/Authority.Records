@@ -51,7 +51,8 @@ import {
   type DuplicateReview,
   type NameFormValues,
 } from './nameForm';
-import { lastNameSearch } from './listSearch';
+import { lastNameSearch, typedNameList } from './listSearch';
+import { typedSearchState } from '../../components/typedSearch';
 import { usePicklistLabels } from './picklists';
 import { nameProfileSections } from './profileSections';
 import styles from './names.module.css';
@@ -95,7 +96,11 @@ function NameNotFound() {
         title="Name not found"
         meta="There is no name at this address that you can open. It may have been deleted."
       />
-      <Link to="/names" search={lastNameSearch(user.userId)}>
+      <Link
+        to="/names"
+        search={lastNameSearch(user.userId).search}
+        state={typedSearchState(typedNameList, lastNameSearch(user.userId).typed)}
+      >
         Search the names
       </Link>
     </>
@@ -202,7 +207,12 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
       lock.markReleased();
       reset(defaults);
       await queryClient.cancelQueries({ queryKey: nameKeys.detail(name.id) });
-      await navigate({ to: '/names', search: lastNameSearch(user.userId), state: { nameDeleted: name.recordNumber } });
+      const back = lastNameSearch(user.userId);
+      await navigate({
+        to: '/names',
+        search: back.search,
+        state: { nameDeleted: name.recordNumber, typedSearch: { [typedNameList]: back.typed } },
+      });
       queryClient.removeQueries({ queryKey: nameKeys.detail(name.id), exact: true });
       await queryClient.invalidateQueries({ queryKey: nameKeys.all });
     } catch (e) {
@@ -369,7 +379,11 @@ function NameProfile({ name, settings }: { name: Name; settings: AgencySettings 
       <nav aria-label="Breadcrumb" className={styles.breadcrumb}>
         <ol>
           <li>
-            <Link to="/names" search={lastNameSearch(user.userId)}>
+            <Link
+              to="/names"
+              search={lastNameSearch(user.userId).search}
+              state={typedSearchState(typedNameList, lastNameSearch(user.userId).typed)}
+            >
               Names
             </Link>
           </li>

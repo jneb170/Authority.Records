@@ -12,6 +12,7 @@ using Modules.Records.Application.Names.Commands.SoftDeleteName;
 using Modules.Records.Application.Names.Commands.TakeOverNameLock;
 using Modules.Records.Application.Names.Queries.GetNameById;
 using Modules.Records.Application.Names.Queries.GetNameByRecordNumber;
+using Modules.Records.Application.Names.Queries.GetNameProposedUpdates;
 using Modules.Records.Application.Names.Queries.GetNamesPage;
 using Modules.Records.Application.Names.Queries.SearchNames;
 using Modules.Records.UI.Helpers;
@@ -26,8 +27,9 @@ namespace Modules.Records.UI.Api;
 /// </summary>
 /// <remarks>
 /// Creating or editing a name that matches an existing one is a 409 with the candidates (see
-/// <see cref="ApiProblems"/>). Aliases, identifiers, addresses, scars and the other profile items, merging and
-/// mugshots are not in this slice. A name can be deleted and restored, and its lock taken over.
+/// <see cref="ApiProblems"/>). The aliases, identifiers, addresses, scars and the other profile items, the dated
+/// description and the proposed updates are <see cref="NameProfileApiEndpoints"/>'s; merging and mugshots are later
+/// parts of slice E. A name can be deleted and restored, and its lock taken over.
 /// <para>A stored SSN is never sent in full (issue #121): every name in a response carries it masked
 /// (<c>***-**-1234</c>), as the Names pages show it. A save that sends that masked value back keeps the stored
 /// number, as the page's SSN field does until the user replaces it.</para>
@@ -42,6 +44,11 @@ public static class NameApiEndpoints
             .WithSummary("One page of the jurisdiction's names, filtered and sorted as on the Names list")
             .WithDescription($"Every filter is optional; nameContains matches the last or business, first and middle names. "
                 + $"pageSize defaults to {ListPaging.DefaultPageSize}; over {ListPaging.MaxPageSize} is a 400. Names merged into another record are left out.");
+        names.MapPost("/search", (NameSearchRequest? filters, ISender sender, CancellationToken ct) => SearchAsync(filters ?? new(), sender, ct))
+            .WithSummary("The Names list, with its filters in the body: what to send when a filter holds a name, a date of birth or a licence")
+            .WithDescription("The same filters, limits and answer as GET /names, and the licence number and state, which the GET never takes "
+                + "(1.25 PR 12a, the Names list's licence filter). A POST so that a person's name, date of birth and licence never travel in "
+                + "a URL, which proxy logs and browser history keep. Nothing is changed.");
         names.MapGet("/{id:guid}", GetAsync).WithName(GetRouteName).Produces<NameDto>()
             .WithSummary("One name. A name merged into another still opens and says which (mergedIntoNameId)");
         names.MapGet("/by-number/{recordNumber:long}", GetByRecordNumberAsync).Produces<NameDto>()
@@ -83,16 +90,27 @@ public static class NameApiEndpoints
 
     private const string GetRouteName = "api.v1.names.get";
 
-    private static async Task<PagedResult<NameDto>> ListAsync([AsParameters] NameListParameters parameters, ISender sender, CancellationToken ct)
+    private static Task<PagedResult<NameDto>> ListAsync([AsParameters] NameListParameters parameters, ISender sender, CancellationToken ct) =>
+        PageAsync(parameters, parameters.ToCriteria(), sender, ct);
+
+    private static async Task<PagedResult<NameDto>> PageAsync(
+        NameListParameters parameters, NameSearchCriteria criteria, ISender sender, CancellationToken ct)
     {
         var page = await sender.Send(new GetNamesPageQuery(
-            parameters.ToCriteria(),
+            criteria,
             parameters.Sort ?? NameListSortFields.RecordNumber,
             parameters.Descending ?? true,
             parameters.Page ?? 1,
             parameters.PageSize ?? ListPaging.DefaultPageSize), ct);
         return page with { Items = page.Items.Select(MaskSsn).ToList() };
     }
+
+    private static Task<PagedResult<NameDto>> SearchAsync(NameSearchRequest search, ISender sender, CancellationToken ct) =>
+        PageAsync(search.ToParameters(), search.ToParameters().ToCriteria() with
+        {
+            DriversLicenseNumber = string.IsNullOrWhiteSpace(search.DriversLicenseNumber) ? null : search.DriversLicenseNumber.Trim(),
+            DriversLicenseStateId = search.DriversLicenseStateId,
+        }, sender, ct);
 
     private static async Task<IResult> GetAsync(Guid id, ISender sender, CancellationToken ct) =>
         await sender.Send(new GetNameByIdQuery(id), ct) is { } name
@@ -123,7 +141,20 @@ public static class NameApiEndpoints
     private static async Task<IResult> SaveAsync(Guid id, UpdateNameRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct)
     {
         var command = request.ToCommand(id);
-        if (command.SocialSecurityNumber is { } sent && sent.StartsWith(MaskedSsnPrefix, StringComparison.Ordinal))
+        if (request.SocialSecurityNumberProposalId is { } proposalId)
+        {
+            // Applying a proposed update's SSN (1.25 PR 12a): its masked value, as the proposals answer it, and its id
+            // take its number, which never leaves the server in full. Asked first, so a proposal whose last four digits
+            // are the stored number's is not mistaken for keeping that number. Only a proposal waiting on this name,
+            // read under the caller's own name.read; anything else is refused on the field, never quietly dropped.
+            var proposed = await ProposedSsnAsync(id, proposalId, command.SocialSecurityNumber, sender, ct);
+            if (proposed is null)
+                return ApiProblems.Invalid(nameof(UpdateNameRequest.SocialSecurityNumber),
+                    "Send the proposed update's SSN as its proposed updates show it, masked, for a proposal waiting on this name.");
+
+            command = command with { SocialSecurityNumber = proposed };
+        }
+        else if (command.SocialSecurityNumber is { } sent && sent.StartsWith(MaskedSsnPrefix, StringComparison.Ordinal))
         {
             // The masked value a read returned, sent back unchanged: keep the stored number. A masked value that is
             // not this name's goes on as it is, and the validator refuses it as not an SSN. A role that may save but
@@ -145,6 +176,29 @@ public static class NameApiEndpoints
         }
 
         return await ChangeAsync(command, id, sender, users, user, ct);
+    }
+
+    /// <summary>
+    /// The SSN of the proposed update <paramref name="proposalId"/>, when it is waiting on name <paramref name="id"/>
+    /// (or a name merged into it) and <paramref name="sent"/> is its masked value; otherwise null. A role that may save
+    /// names but not read them reads no proposals, so gets null.
+    /// </summary>
+    private static async Task<string?> ProposedSsnAsync(Guid id, Guid proposalId, string? sent, ISender sender, CancellationToken ct)
+    {
+        IReadOnlyList<NameProposedUpdateDto> proposals;
+        try
+        {
+            proposals = await sender.Send(new GetNameProposedUpdatesQuery(id), ct);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return null;
+        }
+
+        return proposals.FirstOrDefault(p => p.Id == proposalId)?.Values.SocialSecurityNumber is { Length: > 0 } ssn
+               && sent is not null && SsnMask.Mask(ssn) == sent
+            ? ssn
+            : null;
     }
 
     private static Task<IResult> RestoreAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
@@ -179,16 +233,17 @@ public static class NameApiEndpoints
     private static Task<IResult> TakeOverLockAsync(Guid id, TakeOverRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
         ApiRecordWrites.SendAsync(new TakeOverNameLockCommand(id, request.Reason ?? string.Empty, request.ExpectedHolderUserId), Locked(id, sender), sender, users, user, ct);
 
-    private static LockedRecord Locked(Guid id, ISender sender) => new(LockableRecord.Name, id, async ct =>
+    internal static LockedRecord Locked(Guid id, ISender sender) => new(LockableRecord.Name, id, async ct =>
         await sender.Send(new GetNameByIdQuery(id), ct) is { } name
             ? new LockState(name.IsLocked, name.LockedByUserId)
             : null, "jurisdiction");
 }
 
 /// <summary>
-/// The Names list's filters, sort and page as query string values. Every one is optional. The list's licence number
-/// filter is left out on purpose: an identifier never travels in a URL, where proxy logs and browser history keep it.
-/// Look a licence up with <c>POST /api/v1/names/matches</c>.
+/// The Names list's filters, sort and page as query string values for <c>GET /names</c>. Every one is optional. The
+/// list's licence number filter is left out on purpose: an identifier never travels in a URL, where proxy logs and
+/// browser history keep it. It is in the body of <c>POST /names/search</c> (<see cref="NameSearchRequest"/>), which a
+/// client uses when a filter holds a name, a date of birth or a licence a person typed.
 /// </summary>
 /// <param name="NameType"><c>Person</c> or <c>Business</c>.</param>
 /// <param name="NameContains">Contained in the last or business, first or middle name, ignoring case.</param>
@@ -222,4 +277,38 @@ public sealed record NameListParameters(
         HairColorId, EyeColorId);
 
     private static string? NullIfBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
+}
+
+/// <summary>
+/// The body of <c>POST /names/search</c>: every filter of <see cref="NameListParameters"/>, under the same names, and the
+/// licence number and state, which only a body carries (1.25 PR 12a). Every one is optional.
+/// </summary>
+/// <param name="DriversLicenseNumber">The licence number, matched whole as the Names list's filter matches it.</param>
+/// <param name="DriversLicenseStateId">The licence's state, a picklist item.</param>
+public sealed record NameSearchRequest(
+    string? NameType = null,
+    string? NameContains = null,
+    Guid? SexId = null,
+    Guid? RaceId = null,
+    DateOnly? DateOfBirthFrom = null,
+    DateOnly? DateOfBirthTo = null,
+    int? HeightInchesMin = null,
+    int? HeightInchesMax = null,
+    int? WeightLbsMin = null,
+    int? WeightLbsMax = null,
+    Guid? HairColorId = null,
+    Guid? EyeColorId = null,
+    string? Sort = null,
+    bool? Descending = null,
+    int? Page = null,
+    int? PageSize = null,
+    string? DriversLicenseNumber = null,
+    Guid? DriversLicenseStateId = null)
+{
+    public NameListParameters ToParameters() => new(
+        NameType, NameContains, SexId, RaceId, DateOfBirthFrom, DateOfBirthTo, HeightInchesMin, HeightInchesMax,
+        WeightLbsMin, WeightLbsMax, HairColorId, EyeColorId, Sort, Descending, Page, PageSize);
+
+    /// <summary>Never prints the licence number, so the request is safe in a log or exception message.</summary>
+    public override string ToString() => $"{nameof(NameSearchRequest)} {{ NameType = {NameType} }}";
 }

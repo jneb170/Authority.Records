@@ -13,12 +13,14 @@ namespace Modules.Records.Application.Charges.Commands.UpdateCharge;
 /// </summary>
 public sealed class UpdateChargeCommandValidator : AbstractValidator<UpdateChargeCommand>
 {
-    private readonly IApplicationDbContext _dbContext;
+    // A context per validation, not one injected: validators are scoped, so a circuit keeps this one, and two commands
+    // it sends at once would share the context (roadmap 1.6D, ScopedContextHolderTests).
+    private readonly IApplicationDbContextFactory _contexts;
     private readonly ITenantProvider _tenantProvider;
 
-    public UpdateChargeCommandValidator(IApplicationDbContext dbContext, ITenantProvider tenantProvider)
+    public UpdateChargeCommandValidator(IApplicationDbContextFactory contexts, ITenantProvider tenantProvider)
     {
-        _dbContext = dbContext;
+        _contexts = contexts;
         _tenantProvider = tenantProvider;
 
         RuleFor(x => x.ChargeId).NotEmpty();
@@ -43,7 +45,8 @@ public sealed class UpdateChargeCommandValidator : AbstractValidator<UpdateCharg
         var jurisdictionId = _tenantProvider.GetJurisdictionId();
         var agencyId = _tenantProvider.GetAgencyId();
 
-        var stored = await _dbContext.Charges.AsNoTracking()
+        await using var lease = _contexts.Create();
+        var stored = await lease.Context.Charges.AsNoTracking()
             .Where(c => c.Id == command.ChargeId && c.JurisdictionId == jurisdictionId && c.AgencyId == agencyId)
             .Select(c => new { c.UcrCode, c.NibrsGroup, c.CrimeAgainst })
             .FirstOrDefaultAsync(cancellationToken);

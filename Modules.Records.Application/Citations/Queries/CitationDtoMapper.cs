@@ -80,6 +80,15 @@ internal static class CitationDtoMapper
                 .ToDictionary(g => g.Key, g => g.ToList())
             : new Dictionary<Guid, List<CitationViolationFlag>>();
 
+        // Issued citations that fail the legal minimum (#196: they stay issued, print as drafts and are in the "needs
+        // correction" queue), by the list filter's own query, so the mark and the filter agree.
+        var issuedIds = citations.Where(c => c.IsIssued).Select(c => c.Id).Distinct().ToList();
+        var needingCorrection = issuedIds.Count > 0
+            ? (await CitationIssueReadiness.IssuedNeedingCorrection(dbContext)
+                .Where(id => issuedIds.Contains(id))
+                .ToListAsync(cancellationToken)).ToHashSet()
+            : [];
+
         return citations
             .Select(c =>
             {
@@ -145,7 +154,7 @@ internal static class CitationDtoMapper
                         ? null
                         : flags
                             .Select(f => new CitationViolationFlagDto(f.Key, f.Source, f.SourceChargeLinkId))
-                            .ToList());
+                            .ToList()) with { NeedsCorrection = needingCorrection.Contains(c.Id) };
             })
             .ToList();
     }

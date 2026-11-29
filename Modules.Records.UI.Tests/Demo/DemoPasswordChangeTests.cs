@@ -61,11 +61,10 @@ public sealed class DemoPasswordChangeTests : IDisposable
     {
         using var scope = _host.Provider.CreateScope();
         var service = new UserManagementService(
-            scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>(),
-            scope.ServiceProvider.GetRequiredService<AuthDbContext>(),
             scope.ServiceProvider.GetRequiredService<IServiceScopeFactory>(),
             _host.Configuration,
             new AnonymousAuthState(),
+            Modules.Records.Application.Abstractions.Audit.SystemAuditOrigin.Instance,
             Microsoft.Extensions.Logging.Abstractions.NullLogger<UserManagementService>.Instance);
         return await service.ChangePasswordAsync(userId, IdentityTestHost.Password, "N3w-Passw0rd!");
     }

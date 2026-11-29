@@ -239,6 +239,11 @@ public sealed class ProtectionOrderFlowTests : MasterIndexHarness
         var generic = await Send(new CreateProtectionOrderCommand(details with { TypeId = options.Types.Single(t => t.Value == "FINAL").Id },
             new ProtectionOrderExpiry(ProtectionOrderExpiryKind.Date, details.IssuedOn.AddDays(3650))));
         Assert.Empty(generic.Advisories);
+
+        // Nor is it told to confirm in a Texas system: NCIC only, where the state's system is not on file.
+        var sentence = (await Send(new GetProtectionOrderByIdQuery(generic.Id)))!.StatusSentence;
+        Assert.DoesNotContain("TCIC", sentence);
+        Assert.EndsWith("Per this agency's records: confirm in NCIC before acting.", sentence);
     }
 
     [Fact]
@@ -415,6 +420,144 @@ public sealed class ProtectionOrderFlowTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task A_correction_that_would_show_the_victims_address_by_removing_them_is_refused()
+    {
+        var restrained = await CreateNameAsync("Roe", "Shared");
+        var victim = await CreateNameAsync("Doe", "Shared");
+        var duplicate = await CreateNameAsync("Doe", "Shared");
+        ActWith(RecordsClerk);
+        var details = await DetailsAsync(restrained, victim) with
+        {
+            RestrainedAddress = new PostalAddress(HiddenStreet, "Springfield", "TX", "75002", null, null),
+        };
+        var created = await Send(new CreateProtectionOrderCommand(details,
+            new ProtectionOrderExpiry(ProtectionOrderExpiryKind.Date, details.IssuedOn.AddDays(75))));
+        await AddConfidentialDetailsAsync(created.Id);
+
+        // The victim's duplicate name record replaces them (remove and add), from the order's own view: no address.
+        // A supervisor, who may not see the confidential details, may not delete them: refused before anything else.
+        ActWith(Supervisor);
+        var read = (await Send(new GetProtectionOrderByIdQuery(created.Id)))!;
+        var parties = read.Parties.Where(p => p.Role == ProtectionOrderPartyRole.Restrained)
+            .Select(p => new ProtectionOrderPartyInput(p.Id, p.Role, p.NameId, p.NameAsOnOrder, p.RelationshipId))
+            .Append(new ProtectionOrderPartyInput(null, ProtectionOrderPartyRole.Protected, duplicate, null, null))
+            .ToList();
+        var places = read.Places.Select(p => new ProtectionOrderPlaceInput(p.Id, p.Kind, p.MinimumDistance, p.DistanceUnit)).ToList();
+        var replaced = await DetailsAsync(restrained, victim) with { RestrainedAddress = null, Parties = parties, Places = places };
+        var refused = await Assert.ThrowsAsync<DomainException>(() => Send(new UpdateProtectionOrderCommand(created.Id, replaced, read.Version)));
+        Assert.Equal(ProtectionOrderRules.RemovalNeedsConfidentialMessage, refused.Message);
+
+        // A records clerk may, but not so that every reader sees the victim's address.
+        ActWith(RecordsClerk);
+        refused = await Assert.ThrowsAsync<DomainException>(() => Send(new UpdateProtectionOrderCommand(created.Id, replaced, read.Version)));
+        Assert.Equal(ProtectionOrderRules.WithheldAddressShownMessage, refused.Message);
+
+        // Nothing was saved: every reader still has the address withheld, and the victim is still on the order.
+        ActWith(Officer);
+        var after = (await Send(new GetProtectionOrderByIdQuery(created.Id)))!;
+        Assert.True(after.RestrainedAddressWithheld);
+        Assert.Null(after.RestrainedAddress);
+        Assert.Contains(after.Parties, p => p.NameId == victim);
+
+        // The same correction sent with the address the clerk read, spelt differently or with less of it, is refused too.
+        ActWith(RecordsClerk);
+        foreach (var same in new[]
+        {
+            new PostalAddress(HiddenStreet.ToUpperInvariant(), "SPRINGFIELD", "TX", null, null, null),
+            new PostalAddress(HiddenStreet + " Apt 2", null, null, null, null, null),
+        })
+        {
+            refused = await Assert.ThrowsAsync<DomainException>(() => Send(new UpdateProtectionOrderCommand(created.Id,
+                replaced with { RestrainedAddress = same }, read.Version)));
+            Assert.Equal(ProtectionOrderRules.WithheldAddressShownMessage, refused.Message);
+        }
+
+        // Replacing the address itself is not this: the withheld one leaves the order.
+        await Send(new UpdateProtectionOrderCommand(created.Id, replaced with
+        {
+            RestrainedAddress = new PostalAddress("200 Oak Ave", "Springfield", "TX", "75002", null, null),
+        }, read.Version));
+        ActWith(Officer);
+        after = (await Send(new GetProtectionOrderByIdQuery(created.Id)))!;
+        Assert.False(after.RestrainedAddressWithheld);
+        Assert.Equal("200 Oak Ave", after.RestrainedAddress!.Street);
+    }
+
+    [Fact]
+    public async Task A_correction_that_would_show_a_place_of_service_at_the_victims_address_is_refused()
+    {
+        var restrained = await CreateNameAsync("Roe", "Doorstep");
+        var victim = await CreateNameAsync("Doe", "Doorstep");
+        var created = await CreateOrderAsync(restrained, victim);
+        await AddConfidentialDetailsAsync(created.Id);
+        ActWith(Officer);
+        await Send(new RecordProtectionOrderServiceCommand(created.Id,
+            new(null, ProtectionOrderServiceOutcome.Served, AgencyToday(), ServedByUserId: UserA, Place: $"{HiddenStreet}, front porch")));
+
+        // Another user, from the order's own view, where the place is withheld: a records clerk, who may delete the
+        // victim's confidential details but not show their address.
+        ActAs(UserB, AgencyA);
+        ActWith(RecordsClerk);
+        var read = (await Send(new GetProtectionOrderByIdQuery(created.Id)))!;
+        Assert.True(Assert.Single(read.History.Service).PlaceWithheld);
+        var parties = read.Parties.Where(p => p.Role == ProtectionOrderPartyRole.Restrained)
+            .Select(p => new ProtectionOrderPartyInput(p.Id, p.Role, p.NameId, p.NameAsOnOrder, p.RelationshipId))
+            .Append(new ProtectionOrderPartyInput(null, ProtectionOrderPartyRole.Protected, await CreateNameAsync("Doe", "Other"), null, null))
+            .ToList();
+        var places = read.Places.Select(p => new ProtectionOrderPlaceInput(p.Id, p.Kind, p.MinimumDistance, p.DistanceUnit)).ToList();
+        var correction = await DetailsAsync(restrained, victim) with { RestrainedAddress = read.RestrainedAddress, Parties = parties, Places = places };
+        var refused = await Assert.ThrowsAsync<DomainException>(() => Send(new UpdateProtectionOrderCommand(created.Id, correction, read.Version)));
+        Assert.Equal(ProtectionOrderRules.WithheldAddressShownMessage, refused.Message);
+        Assert.True(Assert.Single((await Send(new GetProtectionOrderByIdQuery(created.Id)))!.History.Service).PlaceWithheld);
+        ActAs(UserA, AgencyA);
+    }
+
+    [Fact]
+    public async Task A_writer_without_the_confidential_details_cannot_remove_them_and_learns_nothing_about_them_trying()
+    {
+        // The supervisor records an attempt at a place made of guesses, one of them the victim's address, so that a
+        // refusal that depended on a match would tell them which. It does not: every removal of a person with
+        // confidential details is refused alike, matching or not.
+        foreach (var guess in new[] { "12 Oak St; " + HiddenStreet, "12 Oak St; 40 Pine Rd" })
+        {
+            var restrained = await CreateNameAsync("Roe", "Guess");
+            var victim = await CreateNameAsync("Doe", "Guess");
+            var created = await CreateOrderAsync(restrained, victim);
+            await AddConfidentialDetailsAsync(created.Id);
+            ActWith(Supervisor);
+            await Send(new RecordProtectionOrderServiceCommand(created.Id,
+                new(null, ProtectionOrderServiceOutcome.NotServed, AgencyToday(), ServedByUserId: UserA, Place: guess)));
+            var read = (await Send(new GetProtectionOrderByIdQuery(created.Id)))!;
+            var correction = await DetailsAsync(restrained, victim) with
+            {
+                RestrainedAddress = read.RestrainedAddress,
+                Parties = read.Parties.Where(p => p.Role == ProtectionOrderPartyRole.Restrained)
+                    .Select(p => new ProtectionOrderPartyInput(p.Id, p.Role, p.NameId, p.NameAsOnOrder, p.RelationshipId))
+                    .Append(new ProtectionOrderPartyInput(null, ProtectionOrderPartyRole.Protected, await CreateNameAsync("Doe", "Other"), null, null))
+                    .ToList(),
+                Places = read.Places.Select(p => new ProtectionOrderPlaceInput(p.Id, p.Kind, p.MinimumDistance, p.DistanceUnit)).ToList(),
+            };
+            var refused = await Assert.ThrowsAsync<DomainException>(() => Send(new UpdateProtectionOrderCommand(created.Id, correction, read.Version)));
+            Assert.Equal(ProtectionOrderRules.RemovalNeedsConfidentialMessage, refused.Message);
+        }
+
+        // A protected person with nothing confidential recorded is theirs to replace.
+        var plain = await CreateOrderAsync(await CreateNameAsync("Roe", "Plain"), await CreateNameAsync("Doe", "Plain"));
+        ActWith(Supervisor);
+        var order = (await Send(new GetProtectionOrderByIdQuery(plain.Id)))!;
+        var replacement = await CreateNameAsync("Doe", "Replacement");
+        await Send(new UpdateProtectionOrderCommand(plain.Id, await DetailsAsync(order.Parties.Single(p => p.Role == ProtectionOrderPartyRole.Restrained).NameId, replacement) with
+        {
+            Parties = order.Parties.Where(p => p.Role == ProtectionOrderPartyRole.Restrained)
+                .Select(p => new ProtectionOrderPartyInput(p.Id, p.Role, p.NameId, p.NameAsOnOrder, p.RelationshipId))
+                .Append(new ProtectionOrderPartyInput(null, ProtectionOrderPartyRole.Protected, replacement, null, null))
+                .ToList(),
+            Places = order.Places.Select(p => new ProtectionOrderPlaceInput(p.Id, p.Kind, p.MinimumDistance, p.DistanceUnit)).ToList(),
+        }, order.Version));
+        Assert.Contains((await Send(new GetProtectionOrderByIdQuery(plain.Id)))!.Parties, p => p.NameId == replacement);
+    }
+
+    [Fact]
     public async Task No_read_of_an_order_outside_its_confidential_details_carries_one_even_for_a_records_clerk()
     {
         var victim = await CreateNameAsync("Doe", "Json");
@@ -538,7 +681,7 @@ public sealed class ProtectionOrderFlowTests : MasterIndexHarness
         var rows = (await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(RecordNumber: created.RecordNumber)))).Items;
         Assert.NotEmpty(rows);
         Assert.All(rows, r => Assert.Equal("ProtectionOrder", r.RecordType));
-        Assert.Contains(rows, r => r.NavigationUrl == $"/app/protection-orders/{created.RecordNumber}");
+        Assert.Contains(rows, r => r.NavigationUrl == $"/app/protection-orders/by-number/{created.RecordNumber}");
 
         ActWith(new HashSet<string>(command.Where(p => p != Permissions.ProtectionOrderRead)));
         rows = (await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(RecordType: "ProtectionOrder")))).Items;
@@ -685,7 +828,7 @@ public sealed class ProtectionOrderFlowTests : MasterIndexHarness
         await Send(new LinkRelatedProtectionOrderCommand(first.Id, new(second.Id, ProtectionOrderRelationKind.OtherSideOf)));
         var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new LinkRelatedProtectionOrderCommand(first.Id,
             new(elsewhere.Id, ProtectionOrderRelationKind.Related))));
-        Assert.Equal("Protection order not found.", refused.Message);
+        Assert.Equal("The other protection order was not found.", refused.Message);
         await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new TerminateProtectionOrderCommand(first.Id,
             new(ProtectionOrderTerminationKind.Superseded, AgencyToday(), AgencyToday(), ProtectionOrderSource.CourtOrClerk, SupersedingOrderId: elsewhere.Id))));
 
@@ -754,12 +897,68 @@ public sealed class ProtectionOrderFlowTests : MasterIndexHarness
         await Send(new RecordProtectionOrderServiceCommand(created.Id, new(null, ProtectionOrderServiceOutcome.Served, AgencyToday(),
             ServedByUserId: UserA, Place: "Front porch, " + HiddenStreet.ToUpperInvariant())));
 
+        // The officer who recorded it sees what they wrote: withholding it from them would tell them it matched.
+        var own = Assert.Single((await Send(new GetProtectionOrderByIdQuery(created.Id)))!.History.Service);
+        Assert.Equal("Front porch, " + HiddenStreet.ToUpperInvariant(), own.Place);
+        Assert.False(own.PlaceWithheld);
+
+        // Any other reader without the confidential details has it withheld.
+        ActAs(UserB, AgencyA);
         var seen = Assert.Single((await Send(new GetProtectionOrderByIdQuery(created.Id)))!.History.Service);
         Assert.Null(seen.Place);
         Assert.True(seen.PlaceWithheld);
 
+        ActAs(UserA, AgencyA);
         ActWith(RecordsClerk);
         var confidential = (await Send(new GetProtectionOrderConfidentialDetailsQuery(created.Id)))!;
         Assert.Contains(HiddenStreet.ToUpperInvariant(), Assert.Single(confidential.ServicePlaces).Place);
+    }
+
+    [Fact]
+    public async Task The_served_filter_agrees_with_the_orders_service_state()
+    {
+        var restrained = await CreateNameAsync("Roe", "Served");
+        var victim = await CreateNameAsync("Doe", "Served");
+        var today = AgencyToday();
+        ProtectionOrderServiceInput Served(Guid? modificationId = null) =>
+            new(modificationId, ProtectionOrderServiceOutcome.Served, today, ServedByUserId: UserA);
+
+        var nothing = await CreateOrderAsync(restrained, victim);
+        var attempted = await CreateOrderAsync(restrained, victim);
+        var served = await CreateOrderAsync(restrained, victim);
+        var modified = await CreateOrderAsync(restrained, victim);
+        var modifiedServed = await CreateOrderAsync(restrained, victim);
+        var withdrawn = await CreateOrderAsync(restrained, victim);
+        var modificationWithdrawn = await CreateOrderAsync(restrained, victim);
+
+        ActWith(RecordsClerk);
+        await Send(new RecordProtectionOrderServiceCommand(attempted.Id, new(null, ProtectionOrderServiceOutcome.NotServed, today, ServedByText: "Constable")));
+        await Send(new RecordProtectionOrderServiceCommand(served.Id, Served()));
+        foreach (var id in new[] { modified.Id, modifiedServed.Id })
+        {
+            await Send(new RecordProtectionOrderServiceCommand(id, Served()));
+            var modification = await Send(new RecordProtectionOrderModificationCommand(id, new(today, today, ProtectionOrderSource.CourtOrClerk, Summary: "Distance raised")));
+            if (id == modifiedServed.Id)
+                await Send(new RecordProtectionOrderServiceCommand(id, Served(modification)));
+        }
+        // The original served, then a modification recorded and withdrawn: the original is the version again, so served.
+        await Send(new RecordProtectionOrderServiceCommand(modificationWithdrawn.Id, Served()));
+        var mistaken = await Send(new RecordProtectionOrderModificationCommand(modificationWithdrawn.Id,
+            new(today, today, ProtectionOrderSource.CourtOrClerk, Summary: "Entered on the wrong order")));
+        await Send(new WithdrawProtectionOrderModificationCommand(modificationWithdrawn.Id, mistaken, "Wrong order"));
+        var entry = await Send(new RecordProtectionOrderServiceCommand(withdrawn.Id, Served()));
+        await Send(new WithdrawProtectionOrderServiceCommand(withdrawn.Id, entry, "Wrong order"));
+
+        async Task<HashSet<Guid>> ListAsync(bool servedOnly) => (await Send(new GetProtectionOrdersPageQuery(NameId: victim, Served: servedOnly)))
+            .Items.Select(o => o.Id).ToHashSet();
+        var all = new[] { nothing, attempted, served, modified, modifiedServed, withdrawn, modificationWithdrawn };
+        var states = new Dictionary<Guid, ProtectionOrderServiceState>();
+        foreach (var order in all)
+            states[order.Id] = (await Send(new GetProtectionOrderByIdQuery(order.Id)))!.ServiceState;
+
+        Assert.Equal(all.Where(o => states[o.Id] == ProtectionOrderServiceState.Served).Select(o => o.Id).ToHashSet(), await ListAsync(true));
+        Assert.Equal(all.Where(o => states[o.Id] != ProtectionOrderServiceState.Served).Select(o => o.Id).ToHashSet(), await ListAsync(false));
+        Assert.Equal(new HashSet<Guid> { served.Id, modifiedServed.Id, modificationWithdrawn.Id }, await ListAsync(true));
+        Assert.Equal(ProtectionOrderServiceState.ModificationNotServed, states[modified.Id]);
     }
 }

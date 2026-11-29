@@ -54,20 +54,19 @@ export const locationListQuery = (params: LocationListParams) =>
     queryKey: locationKeys.list(params),
     queryFn: ({ signal }) =>
       unwrap(() =>
-        api.GET('/api/v1/locations', {
+        // POST /locations/search: the GET's filters in a body, so an address never travels in a URL (#342).
+        api.POST('/api/v1/locations/search', {
           signal,
-          params: {
-            query: {
-              AddressContains: params.q || undefined,
-              City: params.city || undefined,
-              StateId: params.state || undefined,
-              Zip: params.zip || undefined,
-              CommonPlaceName: params.place || undefined,
-              Sort: params.sort,
-              Descending: params.desc,
-              Page: params.page,
-              PageSize: params.size,
-            },
+          body: {
+            addressContains: params.q || undefined,
+            city: params.city || undefined,
+            stateId: params.state || undefined,
+            zip: params.zip || undefined,
+            commonPlaceName: params.place || undefined,
+            sort: params.sort,
+            descending: params.desc,
+            page: params.page,
+            pageSize: params.size,
           },
         }),
       ),

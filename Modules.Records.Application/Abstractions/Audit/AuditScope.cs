@@ -14,12 +14,15 @@ public sealed class AuditScope
     private int _ownRefusalRecorded;
     private readonly List<Guid> _outputsToConfirm = [];
 
-    internal AuditScope(Guid correlationId, string source, string? clientAddress, string? sessionId)
+    internal AuditScope(
+        Guid correlationId, string source, string? clientAddress, string? sessionId,
+        (Guid? JurisdictionId, Guid? AgencyId, Guid? UserId) actor = default)
     {
         CorrelationId = correlationId;
         Source = source;
         ClientAddress = clientAddress;
         SessionId = sessionId;
+        Actor = actor;
     }
 
     /// <summary>The scope of the request in progress on this flow, or null outside one.</summary>
@@ -29,6 +32,9 @@ public sealed class AuditScope
     public string Source { get; }
     public string? ClientAddress { get; }
     public string? SessionId { get; }
+
+    /// <summary>Who sent the request (D19), read before its handler ran.</summary>
+    public (Guid? JurisdictionId, Guid? AgencyId, Guid? UserId) Actor { get; }
 
     /// <summary>True once a save in this request committed at least one change row.</summary>
     public bool ChangeRowsWritten => Volatile.Read(ref _changeRowsWritten) == 1;

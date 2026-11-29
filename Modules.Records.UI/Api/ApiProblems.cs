@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Common.Exceptions;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Incidents;
+using Modules.Records.Application.Incidents.Nibrs.Commands;
 using Modules.Records.Application.Configurations.Transfer;
 using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
@@ -32,7 +33,9 @@ namespace Modules.Records.UI.Api;
 /// (<c>forbidden</c>) (including a lock takeover the agency's <c>LockTakeoverRoles</c> setting does not allow the caller's roles),
 /// or a session that has not passed a required second factor (<c>mfa-required</c>).</description></item>
 /// <item><term>404</term><description>No such record, or one in another agency or jurisdiction (<c>not-found</c>):
-/// the tenant query filters hide it, so the API cannot tell the two apart and does not try.</description></item>
+/// the tenant query filters hide it, so the API cannot tell the two apart and does not try. The Texas DPS NIBRS
+/// segments for an agency whose state has no addendum (<c>nibrs.texas.unavailable</c>, roadmap 1.2): they do not exist
+/// for it.</description></item>
 /// <item><term>409</term><description>A record lock held by someone else or not held by the caller (the domain's
 /// <c>record.lock*</c> code, with <c>lockedBy</c> and <c>canTakeOver</c> when another user holds it, and
 /// <c>takenOver</c> when the caller's own lock was taken over), a lock takeover that lost a race
@@ -106,6 +109,10 @@ public static class ApiProblems
     /// Where the caller looked: "agency" for incidents, arrests and citations, "jurisdiction" for the names and
     /// locations every agency in the jurisdiction shares.
     /// </param>
+    /// <summary>A 400 for one field the endpoint itself refuses, in the shape a validator's refusal has.</summary>
+    public static IResult Invalid(string field, string message) =>
+        ForException(new ValidationException([new FluentValidation.Results.ValidationFailure(field, message)]))!;
+
     public static IResult NotFound(string what = "record", string scope = "agency") =>
         Problem(StatusCodes.Status404NotFound, NotFoundCode, "Not found",
             $"No {what} with that id exists in your {scope}.");
@@ -191,6 +198,11 @@ public static class ApiProblems
         CitationNotReadyToIssueException incomplete => Problem(StatusCodes.Status422UnprocessableEntity, incomplete.Code,
             "Citation not ready to issue", incomplete.Message,
             new Dictionary<string, object?> { ["problems"] = incomplete.Problems }),
+
+        // The Texas DPS NIBRS addendum for an agency outside Texas (roadmap 1.2): no such segment exists for it, as the
+        // specification's API table says. The domain's code, so a client can tell it from an incident that is not there.
+        DomainException { Code: TexasNibrsAvailability.UnavailableCode } texas =>
+            Problem(StatusCodes.Status404NotFound, texas.Code, "Not found", texas.Message),
 
         // The agency's configuration changed between an import's preview and the import: preview again.
         DomainException { Code: ConfigurationChangedCode } changed =>
@@ -298,7 +310,7 @@ public static class ApiProblems
         return NotFound(what, what is "name" or "location" or "property item" ? "jurisdiction" : "agency");
     }
 
-    /// <summary>"Incident not found.", "Incident record not found.", "Property item not found.": the record is gone or out of reach.</summary>
+    /// <summary>"Incident not found.", "Incident record not found.", "Property item not found.", "Protection order not found.": the record is gone or out of reach.</summary>
     /// <remarks>Not "One or more charges were not found.", which is about the request, not the record addressed.</remarks>
     private static bool IsNotFound(Exception exception) => RequestExceptionClassifier.IsNotFound(exception.Message);
 }

@@ -183,9 +183,9 @@ public sealed class RecordVersionApiTests(ApiTestHost host) : IClassFixture<ApiT
         using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
         var schemas = (await JsonAsync(await client.GetAsync("/api/v1/openapi.json"))).GetProperty("components").GetProperty("schemas");
 
-        foreach (var dto in new[] { "IncidentDto", "ArrestDto", "CitationDto", "NameDto", "LocationDto", "NarrativeDto" })
+        foreach (var dto in new[] { "IncidentDto", "ArrestDto", "CitationDto", "NameDto", "LocationDto", "NarrativeDto", "PropertyItemDto" })
             Assert.True(schemas.GetProperty(dto).GetProperty("properties").TryGetProperty("version", out _), dto);
-        foreach (var request in new[] { "UpdateIncidentRequest", "UpdateArrestRequest", "UpdateCitationRequest", "UpdateNameRequest", "UpdateLocationRequest", "UpdateNarrativeRequest" })
+        foreach (var request in new[] { "UpdateIncidentRequest", "UpdateArrestRequest", "UpdateCitationRequest", "UpdateNameRequest", "UpdateLocationRequest", "UpdateNarrativeRequest", "UpdatePropertyItemRequest" })
             Assert.True(schemas.GetProperty(request).GetProperty("properties").TryGetProperty("expectedVersion", out _), request);
     }
 
