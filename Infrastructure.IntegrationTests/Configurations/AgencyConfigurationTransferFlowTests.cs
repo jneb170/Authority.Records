@@ -135,6 +135,19 @@ public sealed class AgencyConfigurationTransferFlowTests : IDisposable
         Assert.Equal(ImportRowKind.Skipped, preview.Rows.Single(r => r.Key == key).Kind);
         await ImportAsync(withoutIt, preview.BaseFingerprint, changeStateAndTimeZone: false);
         Assert.Equal(CourtOrders.SameUserMayConfirm, (await ReadAsync(AgencyB)).Effective(key));
+
+        // Someone who holds both permissions imports it either way: the same file resets the stored value, and the
+        // other file sets it again.
+        var both = new AdminAndRecordsUser();
+        preview = await PreviewAsync(withoutIt, changeStateAndTimeZone: false, both);
+        Assert.Equal(ImportRowKind.ResetToDefault, preview.Rows.Single(r => r.Key == key).Kind);
+        await ImportAsync(withoutIt, preview.BaseFingerprint, changeStateAndTimeZone: false, user: both);
+        Assert.Equal(CourtOrders.AnotherUser, (await ReadAsync(AgencyB)).Effective(key));
+
+        preview = await PreviewAsync(switchedOff, changeStateAndTimeZone: false, both);
+        Assert.NotEqual(ImportRowKind.Skipped, preview.Rows.Single(r => r.Key == key).Kind);
+        await ImportAsync(switchedOff, preview.BaseFingerprint, changeStateAndTimeZone: false, user: both);
+        Assert.Equal(CourtOrders.SameUserMayConfirm, (await ReadAsync(AgencyB)).Effective(key));
     }
 
     [Fact]
@@ -336,18 +349,20 @@ public sealed class AgencyConfigurationTransferFlowTests : IDisposable
             .Handle(new ExportAgencyConfigurationQuery(), CancellationToken.None);
     }
 
-    private async Task<ConfigurationImportPreview> PreviewAsync(AgencyConfigurationDocument document, bool changeStateAndTimeZone)
+    private async Task<ConfigurationImportPreview> PreviewAsync(
+        AgencyConfigurationDocument document, bool changeStateAndTimeZone, ICurrentUserContext? user = null)
     {
         await using var db = CreateContext();
-        return await new PreviewAgencyConfigurationImportHandler(db, _tenant, new DefaultRoles(), new AdminUser())
+        return await new PreviewAgencyConfigurationImportHandler(db, _tenant, new DefaultRoles(), user ?? new AdminUser())
             .Handle(new PreviewAgencyConfigurationImportQuery(document, changeStateAndTimeZone), CancellationToken.None);
     }
 
     private async Task<ConfigurationImportResult> ImportAsync(
-        AgencyConfigurationDocument document, string fingerprint, bool changeStateAndTimeZone, IReadOnlyList<string>? sections = null)
+        AgencyConfigurationDocument document, string fingerprint, bool changeStateAndTimeZone, IReadOnlyList<string>? sections = null,
+        ICurrentUserContext? user = null)
     {
         await using var db = CreateContext();
-        return await new ImportAgencyConfigurationHandler(db, _tenant, new DefaultRoles(), new AdminUser())
+        return await new ImportAgencyConfigurationHandler(db, _tenant, new DefaultRoles(), user ?? new AdminUser())
             .Handle(new ImportAgencyConfigurationCommand(document, sections ?? document.Sections, fingerprint, changeStateAndTimeZone), CancellationToken.None);
     }
 

@@ -610,7 +610,7 @@ public sealed class CourtOrderRegisterFlowTests : MasterIndexHarness
         await Send(new DeclareCourtOrderScopeCompleteCommand(logged.Id, null));
         Assert.False((await GetAsync(logged.Id)).CanBeConfirmedByCaller);
 
-        // Someone who holds both changes it, and can put the rule back the same three ways.
+        // Someone who holds both changes it, and puts the rule back by a reset or a delete.
         ActWith(new HashSet<string>([.. admin, Permissions.CourtOrderConfirm]));
         await Send(new SetAgencyConfigurationCommand(setting, CourtOrders.SameUserMayConfirm));
         ActWith(Clerk);
@@ -620,6 +620,15 @@ public sealed class CourtOrderRegisterFlowTests : MasterIndexHarness
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new DeleteAgencyConfigurationCommand(setting)));
         ActWith(new HashSet<string>([.. admin, Permissions.CourtOrderConfirm]));
         await Send(new ResetAgencySettingCommand(setting));
+        ActWith(Clerk);
+        Assert.False((await GetAsync(logged.Id)).CanBeConfirmedByCaller);
+
+        ActWith(new HashSet<string>([.. admin, Permissions.CourtOrderConfirm]));
+        await Send(new SetAgencyConfigurationCommand(setting, CourtOrders.SameUserMayConfirm));
+        ActWith(Clerk);
+        Assert.True((await GetAsync(logged.Id)).CanBeConfirmedByCaller);
+        ActWith(new HashSet<string>([.. admin, Permissions.CourtOrderConfirm]));
+        await Send(new DeleteAgencyConfigurationCommand(setting));
         ActWith(Clerk);
         Assert.False((await GetAsync(logged.Id)).CanBeConfirmedByCaller);
     }
