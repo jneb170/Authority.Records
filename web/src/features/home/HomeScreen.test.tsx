@@ -2,7 +2,7 @@
 // the user cannot read is not shown at all, nor asked for.
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
 
@@ -18,17 +18,19 @@ vi.mock('@tanstack/react-router', () => ({
   Link: ({
     children,
     to,
+    params,
     search,
     className,
   }: {
     children: ReactNode;
     to: string;
+    params?: Record<string, string>;
     search?: object;
     className?: string;
   }) => (
     <a
       className={className}
-      href={`/app${to}${search && Object.keys(search).length ? `?${new URLSearchParams(search as Record<string, string>)}` : ''}`}
+      href={`/app${to.replace(/\$(\w+)/g, (_, k: string) => params?.[k] ?? '')}${search && Object.keys(search).length ? `?${new URLSearchParams(search as Record<string, string>)}` : ''}`}
     >
       {children}
     </a>
@@ -228,7 +230,7 @@ describe('the home page', () => {
   });
 
   describe('work waiting', () => {
-    const withCases = [...everything, 'case.read'];
+    const withCases = [...everything, 'case.read', 'case.supervise'];
 
     it('shows each non-zero count as a link to its list, hides zeros, and lists the next tasks', async () => {
       permissions = withCases;
@@ -259,10 +261,29 @@ describe('the home page', () => {
       expect(asked).toContain('case-counts');
     });
 
+    it('shows a user without case.supervise only their own counts, not the agency queues', async () => {
+      permissions = [...everything, 'case.read'];
+      caseCounts = { mine: 2, toScreen: 4, unassigned: 7, awaitingApproval: 2, overdue: 3, stalled: 5, toFile: 1 };
+      mount();
+      const block = (await screen.findByRole('heading', { name: 'Work waiting' })).closest('section');
+      if (!block) throw new Error('No work-waiting section');
+      expect(within(block).getByRole('link', { name: /My cases/ })).toBeInTheDocument();
+      for (const agency of [
+        /To screen/,
+        /Unassigned/,
+        /Awaiting approval/,
+        /Overdue cases/,
+        /No recent activity/,
+        /To file/,
+      ])
+        expect(within(block).queryByRole('link', { name: agency })).toBeNull();
+    });
+
     it('shows nothing when every count is zero, and does not ask for tasks when there are none', async () => {
       permissions = withCases;
       mount();
-      await new Promise((r) => setTimeout(r, 0));
+      await waitFor(() => expect(asked).toContain('case-counts'));
+      await new Promise((r) => setTimeout(r, 20));
       expect(screen.queryByRole('heading', { name: 'Work waiting' })).toBeNull();
       expect(asked).not.toContain('my-tasks');
     });

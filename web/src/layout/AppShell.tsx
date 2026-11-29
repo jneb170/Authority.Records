@@ -46,7 +46,7 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
               <span>
                 {entry.label} <span className="sr-only">(classic view)</span>
               </span>
-              <ExternalLink aria-hidden="true" width="0.9em" height="0.9em" />
+              <ExternalLink aria-hidden="true" />
             </a>
           )}
         </li>

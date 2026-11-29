@@ -3,7 +3,7 @@
 import { expect, test } from './test';
 import { signInAsVisitor, watchForErrors } from './helpers';
 
-test('the home page welcomes the user, offers each area, and links to the classic page for the rest', async ({
+test('the home page welcomes the user, offers each area, and has no classic-only counts, feed or map', async ({
   page,
 }) => {
   const noErrors = watchForErrors(page);

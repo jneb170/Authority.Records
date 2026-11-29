@@ -1,4 +1,4 @@
-// The home page: the classic Index.razor's dashboard, over the routes /api/v1 already has (Documents/specs/web-home.md).
+// The home page, over the routes /api/v1 already has (Documents/specs/web-home.md).
 // The welcome line, a tile for each record area the user can read with its list and its new-record form, the report
 // review queues, and for case.read the work waiting for this user (the case queue counts and the next tasks, each count
 // a link to its list, a zero left out). The classic home's agency-wide counts, recent activity feed and activity map are
@@ -71,7 +71,7 @@ export function HomeScreen() {
       {can(Permissions.incidentRead) && (
         <ReviewQueues user={user} timeZone={settings?.timeZoneId} clock={settings?.timeDisplayFormat} />
       )}
-      {can(Permissions.caseRead) && <WorkWaiting />}
+      {can(Permissions.caseRead) && <WorkWaiting supervisor={can(Permissions.caseSupervise)} />}
     </>
   );
 }
@@ -285,9 +285,9 @@ function ReviewQueues({
  * The work waiting for this user (case.read): the case queue counts, each a link to its list, a zero left out, and the
  * next few tasks. Both reads are the Cases screens' own queries; neither lists a record type.
  */
-function WorkWaiting() {
+function WorkWaiting({ supervisor }: { supervisor: boolean }) {
   const counts = useQuery(caseCountsQuery);
-  const items = counts.data ? workWaiting(counts.data) : [];
+  const items = counts.data ? workWaiting(counts.data, supervisor) : [];
   const tasks = useQuery({ ...myTasksQuery, enabled: (counts.data?.myTasks ?? 0) > 0 });
   const nextTasks = (tasks.data ?? []).slice(0, nextTaskLimit);
   const error = counts.error ?? tasks.error;
@@ -318,9 +318,9 @@ function WorkWaiting() {
           <ul className={styles.taskList}>
             {nextTasks.map((t) => (
               <li key={t.task.id}>
-                <a href={`/app/cases/${t.task.caseId}`}>
+                <Link to="/cases/$caseId" params={{ caseId: t.task.caseId }}>
                   {t.task.typeLabel} on {caseNumber(t)}
-                </a>{' '}
+                </Link>{' '}
                 <span className={t.task.isOverdue ? styles.overdue : styles.muted}>
                   {t.task.isOverdue ? 'overdue, due ' : 'due '}
                   {formatAgencyDate(t.task.dueOn)}
