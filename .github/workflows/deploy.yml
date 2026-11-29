@@ -140,13 +140,134 @@ jobs:
           fi
 
   # ─────────────────────────────────────────────
-  # Job 1 – Build & unit test
+  # Job 1a – Restore (with NuGet audit), Release build, and fast unit tests
   # ─────────────────────────────────────────────
-  build-and-test:
-    name: Build & Test
+  build:
+    name: Build & unit tests
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.dotnet != 'false' }}
+    if: ${{ needs.changes.outputs.dotnet != 'false' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup .NET ${{ env.DOTNET_VERSION }}
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', 'global.json') }}
+          restore-keys: |
+            nuget-${{ runner.os }}-
+
+      # NuGet audit: fail on high (NU1903) or critical (NU1904) advisories, including
+      # transitive packages, so vulnerable dependencies can't ship unnoticed (issue #102).
+      - name: Restore dependencies (fail on high/critical advisories)
+        run: dotnet restore -p:NuGetAuditMode=all -p:WarningsAsErrors="NU1903%3BNU1904"
+
+      - name: Build (Release)
+        run: dotnet build ./Authority.Records.sln --no-restore -c Release
+
+      # Guard against a future PR adding a new test project to Authority.Records.sln without
+      # wiring it into either this job or the sharded test jobs below. Detects test projects by
+      # Microsoft.NET.Test.Sdk / IsTestProject rather than project name heuristics.
+      - name: Verify every solution test project is wired in CI
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import pathlib, subprocess, sys
+          known = {
+              "Api.Tests/Api.Tests.csproj",
+              "Modules.Records.Domain.Tests/Modules.Records.Domain.Tests.csproj",
+              "Modules.Records.Application.Tests/Modules.Records.Application.Tests.csproj",
+              "Infrastructure.IntegrationTests/Infrastructure.IntegrationTests.csproj",
+              "Modules.Records.UI.Tests/Modules.Records.UI.Tests.csproj",
+          }
+          out = subprocess.check_output(["dotnet", "sln", "./Authority.Records.sln", "list"], text=True)
+          projects = [line.strip().replace("\\", "/") for line in out.splitlines() if line.strip().endswith(".csproj")]
+          unlisted = []
+          for rel in projects:
+              text = pathlib.Path(rel).read_text(encoding="utf-8")
+              is_test = "Microsoft.NET.Test.Sdk" in text or "<IsTestProject>true</IsTestProject>" in text
+              if is_test and rel not in known:
+                  unlisted.append(rel)
+          if unlisted:
+              print(f"::error::Unlisted test project(s) in Authority.Records.sln: {', '.join(unlisted)} — add them to .github/workflows/deploy.yml.", file=sys.stderr)
+              sys.exit(1)
+          print(f"Verified all {len(known)} solution test projects are wired in CI.")
+          PY
+
+      # The three fast unit-test assemblies finish in ~30s total, so run them here without artifact overhead.
+      - name: Run unit tests (Api, Domain, Application)
+        run: |
+          set -euo pipefail
+          dotnet test ./Api.Tests/Api.Tests.csproj --no-build -c Release
+          dotnet test ./Modules.Records.Domain.Tests/Modules.Records.Domain.Tests.csproj --no-build -c Release
+          dotnet test ./Modules.Records.Application.Tests/Modules.Records.Application.Tests.csproj --no-build -c Release
+
+      - name: Upload Integration test binaries
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-bin-integration
+          path: Infrastructure.IntegrationTests/bin/Release/net10.0
+          retention-days: 3
+
+      # Package any non-workspace ContentRoots listed in Modules.Records.UI.staticwebassets.runtime.json
+      # (such as ~/.nuget/packages/microsoft.aspnetcore.app.internal.assets/<patch>/_framework/, ~2.4 MB)
+      # into a tarball so upload-artifact preserves hidden paths (e.g. .nuget) and ui-tests never depends
+      # on the best-effort NuGet cache or SDK patch parity.
+      - name: Package external static web assets for UI tests
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, pathlib, tarfile
+          manifest = pathlib.Path("Modules.Records.UI.Tests/bin/Release/net10.0/Modules.Records.UI.staticwebassets.runtime.json")
+          data = json.loads(manifest.read_text(encoding="utf-8"))
+          home = pathlib.Path.home().resolve()
+          ws = pathlib.Path.cwd().resolve()
+          with tarfile.open("ci-home-assets.tar.gz", "w:gz") as tf:
+              for root in data.get("ContentRoots", []):
+                  p = pathlib.Path(root).resolve()
+                  if p.is_relative_to(ws):
+                      continue
+                  if not p.is_relative_to(home):
+                      raise SystemExit(f"Unexpected static web asset ContentRoot outside workspace and HOME: {p}")
+                  rel = p.relative_to(home)
+                  tf.add(p, arcname=str(rel))
+                  print(f"Packaged external static web assets: ~/{rel}")
+          PY
+
+      # Include scopedcss, compressed, and packaged external static web assets referenced by
+      # Modules.Records.UI.staticwebassets.runtime.json for Development-mode host tests (e.g. SecurityHeadersTests).
+      - name: Upload UI test binaries
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-bin-ui
+          path: |
+            Modules.Records.UI.Tests/bin/Release/net10.0
+            Modules.Records.UI/obj/Release/net10.0/scopedcss
+            Modules.Records.UI/obj/Release/net10.0/compressed
+            ci-home-assets.tar.gz
+          retention-days: 3
+
+  # ─────────────────────────────────────────────
+  # Job 1b – Integration tests (sharded across 3 parallel runners, SQLite + PostgreSQL)
+  # ─────────────────────────────────────────────
+  integration-tests:
+    name: Integration tests (${{ matrix.shard }}/3)
+    needs: [changes, build]
+    if: ${{ !cancelled() && needs.changes.outputs.dotnet != 'false' && needs.build.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
 
     steps:
       - uses: actions/checkout@v7
@@ -163,27 +284,106 @@ jobs:
         id: postgres
         uses: ./.github/actions/test-postgres
 
-      # NuGet audit: fail on high (NU1903) or critical (NU1904) advisories, including
-      # transitive packages, so vulnerable dependencies can't ship unnoticed (issue #102).
-      - name: Restore dependencies (fail on high/critical advisories)
-        run: dotnet restore -p:NuGetAuditMode=all -p:WarningsAsErrors="NU1903%3BNU1904"
+      - name: Download Integration test binaries
+        uses: actions/download-artifact@v8
+        with:
+          name: test-bin-integration
+          path: Infrastructure.IntegrationTests/bin/Release/net10.0
 
-      - name: Build (Release)
-        run: dotnet build --no-restore -c Release
-
-      # No continue-on-error: a failing test must stop publish and deploy (issue #120).
-      # Runs every test project, Infrastructure.IntegrationTests included: those tests
-      # use in-memory SQLite with real DI wiring and take about a minute, so they gate
-      # every deploy alongside the unit tests. The PostgreSQL tests among them use the
-      # server started above; without this variable they would be skipped, and one test
-      # fails in CI when it is missing, so a green run always includes them.
-      - name: Run tests (unit and integration, SQLite and PostgreSQL)
+      - name: Run Integration tests (shard ${{ matrix.shard }}/3)
         env:
           AUTHORITY_TEST_POSTGRES: ${{ steps.postgres.outputs.connection-string }}
-        run: dotnet test --no-build -c Release
+        run: |
+          set -euo pipefail
+          test -n "$AUTHORITY_TEST_POSTGRES"
+          python3 scripts/ci/run-test-shard.py \
+            Infrastructure.IntegrationTests/bin/Release/net10.0/Infrastructure.IntegrationTests.dll \
+            ${{ matrix.shard }} 3 --strategy=balanced
 
   # ─────────────────────────────────────────────
-  # Job 1b – The React front end in web/ (Documents/specs/frontend-shell.md)
+  # Job 1c – UI & API host tests (sharded across 4 parallel runners, SQLite + PostgreSQL)
+  # ─────────────────────────────────────────────
+  ui-tests:
+    name: UI tests (${{ matrix.shard }}/4)
+    needs: [changes, build]
+    if: ${{ !cancelled() && needs.changes.outputs.dotnet != 'false' && needs.build.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup .NET ${{ env.DOTNET_VERSION }}
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Start PostgreSQL
+        id: postgres
+        uses: ./.github/actions/test-postgres
+
+      - name: Download UI test binaries
+        uses: actions/download-artifact@v8
+        with:
+          name: test-bin-ui
+          path: .
+
+      - name: Restore packaged external static web assets
+        run: |
+          set -euo pipefail
+          tar -C "$HOME" -xzf ci-home-assets.tar.gz
+          rm -f ci-home-assets.tar.gz
+          python3 - <<'PY'
+          import json, pathlib
+          manifest = pathlib.Path("Modules.Records.UI.Tests/bin/Release/net10.0/Modules.Records.UI.staticwebassets.runtime.json")
+          missing = [r for r in json.loads(manifest.read_text(encoding="utf-8")).get("ContentRoots", []) if not pathlib.Path(r).is_dir()]
+          if missing:
+              raise SystemExit(f"Missing static web asset ContentRoots: {missing}")
+          print("Verified all static web asset ContentRoots exist.")
+          PY
+
+      - name: Run UI tests (shard ${{ matrix.shard }}/4)
+        env:
+          AUTHORITY_TEST_POSTGRES: ${{ steps.postgres.outputs.connection-string }}
+        run: |
+          set -euo pipefail
+          test -n "$AUTHORITY_TEST_POSTGRES"
+          python3 scripts/ci/run-test-shard.py \
+            Modules.Records.UI.Tests/bin/Release/net10.0/Modules.Records.UI.Tests.dll \
+            ${{ matrix.shard }} 4 --strategy=round-robin
+
+  # ─────────────────────────────────────────────
+  # Job 1 – Build & Test gate (required status check on master and gate for Publish Image)
+  # Stays Skipped when `changes` skips .NET (web-only or docs-only PRs), and runs (never Skipped)
+  # to fail loudly if changes, build, any integration shard, or any UI shard fails (issue #120).
+  # ─────────────────────────────────────────────
+  build-and-test:
+    name: Build & Test
+    needs: [changes, build, integration-tests, ui-tests]
+    if: ${{ !cancelled() && needs.changes.outputs.dotnet != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Verify build and all test shards passed
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          BUILD: ${{ needs.build.result }}
+          INTEGRATION: ${{ needs.integration-tests.result }}
+          UI: ${{ needs.ui-tests.result }}
+        run: |
+          echo "changes=$CHANGES build=$BUILD integration=$INTEGRATION ui=$UI"
+          if [ "$CHANGES" != "success" ] || [ "$BUILD" != "success" ] || [ "$INTEGRATION" != "success" ] || [ "$UI" != "success" ]; then
+            echo "::error::Changes, build, or one or more test shards did not succeed."
+            exit 1
+          fi
+
+  # ─────────────────────────────────────────────
+  # Job 1d – The React front end in web/ (Documents/specs/frontend-shell.md)
   # ─────────────────────────────────────────────
   front-end:
     name: Front end

@@ -104,8 +104,14 @@ public sealed class PostgresHost : WebApplicationFactory<Program>, IAsyncLifetim
 
     public string AuthDatabase => $"authority_test_host_auth_{_suffix}";
 
+    // Match the demo and production pool cap (deploy/aws/deploy.sh, scripts/run-local-demo.sh) so the
+    // 70-way concurrency tests in PostgresHostTests cannot exhaust PostgreSQL's default max_connections (100).
     private string ConnectionTo(string database) =>
-        new NpgsqlConnectionStringBuilder(PostgresTestServer.ConnectionString) { Database = database }.ConnectionString;
+        new NpgsqlConnectionStringBuilder(PostgresTestServer.ConnectionString)
+        {
+            Database = database,
+            MaxPoolSize = 15,
+        }.ConnectionString;
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -148,5 +154,26 @@ public sealed class PostgresHost : WebApplicationFactory<Program>, IAsyncLifetim
             return;
         await PostgresTestServer.DropAsync(AppDatabase);
         await PostgresTestServer.DropAsync(AuthDatabase);
+    }
+}
+
+/// <summary>
+/// CI must run the UI PostgreSQL tests, not skip them. GitHub Actions sets <c>CI=true</c>; the
+/// <c>ui-tests</c> job in <c>.github/workflows/deploy.yml</c> starts PostgreSQL and sets
+/// <see cref="PostgresTestServer.EnvironmentVariable"/>.
+/// </summary>
+public sealed class PostgresTestsRunInCiTests
+{
+    [Fact]
+    public void InCi_ThePostgresServerIsConfigured()
+    {
+        var inCi = string.Equals(Environment.GetEnvironmentVariable("CI"), "true", StringComparison.OrdinalIgnoreCase);
+        if (!inCi)
+            return;
+
+        Assert.True(
+            PostgresTestServer.ConnectionString is not null,
+            $"CI is set but {PostgresTestServer.EnvironmentVariable} is not, so every UI PostgreSQL test was skipped. " +
+            "The ui-tests job in .github/workflows/deploy.yml must start PostgreSQL and set the variable.");
     }
 }
