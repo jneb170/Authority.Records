@@ -405,16 +405,34 @@ tighten or loosen that.
 - **The lock's expiry:** `lockExpiresAtUtc` says when a live lock lapses unless renewed, by
   the reader's agency timeout; null when no live lock is held.
 
-## NIBRS (roadmap 1.2 PR 6a)
+## NIBRS (roadmap 1.2 PRs 6a and 6b)
 
 - **Routes under the incident** (`NibrsApiEndpoints`): `GET /incidents/{id}/nibrs`, `PUT .../cargo-theft`,
   `PUT .../clearance` and `POST .../clearance/removal`, `PUT .../texas/family-violence`, `POST`, `PUT`, `DELETE
   .../texas/sexual-assault[/{lineId}]` (the body is the line as the view answers it, so a client puts back what it read),
-  `POST .../acceptance` and `POST .../deletion`; and `GET /nibrs/queue`. The arrest and citation routes are PR 6b.
+  `POST .../acceptance` and `POST .../deletion`; and `GET /nibrs/queue`. #181's segments: `POST .../offenses`,
+  `.../victims`, `.../offenders` (201 with the id), `PUT` and `DELETE` on `.../{childId}`, `POST .../offenses/from-charges`
+  and `POST .../offenders/unknown`.
+- **Routes under an arrest or a citation:** `GET`, `PUT /arrests/{id}/nibrs` (the arrestee details as the view answers
+  them), `PUT .../links/{incidentId}` (`{ reportAsArrestee }`), `POST .../acceptance` and `POST .../deletion` for the
+  Group B report kept under the record; the same under `/citations/{id}/nibrs`.
+- **A child the route names** that is not there is a 404 `not-found`: an offense, victim, offender or Segment 9 line not
+  on the incident (the domain's `*NotFoundCode`), the empty id (the saves read it as "add"), and an incident not linked
+  to the arrest or citation or out of the caller's reach (`NibrsArresteeErrors.LinkNotFoundCode`). The link flag of a
+  voided or archived incident is the 422 its links get (`incident.link.voided`, `incident.link.archived`).
+- **Names:** linking a victim or an offender to a name, or moving the link, needs name.read; without it the save is the
+  422 a name that does not exist gets, and keeping the link copies nothing from the name. An arrest's or citation's
+  suggestions hold nothing from the name index for a writer without name.read (the record's own snapshot, no
+  ethnicity), on its NIBRS save and on its own save. The rules are the handlers'.
+- **Group B acceptance** under `/arrests` or `/citations` needs every record of the apprehension (a 403 before any
+  "not reported here"), since the answer would say which record is the primary.
+- **List entries:** a null entry in a NIBRS list (offense codes, weapons, relationships, injuries) is a 400.
 - **Locks:** the segment answers follow the NIBRS segments' rules (`Incident.EnsureCanEditNibrs`: free on a draft
   nobody holds, the caller's lock after); the clearance takes no lock but is refused while another user holds it
   (`record.locked`); acceptance and deletion write the report's state, not the incident, and take none. Every lock
-  refusal is the incident's lock conflict (`IncidentApiEndpoints.Locked`).
+  refusal is the incident's lock conflict (`IncidentApiEndpoints.Locked`). An arrest's or a citation's NIBRS data follows
+  that record's edit rules (`EnsureCanChangeNibrs`), with its own lock conflict (`ArrestApiEndpoints.Locked`,
+  `CitationApiEndpoints.Locked`); the incident's lock is not needed for the link flag.
 - **What the view gives:** the query's gates, unchanged: an arrestee's details only for a reader who may open its
   arrests and citations, `currentFingerprint` only for a holder of `nibrs.report` who may open every arrestee.
 - **The confirmation number** (`reference`) travels in the acceptance's body only: the acceptance answers 204 and echoes
@@ -431,10 +449,36 @@ between (1.25 PR 5).
 
 - **Every record answer carries `version`** (incidents, arrests, names, locations,
   narratives; citations from slice C): a list item, a read, a create, a save, a
-  transition. It is opaque (a GUID today). `RecordVersionBehavior` reads it from the record
-  itself (`LockableAggregateRoot.ContentVersion`), not from its read model, so a projection
-  or a rebuild can never hand a client a version that refuses its own save. Add a new
-  record DTO's shapes (alone, a list, a page) to that behavior.
+  transition. It is opaque (a GUID today). **A version in an answer is one at which the
+  record and the content shown agreed**, so a save sent back with it writes over nothing
+  the client has not seen, and a client that finds the version it began with knows the
+  record has not moved. Each record read model row stores the
+  `LockableAggregateRoot.ContentVersion` its content was copied with (the projection's
+  sync copies both together, and the rebuild does for the types it rebuilds) and its
+  `ToDto()` carries it;
+  `RecordVersionBehavior` settles it against the record's own, read as the answer is made.
+  Where they agree, it stands. Where a projection has left the row behind, the item gets a
+  version that matches nothing: a save made from its older content is refused 409 instead
+  of written over the newer save. An item with no version (a row from before rows stored
+  it; property items and vehicles, whose read models do not) gets the record's own. Add a
+  new record DTO's shapes (alone, a list, a page) to that behavior; a new record read
+  model stores
+  `ContentVersion` as a concurrency token (its configuration says why), copies it in
+  `From`/`Refresh`, and gets its line in
+  `AppDbContext.ContentChangedNotice` and a handler for
+  `RecordContentChangedDomainEvent<T>` in its projection.
+- **A row follows every version move.** With each save that gives a name, incident,
+  arrest, citation, location or narrative a new version, `AppDbContext` writes a
+  `RecordContentChangedDomainEvent<T>` to the outbox, and the record's projection writes
+  the row again on it (at commit, or on the outbox's delivery when the commit's own did
+  not finish). Without it, a save that
+  changes only what the record keeps in other tables (an incident's charges) would leave
+  the row with the older version, and the next save from a fresh read would be refused.
+  It is a notice from the persistence layer, not an aggregate's event: no audit row, not
+  in `DomainEvents`. A screen can still meet a 409 from a read taken in the moment before
+  a projection ran; word it as "someone saved meanwhile" and read again. Do not treat two
+  different versions from two reads as two saves: a row that is behind gets a new
+  non-matching version on every read until its projection runs.
 - **Every record save takes `expectedVersion`** in its body (not `If-Match`: a list item
   carries its version too, and no header could): the `version` the client read. The
   command checks it once the lock is checked (`EnsureVersion`), and a save over a newer
@@ -450,7 +494,10 @@ between (1.25 PR 5).
   handler that changes what the record keeps in other tables calls `MarkContentChanged`
   only when it changed something there (an incident's charges; an arrest's incident links,
   charges and snapshot). A bulk `ExecuteUpdate` of a record's content columns sets
-  `ContentVersion` itself (`ConvertLegacyDescriptorCodesHandler`); one that writes only
+  `ContentVersion` itself, on the record and on its read-model row where that row is
+  current (it carried the record's version before the update); a row that is behind is
+  left alone, or its older content would go out as current
+  (`ConvertLegacyDescriptorCodesHandler`); one that writes only
   derived or lock columns does not. Lock steps (acquire, renew, release, take over),
   read-model rebuilds and event replays never move it; `RecordVersionApiTests` proves each.
 - **What does not.** Rows a screen saves by their own commands, not with the record (a

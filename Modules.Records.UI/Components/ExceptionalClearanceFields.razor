@@ -1,0 +1,48 @@
+@using Modules.Records.Domain.Common.Nibrs
+
+@*
+    The NIBRS exceptional clearance (DE 4 and DE 5, roadmap 1.2): the reason, the date and the four conditions the FBI
+    requires, confirmed. Shared by the incident's NIBRS section and the case's close and request-closure dialogs, so
+    both ask the same thing. The commands check it; this only asks.
+*@
+<FormField Label="Reason (DE 4)" For="@($"{IdPrefix}-code")" Required="true">
+    <select @ref="_code" id="@($"{IdPrefix}-code")" class="form-select form-select-sm" @bind="Form.Code">
+        <option value="">— Select —</option>
+        @foreach (var entry in NibrsCodes.ClearedExceptionally.Codes)
+        {
+            <option value="@entry.Code">@entry.Code = @entry.Meaning</option>
+        }
+    </select>
+</FormField>
+<FormField Label="Cleared on (DE 5)" For="@($"{IdPrefix}-date")" Required="true">
+    <input id="@($"{IdPrefix}-date")" type="date" class="form-control form-control-sm" @bind="Form.Date" max="@Today.ToString("yyyy-MM-dd")" />
+</FormField>
+<fieldset class="record-field-span-full small">
+    <legend class="form-label small mb-1">The four conditions</legend>
+    <ul class="mb-1 ps-3" data-testid="clearance-conditions">
+        <li>The offender is identified.</li>
+        <li>There is enough to arrest, charge and turn the offender over to the court for prosecution.</li>
+        <li>The offender's exact location is known, so the offender could be taken into custody now.</li>
+        <li>A reason outside the agency's control prevents arresting, charging and prosecuting the offender.</li>
+    </ul>
+    <div class="form-check">
+        <input id="@($"{IdPrefix}-conditions")" type="checkbox" class="form-check-input" @bind="Form.ConditionsConfirmed" />
+        <label class="form-check-label" for="@($"{IdPrefix}-conditions")">All four conditions are met</label>
+    </div>
+</fieldset>
+
+@code {
+    /// <summary>What the user chose, edited in place.</summary>
+    [Parameter, EditorRequired] public ExceptionalClearanceForm Form { get; set; } = new();
+
+    /// <summary>Prefix of the field ids, so two forms on one page do not share ids.</summary>
+    [Parameter] public string IdPrefix { get; set; } = "clearance";
+
+    /// <summary>The agency's today: a clearance is not dated after it.</summary>
+    [Parameter] public DateOnly Today { get; set; } = DateOnly.FromDateTime(DateTime.Today);
+
+    private ElementReference _code;
+
+    /// <summary>Moves focus to the first field, for a form that has just opened.</summary>
+    public ValueTask FocusAsync() => _code.FocusAsync();
+}

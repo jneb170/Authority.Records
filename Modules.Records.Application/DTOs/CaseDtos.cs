@@ -98,7 +98,19 @@ public sealed record CaseDetailDto(
     DateOnly Today,
     CaseScreeningDto? Screening = null,
     CaseSolvabilityDto? Solvability = null,
-    CaseApprovalDto? Approval = null);
+    CaseApprovalDto? Approval = null,
+    CaseIncidentClearanceDto? IncidentClearance = null);
+
+/// <summary>
+/// The incident's exceptional clearance (NIBRS DE 4 and DE 5, roadmap 1.2), which reopening the case leaves in place:
+/// the case page says so and links to the incident to remove it. Null when the incident is not cleared exceptionally,
+/// or for a reader who cannot read incidents.
+/// </summary>
+public sealed record CaseIncidentClearanceDto(string Code, DateOnly? Date)
+{
+    /// <summary>"B = Prosecution Declined ...".</summary>
+    public string Label => Modules.Records.Domain.Common.Nibrs.NibrsCodes.ClearedExceptionally.Describe(Code);
+}
 
 /// <summary>
 /// The suspension and closure approval state of a case: the request waiting, if any, the latest

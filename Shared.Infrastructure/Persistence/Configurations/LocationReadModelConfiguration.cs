@@ -12,6 +12,11 @@ internal sealed class LocationReadModelConfiguration : IEntityTypeConfiguration<
 
         builder.HasKey(x => x.Id);
 
+        // A sync saves only the columns that differ from the row as it read it. With the version as a concurrency
+        // token, that save applies only to the row it read: written onto a row another sync wrote in between, it would
+        // leave the newer version beside older content. The sync runs again instead (RecordReadModelSync).
+        builder.Property(x => x.ContentVersion).IsConcurrencyToken();
+
         builder.Property(x => x.StreetAddress).HasMaxLength(200).IsRequired();
         builder.Property(x => x.City).HasMaxLength(100).IsRequired();
         builder.Property(x => x.StreetNumber).HasMaxLength(20).IsRequired(false);

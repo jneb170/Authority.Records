@@ -5,7 +5,7 @@
 - [How to use this file](#how-to-use-this-file)
 - [Deployment shapes](#deployment-shapes)
 - [Gap list](#gap-list)
-- [SQLite or SQL Server](#sqlite-or-sql-server)
+- [The database](#the-database)
 - [Hosting and CJIS](#hosting-and-cjis)
 - [Availability targets](#availability-targets)
 - [Monitoring to add](#monitoring-to-add)
@@ -30,10 +30,10 @@ are known, ranked and designed for.
 
 | Shape | Fits | Notes |
 |---|---|---|
-| Single instance, SQLite (today) | Demo; a very small agency with modest uptime needs | Simplest to run and back up. No redundancy: the instance is a single point of failure |
-| Single instance, SQL Server on the same or a managed host | Small to mid agency whose city IT already runs SQL Server | Uses the supported `DefaultDatabaseProvider=SqlServer` path; familiar backup tooling |
+| Single instance, PostgreSQL in a container beside the app (today) | Demo; a very small agency with modest uptime needs | Simplest to run and back up. No redundancy: the instance is a single point of failure |
+| Single instance, PostgreSQL on a managed service or a host of its own | Small to mid agency | The same image, with the two connection strings pointing at that server; managed backups and point-in-time recovery |
 | Agency-hosted on city infrastructure | Agencies that will not put CJI in a vendor cloud | The container image and compose file run anywhere Docker does; city IT owns network, backup and patching |
-| Multi-instance behind a load balancer | Large agency (hundreds of sworn) | Not supported by the current topology. Needs SQL Server, shared file storage for mugshots, a shared Data Protection key store, sticky sessions for Blazor Server circuits (the deployment guide lists these) |
+| Multi-instance behind a load balancer | Large agency (hundreds of sworn) | Not supported by the current topology. Needs PostgreSQL outside the app's host, shared file storage for mugshots, a shared Data Protection key store, sticky sessions for Blazor Server circuits (the deployment guide lists these) |
 
 One agency per deployment is the simplest answer to isolation and to "where is our data".
 The app is multi-tenant by jurisdiction and agency, which suits a county consortium
@@ -89,7 +89,7 @@ Additional operations-side audit gaps:
 | Today | Agency needs |
 |---|---|
 | TLS terminated by Caddy with Let's Encrypt certificates | Encryption in transit with validated cryptography; confirm what the proxy's TLS library and configuration provide. The app to proxy hop is plain HTTP on the Docker network on one host, which is acceptable only while both stay on that host |
-| SQLite files, mugshots and backups are not encrypted by the application. Disk-level encryption is whatever the hosting provider applies | Encryption at rest for data and backups outside a physically secure location, with attention to who controls the keys |
+| The PostgreSQL data, mugshots and backups are not encrypted by the application. Disk-level encryption is whatever the hosting provider applies | Encryption at rest for data and backups outside a physically secure location, with attention to who controls the keys |
 | Data Protection keys stored unencrypted on a volume (the guide says so) | Keys protected at rest (a certificate or a key vault), since they sign authentication cookies |
 | Sensitive identifiers stored in clear in the database; SSNs were scrubbed from event payloads once | Field-level protection for SSN and similar, and masking in the UI by permission |
 | Demo data is fictional and seeded; a test-data generator exists and is refused outside demo mode | Keep it that way: no real data in non-production environments |
@@ -125,36 +125,26 @@ security plan, and willingness to be audited. A solo developer can meet these, b
 are commitments, not features. Say so plainly rather than implying the software covers
 them.
 
-## SQLite or SQL Server
+## The database
 
-| Consideration | SQLite | SQL Server |
-|---|---|---|
-| Operations | A file; backup is a file copy done correctly | A server; needs administration, which city IT usually already has |
-| Concurrency | One writer at a time. Fine for tens of concurrent users doing short transactions; long writes (bulk import, large rebuilds, table-rebuilding migrations) block everyone | Row-level locking, many concurrent writers |
-| Scale-out | Single node only | Enables multiple app instances |
-| High availability | None beyond restoring a backup | Availability groups, managed failover |
-| Encryption at rest | Not built in to the default build | Transparent data encryption on supporting editions and managed services |
-| Point-in-time recovery | Not without extra tooling | Native with log backups |
-| Reporting access | Analysts cannot easily connect BI tools to a file inside a container | Read replicas and familiar tooling |
-| Migrations in this repo | Applied at startup | Applied by an operator with `scripts/update-db.ps1`; startup refuses pending migrations |
-| Test coverage in this repo | Integration tests run on in-memory SQLite | Not exercised by CI; treat as supported but less proven |
+PostgreSQL is the only database since roadmap 1.6D's cutover (PR 6). The demo, development and
+every deployment run on it; the migrations are one PostgreSQL set per context and apply at
+startup; CI runs the PostgreSQL tests on a real server. SQLite is the tests' in-memory database
+only, and SQL Server is refused at startup (1.6D PR 7 deletes its code). `postgresql.md` has what
+differs from the old providers and what the SQLite tests hide.
 
-Guidance:
+What that means for an agency:
 
-- Stay on SQLite for the demo and for a single small agency that accepts restore-from-backup
-  as its recovery plan.
-- Move to SQL Server when any of these is true: more than one app instance is needed, the
-  agency requires point-in-time recovery or database-level encryption, bulk jobs start
-  producing lock errors, or city IT mandates it.
-- Before recommending SQL Server to anyone, run the full integration suite against a real
-  SQL Server and bring the SQL Server migration set up to date; the SQLite path is the one
-  exercised daily.
-- Moving existing data between providers: `tools/Authority.Records.DataMigration` copies
-  SQL Server to SQLite through the EF model. The reverse direction is not written; the
-  same approach (read with one provider, write with the other, ids preserved) applies.
-- Provider differences that have bitten this project already: default-value generation for
-  record numbers, `rowversion` concurrency tokens, date and time storage, and case
-  sensitivity of text comparison. Search behaviour on names must be tested on both.
+- **Concurrency and scale-out.** Row-level locking and many concurrent writers. More than one app
+  instance still needs shared files and keys (see "Deployment shapes").
+- **Recovery.** Today: the daily instance snapshot, and the copies `deploy.sh` keeps inside the cluster
+  before a deploy or a reset. The runbook's `pg_dump` backup is written and not yet exercised.
+  Point-in-time recovery needs
+  WAL archiving or a managed service, which the demo does not have.
+- **Encryption at rest.** Not built in: the disk's, or a managed service's.
+- **Reporting access.** Analysts can be given a read-only role or a replica, never the app's role.
+- **Legacy data.** `tools/Authority.Records.DataMigration` copied SQL Server to SQLite and no
+  longer works; roadmap 3.2 covers importing an agency's old records.
 
 ## Hosting and CJIS
 

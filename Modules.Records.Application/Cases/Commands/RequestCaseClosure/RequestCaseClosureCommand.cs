@@ -45,7 +45,7 @@ public sealed class RequestCaseClosureHandler(IApplicationDbContext db, ITenantP
         var openFilings = await Filing.CaseFilingSupport.CountOpenFilingsAsync(db, caseRecord.Id, cancellationToken);
         var clearance = CaseClearance.From(request.ExceptionalClearance);
         if (clearance is not null)
-            await CaseClearance.EnsureDateNotInFutureAsync(db, caseRecord, clearance, cancellationToken);
+            await CaseClearance.EnsureRequestMayBeApprovedAsync(db, caseRecord, clearance, cancellationToken);
 
         var created = caseRecord.RequestClosure(request.Disposition, request.Reason, hasArrest, userId, DateTime.UtcNow, openTasks, openFilings,
             clearance);

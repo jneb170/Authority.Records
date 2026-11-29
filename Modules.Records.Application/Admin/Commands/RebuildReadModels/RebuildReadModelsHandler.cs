@@ -4,14 +4,14 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Cases;
 using Modules.Records.Application.Cases.Filing;
+using Modules.Records.Application.Mugshots;
+using Modules.Records.Application.Names.DomainEventHandlers;
 using Modules.Records.Application.Names.Duplicates;
 using Modules.Records.Application.Names.Matching;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Abstractions;
-using Modules.Records.Application.Involvements.DomainEventHandlers;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Primitives;
-using Modules.Records.Domain.ValueObjects;
 
 namespace Modules.Records.Application.Admin.Commands.RebuildReadModels;
 
@@ -86,57 +86,52 @@ public sealed class RebuildReadModelsHandler
             .Where(n => n.JurisdictionId == jid)
             .WithMatchDetail()
             .ToListAsync(cancellationToken);
-        var nameById = names.ToDictionary(n => n.Id);
 
-        var nameReadModels = names.Select(n =>
-        {
-            var rm = NameReadModel.Create(
-                id:                    n.Id,
-                recordNumber:          n.RecordNumber,
-                jurisdictionId:        n.JurisdictionId,
-                agencyId:              n.AgencyId,
-                nameType:              n.NameType,
-                lastOrBusinessName:    n.LastOrBusinessName,
-                firstName:             n.FirstName,
-                middleName:            n.MiddleName,
-                sexId:                 n.SexId,
-                raceId:                n.RaceId,
-                dateOfBirth:           n.DateOfBirth,
-                driversLicenseNumber:  n.DriversLicenseNumber,
-                driversLicenseStateId: n.DriversLicenseStateId,
-                heightInches:          n.HeightInches,
-                weightLbs:             n.WeightLbs,
-                hairColorId:           n.HairColorId,
-                eyeColorId:            n.EyeColorId,
-                suffixId:              n.SuffixId,
-                placeOfBirth:          n.PlaceOfBirth,
-                fbiNumber:             n.FbiNumber,
-                localNumber:           n.LocalNumber,
-                primaryPhone:          n.PrimaryPhone,
-                primaryPhoneExtension: n.PrimaryPhoneExtension,
-                workPhone:             n.WorkPhone,
-                workPhoneExtension:    n.WorkPhoneExtension,
-                otherPhone:            n.OtherPhone,
-                otherPhoneExtension:   n.OtherPhoneExtension,
-                socialSecurityNumber:  n.SocialSecurityNumber,
-                isCitizen:             n.IsCitizen,
-                  deceasedDate:          n.DeceasedDate,
-                 createdAtUtc:          n.CreatedAt,
-                 createdBy:             n.CreatedBy);
-            rm.ApplyIndexDetail(n.EthnicityId, n.SkinToneId, n.IsUnidentified, n.FingerprintClassification, n.ModusOperandi);
-            rm.ApplyLocationChanged(n.PrimaryLocationId, n.SecondaryLocationId);
-            rm.ApplyModifiedAudit(n.ModifiedBy, n.ModifiedAt, n.CreatedAt);
-            rm.ApplyMerge(n.MergedIntoNameId, n.MergedAtUtc);
-            return rm;
-        }).ToList();
+        // The photo each name's and arrest's lists show, from the mugshot links and mugshots as they stand, as the
+        // projections take it (MugshotPreviews).
+        var mugshots = await _db.Mugshots
+            .AsNoTracking()
+            .Where(m => m.JurisdictionId == jid)
+            .ToListAsync(cancellationToken);
+        var mugshotLinks = await _db.MugshotLinks
+            .AsNoTracking()
+            .Where(l => l.JurisdictionId == jid)
+            .ToListAsync(cancellationToken);
+        var primaryMugshotUrls = MugshotPreviews.PrimaryUrls(mugshotLinks, mugshots);
 
-        _db.NameReadModels.AddRange(nameReadModels);
-        await _db.SaveChangesAsync(cancellationToken);
+        // The rows come from the mapping the projection writes them with (NameReadModel.From), so the two cannot drift.
+        var nameReadModels = names
+            .Select(n => NameReadModel.From(n, primaryMugshotUrls.GetValueOrDefault((MugshotOwnerTypes.Name, n.Id))))
+            .ToList();
+
+        await AddRebuiltRowsAsync(_db.NameReadModels, nameReadModels, row => row.Id, jid, cancellationToken);
+        // A name deleted since the read above is among the rows just added, and its delete, delivered while the rows
+        // were cleared, found no row to remove. A delete that commits after this finds the row and removes it itself.
+        var deletedNames = _db.Names
+            .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+            .Where(n => n.JurisdictionId == jid && n.IsDeleted)
+            .Select(n => n.Id);
+        await _db.NameReadModels
+            .Where(r => r.JurisdictionId == jid && deletedNames.Contains(r.Id))
+            .ExecuteDeleteAsync(cancellationToken);
 
         // ── 2a. Rebuild name match keys (search before create) ───────────────
         var stateIdTypeIds = await NameMatchKeyLoader.StateIdTypeIdsAsync(_db, jid, cancellationToken);
         var nameMatchKeys = names.Where(n => !n.IsRetired).SelectMany(n => NameMatchKeyReadModel.KeysFor(n, stateIdTypeIds)).ToList();
-        _db.NameMatchKeyReadModels.AddRange(nameMatchKeys);
+        // A name's keys are one set, written whole by its projection (NameMatchKeyProjectionHandler) from the name as
+        // it stands, so a name a projection gave keys again since the clear keeps that set, and the rebuild's keys for
+        // it (from its earlier read) are not added.
+        await AddRebuiltRowsAsync(_db.NameMatchKeyReadModels, nameMatchKeys, key => key.NameId, jid, cancellationToken,
+            keyColumn: nameof(NameMatchKeyReadModel.NameId));
+        // As for the name rows above: a name deleted or merged away since the read has no keys.
+        var namesWithoutKeys = _db.Names
+            .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+            .Where(n => n.JurisdictionId == jid && (n.IsDeleted || n.MergedIntoNameId != null))
+            .Select(n => n.Id);
+        await _db.NameMatchKeyReadModels
+            .Where(k => k.JurisdictionId == jid && namesWithoutKeys.Contains(k.NameId))
+            .ExecuteDeleteAsync(cancellationToken);
+        // (A name renamed while these keys were added is settled at the end of the rebuild, step 13.)
         // The keys were cleared and rebuilt (new kinds of key included after an upgrade), and a
         // scan running meanwhile saw them part-built, so the next duplicate scan looks at every name.
         await NameDuplicateScanRequests.RequestFullScanAsync(_db, jid, cancellationToken);
@@ -150,32 +145,20 @@ public sealed class RebuildReadModelsHandler
             .AsNoTracking()
             .Where(a => a.JurisdictionId == jid)
             .ToListAsync(cancellationToken);
-        var arrestById = arrests.ToDictionary(a => a.Id);
 
-        var arrestReadModels = arrests.Select(a =>
-        {
-            var rm = ArrestReadModel.Create(
-                id:             a.Id,
-                recordNumber:   a.RecordNumber,
-                jurisdictionId: a.JurisdictionId,
-                agencyId:       a.AgencyId,
-                nameId:         a.NameId,
-                arrestedAt:     a.ArrestedAt,
-                createdAtUtc:   a.CreatedAt,
-                 createdBy:      a.CreatedBy,
-                 arrestNum:      a.ArrestNum,
-                 primaryIncidentId: a.PrimaryIncidentId);
-            rm.ApplyOwningUnit(a.OwningUnitId);
-            rm.ApplyDetailsChanged(a.NameId, a.ArrestedAt, a.ArrestTypeId, a.ArrestNum, a.PrimaryIncidentId);
-            rm.ApplyLocationChanged(a.LocationId);
-            rm.ApplyRecordedTime(a.ArrestedAtUtc, a.ArrestedAtOffsetMinutes, a.TimeZoneId, a.ArrestedAtTimeUnknown);
-            rm.ApplyStatusChange(a.Status.ToString());
-            rm.ApplyModifiedAudit(a.ModifiedBy, a.ModifiedAt, a.CreatedAt);
-            return rm;
-        }).ToList();
+        var arrestReadModels = arrests
+            .Select(a => ArrestReadModel.From(a, primaryMugshotUrls.GetValueOrDefault((MugshotOwnerTypes.Arrest, a.Id))))
+            .ToList();
 
-        _db.ArrestReadModels.AddRange(arrestReadModels);
-        await _db.SaveChangesAsync(cancellationToken);
+        await AddRebuiltRowsAsync(_db.ArrestReadModels, arrestReadModels, row => row.Id, jid, cancellationToken);
+        // As for the names: an arrest deleted since the read above has no row.
+        var deletedArrests = _db.Arrests
+            .IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Agency])
+            .Where(a => a.JurisdictionId == jid && a.IsDeleted)
+            .Select(a => a.Id);
+        await _db.ArrestReadModels
+            .Where(r => r.JurisdictionId == jid && deletedArrests.Contains(r.Id))
+            .ExecuteDeleteAsync(cancellationToken);
 
         // ── 4. Rebuild Citations ─────────────────────────────────────────────
         var citations = await _db.Citations
@@ -184,29 +167,17 @@ public sealed class RebuildReadModelsHandler
             .Where(c => c.JurisdictionId == jid)
             .ToListAsync(cancellationToken);
 
-        var citationReadModels = citations.Select(c =>
-        {
-            var rm = CitationReadModel.Create(
-                id:             c.Id,
-                recordNumber:   c.RecordNumber,
-                jurisdictionId: c.JurisdictionId,
-                agencyId:       c.AgencyId,
-                description:    c.Description,
-                issueDate:      c.IssueDate,
-                createdAtUtc:   c.CreatedAt,
-                 createdBy:      c.CreatedBy,
-                 citationNum:    c.CitationNum);
-            rm.ApplyOwningUnit(c.OwningUnitId);
-            rm.ApplyDetailsChanged(c.Description, c.IssueDate, c.CourtId, c.CitationNum, c.DefendantNameId);
-            rm.ApplyLocationChanged(c.LocationId);
-            rm.ApplyRecordedTime(c.IssuedAtUtc, c.IssuedAtOffsetMinutes, c.TimeZoneId, c.CourtAppearanceTimeZoneId, c.IssuedAtTimeUnknown);
-            if (c.IsIssued) rm.ApplyIssued();
-            rm.ApplyModifiedAudit(c.ModifiedBy, c.ModifiedAt, c.CreatedAt);
-            return rm;
-        }).ToList();
+        var citationReadModels = citations.Select(CitationReadModel.From).ToList();
 
-        _db.CitationReadModels.AddRange(citationReadModels);
-        await _db.SaveChangesAsync(cancellationToken);
+        await AddRebuiltRowsAsync(_db.CitationReadModels, citationReadModels, row => row.Id, jid, cancellationToken);
+        // As for the names: a citation deleted since the read above has no row.
+        var deletedCitations = _db.Citations
+            .IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Agency])
+            .Where(c => c.JurisdictionId == jid && c.IsDeleted)
+            .Select(c => c.Id);
+        await _db.CitationReadModels
+            .Where(r => r.JurisdictionId == jid && deletedCitations.Contains(r.Id))
+            .ExecuteDeleteAsync(cancellationToken);
 
         // ── 5. Rebuild Incidents (include soft-deleted — they stay in read model as IsDeleted=true) ──
         var incidents = await _db.AllIncidentsWithDeleted
@@ -229,49 +200,14 @@ public sealed class RebuildReadModelsHandler
             .Select(g => new { g.Key, Count = g.Count() })
             .ToDictionaryAsync(x => x.Key, x => x.Count, cancellationToken);
 
-        var incidentReadModels = incidents.Select(i =>
-        {
-            var rm = IncidentReadModel.Create(
-                id:             i.Id,
-                recordNumber:   i.RecordNumber,
-                jurisdictionId: i.JurisdictionId,
-                agencyId:       i.AgencyId,
-                details:        new IncidentDetails
-                {
-                    IncidentNum = i.IncidentNum,
-                    LocalNum    = i.LocalNum,
-                    Description = i.Description,
-                    CFSNum      = i.CFSNum,
-                },
-                status:         i.Status,
-                 createdAtUtc:   i.CreatedAt,
-                 createdBy:      i.CreatedBy);
-            rm.ApplyOwningUnit(i.OwningUnitId);
+        var incidentReadModels = incidents
+            .Select(i => IncidentReadModel.From(
+                i,
+                arrestCountByIncident.GetValueOrDefault(i.Id),
+                citationCountByIncident.GetValueOrDefault(i.Id)))
+            .ToList();
 
-            rm.ApplyLocationChanged(i.LocationId);
-            rm.ApplyOccurredOnChanged(i.OccurredOn);
-            rm.ApplyRecordedTime(i.OccurredOnOffsetMinutes, i.TimeZoneId);
-            rm.ApplyReviewStatus(i.ReviewStatus);
-            if (i.IsDeleted) rm.ApplyDeleted();
-            if (i.Status == RecordStatus.Voided)
-                rm.ApplyVoided(i.VoidReason ?? string.Empty, i.VoidedAtUtc ?? i.ModifiedAt ?? i.CreatedAt, i.VoidedByUserId ?? Guid.Empty);
-            if (i.ReopenedAtUtc.HasValue)
-                rm.ApplyReopened(i.ReopenReason ?? string.Empty, i.ReopenedAtUtc.Value, i.ReopenedByUserId ?? Guid.Empty);
-            rm.ApplyModifiedAudit(i.ModifiedBy, i.ModifiedAt);
-
-            // Set denormalised counts directly via multiple increments would be slow;
-            // use a helper method instead.
-            var arrestCount  = arrestCountByIncident.GetValueOrDefault(i.Id);
-            var citationCount = citationCountByIncident.GetValueOrDefault(i.Id);
-            for (var x = 0; x < arrestCount;  x++) rm.IncrementArrestCount();
-            for (var x = 0; x < citationCount; x++) rm.IncrementCitationCount();
-            rm.ApplyModifiedAudit(i.ModifiedBy, i.ModifiedAt, i.CreatedAt);
-
-            return rm;
-        }).ToList();
-
-        _db.IncidentReadModels.AddRange(incidentReadModels);
-        await _db.SaveChangesAsync(cancellationToken);
+        await AddRebuiltRowsAsync(_db.IncidentReadModels, incidentReadModels, row => row.Id, jid, cancellationToken);
 
         // ── 5b. Rebuild Cases (every agency's, like the incidents they hang off) ──
         var cases = await _db.Cases
@@ -292,8 +228,7 @@ public sealed class RebuildReadModelsHandler
                 }))
             .ToList();
 
-        _db.CaseReadModels.AddRange(caseReadModels);
-        await _db.SaveChangesAsync(cancellationToken);
+        await AddRebuiltRowsAsync(_db.CaseReadModels, caseReadModels, row => row.Id, jid, cancellationToken);
 
         // ── 6. Rebuild Arrest Links ──────────────────────────────────────────
         var arrestLinks = await _db.IncidentArrestLinks
@@ -303,21 +238,23 @@ public sealed class RebuildReadModelsHandler
 
         var incidentLookup = incidentReadModels.ToDictionary(r => r.Id);
 
+        // The rows come from the mapping the projection writes them with (IncidentArrestLinkReadModel.From).
         var arrestLinkReadModels = arrestLinks.Select(l =>
         {
             incidentLookup.TryGetValue(l.IncidentId, out var inc);
-            return IncidentArrestLinkReadModel.Create(
-                id:                    l.Id,
-                jurisdictionId:        l.JurisdictionId,
-                incidentId:            l.IncidentId,
-                incidentRecordNumber:  inc?.RecordNumber ?? 0,
-                incidentNum:           inc?.IncidentNum  ?? string.Empty,
-                arrestId:              l.ArrestId,
-                linkedAtUtc:           l.LinkedAtUtc);
+            return IncidentArrestLinkReadModel.From(l, inc?.RecordNumber ?? 0, inc?.IncidentNum ?? string.Empty);
         }).ToList();
 
-        _db.IncidentArrestLinkReadModels.AddRange(arrestLinkReadModels);
-        await _db.SaveChangesAsync(cancellationToken);
+        await AddRebuiltRowsAsync(_db.IncidentArrestLinkReadModels, arrestLinkReadModels, row => row.Id, jid, cancellationToken);
+        // As for the names: a link removed since the read above is among the rows just added, and its unlink, delivered
+        // while the rows were cleared, found no row to remove. An unlink that commits after this finds the row and
+        // removes it itself. A link is removed from its table when it is unlinked, so its row is one with no link.
+        var arrestLinkIds = _db.IncidentArrestLinks
+            .Where(l => l.JurisdictionId == jid)
+            .Select(l => l.Id);
+        await _db.IncidentArrestLinkReadModels
+            .Where(r => r.JurisdictionId == jid && !arrestLinkIds.Contains(r.Id))
+            .ExecuteDeleteAsync(cancellationToken);
 
         // ── 7. Rebuild Citation Links ────────────────────────────────────────
         var citationLinks = await _db.IncidentCitationLinks
@@ -328,103 +265,52 @@ public sealed class RebuildReadModelsHandler
         var citationLinkReadModels = citationLinks.Select(l =>
         {
             incidentLookup.TryGetValue(l.IncidentId, out var inc);
-            return IncidentCitationLinkReadModel.Create(
-                id:                    l.Id,
-                jurisdictionId:        l.JurisdictionId,
-                incidentId:            l.IncidentId,
-                incidentRecordNumber:  inc?.RecordNumber ?? 0,
-                incidentNum:           inc?.IncidentNum  ?? string.Empty,
-                citationId:            l.CitationId,
-                linkedAtUtc:           l.LinkedAtUtc);
+            return IncidentCitationLinkReadModel.From(l, inc?.RecordNumber ?? 0, inc?.IncidentNum ?? string.Empty);
         }).ToList();
 
-        _db.IncidentCitationLinkReadModels.AddRange(citationLinkReadModels);
-        await _db.SaveChangesAsync(cancellationToken);
+        await AddRebuiltRowsAsync(_db.IncidentCitationLinkReadModels, citationLinkReadModels, row => row.Id, jid, cancellationToken);
+        // As for the arrest links: a link removed since the read above has no row.
+        var citationLinkIds = _db.IncidentCitationLinks
+            .Where(l => l.JurisdictionId == jid)
+            .Select(l => l.Id);
+        await _db.IncidentCitationLinkReadModels
+            .Where(r => r.JurisdictionId == jid && !citationLinkIds.Contains(r.Id))
+            .ExecuteDeleteAsync(cancellationToken);
 
         // ── 8. Rebuild Mugshots ────────────────────────────────────────────────
-        var mugshots = await _db.Mugshots
+        // Read again: the ones read at the start, for the names' and arrests' photos, are the oldest data the rebuild
+        // has by now, and a photo moved, unlinked or made primary since must not be written back as it was.
+        mugshots = await _db.Mugshots
             .AsNoTracking()
             .Where(m => m.JurisdictionId == jid)
             .ToListAsync(cancellationToken);
-
-        var mugshotReadModels = mugshots.Select(m => MugshotReadModel.Create(
-            m.Id,
-            m.JurisdictionId,
-            m.AgencyId,
-            m.FileName,
-            m.ContentType,
-            m.FileSizeBytes,
-            m.StoragePath,
-            m.PublicUrl,
-            m.CapturedAtUtc,
-            m.CreatedBy,
-            m.CreatedAt)).ToList();
-
-        _db.MugshotReadModels.AddRange(mugshotReadModels);
-        await _db.SaveChangesAsync(cancellationToken);
-
-        // ── 9. Rebuild Mugshot Links and owner previews ───────────────────────
-        var mugshotLinks = await _db.MugshotLinks
+        mugshotLinks = await _db.MugshotLinks
             .AsNoTracking()
             .Where(l => l.JurisdictionId == jid)
             .ToListAsync(cancellationToken);
+        var mugshotReadModels = mugshots.Select(MugshotReadModel.From).ToList();
 
-        var mugshotLinkReadModels = mugshotLinks.Select(l => MugshotLinkReadModel.Create(
-            l.Id,
-            l.JurisdictionId,
-            l.MugshotId,
-            l.OwnerType,
-            l.OwnerId,
-            l.IsPrimary,
-            l.DisplayOrder,
-            l.LinkedAtUtc)).ToList();
+        await AddRebuiltRowsAsync(_db.MugshotReadModels, mugshotReadModels, row => row.Id, jid, cancellationToken);
+        // As for the names: a photo deleted since the read above has no row.
+        var deletedMugshots = _db.Mugshots
+            .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+            .Where(m => m.JurisdictionId == jid && m.IsDeleted)
+            .Select(m => m.Id);
+        await _db.MugshotReadModels
+            .Where(r => r.JurisdictionId == jid && deletedMugshots.Contains(r.Id))
+            .ExecuteDeleteAsync(cancellationToken);
 
-        _db.MugshotLinkReadModels.AddRange(mugshotLinkReadModels);
-        await _db.SaveChangesAsync(cancellationToken);
+        // ── 9. Rebuild Mugshot Links ──────────────────────────────────────────
+        var mugshotLinkReadModels = mugshotLinks.Select(MugshotLinkReadModel.From).ToList();
 
-        var mugshotUrlLookup = mugshotReadModels.ToDictionary(m => m.Id, m => m.PublicUrl);
-
-        foreach (var group in mugshotLinkReadModels.GroupBy(l => new { l.OwnerType, l.OwnerId }))
-        {
-            var primaryLink = group
-                .OrderByDescending(l => l.IsPrimary)
-                .ThenBy(l => l.DisplayOrder)
-                .ThenBy(l => l.LinkedAtUtc)
-                .FirstOrDefault();
-
-            var primaryUrl = primaryLink is not null
-                ? mugshotUrlLookup.GetValueOrDefault(primaryLink.MugshotId)
-                : null;
-
-            if (group.Key.OwnerType == Domain.Common.MugshotOwnerTypes.Name)
-            {
-                var nameReadModel = nameReadModels.FirstOrDefault(n => n.Id == group.Key.OwnerId);
-                nameReadModel?.ApplyPrimaryMugshot(primaryUrl);
-            }
-            else if (group.Key.OwnerType == Domain.Common.MugshotOwnerTypes.Arrest)
-            {
-                var arrestReadModel = arrestReadModels.FirstOrDefault(a => a.Id == group.Key.OwnerId);
-                arrestReadModel?.ApplyPrimaryMugshot(primaryUrl);
-            }
-        }
-
-        foreach (var nameReadModel in nameReadModels)
-        {
-            if (nameById.TryGetValue(nameReadModel.Id, out var name))
-            {
-                nameReadModel.ApplyModifiedAudit(name.ModifiedBy, name.ModifiedAt, name.CreatedAt);
-            }
-        }
-
-        foreach (var arrestReadModel in arrestReadModels)
-        {
-            if (arrestById.TryGetValue(arrestReadModel.Id, out var arrest))
-            {
-                arrestReadModel.ApplyModifiedAudit(arrest.ModifiedBy, arrest.ModifiedAt, arrest.CreatedAt);
-            }
-        }
-
-        await _db.SaveChangesAsync(cancellationToken);
+        await AddRebuiltRowsAsync(_db.MugshotLinkReadModels, mugshotLinkReadModels, row => row.Id, jid, cancellationToken);
+        // As for the arrest links: a photo unlinked since the read above has no link row.
+        var mugshotLinkIds = _db.MugshotLinks
+            .Where(l => l.JurisdictionId == jid)
+            .Select(l => l.Id);
+        await _db.MugshotLinkReadModels
+            .Where(r => r.JurisdictionId == jid && !mugshotLinkIds.Contains(r.Id))
+            .ExecuteDeleteAsync(cancellationToken);
 
         // ── 10. Rebuild involvements (every index, every agency) ─────────────
         // Unlinked involvements are soft-deleted and stay out of the read model.
@@ -448,11 +334,29 @@ public sealed class RebuildReadModelsHandler
         var involvementReadModels = nameInvolvements.Cast<InvolvementLink>()
             .Concat(locationInvolvements)
             .Concat(propertyInvolvements)
-            .Select(InvolvementProjectionHandler.ToReadModel)
+            .Select(InvolvementReadModel.From)
             .ToList();
 
-        _db.InvolvementReadModels.AddRange(involvementReadModels);
-        await _db.SaveChangesAsync(cancellationToken);
+        await AddRebuiltRowsAsync(_db.InvolvementReadModels, involvementReadModels, row => row.Id, jid, cancellationToken);
+        // As for the names: an involvement unlinked since the read above is among the rows just added, and its unlink,
+        // delivered while the rows were cleared, found no row to remove. An unlinked involvement is kept, marked
+        // deleted, in its own table.
+        var unlinkedNameInvolvements = _db.NameInvolvements
+            .IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Agency])
+            .Where(x => x.JurisdictionId == jid && x.IsDeleted)
+            .Select(x => x.Id);
+        var unlinkedLocationInvolvements = _db.LocationInvolvements
+            .IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Agency])
+            .Where(x => x.JurisdictionId == jid && x.IsDeleted)
+            .Select(x => x.Id);
+        var unlinkedPropertyInvolvements = _db.PropertyInvolvements
+            .IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Agency])
+            .Where(x => x.JurisdictionId == jid && x.IsDeleted)
+            .Select(x => x.Id);
+        await _db.InvolvementReadModels
+            .Where(r => r.JurisdictionId == jid
+                && (unlinkedNameInvolvements.Contains(r.Id) || unlinkedLocationInvolvements.Contains(r.Id) || unlinkedPropertyInvolvements.Contains(r.Id)))
+            .ExecuteDeleteAsync(cancellationToken);
 
         // ── 11. Rebuild the property index (every agency's items) ────────────
         // Agency filter off: an item that cannot be told apart is its agency's only (roadmap 1.10,
@@ -466,8 +370,16 @@ public sealed class RebuildReadModelsHandler
             .AsNoTracking()
             .Where(p => p.JurisdictionId == jid)
             .ToListAsync(cancellationToken);
-        _db.PropertyItemReadModels.AddRange(propertyItems.Select(PropertyItemReadModel.From));
-        await _db.SaveChangesAsync(cancellationToken);
+        await AddRebuiltRowsAsync(_db.PropertyItemReadModels, propertyItems.Select(PropertyItemReadModel.From).ToList(), row => row.Id, jid, cancellationToken);
+        // As for the names: an item deleted since the read above has no row.
+        var deletedPropertyItems = _db.PropertyItems
+            .IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Agency])
+            .Where(p => p.JurisdictionId == jid && p.IsDeleted)
+            .Select(p => p.Id);
+        await _db.PropertyItemReadModels
+            .IgnoreQueryFilters([QueryFilterNames.Agency])
+            .Where(r => r.JurisdictionId == jid && deletedPropertyItems.Contains(r.Id))
+            .ExecuteDeleteAsync(cancellationToken);
 
         // ── 12. Rebuild the vehicle index (every agency's vehicles) ──────────
         // Agency filter off: an unidentified vehicle is its agency's only (roadmap 1.9, D1), and the rebuild
@@ -482,8 +394,63 @@ public sealed class RebuildReadModelsHandler
             .Include(v => v.Plates)
             .Where(v => v.JurisdictionId == jid)
             .ToListAsync(cancellationToken);
-        _db.VehicleReadModels.AddRange(vehicles.Select(VehicleReadModel.From));
-        await _db.SaveChangesAsync(cancellationToken);
+        await AddRebuiltRowsAsync(_db.VehicleReadModels, vehicles.Select(VehicleReadModel.From).ToList(), row => row.Id, jid, cancellationToken);
+        // As for the names: a vehicle deleted since the read above has no row.
+        var deletedVehicles = _db.Vehicles
+            .IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Agency])
+            .Where(v => v.JurisdictionId == jid && v.IsDeleted)
+            .Select(v => v.Id);
+        await _db.VehicleReadModels
+            .IgnoreQueryFilters([QueryFilterNames.Agency])
+            .Where(r => r.JurisdictionId == jid && deletedVehicles.Contains(r.Id))
+            .ExecuteDeleteAsync(cancellationToken);
+
+        // ── 13. The match keys of names saved while the rebuild ran ──────────
+        // Unlike a row, a set of keys is not told by one key: a projection that wrote a name's keys between step 2a's
+        // check of which names have keys and its save, for a name renamed meanwhile, did not collide with the
+        // rebuild's (the two sets share no surname form), and both were left. That projection found the name unmoved
+        // and stopped, so the rebuild looks again itself: the keys of every name saved since it read them are written
+        // from the name as it stands now. A save that commits after this finds one set and replaces it whole. Last,
+        // so that a name that cannot be settled fails the rebuild with every type's rows in place, and only after
+        // every other name has had its turn: one name that is being saved over and over does not leave the names
+        // after it with two sets.
+        var readRevisions = names.ToDictionary(n => n.Id, n => new RecordRevision(n.Version, n.ContentVersion));
+        var revisionsNow = await _db.Names
+            .Where(n => n.JurisdictionId == jid)
+            .OrderBy(n => n.Id)
+            .Select(n => new { n.Id, n.Version, n.ContentVersion })
+            .ToListAsync(cancellationToken);
+        var keysWrittenAgain = false;
+        List<Exception>? unsettled = null;
+        foreach (var now in revisionsNow)
+        {
+            if (readRevisions.TryGetValue(now.Id, out var read) && read == new RecordRevision(now.Version, now.ContentVersion))
+                continue;
+            try
+            {
+                keysWrittenAgain |= await SettleMatchKeysAsync(now.Id, cancellationToken);
+            }
+            catch (NameMatchKeysUnsettledException ex)
+            {
+                // Only the sync's own "the name keeps moving" lets the rebuild go on to the next name. Any other
+                // failure is not about this name and ends the rebuild, as it would anywhere else: a read that fails
+                // (the database out of reach) at once, a save that fails after the rounds SettleMatchKeysAsync gives
+                // it, since a save lost to another writer of the keys fails the same way.
+                // The sync that gave up may have written keys, so the scan is asked for; once too often at worst.
+                keysWrittenAgain = true;
+                (unsettled ??= []).Add(ex);
+            }
+        }
+        // A duplicate scan that ran since step 2a asked for a full one read the keys this step has just replaced, and
+        // a pair it queued from them would stay queued, so the next scan looks at every name once more. Not for a
+        // name whose keys were right already (one that was only locked, say).
+        if (keysWrittenAgain)
+            await NameDuplicateScanRequests.RequestFullScanNowAsync(_db, jid, cancellationToken);
+        if (unsettled is not null)
+            throw new InvalidOperationException(
+                $"The read models are rebuilt, but the match keys of {unsettled.Count} name(s) could not be settled: each " +
+                "was saved during every attempt to write its keys. Run the rebuild again.",
+                new AggregateException(unsettled));
 
         sw.Stop();
         return new RebuildReadModelsResult(
@@ -502,4 +469,88 @@ public sealed class RebuildReadModelsHandler
             VehiclesRebuilt:       vehicles.Count,
             Elapsed:               sw.Elapsed);
     }
+
+    /// <summary>How many times a type's rows are added before the rebuild gives up on them.</summary>
+    private const int MaxAddAttempts = 3;
+
+    /// <summary>
+    /// Writes a name's match keys from the name as it stands, and does not leave before a sync of them has finished
+    /// with the name unmoved. A sync gives up when the name was saved during each of its attempts, and by then it has
+    /// written keys older than the name: a projection leaves that to the outbox, which delivers its event again, but
+    /// the rebuild has no event, so it runs the sync again itself (up to <see cref="MaxAddAttempts"/> times, each of
+    /// several attempts; a name still being saved after that throws, and the rebuild, once it has settled the other
+    /// names, fails and says so rather than leave keys nothing would correct).
+    /// </summary>
+    /// <returns>Whether any of the syncs wrote the name's keys.</returns>
+    private async Task<bool> SettleMatchKeysAsync(Guid nameId, CancellationToken cancellationToken)
+    {
+        var wrote = false;
+        for (var round = 1; ; round++)
+        {
+            try
+            {
+                return await NameMatchKeyReadModelSync.SyncAsync(_db, nameId, cancellationToken) || wrote;
+            }
+            catch (NameMatchKeysUnsettledException) when (round < MaxAddAttempts)
+            {
+                // The name moved during every attempt of this round, and an attempt that found other keys than the
+                // name's wrote them. Again, from the name as it stands now.
+                wrote = true;
+            }
+            catch (DbUpdateException) when (round < MaxAddAttempts)
+            {
+                // Its last attempt lost to another writer of the set and wrote nothing, but an earlier attempt of
+                // the round may have written. Again.
+                wrote = true;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Adds a type's rebuilt rows. The projections keep running while the rebuild does, so an event delivered after the
+    /// rows were cleared above may have added one of them again. The rebuild first reads which of its rows are present
+    /// again, keeps those, and adds the others; if a projection adds one between that read and the save, the save
+    /// fails on its key, nothing of it is written, and the rebuild reads again (up to <see cref="MaxAddAttempts"/>
+    /// times), rather than stop there and leave every type after this one empty until the next rebuild.
+    /// <para>
+    /// A present row is kept because it is at least as new as the rebuild's: its projection wrote it after the rebuild
+    /// cleared the rows, from the record, the link or the source tables as they stood then, and looked again after
+    /// writing it (<c>RecordReadModelSync</c>). The rebuild's own row was made from what it read earlier.
+    /// </para>
+    /// </summary>
+    /// <param name="keyOf">The value of <paramref name="keyColumn"/> on a rebuilt row.</param>
+    /// <param name="keyColumn">
+    /// What a present row is told by: its <c>Id</c>, or for a set a projection writes whole (a name's match keys), the
+    /// column naming the set's owner.
+    /// </param>
+    private async Task AddRebuiltRowsAsync<TRow>(
+        DbSet<TRow> rows, IReadOnlyList<TRow> rebuilt, Func<TRow, Guid> keyOf, Guid jurisdictionId,
+        CancellationToken cancellationToken, string keyColumn = "Id")
+        where TRow : class
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            var present = (await InJurisdiction(rows, jurisdictionId)
+                    .Select(row => EF.Property<Guid>(row, keyColumn))
+                    .Distinct()
+                    .ToListAsync(cancellationToken))
+                .ToHashSet();
+            var staged = rebuilt.Where(row => !present.Contains(keyOf(row))).ToList();
+            rows.AddRange(staged);
+            try
+            {
+                await _db.SaveChangesAsync(cancellationToken);
+                return;
+            }
+            catch (DbUpdateException) when (attempt < MaxAddAttempts)
+            {
+                // Nothing of this save was written. Forget its rows and read again which are present.
+                foreach (var row in staged)
+                    _db.Detach(row);
+            }
+        }
+    }
+
+    private static IQueryable<TRow> InJurisdiction<TRow>(DbSet<TRow> rows, Guid jurisdictionId) where TRow : class =>
+        rows.IgnoreQueryFilters().Where(row => EF.Property<Guid>(row, "JurisdictionId") == jurisdictionId);
 }

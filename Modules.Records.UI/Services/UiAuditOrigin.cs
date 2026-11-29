@@ -1,6 +1,7 @@
 using System.Net;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.AspNetCore.Components.Server.Circuits;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.UI.Api;
 
@@ -37,6 +38,9 @@ public sealed class UiAuditOrigin(
     public string Source => Capture().Source;
     public string? ClientAddress => Capture().Address;
     public string? SessionId => Capture().Session;
+
+    /// <summary>The circuit this scope serves has closed (<see cref="CircuitCloseHandler"/>). Never true for an HTTP request.</summary>
+    public bool CallerLeft => circuitAddress.Closed;
 
     /// <summary>The client address of a request, IPv4-mapped addresses written as IPv4; null without one.</summary>
     public static string? AddressOf(HttpContext? http) => Normalize(http?.Connection.RemoteIpAddress);
@@ -93,14 +97,23 @@ public sealed class UiAuditOrigin(
 
 /// <summary>
 /// The client address of the page request that started this Blazor circuit (roadmap 1.4), set once by <c>Routes</c>
-/// from its protected root component parameter, for <see cref="UiAuditOrigin"/>. Scoped: one per circuit.
+/// from its protected root component parameter, for <see cref="UiAuditOrigin"/>, and whether the circuit has closed.
+/// Scoped: one per circuit.
 /// </summary>
 public sealed class CircuitClientAddress
 {
+    private volatile bool _closed;
+
     /// <summary>True once <c>Routes</c> has started in this scope, so the scope serves a Blazor circuit.</summary>
     public bool IsCircuit { get; private set; }
 
     public string? Value { get; private set; }
+
+    /// <summary>
+    /// True once Blazor has closed the circuit (<see cref="CircuitCloseHandler"/>), which it does before it disposes the
+    /// circuit's scope. Read by a request still running on that scope, on whatever thread it continues.
+    /// </summary>
+    public bool Closed => _closed;
 
     /// <summary>Marks the scope as a circuit and records the address the first time; it does not change while the circuit lives.</summary>
     public void Set(string? address)
@@ -108,5 +121,23 @@ public sealed class CircuitClientAddress
         IsCircuit = true;
         if (Value is null && !string.IsNullOrWhiteSpace(address))
             Value = address.Length <= 64 ? address : address[..64];
+    }
+
+    /// <summary>Marks the circuit closed.</summary>
+    public void MarkClosed() => _closed = true;
+}
+
+/// <summary>
+/// Marks the circuit closed when Blazor closes it (roadmap 1.4, CJIS AU-5). Blazor runs the circuit handlers' closing
+/// hooks before it disposes the circuit's scope, so a page request still running then (a Home page whose tab was closed
+/// while it loaded) reads <see cref="IAuditOrigin.CallerLeft"/> as true when the disposed scope makes it fail, and
+/// <c>AuditBehavior</c> records it as cancelled rather than failed.
+/// </summary>
+public sealed class CircuitCloseHandler(CircuitClientAddress circuit) : CircuitHandler
+{
+    public override Task OnCircuitClosedAsync(Circuit closed, CancellationToken cancellationToken)
+    {
+        circuit.MarkClosed();
+        return Task.CompletedTask;
     }
 }
