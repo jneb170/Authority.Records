@@ -1467,7 +1467,8 @@ else if (_arrest is not null)
         _lastServerRenewUtc = DateTime.UtcNow;
         _lockTimer = new System.Threading.Timer(async _ =>
         {
-            // An async timer callback: an exception it lets out ends the process.
+            // An async timer callback, so an exception it lets out ends the process. The one caught here is the closing
+            // circuit's refusal (CircuitRequests), which can reach it while the circuit waits for its requests.
             try
             {
                 _lockSecondsRemaining--;

@@ -158,7 +158,7 @@ public sealed class DemoVisitorAccounts(
             .Where(c => c.ClaimType == DemoUserMatching.DemoVisitorClaimType && string.Compare(c.ClaimValue, cutoff) < 0)
             .Select(c => c.UserId)
             .Distinct()
-            .OrderBy(id => id) // after Distinct, which would erase it: a stable batch, and no EF warning in the log
+            .OrderBy(id => id) // after Distinct, which would erase it: a stable batch, and no "Take without OrderBy" warning
             .Take(500)
             .ToListAsync(cancellationToken);
 
