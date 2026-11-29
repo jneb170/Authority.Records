@@ -422,7 +422,11 @@ tighten or loosen that.
   voided or archived incident is the 422 its links get (`incident.link.voided`, `incident.link.archived`).
 - **Names:** linking a victim or an offender to a name, or moving the link, needs name.read; without it the save is the
   422 a name that does not exist gets, and keeping the link copies nothing from the name. An arrest's or citation's
-  blank descriptors take only the suggestions the writer is shown. The rules are the handlers'.
+  blank descriptors take only the suggestions the writer is shown, on its NIBRS save and on its own save. The rules are
+  the handlers'.
+- **Group B acceptance** under `/arrests` or `/citations` needs every record of the apprehension (a 403 before any
+  "not reported here"), since the answer would say which record is the primary.
+- **List entries:** a null entry in a NIBRS list (offense codes, weapons, relationships, injuries) is a 400.
 - **Locks:** the segment answers follow the NIBRS segments' rules (`Incident.EnsureCanEditNibrs`: free on a draft
   nobody holds, the caller's lock after); the clearance takes no lock but is refused while another user holds it
   (`record.locked`); acceptance and deletion write the report's state, not the incident, and take none. Every lock

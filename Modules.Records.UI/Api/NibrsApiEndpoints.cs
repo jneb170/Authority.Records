@@ -30,7 +30,7 @@ namespace Modules.Records.UI.Api;
 /// violence, the Segment 9 lines) follow the NIBRS segments' rules: free on a draft nobody holds, the caller's own
 /// lock afterwards (409 <c>record.lock.required</c>, or the lock conflict naming the holder), refused once voided or
 /// archived. An arrest's or a citation's NIBRS data, the link flag included, follows that record's edit rules: free
-/// on a draft, the caller's lock afterwards, a supervisor's override once closed; the incident's lock is not needed. The exceptional clearance takes no lock
+/// on a draft, the caller's lock afterwards, refused once the arrest is closed; the incident's lock is not needed. The exceptional clearance takes no lock
 /// and is allowed on a closed incident, but not while another user holds the incident's lock (409
 /// <c>record.locked</c>). Recording the state's acceptance or deletion writes the report's state, not the incident, so
 /// it takes no lock either.</para>
@@ -183,7 +183,7 @@ public static class NibrsApiEndpoints
         var read = kind == NibrsReportSourceKind.Arrest ? "arrest.read" : "citation.read";
         var write = kind == NibrsReportSourceKind.Arrest ? "arrest.write" : "citation.write";
         var rules = kind == NibrsReportSourceKind.Arrest
-            ? "The arrest's edit rules apply: free on a draft, your lock afterwards (409), a supervisor's override once closed."
+            ? "The arrest's edit rules apply: free on a draft, your lock afterwards (409); a closed arrest's are not changed."
             : "The citation's edit rules apply: free on a draft, your lock afterwards (409); an issued citation can still be corrected.";
 
         group.MapGet("/", kind == NibrsReportSourceKind.Arrest ? GetArrestAsync : GetCitationAsync)
@@ -195,8 +195,9 @@ public static class NibrsApiEndpoints
                 + "/nibrs/acceptance sends back.");
         group.MapPut("/", kind == NibrsReportSourceKind.Arrest ? UpdateArrestAsync : UpdateCitationAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary($"Replace the {record}'s NIBRS arrestee details (DE {(kind == NibrsReportSourceKind.Arrest ? "43, " : "")}45 to 52)")
-            .WithDescription($"Needs {write}. {rules} Blank fields take the {record}'s suggestions; required fields may stay blank, as the "
-                + "check lists them. A value the FBI could never accept is a 400 or a 422."
+            .WithDescription($"Needs {write}. {rules} Blank fields take the {record}'s suggestions you are shown (no age, sex, race or "
+                + "ethnicity without name.read); required fields may stay blank, as the check lists them. A value the FBI could never "
+                + "accept is a 400 or a 422."
                 + (kind == NibrsReportSourceKind.Citation ? " typeOfArrest is always S for a citation and must be left blank." : ""));
         group.MapPut("/links/{incidentId:guid}", kind == NibrsReportSourceKind.Arrest ? SetArrestLinkAsync : SetCitationLinkAsync)
             .Produces(StatusCodes.Status204NoContent)

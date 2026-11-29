@@ -16,11 +16,12 @@ using static Modules.Records.UI.Tests.Api.ApiRecords;
 namespace Modules.Records.UI.Tests.Api;
 
 /// <summary>
-/// NIBRS over HTTP (roadmap 1.2, PR 6a): the incident's NIBRS view, its administrative and Texas segment writes under
-/// the incident's lock rules, recording the state's acceptance and deletion, and the work queue. The routes send the
-/// requests the incident page's NIBRS section sends, so the permissions, locks, the Texas gate and what each reader
-/// is shown are the server's. The offense and arrestee writes have no route yet (PR 6b), so tests arrange them
-/// through the same MediatR requests, sent as an API request would send them (<see cref="ApiTestHost.SendAsAsync{T}"/>).
+/// NIBRS over HTTP (roadmap 1.2, PRs 6a and 6b): the incident's NIBRS view, its offense, victim and offender segments
+/// and its administrative and Texas answers under the incident's lock rules, an arrest's and a citation's arrestee
+/// report and link flag under their own edit rules, recording the state's acceptance and deletion, and the work queue.
+/// The routes send the requests the pages send, so the permissions, locks, the Texas gate and what each reader is
+/// shown are the server's. Some tests arrange records through the same MediatR requests, sent as an API request would
+/// send them (<see cref="ApiTestHost.SendAsAsync{T}"/>).
 /// </summary>
 public sealed class NibrsApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
 {
@@ -484,6 +485,18 @@ public sealed class NibrsApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         using var withoutRead = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Dispatcher, agency));
         Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(await withoutRead.GetAsync($"/api/v1/incidents/{id}/nibrs"), HttpStatusCode.Forbidden)));
 
+        // arrest.read and citation.read: the arrest's and the citation's reports.
+        var withoutRecords = Guid.NewGuid();
+        await host.SetAgencyRolePermissionsAsync(withoutRecords, RoleNames.Dispatcher,
+            RolePermissions.For(RoleNames.Dispatcher).Where(p => p != Permissions.ArrestRead && p != Permissions.CitationRead).ToArray());
+        using var theirSupervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, withoutRecords));
+        using var withoutArrestRead = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Dispatcher, withoutRecords));
+        foreach (var (record, recordId) in new[] { ("arrests", await CreateArrestAsync(theirSupervisor)), ("citations", await CreateCitationAsync(theirSupervisor)) })
+        {
+            Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(
+                await withoutArrestRead.GetAsync($"/api/v1/{record}/{recordId}/nibrs"), HttpStatusCode.Forbidden)));
+        }
+
         // Nothing was written.
         var view = await NibrsAsync(supervisor, id);
         Assert.Equal(JsonValueKind.Null, view.GetProperty("administrative").GetProperty("cargoTheft").ValueKind);
@@ -698,6 +711,18 @@ public sealed class NibrsApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         var noType = await Problem.ReadAsync(await officer.PutAsync($"{nibrs}/victims/{victim}", new { details = new { } }), HttpStatusCode.BadRequest);
         Assert.True(noType.GetProperty("errors").TryGetProperty("Details.VictimType", out _), noType.GetRawText());
 
+        // An empty list entry, which the page never sends, is a 400 too, not a server error.
+        foreach (var (url, body) in new (string, object)[]
+                 {
+                     ($"{nibrs}/victims", new { victimType = "I", offenseCodes = new string?[] { null } }),
+                     ($"{nibrs}/victims", new { victimType = "I", offenseCodes = new[] { "120" }, relationships = new object?[] { null } }),
+                     ($"{nibrs}/victims", new { victimType = "I", offenseCodes = new[] { "120" }, relationships = new[] { new { offenderSequenceNumber = 1, code = (string?)null } } }),
+                     ($"{nibrs}/offenses", new { offenseCode = "13A", details = new { weapons = new object?[] { null } } }),
+                 })
+        {
+            Assert.Equal("validation", Problem.Code(await Problem.ReadAsync(await officer.PostAsync(url, body), HttpStatusCode.BadRequest)));
+        }
+
         // A child the route names that is not on the incident is a 404, the empty id included (the saves read it as "add").
         foreach (var (method, url, body) in SegmentRoutes(id).Where(r => r.Method != HttpMethod.Post)
                      .Concat(new (HttpMethod, string, object?)[]
@@ -875,9 +900,10 @@ public sealed class NibrsApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         Assert.Equal(HttpStatusCode.NoContent, (await holder.PutAsync($"/api/v1/citations/{citation}/nibrs", new { arrestOffenseCode = "90C", age = "36", sex = "M" })).StatusCode);
         Assert.Equal("90C", (await ArresteeAsync(holder, "citations", citation)).GetProperty("details").GetProperty("arrestOffenseCode").GetString());
 
-        // What the FBI could never accept is refused: a type of arrest on a citation, an unknown sex.
+        // What the FBI could never accept is refused: a type of arrest on a citation, an unknown sex; and an empty weapon entry.
         Assert.Equal(HttpStatusCode.BadRequest, (await holder.PutAsync($"/api/v1/citations/{citation}/nibrs", new { typeOfArrest = "O" })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await holder.PutAsync($"/api/v1/arrests/{arrest}/nibrs", new { sex = "Q" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await holder.PutAsync($"/api/v1/arrests/{arrest}/nibrs", new { armedWith = new object?[] { null } })).StatusCode);
 
         // The link flag: the arrest's incident, then one that is not linked (404), then no answer at all (400).
         Assert.Equal(HttpStatusCode.NoContent, (await holder.PutAsync($"/api/v1/arrests/{arrest}/nibrs/links/{incident}", new { reportAsArrestee = false })).StatusCode);
@@ -886,6 +912,13 @@ public sealed class NibrsApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
             Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(await holder.PutAsync(url, new { reportAsArrestee = true }), HttpStatusCode.NotFound)));
         var noAnswer = await Problem.ReadAsync(await holder.PutAsync($"/api/v1/arrests/{arrest}/nibrs/links/{incident}", new { }), HttpStatusCode.BadRequest);
         Assert.True(noAnswer.GetProperty("errors").TryGetProperty("reportAsArrestee", out _), noAnswer.GetRawText());
+        Assert.False((await ArresteeAsync(holder, "arrests", arrest)).GetProperty("incidents")[0].GetProperty("reportAsArrestee").GetBoolean());
+
+        // The citation's flag once it is linked.
+        await host.SendAsAsync(holderAccount, new LinkCitationToIncidentCommand(citation, incident));
+        Assert.True((await ArresteeAsync(holder, "citations", citation)).GetProperty("incidents")[0].GetProperty("reportAsArrestee").GetBoolean());
+        Assert.Equal(HttpStatusCode.NoContent, (await holder.PutAsync($"/api/v1/citations/{citation}/nibrs/links/{incident}", new { reportAsArrestee = false })).StatusCode);
+        Assert.False((await ArresteeAsync(holder, "citations", citation)).GetProperty("incidents")[0].GetProperty("reportAsArrestee").GetBoolean());
 
         // Opened, the arrest takes its editor's lock, and anyone else is refused with the holder named.
         await JsonAsync(await holder.PostAsync($"/api/v1/arrests/{arrest}/open"));
@@ -925,6 +958,25 @@ public sealed class NibrsApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
     }
 
     [Fact]
+    public async Task TheLinkFlag_OfAnIncidentTheCallerMayNotRead_IsNotFound()
+    {
+        // An agency whose Officer role writes arrests but does not read incidents.
+        var agency = Guid.NewGuid();
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Officer,
+            RolePermissions.For(RoleNames.Officer).Where(p => p != Permissions.IncidentRead).ToArray());
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
+        using var withoutIncidents = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var incident = await CreateIncidentAsync(supervisor, "An incident out of the officer's reach");
+        var arrest = await CreateArrestAsync(supervisor, incidentId: incident);
+
+        var problem = await Problem.ReadAsync(
+            await withoutIncidents.PutAsync($"/api/v1/arrests/{arrest}/nibrs/links/{incident}", new { reportAsArrestee = false }), HttpStatusCode.NotFound);
+        Assert.Equal("not-found", Problem.Code(problem));
+        Assert.Equal("The arrest is not linked to that incident.", problem.GetProperty("detail").GetString());
+        Assert.True((await ArresteeAsync(supervisor, "arrests", arrest)).GetProperty("incidents")[0].GetProperty("reportAsArrestee").GetBoolean());
+    }
+
+    [Fact]
     public async Task AnArrestsBlankDescriptors_AreFilledOnlyForAReaderOfNames()
     {
         // An agency whose Officer role writes arrests but does not read names.
@@ -944,6 +996,16 @@ public sealed class NibrsApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         Assert.Equal(HttpStatusCode.NoContent, (await withoutNames.PutAsync($"/api/v1/arrests/{arrest}/nibrs", blank)).StatusCode);
         Assert.Equal(JsonValueKind.Null, (await ArresteeAsync(supervisor, "arrests", arrest)).GetProperty("details").GetProperty("age").ValueKind);
 
+        // Nor does the arrest's own save, which keeps the NIBRS fields in step with the record.
+        var nameId = born.GetProperty("name").GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.NoContent, (await withoutNames.PostAsync($"/api/v1/arrests/{arrest}/lock")).StatusCode);
+        var saved = await withoutNames.PutAsync($"/api/v1/arrests/{arrest}", new { nameId, arrestedAt = "2026-11-20T15:00:00" });
+        Assert.True(saved.IsSuccessStatusCode, $"{(int)saved.StatusCode} {await saved.Content.ReadAsStringAsync()}");
+        Assert.Equal(HttpStatusCode.NoContent, (await withoutNames.DeleteAsync($"/api/v1/arrests/{arrest}/lock")).StatusCode);
+        var afterSave = (await ArresteeAsync(supervisor, "arrests", arrest)).GetProperty("details");
+        Assert.Equal(JsonValueKind.Null, afterSave.GetProperty("age").ValueKind);
+        Assert.Equal(JsonValueKind.Null, afterSave.GetProperty("ethnicity").ValueKind);
+
         Assert.Equal(HttpStatusCode.NoContent, (await supervisor.PutAsync($"/api/v1/arrests/{arrest}/nibrs", blank)).StatusCode);
         Assert.Equal("41", (await ArresteeAsync(supervisor, "arrests", arrest)).GetProperty("details").GetProperty("age").GetString());
     }
@@ -959,6 +1021,12 @@ public sealed class NibrsApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         var status = (await ArresteeAsync(records, "arrests", arrest)).GetProperty("reportStatus");
         Assert.Equal("GroupBArrest", status.GetProperty("reportType").GetString());
         var fingerprint = status.GetProperty("currentFingerprint").GetString()!;
+
+        // The fingerprint goes only to a holder of nibrs.report; an officer sees the status without it.
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        var officerStatus = (await ArresteeAsync(officer, "arrests", arrest)).GetProperty("reportStatus");
+        Assert.Equal("GroupBArrest", officerStatus.GetProperty("reportType").GetString());
+        Assert.Equal(JsonValueKind.Null, officerStatus.GetProperty("currentFingerprint").ValueKind);
 
         // A fingerprint that is not the one shown is a 409 and records nothing; the one shown is recorded.
         Assert.Equal("concurrency", Problem.Code(await Problem.ReadAsync(

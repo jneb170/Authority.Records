@@ -34,6 +34,15 @@ public sealed class SaveIncidentVictimValidator : AbstractValidator<SaveIncident
         RuleFor(x => x.Details.VictimType)
             .Must(NibrsCodes.VictimType.Contains).WithMessage("Choose the type of victim.")
             .When(x => x.Details is not null);
+        When(x => x.Details is not null, () =>
+        {
+            RuleFor(x => x.Details.OffenseCodes).Must(NibrsListShape.HasNoNull).WithMessage(NibrsListShape.Message);
+            RuleFor(x => x.Details.Circumstances).Must(NibrsListShape.HasNoNull).WithMessage(NibrsListShape.Message);
+            RuleFor(x => x.Details.Injuries).Must(NibrsListShape.HasNoNull).WithMessage(NibrsListShape.Message);
+            RuleFor(x => x.Details.Relationships).Must(NibrsListShape.HasNoNull).WithMessage(NibrsListShape.Message);
+            RuleForEach(x => x.Details.Relationships).Must(r => r is null || !string.IsNullOrWhiteSpace(r.Code))
+                .WithMessage("Choose the victim's relationship to the offender (DE 35).");
+        });
     }
 }
 

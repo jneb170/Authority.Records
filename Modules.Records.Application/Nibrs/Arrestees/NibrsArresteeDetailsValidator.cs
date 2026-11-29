@@ -28,7 +28,7 @@ public sealed class NibrsArresteeDetailsValidator : AbstractValidator<NibrsArres
             .WithMessage("Choose a current NIBRS offense code for the arrest offense (DE 45).");
         RuleFor(x => x.ArmedWith).NotNull().Must(w => w.Count <= 2)
             .WithMessage("Enter at most two weapons the arrestee was armed with (DE 46).");
-        RuleForEach(x => x.ArmedWith).Must(w => NibrsCodes.ArresteeArmedWith.Contains(Code(w.Code)))
+        RuleForEach(x => x.ArmedWith).Must(w => w is not null && NibrsCodes.ArresteeArmedWith.Contains(Code(w.Code)))
             .WithMessage("Choose what the arrestee was armed with from the DE 46 list.");
         RuleFor(x => x.Age).Must(a => Blank(a) || NibrsAge.TryParse(a!.Trim(), allowInfantCodes: false, out _, out _))
             .WithMessage("The age (DE 47) is 01 to 98, 99 for over 98, 00 when unknown, or a range such as 2530.");
