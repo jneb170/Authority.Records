@@ -135,6 +135,12 @@ public static class Permissions
     /// delete (1.15 will add sending files). Every record it touches also needs that record's read permission.
     /// </summary>
     public const string NibrsReport = "nibrs.report";
+    // Restricted records (roadmap 1.3, D11, D16): who sees a record carrying a restriction without taking part in it.
+    // Who qualifies through their part in a record (author, contributor, investigator, task assignee) is fixed in code.
+    /// <summary>See juvenile records (Texas: Family Code 58.008): a subject was under the juvenile age at the conduct.</summary>
+    public const string RestrictedJuvenile = "restricted.juvenile";
+    /// <summary>See records marked Sensitive by a person (PR 4c applies the mark).</summary>
+    public const string RestrictedSensitive = "restricted.sensitive";
 
     // Cases (follow-up investigations)
     public const string CaseRead = "case.read";
@@ -206,6 +212,7 @@ public static class Permissions
         ReleaseRead, ReleaseWrite, ReleasePrepare, ReleaseIssue,
         CourtOrderRead, CourtOrderWrite, CourtOrderConfirm, CourtOrderCarryOut,
         NibrsReport,
+        RestrictedJuvenile, RestrictedSensitive,
         CaseRead, CaseWork, CaseSupervise,
         ChargeRead, ChargeSeed, PicklistRead, ConfigRead,
         AdminCharges, AdminPicklists, AdminCodeTables, AdminConfig, AdminNameIndex, AdminMaintenance, AdminUsers, AdminAgencies, AdminRoles, AdminOrg,

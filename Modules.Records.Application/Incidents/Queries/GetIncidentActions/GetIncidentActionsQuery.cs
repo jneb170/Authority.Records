@@ -60,7 +60,9 @@ public sealed class GetIncidentActionsHandler(
 {
     public async Task<IncidentActionsDto?> Handle(GetIncidentActionsQuery request, CancellationToken cancellationToken)
     {
-        // As the incident's own read finds it: visible to the caller, and still found once deleted.
+        // As the incident's own read finds it: visible to the caller. A deleted incident is there only for a caller who
+        // may see deleted incidents (roadmap 1.3, D30: incident.delete beside incident.read), who alone may restore it;
+        // for anyone else its actions are not found, as the incident is on every other route.
         var incident = await db.Incidents.AsNoTracking()
             .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
             .WhereVisibleTo(db.Access)
@@ -72,7 +74,7 @@ public sealed class GetIncidentActionsHandler(
         Task<RecordActionDto> Check<TRequest>(TRequest command) where TRequest : IRequest =>
             TransitionChecks.CheckAsync(services, currentUser, command, cancellationToken);
 
-        // A deleted incident's commands do not find it: only its restore is asked.
+        // A deleted incident's commands do not find it: only its restore is asked, of a caller who may see it.
         if (incident.IsDeleted)
         {
             var deleted = RecordActionDto.No(RecordActionDto.DeletedCode, "This incident is deleted. Restore it first.");

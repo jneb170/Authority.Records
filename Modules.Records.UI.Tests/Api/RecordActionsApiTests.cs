@@ -124,9 +124,13 @@ public sealed class RecordActionsApiTests(ApiTestHost host) : IClassFixture<ApiT
         // Its commands answer that it is not found, which is why the actions say why instead.
         Assert.Equal(HttpStatusCode.NotFound, (await supervisor.PostAsync($"{path}/open")).StatusCode);
 
-        var officers = await ActionsAsync(officer, path);
-        Assert.Equal("forbidden", officers["restore"].Code);
+        // To a reader who may not see deleted incidents (roadmap 1.3, D30), a deleted incident is not there: its actions
+        // are not found, as the incident is. The restore itself is refused by its permission before any record is looked
+        // up, so that answer says nothing about the incident.
+        Assert.Equal(HttpStatusCode.NotFound, (await officer.GetAsync(path)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await officer.GetAsync($"{path}/actions")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await officer.PostAsync($"{path}/restore")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await officer.PostAsync($"/api/v1/incidents/{Guid.NewGuid()}/restore")).StatusCode);
 
         var restored = await supervisor.PostAsync($"{path}/restore");
         Assert.True(restored.IsSuccessStatusCode, await restored.Content.ReadAsStringAsync());

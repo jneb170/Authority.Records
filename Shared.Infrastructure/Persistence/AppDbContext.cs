@@ -139,6 +139,15 @@ public class AppDbContext : DbContext, IApplicationDbContext
 
     public DbSet<IncidentContributor> IncidentContributors => Set<IncidentContributor>();
 
+    // Never AsNoTracking here: these sets are read inside other queries' WHERE, and EF Core applies AsNoTracking found
+    // anywhere in a query to the whole query, so a command's tracked record would stop being saved.
+
+    /// <inheritdoc />
+    public IQueryable<RestrictedRecord> RestrictedRecords => Set<RestrictedRecord>();
+
+    /// <inheritdoc />
+    public IQueryable<RecordAccessGrant> RecordAccessGrants => Set<RecordAccessGrant>();
+
     public DbSet<PicklistItem> PicklistItems => Set<PicklistItem>();
     public DbSet<PicklistSetting> PicklistSettings => Set<PicklistSetting>();
 
@@ -231,7 +240,48 @@ public class AppDbContext : DbContext, IApplicationDbContext
     /// The current user's access to the agency's records. A context built without an access provider (design time,
     /// hand-built test contexts) sees every record type of the tenant's agency; the request guard still applies.
     /// </summary>
-    public RecordAccess Access => _recordAccess?.Current ?? RecordAccess.AllOf(SafeAgencyId());
+    public RecordAccess Access => (_recordAccess?.Current ?? RecordAccess.AllOf(SafeAgencyId()))
+        .WithRestrictionSources(Set<RestrictedRecord>(), Set<RecordAccessGrant>());
+
+    // ---- The Visibility filter's inputs (roadmap 1.3, D18, D19), read by EF Core on each query ----
+    //
+    // EF Core evaluates all three before every query on a filtered type, whatever the first one answers. So none of them
+    // may ask for the user in system mode: the outbox processor, a hosted service, has no signed-in user to ask for, and
+    // the Blazor user context throws there, which failed every delivery it made of an incident's events.
+
+    /// <summary>True in system mode, or for a user who qualifies for every restriction: the filter then lets every row through.</summary>
+    public bool VisibilityOff => SystemAccess.IsActive || _recordAccess is null || VisibilityAccess().QualifiesForEveryRestriction;
+
+    /// <summary>The restriction bits the current user does not qualify for.</summary>
+    public int VisibilityUnqualified => SystemAccess.IsActive || _recordAccess is null ? 0 : VisibilityAccess().UnqualifiedRestrictions;
+
+    /// <summary>The current user, whose grants let them see a restricted record; <see cref="Guid.Empty"/> takes part in nothing.</summary>
+    public Guid VisibilityUserId => SystemAccess.IsActive || _recordAccess is null ? Guid.Empty : VisibilityAccess().UserId;
+
+    /// <summary>
+    /// The current user's access, or, when it cannot be read (no user in scope, outside system mode), one that qualifies
+    /// for nothing and took part in nothing: such work sees no restricted record (D19, deny), and does not fail.
+    /// </summary>
+    private RecordAccess VisibilityAccess()
+    {
+        try
+        {
+            return _recordAccess!.Current;
+        }
+        catch (InvalidOperationException)
+        {
+            return NoAccess;
+        }
+    }
+
+    private static readonly RecordAccess NoAccess = RecordAccess.For(Guid.Empty, Guid.Empty, static _ => false);
+
+    /// <summary>
+    /// What the saving user may see, for the restriction stamper's contributor grants; null when no user is saving or the
+    /// context has no access provider. Never asked for in a save with no user (a projection the outbox delivers).
+    /// </summary>
+    private RecordAccess? SavingUsersAccess(Guid? userId) =>
+        userId is null || userId == Guid.Empty || _recordAccess is null ? null : VisibilityAccess();
 
     private Guid SafeAgencyId()
     {
@@ -265,6 +315,9 @@ public class AppDbContext : DbContext, IApplicationDbContext
         _organization = organization;
         _immediateDispatchTimeout = ImmediateDispatchTimeoutOrDefault(maintenanceOptions?.Value);
     }
+
+    /// <summary>Saves what the restriction stamper added, without the persistence layer's own steps (roadmap 1.3).</summary>
+    internal Task<int> SaveStampsAsync(CancellationToken cancellationToken) => base.SaveChangesAsync(cancellationToken);
 
     public override int SaveChanges()
     {
@@ -364,7 +417,10 @@ public class AppDbContext : DbContext, IApplicationDbContext
                     tenantId.Value,
                     actorUserId,
                     actorDisplayNames,
-                    ResolveAuditAgencyId(aggregate, actorAgencyId)));
+                    // An event about one agency's records raised by a jurisdiction-wide aggregate names its agency (D35).
+                    domainEvent is IAgencyAuditedDomainEvent agencyEvent
+                        ? agencyEvent.AgencyId
+                        : ResolveAuditAgencyId(aggregate, actorAgencyId)));
             }
         }
 
@@ -382,8 +438,33 @@ public class AppDbContext : DbContext, IApplicationDbContext
         // the request it was written in, so its access row and its change rows can be read together.
         var changeRowsAdded = StampChangeRows();
 
-        // EF Core handles the transaction automatically for SaveChangesAsync
-        var result = await base.SaveChangesAsync(cancellationToken);
+        // Roadmap 1.3 (D14): restrictions and access grants are written in the save's own transaction, so no record is
+        // committed visible when it should be restricted. A save that touches none of their inputs needs no transaction
+        // of its own; one inside the caller's transaction joins it.
+        var restrictionsTouched = RecordRestrictionStamper.Collect(this, TryGetCurrentUserId() is not null);
+        var ownTransaction = restrictionsTouched.Any && Database.CurrentTransaction is null
+            ? await Database.BeginTransactionAsync(cancellationToken)
+            : null;
+        int result;
+        try
+        {
+            result = await base.SaveChangesAsync(cancellationToken);
+            // Once the write has happened the caller's token no longer stops it (as for the dispatch below): the
+            // restrictions and the commit complete it.
+            if (restrictionsTouched.Any)
+            {
+                var savingUserId = TryGetCurrentUserId();
+                await RecordRestrictionStamper.ApplyAsync(
+                    this, restrictionsTouched, savingUserId, SavingUsersAccess(savingUserId), base.SaveChangesAsync, CancellationToken.None);
+            }
+            if (ownTransaction is not null)
+                await ownTransaction.CommitAsync(CancellationToken.None);
+        }
+        finally
+        {
+            if (ownTransaction is not null)
+                await ownTransaction.DisposeAsync();
+        }
 
         // A successful command that recorded its change needs no second, access row (D5).
         if (changeRowsAdded)
@@ -465,6 +546,8 @@ public class AppDbContext : DbContext, IApplicationDbContext
     /// </returns>
     private async Task<IReadOnlyList<int>> DispatchCommittedEventsAsync(IReadOnlyList<IDomainEvent> domainEvents, Guid? tenantId)
     {
+        // Projections keep every record's read model, restricted ones included (roadmap 1.3, D19).
+        using var system = SystemAccess.Begin();
         var delivered = new List<int>(domainEvents.Count);
         for (var i = 0; i < domainEvents.Count; i++)
         {
@@ -829,6 +912,8 @@ public class AppDbContext : DbContext, IApplicationDbContext
 
         ApplyJurisdictionConfiguration(modelBuilder);
 
+        ApplyVisibilityFilters(modelBuilder);
+
         // Automatically apply all IEntityTypeConfiguration
         // These should be defined in the same assembly as AppDbContext and
         //  implement IEntityTypeConfiguration<T> for each entity type.
@@ -1036,6 +1121,27 @@ public class AppDbContext : DbContext, IApplicationDbContext
                     Expression.Lambda(Expression.OrElse(unscoped, agencyMatch), e));
             }
         }
+    }
+
+    /// <summary>
+    /// The Visibility filter (roadmap 1.3, D18): an incident, arrest or citation carrying a restriction the user does not
+    /// qualify for, and that they took no part in, is not found; a case follows its incident. The same test as
+    /// <c>WhereVisibleTo</c> applies on the read models. Off only in system mode (D19).
+    /// </summary>
+    private void ApplyVisibilityFilters(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<Incident>().HasQueryFilter(QueryFilterNames.Visibility, e => VisibilityOff
+            || !Set<RestrictedRecord>().Any(r => r.RecordId == e.Id && (r.Restrictions & VisibilityUnqualified) != 0)
+            || Set<RecordAccessGrant>().Any(g => g.RecordId == e.Id && g.UserId == VisibilityUserId));
+        modelBuilder.Entity<Arrest>().HasQueryFilter(QueryFilterNames.Visibility, e => VisibilityOff
+            || !Set<RestrictedRecord>().Any(r => r.RecordId == e.Id && (r.Restrictions & VisibilityUnqualified) != 0)
+            || Set<RecordAccessGrant>().Any(g => g.RecordId == e.Id && g.UserId == VisibilityUserId));
+        modelBuilder.Entity<Citation>().HasQueryFilter(QueryFilterNames.Visibility, e => VisibilityOff
+            || !Set<RestrictedRecord>().Any(r => r.RecordId == e.Id && (r.Restrictions & VisibilityUnqualified) != 0)
+            || Set<RecordAccessGrant>().Any(g => g.RecordId == e.Id && g.UserId == VisibilityUserId));
+        modelBuilder.Entity<Case>().HasQueryFilter(QueryFilterNames.Visibility, e => VisibilityOff
+            || !Set<RestrictedRecord>().Any(r => r.RecordId == e.IncidentId && (r.Restrictions & VisibilityUnqualified) != 0)
+            || Set<RecordAccessGrant>().Any(g => g.RecordId == e.IncidentId && g.UserId == VisibilityUserId));
     }
 
     private void ApplyJurisdictionConfiguration(ModelBuilder modelBuilder)

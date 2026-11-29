@@ -242,9 +242,12 @@ internal static class CourtOrderRules
 
     /// <summary>
     /// The number of a record the caller may put on an order: one of the caller's agency (a name record: of the shared
-    /// index) whose type the caller can read, soft-deleted records included, because an order reaches those too (D8).
-    /// Any other is not found, with one message for every type, so the register cannot be used to learn that a record
-    /// exists (a write that touches a record needs its read permission, rule book).
+    /// index) whose type the caller can read and whose restrictions let them (1.3: the Visibility filter stays on, for a
+    /// case through its incident), soft-deleted records included, because an order reaches those too (D8): carrying out
+    /// a court order is a duty that outlives the record's deletion, so the deleted-record rule alone is lifted
+    /// (<c>WhereReadableDeletedOrNot</c>), and only the record's number is taken. Any other is not found, with one
+    /// message for every type, so the register cannot be used to learn that a record exists (a write that touches a
+    /// record needs its read permission, rule book).
     /// </summary>
     public static async Task<long?> RecordNumberAsync(
         IApplicationDbContext db, RecordAccess access, string recordType, Guid recordId, CancellationToken cancellationToken)
@@ -252,11 +255,11 @@ internal static class CourtOrderRules
         string[] softDelete = [QueryFilterNames.SoftDelete];
         (bool Found, long? Number) found = recordType switch
         {
-            CourtOrders.ArrestRecord => Row(await db.Arrests.AsNoTracking().IgnoreQueryFilters(softDelete).WhereVisibleTo(access)
+            CourtOrders.ArrestRecord => Row(await db.Arrests.AsNoTracking().WhereReadableDeletedOrNot(access)
                 .Where(x => x.Id == recordId).Select(x => (long?)x.RecordNumber).ToListAsync(cancellationToken)),
-            CourtOrders.CitationRecord => Row(await db.Citations.AsNoTracking().IgnoreQueryFilters(softDelete).WhereVisibleTo(access)
+            CourtOrders.CitationRecord => Row(await db.Citations.AsNoTracking().WhereReadableDeletedOrNot(access)
                 .Where(x => x.Id == recordId).Select(x => (long?)x.RecordNumber).ToListAsync(cancellationToken)),
-            CourtOrders.IncidentRecord => Row(await db.Incidents.AsNoTracking().IgnoreQueryFilters(softDelete).WhereVisibleTo(access)
+            CourtOrders.IncidentRecord => Row(await db.Incidents.AsNoTracking().WhereReadableDeletedOrNot(access)
                 .Where(x => x.Id == recordId).Select(x => (long?)x.RecordNumber).ToListAsync(cancellationToken)),
             // A case has no number of its own; it is shown by its incident's.
             CourtOrders.CaseRecord => access.CanReadCases && access.AgencyId != Guid.Empty
@@ -330,11 +333,11 @@ internal static class CourtOrderRules
             var ids = group.Select(l => l.RecordId).Distinct().ToList();
             List<Guid> found = group.Key switch
             {
-                CourtOrders.ArrestRecord => await db.Arrests.AsNoTracking().IgnoreQueryFilters(softDelete).WhereVisibleTo(access)
+                CourtOrders.ArrestRecord => await db.Arrests.AsNoTracking().WhereReadableDeletedOrNot(access)
                     .Where(x => ids.Contains(x.Id)).Select(x => x.Id).ToListAsync(cancellationToken),
-                CourtOrders.CitationRecord => await db.Citations.AsNoTracking().IgnoreQueryFilters(softDelete).WhereVisibleTo(access)
+                CourtOrders.CitationRecord => await db.Citations.AsNoTracking().WhereReadableDeletedOrNot(access)
                     .Where(x => ids.Contains(x.Id)).Select(x => x.Id).ToListAsync(cancellationToken),
-                CourtOrders.IncidentRecord => await db.Incidents.AsNoTracking().IgnoreQueryFilters(softDelete).WhereVisibleTo(access)
+                CourtOrders.IncidentRecord => await db.Incidents.AsNoTracking().WhereReadableDeletedOrNot(access)
                     .Where(x => ids.Contains(x.Id)).Select(x => x.Id).ToListAsync(cancellationToken),
                 CourtOrders.CaseRecord when access.CanReadCases && access.AgencyId != Guid.Empty =>
                     await db.Cases.AsNoTracking().IgnoreQueryFilters(softDelete)

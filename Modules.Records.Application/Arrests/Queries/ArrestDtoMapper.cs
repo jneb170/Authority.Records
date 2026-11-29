@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Entities;
@@ -47,11 +48,14 @@ internal static class ArrestDtoMapper
             : new Dictionary<Guid, NameReadModel>();
 
         // The primary incident's number only for a reader who can read incidents (roadmap 1.3), so an agency with
-        // the incidents module switched off does not see them on its arrests.
+        // the incidents module switched off does not see them on its arrests; a deleted one only for a reader who may
+        // see deleted incidents (D30), and a restricted one only for a reader the restriction allows (D17): the arrest
+        // keeps the link, and this reader is shown neither the incident's number nor its id.
         var canReadIncidents = dbContext.Access.CanReadIncidents;
         var incidents = incidentIds.Count > 0 && canReadIncidents
             ? await dbContext.IncidentReadModels
                 .AsNoTracking()
+                .WhereVisibleTo(dbContext.Access)
                 .Where(i => incidentIds.Contains(i.Id))
                 .ToDictionaryAsync(i => i.Id, cancellationToken)
             : new Dictionary<Guid, IncidentReadModel>();
@@ -87,8 +91,12 @@ internal static class ArrestDtoMapper
                     primaryIncidentNum: incident?.IncidentNum,
                     atTimeOfName: atTimeOfName)
                     with { IsFinalized = finalized.Contains(a.Id) };
-                // Nor that there is one: the saves keep the arrest's primary incident for such a reader.
-                return canReadIncidents ? dto : dto with { PrimaryIncidentId = null };
+                // Nor that there is one: the saves keep the arrest's primary incident for such a reader. The same for a
+                // primary incident this reader may not see, restricted (D17) or deleted (D30): its id would say that there
+                // is one and which, so it is withheld with the number, and a save that sends none keeps it.
+                return canReadIncidents && (a.PrimaryIncidentId is null || incident is not null)
+                    ? dto
+                    : dto with { PrimaryIncidentId = null };
             })
             .ToList();
     }

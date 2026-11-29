@@ -67,6 +67,9 @@ public static class PermissionCatalog
         new(Permissions.CourtOrderCarryOut, "Court orders", "Carry out a confirmed court order; removed records cannot be brought back"),
         new(Permissions.NibrsReport, "On every record", "Record that the state accepted or deleted a NIBRS report, and see the NIBRS work queue"),
 
+        new(Permissions.RestrictedJuvenile, "Restricted records", "See juvenile records you did not take part in; each open is logged"),
+        new(Permissions.RestrictedSensitive, "Restricted records", "See records marked Sensitive that you did not take part in; each open is logged"),
+
         new(Permissions.CaseRead, "Cases", "View cases"),
         new(Permissions.CaseWork, "Cases", "Work a case: activity, tasks, closure and suspension requests, prosecutor filings"),
         new(Permissions.CaseSupervise, "Cases", "Open, screen and assign cases, approve closure and suspension, see the caseload"),

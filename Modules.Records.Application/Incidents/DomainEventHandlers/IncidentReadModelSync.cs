@@ -28,9 +28,10 @@ internal static class IncidentReadModelSync
             if (incident is null)
                 return (null, null);
 
-            // The counts are the links as they stand, as the rebuild counts them, never a running increment.
-            var arrestCount = await db.IncidentArrestLinks.CountAsync(l => l.IncidentId == incidentId, ct);
-            var citationCount = await db.IncidentCitationLinks.CountAsync(l => l.IncidentId == incidentId, ct);
+            // The counts are the links as they stand, as the rebuild counts them, never a running increment; a deleted
+            // arrest or citation keeps its link and is not counted (roadmap 1.3, D30).
+            var arrestCount = await LiveIncidentLinks.Arrests(db).CountAsync(l => l.IncidentId == incidentId, ct);
+            var citationCount = await LiveIncidentLinks.Citations(db).CountAsync(l => l.IncidentId == incidentId, ct);
 
             var readModel = await db.IncidentReadModels.FirstOrDefaultAsync(r => r.Id == incidentId, ct);
             if (readModel is null)
@@ -56,8 +57,10 @@ internal static class IncidentReadModelSync
             return new IncidentRowRevision(
                 incident.Version,
                 incident.ContentVersion,
-                await db.IncidentArrestLinks.CountAsync(l => l.IncidentId == incidentId, ct),
-                await db.IncidentCitationLinks.CountAsync(l => l.IncidentId == incidentId, ct));
+                // Counted as the row was written: live arrests and citations (D30). Counting every link here would never
+                // match the row of an incident with a deleted arrest, and the sync would run until it gave up.
+                await LiveIncidentLinks.Arrests(db).CountAsync(l => l.IncidentId == incidentId, ct),
+                await LiveIncidentLinks.Citations(db).CountAsync(l => l.IncidentId == incidentId, ct));
         },
         cancellationToken);
 }

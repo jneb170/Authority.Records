@@ -214,13 +214,18 @@ public sealed class UserManagementService(
         var callerRoles = await GetCallerStoredRolesAsync(accounts);
         using var scope = serviceScopeFactory.CreateScope();
         var rolePermissions = scope.ServiceProvider.GetRequiredService<IAgencyRolePermissions>();
-        return UserRoleAssignmentRule.RefusesAccountTakeover(rolePermissions, callerRoles.Contains, callerAgencies, targetRoles, targetAgencies)
-            ? IdentityResult.Failed(new IdentityError
+        if (UserRoleAssignmentRule.RefusesAccountTakeover(rolePermissions, callerRoles.Contains, callerAgencies, targetRoles, targetAgencies))
+            return IdentityResult.Failed(new IdentityError
             {
                 Code = UserRoleAssignmentRule.AccountTakeoverCode,
                 Description = UserRoleAssignmentRule.AccountTakeover,
-            })
-            : null;
+            });
+
+        // The takeover rule leaves restricted access out, as giving a role does (D27): the administrator who resets a
+        // supervisor's password need not see juvenile records. But the reset lets them sign in as someone who does, so
+        // under D27's Warn mode it is recorded as a grant is, before the reset, and refused when it cannot be recorded.
+        var held = targetAgencies.SelectMany(agencyId => targetRoles.Select(role => (role, agencyId))).ToList();
+        return await AuditRestrictedAccessGivenAsync(accounts, user.Id, held, signInReset: true);
     }
 
     /// <summary>
@@ -252,7 +257,11 @@ public sealed class UserManagementService(
     /// D27's default mode, Warn, so the row is the control, and it is written before anything is saved. If it cannot be
     /// written the grant is refused, as a read is when its row cannot be (roadmap 1.4, D9).
     /// </summary>
-    private async Task<IdentityResult?> AuditRestrictedAccessGivenAsync(AccountsContextLease accounts, string targetUserId, IReadOnlyCollection<(string Role, Guid AgencyId)> grants)
+    /// <param name="signInReset">The roles are ones the user already holds and the caller is resetting their sign-in
+    /// (password, authenticator app, or the email a reset goes to), which lets the caller act with that access: the same
+    /// row, saying so.</param>
+    private async Task<IdentityResult?> AuditRestrictedAccessGivenAsync(
+        AccountsContextLease accounts, string targetUserId, IReadOnlyCollection<(string Role, Guid AgencyId)> grants, bool signInReset = false)
     {
         if (grants.Count == 0)
             return null;
@@ -282,7 +291,7 @@ public sealed class UserManagementService(
                 {
                     Category = AuditCategories.Account,
                     ActionType = UserRoleAssignmentRule.RestrictedAccessGivenAction,
-                    EventType = "UserRoleAssigned",
+                    EventType = signInReset ? "UserSignInReset" : "UserRoleAssigned",
                     Outcome = AuditOutcomes.Succeeded,
                     Severity = "Warning",
                     OccurredOnUtc = DateTime.UtcNow,
@@ -292,11 +301,14 @@ public sealed class UserManagementService(
                     Source = origin.Source,
                     ClientAddress = origin.ClientAddress,
                     SessionId = origin.SessionId,
-                    RequestName = "UserManagement.AssignRoles",
+                    RequestName = signInReset ? "UserManagement.ResetSignIn" : "UserManagement.AssignRoles",
                     // Joined to the administration call that gave the role, as its Account rows are (roadmap 1.4).
                     CorrelationId = AccountAuditContext.Current?.CorrelationId,
-                    Message = $"Role {string.Join(", ", roles)} given with restricted access the administrator does not hold "
-                              + $"({string.Join(", ", permissions)}), under D27's Warn mode.",
+                    Message = signInReset
+                        ? $"Sign-in reset for a user whose role {string.Join(", ", roles)} holds restricted access the administrator "
+                          + $"does not hold ({string.Join(", ", permissions)}), under D27's Warn mode."
+                        : $"Role {string.Join(", ", roles)} given with restricted access the administrator does not hold "
+                          + $"({string.Join(", ", permissions)}), under D27's Warn mode.",
                     Payload = System.Text.Json.JsonSerializer.Serialize(new { targetUserId, roles, permissions }),
                 }, CancellationToken.None);
             }
@@ -307,7 +319,9 @@ public sealed class UserManagementService(
             return IdentityResult.Failed(new IdentityError
             {
                 Code = UserRoleAssignmentRule.AuditUnavailableCode,
-                Description = "The audit trail could not record this grant of restricted access, so it was not made. Try again.",
+                Description = signInReset
+                    ? "The audit trail could not record this reset of a user who holds restricted access, so it was not made. Try again."
+                    : "The audit trail could not record this grant of restricted access, so it was not made. Try again.",
             });
         }
         return null;

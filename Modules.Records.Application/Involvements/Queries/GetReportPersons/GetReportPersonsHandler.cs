@@ -40,7 +40,9 @@ public sealed class GetReportPersonsHandler : IRequestHandler<GetReportPersonsQu
 
         // The report keeps its people even when a name record is deleted (as a duplicate, say):
         // it has its own copy of each, and its numbers ("Victim 1") are never reused, so dropping
-        // one would leave a gap. Deleted names are read past the soft-delete filter and marked.
+        // one would leave a gap. Deleted names are read past the soft-delete filter and marked; the deleted
+        // record's number goes only to a reader who may see deleted names (roadmap 1.3, D30).
+        var canSeeDeletedNames = _dbContext.Access.CanSeeDeletedNames;
         var nameIds = involvements.Select(x => x.NameId).Distinct().ToList();
         var names = nameIds.Count == 0
             ? new Dictionary<Guid, Name>()
@@ -80,17 +82,18 @@ public sealed class GetReportPersonsHandler : IRequestHandler<GetReportPersonsQu
                 var differs = canReadNames && !name.IsDeleted
                     && (x.Snapshot is null
                         || !x.Snapshot.HasSameValuesAs(ReportPersonSnapshot.Of(name, addresses.GetValueOrDefault(name.Id), Guid.Empty)));
+                var hidden = name.IsDeleted && !canSeeDeletedNames;
                 return new ReportPersonDto(
                     x.Id,
                     x.NameId,
-                    canReadNames ? name.RecordNumber : null,
+                    canReadNames && !hidden ? name.RecordNumber : null,
                     canReadNames && name.IsDeleted,
                     x.RoleId,
                     role.Value,
                     role.Label,
                     x.SequenceNumber,
                     x.InvolvedOn,
-                    x.Snapshot is null ? null : ToDto(x.Snapshot, Label, canReadNames),
+                    x.Snapshot is null ? null : ToDto(x.Snapshot, Label, canReadNames, hidden ? name.RecordNumber : null),
                     x.AgeOn(reportDate),
                     x.StatementTaken,
                     x.EstimatedAgeLow,
@@ -221,7 +224,9 @@ public sealed class GetReportPersonsHandler : IRequestHandler<GetReportPersonsQu
             .Where(id => id.HasValue)
             .Select(id => id!.Value);
 
-    private static ReportPersonSnapshotDto ToDto(ReportPersonSnapshot s, Func<Guid?, string?> label, bool canReadNames) => new(
+    /// <param name="hiddenRecordNumber">A deleted name record's number the reader may not see: the copy does not name it.</param>
+    private static ReportPersonSnapshotDto ToDto(
+        ReportPersonSnapshot s, Func<Guid?, string?> label, bool canReadNames, long? hiddenRecordNumber) => new(
         s.NameType,
         DisplayName(s.NameType, s.LastOrBusinessName, s.FirstName, s.MiddleName),
         s.LastOrBusinessName,
@@ -241,7 +246,7 @@ public sealed class GetReportPersonsHandler : IRequestHandler<GetReportPersonsQu
         s.Address,
         s.Phone,
         s.PhoneExtension,
-        canReadNames ? s.SourceNameRecordNumber : null,
+        canReadNames && s.SourceNameRecordNumber != hiddenRecordNumber ? s.SourceNameRecordNumber : null,
         s.CapturedAtUtc);
 
     /// <summary>"LAST, First Middle" for a person, the name alone for a business.</summary>
