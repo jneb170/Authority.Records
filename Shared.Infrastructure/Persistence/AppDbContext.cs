@@ -407,7 +407,8 @@ public class AppDbContext : DbContext, IApplicationDbContext
             // Once the write has happened the caller's token no longer stops it (as for the dispatch below): the
             // restrictions and the commit complete it.
             if (restrictionsTouched.Any)
-                await RecordRestrictionStamper.ApplyAsync(this, restrictionsTouched, TryGetCurrentUserId(), base.SaveChangesAsync, CancellationToken.None);
+                await RecordRestrictionStamper.ApplyAsync(
+                    this, restrictionsTouched, TryGetCurrentUserId(), _recordAccess?.Current, base.SaveChangesAsync, CancellationToken.None);
             if (ownTransaction is not null)
                 await ownTransaction.CommitAsync(CancellationToken.None);
         }

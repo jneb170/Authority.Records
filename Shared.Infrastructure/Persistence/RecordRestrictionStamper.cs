@@ -41,6 +41,9 @@ internal static class RecordRestrictionStamper
         /// <summary>Records the saving user took part in: (record type, id).</summary>
         public HashSet<(string Type, Guid Id)> Contributed { get; } = [];
 
+        /// <summary>Incidents, arrests and citations this save creates.</summary>
+        public HashSet<Guid> Created { get; } = [];
+
         public bool Any =>
             Incidents.Count + Arrests.Count + Citations.Count + Names.Count + Narratives.Count
             + CaseIncidents.Count + Agencies.Count + Contributed.Count > 0;
@@ -74,12 +77,15 @@ internal static class RecordRestrictionStamper
             {
                 case Incident incident:
                     touched.Add(RestrictableRecordTypes.Incident, incident.Id, hasUser);
+                    if (entry.State == EntityState.Added) touched.Created.Add(incident.Id);
                     break;
                 case Arrest arrest:
                     touched.Add(RestrictableRecordTypes.Arrest, arrest.Id, hasUser);
+                    if (entry.State == EntityState.Added) touched.Created.Add(arrest.Id);
                     break;
                 case Citation citation:
                     touched.Add(RestrictableRecordTypes.Citation, citation.Id, hasUser);
+                    if (entry.State == EntityState.Added) touched.Created.Add(citation.Id);
                     break;
                 case IncidentOffender offender:
                     touched.Add(RestrictableRecordTypes.Incident, offender.IncidentId, hasUser);
@@ -135,8 +141,12 @@ internal static class RecordRestrictionStamper
     /// Recomputes and writes what <paramref name="touched"/> depends on, and saves it with <paramref name="save"/> (the
     /// base save, which skips the persistence layer's own steps). Run after the save, inside its transaction.
     /// </summary>
+    /// <param name="actor">
+    /// What the saving user may see, for the contributor grants (<see cref="GrantWriter.SeenBeforeAsync"/>); null when
+    /// the context has no access provider or no user is saving.
+    /// </param>
     public static async Task ApplyAsync(
-        AppDbContext db, Touched touched, Guid? userId, Func<CancellationToken, Task<int>> save, CancellationToken cancellationToken)
+        AppDbContext db, Touched touched, Guid? userId, RecordAccess? actor, Func<CancellationToken, Task<int>> save, CancellationToken cancellationToken)
     {
         var now = DateTime.UtcNow;
         await ExpandAsync(db, touched, cancellationToken);
@@ -154,7 +164,8 @@ internal static class RecordRestrictionStamper
             foreach (var narrativeOwner in await NarrativeOwnersAsync(db, touched.Narratives, cancellationToken))
                 touched.Contributed.Add(narrativeOwner);
             await grants.LoadAsync(touched.Contributed.Select(c => c.Id), cancellationToken);
-            foreach (var (type, id) in touched.Contributed)
+            var seen = await grants.SeenBeforeAsync(touched, user, actor, cancellationToken);
+            foreach (var (type, id) in touched.Contributed.Where(c => seen.Contains(c.Id)))
                 await grants.EnsureAsync(type, id, user, RecordAccessReason.Contributor, cancellationToken);
         }
         await grants.SyncCaseGrantsAsync(touched.CaseIncidents, cancellationToken);
@@ -555,6 +566,48 @@ internal static class RecordRestrictionStamper
             if (await OwnerAsync(recordType, recordId, cancellationToken) is not { } owner)
                 return;
             db.Set<RecordAccessGrant>().Add(new RecordAccessGrant(owner.JurisdictionId, owner.AgencyId, recordType, recordId, userId, reason, now));
+        }
+
+        /// <summary>
+        /// The records among the save's contributions that its user could see when the save began (D21). A contributor
+        /// grant is for taking part in a record one can see, so that it is not lost when the record becomes restricted;
+        /// it is never a way to come to see one. A save can touch records its user cannot see: a name merge moves the
+        /// person's links on every record, another agency's and a restricted one included, and a projection may write a
+        /// record on the user's behalf. Seen: a record this save creates; or one of the user's active agency, of a type
+        /// they can read, that carried no restriction they do not qualify for, or on which they already held a grant.
+        /// </summary>
+        /// <param name="actor">The saving user's access; null for a context without an access provider, whose queries see every record.</param>
+        public async Task<HashSet<Guid>> SeenBeforeAsync(Touched touched, Guid userId, RecordAccess? actor, CancellationToken cancellationToken)
+        {
+            var ids = touched.Contributed.Select(c => c.Id).Distinct().ToList();
+            if (actor is null)
+                return [.. ids];
+
+            var seen = new HashSet<Guid>();
+            if (ids.Count == 0)
+                return seen;
+
+            // As stored: this save's own stamps are not written yet, so these are the restrictions of when it began.
+            var restrictedBefore = await db.Set<RestrictedRecord>().AsNoTracking()
+                .Where(r => ids.Contains(r.RecordId))
+                .ToDictionaryAsync(r => r.RecordId, r => r.Restrictions, cancellationToken);
+            var unqualified = actor.UnqualifiedRestrictions;
+            foreach (var (type, id) in touched.Contributed)
+            {
+                if (touched.Created.Contains(id))
+                {
+                    seen.Add(id);
+                    continue;
+                }
+                if (actor.AgencyId == Guid.Empty || !actor.CanReadOwner(type)
+                    || await OwnerAsync(type, id, cancellationToken) is not { } owner || owner.AgencyId != actor.AgencyId)
+                    continue;
+
+                var hidden = restrictedBefore.TryGetValue(id, out var restrictions) && (restrictions & unqualified) != 0;
+                if (!hidden || _known.Any(g => g.RecordId == id && g.UserId == userId))
+                    seen.Add(id);
+            }
+            return seen;
         }
 
         public async Task AddAuthorsAsync(Touched touched, CancellationToken cancellationToken)

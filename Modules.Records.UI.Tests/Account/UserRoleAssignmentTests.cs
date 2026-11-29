@@ -277,8 +277,17 @@ public sealed class UserRoleAssignmentTests : IDisposable
 
         // A grant of roles whose permissions the administrator holds writes no such row.
         _audit.Entries.Clear();
-        Assert.True((await UpdateAsync(admin, second, [RoleNames.Officer, RoleNames.Supervisor])).Succeeded);
+        Assert.True((await UpdateAsync(admin, second, [RoleNames.Officer, RoleNames.Investigator])).Succeeded);
         Assert.Empty(_audit.Entries);
+
+        // Supervisor sees juvenile and sensitive records (roadmap 1.3, D16), which Admin does not by default: giving it
+        // is giving restricted access, so it is recorded the same way.
+        Assert.Contains(Permissions.RestrictedJuvenile, RolePermissions.For(RoleNames.Supervisor));
+        Assert.DoesNotContain(Permissions.RestrictedJuvenile, RolePermissions.For(RoleNames.Admin));
+        Assert.True((await UpdateAsync(admin, second, [RoleNames.Officer, RoleNames.Supervisor])).Succeeded);
+        var supervisorRow = Assert.Single(_audit.Entries);
+        Assert.Equal(UserRoleAssignmentRule.RestrictedAccessGivenAction, supervisorRow.ActionType);
+        Assert.Contains(Permissions.RestrictedJuvenile, supervisorRow.Message);
 
         // Still never to themselves (D27), whatever the role opens.
         Assert.Contains((await UpdateAsync(admin, admin, [RoleNames.Admin, RoleNames.Records])).Errors,

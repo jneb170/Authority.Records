@@ -59,7 +59,7 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
 
         var arrestIds = Ids(merge, NameMergeEntryKinds.Arrest);
         foreach (var arrest in await _db.Arrests
-                     .IgnoreQueryFilters([QueryFilterNames.Agency, QueryFilterNames.SoftDelete])
+                     .IgnoreQueryFilters(NameMergeLinkView.EveryRecord)
                      .Where(a => a.JurisdictionId == jurisdictionId && arrestIds.Contains(a.Id))
                      .ToListAsync(cancellationToken))
         {
@@ -74,7 +74,7 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
 
         var citationIds = Ids(merge, NameMergeEntryKinds.Citation);
         foreach (var citation in await _db.Citations
-                     .IgnoreQueryFilters([QueryFilterNames.Agency, QueryFilterNames.SoftDelete])
+                     .IgnoreQueryFilters(NameMergeLinkView.EveryRecord)
                      .Where(c => c.JurisdictionId == jurisdictionId && citationIds.Contains(c.Id))
                      .ToListAsync(cancellationToken))
         {
@@ -165,7 +165,7 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
             .ToList();
         var nibrsMovedBack = 0;
         foreach (var incident in await _db.Incidents
-                     .IgnoreQueryFilters([QueryFilterNames.Agency, QueryFilterNames.SoftDelete])
+                     .IgnoreQueryFilters(NameMergeLinkView.EveryRecord)
                      .Where(i => i.JurisdictionId == jurisdictionId && nibrsIncidentIds.Contains(i.Id))
                      .ToListAsync(cancellationToken))
         {

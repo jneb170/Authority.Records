@@ -16,7 +16,7 @@ public sealed class RecordRestrictionMaintenance(AppDbContext db) : IRecordRestr
         try
         {
             var touched = await RecordRestrictionStamper.EverythingAsync(db, jurisdictionId, agencyIds: null, cancellationToken);
-            await RecordRestrictionStamper.ApplyAsync(db, touched, userId: null, db.SaveStampsAsync, cancellationToken);
+            await RecordRestrictionStamper.ApplyAsync(db, touched, userId: null, actor: null, db.SaveStampsAsync, cancellationToken);
             await RecordRestrictionStamper.BackfillContributorsAsync(db, touched, db.SaveStampsAsync, cancellationToken);
             if (own is not null)
                 await own.CommitAsync(cancellationToken);

@@ -54,7 +54,7 @@ public sealed class MergeNamesHandler : IRequestHandler<MergeNamesCommand, Merge
         var left = new List<(string Kind, Guid? ItemId, string? Detail)>();
 
         var arrests = await _db.Arrests
-            .IgnoreQueryFilters([QueryFilterNames.Agency, QueryFilterNames.SoftDelete])
+            .IgnoreQueryFilters(NameMergeLinkView.EveryRecord)
             .Where(a => a.JurisdictionId == jurisdictionId && a.NameId == retiredId)
             .ToListAsync(cancellationToken);
         foreach (var arrest in arrests)
@@ -66,7 +66,7 @@ public sealed class MergeNamesHandler : IRequestHandler<MergeNamesCommand, Merge
         }
 
         var citations = await _db.Citations
-            .IgnoreQueryFilters([QueryFilterNames.Agency, QueryFilterNames.SoftDelete])
+            .IgnoreQueryFilters(NameMergeLinkView.EveryRecord)
             .Where(c => c.JurisdictionId == jurisdictionId && c.DefendantNameId == retiredId)
             .ToListAsync(cancellationToken);
         foreach (var citation in citations)
@@ -172,7 +172,7 @@ public sealed class MergeNamesHandler : IRequestHandler<MergeNamesCommand, Merge
         // NIBRS victims and offenders. A segment stays when the incident already lists the survivor
         // as a victim, or as an offender, since NIBRS reports a person once in each.
         var incidents = await _db.Incidents
-            .IgnoreQueryFilters([QueryFilterNames.Agency, QueryFilterNames.SoftDelete])
+            .IgnoreQueryFilters(NameMergeLinkView.EveryRecord)
             .Where(i => i.JurisdictionId == jurisdictionId
                         && (i.Victims.Any(v => v.NameId == retiredId) || i.Offenders.Any(o => o.NameId == retiredId)))
             .ToListAsync(cancellationToken);

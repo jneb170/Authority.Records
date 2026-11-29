@@ -79,6 +79,8 @@ public static class DeletedRecordCatalog
         new("NameProposedUpdate", Kind.PartOf, null, null, "Name", "A proposed update to a name record."),
         new("NameDuplicateCandidate", Kind.PartOf, null, null, "Name", "A possible-duplicate pair of names."),
         new("NameMerge", Kind.PartOf, null, null, "Name", "A name merge; undone, never deleted."),
+        new("VehicleStatusEntry", Kind.PartOf, null, null, "Vehicle",
+            "One agency's entry in a vehicle's status history (1.9), seen with the vehicle and only in its own agency; an entry made in error is removed with a reason and stays in the history, never deleted."),
 
         // Deleted for everyone.
         new("ReleaseRequest", Kind.RemovedForEveryone, null, null, null,
@@ -87,6 +89,9 @@ public static class DeletedRecordCatalog
             "A release copy (1.19) is kept with its request, never deleted; were one deleted, no one would see it."),
         new("VictimPseudonym", Kind.RemovedForEveryone, null, null, null,
             "A victim's pseudonym (1.19) is kept so every release names them the same way, never deleted; were one deleted, no one would see it."),
+        new("NibrsReportState", Kind.RemovedForEveryone, null, null, null,
+            "What the state program holds of a report (1.2): kept, never deleted (a report the state deleted is a status of the row); were a row deleted, no one would see it. "
+            + "It is not part of its source: it stays listed after the source is deleted, which is when the state must be asked to delete the report (the ruling of 2026-11-29)."),
         new("Mugshot", Kind.RemovedForEveryone, null, null, null,
             "A photo is deleted when its last link is removed (records.write), and its stored file with it; nothing restores it, so nobody sees a deleted one."),
 

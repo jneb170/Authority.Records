@@ -162,8 +162,8 @@ public sealed class PostgresDatabaseStartupTests
         await host.StartAsync();
 
         Assert.Empty(errors.Messages);
-        Assert.Equal("1", await host.ScalarAsync(host.AppName, "SELECT count(*)::text FROM \"__EFMigrationsHistory\""));
-        Assert.Equal("1", await host.ScalarAsync(host.AuthName, "SELECT count(*)::text FROM \"__EFMigrationsHistory\""));
+        Assert.Equal(MigrationsOf<AppDbContext>(), await host.ScalarAsync(host.AppName, "SELECT count(*)::text FROM \"__EFMigrationsHistory\""));
+        Assert.Equal(MigrationsOf<AuthDbContext>(), await host.ScalarAsync(host.AuthName, "SELECT count(*)::text FROM \"__EFMigrationsHistory\""));
     }
 
     // A first migration that failed leaves only the (empty) history table: the next start migrates, rather than
@@ -181,7 +181,7 @@ public sealed class PostgresDatabaseStartupTests
 
         await host.StartAsync();
 
-        Assert.Equal("1", await host.ScalarAsync(host.AppName, "SELECT count(*)::text FROM \"__EFMigrationsHistory\""));
+        Assert.Equal(MigrationsOf<AppDbContext>(), await host.ScalarAsync(host.AppName, "SELECT count(*)::text FROM \"__EFMigrationsHistory\""));
         Assert.Equal("0", await host.UsersAsync());
     }
 
@@ -208,7 +208,7 @@ public sealed class PostgresDatabaseStartupTests
     {
         await using var host = new ImportingStart();
         await host.StartAsync();
-        var records = await host.ScalarAsync(host.AppName, "SELECT \"MigrationId\" FROM \"__EFMigrationsHistory\"");
+        var records = await host.ScalarAsync(host.AppName, "SELECT \"MigrationId\" FROM \"__EFMigrationsHistory\" ORDER BY \"MigrationId\" LIMIT 1");
         await host.ExecuteAsync(host.AuthName,
             $"INSERT INTO \"__EFMigrationsHistory\" VALUES ('{records}', '10.0.15')");
 
@@ -217,6 +217,19 @@ public sealed class PostgresDatabaseStartupTests
         Assert.Contains($"'{host.AuthName}' (AuthDbContext) holds AppDbContext's migrations", error.Message);
         Assert.Contains("PostgresAuthConnection", error.Message);
     }
+
+    /// <summary>
+    /// How many migrations a context's set holds, as text: a database the start migrated has one history row for each.
+    /// The sets began with one migration each at the cutover and gain one with every model change.
+    /// </summary>
+    private static string MigrationsOf<TContext>() where TContext : DbContext =>
+        typeof(AppDbContext).Assembly.GetTypes()
+            .Count(t => !t.IsAbstract
+                        && typeof(Microsoft.EntityFrameworkCore.Migrations.Migration).IsAssignableFrom(t)
+                        && t.GetCustomAttributes(typeof(Microsoft.EntityFrameworkCore.Infrastructure.DbContextAttribute), inherit: false)
+                            .Cast<Microsoft.EntityFrameworkCore.Infrastructure.DbContextAttribute>()
+                            .Any(a => a.ContextType == typeof(TContext)))
+            .ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     private sealed class ErrorLog : ILoggerProvider
     {

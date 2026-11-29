@@ -124,9 +124,13 @@ public sealed class ProjectionUpdateHandlerTests
             AgencyId = Guid.NewGuid(),
             Details = new IncidentDetails { Description = "Linked", IncidentNum = "INC-103", LocalNum = "", CFSNum = "" },
         });
-        var link = new IncidentArrestLink(incident.JurisdictionId, incident.Id, Guid.NewGuid(), Guid.NewGuid());
+        // The count is of live arrests (roadmap 1.3, D30), so the link names an arrest that is there.
+        var arrest = new ArrestFactory().Create(
+            incident.JurisdictionId, incident.AgencyId, Guid.NewGuid(), DateTime.UtcNow.AddDays(-1), "AR-103", null);
+        var link = new IncidentArrestLink(incident.JurisdictionId, incident.Id, arrest.Id, Guid.NewGuid());
         var linked = link.DomainEvents.OfType<ArrestLinkedToIncidentDomainEvent>().Single();
         db.Incidents.Add(incident);
+        db.Arrests.Add(arrest);
         db.IncidentArrestLinks.Add(link);
         await db.SaveChangesAsync(CancellationToken.None);
 

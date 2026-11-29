@@ -92,7 +92,8 @@ public static class IncidentApiEndpoints
             .WithSummary("What you may do with the incident now: each lifecycle and review action, allowed or with the refusal its command would give")
             .WithDescription("Each action is { allowed, code, reason }, asked of the action's own command without saving. The code is the one "
                 + "the command would refuse with (record.locked, incident.review.required, forbidden...), action.no-change where it would change "
-                + "nothing, or record.deleted for a deleted incident's actions other than restore. Read it with the incident and after each change.");
+                + "nothing, or record.deleted for a deleted incident's actions other than restore. A deleted incident's actions are 404 for a caller "
+                + "who may not see deleted incidents (incident.delete), as the incident is. Read it with the incident and after each change.");
         incidents.MapGet("/{id:guid}/readiness", GetReadinessAsync)
             .WithSummary("What the incident still needs before it can be opened or closed, under the agency's required-fields setting");
         incidents.MapPost("/{id:guid}/open", OpenAsync).Produces<IncidentDto>().Produces(StatusCodes.Status204NoContent)

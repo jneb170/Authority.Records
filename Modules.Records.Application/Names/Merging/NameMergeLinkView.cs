@@ -16,6 +16,16 @@ namespace Modules.Records.Application.Names.Merging;
 /// </summary>
 internal sealed class NameMergeLinkView
 {
+    /// <summary>
+    /// The query filters a merge and its undoing switch off on incidents, arrests and citations: they move the person's
+    /// links on every record, whoever is merging. Another agency's (the index is shared by the jurisdiction), a deleted
+    /// one (so a restored record points at the right name), and a restricted one the reviewer may not see (roadmap 1.3:
+    /// a link left behind would split the person's history, and say by its absence that a hidden record exists). What
+    /// the reviewer is told of them is this view's to decide, and it sees no more than the reviewer does; taking part
+    /// in a record this way gives no access to it (<c>RecordRestrictionStamper</c>).
+    /// </summary>
+    public static readonly string[] EveryRecord = [QueryFilterNames.Agency, QueryFilterNames.SoftDelete, QueryFilterNames.Visibility];
+
     private readonly HashSet<(string Kind, Guid Id)> _visible;
     private readonly HashSet<Guid> _visibleIncidents;
 

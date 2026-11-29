@@ -117,6 +117,8 @@ public sealed class GetNameMergePreviewHandler : IRequestHandler<GetNameMergePre
                                 || _db.ArrestReadModels.Any(a => a.Id == p.OwnerId))
                             && (p.OwnerType != InvolvementOwnerTypes.Citation || deletedCitations
                                 || _db.CitationReadModels.Any(c => c.Id == p.OwnerId)))
+                // An owner of property on a restricted report goes with the report (D17), as the people on it do.
+                .WhereRestrictionsAllow(access, p => p.OwnerId)
                 .CountAsync(cancellationToken);
         }
         int? nibrsSegments = access.CanReadIncidents

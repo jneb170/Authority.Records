@@ -170,20 +170,63 @@ internal static class AgencyScopeExtensions
     /// <summary>
     /// The active agency's NIBRS report states (roadmap 1.2) whose source record type the user can read: an incident's
     /// report needs <c>incident.read</c>, a Group B report <c>arrest.read</c> or <c>citation.read</c>, as its source.
-    /// A report stays listed after its source is deleted, which is when the state must be asked to delete it.
+    /// A report on a restricted source (roadmap 1.3, D17) goes with it: listed only for a user who may see the source.
+    /// <para>
+    /// A report is not part of its source for the deleted-record rule (D30, the ruling of 2026-11-29): it stays listed
+    /// after its source is deleted, for the same readers, because that is when the state must be asked to delete it, and
+    /// that duty is <c>nibrs.report</c>'s, not the duty of whoever may restore the record. The row names the report by
+    /// the keys the state accepted it under; the deleted record itself stays "not found" for a reader who may not see it.
+    /// </para>
     /// </summary>
     public static IQueryable<NibrsReportState> WhereVisibleTo(this IQueryable<NibrsReportState> query, RecordAccess access)
     {
         if (access.AgencyId == Guid.Empty || !(access.CanReadIncidents || access.CanReadArrests || access.CanReadCitations))
             return query.Where(_ => false);
 
+        var agencyId = access.AgencyId;
         var incidents = access.CanReadIncidents;
         var arrests = access.CanReadArrests;
         var citations = access.CanReadCitations;
-        return query.Where(x => x.AgencyId == access.AgencyId
+        return query.Where(x => x.AgencyId == agencyId
                                 && ((incidents && x.SourceKind == Domain.Common.Nibrs.NibrsReportSourceKind.Incident)
                                     || (arrests && x.SourceKind == Domain.Common.Nibrs.NibrsReportSourceKind.Arrest)
-                                    || (citations && x.SourceKind == Domain.Common.Nibrs.NibrsReportSourceKind.Citation)));
+                                    || (citations && x.SourceKind == Domain.Common.Nibrs.NibrsReportSourceKind.Citation)))
+            .WhereRestrictionsAllow(access, x => x.SourceId);
+    }
+
+    // ---- A duty that outlives the record's deletion ----
+    //
+    // D30 hides a deleted record from everyone but who may restore it. One duty survives the deletion and belongs to
+    // someone else: the state must be asked to delete the NIBRS report of a deleted record (roadmap 1.2), which is the work
+    // of nibrs.report. WhereReadableDeletedOrNot is the read for that and for nothing else: the type's read permission,
+    // the agency and the record's restrictions all still apply, and only the deleted-record rule is lifted. It decides
+    // whether the caller may act; never select a deleted record's values through it to show them.
+
+    /// <summary>The active agency's incidents the user could read were none of them deleted. See the note above.</summary>
+    public static IQueryable<Incident> WhereReadableDeletedOrNot(this IQueryable<Incident> query, RecordAccess access)
+    {
+        if (!access.CanReadIncidents || access.AgencyId == Guid.Empty)
+            return query.Where(_ => false);
+        var agencyId = access.AgencyId;
+        return query.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).Where(x => x.AgencyId == agencyId).WhereRestrictionsAllow(access, x => x.Id);
+    }
+
+    /// <summary>The active agency's arrests the user could read were none of them deleted. See the note above.</summary>
+    public static IQueryable<Arrest> WhereReadableDeletedOrNot(this IQueryable<Arrest> query, RecordAccess access)
+    {
+        if (!access.CanReadArrests || access.AgencyId == Guid.Empty)
+            return query.Where(_ => false);
+        var agencyId = access.AgencyId;
+        return query.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).Where(x => x.AgencyId == agencyId).WhereRestrictionsAllow(access, x => x.Id);
+    }
+
+    /// <summary>The active agency's citations the user could read were none of them deleted. See the note above.</summary>
+    public static IQueryable<Citation> WhereReadableDeletedOrNot(this IQueryable<Citation> query, RecordAccess access)
+    {
+        if (!access.CanReadCitations || access.AgencyId == Guid.Empty)
+            return query.Where(_ => false);
+        var agencyId = access.AgencyId;
+        return query.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).Where(x => x.AgencyId == agencyId).WhereRestrictionsAllow(access, x => x.Id);
     }
 
     /// <summary>The active agency's public information requests, for users who can read the request log (roadmap 1.19).</summary>
