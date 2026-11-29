@@ -101,6 +101,12 @@ public sealed class RecordNibrsAcceptanceHandler(
     {
         var jurisdictionId = tenant.GetJurisdictionId();
         var source = await NibrsReportCommandSupport.LoadReadableSourceAsync(db, jurisdictionId, request.SourceKind, request.SourceId, reader, cancellationToken);
+
+        // A Group B report is kept under the apprehension's primary record, and whether this record is that one is what
+        // the view withholds from a reader who may not open every record of the apprehension (isPrimary): so such a
+        // reader is refused before "not reported here" could say it.
+        if (request.SourceKind != NibrsReportSourceKind.Incident && !source.OpensEveryRecord)
+            throw NibrsReportCommandSupport.MayNotOpenEveryRecord();
         if (source.Current.Report is not { } report)
         {
             var why = source.Current.NotReported;
@@ -111,10 +117,7 @@ public sealed class RecordNibrsAcceptanceHandler(
         // Recording an acceptance confirms the whole report, and a refusal or a success would tell whoever sent a guessed
         // fingerprint whether the arrestee data it hashes matches: only a reader who may open every record behind it.
         if (!source.OpensEveryRecord)
-        {
-            throw new UnauthorizedAccessException(
-                "To record that the state accepted this report you need to be able to open every arrest and citation it reports.");
-        }
+            throw NibrsReportCommandSupport.MayNotOpenEveryRecord();
 
         var reportType = NibrsReportState.TypeOf(request.SourceKind);
         var settings = await AgencyNibrsSettings.GetAsync(db, source.AgencyId, cancellationToken);
@@ -202,6 +205,10 @@ public sealed class RecordNibrsDeletionHandler(
 /// <summary>The reads the acceptance and deletion commands share.</summary>
 internal static class NibrsReportCommandSupport
 {
+    /// <summary>The refusal of an acceptance by a caller who may not open every arrest and citation the report draws on.</summary>
+    public static UnauthorizedAccessException MayNotOpenEveryRecord() =>
+        new("To record that the state accepted this report you need to be able to open every arrest and citation it reports.");
+
     /// <summary>The source record's agency and record number, and its report as it stands.</summary>
     /// <param name="ReasonDetail">The caller may open whatever the detailed not-reported reason names.</param>
     /// <param name="OpensEveryRecord">The caller may open every arrest and citation the report draws on.</param>
@@ -247,10 +254,12 @@ internal static class NibrsReportCommandSupport
         // The detail can name another record of the apprehension ("reported under Citation CT-...") or say a linked
         // incident reports it as an arrestee, so it is given only to a caller who may open both (specification, "What
         // each view shows to whom"). A Group B report is the primary record's own data, which the caller can read.
+        // Recording an acceptance confirms the report, which is the primary record's data, and its answer says whether
+        // this record is the primary: only for a caller who may open every record of the apprehension.
         var opensApprehension = classified is null || NibrsArresteeViews.CanOpen(classified.Apprehension, reader);
         return new Source(agencyId, recordNumber, current,
             ReasonDetail: opensApprehension && reader.HasPermission(Permissions.IncidentRead),
-            OpensEveryRecord: true);
+            OpensEveryRecord: opensApprehension);
     }
 
     /// <summary>

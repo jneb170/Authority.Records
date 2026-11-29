@@ -31,7 +31,25 @@ public sealed class SaveIncidentOffenseValidator : AbstractValidator<SaveInciden
         RuleFor(x => x.OffenseCode).NotEmpty().WithMessage("Choose the NIBRS offense.")
             .Must(NibrsOffenses.IsKnown).WithMessage("Choose a current NIBRS offense code.");
         RuleFor(x => x.Details).NotNull();
+        // The page's controls send no empty entry; a client of the HTTP API could, and the domain reads every one.
+        When(x => x.Details is not null, () =>
+        {
+            RuleFor(x => x.Details.OffenderSuspectedOfUsing).Must(NibrsListShape.HasNoNull).WithMessage(NibrsListShape.Message);
+            RuleFor(x => x.Details.BiasMotivations).Must(NibrsListShape.HasNoNull).WithMessage(NibrsListShape.Message);
+            RuleFor(x => x.Details.CriminalActivities).Must(NibrsListShape.HasNoNull).WithMessage(NibrsListShape.Message);
+            RuleFor(x => x.Details.Weapons).Must(NibrsListShape.HasNoNull).WithMessage(NibrsListShape.Message);
+        });
     }
+}
+
+/// <summary>
+/// A list a NIBRS request carries is there (left out, it is empty) and holds no null entry: the domain reads each one.
+/// </summary>
+internal static class NibrsListShape
+{
+    public const string Message = "Leave out an empty list entry.";
+
+    public static bool HasNoNull<T>(IReadOnlyList<T>? list) where T : class => list is not null && list.All(item => item is not null);
 }
 
 public sealed class SaveIncidentOffenseHandler(
