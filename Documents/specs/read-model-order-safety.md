@@ -159,6 +159,14 @@ The conductor's split (2026-11-27 01:50 UTC): PR A changes no model; PR B carrie
           wrote after the clear: the incident link rows are no longer overwritten (`replacePresent` is gone, and with
           it the test of a link removed during that overwrite; a link removed while the rebuild adds its row is
           covered by the test added with the link rows).
+        - A name's keys written by a rename's projection while the rebuild adds its own do not collide with them
+          (no surname form in common), so both sets were left, and only the outbox's second delivery of the rename
+          put that right. The rebuild now writes again, from the name as it stands, the keys of every name saved
+          since it read them (code review, 2026-11-29). Test.
+        - A case's row was not written again when a merge, an unmerge or a relink moved an arrest's person or a
+          filing's defendant (`NameLinkMovedDomainEvent` is the only event of that), though a filing covers the
+          arrests of its defendant: the case stayed in or out of "To file" until its next event. The case projection
+          handles the move now (code review, 2026-11-29). Test.
   - [ ] Before (c): check every handler of a domain event (projections and the others: the NIBRS tracker, the review
         freeze, notifications) for reads that keep the agency filter, as the case projection did. In process an event
         is handled in the scope of whoever saved; such a read skips another agency's record and has relied on the

@@ -38,6 +38,7 @@ public sealed class CaseProjectionHandler(IApplicationDbContext db) :
     INotificationHandler<ArrestDetailsUpdatedDomainEvent>,
     INotificationHandler<ArrestSoftDeletedDomainEvent>,
     INotificationHandler<ArrestRestoredDomainEvent>,
+    INotificationHandler<NameLinkMovedDomainEvent>,
     INotificationHandler<IncidentDetailsUpdatedDomainEvent>,
     INotificationHandler<IncidentSoftDeletedDomainEvent>,
     INotificationHandler<IncidentRestoredDomainEvent>,
@@ -121,6 +122,32 @@ public sealed class CaseProjectionHandler(IApplicationDbContext db) :
 
     public Task Handle(ArrestRestoredDomainEvent notification, CancellationToken cancellationToken)
         => ProjectArrestCasesAsync(notification.ArrestId, cancellationToken);
+
+    // A merge, an unmerge or a relink moves an arrest's person or a filing's defendant with no other event of the
+    // arrest or the filing, and a filing covers the arrests of its defendant: which arrests still need filing moves.
+    public async Task Handle(NameLinkMovedDomainEvent notification, CancellationToken cancellationToken)
+    {
+        switch (notification.RecordType)
+        {
+            case NameLinkRecordTypes.Arrest:
+                await ProjectArrestCasesAsync(notification.RecordId, cancellationToken);
+                return;
+
+            case NameLinkRecordTypes.CaseFiling:
+                // Every agency's, as for the incident's case below: a merge moves the filings of every agency.
+                var caseId = await db.CaseFilings.AsNoTracking()
+                    .IgnoreQueryFilters([QueryFilterNames.Agency])
+                    .Where(f => f.Id == notification.RecordId)
+                    .Select(f => (Guid?)f.CaseId)
+                    .FirstOrDefaultAsync(cancellationToken);
+                if (caseId is { } id)
+                    await ProjectAsync(id, cancellationToken);
+                return;
+
+            default:
+                return;
+        }
+    }
 
     private async Task ProjectArrestCasesAsync(Guid arrestId, CancellationToken cancellationToken)
     {

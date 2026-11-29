@@ -5,6 +5,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Cases;
 using Modules.Records.Application.Cases.Filing;
 using Modules.Records.Application.Mugshots;
+using Modules.Records.Application.Names.DomainEventHandlers;
 using Modules.Records.Application.Names.Duplicates;
 using Modules.Records.Application.Names.Matching;
 using Modules.Records.Application.ReadModels;
@@ -119,9 +120,7 @@ public sealed class RebuildReadModelsHandler
         var nameMatchKeys = names.Where(n => !n.IsRetired).SelectMany(n => NameMatchKeyReadModel.KeysFor(n, stateIdTypeIds)).ToList();
         // A name's keys are one set, written whole by its projection (NameMatchKeyProjectionHandler) from the name as
         // it stands, so a name a projection gave keys again since the clear keeps that set, and the rebuild's keys for
-        // it (from its earlier read) are not added. A projection that writes between that check and this save, for a
-        // name renamed meanwhile, can still leave both surnames' keys (they don't collide), until the outbox's second
-        // delivery of the rename rewrites the set whole.
+        // it (from its earlier read) are not added.
         await AddRebuiltRowsAsync(_db.NameMatchKeyReadModels, nameMatchKeys, key => key.NameId, jid, cancellationToken,
             keyColumn: nameof(NameMatchKeyReadModel.NameId));
         // As for the name rows above: a name deleted or merged away since the read has no keys.
@@ -132,6 +131,22 @@ public sealed class RebuildReadModelsHandler
         await _db.NameMatchKeyReadModels
             .Where(k => k.JurisdictionId == jid && namesWithoutKeys.Contains(k.NameId))
             .ExecuteDeleteAsync(cancellationToken);
+        // Unlike a row, a set of keys is not told by one key: a projection that writes a name's keys between the
+        // check above and the save, for a name renamed meanwhile, does not collide with the rebuild's (the two sets
+        // share no surname form), and both are left. That projection found the name unmoved and stopped, so the
+        // rebuild looks again itself: the keys of every name saved since it read them are written from the name as it
+        // stands now. A save that commits after this finds the rebuild's keys and replaces the set whole.
+        var readRevisions = names.ToDictionary(n => n.Id, n => new RecordRevision(n.Version, n.ContentVersion));
+        var revisionsNow = await _db.Names
+            .Where(n => n.JurisdictionId == jid)
+            .Select(n => new { n.Id, n.Version, n.ContentVersion })
+            .ToListAsync(cancellationToken);
+        foreach (var now in revisionsNow)
+        {
+            if (readRevisions.TryGetValue(now.Id, out var read) && read == new RecordRevision(now.Version, now.ContentVersion))
+                continue;
+            await NameMatchKeyReadModelSync.SyncAsync(_db, now.Id, cancellationToken);
+        }
         // The keys were cleared and rebuilt (new kinds of key included after an upgrade), and a
         // scan running meanwhile saw them part-built, so the next duplicate scan looks at every name.
         await NameDuplicateScanRequests.RequestFullScanAsync(_db, jid, cancellationToken);

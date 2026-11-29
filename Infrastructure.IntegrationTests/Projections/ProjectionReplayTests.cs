@@ -810,6 +810,34 @@ public sealed class ProjectionReplayTests : IDisposable
     }
 
     [Theory, MemberData(nameof(Databases))]
+    public async Task A_rename_whose_keys_are_written_while_the_rebuild_adds_its_own_leaves_only_the_new_names_keys(string database)
+    {
+        Start(database);
+        var name = NewName("Rebuilt");
+        await SaveAsync(db => db.Names.Add(name));
+        var oldKeys = await LastNameKeysAsync();
+        Assert.NotEmpty(oldKeys);
+
+        // The rebuild has seen that the name has no keys and is about to add those of the name it read, when a rename
+        // commits and its sync writes the new name's keys. The two sets share no surname form, so neither save fails
+        // on the other's: the rebuild's keys land beside the newer ones, and the rename's sync, which finds the name
+        // unmoved, has already stopped. Only the rebuild can tell, from the name read again.
+        _beforeReadModelWrite.Arm(
+            context => context.ChangeTracker.Entries<NameMatchKeyReadModel>()
+                .Any(e => e.State == EntityState.Added && e.Entity.NameId == name.Id),
+            () => SaveAsync(async db => Rename(await db.Names.SingleAsync(n => n.Id == name.Id), "Okafor")));
+        await RebuildAsync();
+
+        Assert.True(_beforeReadModelWrite.Fired, "the rename committed while the rebuild added the keys");
+        var keys = await LastNameKeysAsync();
+        Assert.NotEmpty(keys);
+        Assert.Empty(keys.Intersect(oldKeys));
+
+        Task<List<string>> LastNameKeysAsync() => ReadAsync(db => db.NameMatchKeyReadModels
+            .Where(k => k.NameId == name.Id).Select(k => k.LastNameKey).Distinct().ToListAsync());
+    }
+
+    [Theory, MemberData(nameof(Databases))]
     public async Task A_record_deleted_while_the_rebuild_adds_its_type_has_no_row_afterwards(string database)
     {
         Start(database);
@@ -1773,6 +1801,51 @@ public sealed class ProjectionReplayTests : IDisposable
 
         Assert.Equal("Renamed from another agency",
             await ReadAsync(db => db.CaseReadModels.Where(r => r.Id == opened).Select(r => r.IncidentSummary).SingleAsync()));
+    }
+
+    [Theory, MemberData(nameof(Databases))]
+    public async Task A_case_follows_a_name_link_moved_on_an_arrest_or_a_filing_of_its_incident(string database)
+    {
+        Start(database);
+        var incident = NewIncident("With a filing");
+        var arrested = NewName("Arrested");
+        var defendant = NewName("Defendant");
+        await SaveAsync(db => { db.Incidents.Add(incident); db.Names.Add(arrested); db.Names.Add(defendant); });
+        var opened = await OpenCaseAsync(incident.Id);
+        var arrest = new ArrestFactory().Create(_jurisdictionId, _agencyId, arrested.Id, ArrestedAt, "AR-MERGED");
+        await SaveAsync(db => db.Arrests.Add(arrest));
+        await SaveAsync(db => db.IncidentArrestLinks.Add(new IncidentArrestLink(_jurisdictionId, incident.Id, arrest.Id, _userId)));
+
+        // A filing for another index entry of the same person, with no arrest named: the arrest is still unfiled.
+        var filingId = Guid.Empty;
+        await SaveAsync(async db =>
+        {
+            var c = await db.Cases.SingleAsync(c => c.Id == opened);
+            c.Assign(_userId, null, null, _userId, DateTime.UtcNow);
+            var filing = c.StartFiling(
+                1,
+                new CaseFilingDetails(defendant.Id, null, Guid.NewGuid(), CaseFilings.InCustody,
+                    [new CaseFilingChargeDetails(Guid.NewGuid(), 1, "BURGLARY OF HABITATION", "PC 30.02(c)(2)", "F2", "22990001")]),
+                _userId,
+                DateTime.UtcNow);
+            db.CaseFilings.Add(filing);
+            filingId = filing.Id;
+        });
+        Assert.NotNull(await UnfiledArrestAsync());
+
+        // A merge moves the arrest onto the filing's defendant. Only the name link's own event says so, and the
+        // filing now covers the arrest: the case leaves "To file" for want of a filing.
+        await SaveAsync(async db => (await db.Arrests.SingleAsync(a => a.Id == arrest.Id))
+            .MoveNameLink(arrested.Id, defendant.Id, mergeId: null, reason: "Same person", _userId, LockTimeout));
+        Assert.Null(await UnfiledArrestAsync());
+
+        // The unmerge moves the filing's defendant away again, and the arrest is unfiled once more.
+        await SaveAsync(async db => (await db.CaseFilings.SingleAsync(f => f.Id == filingId))
+            .MoveDefendantLink(defendant.Id, arrested.Id, mergeId: null, reason: "Not the same person", _userId));
+        Assert.NotNull(await UnfiledArrestAsync());
+
+        Task<DateTime?> UnfiledArrestAsync() => ReadAsync(db => db.CaseReadModels
+            .Where(r => r.Id == opened).Select(r => r.UnfiledArrestAtUtc).SingleAsync());
     }
 
     [Theory, MemberData(nameof(Databases))]
