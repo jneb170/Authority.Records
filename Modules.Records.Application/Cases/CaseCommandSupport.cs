@@ -231,8 +231,11 @@ internal static class CaseCommandSupport
     /// Whether a live arrest linked to the case's incident is reported as its arrestee, for "Cleared by arrest": a
     /// deleted arrest keeps its link but clears nothing (roadmap 1.3, D30), and an arrest linked only for context
     /// (<see cref="IncidentArrestLink.ReportAsArrestee"/> off) does not clear the incident in NIBRS (roadmap 1.2), so it
-    /// does not let the case close "Cleared by arrest" either. Not filtered by what the reader can read, so ask it only
-    /// after <see cref="EnsureMayChooseClearedByArrest"/>: the answer is about arrests, which not every reader can see.
+    /// does not let the case close "Cleared by arrest" either. Not filtered by the reader's read permission, so ask it
+    /// only after <see cref="EnsureMayChooseClearedByArrest"/>: the answer is about arrests, which not every reader can
+    /// see. An arrest hidden from the reader by a restriction (roadmap 1.3, D17) does not count for them: the answer is
+    /// the one they would get were no arrest linked, so it says nothing of the hidden one, and a case is not cleared by
+    /// an arrest its closer cannot see. Someone who can see it closes the case that way.
     /// </summary>
     public static Task<bool> HasLinkedArrestAsync(IApplicationDbContext db, Case caseRecord, CancellationToken cancellationToken)
         => LiveIncidentLinks.Arrests(db)

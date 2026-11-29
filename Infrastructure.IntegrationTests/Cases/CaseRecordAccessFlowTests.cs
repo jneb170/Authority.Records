@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Cases.Commands.ApproveCaseClosure;
@@ -121,6 +122,35 @@ public sealed partial class CaseManagementFlowTests
 
         // One case, by its incident, reads as not found, as a case they cannot see does.
         Assert.Null(await Send(new GetCaseByIncidentQuery(incident.RecordNumber)));
+    }
+
+    [Fact]
+    public async Task The_investigators_part_in_a_linked_arrest_ends_when_the_arrest_is_unlinked()
+    {
+        // Roadmap 1.3, D20: the case's investigator qualifies for the arrests linked to its incident. An arrest unlinked
+        // from the incident is no longer the case's, so that part ends on it; the incident stays the case's.
+        var (incident, _) = await AssignedToDetectiveAAsync();
+        await LinkArrestAsync(incident);
+
+        Guid arrestId;
+        await using (var db = CreateDb())
+        {
+            var link = await db.IncidentArrestLinks.SingleAsync(l => l.IncidentId == incident.Id);
+            arrestId = link.ArrestId;
+            Assert.True(await db.RecordAccessGrants.AnyAsync(g =>
+                g.RecordId == arrestId && g.UserId == DetectiveA && g.Reason == RecordAccessReason.Investigator));
+
+            db.IncidentArrestLinks.Remove(link);
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = CreateDb())
+        {
+            Assert.False(await db.RecordAccessGrants.AnyAsync(g =>
+                g.RecordId == arrestId && g.UserId == DetectiveA && g.Reason == RecordAccessReason.Investigator));
+            Assert.True(await db.RecordAccessGrants.AnyAsync(g =>
+                g.RecordId == incident.Id && g.UserId == DetectiveA && g.Reason == RecordAccessReason.Investigator));
+        }
     }
 
     private bool CurrentUserHolds(string permission)

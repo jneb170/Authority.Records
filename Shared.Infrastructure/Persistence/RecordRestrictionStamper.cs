@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Primitives;
@@ -168,7 +169,7 @@ internal static class RecordRestrictionStamper
             foreach (var (type, id) in touched.Contributed.Where(c => seen.Contains(c.Id)))
                 await grants.EnsureAsync(type, id, user, RecordAccessReason.Contributor, cancellationToken);
         }
-        await grants.SyncCaseGrantsAsync(touched.CaseIncidents, cancellationToken);
+        await grants.SyncCaseGrantsAsync(touched.CaseIncidents, touched.Arrests, touched.Citations, cancellationToken);
 
         foreach (var change in changes)
             db.AuditLogReadModels.Add(AuditRow(change, userId, now));
@@ -278,17 +279,25 @@ internal static class RecordRestrictionStamper
         if (touched.Arrests.Count > 0)
         {
             var arrests = touched.Arrests.ToList();
-            touched.Incidents.UnionWith(await db.Set<IncidentArrestLink>().AsNoTracking()
+            touched.Incidents.UnionWith(await Links<IncidentArrestLink>(db)
                 .Where(l => arrests.Contains(l.ArrestId)).Select(l => l.IncidentId).ToListAsync(cancellationToken));
         }
 
         if (touched.Incidents.Count > 0)
         {
             var incidents = touched.Incidents.ToList();
-            touched.Arrests.UnionWith(await db.Set<IncidentArrestLink>().AsNoTracking()
+            touched.Arrests.UnionWith(await Links<IncidentArrestLink>(db)
                 .Where(l => incidents.Contains(l.IncidentId)).Select(l => l.ArrestId).ToListAsync(cancellationToken));
         }
     }
+
+    /// <summary>
+    /// The incident-arrest or incident-citation links, read past the Jurisdiction filter: that filter asks the tenant
+    /// provider for the jurisdiction, which throws where no user is signed in (the start-up backfill), and the ids the
+    /// links are looked up by already belong to the records being recomputed. A deleted link stays out.
+    /// </summary>
+    private static IQueryable<TLink> Links<TLink>(DbContext db) where TLink : class =>
+        db.Set<TLink>().IgnoreQueryFilters([QueryFilterNames.Jurisdiction]).AsNoTracking();
 
     private sealed record FlagChange(
         string RecordType, Guid RecordId, Guid JurisdictionId, Guid AgencyId, long? RecordNumber, bool Applied);
@@ -302,16 +311,17 @@ internal static class RecordRestrictionStamper
         string[] keys = [ConfigurationKeys.AgencyState, ConfigurationKeys.AdultCriminalAge, ConfigurationKeys.JuvenileRestrictionRoles];
         foreach (var (jurisdictionId, agencyId) in agencies.Distinct())
         {
-            var values = await db.Set<AgencyConfiguration>().IgnoreQueryFilters().AsNoTracking()
+            // Read past the filters (another agency's record may be recomputed, and no user may be signed in), then through
+            // AgencySettings, so the values are resolved as SettingsCatalog declares them.
+            var stored = await db.Set<AgencyConfiguration>().IgnoreQueryFilters().AsNoTracking()
                 .Where(c => c.AgencyId == agencyId && !c.IsDeleted && keys.Contains(c.Key))
-                .Select(c => new { c.Key, c.Value })
+                .Select(c => new StoredSetting(c.Key, c.Value, null))
                 .ToListAsync(cancellationToken);
-            string? Value(string key) => values.FirstOrDefault(v => v.Key == key)?.Value;
+            var settings = AgencySettings.From(stored);
 
-            // D13: the larger of the setting and the state's age; StateProfile never reads one below the law.
-            var juvenileAge = StateProfile.FromConfigValue(Value(ConfigurationKeys.AgencyState))
-                .AdultCriminalAge(Value(ConfigurationKeys.AdultCriminalAge));
-            var roles = ConfigurationKeys.JuvenileRestrictionRolesFrom(Value(ConfigurationKeys.JuvenileRestrictionRoles)).ToList();
+            // D13: the larger of the setting and the state's age; the catalog never resolves one below the law.
+            var juvenileAge = settings.EffectiveInt(ConfigurationKeys.AdultCriminalAge);
+            var roles = ConfigurationKeys.JuvenileRestrictionRolesFrom(settings.Effective(ConfigurationKeys.JuvenileRestrictionRoles)).ToList();
             var roleIds = await db.Set<PicklistItem>().IgnoreQueryFilters().AsNoTracking()
                 .Where(p => p.JurisdictionId == jurisdictionId
                             && (p.AgencyId == agencyId || p.AgencyId == Guid.Empty)
@@ -330,6 +340,23 @@ internal static class RecordRestrictionStamper
     /// </summary>
     private static DateTime?[] AroundUtc(DateTime utc) =>
         utc.Date <= DateTime.MinValue.Date ? [] : [utc.Date, utc.Date.AddDays(-1)];
+
+    /// <summary>
+    /// The conduct dates of an incident's occurrence, which is stored as a UTC instant: its date in the zone it was
+    /// entered in when the offset is recorded (an evening occurrence is the next day in UTC, which would count a
+    /// juvenile as a day older, an adult on the eve of the birthday), else as <see cref="AroundUtc"/>.
+    /// </summary>
+    private static DateTime?[] OccurrenceDates(DateTime occurredUtc, short? offsetMinutes)
+    {
+        if (offsetMinutes is not { } offset)
+            return occurredUtc.Date <= DateTime.MinValue.Date ? [occurredUtc.Date] : AroundUtc(occurredUtc);
+
+        // An instant at the very edge of the calendar cannot be shifted; its own date decides, as it did.
+        var ticks = occurredUtc.Ticks + offset * TimeSpan.TicksPerMinute;
+        return ticks < DateTime.MinValue.Ticks || ticks > DateTime.MaxValue.Ticks
+            ? [occurredUtc.Date]
+            : [new DateTime(ticks).Date];
+    }
 
     private static async Task<IReadOnlyList<FlagChange>> StampAsync(
         AppDbContext db, string recordType, IReadOnlyCollection<Guid> ids, DateTime now, CancellationToken cancellationToken)
@@ -372,7 +399,7 @@ internal static class RecordRestrictionStamper
     {
         var incidents = await db.Set<Incident>().IgnoreQueryFilters().AsNoTracking()
             .Where(i => ids.Contains(i.Id))
-            .Select(i => new { i.Id, i.JurisdictionId, i.AgencyId, i.RecordNumber, i.OccurredOn, i.CreatedAt })
+            .Select(i => new { i.Id, i.JurisdictionId, i.AgencyId, i.RecordNumber, i.OccurredOn, i.OccurredOnOffsetMinutes, i.CreatedAt })
             .ToListAsync(cancellationToken);
         if (incidents.Count == 0)
             return [];
@@ -404,21 +431,29 @@ internal static class RecordRestrictionStamper
             involvements.Select(i => (Guid?)i.NameId).Concat(offenders.Select(o => o.NameId)).Concat(arrestees.Select(a => a.NameId)),
             cancellationToken);
 
+        // Grouped once: the rebuild and a setting change recompute every record of an agency in one call.
+        var involvementsOf = involvements.ToLookup(i => i.OwnerId);
+        var offendersOf = offenders.ToLookup(o => o.IncidentId);
+        var arresteesOf = arrestees.ToLookup(a => a.IncidentId);
+        var arresteeCopiesOf = arresteeCopies.ToLookup(s => s.ArrestId, s => s.DateOfBirth);
+
         var result = new Dictionary<Guid, RecordFacts>();
         foreach (var incident in incidents)
         {
             var rule = rules[incident.AgencyId];
-            DateTime?[] conduct = incident.OccurredOn is { } occurred ? [occurred] : AroundUtc(incident.CreatedAt);
+            var conduct = incident.OccurredOn is { } occurred
+                ? OccurrenceDates(occurred, incident.OccurredOnOffsetMinutes)
+                : AroundUtc(incident.CreatedAt);
 
             var juvenile =
-                involvements.Where(i => i.OwnerId == incident.Id && rule.RoleIds.Contains(i.RoleId))
+                involvementsOf[incident.Id].Where(i => rule.RoleIds.Contains(i.RoleId))
                     .Any(i => JuvenileRule.IsJuvenile([i.Born, births.GetValueOrDefault(i.NameId)], i.EstimatedAgeHigh, conduct, rule.JuvenileAge))
-                || offenders.Where(o => o.IncidentId == incident.Id)
+                || offendersOf[incident.Id]
                     .Any(o => JuvenileRule.IsJuvenile(
                         [o.NameId is { } n ? births.GetValueOrDefault(n) : null], NibrsAgeHigh(o.Age), conduct, rule.JuvenileAge))
-                || arrestees.Where(a => a.IncidentId == incident.Id)
+                || arresteesOf[incident.Id]
                     .Any(a => JuvenileRule.IsJuvenile(
-                        [a.NameId is { } n ? births.GetValueOrDefault(n) : null, .. arresteeCopies.Where(s => s.ArrestId == a.Id).Select(s => s.DateOfBirth)],
+                        [a.NameId is { } n ? births.GetValueOrDefault(n) : null, .. arresteeCopiesOf[a.Id]],
                         null, conduct, rule.JuvenileAge));
             result[incident.Id] = new RecordFacts(incident.JurisdictionId, incident.AgencyId, incident.RecordNumber, juvenile);
         }
@@ -444,16 +479,19 @@ internal static class RecordRestrictionStamper
                 from link in db.Set<IncidentArrestLink>().AsNoTracking()
                 join incident in db.Set<Incident>().IgnoreQueryFilters().AsNoTracking() on link.IncidentId equals incident.Id
                 where ids.Contains(link.ArrestId) && !incident.IsDeleted
-                select new { link.ArrestId, incident.OccurredOn })
+                select new { link.ArrestId, incident.OccurredOn, incident.OccurredOnOffsetMinutes })
             .ToListAsync(cancellationToken);
         var births = await BirthsAsync(db, arrests.Select(a => a.NameId), cancellationToken);
+        var occurredOf = occurred.Where(o => o.OccurredOn is not null)
+            .ToLookup(o => o.ArrestId, o => OccurrenceDates(o.OccurredOn!.Value, o.OccurredOnOffsetMinutes));
+        var copiesOf = copies.ToLookup(c => c.ArrestId, c => c.DateOfBirth);
 
         var result = new Dictionary<Guid, RecordFacts>();
         foreach (var arrest in arrests)
         {
             var rule = rules[arrest.AgencyId];
-            DateTime?[] conduct = [arrest.ArrestedAt, .. occurred.Where(o => o.ArrestId == arrest.Id).Select(o => o.OccurredOn)];
-            DateTime?[] born = [arrest.NameId is { } n ? births.GetValueOrDefault(n) : null, .. copies.Where(c => c.ArrestId == arrest.Id).Select(c => c.DateOfBirth)];
+            DateTime?[] conduct = [arrest.ArrestedAt, .. occurredOf[arrest.Id].SelectMany(dates => dates)];
+            DateTime?[] born = [arrest.NameId is { } n ? births.GetValueOrDefault(n) : null, .. copiesOf[arrest.Id]];
             result[arrest.Id] = new RecordFacts(arrest.JurisdictionId, arrest.AgencyId, arrest.RecordNumber,
                 JuvenileRule.IsJuvenile(born, null, conduct, rule.JuvenileAge));
         }
@@ -475,13 +513,14 @@ internal static class RecordRestrictionStamper
             .Select(s => new { s.CitationId, s.DateOfBirth })
             .ToListAsync(cancellationToken);
         var births = await BirthsAsync(db, citations.Select(c => c.DefendantNameId), cancellationToken);
+        var copiesOf = copies.ToLookup(c => c.CitationId, c => c.DateOfBirth);
 
         var result = new Dictionary<Guid, RecordFacts>();
         foreach (var citation in citations)
         {
             var rule = rules[citation.AgencyId];
             // A citation is written at the offense, so the issue date is the conduct date.
-            DateTime?[] born = [citation.DefendantNameId is { } n ? births.GetValueOrDefault(n) : null, .. copies.Where(c => c.CitationId == citation.Id).Select(c => c.DateOfBirth)];
+            DateTime?[] born = [citation.DefendantNameId is { } n ? births.GetValueOrDefault(n) : null, .. copiesOf[citation.Id]];
             result[citation.Id] = new RecordFacts(citation.JurisdictionId, citation.AgencyId, citation.RecordNumber,
                 JuvenileRule.IsJuvenile(born, null, [citation.IssueDate], rule.JuvenileAge));
         }
@@ -532,6 +571,8 @@ internal static class RecordRestrictionStamper
             AgencyId = change.AgencyId,
             UserId = userId,
             Source = AuditSources.System,
+            // Read with the request that caused it: its access row and the change rows of the same save carry this id.
+            CorrelationId = AuditScope.Current?.CorrelationId,
             Subjects = [new AuditSubject(change.RecordType, change.RecordId, change.RecordNumber)],
             Message = change.Applied
                 ? $"The {type} became a juvenile record: a subject was under the juvenile age at the conduct."
@@ -644,54 +685,69 @@ internal static class RecordRestrictionStamper
         /// <summary>
         /// Sets the investigator and task-assignee grants of each incident's case, and of the live arrests and citations
         /// linked to the incident, to who holds those parts now (the previous investigator's and closed tasks' rows end).
-        /// An arrest or citation linked to several incidents gets the parts of each.
+        /// An arrest or citation linked to several incidents gets the parts of each. The arrests and citations the save
+        /// touched are set too: one it unlinked from an incident is touched and no longer linked, and the parts of the
+        /// case it left end on it.
         /// </summary>
-        public async Task SyncCaseGrantsAsync(IReadOnlyCollection<Guid> incidentIds, CancellationToken cancellationToken)
+        public async Task SyncCaseGrantsAsync(
+            IReadOnlyCollection<Guid> incidentIds,
+            IReadOnlyCollection<Guid> touchedArrests,
+            IReadOnlyCollection<Guid> touchedCitations,
+            CancellationToken cancellationToken)
         {
             if (incidentIds.Count == 0)
                 return;
             var incidents = incidentIds.ToList();
 
-            var arrestIds = await db.Set<IncidentArrestLink>().AsNoTracking()
-                .Where(l => incidents.Contains(l.IncidentId)).Select(l => l.ArrestId).Distinct().ToListAsync(cancellationToken);
-            var citationIds = await db.Set<IncidentCitationLink>().AsNoTracking()
-                .Where(l => incidents.Contains(l.IncidentId)).Select(l => l.CitationId).Distinct().ToListAsync(cancellationToken);
+            var arrestIds = (await Links<IncidentArrestLink>(db)
+                    .Where(l => incidents.Contains(l.IncidentId)).Select(l => l.ArrestId).Distinct().ToListAsync(cancellationToken))
+                .Union(touchedArrests).ToList();
+            var citationIds = (await Links<IncidentCitationLink>(db)
+                    .Where(l => incidents.Contains(l.IncidentId)).Select(l => l.CitationId).Distinct().ToListAsync(cancellationToken))
+                .Union(touchedCitations).ToList();
 
             // Every incident each of those records is linked to, for the union of their cases' parts.
-            var arrestLinks = await db.Set<IncidentArrestLink>().AsNoTracking()
-                .Where(l => arrestIds.Contains(l.ArrestId)).Select(l => new { RecordId = l.ArrestId, l.IncidentId }).ToListAsync(cancellationToken);
-            var citationLinks = await db.Set<IncidentCitationLink>().AsNoTracking()
-                .Where(l => citationIds.Contains(l.CitationId)).Select(l => new { RecordId = l.CitationId, l.IncidentId }).ToListAsync(cancellationToken);
-            var allIncidents = incidents.Concat(arrestLinks.Select(l => l.IncidentId)).Concat(citationLinks.Select(l => l.IncidentId)).Distinct().ToList();
+            var arrestLinks = (await Links<IncidentArrestLink>(db)
+                    .Where(l => arrestIds.Contains(l.ArrestId)).Select(l => new { RecordId = l.ArrestId, l.IncidentId }).ToListAsync(cancellationToken))
+                .ToLookup(l => l.RecordId, l => l.IncidentId);
+            var citationLinks = (await Links<IncidentCitationLink>(db)
+                    .Where(l => citationIds.Contains(l.CitationId)).Select(l => new { RecordId = l.CitationId, l.IncidentId }).ToListAsync(cancellationToken))
+                .ToLookup(l => l.RecordId, l => l.IncidentId);
+            var allIncidents = incidents
+                .Concat(arrestLinks.SelectMany(g => g))
+                .Concat(citationLinks.SelectMany(g => g))
+                .Distinct().ToList();
 
-            var investigators = await db.Set<Case>().IgnoreQueryFilters().AsNoTracking()
-                .Where(c => allIncidents.Contains(c.IncidentId) && !c.IsDeleted && c.PrimaryInvestigatorUserId != null)
-                .Select(c => new { c.IncidentId, UserId = c.PrimaryInvestigatorUserId!.Value })
-                .ToListAsync(cancellationToken);
-            var assignees = await db.Set<CaseTask>().IgnoreQueryFilters().AsNoTracking()
-                .Where(t => allIncidents.Contains(t.IncidentId) && t.Status == CaseTaskStatus.Open)
-                .Select(t => new { t.IncidentId, UserId = t.AssigneeUserId })
-                .ToListAsync(cancellationToken);
+            var investigators = (await db.Set<Case>().IgnoreQueryFilters().AsNoTracking()
+                    .Where(c => allIncidents.Contains(c.IncidentId) && !c.IsDeleted && c.PrimaryInvestigatorUserId != null)
+                    .Select(c => new { c.IncidentId, UserId = c.PrimaryInvestigatorUserId!.Value })
+                    .ToListAsync(cancellationToken))
+                .ToLookup(c => c.IncidentId, c => c.UserId);
+            var assignees = (await db.Set<CaseTask>().IgnoreQueryFilters().AsNoTracking()
+                    .Where(t => allIncidents.Contains(t.IncidentId) && t.Status == CaseTaskStatus.Open)
+                    .Select(t => new { t.IncidentId, UserId = t.AssigneeUserId })
+                    .ToListAsync(cancellationToken))
+                .ToLookup(t => t.IncidentId, t => t.UserId);
 
+            // An arrest or citation with no link left has no incident, so no part of a case reaches it any more.
             var targets = new List<(string Type, Guid Id, IReadOnlyList<Guid> Incidents)>();
             targets.AddRange(incidents.Select(i => (RestrictableRecordTypes.Incident, i, (IReadOnlyList<Guid>)[i])));
-            targets.AddRange(arrestLinks.GroupBy(l => l.RecordId)
-                .Select(g => (RestrictableRecordTypes.Arrest, g.Key, (IReadOnlyList<Guid>)g.Select(l => l.IncidentId).ToList())));
-            targets.AddRange(citationLinks.GroupBy(l => l.RecordId)
-                .Select(g => (RestrictableRecordTypes.Citation, g.Key, (IReadOnlyList<Guid>)g.Select(l => l.IncidentId).ToList())));
+            targets.AddRange(arrestIds.Select(id => (RestrictableRecordTypes.Arrest, id, (IReadOnlyList<Guid>)arrestLinks[id].Distinct().ToList())));
+            targets.AddRange(citationIds.Select(id => (RestrictableRecordTypes.Citation, id, (IReadOnlyList<Guid>)citationLinks[id].Distinct().ToList())));
 
             var targetIds = targets.Select(t => t.Id).ToList();
-            var stored = await db.Set<RecordAccessGrant>()
-                .Where(g => targetIds.Contains(g.RecordId)
-                            && (g.Reason == RecordAccessReason.Investigator || g.Reason == RecordAccessReason.TaskAssignee))
-                .ToListAsync(cancellationToken);
+            var stored = (await db.Set<RecordAccessGrant>()
+                    .Where(g => targetIds.Contains(g.RecordId)
+                                && (g.Reason == RecordAccessReason.Investigator || g.Reason == RecordAccessReason.TaskAssignee))
+                    .ToListAsync(cancellationToken))
+                .ToLookup(g => g.RecordId);
 
             foreach (var (type, id, linked) in targets)
             {
-                var wanted = investigators.Where(i => linked.Contains(i.IncidentId)).Select(i => (i.UserId, RecordAccessReason.Investigator))
-                    .Concat(assignees.Where(a => linked.Contains(a.IncidentId)).Select(a => (a.UserId, RecordAccessReason.TaskAssignee)))
+                var wanted = linked.SelectMany(i => investigators[i]).Select(userId => (UserId: userId, Reason: RecordAccessReason.Investigator))
+                    .Concat(linked.SelectMany(i => assignees[i]).Select(userId => (UserId: userId, Reason: RecordAccessReason.TaskAssignee)))
                     .ToHashSet();
-                foreach (var row in stored.Where(g => g.RecordId == id))
+                foreach (var row in stored[id])
                 {
                     if (!wanted.Remove((row.UserId, row.Reason)))
                     {

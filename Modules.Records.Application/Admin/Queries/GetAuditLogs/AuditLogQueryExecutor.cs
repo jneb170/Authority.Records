@@ -360,11 +360,12 @@ internal static class AuditLogQueryExecutor
         // The incident read model keeps deleted incidents (D30): their rows stay, but their number and link only for a
         // reader who may see deleted incidents; a reader of the agency's incidents who may not is told the record was
         // deleted, and nobody else learns even that. The other read models drop their deleted records, so those rows
-        // have no link for anyone, as before.
+        // have no link for anyone, as before. A restricted incident the reader may not see is not linked (D17), like a
+        // restricted arrest or citation, which WhereVisibleTo leaves out below.
         await AddLinksAsync(
             rows, "Incident",
             ids => Visible(db.IncidentReadModels, static (q, a) => a.CanReadIncidents && a.AgencyId != Guid.Empty
-                    ? q.Where(x => x.AgencyId == a.AgencyId)
+                    ? q.Where(x => x.AgencyId == a.AgencyId).WhereRestrictionsAllow(a, x => x.Id)
                     : q.Where(_ => false))
                 .Where(x => ids.Contains(x.Id))
                 .Select(x => new RecordLinkProjection(x.Id, x.RecordNumber, x.JurisdictionId, (Guid?)x.AgencyId, x.IsDeleted)),

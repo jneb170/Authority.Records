@@ -149,4 +149,113 @@ public sealed class JuvenileRestrictionTests : MasterIndexHarness
         var row = await db.AuditLogReadModels.SingleAsync(a => a.AggregateId == incidentId && a.ActionType == "RecordRestrictionApplied");
         Assert.Equal(AgencyA, row.AgencyId);
     }
+
+    [Fact]
+    public async Task The_backfill_computes_restrictions_and_grants_with_no_tenant_as_at_start_up()
+    {
+        // A database from before restrictions: a juvenile's report, with no restriction and no grant stored.
+        var (incidentId, _) = await IncidentWithAsync("Suspect", YearsAgo(14));
+        await using var seed = CreateDb();
+        await seed.Set<Modules.Records.Domain.Entities.RestrictedRecord>().ExecuteDeleteAsync();
+        await seed.Set<Modules.Records.Domain.Entities.RecordAccessGrant>().ExecuteDeleteAsync();
+
+        // At start-up nobody is signed in, so the tenant provider has no jurisdiction to give (HttpTenantProvider throws),
+        // and a query that still applies the Jurisdiction filter fails.
+        var options = new DbContextOptionsBuilder<Infrastructure.IntegrationTests.TestInfrastructure.SqliteTestAppDbContext>()
+            .UseSqlite(seed.Database.GetDbConnection())
+            .Options;
+        await using var db = new Infrastructure.IntegrationTests.TestInfrastructure.SqliteTestAppDbContext(options, new NoTenant(), new NoDispatch());
+
+        await new Shared.Infrastructure.Persistence.RecordRestrictionMaintenance(db).RecomputeAsync(null, CancellationToken.None);
+
+        Assert.True(await db.Set<Modules.Records.Domain.Entities.RestrictedRecord>().AnyAsync(r => r.RecordId == incidentId));
+        Assert.True(await db.Set<Modules.Records.Domain.Entities.RecordAccessGrant>()
+            .AnyAsync(g => g.RecordId == incidentId && g.UserId == UserA && g.Reason == RecordAccessReason.Author));
+    }
+
+    [Fact]
+    public async Task The_backfill_runs_while_a_record_from_before_restrictions_is_not_stamped_and_then_no_more()
+    {
+        // A juvenile's report from before restrictions (nothing stored for it), in a database where later saves have
+        // already written grants: an earlier backfill failed, say.
+        var (old, _) = await IncidentWithAsync("Suspect", YearsAgo(14));
+        await IncidentWithAsync("Witness", YearsAgo(40));
+        await using (var db = CreateDb())
+        {
+            await db.Set<Modules.Records.Domain.Entities.RestrictedRecord>().Where(r => r.RecordId == old).ExecuteDeleteAsync();
+            await db.Set<Modules.Records.Domain.Entities.RecordAccessGrant>().Where(g => g.RecordId == old).ExecuteDeleteAsync();
+            Assert.True(await db.RecordAccessGrants.AnyAsync());
+        }
+        var log = Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance;
+
+        await Shared.Infrastructure.Persistence.RecordRestrictionBackfill.RunAsync(Provider, log);
+
+        await using (var db = CreateDb())
+        {
+            Assert.True(await db.RestrictedRecords.AnyAsync(r => r.RecordId == old));
+            Assert.True(await db.RecordAccessGrants.AnyAsync(g => g.RecordId == old && g.Reason == RecordAccessReason.Author));
+
+            // Everything is stamped now: a second run changes nothing, so a restriction lifted by hand stays lifted.
+            await db.Set<Modules.Records.Domain.Entities.RestrictedRecord>().Where(r => r.RecordId == old).ExecuteDeleteAsync();
+        }
+        await Shared.Infrastructure.Persistence.RecordRestrictionBackfill.RunAsync(Provider, log);
+        await using (var db = CreateDb())
+            Assert.False(await db.RestrictedRecords.AnyAsync(r => r.RecordId == old));
+    }
+
+    [Fact]
+    public async Task Work_with_no_user_to_ask_for_reads_in_system_mode_and_is_denied_outside_it()
+    {
+        var (restricted, _) = await IncidentWithAsync("Suspect", YearsAgo(14));
+        var (open, _) = await IncidentWithAsync("Witness", YearsAgo(40));
+
+        // As in the outbox processor, a hosted service: a jurisdiction, no signed-in user, and a user context that throws
+        // when asked (the Blazor one does outside a circuit). The filter's inputs are all read before every query.
+        await using var seed = CreateDb();
+        var options = new DbContextOptionsBuilder<Infrastructure.IntegrationTests.TestInfrastructure.SqliteTestAppDbContext>()
+            .UseSqlite(seed.Database.GetDbConnection())
+            .Options;
+        await using var db = new Infrastructure.IntegrationTests.TestInfrastructure.SqliteTestAppDbContext(
+            options, new JurisdictionOnly(JurisdictionId), new NoDispatch(), recordAccess: new NoUserToAsk());
+
+        // System mode never asks for the user: a projection the outbox delivers reads every record.
+        using (SystemAccess.Begin())
+            Assert.True(await db.Incidents.AnyAsync(i => i.Id == restricted));
+
+        // Outside it, work with no user is denied restricted records (D19), and does not fail.
+        Assert.True(await db.Incidents.AnyAsync(i => i.Id == open));
+        Assert.False(await db.Incidents.AnyAsync(i => i.Id == restricted));
+    }
+
+    private sealed class JurisdictionOnly(Guid jurisdictionId) : Modules.Records.Domain.Abstractions.ITenantProvider
+    {
+        public Guid GetJurisdictionId() => jurisdictionId;
+        public Guid GetAgencyId() => throw new InvalidOperationException("Missing required claim: agency");
+        public Guid GetUserId() => throw new InvalidOperationException("Missing required claim: user");
+        public void SetJurisdictionId(Guid jurisdictionId) { }
+    }
+
+    private sealed class NoUserToAsk : IRecordAccessContext
+    {
+        public RecordAccess Current => throw new InvalidOperationException(
+            "Do not call GetAuthenticationStateAsync outside of the DI scope for a Razor component.");
+    }
+
+    private sealed class NoTenant : Modules.Records.Domain.Abstractions.ITenantProvider
+    {
+        public Guid GetJurisdictionId() => throw new InvalidOperationException("Missing required claim: jurisdiction");
+        public Guid GetAgencyId() => throw new InvalidOperationException("Missing required claim: agency");
+        public Guid GetUserId() => throw new InvalidOperationException("Missing required claim: user");
+        public void SetJurisdictionId(Guid jurisdictionId) { }
+    }
+
+    private sealed class NoDispatch : Modules.Records.Domain.DomainEvents.IDomainEventDispatcher
+    {
+        public Task DispatchAsync(Modules.Records.Domain.DomainEvents.IDomainEvent domainEvent, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+
+        public Task DispatchAsync(
+            IEnumerable<Modules.Records.Domain.DomainEvents.IDomainEvent> domainEvents, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+    }
 }

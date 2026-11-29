@@ -242,15 +242,44 @@ public class AppDbContext : DbContext, IApplicationDbContext
         .WithRestrictionSources(Set<RestrictedRecord>(), Set<RecordAccessGrant>());
 
     // ---- The Visibility filter's inputs (roadmap 1.3, D18, D19), read by EF Core on each query ----
+    //
+    // EF Core evaluates all three before every query on a filtered type, whatever the first one answers. So none of them
+    // may ask for the user in system mode: the outbox processor, a hosted service, has no signed-in user to ask for, and
+    // the Blazor user context throws there, which failed every delivery it made of an incident's events.
 
     /// <summary>True in system mode, or for a user who qualifies for every restriction: the filter then lets every row through.</summary>
-    public bool VisibilityOff => SystemAccess.IsActive || (_recordAccess?.Current.QualifiesForEveryRestriction ?? true);
+    public bool VisibilityOff => SystemAccess.IsActive || _recordAccess is null || VisibilityAccess().QualifiesForEveryRestriction;
 
     /// <summary>The restriction bits the current user does not qualify for.</summary>
-    public int VisibilityUnqualified => _recordAccess?.Current.UnqualifiedRestrictions ?? 0;
+    public int VisibilityUnqualified => SystemAccess.IsActive || _recordAccess is null ? 0 : VisibilityAccess().UnqualifiedRestrictions;
 
     /// <summary>The current user, whose grants let them see a restricted record; <see cref="Guid.Empty"/> takes part in nothing.</summary>
-    public Guid VisibilityUserId => _recordAccess?.Current.UserId ?? Guid.Empty;
+    public Guid VisibilityUserId => SystemAccess.IsActive || _recordAccess is null ? Guid.Empty : VisibilityAccess().UserId;
+
+    /// <summary>
+    /// The current user's access, or, when it cannot be read (no user in scope, outside system mode), one that qualifies
+    /// for nothing and took part in nothing: such work sees no restricted record (D19, deny), and does not fail.
+    /// </summary>
+    private RecordAccess VisibilityAccess()
+    {
+        try
+        {
+            return _recordAccess!.Current;
+        }
+        catch (InvalidOperationException)
+        {
+            return NoAccess;
+        }
+    }
+
+    private static readonly RecordAccess NoAccess = RecordAccess.For(Guid.Empty, Guid.Empty, static _ => false);
+
+    /// <summary>
+    /// What the saving user may see, for the restriction stamper's contributor grants; null when no user is saving or the
+    /// context has no access provider. Never asked for in a save with no user (a projection the outbox delivers).
+    /// </summary>
+    private RecordAccess? SavingUsersAccess(Guid? userId) =>
+        userId is null || userId == Guid.Empty || _recordAccess is null ? null : VisibilityAccess();
 
     private Guid SafeAgencyId()
     {
@@ -407,8 +436,11 @@ public class AppDbContext : DbContext, IApplicationDbContext
             // Once the write has happened the caller's token no longer stops it (as for the dispatch below): the
             // restrictions and the commit complete it.
             if (restrictionsTouched.Any)
+            {
+                var savingUserId = TryGetCurrentUserId();
                 await RecordRestrictionStamper.ApplyAsync(
-                    this, restrictionsTouched, TryGetCurrentUserId(), _recordAccess?.Current, base.SaveChangesAsync, CancellationToken.None);
+                    this, restrictionsTouched, savingUserId, SavingUsersAccess(savingUserId), base.SaveChangesAsync, CancellationToken.None);
+            }
             if (ownTransaction is not null)
                 await ownTransaction.CommitAsync(CancellationToken.None);
         }
