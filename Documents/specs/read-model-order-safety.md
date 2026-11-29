@@ -14,11 +14,12 @@ The conductor's split (2026-11-27 01:50 UTC): PR A changes no model; PR B carrie
         come from its link rows, and a name's and an arrest's photo from its mugshot links. Cases, property items,
         involvements and the vehicle index (#313) already worked this way.
   - [ ] (c) Marking a delivered event processed was built and then taken out of PR A (independent review of #340):
-        the projections that still copy their event (incident–arrest, incident–citation and narrative link rows,
-        mugshots and mugshot links) and the state-based ones without the re-check (cases, property items,
-        involvements, name match keys) rely on the processor's ordered second delivery to heal. With (c), a link event
-        that failed and is delivered after its unlink would add a stale link row for good. (c) returns once they are
-        all state-based through `RecordReadModelSync.RunAsync`. Until then the processor's lag is bounded by its
+        the projections that then still copied their event (incident–arrest, incident–citation and narrative link
+        rows, mugshots and mugshot links; state-based since 2026-11-29, see "After PR B") and the state-based ones
+        without the re-check (cases, property items, involvements, name match keys) rely on the processor's ordered
+        second delivery to heal. With (c), a link event that failed and is delivered after its unlink would have added
+        a stale link row for good. (c) returns once they are all state-based through
+        `RecordReadModelSync.RunAsync`. Until then the processor's lag is bounded by its
         throughput (about 40 messages a second on SQLite; about 150 s after a fresh demo seed) and, with (a), costs
         writes but no longer regresses a record row.
   - [x] `ProjectionReplayTests` for each type: a content replay, a delete after the restore, a lock taken after the
@@ -97,9 +98,26 @@ The conductor's split (2026-11-27 01:50 UTC): PR A changes no model; PR B carrie
     keep the zero until their record's next event (or, for the four types it writes, a rebuild), and meanwhile are
     given the record's version as before.
 - [ ] **After PR B** (the conductor, 2026-11-27 03:33 UTC; this session, Opus 5.5 `xhigh`):
-  - Convert the projections that still copy their event to write from current state: the incident–arrest,
-    incident–citation and narrative link rows, mugshots and mugshot links. A link event delivered after its unlink can
-    bring a stale link row back until then, though the incident's counts stay right.
+  - [x] The projections that copied their event write from current state (2026-11-29): the incident–arrest,
+        incident–citation and narrative link rows, photos and photo links. Each has a sync beside its handler
+        (`IncidentArrestLinkReadModelSync`, `IncidentCitationLinkReadModelSync`, `NarrativeLinkReadModelSync`,
+        `MugshotLinkReadModelSync`, `MugshotReadModelSync`) that reads the link or photo as it stands and adds,
+        refreshes or removes its row, in the loop the record rows use (`RecordReadModelSync.RunAsync`, now generic
+        over what tells one state from the next: a link's event counter, and for a narrative link also whether its
+        narrative is deleted). What that fixes, each with a test that failed before:
+        - a link's event delivered after its unlink brought the removed link's row back (arrest, citation, photo);
+        - an older change of primary photo undid a newer one;
+        - the unlink a merge raises for a photo's old owner removed the row the photo has under its new one;
+        - a photo's delete delivered after its restore removed its row;
+        - a narrative link's event delivered while the narrative was deleted listed it on its owner again;
+        - a change of primary photo whose link row was missing returned without writing the row or the owner's
+          photo (`MugshotLinkProjectionHandler`'s early return);
+        - a slower sync that read a link before its unlink (or a narrative before its delete) left the row behind.
+        A link that is gone has no row. A link this context cannot see but that exists is another jurisdiction's, and
+        its row is left alone (`LinkPresence`). The rebuild writes link and photo rows with the same `From` mapping;
+        it still overwrites the incident link rows with its own, which are the same rows now. The link rows' copy of
+        the incident's number is filled from the incident itself; no list reads it (they take the number from the
+        incident's own row).
   - Give the state-based ones without it the `Version` re-check: cases, property items, involvements and name match
     keys.
   - Bring (c) back, with a test that a delivered event is not delivered again and a failed one is.

@@ -8,11 +8,11 @@ namespace Modules.Records.Application.ReadModels;
 /// Runs a record's read-model sync until the row it wrote is the record's latest state. A sync reads the record, then
 /// writes its row; another save of the record can commit in between, and its own sync can write first, so the slower
 /// sync would leave the older state in the row until the outbox's later delivery. So after writing, the record's
-/// revision (<see cref="RecordRevision"/> for a record; for a link or a photo, what its own sync says moves it) is
-/// read again: if it has moved since the sync read the record, the sync runs again. A row another sync added first (two first deliveries of one record at once) is detached and the sync runs
-/// again, as a refresh of that row. So is a row another sync wrote after this one read it: a save writes only the
-/// columns that differ from the row as read, which is right only on that row, so the row's content version is a
-/// concurrency token and the save matches no row.
+/// revision is read again (<see cref="RecordRevision"/> for a record; for a link or a photo, what its own sync
+/// names): if it has moved since the sync read the record, the sync runs again. A row another sync added first (two
+/// first deliveries of one record at once) is detached and the sync runs again, as a refresh of that row. So is a row
+/// another sync wrote after this one read it: a save writes only the columns that differ from the row as read, which
+/// is right only on that row, so a record row's content version is a concurrency token and the save matches no row.
 /// </summary>
 internal static class RecordReadModelSync
 {

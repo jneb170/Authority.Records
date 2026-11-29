@@ -10,8 +10,8 @@ namespace Modules.Records.Application.Narratives.DomainEventHandlers;
 /// link: the narrative's row is written from the narrative as it stands (<see cref="NarrativeReadModelSync"/>) and a
 /// link's row from the link and its narrative (<see cref="NarrativeLinkReadModelSync"/>), so the outbox delivering
 /// an event again, late or out of order cannot put older content back, bring back a deleted narrative or its place
-/// in an owner's list, or remove a restored one. Content is re-read from the aggregate rather than carried on the event, so large narrative
-/// bodies don't bloat the outbox/audit payload.
+/// in an owner's list, or remove a restored one. Content is re-read from the aggregate rather than carried on the
+/// event, so large narrative bodies don't bloat the outbox/audit payload.
 /// </summary>
 public sealed class NarrativeProjectionHandler :
     INotificationHandler<NarrativeCreatedDomainEvent>,
