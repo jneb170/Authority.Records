@@ -40,53 +40,6 @@ public sealed class LocationReadModel
 
     private LocationReadModel() { } // EF Core materialization
 
-    public static LocationReadModel Create(
-        Guid id,
-        long recordNumber,
-        Guid jurisdictionId,
-        string? streetNumber,
-        Guid? preDirectionId,
-        string streetAddress,
-        Guid? streetTypeId,
-        Guid? postDirectionId,
-        string city,
-        Guid? stateId,
-        Guid? countryId,
-        string? zip,
-        string? aptSuite,
-        string? coordinates,
-        string? commonPlaceName,
-        string? comments,
-        string? address,
-        DateTime createdAtUtc,
-        Guid createdBy)
-    {
-        return new LocationReadModel
-        {
-            Id             = id,
-            RecordNumber   = recordNumber,
-            JurisdictionId = jurisdictionId,
-            StreetNumber   = streetNumber,
-            PreDirectionId = preDirectionId,
-            StreetAddress  = streetAddress,
-            StreetTypeId   = streetTypeId,
-            PostDirectionId = postDirectionId,
-            City           = city,
-            StateId        = stateId,
-            CountryId      = countryId,
-            Zip            = zip,
-            AptSuite       = aptSuite,
-            Coordinates    = coordinates,
-            CommonPlaceName = commonPlaceName,
-            Comments       = comments,
-            Address        = address,
-            IsLocked       = false,
-            CreatedBy      = createdBy,
-            CreatedAtUtc   = createdAtUtc,
-            UpdatedAtUtc   = createdAtUtc,
-        };
-    }
-
     /// <summary>
     /// The row for <paramref name="location"/> as it stands now. This and <see cref="Refresh"/> are the one mapping
     /// from a location to its row, which the projection (<c>LocationReadModelSync</c>) uses for every event.
@@ -127,51 +80,6 @@ public sealed class LocationReadModel
         CreatedAtUtc    = location.CreatedAt;
         UpdatedAtUtc    = location.ModifiedAt ?? location.CreatedAt;
         ContentVersion = location.ContentVersion;
-    }
-
-    public void ApplyDetailsChanged(
-        string? streetNumber,
-        Guid? preDirectionId,
-        string streetAddress,
-        Guid? streetTypeId,
-        Guid? postDirectionId,
-        string city,
-        Guid? stateId,
-        Guid? countryId,
-        string? zip,
-        string? aptSuite,
-        string? coordinates,
-        string? commonPlaceName,
-        string? comments,
-        string? address)
-    {
-        StreetNumber    = streetNumber;
-        PreDirectionId  = preDirectionId;
-        StreetAddress   = streetAddress;
-        StreetTypeId    = streetTypeId;
-        PostDirectionId = postDirectionId;
-        City            = city;
-        StateId         = stateId;
-        CountryId       = countryId;
-        Zip             = zip;
-        AptSuite        = aptSuite;
-        Coordinates     = coordinates;
-        CommonPlaceName = commonPlaceName;
-        Comments        = comments;
-        Address         = address;
-        UpdatedAtUtc    = DateTime.UtcNow;
-    }
-
-    public void ApplyLockAcquired(Guid userId)
-    {
-        IsLocked       = true;
-        LockedByUserId = userId;
-    }
-
-    public void ApplyModifiedAudit(Guid? modifiedBy, DateTime? modifiedAt, DateTime? createdAtFallback = null)
-    {
-        ModifiedBy   = modifiedBy;
-        UpdatedAtUtc = modifiedAt ?? createdAtFallback ?? UpdatedAtUtc;
     }
 
     public LocationDto ToDto() => new(

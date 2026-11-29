@@ -61,33 +61,6 @@ public sealed class IncidentReadModel
 
     private IncidentReadModel() { } // EF
 
-    public static IncidentReadModel Create(
-        Guid id, long recordNumber, Guid jurisdictionId, Guid agencyId,
-        IncidentDetails details,
-        RecordStatus status, DateTime createdAtUtc, Guid createdBy)
-    {
-        return new IncidentReadModel
-        {
-            Id             = id,
-            RecordNumber   = recordNumber,
-            JurisdictionId = jurisdictionId,
-            AgencyId       = agencyId,
-            IncidentNum    = details.IncidentNum,
-            LocalNum       = details.LocalNum,
-            Description    = details.Description,
-            CFSNum         = details.CFSNum,
-            Status         = status.ToString(),
-            IsDeleted      = false,
-            IsLocked       = false,
-            ArrestCount    = 0,
-            CitationCount  = 0,
-            CreatedBy      = createdBy,
-            ModifiedBy     = null,
-            CreatedAtUtc   = createdAtUtc,
-            UpdatedAtUtc   = createdAtUtc
-        };
-    }
-
     /// <summary>
     /// The row for <paramref name="incident"/> as it stands now. This and <see cref="Refresh"/> are the one mapping
     /// from the incident to its row: the projection (<c>IncidentReadModelSync</c>) and the read-model rebuild both use
@@ -171,33 +144,4 @@ public sealed class IncidentReadModel
         VoidReason, VoidedAtUtc, VoidedByUserId,
         ReopenReason, ReopenedAtUtc, ReopenedByUserId,
         OccurredOnOffsetMinutes, TimeZoneId, ReviewStatus) { Version = ContentVersion };
-
-    public void ApplyDetailsChanged(IncidentDetails d) { 
-        IncidentNum = d.IncidentNum; 
-        LocalNum = d.LocalNum; 
-        Description = d.Description; 
-        CFSNum = d.CFSNum; 
-        UpdatedAtUtc = DateTime.UtcNow; }
-
-    public void ApplyLocationChanged(Guid? locationId) { LocationId = locationId; UpdatedAtUtc = DateTime.UtcNow; }
-    public void ApplyOccurredOnChanged(DateTime? occurredOn) { OccurredOn = occurredOn; UpdatedAtUtc = DateTime.UtcNow; }
-
-    /// <summary>The #134 columns, copied from the incident. Not a user edit, so <see cref="UpdatedAtUtc"/> stays.</summary>
-    public void ApplyRecordedTime(short? occurredOnOffsetMinutes, string? timeZoneId)
-    {
-        OccurredOnOffsetMinutes = occurredOnOffsetMinutes;
-        TimeZoneId = timeZoneId;
-    }
-
-    public void ApplyModifiedAudit(Guid? modifiedBy, DateTime? modifiedAt, DateTime? createdAtFallback = null)
-    {
-        ModifiedBy   = modifiedBy;
-        UpdatedAtUtc = modifiedAt ?? createdAtFallback ?? UpdatedAtUtc;
-    }
-
-    public void ApplyStatusChange(string status)           { Status = status; UpdatedAtUtc = DateTime.UtcNow; }
-
-    public void IncrementArrestCount()                     { ArrestCount++; UpdatedAtUtc = DateTime.UtcNow; }
-    // Taking or releasing the lock is not an edit: UpdatedAtUtc and ModifiedBy keep describing the last change.
-    public void ApplyLockAcquired(Guid userId)             { IsLocked = true;  LockedByUserId = userId; }
 }

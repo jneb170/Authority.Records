@@ -22,29 +22,6 @@ public sealed class NarrativeLinkReadModel
 
     private NarrativeLinkReadModel() { } // EF Core materialization
 
-    public static NarrativeLinkReadModel Create(
-        Guid id,
-        Guid jurisdictionId,
-        Guid narrativeId,
-        string ownerType,
-        Guid ownerId,
-        int displayOrder,
-        DateTime linkedAtUtc,
-        bool isSupplement = false)
-    {
-        return new NarrativeLinkReadModel
-        {
-            Id             = id,
-            JurisdictionId = jurisdictionId,
-            NarrativeId    = narrativeId,
-            OwnerType      = ownerType,
-            OwnerId        = ownerId,
-            DisplayOrder   = displayOrder,
-            LinkedAtUtc    = linkedAtUtc,
-            IsSupplement   = isSupplement,
-        };
-    }
-
     /// <summary>
     /// The row for <paramref name="link"/> as it stands now. This and <see cref="Refresh"/> are the one mapping from
     /// a narrative's link to its row (<c>NarrativeLinkReadModelSync</c>).

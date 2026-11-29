@@ -191,8 +191,15 @@ The conductor's split (2026-11-27 01:50 UTC): PR A changes no model; PR B carrie
         is handled in the scope of whoever saved; such a read skips another agency's record and has relied on the
         outbox's delivery, which is unscoped.
   - Bring (c) back, with a test that a delivered event is not delivered again and a failed one is.
-  - Retire the read models' payload mutators (`ApplyDetailsChanged`, `ApplyStatusChange`, `IncrementArrestCount`
-    and the rest). They now only set up rows in query tests.
+  - [x] The read models' leftover factories and payload mutators are retired (2026-11-29): `Create` on the six
+        record rows, the link and photo rows and involvements, and `ApplyDetailsChanged`, `ApplyStatusChange`,
+        `IncrementArrestCount` and the rest. No application code called them once every row was written from its
+        record, so `From` and `Refresh` are now the only mapping from a record to its row. The query and clean-up
+        tests that set a row up without its record use `ReadModelRows` (the application tests' project, linked into
+        the integration tests'), which sets the same columns the retired members did; each of those tests keeps its
+        inputs and its assertions. `ReadModelAuditTimestampTests` tested a mutator (`ApplyModifiedAudit` falling back
+        to the creation time); it now tests the same rule where it lives, in `From` and `Refresh`, for all six record
+        types (narratives added).
   - Protection orders (#303, #321) have no read model: they are read from their own tables.
 
 ## The defect

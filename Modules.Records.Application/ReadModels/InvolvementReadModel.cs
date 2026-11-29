@@ -31,34 +31,6 @@ public sealed class InvolvementReadModel
     {
     }
 
-    public static InvolvementReadModel Create(
-        Guid id,
-        Guid jurisdictionId,
-        Guid agencyId,
-        string indexType,
-        Guid indexEntryId,
-        string ownerType,
-        Guid ownerId,
-        Guid roleId,
-        DateTime? involvedOn,
-        int sequenceNumber,
-        DateTime linkedAtUtc,
-        Guid linkedByUserId) => new()
-    {
-        Id = id,
-        JurisdictionId = jurisdictionId,
-        AgencyId = agencyId,
-        IndexType = indexType,
-        IndexEntryId = indexEntryId,
-        OwnerType = ownerType,
-        OwnerId = ownerId,
-        RoleId = roleId,
-        InvolvedOn = involvedOn,
-        SequenceNumber = sequenceNumber,
-        LinkedAtUtc = linkedAtUtc,
-        LinkedByUserId = linkedByUserId
-    };
-
     /// <summary>
     /// The row for <paramref name="involvement"/> as it stands now. This and <see cref="Refresh"/> are the one mapping
     /// from an involvement to its row: the projection (<c>InvolvementReadModelSync</c>) and the read-model rebuild

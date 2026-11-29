@@ -22,36 +22,6 @@ public sealed class MugshotReadModel
     {
     }
 
-    public static MugshotReadModel Create(
-        Guid id,
-        Guid jurisdictionId,
-        Guid agencyId,
-        string fileName,
-        string contentType,
-        long fileSizeBytes,
-        string storagePath,
-        string publicUrl,
-        DateTime capturedAtUtc,
-        Guid createdBy,
-        DateTime createdAtUtc)
-    {
-        return new MugshotReadModel
-        {
-            Id = id,
-            JurisdictionId = jurisdictionId,
-            AgencyId = agencyId,
-            FileName = fileName,
-            ContentType = contentType,
-            FileSizeBytes = fileSizeBytes,
-            StoragePath = storagePath,
-            PublicUrl = publicUrl,
-            CapturedAtUtc = capturedAtUtc,
-            CreatedBy = createdBy,
-            CreatedAtUtc = createdAtUtc,
-            UpdatedAtUtc = createdAtUtc
-        };
-    }
-
     /// <summary>
     /// The row for <paramref name="mugshot"/> as it stands now. This and <see cref="Refresh"/> are the one mapping
     /// from a photo to its row: the projection (<c>MugshotReadModelSync</c>) and the read-model rebuild both use it,

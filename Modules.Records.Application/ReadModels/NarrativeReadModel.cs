@@ -28,29 +28,6 @@ public sealed class NarrativeReadModel
 
     private NarrativeReadModel() { } // EF Core materialization
 
-    public static NarrativeReadModel Create(
-        Guid id,
-        long recordNumber,
-        Guid jurisdictionId,
-        string title,
-        string content,
-        DateTime createdAtUtc,
-        Guid createdBy)
-    {
-        return new NarrativeReadModel
-        {
-            Id             = id,
-            RecordNumber   = recordNumber,
-            JurisdictionId = jurisdictionId,
-            Title          = title,
-            Content        = content,
-            IsLocked       = false,
-            CreatedBy      = createdBy,
-            CreatedAtUtc   = createdAtUtc,
-            UpdatedAtUtc   = createdAtUtc,
-        };
-    }
-
     /// <summary>
     /// The row for <paramref name="narrative"/> as it stands now. This and <see cref="Refresh"/> are the one mapping
     /// from a narrative to its row, which the projection (<c>NarrativeReadModelSync</c>) uses for every event.
@@ -79,18 +56,6 @@ public sealed class NarrativeReadModel
         CreatedAtUtc   = narrative.CreatedAt;
         UpdatedAtUtc   = narrative.ModifiedAt ?? narrative.CreatedAt;
         ContentVersion = narrative.ContentVersion;
-    }
-
-    public void ApplyLockAcquired(Guid userId)
-    {
-        IsLocked       = true;
-        LockedByUserId = userId;
-    }
-
-    public void ApplyModifiedAudit(Guid? modifiedBy, DateTime? modifiedAt)
-    {
-        ModifiedBy   = modifiedBy;
-        UpdatedAtUtc = modifiedAt ?? UpdatedAtUtc;
     }
 
     public NarrativeDto ToDto() => new(

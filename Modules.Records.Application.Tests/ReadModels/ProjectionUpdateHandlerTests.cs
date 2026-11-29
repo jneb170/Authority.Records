@@ -42,7 +42,7 @@ public sealed class ProjectionUpdateHandlerTests
         incident.SetLocation(locationId, context);
         Stamp(incident, modifiedBy, now);
         db.Incidents.Add(incident);
-        db.IncidentReadModels.Add(IncidentReadModel.Create(
+        db.IncidentReadModels.Add(ReadModelRows.Incident(
             incident.Id,
             101,
             incident.JurisdictionId,
@@ -96,7 +96,7 @@ public sealed class ProjectionUpdateHandlerTests
         var evt = incident.DomainEvents.OfType<LifecycleStatusChangedDomainEvent<Incident>>().Single();
         db.Incidents.Add(incident);
 
-        db.IncidentReadModels.Add(IncidentReadModel.Create(
+        db.IncidentReadModels.Add(ReadModelRows.Incident(
             incident.Id,
             102,
             incident.JurisdictionId,
@@ -156,7 +156,7 @@ public sealed class ProjectionUpdateHandlerTests
         var evt = arrest.DomainEvents.OfType<LifecycleStatusChangedDomainEvent<Arrest>>().Single();
         db.Arrests.Add(arrest);
 
-        var readModel = ArrestReadModel.Create(
+        var readModel = ReadModelRows.Arrest(
             arrest.Id,
             202,
             arrest.JurisdictionId,
@@ -193,7 +193,7 @@ public sealed class ProjectionUpdateHandlerTests
         arrest.SetLocation(locationId, context);
         Stamp(arrest, modifiedBy, now);
         db.Arrests.Add(arrest);
-        db.ArrestReadModels.Add(ArrestReadModel.Create(
+        db.ArrestReadModels.Add(ReadModelRows.Arrest(
             arrest.Id,
             201,
             arrest.JurisdictionId,
@@ -273,7 +273,7 @@ public sealed class ProjectionUpdateHandlerTests
         citation.SetLocation(locationId, context);
         Stamp(citation, modifiedBy, now);
         db.Citations.Add(citation);
-        db.CitationReadModels.Add(CitationReadModel.Create(
+        db.CitationReadModels.Add(ReadModelRows.Citation(
             citation.Id,
             301,
             citation.JurisdictionId,
@@ -313,7 +313,7 @@ public sealed class ProjectionUpdateHandlerTests
         typeof(Citation).GetProperty(nameof(Citation.IsIssued))!.SetValue(citation, true);
         Stamp(citation, issuedBy, now);
         db.Citations.Add(citation);
-        db.CitationReadModels.Add(CitationReadModel.Create(
+        db.CitationReadModels.Add(ReadModelRows.Citation(
             citation.Id,
             302,
             citation.JurisdictionId,
@@ -356,7 +356,7 @@ public sealed class ProjectionUpdateHandlerTests
         name.SetLocations(primaryLocationId, secondaryLocationId, context);
         Stamp(name, modifiedBy, now);
         db.Names.Add(name);
-        db.NameReadModels.Add(NameReadModel.Create(
+        db.NameReadModels.Add(ReadModelRows.Name(
             id: name.Id,
             recordNumber: 401,
             jurisdictionId: name.JurisdictionId,

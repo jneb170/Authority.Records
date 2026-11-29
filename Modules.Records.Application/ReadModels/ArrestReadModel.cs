@@ -46,38 +46,6 @@ public sealed class ArrestReadModel
 
     private ArrestReadModel() { } // EF
 
-    public static ArrestReadModel Create(
-        Guid id,
-        long recordNumber,
-        Guid jurisdictionId,
-        Guid agencyId,
-        Guid? nameId,
-        DateTime arrestedAt,
-        DateTime createdAtUtc,
-        Guid createdBy,
-        string arrestNum = "",
-        Guid? primaryIncidentId = null)
-    {
-        return new ArrestReadModel
-        {
-            Id = id,
-            RecordNumber = recordNumber,
-            JurisdictionId = jurisdictionId,
-            AgencyId = agencyId,
-            NameId = nameId,
-            ArrestedAt = arrestedAt,
-            Status = RecordStatus.Draft.ToString(),
-            IsLocked = false,
-            LockedByUserId = null,
-            CreatedBy = createdBy,
-            ModifiedBy = null,
-            CreatedAtUtc = createdAtUtc,
-            UpdatedAtUtc = createdAtUtc,
-            ArrestNum = arrestNum,
-            PrimaryIncidentId = primaryIncidentId
-        };
-    }
-
     /// <summary>
     /// The row for <paramref name="arrest"/> as it stands now. This and <see cref="Refresh"/> are the one mapping from
     /// an arrest to its row: the projection (<c>ArrestReadModelSync</c>) and the read-model rebuild both use it, so the
@@ -122,12 +90,6 @@ public sealed class ArrestReadModel
         PrimaryMugshotUrl       = primaryMugshotUrl;
     }
 
-    public void ApplyModifiedAudit(Guid? modifiedBy, DateTime? modifiedAt, DateTime? createdAtFallback = null)
-    {
-        ModifiedBy   = modifiedBy;
-        UpdatedAtUtc = modifiedAt ?? createdAtFallback ?? UpdatedAtUtc;
-    }
-
     public ArrestDto ToDto(
         string? suspectName,
         long? nameRecordNumber,
@@ -141,30 +103,4 @@ public sealed class ArrestReadModel
         PrimaryIncidentId, primaryIncidentRecordNumber, primaryIncidentNum, PrimaryMugshotUrl, atTimeOfName,
         RecordTimes.ZoneLabel(ArrestedAtUtc, ArrestedAtOffsetMinutes, TimeZoneId), ArrestedAtTimeUnknown,
         ArrestedAtUtc: ArrestedAtUtc, ArrestedAtTimeZoneId: TimeZoneId) { Version = ContentVersion };
-
-    public void ApplyDetailsChanged(Guid? nameId, DateTime arrestedAt, Guid? arrestTypeId, string arrestNum, Guid? primaryIncidentId)
-    {
-        NameId       = nameId;
-        ArrestedAt   = arrestedAt;
-        ArrestTypeId = arrestTypeId;
-        ArrestNum    = arrestNum;
-        PrimaryIncidentId = primaryIncidentId;
-        UpdatedAtUtc = DateTime.UtcNow;
-    }
-
-    public void ApplyLocationChanged(Guid? locationId) { LocationId = locationId; UpdatedAtUtc = DateTime.UtcNow; }
-
-    /// <summary>The #134 columns, copied from the arrest. Not a user edit, so <see cref="UpdatedAtUtc"/> stays.</summary>
-    public void ApplyRecordedTime(DateTime? arrestedAtUtc, short? arrestedAtOffsetMinutes, string? timeZoneId, bool arrestedAtTimeUnknown)
-    {
-        ArrestedAtUtc = arrestedAtUtc;
-        ArrestedAtOffsetMinutes = arrestedAtOffsetMinutes;
-        TimeZoneId = timeZoneId;
-        ArrestedAtTimeUnknown = arrestedAtTimeUnknown;
-    }
-    public void ApplyPrimaryMugshot(string? primaryMugshotUrl) { PrimaryMugshotUrl = primaryMugshotUrl; UpdatedAtUtc = DateTime.UtcNow; }
-
-    public void ApplyStatusChange(string status) { Status = status; UpdatedAtUtc = DateTime.UtcNow; }
-    // Taking or releasing the lock is not an edit: UpdatedAtUtc and ModifiedBy keep describing the last change.
-    public void ApplyLockAcquired(Guid userId) { IsLocked = true; LockedByUserId = userId; }
 }

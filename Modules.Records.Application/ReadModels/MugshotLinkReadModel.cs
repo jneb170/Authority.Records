@@ -17,29 +17,6 @@ public sealed class MugshotLinkReadModel
     {
     }
 
-    public static MugshotLinkReadModel Create(
-        Guid id,
-        Guid jurisdictionId,
-        Guid mugshotId,
-        string ownerType,
-        Guid ownerId,
-        bool isPrimary,
-        int displayOrder,
-        DateTime linkedAtUtc)
-    {
-        return new MugshotLinkReadModel
-        {
-            Id = id,
-            JurisdictionId = jurisdictionId,
-            MugshotId = mugshotId,
-            OwnerType = ownerType,
-            OwnerId = ownerId,
-            IsPrimary = isPrimary,
-            DisplayOrder = displayOrder,
-            LinkedAtUtc = linkedAtUtc
-        };
-    }
-
     /// <summary>
     /// The row for <paramref name="link"/> as it stands now. This and <see cref="Refresh"/> are the one mapping from
     /// a photo's link to its row: the projection (<c>MugshotLinkReadModelSync</c>) and the read-model rebuild both

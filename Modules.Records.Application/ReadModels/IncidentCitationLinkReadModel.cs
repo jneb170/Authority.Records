@@ -14,27 +14,6 @@ public sealed class IncidentCitationLinkReadModel
 
     private IncidentCitationLinkReadModel() { } // EF
 
-    public static IncidentCitationLinkReadModel Create(
-        Guid id,
-        Guid jurisdictionId,
-        Guid incidentId,
-        long incidentRecordNumber,
-        string incidentNum,
-        Guid citationId,
-        DateTime linkedAtUtc)
-    {
-        return new IncidentCitationLinkReadModel
-        {
-            Id = id,
-            JurisdictionId = jurisdictionId,
-            IncidentId = incidentId,
-            IncidentRecordNumber = incidentRecordNumber,
-            IncidentNum = incidentNum,
-            CitationId = citationId,
-            LinkedAtUtc = linkedAtUtc
-        };
-    }
-
     /// <summary>
     /// The row for <paramref name="link"/> as it stands now. This and <see cref="Refresh"/> are the one mapping from
     /// a link to its row: the projection (<c>IncidentCitationLinkReadModelSync</c>) and the read-model rebuild both use it, so the two
