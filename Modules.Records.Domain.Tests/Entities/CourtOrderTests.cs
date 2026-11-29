@@ -250,17 +250,17 @@ public sealed class CourtOrderTests
     // ---- Scope (D11 to D19) ----
 
     [Theory]
-    [InlineData(CourtOrders.Remove, CourtOrders.ArrestRecord, false, new[] { CourtOrders.Remove, CourtOrders.Retain, CourtOrders.Exempt })]
-    [InlineData(CourtOrders.Remove, CourtOrders.CitationRecord, false, new[] { CourtOrders.Remove, CourtOrders.Retain, CourtOrders.Exempt })]
-    [InlineData(CourtOrders.Remove, CourtOrders.IncidentRecord, false, new[] { CourtOrders.Obliterate, CourtOrders.Remove, CourtOrders.Retain, CourtOrders.Exempt })]
-    [InlineData(CourtOrders.Remove, CourtOrders.CaseRecord, true, new[] { CourtOrders.Remove, CourtOrders.Retain, CourtOrders.Exempt })]
+    [InlineData(CourtOrders.Remove, CourtOrders.ArrestRecord, false, new[] { CourtOrders.Remove, CourtOrders.Retain })]
+    [InlineData(CourtOrders.Remove, CourtOrders.CitationRecord, false, new[] { CourtOrders.Remove, CourtOrders.Retain })]
+    [InlineData(CourtOrders.Remove, CourtOrders.IncidentRecord, false, new[] { CourtOrders.Obliterate, CourtOrders.Remove, CourtOrders.Retain })]
+    [InlineData(CourtOrders.Remove, CourtOrders.CaseRecord, true, new[] { CourtOrders.Remove, CourtOrders.Retain })]
     [InlineData(CourtOrders.Remove, CourtOrders.NameRecord, false, new[] { CourtOrders.Remove })]
-    [InlineData(CourtOrders.ReIdentify, CourtOrders.ArrestRecord, false, new[] { CourtOrders.ReIdentify, CourtOrders.Exempt })]
-    [InlineData(CourtOrders.ReIdentify, CourtOrders.IncidentRecord, false, new[] { CourtOrders.ReIdentify, CourtOrders.Exempt })]
+    [InlineData(CourtOrders.ReIdentify, CourtOrders.ArrestRecord, false, new[] { CourtOrders.ReIdentify })]
+    [InlineData(CourtOrders.ReIdentify, CourtOrders.IncidentRecord, false, new[] { CourtOrders.ReIdentify })]
     [InlineData(CourtOrders.Seal, CourtOrders.CaseRecord, false, new[] { CourtOrders.Seal, CourtOrders.Exempt })]
     [InlineData("Inspect", CourtOrders.ArrestRecord, false, new string[0])] // inspection orders come with sealing, later
     [InlineData(CourtOrders.ReIdentify, CourtOrders.NameRecord, false, new[] { CourtOrders.Remove })]
-    [InlineData(CourtOrders.Restrict, CourtOrders.IncidentRecord, false, new[] { CourtOrders.Restrict, CourtOrders.Exempt })]
+    [InlineData(CourtOrders.Restrict, CourtOrders.IncidentRecord, false, new[] { CourtOrders.Restrict })]
     [InlineData(CourtOrders.Restrict, CourtOrders.NameRecord, false, new string[0])]
     [InlineData(CourtOrders.Seal, CourtOrders.ArrestRecord, false, new[] { CourtOrders.Seal, CourtOrders.Exempt })]
     [InlineData(CourtOrders.Seal, CourtOrders.NameRecord, false, new string[0])]
@@ -321,8 +321,27 @@ public sealed class CourtOrderTests
         order.AddScopeLine(CourtOrders.ArrestRecord, arrest, 41, CourtOrders.Retain, null, "Paragraph 6 of the order.", true, Clerk, Now);
         Assert.True(Assert.Single(order.ScopeLines).RetainClosed);
 
+        // No law on file exempts a record from an order to destroy, so the choice is not offered there (D16).
+        Assert.Equal("court-order.disposition", Code(() =>
+            order.AddScopeLine(CourtOrders.CitationRecord, Guid.NewGuid(), 3, CourtOrders.Exempt, null, "Not covered.", null, Clerk, Now)));
+    }
+
+    [Fact]
+    public void A_record_is_exempt_only_from_sealing_and_the_line_says_why()
+    {
+        var sealing = Log(CourtOrderKinds.TexasJuvenileSealing);
         Assert.Equal("court-order.note", Code(() =>
-            order.AddScopeLine(CourtOrders.CitationRecord, Guid.NewGuid(), 3, CourtOrders.Exempt, null, " ", null, Clerk, Now)));
+            sealing.AddScopeLine(CourtOrders.CitationRecord, Guid.NewGuid(), 3, CourtOrders.Exempt, null, " ", null, Clerk, Now)));
+        sealing.AddScopeLine(CourtOrders.CitationRecord, Guid.NewGuid(), 3, CourtOrders.Exempt, null, "Sex offender registration record (Family Code sec. 58.252).", null, Clerk, Now);
+        Assert.Equal(CourtOrders.Exempt, Assert.Single(sealing.ScopeLines).Disposition);
+
+        foreach (var kind in new[] { CourtOrderKinds.TexasExpunction, CourtOrderKinds.TexasExpunctionIdentity, CourtOrderKinds.TexasNondisclosure })
+        {
+            var order = Log(kind);
+            Assert.Equal("court-order.disposition", Code(() =>
+                order.AddScopeLine(CourtOrders.ArrestRecord, Guid.NewGuid(), 41, CourtOrders.Exempt, Guid.NewGuid(), "Not covered.", null, Clerk, Now)));
+            Assert.Empty(order.ScopeLines);
+        }
     }
 
     [Fact]

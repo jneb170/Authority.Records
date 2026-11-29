@@ -175,7 +175,7 @@ public sealed class CourtOrderRegisterFlowTests : MasterIndexHarness
         Assert.Equal(2, order.ScopeLines.Count);
         var arrestLine = order.ScopeLines.Single(l => l.RecordType == CourtOrders.ArrestRecord);
         Assert.NotNull(arrestLine.RecordNumber);
-        Assert.Equal([CourtOrders.Remove, CourtOrders.Retain, CourtOrders.Exempt], arrestLine.AllowedDispositions);
+        Assert.Equal([CourtOrders.Remove, CourtOrders.Retain], arrestLine.AllowedDispositions);
 
         // A person named on a line must be a name record the clerk can read.
         var incidentId = await CreateIncidentAsync();

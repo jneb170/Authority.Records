@@ -150,7 +150,9 @@ public static class CourtOrders
     /// The dispositions a scope line may take, by the order's effect and the record's type (the table after D20). An arrest or a
     /// citation under a Remove order is deleted or retained, never obliterated: removing one is practicable (D13). An
     /// incident or a case is the report of the offense and names other people, so the person is taken out of it, unless
-    /// the order is return-only (D14). A name record is only ever removed, as its own line.
+    /// the order is return-only (D14). A name record is only ever removed, as its own line. A record is exempt only from
+    /// sealing, the one effect the law on file exempts records from (D16; Texas: Family Code sec. 58.252); a matched
+    /// record another order does not cover is left out of the scope, never kept in it untouched.
     /// </summary>
     public static IReadOnlyList<string> AllowedDispositions(string effect, string recordType, bool returnOnly)
     {
@@ -164,11 +166,11 @@ public static class CourtOrders
 
         return effect switch
         {
-            Remove when isEvent => [Remove, Retain, Exempt],
-            Remove when returnOnly => [Remove, Retain, Exempt],
-            Remove => [Obliterate, Remove, Retain, Exempt],
-            ReIdentify => [ReIdentify, Exempt],
-            Restrict => [Restrict, Exempt],
+            Remove when isEvent => [Remove, Retain],
+            Remove when returnOnly => [Remove, Retain],
+            Remove => [Obliterate, Remove, Retain],
+            ReIdentify => [ReIdentify],
+            Restrict => [Restrict],
             Seal => [Seal, Exempt],
             _ => [],
         };
