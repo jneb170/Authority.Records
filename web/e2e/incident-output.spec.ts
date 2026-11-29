@@ -26,6 +26,48 @@ test('the incident list exports, as filtered, to CSV', async ({ page }) => {
   check();
 });
 
+for (const [list, path] of [
+  ['arrest', '/app/arrests'],
+  ['citation', '/app/citations'],
+  ['name', '/app/names'],
+  ['location', '/app/locations'],
+] as const) {
+  test(`the ${list} list exports to CSV`, async ({ page }) => {
+    const check = watchForErrors(page);
+    await signInAsVisitor(page);
+    await page.goto(path);
+
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Export to CSV' }).click();
+    const file = await download;
+    expect(file.suggestedFilename()).toMatch(/\.csv$/);
+    expect(readFileSync(await file.path(), 'utf8').length).toBeGreaterThan(0);
+    await expect(page.getByRole('status').filter({ hasText: `Downloaded ${file.suggestedFilename()}.` })).toBeVisible();
+    check();
+  });
+}
+
+test('an arrest prints its report as a PDF', async ({ page }) => {
+  const check = watchForErrors(page);
+  await signInAsVisitor(page);
+  const list = await page.request.get('/api/v1/arrests?PageSize=1');
+  expect(list.status()).toBe(200);
+  const first = ((await list.json()) as { items: { id: string }[] }).items[0];
+  if (!first) throw new Error('The demo has no arrest.');
+  await page.goto(`/app/arrests/${first.id}`);
+
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Print report' }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toMatch(/\.pdf$/);
+  expect(
+    readFileSync(await file.path())
+      .subarray(0, 4)
+      .toString(),
+  ).toBe('%PDF');
+  check();
+});
+
 test('an incident prints its report as a PDF', async ({ page }) => {
   const check = watchForErrors(page);
   await signInAsVisitor(page);

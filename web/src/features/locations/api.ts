@@ -177,3 +177,18 @@ export const mapSettingsQuery = queryOptions({
   queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/locations/map-settings', { signal })),
   staleTime: 10 * 60_000,
 });
+
+/** The list as filtered and sorted, every page of it, as CSV (POST /locations/export); the filters go in the body. */
+export const exportLocationList = (params: LocationListParams) => () =>
+  api.POST('/api/v1/locations/export', {
+    body: {
+      addressContains: params.q || undefined,
+      city: params.city || undefined,
+      stateId: params.state || undefined,
+      zip: params.zip || undefined,
+      commonPlaceName: params.place || undefined,
+      sort: params.sort,
+      descending: params.desc,
+    },
+    parseAs: 'blob',
+  });

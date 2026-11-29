@@ -189,3 +189,28 @@ export const locationQuery = (id: string) =>
     queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/locations/{id}', { signal, params: { path: { id } } })),
     staleTime: 60_000,
   });
+
+/**
+ * The list as filtered and sorted, every page of it, as CSV (POST /names/export). `dobFrom` and `dobTo` are the same
+ * bounds the list sent (`dateOfBirthRange`), so the file is the list that was shown. The filters go in the body.
+ */
+export const exportNameList = (params: NameListParams, dobFrom: string | undefined, dobTo: string | undefined) => () =>
+  api.POST('/api/v1/names/export', {
+    body: {
+      nameContains: params.q || undefined,
+      nameType: params.type ?? undefined,
+      sexId: params.sex ?? undefined,
+      raceId: params.race ?? undefined,
+      hairColorId: params.hair ?? undefined,
+      eyeColorId: params.eye ?? undefined,
+      dateOfBirthFrom: dobFrom ?? undefined,
+      dateOfBirthTo: dobTo ?? undefined,
+      heightInchesMin: params.heightMin ?? undefined,
+      heightInchesMax: params.heightMax ?? undefined,
+      weightLbsMin: params.weightMin ?? undefined,
+      weightLbsMax: params.weightMax ?? undefined,
+      sort: params.sort,
+      descending: params.desc,
+    },
+    parseAs: 'blob',
+  });

@@ -12,6 +12,7 @@ import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
 import { DataTable, type DataColumn } from '../../components/DataTable';
 import { LockBadge } from '../../components/LockBadge';
+import { ExportCsvButton } from '../../components/DownloadButtons';
 import { PageHeader } from '../../components/PageHeader';
 import { Pager } from '../../components/Pager';
 import { ProblemMessage } from '../../components/ProblemMessage';
@@ -29,7 +30,15 @@ import {
   type NameListSearch,
   type NameTypedSearch,
 } from './listSearch';
-import { displayNamesQuery, nameListQuery, NamePicklists, NameSort, type Name, type NameListParams } from './api';
+import {
+  displayNamesQuery,
+  exportNameList,
+  nameListQuery,
+  NamePicklists,
+  NameSort,
+  type Name,
+  type NameListParams,
+} from './api';
 import {
   ageOn,
   calendarDate,
@@ -216,13 +225,21 @@ export function NameListScreen({
         title="Names"
         meta="Find a person or business before you enter one."
         actions={
-          canCreate && (
-            <Link className={styles.primaryLink} to="/names/new" search={seed} state={seedTyped}>
-              <Plus aria-hidden="true" />
-              New name
-              {bindings && <kbd aria-hidden="true">{showBinding(bindings.new)}</kbd>}
-            </Link>
-          )
+          <>
+            <ExportCsvButton
+              user={user}
+              readPermission={Permissions.nameRead}
+              exportList={exportNameList(params, range.from, range.to)}
+              fallbackName="names.csv"
+            />
+            {canCreate && (
+              <Link className={styles.primaryLink} to="/names/new" search={seed} state={seedTyped}>
+                <Plus aria-hidden="true" />
+                New name
+                {bindings && <kbd aria-hidden="true">{showBinding(bindings.new)}</kbd>}
+              </Link>
+            )}
+          </>
         }
       />
       <div ref={deletedRef} tabIndex={-1}>
