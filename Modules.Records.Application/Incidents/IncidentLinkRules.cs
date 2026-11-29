@@ -23,7 +23,8 @@ internal static class IncidentLinkRules
     /// <summary>
     /// Unlinking touches the incident, so each of <paramref name="incidentIds"/> must be one the user can see (roadmap
     /// 1.3), as for linking: an incident hidden from them by a record restriction (D17) or deleted (D30) is not found,
-    /// whether the record is linked to it or not, so a page save cannot end a link its user is not shown.
+    /// whether the record is linked to it or not, so a page save cannot end a link its user is not shown. A deleted
+    /// incident counts as seen for a user who may see deleted incidents: the page lists it for them, with its unlink.
     /// </summary>
     public static async Task EnsureVisibleAsync(
         IApplicationDbContext db, IReadOnlyCollection<Guid> incidentIds, CancellationToken cancellationToken)
@@ -33,6 +34,7 @@ internal static class IncidentLinkRules
 
         var visible = await db.Incidents
             .AsNoTracking()
+            .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
             .WhereVisibleTo(db.Access)
             .CountAsync(i => incidentIds.Contains(i.Id), cancellationToken);
         if (visible != incidentIds.Count)

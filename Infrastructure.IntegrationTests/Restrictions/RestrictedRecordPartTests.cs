@@ -9,6 +9,7 @@ using Modules.Records.Application.Arrests.Queries.GetArrestById;
 using Modules.Records.Application.Incidents.Commands.AcquireIncidentLock;
 using Modules.Records.Application.Incidents.Commands.CloseIncident;
 using Modules.Records.Application.Incidents.Commands.ReleaseIncidentLock;
+using Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Names.Merging.Commands.MergeNames;
@@ -180,14 +181,21 @@ public sealed class RestrictedRecordPartTests : MasterIndexHarness
         await Send(new AcquireArrestLockCommand(arrestId));
         await Send(new SaveArrestPageCommand(arrestId, arrest.NameId!.Value, arrest.ArrestedAt, arrest.ArrestTypeId, arrest.ArrestNum));
 
-        // Asking to unlink the primary incident does nothing, as for a primary incident they can see (its link is never
-        // removed). Asking to unlink the other hidden incident is refused as an incident not found, as one that does
-        // not exist is.
-        await Send(new SaveArrestPageCommand(
-            arrestId, arrest.NameId!.Value, arrest.ArrestedAt, arrest.ArrestTypeId, arrest.ArrestNum, IncidentIdsToRemove: [incidentId]));
+        // Asking to unlink either hidden incident, the primary one included, is refused as an incident not found, as one
+        // that does not exist is: the answer does not say which ids the arrest is linked to.
         var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new SaveArrestPageCommand(
             arrestId, arrest.NameId!.Value, arrest.ArrestedAt, arrest.ArrestTypeId, arrest.ArrestNum, IncidentIdsToRemove: [otherIncidentId])));
         Assert.Equal("One or more linked incidents were not found.", refused.Message);
+        var primaryRefused = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new SaveArrestPageCommand(
+            arrestId, arrest.NameId!.Value, arrest.ArrestedAt, arrest.ArrestTypeId, arrest.ArrestNum, IncidentIdsToRemove: [incidentId])));
+        Assert.Equal(refused.Message, primaryRefused.Message);
+
+        // Naming the hidden primary incident as the primary is a new choice, answered as a made-up id is.
+        var named = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new SaveArrestPageCommand(
+            arrestId, arrest.NameId!.Value, arrest.ArrestedAt, arrest.ArrestTypeId, arrest.ArrestNum, PrimaryIncidentId: incidentId)));
+        var madeUp = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new SaveArrestPageCommand(
+            arrestId, arrest.NameId!.Value, arrest.ArrestedAt, arrest.ArrestTypeId, arrest.ArrestNum, PrimaryIncidentId: Guid.NewGuid())));
+        Assert.Equal(madeUp.Message, named.Message);
         var unknown = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new SaveArrestPageCommand(
             arrestId, arrest.NameId!.Value, arrest.ArrestedAt, arrest.ArrestTypeId, arrest.ArrestNum, IncidentIdsToRemove: [Guid.NewGuid()])));
         Assert.Equal(refused.Message, unknown.Message);
@@ -202,6 +210,38 @@ public sealed class RestrictedRecordPartTests : MasterIndexHarness
         // The report's author still sees it on the arrest.
         ActAs(UserA, AgencyA);
         Assert.Equal(incidentId, (await Send(new GetArrestByIdQuery(arrestId)))!.PrimaryIncidentId);
+    }
+
+    [Fact]
+    public async Task A_user_who_may_see_a_deleted_primary_incident_can_still_save_the_arrest_and_unlink_the_incident()
+    {
+        // A draft report with an arrest on it is deleted. Its deleter may see it deleted (D30), so the arrest still shows
+        // them its primary incident, and their page sends its id back with every save.
+        ActWith(new HashSet<string>(Officer) { Permissions.IncidentDelete });
+        var incidentId = await CreateIncidentAsync(open: false);
+        var otherIncidentId = await CreateIncidentAsync(open: false);
+        var arrestId = await ArrestOfAsync(await CreateNameAsync("ELDER", "JO", YearsAgo(40)), incidentId);
+        await Send(new LinkArrestToIncidentCommand(arrestId, otherIncidentId));
+        await Send(new SoftDeleteIncidentCommand(incidentId));
+        await Send(new SoftDeleteIncidentCommand(otherIncidentId));
+
+        var arrest = await Send(new GetArrestByIdQuery(arrestId));
+        Assert.Equal(incidentId, arrest!.PrimaryIncidentId);
+
+        // The save is not refused because the unchanged primary incident is deleted.
+        await Send(new AcquireArrestLockCommand(arrestId));
+        await Send(new SaveArrestPageCommand(
+            arrestId, arrest.NameId!.Value, arrest.ArrestedAt, arrest.ArrestTypeId, "AR-CHANGED", PrimaryIncidentId: incidentId));
+
+        // The page lists the other deleted incident for them with its unlink, and the unlink is done.
+        await Send(new SaveArrestPageCommand(
+            arrestId, arrest.NameId!.Value, arrest.ArrestedAt, arrest.ArrestTypeId, "AR-CHANGED", PrimaryIncidentId: incidentId,
+            IncidentIdsToRemove: [otherIncidentId]));
+
+        await using var db = CreateDb();
+        var saved = await db.Arrests.IgnoreQueryFilters().SingleAsync(a => a.Id == arrestId);
+        Assert.Equal(("AR-CHANGED", incidentId), (saved.ArrestNum, saved.PrimaryIncidentId!.Value));
+        Assert.Equal([incidentId], await db.IncidentArrestLinks.IgnoreQueryFilters().Where(l => l.ArrestId == arrestId).Select(l => l.IncidentId).ToListAsync());
     }
 
     [Fact]
