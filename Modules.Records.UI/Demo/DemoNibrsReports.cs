@@ -48,7 +48,7 @@ internal static class DemoNibrsReports
 
     private static readonly Story[] Stories =
     [
-        new("26-004102", AcceptedDaysAgo: 12, ChangedAgo: null, (_, _, _, current) => Task.FromResult(current.Report as NibrsIncidentReport)),
+        new("26-004102", AcceptedDaysAgo: 12, ChangedAgo: null, (_, _, _, current) => Task.FromResult(AsSeeded(current))),
         new("26-004512", AcceptedDaysAgo: 3, ChangedAgo: TimeSpan.FromDays(1), (_, _, _, current) => Task.FromResult(BeforeEntryCorrected(current))),
         new("26-004530", AcceptedDaysAgo: 2, ChangedAgo: TimeSpan.FromHours(5), (_, _, _, current) => Task.FromResult(BeforeInjuryRecorded(current))),
         new("26-004421", AcceptedDaysAgo: 7, ChangedAgo: TimeSpan.FromDays(2), (seeding, incident, context, current) => seeding.BeforeReclassifiedAsync(incident, context, current)),
@@ -84,6 +84,12 @@ internal static class DemoNibrsReports
             }
         }
     }
+
+    /// <summary>The narcotics report as it stands, while it still reports the seeded marijuana and pipe (35A, 35B) only.</summary>
+    private static NibrsIncidentReport? AsSeeded(NibrsReportAssessment current) =>
+        current.Report is NibrsIncidentReport now && now.Offenses.Select(o => o.OffenseCode).SequenceEqual(["35A", "35B"])
+            ? now
+            : null;
 
     /// <summary>The burglary's report before its method of entry (DE 11) was corrected from no force to forced.</summary>
     private static NibrsIncidentReport? BeforeEntryCorrected(NibrsReportAssessment current) =>

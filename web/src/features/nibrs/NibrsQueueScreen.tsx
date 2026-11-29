@@ -130,7 +130,7 @@ export function NibrsQueueScreen({ view }: { view: NibrsQueueView }) {
               rows={page?.items ?? []}
               rowKey={(i) => i.reportId}
               isLoading={isFetching}
-              empty={emptyText[view.tab]}
+              empty={page && page.totalCount > 0 ? 'No reports on this page.' : emptyText[view.tab]}
             />
             {page && (
               <Pager

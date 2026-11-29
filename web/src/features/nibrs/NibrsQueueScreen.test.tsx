@@ -26,6 +26,7 @@ vi.mock('../../api/agency', () => ({
 }));
 
 let rows: NibrsQueueItem[] = [];
+let total: number | undefined;
 let failure: unknown;
 const asked: NibrsQueueParams[] = [];
 vi.mock('./api', async (original) => ({
@@ -35,7 +36,12 @@ vi.mock('./api', async (original) => ({
     queryFn: () => {
       asked.push(params);
       if (failure) return Promise.reject(failure);
-      return Promise.resolve({ items: rows, pageNumber: params.page, pageSize: params.size, totalCount: rows.length });
+      return Promise.resolve({
+        items: rows,
+        pageNumber: params.page,
+        pageSize: params.size,
+        totalCount: total ?? rows.length,
+      });
     },
   }),
 }));
@@ -72,6 +78,7 @@ beforeEach(() => {
   navigate.mockClear();
   asked.length = 0;
   rows = [];
+  total = undefined;
   failure = undefined;
   settingsError = null;
 });
@@ -197,6 +204,13 @@ describe('the NIBRS work queue', () => {
     mount({ tab });
     expect(await screen.findByText(text)).toBeInTheDocument();
     expect(screen.getByText(meta)).toBeInTheDocument();
+  });
+
+  it('says a page past the end is empty, not the queue', async () => {
+    total = 3;
+    mount({ page: 4 });
+    expect(await screen.findByText('No reports on this page.')).toBeInTheDocument();
+    expect(screen.getByText('3 reports to send')).toBeInTheDocument();
   });
 
   it('shows a refusal as the server words it, and no table', async () => {

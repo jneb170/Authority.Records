@@ -45,5 +45,8 @@ export const nibrsQueueQuery = (params: NibrsQueueParams) =>
           },
         }),
       ),
-    placeholderData: keepPreviousData,
+    // The page shown stays while the next page of the same tab loads, but another tab's rows and count are never shown
+    // under this tab's name.
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[2]?.status === params.status ? keepPreviousData(previous) : undefined,
   });
