@@ -447,14 +447,25 @@ public sealed class AuditBehaviorTests
         Assert.True(payload.RootElement.GetProperty("CallerLeft").GetBoolean());
     }
 
-    [Fact]
-    public async Task A_refusal_keeps_its_outcome_when_the_caller_left()
+    public static TheoryData<Exception, string> Refusals => new()
+    {
+        { new UnauthorizedAccessException("no"), AuditOutcomes.Denied },
+        { new DomainException("record.locked", "Locked by another user."), AuditOutcomes.Rejected },
+        { new InvalidOperationException("Incident not found."), AuditOutcomes.NotFound },
+        { new DbUpdateConcurrencyException("changed"), AuditOutcomes.Conflict },
+    };
+
+    [Theory]
+    [MemberData(nameof(Refusals))]
+    public async Task A_refusal_keeps_its_outcome_when_the_caller_left(Exception refusal, string outcome)
     {
         // A refused attempt is what the security officer looks for, so closing the tab at that moment must not hide it.
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
-            Behavior<ViewThing, string?>(callerLeft: true).Handle(new ViewThing(1), _ => throw new UnauthorizedAccessException("no"), default));
+        // (Thrown here, in this assembly, so the "not found" reads as this application's own, as a handler's does.)
+        var thrown = await Assert.ThrowsAnyAsync<Exception>(() =>
+            Behavior<ViewThing, string?>(callerLeft: true).Handle(new ViewThing(1), _ => throw refusal, default));
 
-        Assert.Equal(AuditOutcomes.Denied, Assert.Single(_writer.Entries).Outcome);
+        Assert.Same(refusal, thrown);
+        Assert.Equal(outcome, Assert.Single(_writer.Entries).Outcome);
     }
 
     [Fact]
