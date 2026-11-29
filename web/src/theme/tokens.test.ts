@@ -56,6 +56,7 @@ const text: [string, string][] = [
   ['--color-danger', '--color-danger-subtle'],
   ['--color-danger', '--color-row-hover'],
   ['--color-danger', '--color-surface-sunken'],
+  ['--color-text', '--color-danger-subtle'],
   ['--color-text', '--color-warning-subtle'],
   ['--color-nav-text', '--color-nav-bg'],
   ['--color-nav-active-text', '--color-nav-active-bg'],

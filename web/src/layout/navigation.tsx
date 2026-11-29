@@ -56,7 +56,7 @@ export const navigation: NavSection[] = [
   {
     title: 'Operations',
     entries: [
-      { label: 'Home', icon: icon(Home), anyOf: [Permissions.recordsRead], href: '/' },
+      { label: 'Home', icon: icon(Home), anyOf: [Permissions.recordsRead], to: '/' },
       { label: 'Incidents', icon: icon(FileText), anyOf: [Permissions.incidentRead], to: '/incidents' },
       { label: 'Cases', icon: icon(Briefcase), anyOf: [Permissions.caseRead], to: '/cases' },
       { label: 'Arrests', icon: icon(Gavel), anyOf: [Permissions.arrestRead], to: '/arrests' },

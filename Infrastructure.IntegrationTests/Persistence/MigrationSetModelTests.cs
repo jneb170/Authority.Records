@@ -1,5 +1,9 @@
 using Infrastructure.IntegrationTests.Common;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using Microsoft.Extensions.Configuration;
 using Shared.Infrastructure;
 using Shared.Infrastructure.Persistence;
@@ -7,7 +11,8 @@ using Shared.Infrastructure.Persistence;
 namespace Infrastructure.IntegrationTests.Persistence;
 
 /// <summary>
-/// Each migration set's snapshot matches the model, for both databases on both providers that have migrations, so a
+/// Each migration set's snapshot matches the model, for both databases on PostgreSQL, the one provider with migrations
+/// since the cutover (roadmap 1.6D, PR 6), so a
 /// snapshot merged by hand, or a model change with no migration, fails here rather than at the next
 /// <c>dotnet ef migrations add</c> (the CI form of <c>dotnet ef migrations has-pending-model-changes</c>). No server is
 /// needed: the check compares the snapshot with the model and never connects.
@@ -15,8 +20,7 @@ namespace Infrastructure.IntegrationTests.Persistence;
 public sealed class MigrationSetModelTests
 {
     [Theory]
-    [InlineData(DatabaseProvider.Sqlite)]
-    [InlineData(DatabaseProvider.SqlServer)]
+    [InlineData(DatabaseProvider.Postgres)]
     public void The_records_migrations_match_the_model(DatabaseProvider provider)
     {
         var options = new DbContextOptionsBuilder<AppDbContext>();
@@ -27,13 +31,12 @@ public sealed class MigrationSetModelTests
 
         Assert.NotEmpty(app.Database.GetMigrations());
         Assert.False(app.Database.HasPendingModelChanges(),
-            $"The {provider} migration set for app.db no longer matches the model. Add a migration, or regenerate the " +
+            $"The {provider} migration set for the records database no longer matches the model. Add a migration, or regenerate the " +
             "snapshot by the runbook's Migrations section; never merge a snapshot by hand.");
     }
 
     [Theory]
-    [InlineData(DatabaseProvider.Sqlite)]
-    [InlineData(DatabaseProvider.SqlServer)]
+    [InlineData(DatabaseProvider.Postgres)]
     public void The_accounts_migrations_match_the_model(DatabaseProvider provider)
     {
         var options = new DbContextOptionsBuilder<AuthDbContext>();
@@ -43,7 +46,48 @@ public sealed class MigrationSetModelTests
 
         Assert.NotEmpty(auth.Database.GetMigrations());
         Assert.False(auth.Database.HasPendingModelChanges(),
-            $"The {provider} migration set for auth.db no longer matches the model.");
+            $"The {provider} migration set for the accounts database no longer matches the model.");
+    }
+
+    // The account import (LegacyAuthImport) copies auth.db only into databases that hold no row once migrated. A row a
+    // migration inserts (HasData, InsertData, or an INSERT in raw SQL) would make the cutover skip the import and leave the
+    // seeder to replace every account, with the deploy still green (access review of 1.6D PR 6). Until PR 8 removes the
+    // import, reference rows come from the seeder; delete this test with LegacyAuthImport.
+    [Fact]
+    public void Neither_migration_set_inserts_a_row_while_the_account_import_exists()
+    {
+        _ = typeof(LegacyAuthImport);
+
+        var appOptions = new DbContextOptionsBuilder<AppDbContext>();
+        DependencyInjection.ConfigureProvider(appOptions, DatabaseProvider.Postgres, isAuth: false, Configuration());
+        var authOptions = new DbContextOptionsBuilder<AuthDbContext>();
+        DependencyInjection.ConfigureProvider(authOptions, DatabaseProvider.Postgres, isAuth: true, Configuration());
+
+        using var app = new AppDbContext(
+            appOptions.Options, new TestTenantProvider(Guid.NewGuid(), Guid.NewGuid()), new TestDomainEventDispatcher());
+        using var auth = new AuthDbContext(authOptions.Options);
+
+        var found = new List<string>();
+        foreach (DbContext context in new DbContext[] { app, auth })
+        {
+            var name = context.GetType().Name;
+            found.AddRange(context.GetService<IDesignTimeModel>().Model.GetEntityTypes()
+                .Where(e => e.GetSeedData().Any())
+                .Select(e => $"{name}: HasData on {e.DisplayName()}"));
+
+            var migrations = context.GetService<IMigrationsAssembly>();
+            foreach (var (id, type) in migrations.Migrations)
+            {
+                var operations = migrations.CreateMigration(type, context.Database.ProviderName!).UpOperations;
+                found.AddRange(operations.OfType<InsertDataOperation>().Select(o => $"{name}: {id} inserts into {o.Table}"));
+                found.AddRange(operations.OfType<SqlOperation>()
+                    .Where(o => o.Sql.Contains("INSERT", StringComparison.OrdinalIgnoreCase))
+                    .Select(_ => $"{name}: {id} has an INSERT in its SQL"));
+            }
+        }
+
+        Assert.True(found.Count == 0,
+            "A migration would insert rows, so the 1.6D account import would never run: " + string.Join("; ", found));
     }
 
     private static IConfiguration Configuration() => new ConfigurationBuilder()
@@ -53,6 +97,8 @@ public sealed class MigrationSetModelTests
             [$"ConnectionStrings:{DatabaseProviderResolver.SqliteAuthConnectionStringName}"] = "Data Source=:memory:",
             // Never opened.
             [$"ConnectionStrings:{DatabaseProviderResolver.SqlServerConnectionStringName}"] = "Server=unused;Database=unused;Integrated Security=true;TrustServerCertificate=true",
+            [$"ConnectionStrings:{DatabaseProviderResolver.PostgresAppConnectionStringName}"] = "Host=unused;Database=unused_app",
+            [$"ConnectionStrings:{DatabaseProviderResolver.PostgresAuthConnectionStringName}"] = "Host=unused;Database=unused_auth",
         })
         .Build();
 }

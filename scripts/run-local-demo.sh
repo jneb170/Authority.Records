@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run the Blazor UI host locally the way production runs it: published output,
-# ASPNETCORE_ENVIRONMENT=Production, SQLite (or PostgreSQL with --postgres), demo
+# ASPNETCORE_ENVIRONMENT=Production, PostgreSQL (as the image since the 1.6D cutover), demo
 # account + sample dataset seeded.
 # Mirrors the ENV block in the Dockerfile. Intended for manual QA and for agents
 # driving the app with Playwright (see scripts/demo-browser/).
@@ -8,10 +8,12 @@
 # Usage:
 #   scripts/run-local-demo.sh            # publish (if needed) and start in the background
 #   scripts/run-local-demo.sh --fresh    # also wipe the databases first (re-seed)
-#   scripts/run-local-demo.sh --postgres # PostgreSQL instead of SQLite (roadmap 1.6D)
+#   scripts/run-local-demo.sh --postgres # accepted and ignored: PostgreSQL is the only provider (1.6D)
 #   scripts/run-local-demo.sh --stop     # stop the instance running from DEMO_WORK_DIR
 #   scripts/run-local-demo.sh --sdk-only # only install the .NET 10 SDK if missing; start nothing
-#   scripts/run-local-demo.sh --no-web   # do not build the React app in web/ (served at /app/)
+#   scripts/run-local-demo.sh --no-web       # do not build the React app in web/ (served at /app/)
+#   scripts/run-local-demo.sh --no-publish   # reuse an existing $DEMO_WORK_DIR/pub (implies --no-web)
+#   scripts/run-local-demo.sh --publish-only # build web/ and publish to $DEMO_WORK_DIR/pub, then exit
 #
 # Environment overrides:
 #   DEMO_WORK_DIR       working dir for publish output, data, logs (default /tmp/authority-demo)
@@ -20,7 +22,7 @@
 #   DEMO_CREATE_LIMIT   Demo__RateLimit__MaxCreatesPerWindow (default: production default, 30/hour
 #                       per demo visitor account; raise it for heavy create testing)
 #   DEMO_LOG_LEVEL      Logging__LogLevel__Default (default Warning, as in production)
-#   DEMO_POSTGRES       with --postgres: an Npgsql connection string with no database, for a
+#   DEMO_POSTGRES       an Npgsql connection string with no database, for a
 #                       role that may create databases (CI sets it from .github/actions/test-postgres).
 #                       Unset: this machine's own PostgreSQL, started (and installed with apt) if
 #                       needed, with a role authority_demo whose password is kept in DEMO_WORK_DIR.
@@ -28,9 +30,7 @@
 #                       _auth), so instances on different ports run side by side. The role is one
 #                       for the machine: a start from another DEMO_WORK_DIR gives it that
 #                       directory's password, so restart an instance still running from the first.
-#                       Until the 1.6D cutover the tables come from the model, once: the app refuses
-#                       a database that lacks a table or column; after a change to the model, start
-#                       with --fresh.
+#                       The app applies the PostgreSQL migrations at startup, as on the demo host.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -41,17 +41,22 @@ PORT="${DEMO_PORT:-8080}"
 BASE="http://127.0.0.1:${PORT}"
 
 FRESH=0
-POSTGRES=0
+# PostgreSQL only since the cutover (roadmap 1.6D, PR 6): the image no longer runs SQLite.
+POSTGRES=1
 STOP=0
 SDK_ONLY=0
 NO_WEB=0
+NO_PUBLISH=0
+PUBLISH_ONLY=0
 for arg in "$@"; do
   case "$arg" in
     --fresh) FRESH=1 ;;
-    --postgres) POSTGRES=1 ;;
+    --postgres) ;; # the default; kept so older callers still work
     --stop) STOP=1 ;;
     --sdk-only) SDK_ONLY=1 ;;
     --no-web) NO_WEB=1 ;;
+    --no-publish) NO_PUBLISH=1; NO_WEB=1 ;;
+    --publish-only) PUBLISH_ONLY=1 ;;
     -h|--help) sed -n '2,/^set -euo pipefail/{/^set -euo pipefail/d;p;}' "$0"; exit 0 ;;
     *) echo "Unknown argument: $arg" >&2; exit 2 ;;
   esac
@@ -128,8 +133,14 @@ if [[ -k "$WORK" || -n "$(find "$WORK" -maxdepth 0 \( -perm -o+w -o -perm -g+w \
   echo "$WORK is a shared directory; set DEMO_WORK_DIR to a directory of your own inside it." >&2; exit 1
 fi
 chmod 700 "$WORK"   # one made by an earlier run may be readable by others
-echo "Publishing Modules.Records.UI to $WORK/pub…"
-dotnet publish "$ROOT/Modules.Records.UI" -c Release -o "$WORK/pub" -nologo -v quiet >/dev/null
+if [[ "$NO_PUBLISH" == 1 ]]; then
+  [[ -f "$WORK/pub/Modules.Records.UI.dll" ]] || { echo "ERROR: --no-publish requires $WORK/pub/Modules.Records.UI.dll to exist." >&2; exit 1; }
+  echo "Reusing published app in $WORK/pub"
+else
+  echo "Publishing Modules.Records.UI to $WORK/pub…"
+  dotnet publish "$ROOT/Modules.Records.UI" -c Release -o "$WORK/pub" -nologo -v quiet >/dev/null
+fi
+if [[ "$PUBLISH_ONLY" == 1 ]]; then exit 0; fi
 
 # 4. Data directories (equivalent of the Docker volumes).
 if [[ "$FRESH" == 1 && -d "$WORK/data" ]]; then
@@ -139,9 +150,9 @@ if [[ "$FRESH" == 1 && -d "$WORK/data" ]]; then
 fi
 mkdir -p "$WORK/data/db" "$WORK/data/keys" "$WORK/data/uploads/mugshots"
 
-# 4b. PostgreSQL (--postgres): a role and two databases with the ICU en-US collation the demo host
-#     uses (a local cluster defaults to C.UTF-8, which sorts by code point). The app creates the
-#     tables at startup. Admin statements go to psql: as the postgres operating-system user for this
+# 4b. PostgreSQL: a role and two databases with the ICU en-US collation the demo host
+#     uses (a local cluster defaults to C.UTF-8, which sorts by code point). The app applies the
+#     migrations at startup. Admin statements go to psql: as the postgres operating-system user for this
 #     machine's cluster, or with DEMO_POSTGRES's own credentials.
 PG_APP_DB="authority_demo_${PORT}_app"
 PG_AUTH_DB="authority_demo_${PORT}_auth"
@@ -222,15 +233,9 @@ echo "Starting on $BASE (log: $WORK/app.log)"
   cd "$WORK/pub"
   export ASPNETCORE_ENVIRONMENT=Production
   export ASPNETCORE_URLS="$BASE"
-  if [[ "$POSTGRES" == 1 ]]; then
-    export DefaultDatabaseProvider=Postgres
-    export ConnectionStrings__PostgresAppConnection="$PG_BASE;Database=$PG_APP_DB;Maximum Pool Size=15"
-    export ConnectionStrings__PostgresAuthConnection="$PG_BASE;Database=$PG_AUTH_DB;Maximum Pool Size=15"
-  else
-    export DefaultDatabaseProvider=Sqlite
-    export ConnectionStrings__SqliteAppConnection="Data Source=$WORK/data/db/app.db;Cache=Shared;Foreign Keys=True"
-    export ConnectionStrings__SqliteAuthConnection="Data Source=$WORK/data/db/auth.db;Cache=Shared;Foreign Keys=True"
-  fi
+  export DefaultDatabaseProvider=Postgres
+  export ConnectionStrings__PostgresAppConnection="$PG_BASE;Database=$PG_APP_DB;Maximum Pool Size=15"
+  export ConnectionStrings__PostgresAuthConnection="$PG_BASE;Database=$PG_AUTH_DB;Maximum Pool Size=15"
   export DataProtection__KeysPath="$WORK/data/keys"
   export Mugshots__StoragePath="$WORK/data/uploads/mugshots"
   export Demo__AdminPassword="${DEMO_ADMIN_PASSWORD:-Local-Admin-1!}"

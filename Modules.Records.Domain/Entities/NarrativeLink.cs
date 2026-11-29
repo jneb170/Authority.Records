@@ -11,7 +11,7 @@ namespace Modules.Records.Domain.Entities;
 /// attachment mechanism is reusable across modules. A narrative may be linked to
 /// more than one owner; an owner may have many narratives.
 /// </summary>
-public sealed class NarrativeLink : AggregateRoot, IMultiTenant
+public sealed partial class NarrativeLink : AggregateRoot, IMultiTenant
 {
     public Guid JurisdictionId { get; private set; }
     public Guid NarrativeId { get; private set; }

@@ -570,7 +570,7 @@ else if (_incident is not null)
             <i class="bi bi-lock me-1" aria-hidden="true"></i>This report is approved, so its narratives are fixed. Add a supplement on the case to say more.
         </p>
     }
-    <NarrativesSection OwnerType="@NarrativeOwnerTypes.Incident" OwnerId="_incident.Id" CanModify="@(_modifyMode && !NarrativesFixed)" OnChanged="RefreshReadinessAsync" />
+    <NarrativesSection OwnerType="@NarrativeOwnerTypes.Incident" OwnerId="_incident.Id" ReviewIncidentId="_incident.Id" CanModify="@(_modifyMode && !NarrativesFixed)" OnChanged="RefreshReadinessAsync" />
 
     <AuditInfoSection CreatedAt="@_incident.CreatedAtUtc"
                       CreatedByName="@_createdByName"

@@ -46,6 +46,14 @@ public sealed class VoidIncidentHandler : IRequestHandler<VoidIncidentCommand>, 
         if (!save)
             return;
 
+        // Pending supplements on a voided report can't be reviewed or withdrawn later, so withdraw them with the void (1.1 PR 6).
+        var pendingSupplements = await _dbContext.NarrativeLinks
+            .Where(l => l.OwnerType == Domain.Common.NarrativeOwnerTypes.Incident && l.OwnerId == incident.Id &&
+                        l.IsSupplement && l.ReviewStatus == Domain.Common.ReviewStatuses.Pending)
+            .ToListAsync(cancellationToken);
+        foreach (var link in pendingSupplements)
+            link.WithdrawPendingSupplementOnVoid(_modificationContext.UserId);
+
         await _dbContext.SaveChangesAsync(cancellationToken);
     }
 }

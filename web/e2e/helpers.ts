@@ -6,11 +6,13 @@ import { expect } from './test';
 
 /**
  * Signs in as a new demo visitor (each one is its own account: its own locks and create quota) through the sign-in
- * screen's "Explore the live demo", and waits for the incident list.
+ * screen's "Explore the live demo", which lands on the home page, then opens the incident list, where the specs start.
  */
 export async function signInAsVisitor(page: Page) {
   await page.goto('/app/sign-in');
   await page.getByRole('button', { name: 'Explore the live demo' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible();
+  await page.goto('/app/incidents');
   await expect(page.getByRole('heading', { level: 1, name: 'Incidents' })).toBeVisible();
 }
 

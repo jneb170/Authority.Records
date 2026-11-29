@@ -350,7 +350,8 @@ public static class SettingsCatalog
             Title = "Reports that need approval",
             Description = "Which reports a reviewer must approve before they become part of the record. Where incident reports need " +
                           "approval, a report leaves Draft only when a reviewer approves it, and a reopened report is approved again " +
-                          "before it closes. None turns review off. Supplements and arrest reports follow in later releases.",
+                          "before it closes. Where supplements need approval, a supplement is submitted on the case page and can't change while it " +
+                          "waits or once approved, and the report doesn't close while one waits. None turns review off. Arrest reports follow in a later release.",
             Kind = SettingKind.ChoiceList,
             AllowedValues = Choices((ReportApprovalTypes.Incident, "Incident reports"),
                                     (ReportApprovalTypes.Supplement, "Supplements"),
