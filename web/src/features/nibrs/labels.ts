@@ -1,7 +1,9 @@
 // How the work queue names what the API returns, and where each row opens. The React incident, arrest and citation
-// pages have no NIBRS section yet (Documents/specs/web-incidents.md, PR 6), so a row opens its record's classic page at
-// the section that shows the report's status and records the state's acceptance or deletion (id "nibrs-section" in
-// IncidentNibrsSection.razor and ArrestNibrsSection.razor); the classic pages are addressed by record number.
+// pages have no NIBRS section yet (Documents/specs/web-incidents.md, PR 6), so a row opens its record's classic page,
+// addressed by record number and named as its breadcrumb names it ("Incident #10005"). The link names the section that
+// shows the report's status and records the state's acceptance or deletion (id "nibrs-section" in
+// IncidentNibrsSection.razor and ArrestNibrsSection.razor), as the case page's link does; the classic pages do not
+// scroll to it on load yet, so the page opens at its top.
 import type { NibrsQueueItem, NibrsQueueStatus, NibrsReportType, NibrsSourceKind } from './api';
 import type { QueueTab } from './listSearch';
 
@@ -17,7 +19,7 @@ const classicAreas: Record<NibrsSourceKind, string> = {
   Citation: 'citations',
 };
 
-/** The record's classic page, at its NIBRS section. */
+/** The record's classic page, naming its NIBRS section. */
 export function classicHref(item: Pick<NibrsQueueItem, 'sourceKind' | 'sourceRecordNumber'>): string {
   return `/${classicAreas[item.sourceKind]}/${item.sourceRecordNumber}#nibrs-section`;
 }

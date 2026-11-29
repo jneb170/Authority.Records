@@ -61,7 +61,7 @@ export function NibrsQueueScreen({ view }: { view: NibrsQueueView }) {
       phone: 'title',
       cell: (i) => (
         <a className={styles.recordLink} href={classicHref(i)}>
-          {sourceLabels[i.sourceKind]} {i.sourceRecordNumber}
+          {sourceLabels[i.sourceKind]} #{i.sourceRecordNumber}
           <ExternalLink aria-hidden="true" className={styles.linkIcon} />
         </a>
       ),

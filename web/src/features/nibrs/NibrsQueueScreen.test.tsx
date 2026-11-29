@@ -92,11 +92,11 @@ describe('the NIBRS work queue', () => {
     ];
     const { container } = mount();
     const table = await screen.findByRole('grid', { name: 'NIBRS work queue: All' });
-    await within(table).findByText('Incident 10011');
+    await within(table).findByText('Incident #10011');
     const [, first, second] = within(table).getAllByRole('row');
     if (!first || !second) throw new Error('Expected two rows.');
 
-    expect(within(first).getByRole('rowheader')).toHaveTextContent('Incident 10007');
+    expect(within(first).getByRole('rowheader')).toHaveTextContent('Incident #10007');
     expect(within(first).getByText('Changed since acceptance')).toBeInTheDocument();
     expect(within(first).getByText('Resubmit')).toBeInTheDocument();
     expect(within(first).getByText('Group A incident')).toBeInTheDocument();
@@ -137,12 +137,12 @@ describe('the NIBRS work queue', () => {
       }),
     ];
     mount();
-    expect(await screen.findByRole('link', { name: 'Incident 10007' })).toHaveAttribute(
+    expect(await screen.findByRole('link', { name: 'Incident #10007' })).toHaveAttribute(
       'href',
       '/incidents/10007#nibrs-section',
     );
-    expect(screen.getByRole('link', { name: 'Arrest 20003' })).toHaveAttribute('href', '/arrests/20003#nibrs-section');
-    expect(screen.getByRole('link', { name: 'Citation 30005' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Arrest #20003' })).toHaveAttribute('href', '/arrests/20003#nibrs-section');
+    expect(screen.getByRole('link', { name: 'Citation #30005' })).toHaveAttribute(
       'href',
       '/citations/30005#nibrs-section',
     );
@@ -154,7 +154,7 @@ describe('the NIBRS work queue', () => {
     rows = [item({ changeSummary: null, changedAtUtc: null })];
     mount();
     const table = await screen.findByRole('grid', { name: 'NIBRS work queue: All' });
-    await within(table).findByText('Incident 10007');
+    await within(table).findByText('Incident #10007');
     expect(within(table).getAllByText('—')).toHaveLength(2);
   });
 
@@ -216,7 +216,7 @@ describe('the NIBRS work queue', () => {
     rows = [item()];
     mount();
     const table = await screen.findByRole('grid', { name: 'NIBRS work queue: All' });
-    await within(table).findByText('Incident 10007');
+    await within(table).findByText('Incident #10007');
     expect(screen.getByText("Could not load your agency's settings", { exact: false })).toBeInTheDocument();
     expect(within(table).getByText('…')).toBeInTheDocument();
     expect(within(table).queryByText(/CST/)).not.toBeInTheDocument();

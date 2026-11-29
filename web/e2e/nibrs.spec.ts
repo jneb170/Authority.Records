@@ -1,0 +1,42 @@
+import { expect, test } from './test';
+import { signInAsVisitor, watchForErrors } from './helpers';
+
+// The demo's NIBRS report states (Modules.Records.UI/Demo/DemoNibrsReports.cs): two seeded incidents changed since the
+// state accepted their reports, and one, reclassified as a Group B offense, whose report needs deleting. Read only, and
+// without counting rows, since other tests may change the seeded incidents.
+
+test('the NIBRS work queue sorts reports to resubmit from those to delete and opens each on its classic page', async ({
+  page,
+}) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  await page
+    .getByRole('navigation', { name: 'Primary' })
+    .getByRole('link', { name: 'NIBRS work queue', exact: true })
+    .click();
+  await expect(page.getByRole('heading', { level: 1, name: 'NIBRS work queue' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'All', selected: true })).toBeVisible();
+  const all = page.getByRole('grid', { name: 'NIBRS work queue: All' });
+  await expect(all.getByText('Deletion needed').first()).toBeVisible();
+  await expect(all.getByText('Changed since acceptance').first()).toBeVisible();
+
+  // Each tab is the server's filter, and lives in the URL.
+  await page.getByRole('tab', { name: 'To delete' }).click();
+  await expect(page).toHaveURL(/queue=delete/);
+  const deletions = page.getByRole('grid', { name: 'NIBRS work queue: To delete' });
+  await expect(deletions.getByText('Deletion needed').first()).toBeVisible();
+  await expect(deletions.getByText('Changed since acceptance')).toHaveCount(0);
+
+  await page.getByRole('tab', { name: 'To resubmit' }).click();
+  await expect(page).toHaveURL(/queue=resubmit/);
+  const resubmit = page.getByRole('grid', { name: 'NIBRS work queue: To resubmit' });
+  await expect(resubmit.getByText('Deletion needed')).toHaveCount(0);
+  const link = resubmit.getByRole('link', { name: /^Incident #\d+$/ }).first();
+  await expect(link).toHaveAttribute('href', /^\/incidents\/\d+#nibrs-section$/);
+
+  // The classic page's NIBRS section shows the report's status and records the state's acceptance.
+  await link.click();
+  await expect(page).toHaveURL(/\/incidents\/\d+#nibrs-section$/);
+  await expect(page.locator('#nibrs-section')).toContainText('Changed since acceptance');
+  noErrors();
+});
