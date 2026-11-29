@@ -2,7 +2,7 @@ using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.CourtOrderRegister;
 
-namespace Infrastructure.IntegrationTests.CourtOrders;
+namespace Infrastructure.IntegrationTests.CourtOrderRegister;
 
 /// <summary>
 /// "Reaches every copy" (roadmap 3.3) as a property of the build: every table of the records database is classified

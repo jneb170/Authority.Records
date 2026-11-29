@@ -254,8 +254,8 @@ internal static class CourtOrderRules
                 .Where(x => x.Id == recordId).Select(x => (long?)x.RecordNumber).ToListAsync(cancellationToken)),
             // A case has no number of its own; it is shown by its incident's.
             CourtOrders.CaseRecord => access.CanReadCases && access.AgencyId != Guid.Empty
-                ? Row(await db.Cases.AsNoTracking().IgnoreQueryFilters(softDelete)
-                    .Where(x => x.Id == recordId && x.AgencyId == access.AgencyId).Select(x => (long?)null).ToListAsync(cancellationToken))
+                ? (await db.Cases.AsNoTracking().IgnoreQueryFilters(softDelete)
+                    .AnyAsync(x => x.Id == recordId && x.AgencyId == access.AgencyId, cancellationToken), null)
                 : (false, null),
             CourtOrders.NameRecord => access.CanReadNames
                 ? Row(await db.Names.AsNoTracking().IgnoreQueryFilters(softDelete)

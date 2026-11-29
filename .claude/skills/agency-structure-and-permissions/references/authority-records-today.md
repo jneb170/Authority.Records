@@ -46,7 +46,10 @@ any record (narratives, people on reports, mugshots, related records, dashboard 
 `records.print` and `records.export` for printing a record and exporting a list (1.7; each one is also
 logged in the output log, `RecordOutput`), `records.pseudonym` for recording a victim's pseudonym on an incident (1.19, core), `release.read`, `release.write`,
 `release.prepare` and `release.issue` for the records request log and release copies (1.19, module `release`; Records holds all four,
-Supervisor and Admin read and log, Command reads; prepare and issue are restricted access), `case.read`,
+Supervisor and Admin read and log, Command reads; prepare and issue are restricted access), `court-order.read`,
+`court-order.write`, `court-order.confirm` and `court-order.carry-out` for the court order register (1.20 and 3.3, core
+module `court-orders`; Records holds all four and nobody else does, the administrator included: all four are
+restricted access, because the register names people a court has ordered the agency to forget or to shield), `case.read`,
 `case.work` and `case.supervise`, `charge.read`, `charge.seed`, `picklist.read`, `config.read`, the
 `admin.*` set (charges, picklists, code tables, config, name index, maintenance, users, agencies, roles),
 `audit.read`, `demo.test-data`, `super.audit-read` and `super.jurisdictions` for the Super role, and
