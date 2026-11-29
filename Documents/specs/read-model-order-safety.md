@@ -134,8 +134,35 @@ The conductor's split (2026-11-27 01:50 UTC): PR A changes no model; PR B carrie
         Independent review (one round, nothing to change in the code): a test now pins that a link or photo this
         context cannot see keeps its row, in the sync and in the rebuild (it fails when an unseen link counts as gone,
         and when the rebuild's removal of rows is not limited to its jurisdiction).
-  - Give the state-based ones without it the `Version` re-check: cases, property items, involvements and name match
-    keys.
+  - [x] The state-based projections without the second look have it (2026-11-29): cases, property items, vehicles
+        (#313, which the list above left out), involvements and name match keys, each through a sync beside its
+        handler (`CaseReadModelSync`, `PropertyItemReadModelSync`, `VehicleReadModelSync`, `InvolvementReadModelSync`,
+        `NameMatchKeyReadModelSync`). Each with a test, on both databases, in which the slower of two syncs wrote the
+        older state last and stopped.
+        - A case's row is made from the case, its incident, its activity, tasks and filings, the arrests linked to its
+          incident and the supplements on it, and most of what moves it does not move the case's own event counter.
+          Its second look compares everything the row was made from (`CaseRowRevision`: the case's counter, and the
+          `CaseIncident` and `CaseProgress` read, which are records compared by value).
+        - **A case is read whatever the agency of the user whose save raised the event.** The lookup of an incident's
+          case and the case's own read kept the agency filter, so an event raised in another agency's scope (an
+          arrest of theirs linked to the incident, a merge) skipped the case in process and left it to the outbox's
+          delivery, which has no user. With (c) that delivery goes away. Test.
+        - An involvement's row is written whole from the involvement (`InvolvementReadModel.From`/`Refresh`, which the
+          rebuild uses too). A move to another name (a merge) used to change one column of the row it found and do
+          nothing when the row was missing; it now writes the row. An involvement this context cannot see keeps its
+          row (it used to lose it).
+        - A name's match keys are a set replaced whole, so their sync runs the loop for a set: a save of the set that
+          fails because another sync replaced it first runs again on the set as it is, and the name is read again
+          after a save. A name this context cannot see keeps its keys (it used to lose them).
+        - The rebuild, after adding the involvements, the property items and the vehicles, removes the rows of those
+          unlinked or deleted since it read them, as it does for the other types. It keeps every row a projection
+          wrote after the clear: the incident link rows are no longer overwritten (`replacePresent` is gone, and with
+          it the test of a link removed during that overwrite; a link removed while the rebuild adds its row is
+          covered by the test added with the link rows).
+  - [ ] Before (c): check every handler of a domain event (projections and the others: the NIBRS tracker, the review
+        freeze, notifications) for reads that keep the agency filter, as the case projection did. In process an event
+        is handled in the scope of whoever saved; such a read skips another agency's record and has relied on the
+        outbox's delivery, which is unscoped.
   - Bring (c) back, with a test that a delivered event is not delivered again and a failed one is.
   - Retire the read models' payload mutators (`ApplyDetailsChanged`, `ApplyStatusChange`, `IncrementArrestCount`
     and the rest). They now only set up rows in query tests.

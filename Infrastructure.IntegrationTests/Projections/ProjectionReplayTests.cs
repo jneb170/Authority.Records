@@ -950,7 +950,7 @@ public sealed class ProjectionReplayTests : IDisposable
     }
 
     [Theory, MemberData(nameof(Databases))]
-    public async Task A_link_event_delivered_while_the_incident_rows_are_cleared_leaves_the_rebuilds_link_row(string database)
+    public async Task A_link_event_delivered_while_the_incident_rows_are_cleared_writes_a_link_row_that_names_its_incident(string database)
     {
         Start(database);
         var incident = NewIncident("Linked");
@@ -963,7 +963,7 @@ public sealed class ProjectionReplayTests : IDisposable
 
         // While the rebuild adds the arrests, the incident rows are still cleared: the link event delivered again then
         // adds the link's row (with the incident's number, read from the incident itself) and the incident's row
-        // before the rebuild does. The rebuild overwrites the link row with its own and keeps the incident's.
+        // before the rebuild does. The rebuild keeps both.
         _beforeReadModelWrite.Arm(
             context => context.ChangeTracker.Entries<ArrestReadModel>()
                 .Any(e => e.State == EntityState.Added && e.Entity.Id == arrest.Id),
@@ -977,46 +977,58 @@ public sealed class ProjectionReplayTests : IDisposable
     }
 
     [Theory, MemberData(nameof(Databases))]
-    public async Task A_link_removed_while_the_rebuild_overwrites_its_row_is_not_added_back(string database)
+    public async Task An_involvement_item_or_vehicle_removed_while_the_rebuild_adds_its_row_has_no_row_afterwards(string database)
     {
         Start(database);
-        var incident = NewIncident("Unlinked meanwhile");
-        var name = NewName("Unlinked");
-        var arrest = new ArrestFactory().Create(_jurisdictionId, _agencyId, name.Id, ArrestedAt, "AR-UNLINKED");
-        await SaveAsync(db => { db.Incidents.Add(incident); db.Names.Add(name); db.Arrests.Add(arrest); });
-        var link = new IncidentArrestLink(_jurisdictionId, incident.Id, arrest.Id, _userId);
-        await SaveAsync(db => db.IncidentArrestLinks.Add(link));
+        var (incident, name, involvement) = await NewInvolvementAsync("Unlinked while added");
+        var item = new PropertyItem(_jurisdictionId, _agencyId, new PropertyItemDetails
+        {
+            PropertyDescriptionCode = "07", SerialNumberState = PropertySerialStates.Known, SerialNumber = "REBUILT01",
+        });
+        var vehicle = new Vehicle(_jurisdictionId, _agencyId, new VehicleDetails { MakeCode = "HOND" });
+        await SaveAsync(db => { db.PropertyItems.Add(item); db.Vehicles.Add(vehicle); });
 
-        // While the arrests are added, the link event is delivered again and its projection adds the link row, so the
-        // rebuild finds it present and goes to overwrite it. Just before that save, the link is removed, and with it
-        // the row: the overwrite then matches nothing.
-        var removedMeanwhile = false;
+        // The rebuild has read the involvements and cleared their rows, and is about to add them, when this one is
+        // unlinked. The unlink finds no row to remove, and neither does the outbox's delivery of it; the rebuild then
+        // adds the row of the involvement it read before the unlink, and no later event of it would remove the row.
         _beforeReadModelWrite.Arm(
-            context => context.ChangeTracker.Entries<ArrestReadModel>()
-                .Any(e => e.State == EntityState.Added && e.Entity.Id == arrest.Id),
+            context => context.ChangeTracker.Entries<InvolvementReadModel>()
+                .Any(e => e.State == EntityState.Added && e.Entity.Id == involvement.Id),
             async () =>
             {
-                await RedeliverAsync<ArrestLinkedToIncidentDomainEvent>(link.Id, nth: 0);
-                _beforeReadModelWrite.Arm(
-                    context => context.ChangeTracker.Entries<IncidentArrestLinkReadModel>()
-                        .Any(e => e.State == EntityState.Modified && e.Entity.Id == link.Id),
-                    async () =>
-                    {
-                        await SaveAsync(async db =>
-                        {
-                            var removed = await db.IncidentArrestLinks.SingleAsync(l => l.Id == link.Id);
-                            removed.Unlink(_userId);
-                            db.IncidentArrestLinks.Remove(removed);
-                        });
-                        removedMeanwhile = true;
-                    });
+                await SaveAsync(async db => (await db.NameInvolvements.SingleAsync(i => i.Id == involvement.Id)).Unlink(_userId));
+                await RedeliverAsync<InvolvementUnlinkedDomainEvent>(involvement.Id, nth: 0);
             });
         await RebuildAsync();
+        Assert.True(_beforeReadModelWrite.Fired, "the involvement was unlinked while the rebuild added its row");
+        Assert.False(await ReadAsync(db => db.InvolvementReadModels.AnyAsync(r => r.Id == involvement.Id)));
+        Assert.True(await ReadAsync(db => db.PropertyItemReadModels.AnyAsync(r => r.Id == item.Id)));
 
-        Assert.True(removedMeanwhile, "the link was removed while the rebuild overwrote its row");
-        Assert.False(await ReadAsync(db => db.IncidentArrestLinks.AnyAsync(l => l.Id == link.Id)));
-        Assert.False(await ReadAsync(db => db.IncidentArrestLinkReadModels.AnyAsync(r => r.Id == link.Id)));
-        Assert.Equal(0, await ArrestCountAsync(incident.Id));
+        // The same for a property item and a vehicle deleted while their rows are added.
+        _beforeReadModelWrite.Arm(
+            context => context.ChangeTracker.Entries<PropertyItemReadModel>()
+                .Any(e => e.State == EntityState.Added && e.Entity.Id == item.Id),
+            async () =>
+            {
+                await SaveAsync(async db => (await db.PropertyItems.SingleAsync(p => p.Id == item.Id)).SoftDelete(_userId));
+                await RedeliverAsync<PropertyItemSoftDeletedDomainEvent>(item.Id, nth: 0);
+            });
+        await RebuildAsync();
+        Assert.True(_beforeReadModelWrite.Fired, "the item was deleted while the rebuild added its row");
+        Assert.False(await ReadAsync(db => db.PropertyItemReadModels.AnyAsync(r => r.Id == item.Id)));
+        Assert.True(await ReadAsync(db => db.VehicleReadModels.AnyAsync(r => r.Id == vehicle.Id)));
+
+        _beforeReadModelWrite.Arm(
+            context => context.ChangeTracker.Entries<VehicleReadModel>()
+                .Any(e => e.State == EntityState.Added && e.Entity.Id == vehicle.Id),
+            async () =>
+            {
+                await SaveAsync(async db => (await db.Vehicles.Include(v => v.Plates).SingleAsync(v => v.Id == vehicle.Id)).SoftDelete(_userId));
+                await RedeliverAsync<VehicleSoftDeletedDomainEvent>(vehicle.Id, nth: 0);
+            });
+        await RebuildAsync();
+        Assert.True(_beforeReadModelWrite.Fired, "the vehicle was deleted while the rebuild added its row");
+        Assert.False(await ReadAsync(db => db.VehicleReadModels.AnyAsync(r => r.Id == vehicle.Id)));
     }
 
     [Theory, MemberData(nameof(Databases))]

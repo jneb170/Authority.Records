@@ -431,12 +431,10 @@ public class AppDbContext : DbContext, IApplicationDbContext
     /// <see cref="ApplicationMaintenanceOptions.ImmediateDispatchTimeout"/>. The dispatch still awaits its handlers: a
     /// handler ends early only where it observes the token (between database commands; on SQLite a command waiting on a
     /// locked database ends at the provider's command timeout), and a handler's own save starts a dispatch with a
-    /// timeout of its own. When an event fails (a handler error, or the cancelled token), it and the events after it are left to
-    /// the outbox processor rather than dispatched here out of order: a later event's handler may read what the failed
-    /// one should have written (the projection of a name link's move updates the involvement row that the
-    /// involvement's own event wrote, and does nothing when that row is missing). The
-    /// processor delivers them in <c>OccurredOnUtc</c> order. Nothing is lost: every outbox row was written in the same
-    /// transaction, and none is marked processed here.
+    /// timeout of its own. When an event fails (a handler error, or the cancelled token), it and the events after it
+    /// are left to the outbox processor rather than dispatched here out of order: a handler may count on the events
+    /// before its own having been handled. The processor delivers them in <c>OccurredOnUtc</c> order. Nothing is
+    /// lost: every outbox row was written in the same transaction, and none is marked processed here.
     /// </summary>
     private async Task DispatchCommittedEventsAsync(IReadOnlyList<IDomainEvent> domainEvents, Guid? tenantId)
     {
