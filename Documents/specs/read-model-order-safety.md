@@ -38,8 +38,17 @@ The conductor's split (2026-11-27 01:50 UTC): PR A changes no model; PR B carrie
         match keys (also for a name merged away), the arrests and the citations, the rebuild removes the rows of those
         deleted since (round 6).
   - [x] `ProjectionReplayTests` runs on PostgreSQL as well as SQLite (the application's database since the 1.6D
-        cutover). One contract differs there: a failed batch names every entry, so a failure of a row the caller
-        staged is retried to the last attempt before it is thrown.
+        cutover).
+  - [x] **The sync asks the database whose failure it was** (2026-11-29, after #340 turned master red once). It used
+        to retry when the failed save named its own row (`DbUpdateException.Entries`). PostgreSQL sends a save as one
+        batch and names every row of a batch of more than one command, so a failure of a row the caller staged was
+        retried to the last attempt whenever the sync's own row had a change in the same save, and thrown at once
+        when it had none. The test of it, run on PostgreSQL from d7864e07, refreshed the row from an in-memory record
+        whose timestamps PostgreSQL had stored to the microsecond: nine times in ten that left a change to save (two
+        commands), one time in ten none, so it failed about one run in ten. Now an update or delete that matched no
+        row is told by the entries EF itself names (exact on every provider), and a key conflict by asking whether
+        the row the sync was adding is in the database (`IApplicationDbContext.AddedRowIsInDatabaseAsync`). A staged
+        row's failure is thrown at once on every database, and the test's change to the row is a real one.
 - [ ] **PR B** (migration: one new column per record read model; existing columns untouched):
   - `ContentVersion` on each row, copied with its content by the sync and by the rebuild. `RecordVersionBehavior`
     stamps the row's version, and the aggregate's only where the row has `Guid.Empty` (a row from before the

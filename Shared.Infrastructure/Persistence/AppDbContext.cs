@@ -144,6 +144,14 @@ public class AppDbContext : DbContext, IApplicationDbContext
         => Entry(entity).State = EntityState.Detached;
 
     /// <inheritdoc />
+    public async Task<bool> AddedRowIsInDatabaseAsync(object row, CancellationToken cancellationToken)
+    {
+        var entry = Entry(row);
+        // By its key, whatever the query filters: the question is whether the insert can succeed.
+        return entry.State == EntityState.Added && await entry.GetDatabaseValuesAsync(cancellationToken) is not null;
+    }
+
+    /// <inheritdoc />
     public void TouchConcurrencyToken(AggregateRoot entity)
     {
         // The event counter (Version), an ordinary column written back unchanged, is marked too, so the row always takes
