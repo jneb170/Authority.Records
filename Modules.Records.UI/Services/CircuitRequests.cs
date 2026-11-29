@@ -162,7 +162,8 @@ public sealed class CircuitTrackingSender(IMediator mediator, CircuitRequests re
     public IAsyncEnumerable<object?> CreateStream(object request, CancellationToken cancellationToken = default)
         => Counted(mediator.CreateStream(request, cancellationToken), cancellationToken);
 
-    // Counted from the first item asked for until the caller stops enumerating.
+    // Counted from the first item asked for until the caller stops enumerating. Unlike a Send, a request the stream's
+    // handler sends after the close is refused (nothing sends a stream request today).
     private async IAsyncEnumerable<T> Counted<T>(IAsyncEnumerable<T> stream, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         using var entry = requests.Enter();
