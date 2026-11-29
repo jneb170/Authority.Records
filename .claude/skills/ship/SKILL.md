@@ -51,6 +51,12 @@ dotnet test ./Authority.Records.sln --no-build -c Release
 Fix every build error and failing test before going further. If the SDK truly cannot
 be installed, say so in the PR description and rely on CI, but do not claim tests pass.
 
+**Which tests, when.** While iterating and between review rounds, run only the affected
+test project with a `FullyQualifiedName` filter, and the local PostgreSQL tests
+(`scripts/test-postgres.sh`) only when the change touches persistence, migrations or
+queries. Run the full suite, with PostgreSQL, once before the push that opens or readies
+the PR, and again only if a later fix touches more than one project.
+
 If the change touches a page, a form or navigation, use the `run-demo` skill to start
 the local demo and check the change in a browser at desktop and phone width. Stop the
 instance afterwards with `scripts/run-local-demo.sh --stop`.
@@ -68,22 +74,26 @@ sealing), also run the built-in `security-review` skill and fix or note what it 
 ## 4. Independent review (locally, before pushing), then push and open the PR
 
 Run the independent review rounds **locally before pushing** whenever possible so review
-fixes don't trigger repeated CI builds (especially the ~20-minute `Accessibility crawl`).
+fixes don't trigger repeated CI builds. A draft PR gets no CI (only the `Changes` jobs
+run, about a minute), so pushing a draft to save work is cheap; a ready PR runs
+everything (about an hour of billed minutes).
 
 1. Commit your verified implementation in focused local commits with messages in the
    repo's style (imperative, describes the behaviour change).
-2. Run up to **three** rounds of independent review locally against `origin/master...HEAD`
-   (see "Independent review" below), fixing valid findings, re-running local checks, and
-   committing locally between rounds until a round returns no findings, all remaining
-   findings are declined, or three rounds have run.
+2. Run the independent review rounds locally against `origin/master...HEAD` (see
+   "Independent review" below; how many rounds depends on the risk of the diff), fixing
+   valid findings, re-running the affected checks, and committing locally between rounds
+   until a round returns no findings, all remaining findings are declined, or the round
+   limit is reached.
 3. Push once with `git push -u origin <branch>` (retrying network errors with backoff) and
    open the PR against `master` (there is no PR template):
    - Open as **ready for review** when local verification and the independent review are
-     already clean and no further pushes are expected, so `Build & Test`, `Front end` and
-     `Accessibility crawl` run in parallel in a single CI pass.
-   - Open as a **draft** PR when you still expect further pushes or need CI to verify
-     something before marking ready (`a11y.yml` skips `Accessibility crawl` on draft PRs
-     and runs it automatically when the PR is marked ready).
+     already clean and no further pushes are expected, so `Build & Test`, `Front end`,
+     `Accessibility crawl` and `PostgreSQL smoke` run in parallel in a single CI pass.
+   - Open as a **draft** PR when you still expect further pushes (for example, saving
+     work between steps). A draft gets **no CI**: `deploy.yml` and `a11y.yml` skip every
+     build and test on drafts and run them in full when the PR is marked ready. To have
+     CI verify something, mark the PR ready.
    - Body sections: **Summary** (what and why), **Changes** (bullets by area),
      **Testing** (what was run and the result, including UI checks), **Independent
      review** (one line per round with its finding count; the full log is the review log comment
@@ -132,8 +142,8 @@ subagent:
   `Workspace: "inherit"` (read-only `research` subagent);
 - in Claude Code, tell it that it may build and run tests in its worktree to check a
   finding (Antigravity's `research` subagent is read-only and reviews by reading);
-- if the tool offers a different model from the one running this session, pick it, so the
-  reviewer is less likely to share the author's blind spots.
+- pick the reviewer's model and effort by the rules under "Rounds and reviewers by risk"
+  below.
 
 **Brief** it as a reviewer that has never seen the work:
 
@@ -141,8 +151,9 @@ subagent:
   one is already open), and the user's request as they gave it;
 - point it at `CLAUDE.md` / `AGENTS.md`, `ARCHITECTURE.md` for cross-cutting work, and the
   domain skills in `.claude/skills/` that match the change;
-- ask it to read the whole diff (`git diff origin/master...HEAD`) and the code around it,
-  and look for:
+- ask it to read the whole diff (`git diff origin/master...HEAD`) and the code around it
+  (for a later round of ordinary work, the diff since the previous round's head instead;
+  see below), and look for:
   - correctness bugs and missed cases;
   - broken `CLAUDE.md` rules;
   - tests that are missing, or that would pass even if the change were wrong;
@@ -172,14 +183,41 @@ without.
    reviewing an already-open PR, push once the local review rounds are done and resolve
    any fixed GitHub threads while leaving declined threads open for the user).
 
-**Round limit**: up to **three** rounds per PR, counted across every pass of local review
-before each push. A fourth round does not run: if fixes after the third round still need
-review, stop and say so in the PR's Notes and the final report, so the owner decides.
+### Rounds and reviewers by risk
+
+The diff decides the risk, not the author's view of it.
+
+- **Up to three rounds** when the diff touches any of: `PermissionCatalog`,
+  `Permissions`, `RolePermissions`, `RecordAccess`, audit (`Audit*`, `AuditBehavior`),
+  `Identity` or sign-in, a migration, `deploy/`, `.github/`, or the work is on
+  `CLAUDE.md`'s Opus 5.5 `xhigh` list (access control, authentication, audit or another
+  CJIS control, evidence custody, a statutory duty or legal document, a state or FBI
+  submission, records release, sealing, PostgreSQL, existing data). Every round reads
+  the whole diff.
+- **Up to two rounds** for other tier 1 work and anything of size M, L or XL in
+  `Documents/rms-feature-roadmap.md`. Round 2 reviews the change since round 1's head
+  (`git diff <round-1 head>...HEAD`), the files it touches, and the declined findings.
+- **One round** for S work, docs-only changes and UI polish.
+
+Reviewer models (the Agent tool's `model` and `effort`; this skill asks for them):
+
+- Round 1 uses a model other than the author's where one is offered; later rounds
+  alternate.
+- Three-round work gets at least one round on Opus at `xhigh` and at least one on a
+  different model (Sonnet at `high`, or Fable for the four hardest designs: 1.3, 1.6D,
+  3.2, 3.3).
+- Other tier 1, M, L or XL work: no reviewer below Sonnet at `high`.
+- Reviewers build and run tests, so they are not the read-only search subagents
+  `CLAUDE.md` lets run on a low model.
+
+**Round limit**: the limit above, counted across every pass of local review before each
+push. A further round does not run: if fixes after the last round still need review,
+stop and say so in the PR's Notes and the final report, so the owner decides.
 
 - **When another round runs:** only after committing fixes for findings from the previous
-  round, and only while fewer than three rounds have run.
+  round, and only while the round limit has not been reached.
 - **When the review ends:** when a round returns no findings, or a round's findings are
-  all declined (nothing changed), or the third round has been handled.
+  all declined (nothing changed), or the last allowed round has been handled.
 - **Each round is a new, fresh agent**, launched and briefed as above against the new
   head commit. Its brief adds one thing: the findings declined in earlier rounds, each
   with the reply that declined it. That way it does not raise them again unless it
@@ -193,9 +231,10 @@ body's Notes and in the final report.
 
 On each event:
 
-- **CI failure** (`Build & Test`, `Front end`, or `Accessibility crawl`): read the job
-  log, reproduce locally where possible, fix the cause, re-verify locally, and push. Never
-  skip, disable or weaken a test to get green.
+- **CI failure** (`Build & Test`, `Front end`, `Accessibility crawl` or `PostgreSQL
+  smoke`): read the failing step's lines (filter the job log; don't read it whole),
+  reproduce locally where possible, fix the cause, re-verify locally, and push. Never
+  skip, disable or weaken a test to get green. A job gets one re-run at most.
 - **Independent review result** (if a round runs after a CI fix): handle it as described
   above.
 
@@ -215,18 +254,21 @@ open** when, in addition, no thread is unresolved.
 ## 6. Finish
 
 1. If the PR is still a draft, mark it ready for review (`update_pull_request` with
-   `draft: false`, or `gh pr ready <pr>`). Because `a11y.yml` skips `Accessibility crawl`
-   on drafts (leaving a stale `Skipped` check until the `ready_for_review` run registers),
-   wait until the newly triggered `ready_for_review` `Accessibility` run has registered on
-   the head commit before checking mergeability, enabling auto-merge, or merging. Wait for
-   it to pass unless enabling auto-merge below.
+   `draft: false`, or `gh pr ready <pr>`). A draft run leaves **Skipped** results for
+   every gated check (`Build & Test`, `Front end`, `Accessibility crawl`, `PostgreSQL
+   smoke`) on the same head commit, and they stay there until the `ready_for_review`
+   runs register their gate jobs (about 8 minutes for `Build & Test`). Re-running the old
+   draft run skips again, because its payload says draft. So wait until the
+   `ready_for_review` runs of both `Build & Deploy (AWS Lightsail)` and `Accessibility`
+   have registered on the head commit before checking mergeability, enabling
+   auto-merge, or merging, and wait for them to pass unless enabling auto-merge below.
 2. If the user passed `--auto-merge`:
    - Merge only when the PR is clean with nothing open **and** at least one round of the
      independent review returned. If threads are still open (declined, or from a review
      the skill does not act on) or no round returned, do not merge: stop and ask,
      listing those threads or saying that no review took place.
    - Otherwise, if all required checks for the ready PR have passed (never relying on a
-     draft's stale `Skipped` `Accessibility crawl` run) and the PR can merge now, merge it
+     draft run's stale `Skipped` results) and the PR can merge now, merge it
      with `merge_pull_request` / `gh pr merge --merge` (the repo merges with merge
      commits). Do not try to enable auto-merge on a PR that can already merge: GitHub
      refuses that with "Pull request is in clean status".
@@ -237,9 +279,11 @@ open** when, in addition, no thread is unresolved.
 3. Otherwise stop and report: PR link, what was built, each round of the independent
    review and what it changed or declined, open threads the user should read, test
    results, and anything the user should look at before merging.
-4. After a merge, the deploy workflow publishes and deploys `master`, and rolls back by
-   itself if the health or visitor check fails. If the merge happened while the session
-   is still watching, check that the deploy run succeeded and report it.
+4. A merge no longer deploys. The push to `master` re-runs the tests unless the same tree
+   already passed as this PR on top of a green `master` (`scripts/ci/master-skip.py`);
+   if that run is red, report it. The nightly run (`nightly.yml`, 09:07 UTC) tests
+   `master` in full and deploys it when it moved; to deploy sooner, the owner runs
+   `Build & Deploy (AWS Lightsail)` from the Actions tab.
 
 ## When to stop and ask
 

@@ -30,14 +30,14 @@ against this deployment when written. Rehearse them on a local instance first.
 | Keys | ASP.NET Data Protection keys on volume `app-keys` | Losing them signs everyone out and invalidates reset tokens; they are stored unencrypted |
 | Uploads | Mugshots on volume `app-uploads`, outside the web root, served through `/mugshots/{id}` | |
 | Settings | `.env` (written by each deploy: `APP_IMAGE`, `SITE_ADDRESS`, `ACME_EMAIL`) and `app.env` (hand-maintained, never overwritten, mode 600) | Any ASP.NET setting, `__` for nesting |
-| Pipeline | `.github/workflows/deploy.yml`: Build & Test, Publish Image, Deploy to Lightsail | The last two run only on `master`, not on pull requests |
+| Pipeline | `.github/workflows/deploy.yml`: Build & Test, Publish Image, Deploy to Lightsail | The last two run only from the nightly run (`nightly.yml`) or a manual run, never on a push or a pull request |
 
 On the host Compose prefixes volume names with the project name: `authority-records_app-db`
 and so on.
 
 ## Deploy
 
-A merge to `master` deploys. The workflow restores with NuGet audit failing on high and
+A merge to `master` no longer deploys: `.github/workflows/nightly.yml` (09:07 UTC) deploys `master` when it differs from the live revision, after running the crawl, the end-to-end tests, the PostgreSQL smoke and every test on it; a manual run of `Build & Deploy (AWS Lightsail)` deploys on demand. Several merges can therefore reach the host in one deploy, so each migration must still let the previous image run. The deploy restores with NuGet audit failing on high and
 critical advisories, builds, runs every test project (integration tests included), builds and
 pushes the image tagged with the commit SHA, copies the compose file, Caddyfile and `.env`
 and `deploy/aws/deploy.sh` to the host, and runs `deploy.sh deploy` there: check that both
@@ -68,9 +68,9 @@ below, and `deploy.sh rollback` then puts back the Caddyfile from before the dep
 `scripts/demo-browser/check-deploy.js` from the runner against the public site (sign in as
 a demo visitor, open the incident list and one incident) and runs `deploy.sh rollback` if
 that fails. Deploys are serialised by a concurrency group and are not cancelled
-mid-flight. `.github/workflows/demo-check.yml` repeats the visitor check every hour, and
-`.github/workflows/demo-reset.yml` resets the demo data every night (see "Reset the demo
-data").
+mid-flight. The nightly run then calls `.github/workflows/demo-reset.yml` to reset the demo
+data (see "Reset the demo data"), which runs the visitor check again;
+`.github/workflows/demo-check.yml` runs that check on demand only.
 
 Things to know before merging:
 

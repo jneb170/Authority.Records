@@ -172,7 +172,7 @@ that same short-lived token during each deploy.
 
 ## Step 4 — Deploy
 
-Push to `master` (or run **Actions → Build & Deploy (AWS Lightsail) → Run workflow**).
+Run **Actions → Build & Deploy (AWS Lightsail) → Run workflow**, or wait for the nightly run (`nightly.yml`), which deploys `master` when it moved. A push to `master` tests it but does not deploy.
 
 1. ✅ Build & Test
 2. ✅ Publish Image (`ghcr.io/<owner>/<repo>:<commit sha>`)
@@ -269,14 +269,22 @@ rollback are lost, which is acceptable only because the demo's data is fictional
 keeps two app images, the current one and the previous one; older ones are removed after
 each successful deploy.
 
-**Hourly check.** `.github/workflows/demo-check.yml` runs the same visitor check against
-`https://authorityrecords.dev` every hour (set the repository variable `DEMO_URL` to check
-another address). A failed run emails you and appears in the GitHub mobile app. Run it on
-demand from **Actions → Demo check → Run workflow**. GitHub turns scheduled workflows off
-after 60 days without repository activity; turn it back on from the same page.
+**Visitor check on demand.** `.github/workflows/demo-check.yml` runs the same visitor
+check against `https://authorityrecords.dev` (set the repository variable `DEMO_URL` to
+check another address) when you start it from **Actions → Demo check → Run workflow**. It
+no longer runs hourly: the nightly reset and every deploy run the same check. A failed run
+emails you and appears in the GitHub mobile app.
 
-**Nightly reset.** `.github/workflows/demo-reset.yml` runs `deploy.sh reset` on the host
-at 09:07 UTC (03:07 in Texas in winter, 04:07 in summer), then runs the visitor check.
+**Nightly run.** `.github/workflows/nightly.yml` runs at 09:07 UTC (03:07 in Texas in
+winter, 04:07 in summer). If `master` differs from the revision `/health` reports, it runs
+the accessibility crawl, the end-to-end tests, the PostgreSQL smoke and every test on
+`master`, then publishes and deploys it as described above; a merge to `master` on its own
+no longer deploys, and a manual run of **Build & Deploy (AWS Lightsail)** deploys between
+nights. GitHub turns scheduled workflows off after 60 days without repository activity;
+turn it back on from **Actions → Nightly**.
+
+**Nightly reset.** Last, the nightly run calls `.github/workflows/demo-reset.yml`, which
+runs `deploy.sh reset` on the host and then the visitor check.
 The script stops the app, sets the records aside (`app.db` to `/data/db/prereset` for an
 image on SQLite, the database `authority_app` renamed to `authority_app_prereset` for one on
 PostgreSQL) and the uploaded mugshots to `/data/uploads/prereset`, and starts the app, whose
@@ -296,7 +304,7 @@ the demo off (`Demo__Enabled=false`). A reset and a deploy never run at the same
 the host: both take the lock in `deploy.sh`. To stop the nightly reset, set the repository
 variable `DEMO_RESET` to `off`; a run started by hand still runs.
 
-**Uptime alert within minutes (one-time setup).** The hourly check catches a site that is up
+**Uptime alert within minutes (one-time setup).** The nightly visitor check catches a site that is up
 but broken; an uptime service catches an outage quickly and can alert your phone. Use any
 free service that checks a URL every few minutes and has a mobile app, for example
 UptimeRobot or Better Stack:

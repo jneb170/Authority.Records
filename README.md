@@ -103,7 +103,7 @@ dotnet test ./Authority.Records.sln
 
 ## Deployment
 
-Every push to `master` builds and tests the solution, publishes a container image to GHCR, and deploys over SSH to a single AWS Lightsail instance. The instance runs Docker Compose with Caddy, which handles automatic HTTPS. Databases, Data Protection keys and uploads live on Docker volumes, and the instance is snapshotted daily. See [`Documents/aws-deployment-guide.md`](Documents/aws-deployment-guide.md).
+Every push to `master` builds and tests the solution; a nightly run (or one started by hand) publishes a container image to GHCR and deploys it over SSH to a single AWS Lightsail instance. The instance runs Docker Compose with Caddy, which handles automatic HTTPS. Databases, Data Protection keys and uploads live on Docker volumes, and the instance is snapshotted daily. See [`Documents/aws-deployment-guide.md`](Documents/aws-deployment-guide.md).
 
 ## About the demo
 
