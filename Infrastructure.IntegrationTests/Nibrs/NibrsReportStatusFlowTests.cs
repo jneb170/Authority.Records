@@ -4,6 +4,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Arrests.Commands.AcquireArrestLock;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Arrests.Commands.LinkArrestToIncident;
+using Modules.Records.Application.Arrests.Commands.ReleaseArrestLock;
 using Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Incidents.Commands.AcquireIncidentLock;
@@ -516,6 +517,8 @@ public sealed class NibrsReportStatusFlowTests : MasterIndexHarness
         ActAs(UserB, AgencyB);
         var arrestB = await DisorderlyConductArrestAsync(retired, "AR-26-900");
         await AcceptArrestAsync(arrestB);
+        // Its editor is done: a merge does not move the person of a record somebody is editing.
+        await Send(new ReleaseArrestLockCommand(arrestB));
         ActAs(UserA, AgencyA);
 
         // The arrest then changes in the store with no event of its own, so only a delivery of the merge's event that
