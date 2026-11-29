@@ -84,9 +84,9 @@ internal sealed class SqliteMigrationsAssembly : NamespaceFilteredMigrationsAsse
 }
 
 /// <summary>
-/// The PostgreSQL set (roadmap 1.6D). It has no migrations until the cutover: until then a
-/// PostgreSQL schema is built with <c>EnsureCreated()</c>, by the tests and by the host's startup path
-/// (<see cref="PostgresDatabaseStartup"/>).
+/// The PostgreSQL set (roadmap 1.6D): since the cutover (PR 6) the one migration set of each context, starting at
+/// <c>InitialPostgres</c> and <c>InitialPostgresAuth</c>, which <see cref="PostgresDatabaseStartup"/> applies on every
+/// start.
 /// </summary>
 internal sealed class PostgresMigrationsAssembly : NamespaceFilteredMigrationsAssembly
 {

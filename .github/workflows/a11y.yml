@@ -7,7 +7,7 @@ name: Accessibility
 #
 # To keep wall-clock time low on 2-vCPU runners, `publish` builds web/ and publishes Modules.Records.UI once
 # as a short-lived workflow artifact, and three parallel runners each start one isolated production-equivalent
-# instance (scripts/run-local-demo.sh --fresh --no-publish: Production environment, SQLite, seeded demo data)
+# instance (scripts/run-local-demo.sh --fresh --no-publish: Production environment, PostgreSQL, seeded demo data)
 # to run `Accessibility (desktop)`, `Accessibility (phone)`, and `Front-end end-to-end tests` (`web/e2e`).
 # `Accessibility crawl` aggregates their outcomes as the single required status check.
 #
@@ -195,7 +195,14 @@ jobs:
           npx playwright install --with-deps chromium
           (cd scripts/demo-browser && npm ci --no-audit --no-fund)
 
+      # PostgreSQL since the 1.6D cutover, as the demo host: the one on the runner image, as in Build & Test.
+      - name: Start PostgreSQL
+        id: postgres
+        uses: ./.github/actions/test-postgres
+
       - name: Start the app
+        env:
+          DEMO_POSTGRES: ${{ steps.postgres.outputs.connection-string }}
         run: scripts/run-local-demo.sh --fresh --no-publish
 
       - name: Crawl (${{ matrix.viewport }})
@@ -265,7 +272,14 @@ jobs:
           npm ci --no-audit --no-fund
           npx playwright install --with-deps chromium
 
+      # PostgreSQL since the 1.6D cutover, as the demo host: the one on the runner image, as in Build & Test.
+      - name: Start PostgreSQL
+        id: postgres
+        uses: ./.github/actions/test-postgres
+
       - name: Start the app
+        env:
+          DEMO_POSTGRES: ${{ steps.postgres.outputs.connection-string }}
         run: scripts/run-local-demo.sh --fresh --no-publish
 
       - name: Front-end end-to-end tests
