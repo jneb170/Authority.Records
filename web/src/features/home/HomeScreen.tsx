@@ -1,8 +1,8 @@
 // The home page, over the routes /api/v1 already has (Documents/specs/web-home.md).
 // The welcome line, a tile for each record area the user can read with its list and its new-record form, the report
-// review queues, and for case.read the work waiting for this user (the case queue counts and the next tasks, each count
-// a link to its list, a zero left out). The classic home's agency-wide counts, recent activity feed and activity map are
-// dropped from this page by decision (Documents/specs/web-home.md): home shows the work waiting for the person signed
+// review queues, and for case.read the work waiting for this user (the case queue counts, each a link to its list, a zero
+// left out; no task rows: the my-tasks route is audited as a list of up to 500 cases). The classic home's agency-wide
+// counts, recent activity feed and activity map are dropped from this page by decision (Documents/specs/web-home.md): home shows the work waiting for the person signed
 // in, and agency counts and the map belong on a future analytics page. Nothing here is counted from the record lists:
 // a list read is audited as a list and names the records on its page, which the user never saw. A record type the user
 // cannot read, its module switched off or its read permission missing, is not shown at all (layout/areas.ts).
@@ -17,9 +17,7 @@ import { DataTable, type DataColumn } from '../../components/DataTable';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
-import { caseCountsQuery, myTasksQuery } from '../cases/api';
-import { caseNumber } from '../cases/CaseListScreen';
-import { formatAgencyDate } from '../cases/caseTime';
+import { caseCountsQuery } from '../cases/api';
 import { workWaiting } from './workWaiting';
 import { awaitingReviewQuery, returnedToMeQuery, type ReviewQueueItem } from './api';
 import styles from './home.module.css';
@@ -282,15 +280,15 @@ function ReviewQueues({
 }
 
 /**
- * The work waiting for this user (case.read): the case queue counts, each a link to its list, a zero left out, and the
- * next few tasks. Both reads are the Cases screens' own queries; neither lists a record type.
+ * The work waiting for this user (case.read): the case queue counts, each a link to its list, a zero left out. Only
+ * GET /cases/counts is read (a reference read that names no records). The task list is not: GET /cases/my-tasks is
+ * audited as a list naming up to 500 cases, which home would log as viewed though it shows a few, so "My open tasks"
+ * and "My overdue tasks" link to the Cases screen's My tasks tab, where every row is shown.
  */
 function WorkWaiting({ supervisor }: { supervisor: boolean }) {
   const counts = useQuery(caseCountsQuery);
   const items = counts.data ? workWaiting(counts.data, supervisor) : [];
-  const tasks = useQuery({ ...myTasksQuery, enabled: (counts.data?.myTasks ?? 0) > 0 });
-  const nextTasks = (tasks.data ?? []).slice(0, nextTaskLimit);
-  const error = counts.error ?? tasks.error;
+  const error = counts.error;
   if (items.length === 0 && !error) return null;
   return (
     <section className={styles.section} aria-labelledby="home-work-title">
@@ -312,27 +310,6 @@ function WorkWaiting({ supervisor }: { supervisor: boolean }) {
           ))}
         </ul>
       )}
-      {nextTasks.length > 0 && (
-        <div className={styles.queue}>
-          <h3 className={styles.queueTitle}>Next tasks</h3>
-          <ul className={styles.taskList}>
-            {nextTasks.map((t) => (
-              <li key={t.task.id}>
-                <Link to="/cases/$caseId" params={{ caseId: t.task.caseId }}>
-                  {t.task.typeLabel} on {caseNumber(t)}
-                </Link>{' '}
-                <span className={t.task.isOverdue ? styles.overdue : styles.muted}>
-                  {t.task.isOverdue ? 'overdue, due ' : 'due '}
-                  {formatAgencyDate(t.task.dueOn)}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
     </section>
   );
 }
-
-/** The next tasks listed on home; the route returns up to 500, so the page cuts the list. */
-const nextTaskLimit = 5;

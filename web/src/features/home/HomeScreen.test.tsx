@@ -12,7 +12,6 @@ let awaiting: unknown[] = [];
 let returned: unknown[] = [];
 let failAwaiting = false;
 let caseCounts: Record<string, number> = {};
-let taskRows: unknown[] = [];
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({
@@ -80,7 +79,7 @@ vi.mock('../cases/api', async (original) => {
       ...actual.myTasksQuery,
       queryFn: () => {
         asked.push('my-tasks');
-        return Promise.resolve(taskRows);
+        return Promise.resolve([]);
       },
     },
   };
@@ -130,7 +129,6 @@ beforeEach(() => {
   returned = [];
   failAwaiting = false;
   caseCounts = {};
-  taskRows = [];
 });
 
 describe('the home page', () => {
@@ -235,13 +233,6 @@ describe('the home page', () => {
     it('shows each non-zero count as a link to its list, hides zeros, and lists the next tasks', async () => {
       permissions = withCases;
       caseCounts = { mine: 3, myTasks: 2, myOverdueTasks: 1, toScreen: 4, unassigned: 0, awaitingApproval: 0 };
-      taskRows = [
-        {
-          task: { id: 't1', caseId: 'c1', typeLabel: 'Interview witness', dueOn: '2026-11-20', isOverdue: true },
-          incidentRecordNumber: 41,
-          incidentNum: '26-004101',
-        },
-      ];
       mount();
       const block = (await screen.findByRole('heading', { level: 2, name: 'Work waiting' })).closest('section');
       if (!block) throw new Error('No work-waiting section');
@@ -253,11 +244,8 @@ describe('the home page', () => {
       expect(within(link(/My cases/)).getByText('3')).toBeInTheDocument();
       for (const zero of [/Unassigned/, /Awaiting approval/, /Overdue cases/, /To file/])
         expect(within(block).queryByRole('link', { name: zero })).toBeNull();
-      expect(await within(block).findByRole('link', { name: /Interview witness on 26-004101/ })).toHaveAttribute(
-        'href',
-        '/app/cases/c1',
-      );
-      expect(within(block).getByText(/overdue, due/)).toBeInTheDocument();
+      // Never asked for the task rows: that route is audited as a list of up to 500 cases.
+      expect(asked).not.toContain('my-tasks');
       expect(asked).toContain('case-counts');
     });
 
@@ -288,17 +276,16 @@ describe('the home page', () => {
       expect(asked).not.toContain('my-tasks');
     });
 
-    it('cuts the next tasks to five', async () => {
-      permissions = withCases;
-      caseCounts = { myTasks: 8 };
-      taskRows = Array.from({ length: 8 }, (_, n) => ({
-        task: { id: `t${n}`, caseId: `c${n}`, typeLabel: `Task ${n}`, dueOn: '2026-12-01', isOverdue: false },
-        incidentRecordNumber: n,
-        incidentNum: `26-00${n}`,
-      }));
-      mount();
-      await screen.findByRole('link', { name: /Task 0 on/ });
-      expect(screen.getAllByRole('link', { name: /^Task \d on/ })).toHaveLength(5);
+    it('never asks for the task rows, for any role', async () => {
+      for (const extra of [[], ['case.supervise']]) {
+        permissions = [...everything, 'case.read', ...extra];
+        caseCounts = { myTasks: 8, myOverdueTasks: 2 };
+        const { unmount } = mount();
+        await screen.findByRole('heading', { name: 'Work waiting' });
+        unmount();
+      }
+      expect(asked).toContain('case-counts');
+      expect(asked).not.toContain('my-tasks');
     });
 
     it('is not shown, and nothing is asked, without case.read', async () => {
