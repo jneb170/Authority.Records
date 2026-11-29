@@ -118,6 +118,17 @@ public static class Permissions
     /// <summary>Issue a release copy: the copy leaves the agency and cannot be recalled.</summary>
     public const string ReleaseIssue = "release.issue";
 
+    // Court orders (roadmap 1.20 and 3.3): expunction, nondisclosure and sealing orders the agency received. All four
+    // are restricted access (RolePermissions.RestrictedAccess): knowing that an order exists is itself sensitive.
+    /// <summary>The court order register: the queue and each order with the records in its scope.</summary>
+    public const string CourtOrderRead = "court-order.read";
+    /// <summary>Log an order, correct it, find the records it covers, put it on hold, close it without an effect.</summary>
+    public const string CourtOrderWrite = "court-order.write";
+    /// <summary>Confirm, as a second person, the scope someone else prepared.</summary>
+    public const string CourtOrderConfirm = "court-order.confirm";
+    /// <summary>Carry a confirmed order out; what is removed cannot be brought back.</summary>
+    public const string CourtOrderCarryOut = "court-order.carry-out";
+
     // NIBRS reporting (roadmap 1.2)
     /// <summary>
     /// Record that the state accepted or deleted a NIBRS report, and see the NIBRS work queue of reports to resubmit or
@@ -193,6 +204,7 @@ public static class Permissions
         ProtectionOrderRead, ProtectionOrderServe, ProtectionOrderWrite, ProtectionOrderConfidential, ProtectionOrderDelete,
         RecordsRead, RecordsWrite, RecordsDelete, RecordsPrint, RecordsExport, RecordsPseudonym,
         ReleaseRead, ReleaseWrite, ReleasePrepare, ReleaseIssue,
+        CourtOrderRead, CourtOrderWrite, CourtOrderConfirm, CourtOrderCarryOut,
         NibrsReport,
         CaseRead, CaseWork, CaseSupervise,
         ChargeRead, ChargeSeed, PicklistRead, ConfigRead,

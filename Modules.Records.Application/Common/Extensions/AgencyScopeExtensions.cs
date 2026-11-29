@@ -119,6 +119,15 @@ internal static class AgencyScopeExtensions
             ? query.Where(_ => false)
             : query.Where(x => x.AgencyId == access.AgencyId && x.OwnerType == InvolvementOwnerTypes.Incident);
 
+    /// <summary>
+    /// The active agency's court orders, for users who can read the register (roadmap 1.20, decision D21). The register
+    /// names people a court has ordered the agency to forget or to shield, so no other permission opens it.
+    /// </summary>
+    public static IQueryable<CourtOrder> WhereVisibleTo(this IQueryable<CourtOrder> query, RecordAccess access)
+        => !access.CanReadCourtOrders || access.AgencyId == Guid.Empty
+            ? query.Where(_ => false)
+            : query.Where(x => x.AgencyId == access.AgencyId);
+
     // ---- Reads to decide, not to show ----
     //
     // A protective check (withholding a juvenile's row, marking a print JUVENILE, a restriction decided from a linked

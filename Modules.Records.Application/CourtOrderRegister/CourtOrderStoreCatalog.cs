@@ -1,0 +1,253 @@
+namespace Modules.Records.Application.CourtOrderRegister;
+
+/// <summary>How a court order reaches a table (decision D22 of <c>Documents/specs/3.3-sealing-and-expunction.md</c>).</summary>
+public enum CourtOrderStoreClass
+{
+    /// <summary>A record that can be a scope line: an arrest, a citation, an incident, a case, a name record.</summary>
+    Subject,
+
+    /// <summary>Rows that belong to exactly one subject record and share its fate.</summary>
+    PartOf,
+
+    /// <summary>Rows that join a subject record to another record or index entry; they go when either side goes.</summary>
+    Link,
+
+    /// <summary>Rows that live while a link to them lives: narratives, mugshots.</summary>
+    Shared,
+
+    /// <summary>A read model: it follows the record it copies, and the rebuild reads only the records.</summary>
+    Copy,
+
+    /// <summary>The outbox, the dead letters, the audit trail and the output log: cleared by their own rules.</summary>
+    Log,
+
+    /// <summary>A stored copy of what left the agency: a filing packet, an issued release copy.</summary>
+    Sent,
+
+    /// <summary>An entry of a shared index that is not the person: a place, an item, a vehicle.</summary>
+    Index,
+
+    /// <summary>
+    /// A row of an index entry that records the report it was learned from (an alias, an address, a vehicle link): it
+    /// goes when that report is removed.
+    /// </summary>
+    SourcedDetail,
+
+    /// <summary>
+    /// A record of its own that can name the person and is not a scope line yet (a protection order, a records request):
+    /// it counts as a reference to the name record, and its free text is reviewed.
+    /// </summary>
+    OtherRecord,
+
+    /// <summary>The court order register's own tables: never in another order's scope; reduced when their order ends.</summary>
+    Register,
+
+    /// <summary>Reference data, settings, the organisation, counters: nothing about a subject.</summary>
+    NoPersonData,
+}
+
+/// <summary>One table's place in the catalog.</summary>
+/// <param name="BelongsTo">For <see cref="CourtOrderStoreClass.PartOf"/> and details: the table of the record it belongs to.</param>
+/// <param name="FreeText">
+/// The columns that hold prose a person typed, which no code can search for a person: each is listed for review when
+/// the person is taken out of a record that stays (D23).
+/// </param>
+public sealed record CourtOrderStore(string Table, CourtOrderStoreClass Class, string? BelongsTo = null, params string[] FreeText);
+
+/// <summary>
+/// Every table of the records database, classified by how a court order reaches it (decision D22). "Reaches every copy"
+/// (roadmap 3.3) is a property the build checks: <c>CourtOrderStoreCatalogTests</c> fails when a table of the model is
+/// missing here, when a table here is no longer in the model, when a free-text column named here does not exist, and
+/// when a table classed as holding nothing about a subject has a column that points at one. A track that adds a table
+/// adds its row; the slices that carry orders out walk this catalog and never a hand-kept list.
+/// </summary>
+public static class CourtOrderStoreCatalog
+{
+    private const string Arrests = "Arrests";
+    private const string Citations = "Citations";
+    private const string Incidents = "Incidents";
+    private const string Cases = "Cases";
+    private const string Names = "Names";
+
+    public static readonly IReadOnlyList<CourtOrderStore> All =
+    [
+        // ---- Subjects ----
+        new(Arrests, CourtOrderStoreClass.Subject),
+        new(Citations, CourtOrderStoreClass.Subject, null, "Description"),
+        new(Incidents, CourtOrderStoreClass.Subject, null, "Description", "VoidReason", "ReopenReason"),
+        new(Cases, CourtOrderStoreClass.Subject, null, "DispositionReason"),
+        new(Names, CourtOrderStoreClass.Subject, null, "ModusOperandi"),
+
+        // ---- Part of an arrest ----
+        new("ArrestNameSnapshots", CourtOrderStoreClass.PartOf, Arrests),
+        new("ArrestChargeLinks", CourtOrderStoreClass.PartOf, Arrests),
+
+        // ---- Part of a citation ----
+        new("CitationNameSnapshots", CourtOrderStoreClass.PartOf, Citations),
+        new("CitationChargeLinks", CourtOrderStoreClass.PartOf, Citations),
+        new("CitationOfficerProfiles", CourtOrderStoreClass.PartOf, Citations),
+        new("CitationTexasDetails", CourtOrderStoreClass.PartOf, Citations),
+        new("CitationOffenseDetails", CourtOrderStoreClass.PartOf, Citations, "NarrativeOtherViolations", "AcceptedBondNotes"),
+        new("CitationViolationFlags", CourtOrderStoreClass.PartOf, Citations),
+        new("CitationVehicles", CourtOrderStoreClass.PartOf, Citations),
+
+        // ---- Part of an incident ----
+        new("IncidentOffenders", CourtOrderStoreClass.PartOf, Incidents),
+        new("IncidentVictims", CourtOrderStoreClass.PartOf, Incidents),
+        new("IncidentOffenses", CourtOrderStoreClass.PartOf, Incidents),
+        new("IncidentChargeLinks", CourtOrderStoreClass.PartOf, Incidents),
+        new("IncidentContributors", CourtOrderStoreClass.PartOf, Incidents),
+        new("IncidentTexasSexOffenses", CourtOrderStoreClass.PartOf, Incidents),
+        new("IncidentReviews", CourtOrderStoreClass.PartOf, Incidents, "Comments"),
+        new("IncidentAmendments", CourtOrderStoreClass.PartOf, Incidents, "Reason"),
+        new("VictimPseudonyms", CourtOrderStoreClass.PartOf, Incidents, "WithdrawalReason"),
+        new("VictimPseudonymDuties", CourtOrderStoreClass.PartOf, Incidents, "Note"),
+
+        // ---- Part of a case ----
+        new("CaseActivities", CourtOrderStoreClass.PartOf, Cases, "Summary", "StrikeReason"),
+        new("CaseTasks", CourtOrderStoreClass.PartOf, Cases, "Instructions", "CancelReason"),
+        new("CaseSolvabilityAssessments", CourtOrderStoreClass.PartOf, Cases),
+        new("CaseClosureRequests", CourtOrderStoreClass.PartOf, Cases, "Reason", "DecisionNote"),
+        new("CaseAssignments", CourtOrderStoreClass.PartOf, Cases, "Reason"),
+        new("CaseStatusChanges", CourtOrderStoreClass.PartOf, Cases, "Reason"),
+        new("CaseFilings", CourtOrderStoreClass.PartOf, Cases, "DecisionNote"),
+        new("CaseFilingCharges", CourtOrderStoreClass.PartOf, Cases),
+        new("CaseFilingChecklistAnswers", CourtOrderStoreClass.PartOf, Cases, "Note"),
+        new("CaseFilingDisclosures", CourtOrderStoreClass.PartOf, Cases),
+        new("CaseFilingDisclosedItems", CourtOrderStoreClass.PartOf, Cases),
+
+        // ---- Part of a name record ----
+        new("NameMerges", CourtOrderStoreClass.PartOf, Names, "Reason", "UnmergeReason"),
+        new("NameMergeEntries", CourtOrderStoreClass.PartOf, Names, "PreviousValue", "MergedValue"),
+        new("NameProposedUpdates", CourtOrderStoreClass.PartOf, Names, "Values"),
+        new("NameDuplicateCandidates", CourtOrderStoreClass.PartOf, Names),
+
+        // ---- Part of the report it states (its source kind and id) ----
+        new("NibrsReportStates", CourtOrderStoreClass.PartOf, null, "ChangeSummary"),
+
+        // ---- Details that record the report they were learned from ----
+        new("NameAliases", CourtOrderStoreClass.SourcedDetail, Names),
+        new("NameAdditionalDatesOfBirth", CourtOrderStoreClass.SourcedDetail, Names),
+        new("NameIdentifiers", CourtOrderStoreClass.SourcedDetail, Names),
+        new("NameAddresses", CourtOrderStoreClass.SourcedDetail, Names),
+        new("NameEmails", CourtOrderStoreClass.SourcedDetail, Names),
+        new("NameEmployers", CourtOrderStoreClass.SourcedDetail, Names),
+        new("NameScarsMarksTattoos", CourtOrderStoreClass.SourcedDetail, Names, "Description"),
+        new("NameDescriptorHistory", CourtOrderStoreClass.SourcedDetail, Names),
+        new("VehiclePersonLinks", CourtOrderStoreClass.SourcedDetail, "Vehicles"),
+
+        // ---- Links ----
+        new("IncidentArrestLinks", CourtOrderStoreClass.Link),
+        new("IncidentCitationLinks", CourtOrderStoreClass.Link),
+        new("NameInvolvements", CourtOrderStoreClass.Link, null, "DescriptionAtTime"),
+        new("LocationInvolvements", CourtOrderStoreClass.Link),
+        new("PropertyInvolvements", CourtOrderStoreClass.Link, null, "Remarks", "Description"),
+        new("PropertyInvolvementDrugs", CourtOrderStoreClass.Link),
+        new("PropertyReportItemNumbers", CourtOrderStoreClass.Link),
+        new("MugshotLinks", CourtOrderStoreClass.Link),
+        new("NarrativeLinks", CourtOrderStoreClass.Link),
+        new("SupplementReviews", CourtOrderStoreClass.Link, null, "Comments"),
+        new("SupplementWriters", CourtOrderStoreClass.Link),
+        new("ReleaseRequestRecordLinks", CourtOrderStoreClass.Link),
+
+        // ---- Shared ----
+        new("Narratives", CourtOrderStoreClass.Shared, null, "Title", "Content"),
+        new("Mugshots", CourtOrderStoreClass.Shared),
+
+        // ---- Read models ----
+        new("ArrestReadModels", CourtOrderStoreClass.Copy, Arrests),
+        new("CitationReadModels", CourtOrderStoreClass.Copy, Citations),
+        new("IncidentReadModels", CourtOrderStoreClass.Copy, Incidents),
+        new("CaseReadModels", CourtOrderStoreClass.Copy, Cases),
+        new("NameReadModels", CourtOrderStoreClass.Copy, Names),
+        new("NameMatchKeyReadModels", CourtOrderStoreClass.Copy, Names),
+        new("MugshotReadModels", CourtOrderStoreClass.Copy, "Mugshots"),
+        new("MugshotLinkReadModels", CourtOrderStoreClass.Copy, "MugshotLinks"),
+        new("NarrativeReadModels", CourtOrderStoreClass.Copy, "Narratives"),
+        new("NarrativeLinkReadModels", CourtOrderStoreClass.Copy, "NarrativeLinks"),
+        new("IncidentArrestLinkReadModels", CourtOrderStoreClass.Copy, "IncidentArrestLinks"),
+        new("IncidentCitationLinkReadModels", CourtOrderStoreClass.Copy, "IncidentCitationLinks"),
+        new("InvolvementReadModels", CourtOrderStoreClass.Copy, "NameInvolvements"),
+        new("LocationReadModels", CourtOrderStoreClass.Copy, "Locations"),
+        new("PropertyItemReadModels", CourtOrderStoreClass.Copy, "PropertyItems"),
+        new("VehicleReadModels", CourtOrderStoreClass.Copy, "Vehicles"),
+
+        // ---- Logs ----
+        new("OutboxMessages", CourtOrderStoreClass.Log),
+        new("DeadLetterMessages", CourtOrderStoreClass.Log),
+        new("AuditTrailEntries", CourtOrderStoreClass.Log),
+        new("AuditEntrySubjects", CourtOrderStoreClass.Log),
+        new("RecordOutputs", CourtOrderStoreClass.Log),
+
+        // ---- What was sent ----
+        new("CaseFilingPackets", CourtOrderStoreClass.Sent, "CaseFilings"),
+        new("CaseFilingExports", CourtOrderStoreClass.Sent, "CaseFilings"),
+        new("ReleaseCopies", CourtOrderStoreClass.Sent),
+        new("ReleaseCopyDecisions", CourtOrderStoreClass.Sent, "ReleaseCopies"),
+        new("ReleaseCopyConfirmations", CourtOrderStoreClass.Sent, "ReleaseCopies"),
+        new("ReleaseCopyPreparers", CourtOrderStoreClass.Sent, "ReleaseCopies"),
+        new("ReleaseCopyFiles", CourtOrderStoreClass.Sent, "ReleaseCopies"),
+
+        // ---- Index entries that are not the person ----
+        new("Locations", CourtOrderStoreClass.Index),
+        new("PropertyItems", CourtOrderStoreClass.Index),
+        new("Vehicles", CourtOrderStoreClass.Index),
+        new("VehiclePlates", CourtOrderStoreClass.Index, "Vehicles"),
+        new("VehicleStatusEntries", CourtOrderStoreClass.Index, "Vehicles"),
+
+        // ---- Other records that can name the person ----
+        new("ProtectionOrders", CourtOrderStoreClass.OtherRecord, null, "OtherTerms", "DeleteReason"),
+        new("ProtectionOrderParties", CourtOrderStoreClass.OtherRecord, "ProtectionOrders"),
+        new("ProtectionOrderProtectedContacts", CourtOrderStoreClass.OtherRecord, "ProtectionOrders"),
+        new("ProtectionOrderPlaces", CourtOrderStoreClass.OtherRecord, "ProtectionOrders", "Description"),
+        new("ProtectionOrderConditionLines", CourtOrderStoreClass.OtherRecord, "ProtectionOrders", "Details"),
+        new("ProtectionOrderCustodyNotices", CourtOrderStoreClass.OtherRecord, "ProtectionOrders", "Note"),
+        new("ProtectionOrderExpiryChanges", CourtOrderStoreClass.OtherRecord, "ProtectionOrders", "Note"),
+        new("ProtectionOrderModifications", CourtOrderStoreClass.OtherRecord, "ProtectionOrders", "Summary"),
+        new("ProtectionOrderRelatedOrders", CourtOrderStoreClass.OtherRecord, "ProtectionOrders", "Note"),
+        new("ProtectionOrderServiceEntries", CourtOrderStoreClass.OtherRecord, "ProtectionOrders", "Notes"),
+        new("ProtectionOrderTerminations", CourtOrderStoreClass.OtherRecord, "ProtectionOrders", "Note"),
+        new("ReleaseRequests", CourtOrderStoreClass.OtherRecord, null, "Description", "ClosingSummary"),
+        new("ReleaseRequestEntries", CourtOrderStoreClass.OtherRecord, "ReleaseRequests", "Note"),
+
+        // ---- The register itself ----
+        new("CourtOrders", CourtOrderStoreClass.Register),
+        new("CourtOrderMatters", CourtOrderStoreClass.Register, "CourtOrders"),
+        new("CourtOrderScopeLines", CourtOrderStoreClass.Register, "CourtOrders"),
+
+        // ---- Nothing about a subject ----
+        new("Charges", CourtOrderStoreClass.NoPersonData),
+        new("PicklistItems", CourtOrderStoreClass.NoPersonData),
+        new("PicklistSettings", CourtOrderStoreClass.NoPersonData),
+        new("JurisdictionConfigurations", CourtOrderStoreClass.NoPersonData),
+        new("AgencyConfigurations", CourtOrderStoreClass.NoPersonData),
+        new("AgencyRoles", CourtOrderStoreClass.NoPersonData),
+        new("AgencyModules", CourtOrderStoreClass.NoPersonData),
+        new("AgencyPrintLogos", CourtOrderStoreClass.NoPersonData),
+        new("AgencySequenceCounters", CourtOrderStoreClass.NoPersonData),
+        new("OrgUnits", CourtOrderStoreClass.NoPersonData),
+        new("Shifts", CourtOrderStoreClass.NoPersonData),
+        new("Personnel", CourtOrderStoreClass.NoPersonData),
+        new("UnitAssignments", CourtOrderStoreClass.NoPersonData),
+        new("NameNicknames", CourtOrderStoreClass.NoPersonData),
+        new("NameDuplicateScanStates", CourtOrderStoreClass.NoPersonData),
+    ];
+
+    private static readonly IReadOnlyDictionary<string, CourtOrderStore> ByTable =
+        All.ToDictionary(s => s.Table, StringComparer.Ordinal);
+
+    /// <summary>The catalog row of <paramref name="table"/>, or null for a table that is not classified.</summary>
+    public static CourtOrderStore? Find(string table) => ByTable.GetValueOrDefault(table);
+
+    /// <summary>
+    /// Column names that point at a subject record or at a master-index entry. A table classed
+    /// <see cref="CourtOrderStoreClass.NoPersonData"/> may have none of them: a pointer at a record is exactly what an
+    /// order has to follow.
+    /// </summary>
+    public static readonly IReadOnlySet<string> PointerColumns = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "ArrestId", "CitationId", "IncidentId", "CaseId", "NameId", "DefendantNameId", "OwnerNameId", "PersonNameId",
+        "OwnerId", "OwnerType", "SourceOwnerId", "SourceOwnerType", "RecordId", "SubjectId", "AggregateId",
+        "SurvivorNameId", "RetiredNameId", "FirstNameId", "SecondNameId", "IndexEntryId", "PrimaryIncidentId",
+    };
+}

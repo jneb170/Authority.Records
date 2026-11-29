@@ -368,6 +368,21 @@ internal static partial class AuditLogEntryFactory
                 return new AuditLogMetadata("Information", AuditSubjects.VictimPseudonym, "PseudonymDuty", Truncate($"Victim pseudonym: {duty.What}.", AuditMessageMaxLength));
         }
 
+        // Court orders (1.20, 3.3): the order's number and status, never its subject, court, kind or scope (decision D25).
+        switch (domainEvent)
+        {
+            case CourtOrderLoggedDomainEvent logged:
+                return new AuditLogMetadata("Warning", AuditSubjects.CourtOrder, "Logged",
+                    $"Court order {CourtOrders.FormatNumber(logged.Year, logged.Number)} logged ({CourtOrders.StatusLabel(logged.Status).ToLowerInvariant()})" +
+                    (logged.DueOn is { } due ? $", to be worked by {due:MM/dd/yyyy}." : "."));
+            case CourtOrderChangedDomainEvent changed:
+                return new AuditLogMetadata("Information", AuditSubjects.CourtOrder, "Changed",
+                    Truncate($"Court order {CourtOrders.FormatNumber(changed.Year, changed.Number)}: {changed.What}.", AuditMessageMaxLength));
+            case CourtOrderStatusChangedDomainEvent status:
+                return new AuditLogMetadata("Warning", AuditSubjects.CourtOrder, "StatusChanged",
+                    $"Court order {CourtOrders.FormatNumber(status.Year, status.Number)}: {CourtOrders.StatusLabel(status.From).ToLowerInvariant()} to {CourtOrders.StatusLabel(status.To).ToLowerInvariant()}.");
+        }
+
         if (domainEvent is AgencyPrintLogoChangedDomainEvent logo)
         {
             return logo.Removed

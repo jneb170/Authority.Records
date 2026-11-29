@@ -1002,6 +1002,39 @@ public static class SettingsCatalog
             Check = v => v.Trim().Length <= 500 ? null : "ReleaseRedactionNotice is at most 500 characters.",
         },
 
+        // ---- Court orders (roadmap 1.20 and 3.3) ----
+        new()
+        {
+            Key = ConfigurationKeys.CourtOrderConfirmation,
+            Area = SettingAreas.CourtOrders,
+            Title = "Who may confirm a court order's scope",
+            Description = "AnotherUser: the list of records a court order covers is confirmed by someone other than the person who " +
+                          "declared it complete, so two people check it against the order before anything is sealed or destroyed. " +
+                          "SameUserMayConfirm: for a records unit of one.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((CourtOrders.AnotherUser, "Someone other than the person who prepared it"),
+                                    (CourtOrders.SameUserMayConfirm, "The person who prepared it may confirm it")),
+            DefaultFor = _ => CourtOrders.AnotherUser,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.CourtOrderConfirmation, CourtOrders.Confirmations),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.CourtOrderTargetDays,
+            Area = SettingAreas.CourtOrders,
+            Title = "Target days to carry out a court order",
+            Description = "The agency's own target, in calendar days after an order is received, for a kind of order whose law gives no " +
+                          "count (an order to destroy records usually says \"on receipt\"). Shown as an agency target, never as a legal " +
+                          "deadline. Where the law sets the date (a number of days to seal, for example) that date applies and this " +
+                          "setting does not move it.",
+            Kind = SettingKind.WholeNumber,
+            Minimum = 1,
+            Maximum = 365,
+            DefaultFor = _ => ConfigurationKeys.DefaultCourtOrderTargetDays.ToString(),
+            ToCanonical = WholeNumber,
+            Check = WholeNumberCheck(1, 365, "CourtOrderTargetDays must be a whole number of days between 1 and 365."),
+        },
+
         // ---- Maps ----
         new()
         {

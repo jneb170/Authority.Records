@@ -61,6 +61,10 @@ public static class PermissionCatalog
         new(Permissions.ReleaseWrite, "Records release", "Log records requests and work them: steps, status, assignment, closing"),
         new(Permissions.ReleasePrepare, "Records release", "Prepare release copies: decide what each includes and withholds"),
         new(Permissions.ReleaseIssue, "Records release", "Issue a release copy to the requester; it cannot be recalled"),
+        new(Permissions.CourtOrderRead, "Court orders", "View the court order register: expunction, nondisclosure and sealing orders and the records in their scope"),
+        new(Permissions.CourtOrderWrite, "Court orders", "Log court orders and work them: details, the records each covers, holds, closing without an effect"),
+        new(Permissions.CourtOrderConfirm, "Court orders", "Confirm, as a second person, the records a court order covers"),
+        new(Permissions.CourtOrderCarryOut, "Court orders", "Carry out a confirmed court order; removed records cannot be brought back"),
         new(Permissions.NibrsReport, "On every record", "Record that the state accepted or deleted a NIBRS report, and see the NIBRS work queue"),
 
         new(Permissions.CaseRead, "Cases", "View cases"),

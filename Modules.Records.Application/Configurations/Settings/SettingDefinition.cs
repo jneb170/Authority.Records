@@ -206,9 +206,10 @@ public static class SettingAreas
     public const string Citations = "Citations";
     public const string PrintsAndExports = "Prints and exports";
     public const string RecordsRelease = "Records release";
+    public const string CourtOrders = "Court orders";
     public const string Maps = "Maps";
     public const string System = "System";
 
     public static readonly IReadOnlyList<string> All =
-        [AgencyAndState, Time, Numbering, RecordLocks, Incidents, Names, Property, Vehicles, ProtectionOrders, Cases, Citations, PrintsAndExports, RecordsRelease, Maps, System];
+        [AgencyAndState, Time, Numbering, RecordLocks, Incidents, Names, Property, Vehicles, ProtectionOrders, Cases, Citations, PrintsAndExports, RecordsRelease, CourtOrders, Maps, System];
 }
