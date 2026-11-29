@@ -1,6 +1,7 @@
 // Checks that a running instance works the way a visitor would use it. Exits 1 on failure.
-// Used by the deploy workflow after each deploy (a failure rolls the deploy back) and by the
-// hourly demo check, both against the public site; it also works against a local instance.
+// Used by the deploy workflow after each deploy (a failure rolls the deploy back), by the nightly
+// reset and by the on-demand demo check, all against the public site; it also works against a
+// local instance.
 //
 //   DEMO_BASE_URL=https://authorityrecords.dev EXPECTED_REVISION=<sha> node scripts/demo-browser/check-deploy.js
 //

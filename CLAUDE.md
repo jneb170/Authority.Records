@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 The multi-session sprint of 2026-11-26 (`Documents/sprint-2026-11.md`) stopped early, when
 the owner's usage ran out. Until the owner restarts it, this file and the `ship` skill apply
-unchanged: `master` must be demo-ready, a push to `master` deploys, and no PR merges itself.
+unchanged: `master` must build and pass its tests, it deploys nightly (see "Deployment"), and no PR merges itself.
 Two things from the sprint stand: new modules get React screens only, and the rules the
 tracks agreed in the rule book's later sections still describe the code. To pick the work
 up, read "Paused" at the end of `Documents/sprint-2026-11-state.md`: it lists every open
@@ -43,7 +43,7 @@ dotnet test ./Modules.Records.Domain.Tests/Modules.Records.Domain.Tests.csproj -
 
 `Infrastructure.IntegrationTests` takes about a minute and is most of the full run. While iterating, run the affected test project with a `FullyQualifiedName` filter; run the full suite once before pushing.
 
-CI runs every test project, `Infrastructure.IntegrationTests` included (in-memory SQLite), and a failing test blocks publish and deploy. The tests under `Infrastructure.IntegrationTests/Postgres` that need a real PostgreSQL (roadmap 1.6D) run in CI against the PostgreSQL on the runner image (`.github/actions/test-postgres`); locally they are skipped unless `AUTHORITY_TEST_POSTGRES` holds a connection string with no database, for example `Host=localhost;Username=postgres`. No tests carry a `Category` trait, so don't rely on category filters to select them. Check `.github/workflows/deploy.yml` before changing build, migration, publish, or deployment behavior.
+CI runs every test project, `Infrastructure.IntegrationTests` included (in-memory SQLite), and a failing test blocks publish and deploy. A draft PR gets no build or test (only the `Changes` jobs, and the deploy-script test when `deploy/aws/` changes): the builds, tests, crawl and smoke run once it is marked ready. A push to `master` skips its tests only when `scripts/ci/master-skip.py` finds the same tree already passed as a PR on top of a green `master`. The tests under `Infrastructure.IntegrationTests/Postgres` that need a real PostgreSQL (roadmap 1.6D) run in CI against the PostgreSQL on the runner image (`.github/actions/test-postgres`); locally they are skipped unless `AUTHORITY_TEST_POSTGRES` holds a connection string with no database, for example `Host=localhost;Username=postgres`. `scripts/test-postgres.sh` starts the local PostgreSQL, sets that variable and runs `dotnet test` with your arguments (the whole solution, `--no-build -c Release`, by default). No tests carry a `Category` trait, so don't rely on category filters to select them. Check `.github/workflows/deploy.yml` before changing build, migration, publish, or deployment behavior.
 
 ## Running the demo locally (manual QA, screenshots, UI verification)
 
@@ -59,7 +59,7 @@ In Claude Code cloud sessions the live site and the GHCR image are unreachable, 
 
 Production runs on a single AWS Lightsail instance: the UI host is built into a container image (`Dockerfile`), pushed to GHCR, and run with Docker Compose behind Caddy (`deploy/aws/`). Production uses PostgreSQL (since roadmap 1.6D's cutover), in the `db` container beside the app; its data, the Data Protection keys and mugshot uploads live on Docker volumes, and migrations apply on app startup. See `Documents/aws-deployment-guide.md`. Configuration that would have been an App Service setting is an environment variable (`deploy/aws/app.env` on the host).
 
-The site is a public demo that may be opened at any time, so `master` must always be demo-ready. `deploy/aws/deploy.sh` snapshots the databases before each deploy and rolls back by itself if `GET /health` does not report the new commit; the workflow then signs in as a visitor with `scripts/demo-browser/check-deploy.js` and rolls back if that fails. `.github/workflows/demo-check.yml` runs the same check hourly. `.github/workflows/demo-reset.yml` resets the demo data every night by restarting on an empty records database (`deploy.sh reset`; the accounts database is kept), so the seeder runs as on a first start. A migration must still let the app start against the seeded demo data, and a fresh database must get everything it needs from migrations and `DemoSeeder`.
+The site is a public demo, but nobody relies on it being up or current at every moment, so a merge no longer deploys. `.github/workflows/nightly.yml` (09:07 UTC) compares `master` with the commit the last successful Nightly run checked and, if `master` moved, runs the crawl, the end-to-end tests, the PostgreSQL smoke and every test on it, then deploys it; then it resets the demo data (`.github/workflows/demo-reset.yml`: `deploy.sh reset` restarts on an empty records database, the accounts database is kept, so the seeder runs as on a first start). To deploy between nights, run `Build & Deploy (AWS Lightsail)` from the Actions tab. `deploy/aws/deploy.sh` snapshots the databases before each deploy and rolls back by itself if `GET /health` does not report the new commit; the workflow then signs in as a visitor with `scripts/demo-browser/check-deploy.js` and rolls back if that fails. The reset runs the same visitor check; `.github/workflows/demo-check.yml` runs it on demand only. Since several merges can deploy together, every migration must still let the previous image run. A migration must still let the app start against the seeded demo data, and a fresh database must get everything it needs from migrations and `DemoSeeder`.
 
 ## Architecture overview
 
@@ -82,24 +82,7 @@ UI service or /api endpoint → MediatR command/query → domain aggregate(s) vi
 
 ## Key conventions
 
-- **Two entry points, one pipeline.** Blazor pages call UI services in `Modules.Records.UI/Services/*.cs`, which send MediatR requests directly. The authenticated HTTP API (roadmap 1.25) lives in the same host under `/api/v1` (`Modules.Records.UI/Api/`) and sends the same MediatR requests, so permissions, validation, the demo quota, locks and lifecycle rules apply unchanged. Its areas so far, one per line so two PRs adding different areas merge cleanly:
-  - sign-in
-  - incidents
-  - narratives
-  - arrests
-  - citations
-  - cases
-  - names
-  - locations
-  - property
-  - persons on an incident
-  - protection orders
-  - picklists
-  - charges
-  - agency settings (1.26) and the settings and user names the React screens read
-  - the agency's modules
-  - the record prints and list exports
-  - NIBRS
+- **Two entry points, one pipeline.** Blazor pages call UI services in `Modules.Records.UI/Services/*.cs`, which send MediatR requests directly. The authenticated HTTP API (roadmap 1.25) lives in the same host under `/api/v1` (`Modules.Records.UI/Api/`) and sends the same MediatR requests, so permissions, validation, the demo quota, locks and lifecycle rules apply unchanged. Its areas are listed in the `http-api-conventions` skill ("Areas so far").
 
   Endpoints stay thin: no database access, no rules of their own. For `/api` requests the tenant and user come from the signed-in principal only (`HttpTenantProvider`, `HttpCurrentUserContext`), errors are problem details (`ApiProblems`), and unsafe methods need the antiforgery token. Its OpenAPI document is `/api/v1/openapi.json` (signed-in users only outside Development). Read `.claude/skills/http-api-conventions/SKILL.md` before adding or changing an endpoint. Other endpoints are only health (`HealthEndpoints`) and mugshot images (`MugshotEndpoints`).
 - **`AppDbContext` is transient** — each MediatR handler gets its own EF Core context to avoid Blazor Server circuit concurrency issues. Do not change this to scoped.
@@ -131,13 +114,4 @@ UI service or /api endpoint → MediatR command/query → domain aggregate(s) vi
 
 ## Suggesting next steps
 
-Whenever you suggest a next step (a roadmap item, a follow-up fix, a PR to start), name the model and effort to run it with, plus a few words on why. Pick by the cost of a mistake, not the size of the change. Use the first rule that matches, so risk always outranks size and tier:
-
-- **Fable 5.2, `high`:** planning a new step, and building its first slice (the step's first PR), in one of the hardest cross-cutting designs (1.3, 1.6D, 3.2, 3.3). The step's later PRs follow the rules below; for these four that means Opus 5.5 at `xhigh`.
-- **Opus 5.5, `xhigh`:** work that touches access control or authentication, audit or another CJIS Security Policy control, evidence chain of custody, a statutory duty or a legal document, a state or FBI submission, CJIS hosting, or existing data, whatever its size or tier. For example: permissions (1.3, 1.3R), audit (1.4), sessions and sign-in (1.5, 4.5), the HTTP API (1.25), PostgreSQL (1.6D), production and CJIS readiness (1.6I, 1.6), NIBRS (1.2, 1.15, 1G.3), records release (1.19), sealing and expunction (1.20, 3.3), evidence custody (1.11), legacy import (3.2), state interfaces (1G.1, 1G.4), the hosting and AI data decisions (D3, D4), tier 0 issues on security, NIBRS codes, time handling or citations, and any migration that touches existing columns.
-- **Opus 5.5, `high`:** other tier 1 and tier 1G features, and anything of size M, L or XL in `Documents/rms-feature-roadmap.md` (0.1 included).
-- **Sonnet 5.5, `medium`:** small work with none of the risks above: other tier 0 issues, size S items such as tier 2 easy wins and tier 5 polish, doc updates, UI polish.
-
-Anything no rule covers, such as the field client decision (D1), defaults to Opus 5.5 at `high`. Read-only search and summarizing subagents you delegate to are outside these rules: run them on Haiku 5.5 or Sonnet 5.5 at `low`, whatever the topic. `max` is for a single stubborn bug that `xhigh` didn't crack, not for planned work.
-
-Effort here is the reasoning effort to run the suggested work with. It is not a `/code-review` level, and nothing in this section asks for `/code-review` at `max`.
+Whenever you suggest a next step (a roadmap item, a follow-up fix, a PR to start), name the model and effort to run it with, by the rules in the `next-steps` skill (`.claude/skills/next-steps/SKILL.md`): read it before you suggest one.

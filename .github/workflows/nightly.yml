@@ -1,0 +1,97 @@
+name: Nightly
+
+# One run a night replaces a deploy per merge, the separate nightly reset and the hourly demo
+# check (development efficiency plan, A6 and A7):
+#
+#   1. Decide: compare master's head with the commit the last successful Nightly run checked. (Not
+#      with the live revision: a manual deploy runs only Build & Test and Front end, so master is
+#      still checked in full here after one.)
+#   2. If master moved: check it in full, the way a push to master used to: the accessibility crawl,
+#      the end-to-end tests and the PostgreSQL smoke (a11y.yml), then every test and the front end
+#      (deploy.yml), which then publishes the image and deploys it. The deploy keeps its health
+#      check, visitor check and rollback. This is master's full test run: pushes to master skip their
+#      tests when the same tree already passed as a PR (scripts/ci/master-skip.py), so this run is
+#      what checks the merged result.
+#   3. Reset the demo data (demo-reset.yml), whether or not master moved or the deploy succeeded;
+#      the reset runs the visitor check too. Running the deploy and the reset in this order in one
+#      workflow keeps them from colliding on the host's lock.
+#
+# A failed run is the alert: GitHub emails the owner. To deploy between nights, run "Build & Deploy
+# (AWS Lightsail)" from the Actions tab; to reset only, run "Demo reset".
+#
+# 09:07 UTC is 03:07 in Texas in winter and 04:07 in summer. GitHub may start scheduled runs late at
+# busy times. GitHub turns scheduled workflows off after 60 days without repository activity;
+# re-enable it from the Actions tab if that happens.
+
+on:
+  schedule:
+    - cron: '7 9 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+jobs:
+  decide:
+    name: Did master move?
+    # A run started by hand from another branch does nothing: only master is tested and deployed.
+    if: github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      moved: ${{ steps.compare.outputs.moved }}
+    steps:
+      # If the last successful run cannot be read, master counts as moved and the run is full:
+      # that costs minutes but never skips a check.
+      - name: Compare master with the last successful Nightly run
+        id: compare
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MASTER_SHA: ${{ github.sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -uo pipefail
+          last="$(gh api "repos/$REPO/actions/workflows/nightly.yml/runs?status=success&per_page=1" --jq '.workflow_runs[0].head_sha // ""' 2>/dev/null || true)"
+          echo "master:                 $MASTER_SHA"
+          echo "last successful nightly: ${last:-none}"
+          if [ -n "$last" ] && [ "$last" = "$MASTER_SHA" ]; then
+            echo "Master was checked and deployed by the last successful run: nothing to test or deploy."
+            echo "moved=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "moved=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  check:
+    name: Check master
+    needs: decide
+    if: needs.decide.outputs.moved == 'true'
+    uses: ./.github/workflows/a11y.yml
+    permissions:
+      contents: read
+      checks: read
+
+  test-and-deploy:
+    name: Test and deploy master
+    needs: [decide, check]
+    if: needs.decide.outputs.moved == 'true'
+    uses: ./.github/workflows/deploy.yml
+    with:
+      deploy: true
+    secrets: inherit
+    permissions:
+      contents: read
+      checks: read
+      packages: write
+
+  reset:
+    name: Reset the demo
+    needs: [decide, check, test-and-deploy]
+    if: ${{ !cancelled() && needs.decide.result == 'success' }}
+    uses: ./.github/workflows/demo-reset.yml
+    secrets: inherit

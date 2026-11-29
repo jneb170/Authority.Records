@@ -16,6 +16,15 @@ name: Accessibility
 # scripts/demo-browser/a11y-baseline.json, or when a page cannot be crawled. Minor and moderate findings are
 # reported but don't fail it. The report is uploaded either way.
 #
+# `PostgreSQL smoke` (formerly its own workflow) starts the same published app on PostgreSQL, crawls every
+# page at desktop and phone width as a demo visitor (scripts/demo-browser/smoke.js) and fails if the app
+# logs an error. It runs whenever the server could have changed (not for web/-only or docs-only PRs) and
+# reuses the `publish` artifact, so the app is built once per run (development efficiency plan, A3).
+#
+# A push to master skips the whole run when scripts/ci/master-skip.py finds that the same tree already passed
+# as a PR on top of a green master (plan A5). The nightly run (nightly.yml) calls this workflow to check master
+# in full before it deploys.
+#
 # Nothing here touches the live demo: the instances, their databases and the admin's
 # password exist only on the runner.
 
@@ -27,14 +36,17 @@ on:
   push:
     branches: [ main, master ]
   workflow_dispatch:
+  workflow_call:   # nightly.yml
 
 permissions:
   contents: read
 
 # A pull request keeps one run, its newest (a new push cancels the one in progress). Pushes to master share one group
 # that is never cancelled: one run goes on while the newest push waits, and the pushes in between are skipped.
+# The nightly run's call has its own group (github.workflow is the caller's name there), so a push to master
+# can never cancel or deadlock it.
 concurrency:
-  group: a11y-${{ github.event.pull_request.number || github.ref }}
+  group: a11y-${{ github.event.pull_request.number || github.ref }}-${{ github.workflow }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -49,28 +61,50 @@ jobs:
     name: Changes
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      checks: read
     outputs:
       run: ${{ steps.diff.outputs.run }}
+      server: ${{ steps.diff.outputs.server }}
     steps:
       - uses: actions/checkout@v7
-        if: github.event_name == 'pull_request' && !github.event.pull_request.draft
+        if: (github.event_name == 'pull_request' && !github.event.pull_request.draft) || github.event_name == 'push'
         with:
           fetch-depth: 2
 
-      - name: Decide whether to run the crawl
+      # A merge to master whose tree already passed every needed check as a PR, on top of a
+      # green master, skips the crawl, the end-to-end tests and the smoke (plan A5).
+      - name: Already tested as a PR?
+        id: skip
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/master-skip.py
+
+      - name: Decide whether to run the crawl and the smoke
         id: diff
         env:
           EVENT: ${{ github.event_name }}
           IS_DRAFT: ${{ github.event.pull_request.draft }}
+          MASTER_SKIP: ${{ steps.skip.outputs.skip }}
         run: |
           set -euo pipefail
+          if [ "$MASTER_SKIP" = "true" ]; then
+            echo "This tree already passed as a PR on top of a green master: skipping the crawl and the smoke."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "server=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           if [ "$EVENT" != "pull_request" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "server=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if [ "$IS_DRAFT" = "true" ]; then
-            echo "Draft PR: Accessibility crawl will run when the PR is marked ready for review."
+            echo "Draft PR: Accessibility crawl and the smoke will run when the PR is marked ready for review."
             echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "server=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
@@ -80,6 +114,7 @@ jobs:
 
           if [ ! -s "$changed_file" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "server=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
@@ -93,11 +128,21 @@ jobs:
             echo "run=false" >> "$GITHUB_OUTPUT"
           fi
 
+          # The smoke runs whenever the server could have changed: not for web/-only, docs or
+          # assistant-config changes (the rule the PostgreSQL smoke workflow had).
+          SKIP_RE='^(web/|\.claude/|\.agents/|\.github/copilot-instructions\.md$|Documents/(specs/|frontend-prototypes/|TexasCitation/|[^/]+\.(csv|pdf)$))|\.md$'
+          if [ -n "$(grep -vE "$SKIP_RE" "$changed_file" || true)" ]; then
+            echo "server=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Only web/, docs, assistant config or Markdown files changed: the smoke is skipped."
+            echo "server=false" >> "$GITHUB_OUTPUT"
+          fi
+
   # Build web/ and publish Modules.Records.UI once, then share the output across the parallel crawl and e2e runners.
   publish:
     name: Publish demo app
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.run != 'false' }}
+    if: ${{ !cancelled() && (needs.changes.outputs.run != 'false' || needs.changes.outputs.server != 'false') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
@@ -148,6 +193,87 @@ jobs:
           retention-days: 3
 
   # Desktop and phone axe-core crawls each run on their own runner so a 2-vCPU runner is never saturated.
+  smoke:
+    name: PostgreSQL smoke
+    needs: [changes, publish]
+    # `!= 'false'`, not `== 'true'`: a failed Changes job leaves the output empty, and the smoke then runs.
+    if: ${{ !cancelled() && needs.changes.outputs.server != 'false' && needs.publish.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set the demo work directory
+        run: |
+          install -d -m 700 "$RUNNER_TEMP/authority-demo"
+          echo "DEMO_WORK_DIR=$RUNNER_TEMP/authority-demo" >> "$GITHUB_ENV"
+
+      - name: Setup .NET ${{ env.DOTNET_VERSION }}
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: web/.nvmrc
+
+      - name: Download published app
+        uses: actions/download-artifact@v8
+        with:
+          name: demo-pub
+          path: ${{ env.DEMO_WORK_DIR }}/pub
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ needs.publish.outputs.playwright_version }}
+
+      - name: Install Playwright
+        env:
+          PLAYWRIGHT_VERSION: ${{ needs.publish.outputs.playwright_version }}
+        run: |
+          npm install --no-save --no-package-lock --no-audit --no-fund "playwright@${PLAYWRIGHT_VERSION}"
+          npx playwright install --with-deps chromium
+
+      - name: Start PostgreSQL
+        id: postgres
+        uses: ./.github/actions/test-postgres
+
+      - name: Start the app on PostgreSQL
+        env:
+          DEMO_POSTGRES: ${{ steps.postgres.outputs.connection-string }}
+        run: scripts/run-local-demo.sh --fresh --no-publish
+
+      - name: Crawl
+        env:
+          SMOKE_STRICT: '1'
+        run: node scripts/demo-browser/smoke.js
+
+      - name: No server errors in the app log
+        if: success() || failure()
+        run: |
+          if grep -nE '^(fail|crit): ' "$DEMO_WORK_DIR/app.log"; then
+            echo "::error::The app logged errors during the crawl (above)."
+            exit 1
+          fi
+
+      - name: Upload screenshots
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: postgres-smoke-screenshots
+          path: ${{ env.DEMO_WORK_DIR }}/shots
+          if-no-files-found: ignore
+
+      - name: Show the app log
+        if: always()
+        run: tail -n 200 "$DEMO_WORK_DIR/app.log" || true
+
+      - name: Stop the app
+        if: always()
+        run: scripts/run-local-demo.sh --stop || true
+
   a11y:
     name: Accessibility (${{ matrix.viewport }})
     needs: [changes, publish]

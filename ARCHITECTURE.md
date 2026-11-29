@@ -1,5 +1,25 @@
 # Authority.Records — Architecture & Component Reference
 
+**Read only the sections the work needs.** This file is about 140 KB; most tasks need two or
+three sections. Find their lines with `grep -n '^##' ARCHITECTURE.md` and read from one heading
+to the next (the Read tool's `offset` and `limit`), rather than the whole file.
+
+| Working on | Read |
+|---|---|
+| Where a project or folder fits | Overview, Solution Structure, Runtime Architecture |
+| An aggregate, its lifecycle, events or factories | `Modules.Records.Domain` (Aggregate Roots and the subsections after it) |
+| A command, query, validator, read model or projection | `Modules.Records.Application` (Commands and Queries, Projection Handlers, Read Models) |
+| An agency setting | Agency settings (`Configurations/Settings/`) |
+| The MediatR pipeline, permissions on requests, audit of requests | Pipeline Behaviors, Audit Trail, Authorization |
+| EF Core, migrations, the outbox, dependency injection | `Shared.Infrastructure` (Persistence, Outbox Pattern, Dependency Injection) |
+| Sign-in, roles, accounts | Identity, Authentication Pages, Authorization |
+| A Blazor page, a UI service or a component | `Modules.Records.UI` (Service Layer, Pages, Components) |
+| An `/api/v1` endpoint | HTTP API (and the `http-api-conventions` skill) |
+| A React screen | React front end (and the `frontend-conventions` skill) |
+| Tenancy, locks, soft delete, record restrictions, concurrency | Cross-Cutting Patterns |
+| How one write travels end to end | Data Flow: Creating an Arrest |
+| What is known to be missing | Known Issues / Limitations |
+
 ## Overview
 
 Authority.Records is a law-enforcement records management system built with **.NET 10**, **EF Core** (PostgreSQL in production since roadmap 1.6D's cutover; SQLite for the tests; SQL Server is refused since the cutover, and 1.6D PR 7 deletes its code), and a server-hosted **Blazor UI implemented with Razor Components using Interactive Server render mode**. It follows a **Domain-Driven Design (DDD)** architecture with clean-layer separation, **CQRS** (Command/Query Responsibility Segregation) via MediatR, and an **Outbox pattern** for reliable domain event delivery.

@@ -109,9 +109,9 @@ Additional operations-side audit gaps:
 | Today | Agency needs |
 |---|---|
 | `/health` checks that both databases answer and reports the commit; a failed deploy rolls back by itself, restoring a pre-deploy database snapshot | A health endpoint that also checks background processors, for monitoring and for a load balancer; migrations that let the previous image run, so a rollback loses no records |
-| An hourly visitor check in GitHub Actions emails the owner on failure; an external uptime monitor on `/health` is a manual setup step | Alerts to a person on downtime, error rate, disk, backup failure, audit failure |
+| A nightly visitor check in GitHub Actions (after the reset, and after every deploy) emails the owner on failure; an external uptime monitor on `/health` is a manual setup step | Alerts to a person on downtime, error rate, disk, backup failure, audit failure |
 | Container logs capped at 50 MB per container on the host | Central log retention, searchable, kept as long as policy requires |
-| Deploy on every merge to `master`, restarting the app | A staging environment, scheduled releases, release notes, and a way to warn connected users before a restart |
+| A nightly deploy of `master` when it moved (or one started by hand), restarting the app | A staging environment, scheduled releases, release notes, and a way to warn connected users before a restart |
 | SSH port open to the internet with key-only access (GitHub runners have no fixed addresses) | Restricted administrative access; a self-hosted runner or a pull-based deploy |
 | Vulnerability handling: NuGet audit fails the build on high and critical advisories; Dependabot is configured | Also scheduled scanning of the image and host with remediation deadlines, and evidence kept |
 | One person operates it | Named on-call, a support process, and background-screened staff for anyone who can reach CJI |
