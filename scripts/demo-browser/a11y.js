@@ -111,6 +111,11 @@ const DEFAULT_PAGES = [
     { route: '/app/arrests/new' },
     { route: '/app/citations' },
     { route: '/app/citations', clicks: [APP_FREE_ROW], as: 'citation' },
+    { route: '/app/citations?issued=%22issued%22', clicks: [APP_FREE_ROW], as: 'issued citation' },
+    // The demo seeds only issued citations (DemoDataset issues each one), so the editor is reached through the
+    // correction step: its warning, then the form under the lock.
+    { route: '/app/citations?issued=%22issued%22', clicks: [APP_FREE_ROW, 'button:has-text("Correct issued citation")', 'button:has-text("Continue")'], waitFor: 'text=You are editing', as: 'citation correcting' },
+    { route: '/app/citations/new' },
     { route: '/app/names' },
     { route: '/app/names', clicks: ['button:has-text("Refine")'], as: 'name search refine' },
     { route: '/app/names', clicks: ['[role="row"][data-href]'], as: 'name profile' },

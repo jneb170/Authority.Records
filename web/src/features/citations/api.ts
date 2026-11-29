@@ -158,9 +158,7 @@ export const citationNarrativesQuery = (id: string) =>
 
 /** Adds a narrative to the citation, saved at once (citation.write with records.write, while it is being edited). */
 export const addCitationNarrative = (id: string, title: string, content: string) =>
-  unwrap(() =>
-    api.POST('/api/v1/citations/{id}/narratives', { params: { path: { id } }, body: { title, content } }),
-  );
+  unwrap(() => api.POST('/api/v1/citations/{id}/narratives', { params: { path: { id } }, body: { title, content } }));
 
 const sortedIds = (ids: readonly (string | null | undefined)[]) =>
   [...new Set(ids.filter((x): x is string => Boolean(x)))].sort();
@@ -195,3 +193,22 @@ export function snapshotName(s: NameSnapshot | null | undefined): string | undef
   if (s.nameType === 'Business') return s.lastOrBusinessName;
   return [s.lastOrBusinessName, [s.firstName, s.middleName].filter(Boolean).join(' ')].filter(Boolean).join(', ');
 }
+
+/** Saves the citation (PUT replaces every part it carries; citationForm.ts builds the body). 204 for a role that may save but not read. */
+export const saveCitation = (id: string, body: components['schemas']['UpdateCitationRequest']) =>
+  unwrap(() => api.PUT('/api/v1/citations/{id}', { params: { path: { id } }, body })) as Promise<Citation | undefined>;
+
+/**
+ * Creates a citation: 201 with the record, or only `{ recordNumber }` for a role that may create but not read. Never
+ * sent twice for one press (the screen guards it): whatever happens after it, the citation exists.
+ */
+export const postCitation = (body: components['schemas']['CreateCitationRequest']) =>
+  unwrap(() => api.POST('/api/v1/citations', { body })) as Promise<Citation | { recordNumber: number }>;
+
+/** The citation's lock routes, for useRecordLock; take-over comes from takeOverRoutes.ts. */
+export const citationLockRoutes = (id: string) => ({
+  acquire: () => unwrap(() => api.POST('/api/v1/citations/{id}/lock', { params: { path: { id } } })),
+  renew: () => unwrap(() => api.POST('/api/v1/citations/{id}/lock/renew', { params: { path: { id } } })),
+  release: () => unwrap(() => api.DELETE('/api/v1/citations/{id}/lock', { params: { path: { id } } })),
+  releaseUrl: `/api/v1/citations/${encodeURIComponent(id)}/lock`,
+});

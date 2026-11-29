@@ -9,6 +9,7 @@ import { Permissions } from '../../auth/permissions';
 import { requireRead } from '../../layout/areas';
 import { signedInRoute } from '../../routes/base';
 import { CitationByNumberScreen, CitationScreen } from './CitationScreen';
+import { CitationCreateScreen } from './CitationCreateScreen';
 import { CitationListScreen } from './CitationListScreen';
 import { citationListSearch, withDefaults } from './listSearch';
 
@@ -27,6 +28,19 @@ const list = createRoute({
 
 // ?incident=<id>: opened from that incident, whose breadcrumb it shows. The by-number route passes it on.
 const detailSearch = z.object({ incident: z.string().uuid().optional().catch(undefined) });
+
+// A new citation needs citation.write, not citation.read, as the classic create does: a role that may create but not
+// read reaches it. A static segment: the router ranks it before $citationId.
+const create = createRoute({
+  getParentRoute: () => signedInRoute,
+  beforeLoad: ({ context }) => requireRead(context.user, Permissions.citationWrite, 'citations'),
+  path: '/citations/new',
+  validateSearch: detailSearch,
+  component: function CitationCreateRoute() {
+    const { incident } = create.useSearch();
+    return <CitationCreateScreen incidentId={incident} />;
+  },
+});
 
 // A static segment: the router ranks it before $citationId.
 const byNumber = createRoute({
@@ -53,4 +67,4 @@ const detail = createRoute({
   },
 });
 
-export const citationRoutes = [list, byNumber, detail] as const;
+export const citationRoutes = [list, create, byNumber, detail] as const;

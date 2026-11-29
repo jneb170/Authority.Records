@@ -84,3 +84,64 @@ test('an unknown citation number is "Citation not found"', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1, name: 'Citation not found' })).toBeVisible();
   noErrors();
 });
+
+/** A word no other citation's description has, so the list search finds this test's citation and only it. */
+const uniqueWord = (prefix: string) =>
+  `${prefix}${`${Date.now()}${Math.floor(Math.random() * 1000)}`.replace(/\d/g, (d) => 'abcdefghij'[Number(d)] ?? 'z')}`;
+
+test('a new citation in one press, then its own details changed under the lock and read back', async ({ page }) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  await page.goto('/app/citations');
+  await page.getByRole('link', { name: /New citation/ }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'New citation' })).toBeVisible();
+
+  const word = uniqueWord('citnew');
+  await page.getByRole('textbox', { name: 'Description' }).fill(`E2E citation ${word}`);
+  await page.getByRole('button', { name: /^Create the citation/ }).click();
+  await expect(page.getByText(/Citation #\d+ created\./)).toBeVisible();
+  await expect(page).toHaveURL(/\/app\/citations\/[0-9a-f-]{36}$/);
+  await expect(page.getByText(`E2E citation ${word}`)).toBeVisible();
+
+  await page.getByRole('button', { name: /^Modify/ }).click();
+  await expect(page.getByText(/You are editing/)).toBeVisible();
+  const description = page.getByRole('textbox', { name: 'Description' });
+  await description.fill(`E2E citation ${word} corrected`);
+  await page.getByRole('button', { name: /^Save/ }).first().click();
+  await expect(page.getByText('Saved.')).toBeVisible();
+  await page.getByRole('button', { name: /^Release/ }).click();
+  await expect(page.getByRole('button', { name: /^Modify/ })).toBeVisible();
+
+  await page.reload();
+  await expect(page.getByText(`E2E citation ${word} corrected`)).toBeVisible();
+  noErrors();
+});
+
+test('an issued citation is corrected only through its own step, after the warning', async ({ page }) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  const issued = (await (await page.request.get('/api/v1/citations?IsIssued=true&PageSize=20')).json()) as {
+    items: { id: string; isLocked: boolean }[];
+  };
+  // The demo seeds issued citations (DemoDataset.Citations.cs); one free of a lock is needed to correct.
+  const free = issued.items.find((c) => !c.isLocked);
+  expect(free, 'an issued citation nobody holds').toBeDefined();
+  await page.goto(`/app/citations/${free?.id}`);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/Citation/);
+  await expect(page.getByRole('button', { name: /^Modify/ })).toHaveCount(0);
+
+  await page.getByRole('button', { name: /Correct issued citation…/ }).click();
+  const dialog = page.getByRole('alertdialog', { name: 'Correct this issued citation?' });
+  await expect(dialog).toContainText('a change here does not change it');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByText(/You are editing/)).toHaveCount(0);
+
+  await page.getByRole('button', { name: /Correct issued citation…/ }).click();
+  await dialog.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByText(/You are editing/)).toBeVisible();
+  await expect(page.getByText('Correcting an issued citation')).toBeVisible();
+  // Nothing changed: Release lets go without asking, and the demo's citation stays as it was.
+  await page.getByRole('button', { name: /^Release/ }).click();
+  await expect(page.getByRole('button', { name: /Correct issued citation…/ })).toBeVisible();
+  noErrors();
+});
