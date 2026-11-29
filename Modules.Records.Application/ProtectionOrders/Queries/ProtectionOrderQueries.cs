@@ -1,3 +1,4 @@
+using Modules.Records.Application.Common;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -283,6 +284,10 @@ public sealed class GetProtectionOrdersForNameHandler : IRequestHandler<GetProte
     public async Task<IReadOnlyList<ProtectionOrderOnNameDto>> Handle(GetProtectionOrdersForNameQuery request, CancellationToken cancellationToken)
     {
         ProtectionOrderRules.EnsurePermission(_user, Permissions.NameRead);
+        // A deleted name is not found for a reader who may not see deleted names (roadmap 1.3, D30), nor are the orders
+        // that name it, as for its other links (GetNameLinks).
+        if (!await AgencyRecordAccess.CanAccessOwnerAsync(_db, MasterIndexTypes.Name, request.NameId, cancellationToken))
+            return [];
         var jurisdictionId = _tenant.GetJurisdictionId();
 
         // The person and every name merged into them (a backstop for D28: a merge moves the parties anyway).

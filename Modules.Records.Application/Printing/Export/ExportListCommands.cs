@@ -378,6 +378,8 @@ public sealed class ExportCaseListHandler(ISender sender, IApplicationDbContext 
 
     public async Task<CsvExport> Handle(ExportCaseListCommand request, CancellationToken cancellationToken)
     {
+        // Refused before anything is prepared or logged, as the list itself is (roadmap 1.3): not an empty file.
+        Cases.CaseCommandSupport.EnsureCanReadCases(Db.Access);
         await PrepareAsync(cancellationToken);
         var q = request.Query;
         var rows = await _sender.Send(q, cancellationToken);

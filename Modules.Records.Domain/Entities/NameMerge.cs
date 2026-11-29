@@ -96,15 +96,30 @@ public sealed class NameMerge : AggregateRoot, IMultiTenant
     /// <summary>Entries of one kind, in the order they were recorded.</summary>
     public IEnumerable<NameMergeEntry> EntriesOf(string kind) => _entries.Where(e => e.Kind == kind);
 
-    /// <summary>Raises the merged event once every move has been recorded. Called by the merge handler.</summary>
-    public void Complete()
+    /// <summary>Raises the merged event for a merge that moved no link on any agency's records.</summary>
+    public void Complete() => Complete(Guid.Empty, new Dictionary<Guid, int>());
+
+    /// <summary>
+    /// Raises the merged event once every move has been recorded. Called by the merge handler. Links on agency records
+    /// are counted per agency (roadmap 1.3, D35): the merged event, audited in the merging user's agency, counts the
+    /// changes to the names and that agency's links; each other agency whose records' links moved gets one
+    /// <see cref="NameMergeLinksMovedDomainEvent"/> with its own count, audited in that agency.
+    /// </summary>
+    /// <param name="actorAgencyId">The merging user's agency.</param>
+    /// <param name="linksMovedByAgency">How many links on each agency's records the merge moved.</param>
+    public void Complete(Guid actorAgencyId, IReadOnlyDictionary<Guid, int> linksMovedByAgency)
     {
         if (DomainEvents.OfType<NameMergedDomainEvent>().Any())
             return;
 
+        var indexChanges = _entries.Count(e => !NameMergeEntryKinds.IsReportLink(e.Kind) && NameMergeEntryKinds.IsCounted(e.Kind));
         AddDomainEvent(new NameMergedDomainEvent(
             Id, JurisdictionId, SurvivorNameId, RetiredNameId, DuplicateCandidateId,
-            Reason, EvidenceCodes, _entries.Count(e => NameMergeEntryKinds.IsCounted(e.Kind)), MergedByUserId));
+            Reason, EvidenceCodes, indexChanges + linksMovedByAgency.GetValueOrDefault(actorAgencyId), MergedByUserId));
+
+        foreach (var (agencyId, moved) in linksMovedByAgency.Where(x => x.Key != actorAgencyId && x.Value > 0).OrderBy(x => x.Key))
+            AddDomainEvent(new NameMergeLinksMovedDomainEvent(
+                Id, JurisdictionId, agencyId, SurvivorNameId, RetiredNameId, moved, MergedByUserId));
     }
 
     internal void MarkUndone(string reason, Guid userId, DateTime nowUtc)
@@ -250,6 +265,15 @@ public static class NameMergeEntryKinds
     ];
 
     public static bool IsSupported(string? kind) => kind is not null && All.Contains(kind);
+
+    /// <summary>
+    /// The kinds that are links on an agency's records (arrests, citations, filings, people on reports, NIBRS victims and
+    /// offenders), as opposed to changes to the shared index's names themselves, which every reader of the names sees.
+    /// </summary>
+    public static readonly IReadOnlyList<string> ReportLinks = [Arrest, Citation, CaseFiling, Involvement, PropertyOwner, IncidentVictim, IncidentOffender];
+
+    /// <summary>True for a link on an agency's records (<see cref="ReportLinks"/>).</summary>
+    public static bool IsReportLink(string? kind) => kind is not null && ReportLinks.Contains(kind);
 }
 
 /// <summary>

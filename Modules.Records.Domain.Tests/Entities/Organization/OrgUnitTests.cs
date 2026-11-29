@@ -209,6 +209,24 @@ public sealed class OrgUnitTests
     }
 
     [Fact]
+    public void A_move_says_where_the_unit_came_from_when_that_is_known()
+    {
+        var patrol = Unit("Patrol");
+        var investigations = Unit("Investigations");
+        var records = Unit("Records");
+        var squad = Unit("Squad A", patrol);
+
+        records.MoveTo(investigations, []);
+        squad.MoveTo(investigations, [], previousParentName: "Patrol");
+
+        // A unit at the top had no parent to name: the audit says it came from the top rather than nothing.
+        Assert.Equal("Records moved under Investigations, from the top of the structure",
+            Assert.IsType<OrgUnitChangedDomainEvent>(Assert.Single(records.DomainEvents)).Description);
+        Assert.Equal("Squad A moved under Investigations, from under Patrol",
+            Assert.IsType<OrgUnitChangedDomainEvent>(Assert.Single(squad.DomainEvents)).Description);
+    }
+
+    [Fact]
     public void A_move_to_the_same_parent_records_nothing()
     {
         var patrol = Unit("Patrol");

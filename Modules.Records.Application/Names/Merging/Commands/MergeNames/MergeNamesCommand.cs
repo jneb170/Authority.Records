@@ -29,7 +29,12 @@ public sealed record MergeNamesCommand(
         [AuditSubject.ById(AuditSubjects.Name, SurvivorNameId), AuditSubject.ById(AuditSubjects.Name, RetiredNameId)];
 }
 
-/// <summary>What a merge moved. Counts cover every agency, since the reviewer moved them all.</summary>
+/// <summary>
+/// What a merge moved. The merge moves every agency's links, but the counts of links on agency records
+/// (<see cref="ReportLinksMoved"/>, <see cref="InvolvementsLeft"/>) count only those the reviewer can see: their
+/// agency's records of a type they can read (roadmap 1.3, D35), as the merge preview does, so a reviewer cannot learn
+/// that another agency's report names the person. Each agency's audit trail has its own count.
+/// </summary>
 /// <param name="InvolvementsLeft">
 /// Report involvements, and NIBRS victims and offenders, left on the retired name because the same
 /// report already lists the survivor in that role; the retired record still opens and points at the

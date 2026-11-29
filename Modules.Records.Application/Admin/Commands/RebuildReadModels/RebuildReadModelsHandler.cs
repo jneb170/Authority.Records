@@ -2,6 +2,7 @@ using System.Diagnostics;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Incidents;
 using Modules.Records.Application.Cases;
 using Modules.Records.Application.Cases.Filing;
 using Modules.Records.Application.Names.Duplicates;
@@ -219,20 +220,13 @@ public sealed class RebuildReadModelsHandler
             .Where(i => i.JurisdictionId == jid)
             .ToListAsync(cancellationToken);
 
-        // Pre-compute arrest/citation link counts per incident
-        var arrestCountByIncident = await _db.IncidentArrestLinks
-            .AsNoTracking()
-            .Where(l => l.JurisdictionId == jid)
-            .GroupBy(l => l.IncidentId)
-            .Select(g => new { g.Key, Count = g.Count() })
-            .ToDictionaryAsync(x => x.Key, x => x.Count, cancellationToken);
+        // Pre-compute the counts of live arrests and citations per incident: a deleted one keeps its link but is not
+        // counted (roadmap 1.3, D30), as the projection counts them.
+        var arrestCountByIncident = await LiveIncidentLinks.CountByIncidentAsync(
+            LiveIncidentLinks.Arrests(_db).Where(l => l.JurisdictionId == jid).Select(l => l.IncidentId), cancellationToken);
 
-        var citationCountByIncident = await _db.IncidentCitationLinks
-            .AsNoTracking()
-            .Where(l => l.JurisdictionId == jid)
-            .GroupBy(l => l.IncidentId)
-            .Select(g => new { g.Key, Count = g.Count() })
-            .ToDictionaryAsync(x => x.Key, x => x.Count, cancellationToken);
+        var citationCountByIncident = await LiveIncidentLinks.CountByIncidentAsync(
+            LiveIncidentLinks.Citations(_db).Where(l => l.JurisdictionId == jid).Select(l => l.IncidentId), cancellationToken);
 
         var incidentReadModels = incidents.Select(i =>
         {
@@ -264,12 +258,7 @@ public sealed class RebuildReadModelsHandler
                 rm.ApplyReopened(i.ReopenReason ?? string.Empty, i.ReopenedAtUtc.Value, i.ReopenedByUserId ?? Guid.Empty);
             rm.ApplyModifiedAudit(i.ModifiedBy, i.ModifiedAt);
 
-            // Set denormalised counts directly via multiple increments would be slow;
-            // use a helper method instead.
-            var arrestCount  = arrestCountByIncident.GetValueOrDefault(i.Id);
-            var citationCount = citationCountByIncident.GetValueOrDefault(i.Id);
-            for (var x = 0; x < arrestCount;  x++) rm.IncrementArrestCount();
-            for (var x = 0; x < citationCount; x++) rm.IncrementCitationCount();
+            rm.ApplyLinkCounts(arrestCountByIncident.GetValueOrDefault(i.Id), citationCountByIncident.GetValueOrDefault(i.Id));
             rm.ApplyModifiedAudit(i.ModifiedBy, i.ModifiedAt, i.CreatedAt);
 
             return rm;
