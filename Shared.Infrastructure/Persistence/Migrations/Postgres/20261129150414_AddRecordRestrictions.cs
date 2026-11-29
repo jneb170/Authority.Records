@@ -60,11 +60,17 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                 name: "IX_RestrictedRecords_JurisdictionId_AgencyId",
                 table: "RestrictedRecords",
                 columns: new[] { "JurisdictionId", "AgencyId" });
+
+            // The data step: edited Command, Supervisor and Records roles keep their sight of juvenile records, each
+            // change audited first (RestrictedJuvenileGrant says which roles and why).
+            migrationBuilder.Sql(RestrictedJuvenileGrant.Audit);
+            migrationBuilder.Sql(RestrictedJuvenileGrant.Grant);
         }
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            // The permission given to edited roles is not taken back: which roles gained it is in the audit log.
             migrationBuilder.DropTable(
                 name: "RecordAccessGrants");
 
