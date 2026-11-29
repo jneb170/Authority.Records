@@ -307,12 +307,14 @@ public static partial class PicklistDefaults
                 ("Evidence",  "Evidence"),
                 ("Released",  "Released"),
             ],
+            // The fixed VehiclePersonRoles (roadmap 1.9, D5): this list only labels them. A driver or passenger is one
+            // report's fact, so neither is a role here; an agency that already holds those items keeps them, unused.
             PicklistTypes.VehiclePersonRole =>
             [
                 ("RegisteredOwner", "Registered Owner"),
                 ("Lienholder",      "Lienholder"),
-                ("Driver",          "Driver"),
-                ("Passenger",       "Passenger"),
+                ("Lessee",          "Lessee"),
+                ("KnownUser",       "Known User"),
             ],
 
             // ── Master Property Index ───────────────────────────────────────────

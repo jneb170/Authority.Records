@@ -165,6 +165,20 @@ describe('useRecordLock', () => {
     );
   });
 
+  it('sends one release when Release is pressed and the screen is left before it answers', async () => {
+    const r = routes();
+    // The release is still on its way (as when the next page load follows the click at once).
+    r.release = vi.fn(() => new Promise<never>(() => undefined));
+    const { result, unmount } = renderHook(() => useRecordLock('thing:1', 600, r));
+    await act(() => result.current.startEditing());
+    act(() => void result.current.stopEditing());
+    unmount();
+    window.dispatchEvent(new Event('pagehide'));
+    expect(r.release).toHaveBeenCalledTimes(1);
+    // Leaving sends no second release: the one under way is sent with keepalive and outlives the page (api/client.ts).
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it('ends editing when the server refuses a renewal, but keeps editing through a network failure', async () => {
     const { ApiProblem } = await import('../api/problems');
     const r = routes();
@@ -251,6 +265,21 @@ describe('useRecordLock', () => {
     act(() => TestChannel.deliverAll());
     mine.unmount(); // another editor is still there: no release
     expect(fetch).not.toHaveBeenCalled();
+    act(() => TestChannel.deliverAll()); // theirs hears that mine stopped
+    theirs.unmount(); // the last editor leaves: it releases
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('tells the other editors it stopped as soon as Release is pressed, though it leaves before the answer', async () => {
+    const theirs = renderHook(() => useRecordLock('thing:4', 600, routes()));
+    await act(() => theirs.result.current.startEditing());
+    const r = routes();
+    r.release = vi.fn(() => new Promise<never>(() => undefined));
+    const mine = renderHook(() => useRecordLock('thing:4', 600, r));
+    await act(() => mine.result.current.startEditing());
+    act(() => TestChannel.deliverAll());
+    act(() => void mine.result.current.stopEditing());
+    mine.unmount();
     act(() => TestChannel.deliverAll()); // theirs hears that mine stopped
     theirs.unmount(); // the last editor leaves: it releases
     expect(fetch).toHaveBeenCalledTimes(1);
@@ -360,7 +389,7 @@ describe('useRecordLock', () => {
       await act(async () => void (await result.current.stopEditing()));
       withReason.mockRejectedValueOnce(heldBy('u2'));
       await act(async () => expect(await result.current.takeOver?.('Fix the address', 'u2')).toBe('taken-over'));
-      expect(r.takeOver).toHaveBeenCalledWith('Fix the address');
+      expect(r.takeOver).toHaveBeenCalledWith('Fix the address', 'u2');
       expect(r.acquire).toHaveBeenCalledTimes(1);
     });
 

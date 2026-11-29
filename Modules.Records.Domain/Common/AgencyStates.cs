@@ -222,6 +222,12 @@ public sealed record StateProfile(string Code)
         IsTexas ? TexasProtectionOrderTypes.RuleFor(typeValue) : null;
 
     /// <summary>
+    /// The state's system an officer confirms a protection order in before acting (TCIC in Texas), beside NCIC. Null where
+    /// it is not on file, so an agency outside Texas is told to confirm in NCIC, never in a Texas system (roadmap 1.18).
+    /// </summary>
+    public string? ProtectionOrderStateSystem => IsTexas ? "TCIC" : null;
+
+    /// <summary>
     /// Resolves the stored <see cref="ConfigurationKeys.AgencyState"/> value, falling back to
     /// <see cref="ConfigurationKeys.DefaultAgencyState"/> when it is missing or not a known state.
     /// </summary>

@@ -7,7 +7,16 @@ describe('take-over routes', () => {
   it('finds the record and its take-over route from the lock route', () => {
     expect(recordPathOf('/api/v1/incidents/a1/lock')).toBe('/api/v1/incidents/a1');
     expect(recordPathOf('/api/v1/incidents/a1')).toBeUndefined();
-    for (const area of ['incidents', 'arrests', 'citations', 'names', 'locations', 'narratives', 'property'])
+    for (const area of [
+      'incidents',
+      'arrests',
+      'citations',
+      'names',
+      'locations',
+      'narratives',
+      'property',
+      'protection-orders',
+    ])
       expect(takeOverRouteFor(`/api/v1/${area}/a1/lock`), area).toBeTypeOf('function');
     expect(takeOverRouteFor('/api/v1/cases/a1/lock')).toBeUndefined();
     expect(takeOverRouteFor('/somewhere/else')).toBeUndefined();
@@ -40,5 +49,11 @@ describe('take-over routes', () => {
     expect(sent).toHaveLength(2);
     expect(new URL(sent[1]?.url ?? '').pathname).toBe('/api/v1/property/p1/lock/take-over');
     expect(await sent[1]?.json()).toEqual({ reason: 'Off shift', expectedHolderUserId: 'u2' });
+
+    // Citations send the holder too (1.25 PR 11a: their take-over takes TakeOverRequest).
+    await takeOverRouteFor('/api/v1/citations/c1/lock')?.('Off shift', 'u3');
+    expect(sent).toHaveLength(3);
+    expect(new URL(sent[2]?.url ?? '').pathname).toBe('/api/v1/citations/c1/lock/take-over');
+    expect(await sent[2]?.json()).toEqual({ reason: 'Off shift', expectedHolderUserId: 'u3' });
   });
 });

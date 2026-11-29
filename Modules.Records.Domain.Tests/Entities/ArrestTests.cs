@@ -367,8 +367,9 @@ public sealed class ArrestTests
 
     #endregion
 
-    #region Delete Tests (roadmap 1.3, D31)
+    #region SoftDelete and Restore Tests
 
+    // The owner's rule of 26 Nov 2026 (1.25 PR 8): only a draft arrest is deleted, as for incidents and citations.
     [Fact]
     public void Delete_DeletesADraft_AndReleasesTheDeletersOwnLock()
     {
@@ -427,6 +428,25 @@ public sealed class ArrestTests
         deleted.ClearDomainEvents();
         deleted.Delete(TestUserId, TimeSpan.FromMinutes(10));
         Assert.Empty(deleted.DomainEvents);
+    }
+
+    /// <summary>
+    /// 1.25 PR 12b: an arrest's photos change under its NIBRS data's rules: freely as a draft nobody else edits, under the
+    /// editor's own lock once open.
+    /// </summary>
+    [Fact]
+    public void EnsureCanChangePhotos_FreeOnADraft_TheEditorsLockOnceOpen()
+    {
+        var draft = CreateArrest();
+        draft.EnsureCanChangePhotos(CreateContext());
+        draft.AcquireLock(CreateContext(Guid.NewGuid()), TimeSpan.FromMinutes(10));
+        Assert.StartsWith("record.lock", Assert.Throws<DomainException>(() => draft.EnsureCanChangePhotos(CreateContext())).Code);
+
+        var open = CreateArrest();
+        open.Open(CreateContext(), DefaultPolicy());
+        Assert.Equal("record.lock.required", Assert.Throws<DomainException>(() => open.EnsureCanChangePhotos(CreateContext())).Code);
+        open.AcquireLock(CreateContext(), TimeSpan.FromMinutes(10));
+        open.EnsureCanChangePhotos(CreateContext());
     }
 
     [Fact]

@@ -44,13 +44,14 @@ export function takeOverRouteFor(releaseUrl: string): TakeOverRoute | undefined 
     case 'locations':
       return (reason, holder) => unwrap(() => api.POST('/api/v1/locations/{id}/lock/take-over', init(reason, holder)));
     case 'citations':
-      // The citations' take-over takes only the reason (ReasonRequest): it does not check the holder yet.
-      return (reason) =>
-        unwrap(() => api.POST('/api/v1/citations/{id}/lock/take-over', { params: { path: { id } }, body: { reason } }));
+      return (reason, holder) => unwrap(() => api.POST('/api/v1/citations/{id}/lock/take-over', init(reason, holder)));
     case 'narratives':
       return (reason, holder) => unwrap(() => api.POST('/api/v1/narratives/{id}/lock/take-over', init(reason, holder)));
     case 'property':
       return (reason, holder) => unwrap(() => api.POST('/api/v1/property/{id}/lock/take-over', init(reason, holder)));
+    case 'protection-orders':
+      return (reason, holder) =>
+        unwrap(() => api.POST('/api/v1/protection-orders/{id}/lock/take-over', init(reason, holder)));
     default:
       return undefined;
   }

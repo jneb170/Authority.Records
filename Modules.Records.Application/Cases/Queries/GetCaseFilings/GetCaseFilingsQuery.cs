@@ -23,9 +23,6 @@ public sealed record GetCaseFilingsQuery(Guid CaseId) : IRequest<CaseFilingsDto?
 public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupService users)
     : IRequestHandler<GetCaseFilingsQuery, CaseFilingsDto?>
 {
-    /// <summary>How a deleted name record is named to a reader who may not see it (D30).</summary>
-    internal const string DeletedNameLabel = "Deleted name record";
-
     public async Task<CaseFilingsDto?> Handle(GetCaseFilingsQuery request, CancellationToken cancellationToken)
     {
         // A case is the follow-up of an incident: reading it needs the incident too (roadmap 1.3).
@@ -34,7 +31,7 @@ public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupS
             return null;
 
         var caseRecord = await db.Cases.AsNoTracking().FirstOrDefaultAsync(c => c.Id == request.CaseId, cancellationToken);
-        if (caseRecord is null || await CaseVisibility.IsHiddenAsDeletedAsync(db, caseRecord.IncidentId, cancellationToken))
+        if (caseRecord is null)
             return null;
 
         var filings = await db.CaseFilings.AsNoTracking()
@@ -91,12 +88,7 @@ public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupS
             .Where(id => id is not null && id != Guid.Empty).Select(id => id!.Value).Distinct();
         var userNames = await users.GetDisplayNamesAsync(userIds, cancellationToken);
         string? UserName(Guid? id) => id is { } x ? userNames.GetValueOrDefault(x) : null;
-        // A deleted name record (kept on the filing, which still names its defendant) shows its details only to a reader
-        // who may see deleted names (roadmap 1.3, D30); anyone else is told it was deleted.
-        bool Hidden(Name n) => n.IsDeleted && !access.CanSeeDeletedNames;
-        string NameOf(Guid id) => names.TryGetValue(id, out var n)
-            ? Hidden(n) ? DeletedNameLabel : FilingPacketBuilder.FormatName(n)
-            : "Unknown person";
+        string NameOf(Guid id) => names.TryGetValue(id, out var n) ? FilingPacketBuilder.FormatName(n) : "Unknown person";
 
         // Defendant choices: suspects and arrestees first, then everyone else on the report.
         var defendants = new List<FilingDefendantOptionDto>();
@@ -109,14 +101,15 @@ public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupS
         foreach (var arrest in arrests.Where(a => a.NameId is { } id && defendants.All(d => d.NameId != id)))
             defendants.Add(new FilingDefendantOptionDto(arrest.NameId!.Value, NameOf(arrest.NameId.Value), DobOf(arrest.NameId.Value), $"Arrest {arrest.ArrestNum}", true));
 
-        string? DobOf(Guid id) => names.TryGetValue(id, out var n) && !Hidden(n) ? n.DateOfBirth?.ToString("MM/dd/yyyy") : null;
+        string? DobOf(Guid id) => names.TryGetValue(id, out var n) ? n.DateOfBirth?.ToString("MM/dd/yyyy") : null;
 
         // #134: in arrest order by instant; a row the startup backfill has not reached is read in the agency's zone.
         var arrestOptions = arrests
             .OrderBy(a => RecordTimes.Instant(a.ArrestedAtUtc, a.ArrestedAt, clock.TimeZone))
             .Select(a => new FilingArrestOptionDto(
                 a.Id, a.RecordNumber, a.ArrestNum, RecordTimes.Instant(a.ArrestedAtUtc, a.ArrestedAt, clock.TimeZone), a.NameId,
-                a.NameId is { } id ? NameOf(id) : null,
+                // The arrestee's name is the name index's, so it is withheld without name.read, as the defendant's is.
+                a.NameId is { } id && access.CanReadNames ? NameOf(id) : null,
                 arrestCharges.Where(c => c.ArrestId == a.Id)
                     .Select(c => new FilingChargeOptionDto(
                         c.Id, c.OffenseName,
@@ -138,12 +131,14 @@ public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupS
 
             return new CaseFilingDto(
                 f.Id, f.Number, f.Status, CaseFilings.StatusLabel(f.Status),
-                f.DefendantNameId, NameOf(f.DefendantNameId),
+                // The filing keeps naming its defendant by id, so a draft's update keeps it; the name itself is withheld
+                // from a reader who cannot read names (the rule book, after #248).
+                f.DefendantNameId, access.CanReadNames ? NameOf(f.DefendantNameId) : null,
                 hiddenArrest ? null : f.ArrestId, arrest?.ArrestNum, arrest is null ? null : RecordTimes.Instant(arrest.ArrestedAtUtc, arrest.ArrestedAt, clock.TimeZone),
                 f.ProsecutorOfficeId, Label(f.ProsecutorOfficeId) ?? "Prosecutor",
                 f.CustodyStatus, CaseFilings.CustodyLabel(f.CustodyStatus),
                 daysInCustody,
-                daysInCustody is { } days && inCustodyDays > 0 && days > inCustodyDays,
+                hiddenArrest ? null : daysInCustody is { } days && inCustodyDays > 0 && days > inCustodyDays,
                 f.RefilesFilingId is { } refId ? filings.FirstOrDefault(x => x.Id == refId)?.Number : null,
                 filings.FirstOrDefault(x => x.RefilesFilingId == f.Id && x.Status != CaseFilings.Discarded)?.Number,
                 f.DraftedAtUtc, UserName(f.DraftedByUserId),
@@ -172,8 +167,10 @@ public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupS
             inCustodyDays,
             disclosable.Count,
             filingDtos,
-            defendants.OrderByDescending(d => d.IsLikelyDefendant).ThenBy(d => d.Name).ToList(),
-            arrestOptions,
+            // Lists of the name index and of arrests are withheld (null), not empty, from a reader who cannot read
+            // them (the rule book, after #248).
+            access.CanReadNames ? defendants.OrderByDescending(d => d.IsLikelyDefendant).ThenBy(d => d.Name).ToList() : null,
+            access.CanReadArrests ? arrestOptions : null,
             Options(PicklistTypes.ProsecutorOffice),
             Options(PicklistTypes.FilingChecklistItem));
 

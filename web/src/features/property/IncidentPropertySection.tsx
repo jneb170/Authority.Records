@@ -731,12 +731,14 @@ function OwnerPicker({
   const held = looksLikeNumber(text) || /\d{3}[- ]?\d{2}[- ]?\d{4}/.test(text);
   const term = useDebounced(held ? '' : text.trim());
   const search = useQuery({
-    queryKey: ['names', 'search', term],
+    // People and businesses: not the arrest search's key, which asks for people only.
+    queryKey: ['names', 'search', term, 'any'],
     queryFn: ({ signal }) =>
       unwrap(() =>
-        api.GET('/api/v1/names', {
+        // POST /names/search, so a name never travels in a URL (#342).
+        api.POST('/api/v1/names/search', {
           signal,
-          params: { query: { NameContains: term, Sort: 'lastname', Descending: false, PageSize: 10 } },
+          body: { nameContains: term, sort: 'lastname', descending: false, pageSize: 10 },
         }),
       ),
     enabled: canRead && term.length >= 2,
@@ -770,7 +772,7 @@ function OwnerPicker({
         label={value ? 'Change the owner' : factsLabels.ownerNameId}
         description={
           held
-            ? 'Search by name. A number is never searched here, because it would be kept in the address.'
+            ? 'Search by name. A number is never searched here.'
             : 'Part of the last, first or middle name, or the business name.'
         }
         error={error}

@@ -28,6 +28,11 @@ public sealed class GetReportPersonsHandler : IRequestHandler<GetReportPersonsQu
         if (!await AgencyRecordAccess.CanAccessOwnerAsync(_dbContext, request.OwnerType, request.OwnerId, cancellationToken))
             return Empty;
 
+        // The report's own record of each person is shown to any reader of the report; what comes from the name index
+        // (its record numbers, whether the record changed or was deleted since) only to a reader of names (roadmap 1.3,
+        // 1.25 slice F), as an arrest's answer withholds them.
+        var canReadNames = _dbContext.Access.CanReadNames;
+
         var involvements = await _dbContext.NameInvolvements
             .AsNoTracking()
             .Where(x => x.OwnerType == request.OwnerType && x.OwnerId == request.OwnerId)
@@ -35,9 +40,7 @@ public sealed class GetReportPersonsHandler : IRequestHandler<GetReportPersonsQu
 
         // The report keeps its people even when a name record is deleted (as a duplicate, say):
         // it has its own copy of each, and its numbers ("Victim 1") are never reused, so dropping
-        // one would leave a gap. Deleted names are read past the soft-delete filter and marked; the deleted
-        // record's number goes only to a reader who may see deleted names (roadmap 1.3, D30).
-        var canSeeDeletedNames = _dbContext.Access.CanSeeDeletedNames;
+        // one would leave a gap. Deleted names are read past the soft-delete filter and marked.
         var nameIds = involvements.Select(x => x.NameId).Distinct().ToList();
         var names = nameIds.Count == 0
             ? new Dictionary<Guid, Name>()
@@ -49,7 +52,7 @@ public sealed class GetReportPersonsHandler : IRequestHandler<GetReportPersonsQu
         var reportDate = await ReportPersonRules.ReportLocalDateAsync(_dbContext, request.OwnerType, request.OwnerId, cancellationToken);
 
         var arrestees = request.OwnerType == InvolvementOwnerTypes.Incident
-            ? await LinkedArresteesAsync(request.OwnerId, cancellationToken)
+            ? await LinkedArresteesAsync(request.OwnerId, canReadNames, cancellationToken)
             : [];
 
         var labelIds = involvements.Select(x => x.RoleId)
@@ -74,21 +77,20 @@ public sealed class GetReportPersonsHandler : IRequestHandler<GetReportPersonsQu
                 var name = names[x.NameId];
                 labels.TryGetValue(x.RoleId, out var role);
                 // A deleted record is not compared: there is nothing to refresh the copy from.
-                var differs = !name.IsDeleted
+                var differs = canReadNames && !name.IsDeleted
                     && (x.Snapshot is null
                         || !x.Snapshot.HasSameValuesAs(ReportPersonSnapshot.Of(name, addresses.GetValueOrDefault(name.Id), Guid.Empty)));
-                var hidden = name.IsDeleted && !canSeeDeletedNames;
                 return new ReportPersonDto(
                     x.Id,
                     x.NameId,
-                    hidden ? null : name.RecordNumber,
-                    name.IsDeleted,
+                    canReadNames ? name.RecordNumber : null,
+                    canReadNames && name.IsDeleted,
                     x.RoleId,
                     role.Value,
                     role.Label,
                     x.SequenceNumber,
                     x.InvolvedOn,
-                    x.Snapshot is null ? null : ToDto(x.Snapshot, Label, hidden ? name.RecordNumber : null),
+                    x.Snapshot is null ? null : ToDto(x.Snapshot, Label, canReadNames),
                     x.AgeOn(reportDate),
                     x.StatementTaken,
                     x.EstimatedAgeLow,
@@ -133,7 +135,9 @@ public sealed class GetReportPersonsHandler : IRequestHandler<GetReportPersonsQu
     /// of the person, or from the name record when the record has none. The agency filter keeps
     /// to the reader's agency's arrests and citations.
     /// </summary>
-    private async Task<List<Arrestee>> LinkedArresteesAsync(Guid incidentId, CancellationToken cancellationToken)
+    /// <param name="canReadNames">False: each person from the record's own copy only, with no record number of the name
+    /// index, and a record with no copy is left out rather than described from the index.</param>
+    private async Task<List<Arrestee>> LinkedArresteesAsync(Guid incidentId, bool canReadNames, CancellationToken cancellationToken)
     {
         var result = new List<Arrestee>();
 
@@ -172,11 +176,12 @@ public sealed class GetReportPersonsHandler : IRequestHandler<GetReportPersonsQu
 
         var nameIds = arrests.Select(a => a.NameId).Concat(citations.Select(c => c.DefendantNameId))
             .Where(id => id.HasValue).Select(id => id!.Value).Distinct().ToList();
-        var names = nameIds.Count == 0
+        var names = nameIds.Count == 0 || !canReadNames
             ? new Dictionary<Guid, Name>()
             : await _dbContext.Names.AsNoTracking()
                 .Where(n => nameIds.Contains(n.Id))
                 .ToDictionaryAsync(n => n.Id, cancellationToken);
+        long? IndexNumber(Name? name, long? source) => canReadNames ? name?.RecordNumber ?? source : null;
 
         foreach (var a in arrests)
         {
@@ -186,7 +191,7 @@ public sealed class GetReportPersonsHandler : IRequestHandler<GetReportPersonsQu
                 continue;
 
             result.Add(s is not null
-                ? new Arrestee("Arrest", a.Id, a.RecordNumber, a.ArrestNum, a.ArrestedAt, a.NameId, name?.RecordNumber ?? s.SourceNameRecordNumber,
+                ? new Arrestee("Arrest", a.Id, a.RecordNumber, a.ArrestNum, a.ArrestedAt, a.NameId, IndexNumber(name, s.SourceNameRecordNumber),
                     DisplayName(s.NameType, s.LastOrBusinessName, s.FirstName, s.MiddleName), s.DateOfBirth, s.SexId, s.RaceId)
                 : FromName("Arrest", a.Id, a.RecordNumber, a.ArrestNum, a.ArrestedAt, name!));
         }
@@ -199,7 +204,7 @@ public sealed class GetReportPersonsHandler : IRequestHandler<GetReportPersonsQu
                 continue;
 
             result.Add(s is not null
-                ? new Arrestee("Citation", c.Id, c.RecordNumber, c.CitationNum, c.IssueDate, c.DefendantNameId, name?.RecordNumber ?? s.SourceNameRecordNumber,
+                ? new Arrestee("Citation", c.Id, c.RecordNumber, c.CitationNum, c.IssueDate, c.DefendantNameId, IndexNumber(name, s.SourceNameRecordNumber),
                     DisplayName(s.NameType, s.LastOrBusinessName, s.FirstName, s.MiddleName), s.DateOfBirth, s.SexId, s.RaceId)
                 : FromName("Citation", c.Id, c.RecordNumber, c.CitationNum, c.IssueDate, name!));
         }
@@ -216,8 +221,7 @@ public sealed class GetReportPersonsHandler : IRequestHandler<GetReportPersonsQu
             .Where(id => id.HasValue)
             .Select(id => id!.Value);
 
-    /// <param name="hiddenRecordNumber">A deleted name record's number the reader may not see: the copy does not name it.</param>
-    private static ReportPersonSnapshotDto ToDto(ReportPersonSnapshot s, Func<Guid?, string?> label, long? hiddenRecordNumber) => new(
+    private static ReportPersonSnapshotDto ToDto(ReportPersonSnapshot s, Func<Guid?, string?> label, bool canReadNames) => new(
         s.NameType,
         DisplayName(s.NameType, s.LastOrBusinessName, s.FirstName, s.MiddleName),
         s.LastOrBusinessName,
@@ -237,7 +241,7 @@ public sealed class GetReportPersonsHandler : IRequestHandler<GetReportPersonsQu
         s.Address,
         s.Phone,
         s.PhoneExtension,
-        s.SourceNameRecordNumber == hiddenRecordNumber ? null : s.SourceNameRecordNumber,
+        canReadNames ? s.SourceNameRecordNumber : null,
         s.CapturedAtUtc);
 
     /// <summary>"LAST, First Middle" for a person, the name alone for a business.</summary>

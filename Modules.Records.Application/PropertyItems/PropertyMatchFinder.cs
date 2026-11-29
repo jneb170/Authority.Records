@@ -50,6 +50,16 @@ internal sealed class PropertyMatchFinder
         OwnerAppliedNumber = item.OwnerAppliedNumber
     };
 
+    /// <summary>
+    /// The candidates for a stored or about-to-be-stored item. An item that names a vehicle record (roadmap 1.9 D24)
+    /// has none: it carries no number of its own, and its duplicate check is the vehicle index's.
+    /// </summary>
+    public Task<IReadOnlyList<ScoredPropertyCandidate>> FindForItemAsync(
+        PropertyItem item, Guid? excludeItemId, CancellationToken cancellationToken) =>
+        item.VehicleId is not null
+            ? Task.FromResult<IReadOnlyList<ScoredPropertyCandidate>>([])
+            : FindAsync(item.JurisdictionId, ProfileOf(item), excludeItemId, cancellationToken);
+
     public async Task<IReadOnlyList<ScoredPropertyCandidate>> FindAsync(
         Guid jurisdictionId, PropertyMatchProfile probe, Guid? excludeItemId, CancellationToken cancellationToken)
     {
@@ -65,6 +75,8 @@ internal sealed class PropertyMatchFinder
         var rows = await _db.PropertyItemReadModels
             .AsNoTracking()
             .Where(r => r.JurisdictionId == jurisdictionId && r.IsIdentifiable)
+            // An item that names a vehicle is never a candidate (D24); it holds no number of its own anyway.
+            .Where(r => r.VehicleId == null)
             .Where(r => excludeItemId == null || r.Id != excludeItemId)
             .Where(r => (serial != null && (r.SerialNumber == serial || r.SerialLookAlikeKey == lookAlike))
                      || (oan != null && r.OwnerAppliedNumber == oan))

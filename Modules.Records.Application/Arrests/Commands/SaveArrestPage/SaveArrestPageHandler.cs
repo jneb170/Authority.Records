@@ -158,7 +158,10 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
                 besideChanged |= Unstamped(ArrestNameSnapshotBuilder.ToDto(snapshot)) != before;
             }
         }
-        else if (nameChanged || snapshot is null || request.RefreshAtTimeOfName)
+        // A reader without name.read reaches here only for the arrest's own name, not refreshed (refused above). An arrest
+        // with no snapshot yet (an older or imported row) gets none from them: the copy would be the index's details,
+        // which the answer would then show them (1.25 review of the arrests' name.read change).
+        else if (nameChanged || (snapshot is null && canReadNames) || request.RefreshAtTimeOfName)
         {
             // A new name, no snapshot yet, or "Copy current Name" (1.25 PR 8): copied afresh from the linked name.
             // Copying the same name again changes the arrest only when the name has changed since.
@@ -252,10 +255,8 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
 
         if (chargeIdsToAdd.Count > 0)
         {
-            // The agency's own catalog only (roadmap 1.3, D32): another agency's charge counts as not found.
-            var chargeAgencyId = _tenantProvider.GetAgencyId();
             var charges = await _dbContext.Charges
-                .Where(c => chargeIdsToAdd.Contains(c.Id) && c.AgencyId == chargeAgencyId)
+                .Where(c => chargeIdsToAdd.Contains(c.Id))
                 .ToListAsync(cancellationToken);
 
             if (charges.Count != chargeIdsToAdd.Count)

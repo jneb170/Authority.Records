@@ -124,6 +124,8 @@ builder.Services.AddScoped<IPicklistService, PicklistService>();
 builder.Services.AddScoped<IChargeService, ChargeService>();
 builder.Services.AddScoped<INameService, NameService>();
 builder.Services.AddScoped<IRecordOutputService, RecordOutputService>();
+// A release copy is drawn inside its issue command (roadmap 1.19).
+builder.Services.AddSingleton<Modules.Records.Application.Release.Copies.IReleaseCopyRenderer, Modules.Records.UI.Printing.ReleaseCopyPdfRenderer>();
 builder.Services.AddScoped<INameProfileService, NameProfileService>();
 builder.Services.AddScoped<INameIndexReviewService, NameIndexReviewService>();
 builder.Services.AddScoped<ILocationService, LocationService>();

@@ -7,19 +7,20 @@ using static Modules.Records.UI.Tests.Api.ApiRecords;
 namespace Modules.Records.UI.Tests.Api;
 
 /// <summary>
-/// Amendments after approval through the HTTP API (roadmap 1.1 PR 3a): an approved report is taken for editing with a
-/// reason, which opens an amendment that records who, when and why. Not enforced yet (PR 3c): a plain lock and a save on
-/// an approved report still work as before. Each test uses an agency of its own that reviews every incident report and
-/// lets a supervisor approve their own, so a report is approved in one step.
+/// Amendments after approval through the HTTP API (roadmap 1.1 PR 3): an approved report is taken for editing only with
+/// a reason, which opens an amendment that records who, when and why. Each test uses an agency of its own that reviews
+/// every incident report and lets a supervisor approve their own, so a report is approved in one step.
 /// </summary>
 public sealed class IncidentAmendmentApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
 {
     [Fact]
-    public async Task An_amendment_takes_the_approved_reports_lock_with_a_reason_and_records_the_change()
+    public async Task An_approved_report_is_locked_only_through_an_amendment_with_a_reason()
     {
         var (sergeant, id, me, agency) = await ApprovedReportAsync();
         using var _ = sergeant;
 
+        var plain = await Problem.ReadAsync(await sergeant.PostAsync($"/api/v1/incidents/{id}/lock"), HttpStatusCode.UnprocessableEntity);
+        Assert.Equal("incident.amendment.required", Problem.Code(plain));
         var before = await JsonAsync(await sergeant.GetAsync($"/api/v1/incidents/{id}/review"));
         Assert.True(before.GetProperty("actions").GetProperty("modifyNeedsAmendment").GetBoolean());
         Assert.True(before.GetProperty("actions").GetProperty("canAmend").GetBoolean());
@@ -51,31 +52,52 @@ public sealed class IncidentAmendmentApiTests(ApiTestHost host) : IClassFixture<
         Assert.True(changed.GetProperty("changedAfterApproval").GetBoolean());
         Assert.Equal("Approved", changed.GetProperty("reviewStatus").GetString());
 
-        // Releasing ends it.
+        // Releasing ends it: the next edit needs a reason again.
         Assert.Equal(HttpStatusCode.NoContent, (await sergeant.DeleteAsync($"/api/v1/incidents/{id}/lock")).StatusCode);
         var ended = await JsonAsync(await sergeant.GetAsync($"/api/v1/incidents/{id}/review"));
         var endedAmendment = Assert.Single(ended.GetProperty("amendments").EnumerateArray());
         Assert.False(endedAmendment.GetProperty("isOpen").GetBoolean());
         Assert.NotEqual(JsonValueKind.Null, endedAmendment.GetProperty("endedAtUtc").ValueKind);
         Assert.NotEqual(JsonValueKind.Null, endedAmendment.GetProperty("firstChangedAtUtc").ValueKind);
-        Assert.True(ended.GetProperty("actions").GetProperty("modifyNeedsAmendment").GetBoolean());
+        Assert.Equal("incident.amendment.required", Problem.Code(
+            await Problem.ReadAsync(await sergeant.PostAsync($"/api/v1/incidents/{id}/lock"), HttpStatusCode.UnprocessableEntity)));
     }
 
     [Fact]
-    public async Task Until_it_is_enforced_an_approved_report_is_locked_and_saved_as_before()
+    public async Task An_approved_reports_own_narratives_are_fixed_even_in_an_amendment()
     {
         var (sergeant, id, me, agency) = await ApprovedReportAsync();
         using var _ = sergeant;
+        await JsonAsync(await sergeant.PostAsync($"/api/v1/incidents/{id}/amendments", new { reason = "Add the follow-up." }),
+            HttpStatusCode.Created);
 
-        Assert.Equal(HttpStatusCode.NoContent, (await sergeant.PostAsync($"/api/v1/incidents/{id}/lock")).StatusCode);
-        await SaveDescriptionAsync(sergeant, id, await JsonAsync(await sergeant.GetAsync($"/api/v1/incidents/{id}")), "Saved without an amendment.");
-        Assert.Equal(HttpStatusCode.NoContent, (await sergeant.DeleteAsync($"/api/v1/incidents/{id}/lock")).StatusCode);
+        var refused = await Problem.ReadAsync(
+            await sergeant.PostAsync($"/api/v1/incidents/{id}/narratives", new { title = "Follow-up", content = "Spoke to the witness." }),
+            HttpStatusCode.UnprocessableEntity);
+        Assert.Equal("incident.narrative.approved", Problem.Code(refused));
+    }
 
-        var review = await JsonAsync(await sergeant.GetAsync($"/api/v1/incidents/{id}/review"));
-        Assert.Equal("Approved", review.GetProperty("reviewStatus").GetString());
-        Assert.Empty(review.GetProperty("amendments").EnumerateArray());
-        // Only a change saved in an amendment counts as one.
-        Assert.False(review.GetProperty("changedAfterApproval").GetBoolean());
+    [Fact]
+    public async Task Where_the_agency_requires_re_approval_the_first_change_sends_the_report_back_for_approval()
+    {
+        var (sergeant, id, me, agency) = await ApprovedReportAsync(ReportAmendmentModes.RequiresReapproval);
+        using var _ = sergeant;
+        await JsonAsync(await sergeant.PostAsync($"/api/v1/incidents/{id}/amendments", new { reason = "Add the CFS number." }),
+            HttpStatusCode.Created);
+        // Taking it for editing changes nothing yet.
+        Assert.Equal("Approved", (await JsonAsync(await sergeant.GetAsync($"/api/v1/incidents/{id}/review"))).GetProperty("reviewStatus").GetString());
+
+        var incident = await JsonAsync(await sergeant.GetAsync($"/api/v1/incidents/{id}"));
+        await SaveDescriptionAsync(sergeant, id, incident, "Added the CFS number from dispatch.");
+
+        var amended = await JsonAsync(await sergeant.GetAsync($"/api/v1/incidents/{id}/review"));
+        Assert.Equal("Amended", amended.GetProperty("reviewStatus").GetString());
+        Assert.True(amended.GetProperty("actions").GetProperty("closeNeedsApproval").GetBoolean());
+        Assert.Equal("Amended", (await JsonAsync(await sergeant.GetAsync($"/api/v1/incidents/{id}"))).GetProperty("reviewStatus").GetString());
+
+        // Approved again (here by its author, as this agency allows), it is approved and may close.
+        var again = await JsonAsync(await sergeant.PostAsync($"/api/v1/incidents/{id}/review/submit", new { approveNow = true }));
+        Assert.Equal("Approved", again.GetProperty("reviewStatus").GetString());
     }
 
     [Fact]
@@ -149,10 +171,12 @@ public sealed class IncidentAmendmentApiTests(ApiTestHost host) : IClassFixture<
     // ---- Helpers ----
 
     /// <summary>A supervisor's complete report, approved by them in one step (the agency allows self-approval).</summary>
-    private async Task<(ApiClient Sergeant, Guid Id, TestAccount Account, Guid Agency)> ApprovedReportAsync()
+    private async Task<(ApiClient Sergeant, Guid Id, TestAccount Account, Guid Agency)> ApprovedReportAsync(
+        string amendmentMode = ReportAmendmentModes.Audited)
     {
         var agency = Guid.NewGuid();
         await host.SetAgencySettingAsync(agency, ConfigurationKeys.ReportApprovalMode, ReportApprovalModes.SelfApproval);
+        await host.SetAgencySettingAsync(agency, ConfigurationKeys.ReportAmendmentMode, amendmentMode);
         var account = await host.CreateUserAsync(RoleNames.Supervisor, agency);
         var sergeant = await host.SignedInAsync(account);
         var id = await CreateCompleteIncidentAsync(sergeant);

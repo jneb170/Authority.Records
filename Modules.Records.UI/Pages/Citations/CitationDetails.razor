@@ -170,8 +170,7 @@ else if (_citation is not null)
     <!-- Action Bar (only in modify mode) -->
     @if (_modifyMode)
     {
-        @* Issuing and Delete are kept apart, and each asks for confirmation (#132). Only a citation not yet issued can
-           be deleted (roadmap 1.3, D31); an issued one is the charging document. *@
+        @* Issuing and Delete are kept apart, and each asks for confirmation (#132). *@
         <RecordActionBar StatusLabel="Citation status" ShowStatusActions="@(!_citation.IsIssued)" ShowDeleteActions="@(_canDelete && !_citation.IsIssued)">
             <StatusActions>
                 <button class="btn btn-success btn-sm" @onclick="() => _showIssueConfirm = true">Issue Citation</button>
@@ -1785,8 +1784,10 @@ else if (_citation is not null)
         if (_actionError is not null)
             return;
 
-        // Back to the incident only for a reader of incidents (roadmap 1.3); to anyone else it reads as not found.
-        Nav.NavigateTo(IncidentReturnLinks.Or(IncidentRecordNumber, _canReadIncidents, "/citations"));
+        if (IncidentRecordNumber.HasValue)
+            Nav.NavigateTo($"/incidents/{IncidentRecordNumber}");
+        else
+            Nav.NavigateTo("/citations");
     }
 
     private async Task ResolveLocationDisplayAsync()
@@ -2280,14 +2281,7 @@ else if (_citation is not null)
         ViolationFlagSection.Collision
     };
 
-    private static string SectionTitle(ViolationFlagSection section) => section switch
-    {
-        ViolationFlagSection.Offense => "Offense",
-        ViolationFlagSection.Contributor => "Contributors to last violation",
-        ViolationFlagSection.Dodge => "Caused person to dodge",
-        ViolationFlagSection.Collision => "Type of collision",
-        _ => section.ToString()
-    };
+    private static string SectionTitle(ViolationFlagSection section) => ViolationFlagCatalog.SectionTitle(section);
 
     private RenderFragment RenderFlagCheckbox(ViolationFlagDefinition def) => @<div class="form-check small" style="break-inside: avoid;">
         <input class="form-check-input" type="checkbox" id="@($"vf_{def.Key}")"

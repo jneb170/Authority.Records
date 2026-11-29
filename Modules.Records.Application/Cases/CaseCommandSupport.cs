@@ -1,6 +1,5 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
-using Modules.Records.Application.Incidents;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Factories;
@@ -11,16 +10,11 @@ internal static class CaseCommandSupport
 {
     /// <summary>
     /// Loads a case for change. The Agency and Jurisdiction query filters hide another agency's
-    /// cases, so "not found" also covers "not yours"; so does a case on a deleted incident, for a user who may not see
-    /// deleted incidents (roadmap 1.3, D30).
+    /// cases, so "not found" also covers "not yours".
     /// </summary>
     public static async Task<Case> LoadAsync(IApplicationDbContext db, Guid caseId, CancellationToken cancellationToken)
-    {
-        var caseRecord = await db.Cases.FirstOrDefaultAsync(c => c.Id == caseId, cancellationToken);
-        if (caseRecord is null || await CaseVisibility.IsHiddenAsDeletedAsync(db, caseRecord.IncidentId, cancellationToken))
-            throw new InvalidOperationException("Case not found.");
-        return caseRecord;
-    }
+        => await db.Cases.FirstOrDefaultAsync(c => c.Id == caseId, cancellationToken)
+           ?? throw new InvalidOperationException("Case not found.");
 
     /// <summary>
     /// Working a case (logging activity) is for its primary investigator, or a supervisor or
@@ -137,12 +131,19 @@ internal static class CaseCommandSupport
             throw new InvalidOperationException(message);
     }
 
-    /// <summary>Checks <paramref name="narrativeId"/>, when given, is a live narrative on the case's incident.</summary>
+    /// <summary>
+    /// Checks <paramref name="narrativeId"/>, when given, is a live narrative on the case's incident, chosen by a user who
+    /// may read narratives (<c>records.read</c>), as the page's supplement picker asks (roadmap 1.3; 1.25 slice D: a
+    /// client sends the id).
+    /// </summary>
     public static async Task EnsureNarrativeOnIncidentAsync(
-        IApplicationDbContext db, Case caseRecord, Guid? narrativeId, CancellationToken cancellationToken)
+        IApplicationDbContext db, ICurrentUserContext currentUser, Case caseRecord, Guid? narrativeId, CancellationToken cancellationToken)
     {
         if (narrativeId is not { } id || id == Guid.Empty)
             return;
+
+        if (!currentUser.HasPermission(Permissions.RecordsRead))
+            throw new InvalidOperationException("Link a supplement written on this case's incident.");
 
         var onIncident = await db.NarrativeLinks.AnyAsync(l =>
             l.NarrativeId == id &&
@@ -206,49 +207,12 @@ internal static class CaseCommandSupport
     }
 
     /// <summary>
-    /// Lists, counts and exports of cases are refused, not answered empty, to a user who cannot read cases (roadmap 1.3):
-    /// a case is the follow-up of an incident and shows it, so it needs <see cref="Permissions.IncidentRead"/> as well as
-    /// <see cref="Permissions.CaseRead"/>, as the case pages do. An empty list would say the agency has no cases. One case
-    /// by its incident reads as not found instead (GetCaseByIncidentQuery).
-    /// </summary>
-    public static void EnsureCanReadCases(RecordAccess access)
-    {
-        if (!access.CanReadCases)
-            throw new UnauthorizedAccessException(CannotReadCases);
-    }
-
-    public const string CannotReadCases =
-        "Reading cases needs the permission to read incidents as well, because a case is the follow-up of an incident.";
-
-    /// <summary>
-    /// Whether a live arrest linked to the case's incident is reported as its arrestee, for "Cleared by arrest": a
-    /// deleted arrest keeps its link but clears nothing (roadmap 1.3, D30), and an arrest linked only for context
-    /// (<see cref="IncidentArrestLink.ReportAsArrestee"/> off) does not clear the incident in NIBRS (roadmap 1.2), so it
-    /// does not let the case close "Cleared by arrest" either. Not filtered by what the reader can read, so ask it only
-    /// after <see cref="EnsureMayChooseClearedByArrest"/>: the answer is about arrests, which not every reader can see.
+    /// Whether an arrest linked to the case's incident is reported as its arrestee: an arrest linked
+    /// only for context (<see cref="IncidentArrestLink.ReportAsArrestee"/> off) does not clear the
+    /// incident in NIBRS (roadmap 1.2), so it does not let the case close "Cleared by arrest" either.
     /// </summary>
     public static Task<bool> HasLinkedArrestAsync(IApplicationDbContext db, Case caseRecord, CancellationToken cancellationToken)
-        => LiveIncidentLinks.Arrests(db)
-            .AnyAsync(l => l.IncidentId == caseRecord.IncidentId && l.ReportAsArrestee, cancellationToken);
-
-    /// <summary>
-    /// "Cleared by arrest" turns on whether an arrest is linked to the incident, so a user who cannot read arrests (the
-    /// module switched off, or <see cref="Permissions.ArrestRead"/> not held, roadmap 1.3) cannot choose it, nor approve
-    /// a closure that asks for it: whether it were accepted would tell them an arrest is linked. Refused before any link
-    /// is looked at, with the same answer whether one is or not.
-    /// </summary>
-    /// <param name="approving">True when approving someone else's request rather than choosing the disposition.</param>
-    public static void EnsureMayChooseClearedByArrest(IApplicationDbContext db, string? disposition, bool approving = false)
-    {
-        if (disposition != CaseDispositions.ClearedByArrest || db.Access.CanReadArrests)
-            return;
-
-        throw new UnauthorizedAccessException(approving
-            ? "You cannot approve a closure as \"Cleared by arrest\": it depends on the incident's arrests, which you cannot see. "
-              + "Return the request, or ask a supervisor who can see arrests to approve it."
-            : "You cannot choose \"Cleared by arrest\": it depends on the incident's arrests, which you cannot see. "
-              + "Choose another disposition, or ask someone who can see arrests.");
-    }
+        => db.IncidentArrestLinks.AnyAsync(l => l.IncidentId == caseRecord.IncidentId && l.ReportAsArrestee, cancellationToken);
 
     /// <summary>
     /// Suspending or closing in one step is for a supervisor or admin (who is then the approver), or

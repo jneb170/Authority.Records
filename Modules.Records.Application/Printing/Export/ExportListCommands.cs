@@ -316,7 +316,8 @@ public sealed class ExportCitationListHandler(ISender sender, IApplicationDbCont
         await PrepareAsync(cancellationToken);
         var q = request.Query;
         var description = ExportShapes.Describe(
-            ("description contains", q.DescriptionContains), ("issued from", q.IssuedFrom), ("issued to", q.IssuedTo),
+            ("citation number contains", q.CitationNumber), ("description contains", q.DescriptionContains),
+            ("issued from", q.IssuedFrom), ("issued to", q.IssuedTo),
             ("issued", q.IsIssued), ("needing correction", q.NeedsCorrection ? true : null))
             + "; " + ExportShapes.Sort(q.SortField, q.SortDescending);
 
@@ -336,8 +337,9 @@ public sealed class ExportNameListHandler(ISender sender, IApplicationDbContext 
         var c = q.Criteria;
         // A licence number is an identifier: the log says a licence search was made, never which number.
         var description = ExportShapes.Describe(
-            ("type", c?.NameType), ("name contains", c?.NameContains), ("born from", c?.DateOfBirthFrom),
-            ("born to", c?.DateOfBirthTo), ("sex", c?.SexId), ("race", c?.RaceId),
+            ("type", c?.NameType), ("name contains", c?.NameContains),
+            // A date of birth is an identifier (D11): the log says the list was narrowed by one, never to which.
+            ("date of birth search", c?.DateOfBirthFrom is null && c?.DateOfBirthTo is null ? null : true), ("sex", c?.SexId), ("race", c?.RaceId),
             ("height from", c?.HeightInchesMin), ("height to", c?.HeightInchesMax),
             ("weight from", c?.WeightLbsMin), ("weight to", c?.WeightLbsMax),
             ("hair", c?.HairColorId), ("eyes", c?.EyeColorId), ("licence state", c?.DriversLicenseStateId),
@@ -376,8 +378,6 @@ public sealed class ExportCaseListHandler(ISender sender, IApplicationDbContext 
 
     public async Task<CsvExport> Handle(ExportCaseListCommand request, CancellationToken cancellationToken)
     {
-        // Refused before anything is prepared or logged, as the list itself is (roadmap 1.3): not an empty file.
-        Cases.CaseCommandSupport.EnsureCanReadCases(Db.Access);
         await PrepareAsync(cancellationToken);
         var q = request.Query;
         var rows = await _sender.Send(q, cancellationToken);

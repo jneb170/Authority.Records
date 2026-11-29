@@ -54,8 +54,14 @@ public static class DependencyInjection
             options.AddInterceptors(auditInterceptor);
         }, ServiceLifetime.Transient);
 
-        services.AddDbContext<AuthDbContext>(options =>
-            ConfigureProvider(options, dbProvider, isAuth: true, configuration));
+        // Roadmap 1.4, D14: every change saved to the accounts database is an Account audit row, whichever service
+        // made it. The interceptor resolves what it needs when a save happens, so building it here asks for nothing.
+        services.AddScoped<AccountAuditInterceptor>();
+        services.AddDbContext<AuthDbContext>((sp, options) =>
+        {
+            ConfigureProvider(options, dbProvider, isAuth: true, configuration);
+            options.AddInterceptors(sp.GetRequiredService<AccountAuditInterceptor>());
+        });
 
         // Expose DbContext through abstraction — transient so each MediatR handler gets
         // its own instance, preventing Blazor Server circuit-scope concurrency conflicts.
@@ -304,6 +310,7 @@ public static class DependencyInjection
             .AddRoles<IdentityRole>()
             .AddEntityFrameworkStores<AuthDbContext>()
             .AddSignInManager<AuditingSignInManager>()
+            .AddUserManager<AuditingUserManager>()
             .AddDefaultTokenProviders()
             .AddClaimsPrincipalFactory<RecordsUserClaimsPrincipalFactory>()
             .AddUserConfirmation<ActiveUserConfirmation>();

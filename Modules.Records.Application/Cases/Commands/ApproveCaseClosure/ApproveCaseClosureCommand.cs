@@ -15,9 +15,11 @@ namespace Modules.Records.Application.Cases.Commands.ApproveCaseClosure;
 /// <see cref="Permissions.IncidentClear"/> as well.
 /// </summary>
 /// <param name="Note">An optional comment for the investigator.</param>
+/// <param name="RequestId">The request the supervisor read (<c>CaseApprovalDto.Pending.Id</c>): refused as a change made
+/// since (409 <c>concurrency</c>) when another request is waiting now. The API requires it.</param>
 [RequiresPermission(Permissions.CaseSupervise)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Case, SubjectKey = nameof(CaseId))]
-public sealed record ApproveCaseClosureCommand(Guid CaseId, string? Note = null) : IRequest;
+public sealed record ApproveCaseClosureCommand(Guid CaseId, string? Note = null, Guid? RequestId = null) : IRequest;
 
 public sealed class ApproveCaseClosureValidator : AbstractValidator<ApproveCaseClosureCommand>
 {
@@ -25,6 +27,7 @@ public sealed class ApproveCaseClosureValidator : AbstractValidator<ApproveCaseC
     {
         RuleFor(x => x.CaseId).NotEmpty();
         RuleFor(x => x.Note).MaximumLength(Case.MaxReasonLength);
+        RuleFor(x => x.RequestId).NotEqual(Guid.Empty).WithMessage("Name the request you are approving.");
     }
 }
 
@@ -38,19 +41,19 @@ public sealed class ApproveCaseClosureHandler(
     public async Task Handle(ApproveCaseClosureCommand request, CancellationToken cancellationToken)
     {
         var caseRecord = await CaseCommandSupport.LoadAsync(db, request.CaseId, cancellationToken);
+        // The request named is the one waiting, before anything else is asked of the approver.
+        caseRecord.EnsurePendingRequestIs(request.RequestId);
         var pending = caseRecord.PendingClosureRequest;
         var clearance = pending?.Kind == Domain.Common.CaseClosureRequests.Close ? pending.ExceptionalClearance : null;
         if (clearance is not null)
             CaseClearance.EnsureMayClear(currentUser);
 
         var selfApproval = await CaseCommandSupport.AllowsSelfApprovalAsync(db, caseRecord.AgencyId, cancellationToken);
-        if (pending?.Kind == Domain.Common.CaseClosureRequests.Close)
-            CaseCommandSupport.EnsureMayChooseClearedByArrest(db, pending.Disposition, approving: true);
         var hasArrest = await CaseCommandSupport.HasLinkedArrestAsync(db, caseRecord, cancellationToken);
         var openTasks = await CaseCommandSupport.CountOpenTasksAsync(db, caseRecord.Id, cancellationToken);
         var openFilings = await Filing.CaseFilingSupport.CountOpenFilingsAsync(db, caseRecord.Id, cancellationToken);
 
-        caseRecord.ApproveClosureRequest(request.Note, tenantProvider.GetUserId(), selfApproval, hasArrest, openTasks, DateTime.UtcNow, openFilings);
+        caseRecord.ApproveClosureRequest(request.Note, tenantProvider.GetUserId(), selfApproval, hasArrest, openTasks, DateTime.UtcNow, openFilings, request.RequestId);
         if (clearance is not null)
             await CaseClearance.ApplyAsync(db, caseRecord, clearance, modificationContext, cancellationToken, pending!.RequestedByUserId);
         await db.SaveChangesAsync(cancellationToken);

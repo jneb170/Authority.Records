@@ -25,10 +25,8 @@ public sealed class LinkChargeToArrestHandler : IRequestHandler<LinkChargeToArre
         var arrest = await _dbContext.Arrests.FirstOrDefaultAsync(a => a.Id == request.ArrestId, cancellationToken)
             ?? throw new InvalidOperationException("Arrest not found.");
 
-        // The agency's own catalog only (roadmap 1.3, D32): another agency's charge is not found.
-        var agencyId = _tenantProvider.GetAgencyId();
-        var charge = await _dbContext.Charges.FirstOrDefaultAsync(c => c.Id == request.ChargeId && c.AgencyId == agencyId, cancellationToken)
-            ?? throw new InvalidOperationException(ChargeAvailability.NotFoundMessage);
+        var charge = await _dbContext.Charges.FirstOrDefaultAsync(c => c.Id == request.ChargeId, cancellationToken)
+            ?? throw new InvalidOperationException("Charge not found.");
 
         // Re-linking a charge already linked is a no-op, as the save treats it.
         var alreadyLinked = await _dbContext.ArrestChargeLinks.AnyAsync(
@@ -38,7 +36,13 @@ public sealed class LinkChargeToArrestHandler : IRequestHandler<LinkChargeToArre
         if (alreadyLinked)
             return;
 
-        // It must be active, follow the agency's state, and be in effect on the arrest's date, as the picker offers it.
+        // A new link is to the agency's own catalog, the one the page's charge search offers (D32): another agency's row
+        // in the jurisdiction is not found. It must be active, follow the agency's state, and be in effect on the arrest's
+        // date, as the picker offers it.
+        var agencyId = _tenantProvider.GetAgencyId();
+        if (charge.AgencyId != agencyId)
+            throw new InvalidOperationException("Charge not found.");
+
         if (!charge.IsActive)
             throw new InvalidOperationException("Only active charges can be linked.");
 

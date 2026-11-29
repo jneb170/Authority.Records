@@ -341,6 +341,8 @@ export function toUpdateRequest(
     // Record versions (#278): the screen sets the version its edit began with (`baseVersion`, NameScreen.tsx), which
     // this function cannot know; null is not checked.
     expectedVersion: null,
+    // Applying a proposed update's SSN (1.25 PR 12a): this screen does not apply proposals yet.
+    socialSecurityNumberProposalId: null,
   } satisfies Required<UpdateNameRequest>;
 }
 

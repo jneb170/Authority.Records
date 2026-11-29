@@ -80,8 +80,7 @@ public sealed class IncidentNibrsNameMergeTests : MasterIndexHarness
 
         var merged = await MergeAsync(survivor, retired);
 
-        // All three move; agency B's victim is not counted for agency A's reviewer (roadmap 1.3, D35).
-        Assert.Equal(2, merged.ReportLinksMoved);
+        Assert.Equal(3, merged.ReportLinksMoved);
         Assert.Equal(0, merged.InvolvementsLeft);
         Assert.Equal((survivor, survivor), await NameIdsAsync(ours, ourVictim, ourOffender));
         Assert.Equal(survivor, (await NameIdsAsync(theirs, theirVictim, Guid.Empty)).Victim);
@@ -99,7 +98,7 @@ public sealed class IncidentNibrsNameMergeTests : MasterIndexHarness
         var unmerged = await Send(new UnmergeNameCommand(merged.MergeId, "Different people after all"));
 
         Assert.Equal(0, unmerged.ItemsKept);
-        Assert.Equal(2, unmerged.ItemsMovedBack); // agency B's victim moves back too, uncounted for agency A (D35)
+        Assert.Equal(3, unmerged.ItemsMovedBack);
         Assert.Equal((retired, retired), await NameIdsAsync(ours, ourVictim, ourOffender));
         Assert.Equal(retired, (await NameIdsAsync(theirs, theirVictim, Guid.Empty)).Victim);
     }

@@ -1,6 +1,5 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
-using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Entities;
@@ -35,7 +34,12 @@ internal static class ArrestDtoMapper
             .Distinct()
             .ToList();
 
-        var names = nameIds.Count > 0
+        // The name index's name and record number only for a reader who can read names (roadmap 1.3; the citations
+        // session's finding, 1.25). Without name.read the arrest says who it was of in its own words: suspectName is the
+        // arrest's record of the person (atTimeOfName), and no record number of the index is given, the snapshot's own
+        // included. nameId stays: the saves need it, and it opens nothing without name.read.
+        var canReadNames = dbContext.Access.CanReadNames;
+        var names = nameIds.Count > 0 && canReadNames
             ? await dbContext.NameReadModels
                 .AsNoTracking()
                 .Where(n => nameIds.Contains(n.Id))
@@ -43,13 +47,11 @@ internal static class ArrestDtoMapper
             : new Dictionary<Guid, NameReadModel>();
 
         // The primary incident's number only for a reader who can read incidents (roadmap 1.3), so an agency with
-        // the incidents module switched off does not see them on its arrests; a deleted one only for a reader who may
-        // see deleted incidents (D30): the arrest keeps the link, without the deleted incident's number.
+        // the incidents module switched off does not see them on its arrests.
         var canReadIncidents = dbContext.Access.CanReadIncidents;
         var incidents = incidentIds.Count > 0 && canReadIncidents
             ? await dbContext.IncidentReadModels
                 .AsNoTracking()
-                .WhereVisibleTo(dbContext.Access)
                 .Where(i => incidentIds.Contains(i.Id))
                 .ToDictionaryAsync(i => i.Id, cancellationToken)
             : new Dictionary<Guid, IncidentReadModel>();
@@ -75,17 +77,32 @@ internal static class ArrestDtoMapper
                 incidents.TryGetValue(a.PrimaryIncidentId ?? Guid.Empty, out var incident);
                 snapshots.TryGetValue(a.Id, out var snapshot);
 
+                var atTimeOfName = snapshot is null ? null : ArrestNameSnapshotBuilder.ToDto(snapshot);
+                if (!canReadNames && atTimeOfName is not null)
+                    atTimeOfName = atTimeOfName with { SourceNameRecordNumber = null };
                 var dto = a.ToDto(
-                    suspectName: FormatName(name),
+                    suspectName: canReadNames ? FormatName(name) : FormatSnapshotName(snapshot),
                     nameRecordNumber: name?.RecordNumber,
                     primaryIncidentRecordNumber: incident?.RecordNumber,
                     primaryIncidentNum: incident?.IncidentNum,
-                    atTimeOfName: snapshot is null ? null : ArrestNameSnapshotBuilder.ToDto(snapshot))
+                    atTimeOfName: atTimeOfName)
                     with { IsFinalized = finalized.Contains(a.Id) };
                 // Nor that there is one: the saves keep the arrest's primary incident for such a reader.
                 return canReadIncidents ? dto : dto with { PrimaryIncidentId = null };
             })
             .ToList();
+    }
+
+    /// <summary>The arrest's own record of the person, formatted as the index's name is.</summary>
+    internal static string? FormatSnapshotName(ArrestNameSnapshot? snapshot)
+    {
+        if (snapshot is null)
+            return null;
+
+        if (snapshot.NameType == NameTypes.Business || string.IsNullOrWhiteSpace(snapshot.FirstName))
+            return snapshot.LastOrBusinessName;
+
+        return $"{snapshot.LastOrBusinessName}, {snapshot.FirstName}".Trim();
     }
 
     private static string? FormatName(NameReadModel? name)

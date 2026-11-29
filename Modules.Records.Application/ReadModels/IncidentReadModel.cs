@@ -152,21 +152,10 @@ public sealed class IncidentReadModel
 
     public void ApplyDeleted()                             { IsDeleted = true;  UpdatedAtUtc = DateTime.UtcNow; }
     public void ApplyRestored()                            { IsDeleted = false; UpdatedAtUtc = DateTime.UtcNow; }
-
-    /// <summary>
-    /// The counts of live arrests and citations linked to the incident (roadmap 1.3, D30: a deleted one is not counted),
-    /// as <c>LiveIncidentLinks</c> counts them. Set, never stepped, so a replayed event changes nothing; an unchanged
-    /// count leaves <see cref="UpdatedAtUtc"/> as it was.
-    /// </summary>
-    public void ApplyLinkCounts(int arrestCount, int citationCount)
-    {
-        if (ArrestCount == arrestCount && CitationCount == citationCount)
-            return;
-        ArrestCount = arrestCount;
-        CitationCount = citationCount;
-        UpdatedAtUtc = DateTime.UtcNow;
-    }
-
+    public void IncrementArrestCount()                     { ArrestCount++; UpdatedAtUtc = DateTime.UtcNow; }
+    public void DecrementArrestCount()                     { if (ArrestCount > 0) ArrestCount--; UpdatedAtUtc = DateTime.UtcNow; }
+    public void IncrementCitationCount()                   { CitationCount++; UpdatedAtUtc = DateTime.UtcNow; }
+    public void DecrementCitationCount()                   { if (CitationCount > 0) CitationCount--; UpdatedAtUtc = DateTime.UtcNow; }
     // Taking or releasing the lock is not an edit: UpdatedAtUtc and ModifiedBy keep describing the last change.
     public void ApplyLockAcquired(Guid userId)             { IsLocked = true;  LockedByUserId = userId; }
     public void ApplyLockReleased()                        { IsLocked = false; LockedByUserId = null; }

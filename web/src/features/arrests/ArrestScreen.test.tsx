@@ -91,26 +91,13 @@ vi.mock('./api', async (original) => ({
     queryKey: ['arrests', 'detail', id, 'incidents'],
     queryFn: () => Promise.resolve(linkedIncidents),
   }),
+  // As the server answers with excludeVoidedAndArchived (api.test.ts checks it is sent): no voided or archived ones.
   incidentSearchQuery: (term: string) => ({
     queryKey: ['incidents', 'search', term],
     queryFn: () =>
       Promise.resolve({
         page: {
           items: [
-            {
-              id: 'aaaa0000-0000-4000-8000-0000000000ff',
-              recordNumber: 10099,
-              status: 'Voided',
-              reviewStatus: 'None',
-              details: { incidentNum: '26-000999', description: 'Voided report' },
-            },
-            {
-              id: 'aaaa0000-0000-4000-8000-0000000000fe',
-              recordNumber: 10098,
-              status: 'Archived',
-              reviewStatus: 'None',
-              details: { incidentNum: '26-000998', description: 'Archived report' },
-            },
             {
               id: incB,
               recordNumber: 10022,
@@ -817,17 +804,6 @@ describe('the arrest record', () => {
     await userEvent.click(screen.getByRole('button', { name: /Modify/ }));
     await screen.findByText(/You are editing/);
     expect(await within(card).findByRole('form', { name: 'Add a narrative' })).toBeInTheDocument();
-  });
-
-  it('does not offer a Voided incident to link', async () => {
-    mount();
-    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
-    await screen.findByText(/You are editing/);
-    await userEvent.type(screen.getByRole('combobox', { name: 'Link an incident' }), '26');
-    expect(await screen.findByRole('option', { name: /26-000222/ })).toBeInTheDocument();
-    expect(screen.queryByRole('option', { name: /26-000999/ })).toBeNull();
-    // Nor an archived one: the server refuses both (incident.link.voided, incident.link.archived).
-    expect(screen.queryByRole('option', { name: /26-000998/ })).toBeNull();
   });
 
   it('keeps keyboard focus on the row a staging button changed, and announces it', async () => {

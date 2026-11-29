@@ -16,26 +16,19 @@ public sealed record NameMergePreviewDto(
 
 /// <summary>
 /// One of the two names. Report counts are the reviewer's own agency's; a merge also moves other
-/// agencies' links, which are not counted here (issue #118). A count of a record type the reviewer
-/// cannot read (its module switched off, or its read permission not held) is null, never 0, which
-/// would say there are none (roadmap 1.3).
+/// agencies' links, which are not counted here (issue #118).
 /// </summary>
-/// <param name="Arrests">Null without <c>arrest.read</c>.</param>
-/// <param name="Citations">Null without <c>citation.read</c>.</param>
-/// <param name="Filings">Case filings naming the person; null unless the reviewer can read cases.</param>
-/// <param name="Involvements">Report involvements on reports the reviewer can read; null when they can read none.</param>
-/// <param name="NibrsSegments">NIBRS victims and offenders; null without <c>incident.read</c>.</param>
 public sealed record NameMergeSideDto(
     Guid NameId,
     long RecordNumber,
     string NameType,
     string DisplayName,
     DateTime? DateOfBirth,
-    int? Arrests,
-    int? Citations,
-    int? Filings,
-    int? Involvements,
-    int? NibrsSegments,
+    int Arrests,
+    int Citations,
+    int Filings,
+    int Involvements,
+    int NibrsSegments,
     int Photos,
     int DetailRows,
     // The reviewer's agency's protection orders naming the person (roadmap 1.18); null, never 0, for a reviewer who
@@ -54,10 +47,7 @@ public sealed record NameMergeFieldDto(
     bool FirstIsEmpty,
     bool SecondIsEmpty);
 
-/// <summary>
-/// One merge a name took part in, as survivor or as the retired record. <see cref="EntryCount"/> counts the changes the
-/// reader can see: the names' own, and the links on their agency's records of a type they can read (roadmap 1.3, D35).
-/// </summary>
+/// <summary>One merge a name took part in, as survivor or as the retired record.</summary>
 public sealed record NameMergeSummaryDto(
     Guid MergeId,
     Guid SurvivorNameId,
@@ -68,7 +58,6 @@ public sealed record NameMergeSummaryDto(
     Guid MergedByUserId,
     string Reason,
     IReadOnlyList<MatchEvidenceDto> Evidence,
-    int EntryCount,
     DateTime? UnmergedAtUtc,
     Guid? UnmergedByUserId,
     string? UnmergeReason,

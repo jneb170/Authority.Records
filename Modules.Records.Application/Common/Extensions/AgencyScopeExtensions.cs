@@ -14,13 +14,6 @@ namespace Modules.Records.Application.Common.Extensions;
 /// absent from every list, count and related-record query, not only from its own pages (roadmap 1.3). Names and
 /// locations are a master index shared by every agency in the jurisdiction (issue #118), so they are limited by the
 /// read permission alone. The aggregates are also covered by the Agency global query filter on AppDbContext.
-/// <para>
-/// Deleted records (D30): a deleted record is kept only for a user who may see that type's deleted records
-/// (<see cref="RecordAccess.CanSeeDeletedIncidents"/> and the like). The incident read model keeps deleted incidents,
-/// so this is what hides them; the aggregates' SoftDelete filter hides deleted rows already, so the rule matters on an
-/// aggregate query that switches it off (<c>IgnoreQueryFilters([QueryFilterNames.SoftDelete])</c>) to reach deleted
-/// records: such a query applies <c>WhereVisibleTo</c> to keep them for those who may see them only.
-/// </para>
 /// </summary>
 /// <remarks>Take the access once per query: <c>var access = db.Access;</c>.</remarks>
 internal static class AgencyScopeExtensions
@@ -56,21 +49,13 @@ internal static class AgencyScopeExtensions
     /// Involvements of the agency's reports, only on report types the user can read, and only of names and locations
     /// when the user can read that index. Other indices (vehicles, property) gate their involvements with their own
     /// read permission when they are built.
-    /// <para>
-    /// A person on a report goes with the report (D30): the read model keeps the involvements of a deleted report, so
-    /// a restore brings them back, and they are kept here only for a user who may see that type's deleted records, as
-    /// <c>NameMergeLinkView</c> counts them. <paramref name="db"/> is the context <paramref name="query"/> comes from;
-    /// its reports decide.
-    /// </para>
     /// </summary>
-    public static IQueryable<InvolvementReadModel> WhereVisibleTo(
-        this IQueryable<InvolvementReadModel> query, RecordAccess access, IApplicationDbContext db)
+    public static IQueryable<InvolvementReadModel> WhereVisibleTo(this IQueryable<InvolvementReadModel> query, RecordAccess access)
     {
         var types = access.ReadableReportTypes;
         if (access.AgencyId == Guid.Empty || types.Count == 0)
             return query.Where(_ => false);
 
-        var agencyId = access.AgencyId;
         var names = access.CanReadNames;
         var locations = access.CanReadLocations;
         query = query.Where(x => x.AgencyId == agencyId
@@ -261,6 +246,16 @@ internal static class AgencyScopeExtensions
     /// </summary>
     public static IQueryable<Name> ReadToDecide(this IQueryable<Name> query, RecordAccess access)
         => query.IgnoreQueryFilters([QueryFilterNames.SoftDelete]);
+
+    /// <summary>
+    /// The active agency's release copies, read only to decide (roadmap 1.19, D8): whether an issued copy under a request
+    /// withholds under an exception that needs a ruling, whatever incidents the caller can see.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">Without an active agency: an empty read would look like no copy.</exception>
+    public static IQueryable<ReleaseCopy> ReadToDecide(this IQueryable<ReleaseCopy> query, RecordAccess access)
+        => access.AgencyId == Guid.Empty
+            ? throw new InvalidOperationException("Protections cannot be read without an active agency.")
+            : query.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).Where(x => x.AgencyId == access.AgencyId);
 
     /// <summary>
     /// The active agency's victim pseudonyms in force or withdrawn, read only to decide a protection (roadmap 1.19):

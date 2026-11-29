@@ -29,27 +29,14 @@ public sealed class GetNameMergesHandler : IRequestHandler<GetNameMergesQuery, I
             .OrderByDescending(m => m.MergedAtUtc)
             .Select(m => new
             {
+                // No count of what the merge moved: it spans every agency's records, which a name.read holder of one
+                // agency is not told (1.25 PR 12c review; protection order parties were already left out, D28).
                 m.Id, m.SurvivorNameId, m.RetiredNameId, m.MergedAtUtc, m.MergedByUserId, m.Reason, m.EvidenceCodes,
                 m.UnmergedAtUtc, m.UnmergedByUserId, m.UnmergeReason
             })
             .ToListAsync(cancellationToken);
         if (merges.Count == 0)
             return [];
-
-        // The entry count is what the reader can see (roadmap 1.3, D35): the names' own changes, and the links on their
-        // agency's records of a type they can read; another agency's links are not counted, as in the merge preview.
-        // Protection order parties are left out (roadmap 1.18, D28).
-        var mergeIds = merges.Select(m => m.Id).ToList();
-        var entries = await _db.NameMerges
-            .AsNoTracking()
-            .Where(m => mergeIds.Contains(m.Id))
-            .SelectMany(m => m.Entries.Select(e => new { e.MergeId, e.Kind, e.ItemId, e.Detail }))
-            .ToListAsync(cancellationToken);
-        var view = await NameMergeLinkView.LoadAsync(_db, entries.Select(e => (e.Kind, e.ItemId, e.Detail)), cancellationToken);
-        var entryCounts = entries
-            .Where(e => NameMergeEntryKinds.IsCounted(e.Kind) && view.Sees(e.Kind, e.ItemId, e.Detail))
-            .GroupBy(e => e.MergeId)
-            .ToDictionary(g => g.Key, g => g.Count());
 
         var nameIds = merges.SelectMany(m => new[] { m.SurvivorNameId, m.RetiredNameId }).Distinct().ToList();
         var names = await _db.Names
@@ -79,7 +66,6 @@ public sealed class GetNameMergesHandler : IRequestHandler<GetNameMergesQuery, I
                     m.MergedByUserId,
                     m.Reason,
                     NameMergeLoading.Evidence(m.EvidenceCodes).Select(MatchEvidenceDto.From).ToList(),
-                    entryCounts.GetValueOrDefault(m.Id),
                     m.UnmergedAtUtc,
                     m.UnmergedByUserId,
                     m.UnmergeReason,

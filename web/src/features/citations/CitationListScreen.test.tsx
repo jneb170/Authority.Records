@@ -1,0 +1,216 @@
+// The citation list with the router and the API replaced: the description search goes to the history entry's state
+// and the list query, never the URL, and the defendant column comes from the citation's own snapshot.
+import type { ReactNode } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { vi } from 'vitest';
+import { axe } from 'vitest-axe';
+import type { Citation, CitationListParams } from './api';
+
+type Nav = {
+  search: (prev: object) => Record<string, unknown>;
+  state: (prev: object) => Record<string, unknown>;
+  replace?: boolean;
+};
+const navigate = vi.fn<(nav: Nav) => void>();
+let routerState: { citationDescription?: string } = {};
+
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({ children }: { children: ReactNode }) => <a href="/app/x">{children}</a>,
+  useNavigate: () => navigate,
+  useRouterState: ({ select }: { select: (s: { location: { state: object } }) => unknown }) =>
+    select({ location: { state: routerState } }),
+}));
+vi.mock('../../api/agency', () => ({
+  useAgencySettings: () => ({
+    data: {
+      timeZoneId: 'America/Chicago',
+      timeDisplayFormat: '24h',
+      lockTimeoutSeconds: 600,
+      hotkeys: { new: 'Alt+N', modify: 'F2', save: 'Alt+S', release: 'Escape' },
+    },
+    error: null,
+  }),
+}));
+let permissions = ['citation.read'];
+vi.mock('../../auth/session', () => ({
+  useCurrentUser: () => ({ userId: 'me', permissions }),
+  hasPermission: (u: { permissions: string[] }, p: string) => u.permissions.includes(p),
+}));
+
+const rows: Partial<Citation>[] = [
+  {
+    id: 'c1',
+    recordNumber: 40001,
+    citationNum: 'TX-0001',
+    description: 'Speeding in a school zone',
+    issueDate: '2026-11-20T14:05:00',
+    issuedAtZone: 'America/Chicago',
+    issuedAtTimeUnknown: false,
+    isIssued: true,
+    isLocked: false,
+    // The name record has since changed: the list shows the citation as written.
+    defendantName: 'Changed, Later',
+    atTimeOfName: {
+      sourceNameId: 'n1',
+      sourceNameRecordNumber: 20001,
+      nameType: 'Person',
+      lastOrBusinessName: 'Reyes',
+      firstName: 'Ana',
+      middleName: 'M',
+      isCitizen: true,
+    },
+  },
+  {
+    id: 'c2',
+    recordNumber: 40002,
+    citationNum: undefined,
+    description: '',
+    issueDate: '2026-11-21T00:00:00',
+    issuedAtZone: 'America/Chicago',
+    issuedAtTimeUnknown: true,
+    isIssued: false,
+    isLocked: true,
+    lockedByUserId: 'me',
+    defendantName: '',
+    atTimeOfName: null,
+  },
+];
+const listAsked: { params: CitationListParams; description: string | undefined }[] = [];
+vi.mock('./api', async (original) => ({
+  ...(await original<typeof import('./api')>()),
+  citationListQuery: (params: CitationListParams, description: string | undefined) => {
+    listAsked.push({ params, description });
+    return {
+      queryKey: ['citations', 'list', params, description ?? null],
+      queryFn: () => Promise.resolve({ items: rows, pageNumber: 1, pageSize: 50, totalCount: rows.length }),
+    };
+  },
+}));
+
+const { CitationListScreen } = await import('./CitationListScreen');
+
+const params: CitationListParams = { sort: 'num', desc: true, page: 1, size: 50 };
+
+function mount(p: CitationListParams = params) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <CitationListScreen params={p} />
+    </QueryClientProvider>,
+  );
+}
+
+describe('the citation list', () => {
+  beforeEach(() => {
+    navigate.mockClear();
+    listAsked.length = 0;
+    routerState = {};
+    permissions = ['citation.read'];
+  });
+
+  it('shows the defendant as cited, from the snapshot, and says when none was recorded', async () => {
+    permissions = ['citation.read', 'name.read'];
+    const { container } = mount();
+    expect(await screen.findByText('Reyes, Ana M')).toBeInTheDocument();
+    expect(screen.queryByText('Changed, Later')).not.toBeInTheDocument();
+    expect(screen.getByText('Not recorded')).toBeInTheDocument();
+    // The record number names the row; a citation without a number shows a dash.
+    expect(screen.getByRole('rowheader', { name: '40002' })).toBeInTheDocument();
+    expect(screen.getByRole('rowheader', { name: '40001' })).toBeInTheDocument();
+    expect(screen.getByText('TX-0001')).toBeInTheDocument();
+    expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('has no defendant column without name.read', async () => {
+    mount();
+    await screen.findByText('TX-0001');
+    expect(screen.queryByRole('columnheader', { name: /Defendant/ })).not.toBeInTheDocument();
+    expect(screen.queryByText('Reyes, Ana M')).not.toBeInTheDocument();
+    expect(screen.queryByText('Not recorded')).not.toBeInTheDocument();
+  });
+
+  it('starts a new history entry for a search typed after reading the results, and trims what it keeps', async () => {
+    let now = 1_000_000;
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    try {
+      mount();
+      const box = screen.getByRole('searchbox', { name: 'Description contains' });
+      await userEvent.type(box, 'theft ');
+      await waitFor(() => expect(navigate).toHaveBeenCalledTimes(1));
+      now += 10_000;
+      await userEvent.clear(box);
+      await userEvent.type(box, 'assault');
+      await waitFor(() => expect(navigate).toHaveBeenCalledTimes(2));
+      const calls = navigate.mock.calls.map(([nav]) => ({ state: nav.state({}), replace: nav.replace }));
+      expect(calls).toEqual([
+        { state: { citationDescription: 'theft' }, replace: false },
+        { state: { citationDescription: 'assault' }, replace: false },
+      ]);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('puts the description in the history entry, never in the URL: the first pause pushes, the next replace', async () => {
+    mount();
+    const box = screen.getByRole('searchbox', { name: 'Description contains' });
+    await userEvent.type(box, 'speed');
+    await waitFor(() => expect(navigate).toHaveBeenCalledTimes(1));
+    await userEvent.type(box, 'ing');
+    await waitFor(() => expect(navigate).toHaveBeenCalledTimes(2));
+    const calls = navigate.mock.calls.map(([nav]) => ({
+      search: nav.search({}),
+      state: nav.state({}),
+      replace: nav.replace,
+    }));
+    expect(calls).toEqual([
+      { search: { page: 1 }, state: { citationDescription: 'speed' }, replace: false },
+      { search: { page: 1 }, state: { citationDescription: 'speeding' }, replace: true },
+    ]);
+    for (const c of calls) expect(JSON.stringify(c.search)).not.toContain('speed');
+  });
+
+  it('sends the description from the history entry to the list query', async () => {
+    routerState = { citationDescription: 'school zone' };
+    mount();
+    expect(screen.getByRole('searchbox', { name: 'Description contains' })).toHaveValue('school zone');
+    await screen.findByText('TX-0001');
+    expect(listAsked.at(-1)?.description).toBe('school zone');
+    expect(screen.getByRole('button', { name: 'Clear' })).toBeInTheDocument();
+    expect(screen.getByText('1 filter applied')).toBeInTheDocument();
+  });
+
+  it('clears the description from the history entry on Clear', async () => {
+    routerState = { citationDescription: 'school zone' };
+    mount();
+    await screen.findByText('TX-0001');
+    await userEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    expect(navigate).toHaveBeenCalledTimes(1);
+    expect(navigate.mock.calls[0]?.[0].state({ citationDescription: 'school zone' })).toEqual({
+      citationDescription: undefined,
+    });
+  });
+
+  it('applies the dates and Issued only on Search', async () => {
+    mount();
+    await userEvent.type(screen.getByLabelText('Issued from'), '2026-11-01');
+    expect(navigate).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Search' }));
+    expect(navigate).toHaveBeenCalledTimes(1);
+    expect(navigate.mock.calls[0]?.[0].search({})).toMatchObject({ from: '2026-11-01', page: 1 });
+  });
+
+  it('flags issued rows under the "needs correction" filter, and offers New only with citation.write', async () => {
+    mount({ ...params, issued: 'correction' });
+    expect(await screen.findByText('Needs correction')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /New citation/ })).not.toBeInTheDocument();
+  });
+
+  it('offers New citation with citation.write', async () => {
+    permissions = ['citation.read', 'citation.write'];
+    mount();
+    expect(await screen.findByRole('link', { name: /New citation/ })).toHaveAttribute('href', '/citations/create');
+  });
+});

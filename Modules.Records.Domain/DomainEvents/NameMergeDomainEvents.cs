@@ -3,9 +3,7 @@ namespace Modules.Records.Domain.DomainEvents;
 /// <summary>
 /// Two Master Name Index entries were merged: <paramref name="RetiredNameId"/> is retired into
 /// <paramref name="SurvivorNameId"/>. Carries ids, the reviewer's reason, evidence catalogue codes
-/// and how many things moved; never field values. <paramref name="EntryCount"/> counts what the merging user's agency
-/// may see (roadmap 1.3, D35): the changes to the names themselves, and the links on that agency's own records; each
-/// other agency whose records' links moved gets its own <see cref="NameMergeLinksMovedDomainEvent"/>.
+/// and how many things moved; never field values.
 /// </summary>
 public sealed record NameMergedDomainEvent(
     Guid MergeId,
@@ -17,22 +15,6 @@ public sealed record NameMergedDomainEvent(
     string EvidenceCodes,
     int EntryCount,
     Guid UserId) : DomainEvent;
-
-/// <summary>
-/// A name merge moved <paramref name="LinksMoved"/> links on one agency's records (arrests, citations, filings, people
-/// on reports, NIBRS victims and offenders) to the surviving name (roadmap 1.3, D35). Raised once for each agency
-/// other than the merging user's whose records' links moved, and audited in that agency with its own count, so each
-/// agency's audit readers see their own changes and nothing of another's. The merging user's agency has its count in
-/// <see cref="NameMergedDomainEvent"/>.
-/// </summary>
-public sealed record NameMergeLinksMovedDomainEvent(
-    Guid MergeId,
-    Guid JurisdictionId,
-    Guid AgencyId,
-    Guid SurvivorNameId,
-    Guid RetiredNameId,
-    int LinksMoved,
-    Guid UserId) : DomainEvent, IAgencyAuditedDomainEvent;
 
 /// <summary>A merge was undone: the retired name is back in the index with what came from it.</summary>
 public sealed record NameUnmergedDomainEvent(

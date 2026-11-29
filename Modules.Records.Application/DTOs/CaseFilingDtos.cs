@@ -8,6 +8,8 @@ namespace Modules.Records.Application.DTOs;
 /// <param name="ChecklistBlocks">The agency's checklist mode is "Block": every item must be answered before filing.</param>
 /// <param name="InCustodyDays">The agency's in-custody filing deadline in days; 0 when not set.</param>
 /// <param name="DisclosableCount">Narratives and activity-log entries on the case, all of which go with a filing.</param>
+/// <param name="Defendants">The people a filing can name; null for a reader who cannot read names.</param>
+/// <param name="Arrests">The arrests linked to the incident; null for a reader who cannot read arrests.</param>
 public sealed record CaseFilingsDto(
     Guid CaseId,
     bool CanStartFiling,
@@ -15,8 +17,8 @@ public sealed record CaseFilingsDto(
     int InCustodyDays,
     int DisclosableCount,
     IReadOnlyList<CaseFilingDto> Filings,
-    IReadOnlyList<FilingDefendantOptionDto> Defendants,
-    IReadOnlyList<FilingArrestOptionDto> Arrests,
+    IReadOnlyList<FilingDefendantOptionDto>? Defendants,
+    IReadOnlyList<FilingArrestOptionDto>? Arrests,
     IReadOnlyList<FilingOptionDto> Offices,
     IReadOnlyList<FilingOptionDto> ChecklistItems);
 
@@ -28,6 +30,8 @@ public sealed record FilingOptionDto(Guid Id, string Code, string Label);
 public sealed record FilingDefendantOptionDto(Guid NameId, string Name, string? DateOfBirth, string Roles, bool IsLikelyDefendant);
 
 /// <summary>An arrest linked to the incident, with its charges to start a filing from.</summary>
+/// <param name="Name">The arrestee from the name index; null when the arrest names no one, or for a reader who cannot
+/// read names (the id is kept, as a filing's defendant id is).</param>
 public sealed record FilingArrestOptionDto(
     Guid ArrestId,
     long RecordNumber,
@@ -55,7 +59,7 @@ public sealed record CaseFilingDto(
     string Status,
     string StatusLabel,
     Guid DefendantNameId,
-    string DefendantName,
+    string? DefendantName,
     Guid? ArrestId,
     string? ArrestNum,
     DateTime? ArrestedAtUtc,
@@ -64,7 +68,7 @@ public sealed record CaseFilingDto(
     string CustodyStatus,
     string CustodyLabel,
     int? DaysInCustody,
-    bool IsInCustodyOverdue,
+    bool? IsInCustodyOverdue,
     int? RefilesNumber,
     int? RefiledByNumber,
     DateTime DraftedAtUtc,

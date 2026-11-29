@@ -74,6 +74,7 @@ public abstract class MasterIndexHarness : IDisposable
         services.AddSingleton<IMugshotStorageService>(StoredFiles); // the record prints read the agency's logo
         // The rebuild recomputes record restrictions (roadmap 1.3), as AddInfrastructure registers it.
         services.AddTransient<IRecordRestrictionMaintenance, RecordRestrictionMaintenance>();
+        services.AddSingleton<Modules.Records.Application.Release.Copies.IReleaseCopyRenderer>(new Release.TextReleaseCopyRenderer());
 
         Provider = services.BuildServiceProvider();
 

@@ -60,7 +60,7 @@ public sealed class ExportFilingPacketHandler(
         {
             var items = await CaseDisclosableItems.ReadAsync(db, caseRecord, cancellationToken);
             packet = await FilingPacketBuilder.BuildAsync(
-                db, directory, users, caseRecord, filing, disclosure: null, items, userId, now, cancellationToken);
+                db, directory, users, currentUser, caseRecord, filing, disclosure: null, items, userId, now, cancellationToken);
         }
 
         await db.SaveChangesAsync(cancellationToken);

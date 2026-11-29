@@ -43,6 +43,16 @@ public sealed class CreateNarrativeHandler : IRequestHandler<CreateNarrativeComm
         var link = new NarrativeLink(
             jurisdictionId, narrative.Id, request.OwnerType, request.OwnerId, userId, displayOrder,
             isSupplement: request.AsSupplement);
+        // A supplement is reviewed where the agency reviews supplements (1.1 PR 6), the setting as it is now.
+        if (request.AsSupplement)
+        {
+            var agencyId = await _dbContext.Incidents.AsNoTracking()
+                .Where(i => i.Id == request.OwnerId).Select(i => i.AgencyId).FirstAsync(cancellationToken);
+            var policy = await Incidents.Review.IncidentReviewSupport.GetPolicyAsync(
+                _dbContext, agencyId, Modules.Records.Domain.Common.ReportApprovalTypes.Supplement, cancellationToken);
+            if (policy.ApprovalRequired)
+                link.RequireSupplementReview();
+        }
         _dbContext.NarrativeLinks.Add(link);
 
         await _dbContext.SaveChangesAsync(cancellationToken);

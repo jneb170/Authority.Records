@@ -20,4 +20,10 @@ public sealed record NarrativeDto(
     /// the record has it.
     /// </summary>
     public Guid Version { get; init; }
+
+    /// <summary>
+    /// A supplement's review state (1.1 PR 6), one of <c>ReviewStatuses</c>: NotRequired, NotSubmitted, Pending, Returned
+    /// or Approved. Null for a report narrative, which is reviewed with its report.
+    /// </summary>
+    public string? SupplementReviewStatus { get; init; }
 }

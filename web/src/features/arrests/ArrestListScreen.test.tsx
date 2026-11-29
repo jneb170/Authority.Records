@@ -1,5 +1,5 @@
-// The arrest list's filters with the router and the API replaced: what the typing pause asks the URL for, and that an
-// identifier never reaches it.
+// The arrest list's filters with the router and the API replaced: what the typing pause asks the history entry for,
+// that the suspect's name is never in the URL, and that an identifier is never sent.
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor } from '@testing-library/react';
@@ -8,12 +8,17 @@ import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import type { ArrestListParams } from './api';
 
-type Nav = { search: (prev: object) => Record<string, unknown>; replace?: boolean };
+type Nav = {
+  search: (prev: object) => Record<string, unknown>;
+  state?: (prev: object) => { typedSearch?: Record<string, { q?: string } | undefined> };
+  replace?: boolean;
+};
 const navigate = vi.fn<(nav: Nav) => void>();
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children: ReactNode }) => <a href="/app/x">{children}</a>,
   useNavigate: () => navigate,
+  useMatch: () => undefined,
   useRouterState: ({ select }: { select: (s: { status: string; location: { state: object } }) => unknown }) =>
     select({ status: 'idle', location: { state: routerState } }),
 }));
@@ -63,11 +68,13 @@ function mount() {
   );
 }
 
-/** The search each navigate call asked for, and whether it replaced the history entry. */
+/** The suspect text each navigate call kept in the history entry, its URL, and whether it replaced the entry. */
 const asked = () =>
-  navigate.mock.calls.map(
-    ([nav]) => ({ ...nav.search({}), replace: nav.replace }) as { q?: unknown; replace?: boolean },
-  );
+  navigate.mock.calls.map(([nav]) => ({
+    q: nav.state?.({}).typedSearch?.arrests?.q,
+    url: nav.search({}),
+    replace: nav.replace,
+  }));
 
 describe('the arrest list filters', () => {
   beforeEach(() => navigate.mockClear());
@@ -80,11 +87,32 @@ describe('the arrest list filters', () => {
     await userEvent.type(box, 'es');
     await waitFor(() => expect(navigate).toHaveBeenCalledTimes(2));
     expect(asked()).toEqual([
-      expect.objectContaining({ q: 'Rey', page: 1, replace: false }),
-      expect.objectContaining({ q: 'Reyes', page: 1, replace: true }),
+      { q: 'Rey', url: expect.objectContaining({ page: 1 }), replace: false },
+      { q: 'Reyes', url: expect.objectContaining({ page: 1 }), replace: true },
     ]);
+    // The name is kept in the history entry's state, never in the URL.
+    expect(asked().every((a) => !('q' in a.url))).toBe(true);
     expect(box).toHaveValue('Reyes');
     expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('starts a new history entry for a pause after the user read the results, not one in the same burst', async () => {
+    mount();
+    const box = screen.getByRole('searchbox', { name: 'Suspect name contains' });
+    await userEvent.type(box, 'Rey');
+    await waitFor(() => expect(navigate).toHaveBeenCalledTimes(1));
+    const later = Date.now() + 5_000;
+    const now = vi.spyOn(Date, 'now').mockReturnValue(later);
+    try {
+      await userEvent.type(box, 'es');
+      await waitFor(() => expect(navigate).toHaveBeenCalledTimes(2));
+    } finally {
+      now.mockRestore();
+    }
+    expect(asked().map((a) => [a.q, a.replace])).toEqual([
+      ['Rey', false],
+      ['Reyes', false],
+    ]);
   });
 
   it('never sends an SSN or licence number, and says why', async () => {

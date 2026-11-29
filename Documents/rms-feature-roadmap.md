@@ -209,7 +209,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1.6 | Production readiness for real criminal justice information, and the CJIS evidence package | 1 | L | 5 | Demo hosting |
 | 1.7 | Report prints and general data export | 1 | M | 4 | Done: output log, permissions, settings, CSV exports, record prints, HTTP API, screens (spec `Documents/specs/1.7-prints-and-export.md`) |
 | 1.8 | Attachments on any record | 1 | M | 4 | Mugshots only |
-| 1.9 | Vehicle index | 1 | L | 5 | In progress: vehicle record and plates built (`Documents/specs/1.9-vehicle-index.md`) |
+| 1.9 | Vehicle index | 1 | L | 5 | In progress: vehicle record, plates, matching and search, owners and status history built (`Documents/specs/1.9-vehicle-index.md`) |
 | 1.10 | Property index, with the NIBRS property segment | 1 | L | 5 | In progress: item index, property on reports, owner links, the HTTP API and the React screens built; the NIBRS property segment (1.10N) next (`Documents/specs/1.10-property-index.md`) |
 | 1.11 | Property and evidence custody | 1 | L | 5 | Not built |
 | 1.12 | Location index upgrade: intersections, coordinates, beats, premises | 1 | M | 4 | Planned, master indices phase 3 |
@@ -218,14 +218,14 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1.15 | Texas NIBRS submission file and submission tracking | 1 | L | 5 | Not built |
 | 1.16 | Warrants (local file) | 1 | L | 4 | Specified (`Documents/specs/1.16-warrants.md`) |
 | 1.17 | Field interviews and field contacts | 1 | M | 3 | Not built |
-| 1.18 | Protection orders | 1 | M | 3 | Specified (`Documents/specs/1.18-protection-orders.md`); order, parties, history and HTTP API built, no screen yet |
+| 1.18 | Protection orders | 1 | M | 3 | Specified (`Documents/specs/1.18-protection-orders.md`); order, parties, history and HTTP API built; React list, order page, name section, entry and correction, confidential details and history actions built (5b and 5c in draft) |
 | 1.19 | Records release and redaction (Public Information Act) | 1 | L | 5 | Specified (`Documents/specs/1.19-records-release.md`); building |
 | 1.20 | Sealing, nondisclosure and expunction | 1 | L | 5 | Soft delete only |
 | 1.21 | Standard reports and statistics | 1 | M | 4 | Dashboard counts only |
 | 1.22 | Booking record | 1 | L | 3 | Not built |
 | 1.23 | Field-usable layout on tablets and phones | 1 | M | 4 | Desktop-first |
 | 1.24 | Administrative modules: personnel, equipment, fleet, permits, civil process | 1 | L each | 2 | Not built |
-| 1.25 | Authenticated HTTP API over the MediatR requests | 1 | L | 4 | In progress: sign-in, incidents with their lifecycle and report review, narratives, arrests, citations, names, locations, property (1.10), protection orders (1.18), lock takeover, record versions, lookups, map settings, user names |
+| 1.25 | Authenticated HTTP API over the MediatR requests | 1 | L | 4 | In progress: sign-in, incidents with their lifecycle and report review, narratives, arrests, citations, cases, names, locations, property (1.10), protection orders (1.18), lock takeover, record versions, lookups, map settings, user names |
 | 1.26 | Agency configuration and setup: settings catalog with defaults, new-agency setup, export and import | 1 | L | 5 | Key and value settings, editable picklists |
 | 1.27 | Victim pseudonyms on internal records (CCP ch. 58): a statutory duty not yet met | 1 | L | 5 | Pseudonyms recorded and substituted in release copies, prints and exports (1.19); internal screens show both names |
 | 1G.1 | NCIC, TCIC and TLETS queries | 1G | XL | 5 | Not built |
@@ -373,7 +373,7 @@ audit trail with who and when.
 
 ### 1.2 NIBRS completion
 
-Effort L · Value 5 · Status: offenses, victims and offenders in #181; in progress under `Documents/specs/1.2-nibrs-completion.md`: the Administrative Segment's back end built (ORI setting, incident number and date rules, cargo theft answered on the incident page, exceptional clearance with the case closure "Cleared by exceptional means"; the clearance screens come in the item's PR 7); the arrestee segment and Group B arrest reports' back end built (NIBRS fields on arrests and citations, the "report as arrestee" link flag, apprehensions, the arrest type setting, clearance by arrest, 071; their screens come in PR 8); the Texas addendum's back end built (Texas rules on segments 1 to 7, family violence, sexual assault lines; drug seizure waits for 1.10N); resubmission not yet · Depends on: builds on #181, #126; before go-live, #134; later stage with #183
+Effort L · Value 5 · Status: offenses, victims and offenders in #181; in progress under `Documents/specs/1.2-nibrs-completion.md`: the Administrative Segment's back end built (ORI setting, incident number and date rules, cargo theft answered on the incident page, exceptional clearance with the case closure "Cleared by exceptional means"; the clearance screens come in the item's PR 7); the arrestee segment and Group B arrest reports' back end built (NIBRS fields on arrests and citations, the "report as arrestee" link flag, apprehensions, the arrest type setting, clearance by arrest, 071; their screens come in PR 8); the Texas addendum's back end built (Texas rules on segments 1 to 7, family violence, sexual assault lines; drug seizure waits for 1.10N); report status and resubmission's back end built (#359: acceptance and deletion recorded by hand, the tracker, the work queue); the HTTP API's incident routes and work queue built (PR 6a; the arrest and citation routes and the segment writes are PR 6b) · Depends on: builds on #181, #126; before go-live, #134; later stage with #183
 
 **Why.** Texas agencies must report NIBRS, and RFPs ask for a certified state submission.
 
@@ -487,7 +487,7 @@ restart.
 
 ### 1.4 Complete audit
 
-Effort M · Value 5 · Status: being built (`Documents/specs/1.4-complete-audit.md`); changes, a citation's court appearance and earlier-hearing demand, and every MediatR request (views, searches with their redacted criteria and results, lists, prints, exports, administration, audit reads, refusals and failures) and sign-ins (each outcome, with a session id on every row of the session) audited; account changes, tamper evidence, retention and alerting not yet · Depends on: none
+Effort M · Value 5 · Status: being built (`Documents/specs/1.4-complete-audit.md`); changes, a citation's court appearance and earlier-hearing demand, and every MediatR request (views, searches with their redacted criteria and results, lists, prints, exports, administration, audit reads, refusals and failures), sign-ins (each outcome, with a session id on every row of the session), administration calls outside MediatR, and every change to an account, password, second factor, role, agency membership, agency or jurisdiction audited; tamper evidence, retention and alerting not yet · Depends on: none
 
 **Why.** CJIS requires audit of access, not just change. Mark43 now markets in-app CJIS
 audit logs.
@@ -669,7 +669,7 @@ list of stores that 1.20's removal path must clear.
 
 ### 1.9 Vehicle index
 
-Effort L · Value 5 · Status: in progress (`Documents/specs/1.9-vehicle-index.md`): the vehicle record and its plates built; matching, owners and status, vehicles on reports, the API, the screens and the citation link next · See `Documents/master-indices-plan.md`, phase 4 · Depends on: builds on #180
+Effort L · Value 5 · Status: in progress (`Documents/specs/1.9-vehicle-index.md`): the vehicle record, its plates, matching and search, owners and status history built; vehicles on reports, the API, the screens and the citation link next · See `Documents/master-indices-plan.md`, phase 4 · Depends on: builds on #180
 
 Includes VIN validation, plate history, owner links, status history (stolen, recovered,
 towed), and turning `CitationVehicle` into a snapshot of an index record.
@@ -765,7 +765,7 @@ searchable from the name index. Keep the data separable for intelligence retenti
 
 ### 1.18 Protection orders
 
-Effort M · Value 3 · Status: specified in `Documents/specs/1.18-protection-orders.md`; the order, its parties, status, confidential details and name merges (PR 2, #303) and its history (service, modifications, expiry changes, custody notices, terminations, related orders, demo data; PR 3, #321) built in the application layer, and the HTTP API under `/api/v1/protection-orders` (PR 4); React screens to come in the 2026-11 sprint · Depends on: none
+Effort M · Value 3 · Status: specified in `Documents/specs/1.18-protection-orders.md`; the order, its parties, status, confidential details and name merges (PR 2, #303) and its history (service, modifications, expiry changes, custody notices, terminations, related orders, demo data; PR 3, #321) built in the application layer, and the HTTP API under `/api/v1/protection-orders` (PR 4, #336); the React list, the order page read only and the section on the name profile, with one line on the classic name page (PR 5a); entry and correction under the lock (PR 5b), the confidential details and the history's actions (PR 5c), in draft · Depends on: none
 
 Protective orders and Texas magistrate's orders for emergency protection: protected and
 restrained persons, conditions, issuing court, dates, service, and expiry. Shown on both
@@ -851,7 +851,7 @@ agency needs one. Personnel assignments needed by 1.3 are part of 1.3, not this 
 
 ### 1.25 Authenticated HTTP API
 
-Effort L · Value 4 · Status: in progress (sprint 2026-11, `Documents/specs/1.25-http-api-remaining.md`): `/api/v1` in the UI host with cookie sign-in (same accounts and second factor, rate-limited), antiforgery on unsafe methods, problem-details errors, an OpenAPI document for signed-in users, incidents (list, search, read, create, save under the lock, lifecycle transitions, delete and restore, the readiness and possible-duplicate checks, narratives), narratives on their own routes, arrests (list, read, create, save under the lock, the lifecycle, delete and restore, charges, incidents and narratives), citations (the same, with issuing and its checks, the charge statute and the printed notices), names and locations (list, read, create, save under the lock, delete and restore, and name matching with the duplicate check's 409), the property index and the property on an incident (1.10: list, read, cross-references, create with the duplicate check's 409, save under the lock, delete and restore, match and serial searches by POST, and link, facts, role, refresh and unlink on an incident), lock takeover for every record in the API, record versions (`version` on every record, an optional `expectedVersion` on every save, a 409 when it is stale), the picklist and charge lookups, the location map's settings and the names of the users a record names, the client settings (`/agency/settings`) and sign-in options (`/auth/options`) the React front end reads, the agency's settings for administrators (`/configuration/settings`, roadmap 1.26), and TypeScript types generated from a committed OpenAPI snapshot (`web/openapi/v1.json`). Conventions in `.claude/skills/http-api-conventions/SKILL.md`. Not yet: cases, name profile items, merging, mugshots, report persons and the home page (the specification's slices D to G), per-agency client credentials, and auditing beyond what the commands already record · Depends on: nothing to build; 1.3, 1.4 and 1.6 before outside systems use it with real records
+Effort L · Value 4 · Status: in progress (sprint 2026-11, `Documents/specs/1.25-http-api-remaining.md`): `/api/v1` in the UI host with cookie sign-in (same accounts and second factor, rate-limited), antiforgery on unsafe methods, problem-details errors, an OpenAPI document for signed-in users, incidents (list, search, read, create, save under the lock, lifecycle transitions, delete and restore, the readiness and possible-duplicate checks, narratives), narratives on their own routes, arrests (list, read, create, save under the lock, the lifecycle, delete and restore, charges, incidents and narratives), citations (the same, with issuing and its checks, the charge statute and the printed notices), cases (the queues, a case by its id or its incident, opening, assignment, status, suspension and closure with their approvals, screening, solvability, the activity log, tasks, and filings with the prosecutor and the filing packet), names and locations (list, read, create, save under the lock, delete and restore, and name matching with the duplicate check's 409), the property index and the property on an incident (1.10: list, read, cross-references, create with the duplicate check's 409, save under the lock, delete and restore, match and serial searches by POST, and link, facts, role, refresh and unlink on an incident), lock takeover for every record in the API, record versions (`version` on every record, an optional `expectedVersion` on every save, a 409 when it is stale), the picklist and charge lookups, the location map's settings and the names of the users a record names, the client settings (`/agency/settings`) and sign-in options (`/auth/options`) the React front end reads, the agency's settings for administrators (`/configuration/settings`, roadmap 1.26), and TypeScript types generated from a committed OpenAPI snapshot (`web/openapi/v1.json`). Conventions in `.claude/skills/http-api-conventions/SKILL.md`. Not yet: name profile items, merging, mugshots, report persons and the home page (the specification's slices E to G), per-agency client credentials, and auditing beyond what the commands already record · Depends on: nothing to build; 1.3, 1.4 and 1.6 before outside systems use it with real records
 
 **Why.** RFPs ask for a full API. An offline field client (3.10), a native app (6.1), an
 inbound CAD interface (1G.2) and any replacement front end (decision D0) all need one.

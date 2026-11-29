@@ -52,7 +52,7 @@ public sealed class DiscloseToProsecutorHandler(
         var disclosure = caseRecord.DiscloseToProsecutor(filing, request.Certified, undisclosed.Refs, userId, now);
 
         var packet = await FilingPacketBuilder.BuildAsync(
-            db, directory, users, caseRecord, filing, disclosure, undisclosed, userId, now, cancellationToken);
+            db, directory, users, currentUser, caseRecord, filing, disclosure, undisclosed, userId, now, cancellationToken);
         db.CaseFilingPackets.Add(filing.StorePacket(disclosure.Number, packet.Serialize(), now));
 
         await CaseFilingSupport.SaveAsync(db, cancellationToken);

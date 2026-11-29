@@ -6,11 +6,13 @@ import { expect } from './test';
 
 /**
  * Signs in as a new demo visitor (each one is its own account: its own locks and create quota) through the sign-in
- * screen's "Explore the live demo", and waits for the incident list.
+ * screen's "Explore the live demo", which lands on the home page, then opens the incident list, where the specs start.
  */
 export async function signInAsVisitor(page: Page) {
   await page.goto('/app/sign-in');
   await page.getByRole('button', { name: 'Explore the live demo' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible();
+  await page.goto('/app/incidents');
   await expect(page.getByRole('heading', { level: 1, name: 'Incidents' })).toBeVisible();
 }
 
@@ -169,4 +171,24 @@ export async function resetAgencySetting(page: Page, key: string): Promise<void>
 export async function restoreAgencySetting(page: Page, setting: AgencySetting): Promise<void> {
   if (setting.storedValue === null) await resetAgencySetting(page, setting.key);
   else await setAgencySetting(page, setting.key, setting.storedValue);
+}
+
+/**
+ * Switches one of the agency's modules on or off through the modules API (roadmap 1.3), as its administrator, and
+ * answers whether the agency had it switched on before, so a test can put it back in a finally.
+ */
+export async function setModule(page: Page, key: string, enabled: boolean): Promise<boolean> {
+  const list = await page.request.get('/api/v1/modules');
+  expect(list.status(), await list.text()).toBe(200);
+  const modules = (await list.json()) as { key: string; isSwitchedOn: boolean; version: number }[];
+  const module = modules.find((m) => m.key === key);
+  if (!module) throw new Error(`The modules API lists no module ${key}.`);
+  if (module.isSwitchedOn !== enabled) {
+    const response = await page.request.put(`/api/v1/modules/${encodeURIComponent(key)}`, {
+      headers: await antiforgery(page),
+      data: { enabled, expectedVersion: module.version },
+    });
+    expect(response.status(), await response.text()).toBe(200);
+  }
+  return module.isSwitchedOn;
 }

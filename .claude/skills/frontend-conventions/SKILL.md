@@ -33,7 +33,7 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
 |---|---|
 | `web/src/api/` | `client.ts` (the one HTTP client), `lookups.ts` (locations, charges, picklists shared by screens), `names.ts` (create a name and the search before create, for any "New name" form), `problems.ts` (ApiProblem), `agency.ts` (agency settings), `schema.gen.ts` (generated, gitignored) |
 | `web/src/auth/` | Session (`session.ts`), cross-tab session events (`sessionEvents.ts`), the return-path check (`returnPath.ts`), permission names (`permissions.ts`) |
-| `web/src/components/` | Shared components: `Button`, `fields.tsx`, `form.tsx`, `DataTable`, `Pager`, `PageHeader`, `StatusMessage`, `ProblemMessage`, `ConfirmDialog`, `StatusBadge`, `LockBadge`, `SearchComboBox` (search-as-you-type picker over server results), `LocationPicker`, `ChargePicker`, `DuplicateReview.tsx` (possible duplicate names: `MatchList` and `MatchCard`, and the 409 review `DuplicateReviewPanel` with `duplicateProblem`), `useDebounced` |
+| `web/src/components/` | Shared components: `Button`, `fields.tsx`, `form.tsx`, `DataTable`, `Pager`, `PageHeader`, `StatusMessage`, `ProblemMessage`, `ConfirmDialog`, `StatusBadge`, `LockBadge`, `SearchComboBox` (search-as-you-type picker over server results), `Tabs` (a labelled tab list over one panel, manual activation, the selection the screen's: a queue's tab in the URL), `LocationPicker`, `ChargePicker`, `DuplicateReview.tsx` (possible duplicate names: `MatchList` and `MatchCard`, and the 409 review `DuplicateReviewPanel` with `duplicateProblem`), `useDebounced` |
 | `web/src/locks/` | `useRecordLock.ts`, `LockBanner.tsx`, `TakeOverDialog.tsx`, `takeOverRoutes.ts`, `lockEvents.ts` |
 | `web/src/layout/` | `AppFrame` (skip link, landmarks, drawer), `AppShell` (signed-in layout), `navigation.tsx`, `shortcuts.ts`, `focusHeading.ts` and `useFocusOnNavigate.ts` |
 | `web/src/routes/base.tsx`, `web/src/router.tsx` | Root, sign-in and signed-in routes; the route tree |
@@ -89,6 +89,24 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
   in which every value is optional and a bad value falls back to its default (`listSearch` and `withDefaults` in
   `web/src/features/incidents/listSearch.ts`, kept out of `routes.tsx` so the screen can type its search callbacks
   without a circular import). A list can be bookmarked, shared and restored with Back.
+- **Typed search text never goes in a URL** (#342): a name, an address, a date of birth, an age, height or weight, or
+  a description is sent in the `POST /…/search` body, never a GET's query string, and the list keeps it in its
+  history entry's state, never its search parameters, so Back and Forward still restore it but the address bar,
+  the URLs in browser history and the server's request logs never hold it (it is in the tab's session history state,
+  which the browser keeps with the tab, as the citation list's description is). Codes (status, a picklist id), dates
+  of a record (not of a person), the sort and the page stay in the URL. Use `components/typedSearch.ts`: `useTypedSearch(list)` reads the
+  page's own entry (not the next one while a navigation away is pending), `typedSearchState(list, values)` is the
+  `state` for a `navigate` or `Link` (no `values` keeps the search: a sort or page change), and `sameBurst` decides
+  whether a typing pause replaces the entry of the burst's first pause (`burstGapMs`, after #365). Check a typed
+  field again when it is read back (`readNameTyped` in `features/names/listSearch.ts`), as the URL's are. A link that
+  opens a list with a search (a breadcrumb, "See all", a seed for a new record) passes it in `state` too. Pickers
+  send their text in the body (`nameSearchQuery`, `incidentSearchQuery`, `locationSearchQuery`). A list route's
+  `validateSearch` is `urlSearchWithout(schema, typedKeys)` and its `beforeLoad` calls `dropTypedFromAddress`: the
+  router merges the validated search into the raw one, so a key the schema only leaves out would still be read from an
+  old bookmark and carried on; those two replace such an address with the list without it (tested with a real router
+  in `components/typedSearchRoutes.test.ts`). Not yet everywhere: the incident list's incident number stays a URL
+  parameter (a record's number; `GET /incidents` has no POST twin), and the property list's description, make and
+  model are still GET parameters in its URL until its API has a POST form (its serial search is one already).
 - **A filter form keeps its focus.** Do not key it on the URL's filters: every search would remount it and drop the
   keyboard focus to the page. Remount it only when the filters change from outside it (Back, Forward, a link), and
   after Clear put the focus back in the form (`formKey` and `filterKey` in
@@ -214,12 +232,14 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
   still handles a 403 (`ProblemMessage`), because roles can change mid-session.
 - **A record type the user cannot read is withheld, never shown empty** (rule of 2026-11-26). Its module may be
   switched off or its read permission missing; `/auth/me` already leaves out a switched-off module's permissions.
-  - **Routes:** every route of an area has `beforeLoad: ({ context }) => requireRead(context.user, Permissions.xRead)`
-    (`web/src/layout/areas.ts`). The user then gets "Page not found" inside the layout (`NotFoundScreen`), never the
-    screen with a refusal. `web/src/features/incidents/routes.tsx` shows it. The API says which modules are switched
-    off (`/auth/me`'s `switchedOffModules`, and the 403 `module-switched-off`, which names the module and what it needs),
-    so `requireRead` can name the module and the page say "{Module} is switched off for this agency"; that screen work is
-    the web track's.
+  - **Routes:** every route of an area has
+    `beforeLoad: ({ context }) => requireRead(context.user, Permissions.xRead, '<module key>')` (`web/src/layout/areas.ts`;
+    the key is the area's `ModuleCatalog` key: `incidents`, `arrests`, `citations`, `cases`…). The user then gets "Page
+    not found" inside the layout (`NotFoundScreen`), never the screen with a refusal; where the agency has switched the
+    module off (`/auth/me`'s `switchedOffModules`), the page says "{Module} is switched off for this agency", with the
+    module it needs when that is the cause. `web/src/features/incidents/routes.tsx` shows it. A 403
+    `module-switched-off` from any request shows in `ProblemMessage` as "Switched off for this agency" with the server's
+    detail.
   - **Counts, columns, sections and links** of another type show only for its read permission, and not when the API
     withholds the value (null): no header, no empty cell, no zero (the incident list's Arrests column).
   - **Landing:** `/app` lands on the first screen of the menu the user can read (`landingEntry`). "Page not found"

@@ -3,6 +3,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Abstractions;
@@ -63,8 +64,27 @@ public sealed class GetCasesHandler(
     internal const int MaxRows = 500;
 
     public async Task<IReadOnlyList<CaseListItemDto>> Handle(GetCasesQuery request, CancellationToken cancellationToken)
+        => (await CaseQueueReader.ReadPageAsync(
+            db, tenantProvider, users, request.Queue, request.InvestigatorUserId, request.Search, 1, MaxRows, cancellationToken)).Items;
+}
+
+/// <summary>
+/// One page of a case queue, in the queue's order: the Cases page's list (its first <see cref="GetCasesHandler.MaxRows"/>
+/// rows) and the paged <c>GetCasesPageQuery</c> (1.25 slice D) read it the same way, so the two never disagree.
+/// </summary>
+internal static class CaseQueueReader
+{
+    public static async Task<(IReadOnlyList<CaseListItemDto> Items, int TotalCount, int PageNumber)> ReadPageAsync(
+        IApplicationDbContext db,
+        ITenantProvider tenantProvider,
+        IUserLookupService users,
+        CaseQueue queue,
+        Guid? investigatorUserId,
+        string? search,
+        int pageNumber,
+        int pageSize,
+        CancellationToken cancellationToken)
     {
-        CaseCommandSupport.EnsureCanReadCases(db.Access);
         var clock = await CaseCommandSupport.GetClockAsync(db, tenantProvider.GetAgencyId(), DateTime.UtcNow, cancellationToken);
         var screening = await CaseCommandSupport.GetScreeningSettingsAsync(db, tenantProvider.GetAgencyId(), cancellationToken);
 
@@ -74,88 +94,117 @@ public sealed class GetCasesHandler(
                 .Where(c => c.JurisdictionId == tenantProvider.GetJurisdictionId())
                 .WhereVisibleTo(access)
                 .Listed(),
-            request.Queue,
+            queue,
             tenantProvider.GetUserId(),
             clock,
             access.CanReadArrests);
 
-        if (request.InvestigatorUserId is { } investigator)
+        if (investigatorUserId is { } investigator)
             query = query.Where(c => c.PrimaryInvestigatorUserId == investigator);
 
-        if (!string.IsNullOrWhiteSpace(request.Search))
-        {
-            var term = request.Search.Trim();
+        var term = string.IsNullOrWhiteSpace(search) ? null : search.Trim();
+        if (term is not null)
             query = query.Where(c => c.IncidentNum.Contains(term) || c.IncidentSummary.Contains(term));
-        }
 
-        List<CaseReadModel> rows;
-        if (request.Queue == CaseQueue.Stalled)
+        // A typed term puts the incident whose number it is first, then numbers starting with it, ahead of the queue's
+        // own order, so the number a person was given is not pushed off the first page by newer cases that merely
+        // contain its digits (the API session's incident search, PR 15). Without a term every case ranks the same.
+        // Ordinal in memory, as the database compares in the queues it pages (round 2's and 3's nits): one rule for
+        // the rows the queue reads and the rows the Screening queue sorts after mapping.
+        int RankOf(string incidentNum) =>
+            term is null || incidentNum == term ? 0 : incidentNum.StartsWith(term, StringComparison.Ordinal) ? 1 : 2;
+        int Rank(CaseReadModel r) => RankOf(r.IncidentNum);
+        IOrderedQueryable<CaseReadModel> Ranked() => term is null
+            ? query.OrderBy(_ => 0)
+            : query.OrderBy(c => c.IncidentNum == term ? 0 : c.IncidentNum.StartsWith(term) ? 1 : 2);
+
+        Task<IReadOnlyList<CaseListItemDto>> MapAsync(List<CaseReadModel> rows) =>
+            CaseListMapper.MapAsync(db, users, rows, clock, screening, cancellationToken);
+
+        // The Stalled, Overdue and Screening orders are computed from the agency's settings, so those queues are
+        // sorted after loading, as the page has always sorted them; their filters keep them to the cases that need
+        // attention. The id ends every order, so a page boundary never moves.
+        if (queue == CaseQueue.Stalled)
         {
             // Quietest first. "Quiet since" is the later of two columns, so sort after loading;
             // the filter has already narrowed this to cases nobody has touched in weeks.
-            rows = (await query.ToListAsync(cancellationToken))
-                .OrderBy(CaseListMapper.QuietSince)
-                .Take(MaxRows)
+            var sorted = (await query.ToListAsync(cancellationToken))
+                .OrderBy(Rank)
+                .ThenBy(CaseListMapper.QuietSince)
+                .ThenBy(r => r.Id)
                 .ToList();
+            var (rows, total, page) = InMemoryPage(sorted, pageNumber, pageSize);
+            return (await MapAsync(rows), total, page);
         }
-        else if (request.Queue == CaseQueue.Overdue)
+
+        if (queue == CaseQueue.Overdue)
         {
             // Longest overdue first, by the earlier of the task and supplement due dates.
-            rows = (await query.ToListAsync(cancellationToken))
-                .OrderBy(r => CaseListMapper.OverdueSince(r, clock))
+            var sorted = (await query.ToListAsync(cancellationToken))
+                .OrderBy(Rank)
+                .ThenBy(r => CaseListMapper.OverdueSince(r, clock))
                 .ThenBy(r => r.OpenedAtUtc)
-                .Take(MaxRows)
+                .ThenBy(r => r.Id)
                 .ToList();
+            var (rows, total, page) = InMemoryPage(sorted, pageNumber, pageSize);
+            return (await MapAsync(rows), total, page);
         }
-        else if (request.Queue == CaseQueue.Screening)
+
+        if (queue == CaseQueue.Screening)
         {
             // The score depends on the agency's weights, so sort after loading; seriousness first,
             // because most agencies assign every felony whatever its leads.
-            var loaded = await query.ToListAsync(cancellationToken);
-            var mapped = await CaseListMapper.MapAsync(db, users, loaded, clock, screening, cancellationToken);
-            return mapped
-                .OrderByDescending(c => c.IsFelony)
+            var mapped = (await MapAsync(await query.ToListAsync(cancellationToken)))
+                .OrderBy(c => RankOf(c.IncidentNum))
+                .ThenByDescending(c => c.IsFelony)
                 .ThenBy(c => c.SolvabilityScore is null ? 1 : 0)
                 .ThenByDescending(c => c.SolvabilityScore ?? 0)
                 .ThenBy(c => c.OpenedAtUtc)
-                .Take(MaxRows)
+                .ThenBy(c => c.Id)
                 .ToList();
+            var (items, total, page) = InMemoryPage(mapped, pageNumber, pageSize);
+            return (items, total, page);
         }
-        else if (request.Queue == CaseQueue.Filing && !access.CanReadArrests)
+
+        IOrderedQueryable<CaseReadModel> ordered;
+        if (queue == CaseQueue.Filing && !access.CanReadArrests)
         {
             // Custody and unfiled arrests are arrest facts (roadmap 1.3): a reader who cannot read arrests gets the
             // drafts and refilings in the order the cases were opened, so the order tells nothing about arrests.
-            rows = await query
-                .OrderBy(c => c.OpenedAtUtc)
-                .Take(MaxRows)
-                .ToListAsync(cancellationToken);
+            ordered = Ranked().ThenBy(c => c.OpenedAtUtc);
         }
-        else if (request.Queue == CaseQueue.Filing)
+        else if (queue == CaseQueue.Filing)
         {
             // In custody first, longest first; then arrests with no filing, oldest first; then the rest.
-            rows = await query
-                .OrderBy(c => c.FilingInCustodySinceUtc == null ? 1 : 0)
+            ordered = Ranked()
+                .ThenBy(c => c.FilingInCustodySinceUtc == null ? 1 : 0)
                 .ThenBy(c => c.FilingInCustodySinceUtc)
                 .ThenBy(c => c.UnfiledArrestAtUtc == null ? 1 : 0)
                 .ThenBy(c => c.UnfiledArrestAtUtc)
-                .ThenBy(c => c.OpenedAtUtc)
-                .Take(MaxRows)
-                .ToListAsync(cancellationToken);
+                .ThenBy(c => c.OpenedAtUtc);
         }
-        else if (request.Queue == CaseQueue.Approvals)
+        else if (queue == CaseQueue.Approvals)
         {
-            rows = await query.OrderBy(c => c.PendingRequestedAtUtc).Take(MaxRows).ToListAsync(cancellationToken);
+            ordered = Ranked().ThenBy(c => c.PendingRequestedAtUtc);
         }
         else
         {
             // Working queues show the oldest first so nothing ages unnoticed; finished ones, the latest first.
-            query = request.Queue is CaseQueue.Suspended or CaseQueue.Closed or CaseQueue.All
-                ? query.OrderByDescending(c => c.StatusChangedAtUtc)
-                : query.OrderBy(c => c.OpenedAtUtc);
-            rows = await query.Take(MaxRows).ToListAsync(cancellationToken);
+            ordered = queue is CaseQueue.Suspended or CaseQueue.Closed or CaseQueue.All
+                ? Ranked().ThenByDescending(c => c.StatusChangedAtUtc)
+                : Ranked().ThenBy(c => c.OpenedAtUtc);
         }
 
-        return await CaseListMapper.MapAsync(db, users, rows, clock, screening, cancellationToken);
+        var (pageRows, totalCount, pageNumberRead) = await ordered.ThenBy(c => c.Id).ReadPageAsync(pageNumber, pageSize, cancellationToken);
+        return (await MapAsync(pageRows), totalCount, pageNumberRead);
+    }
+
+    /// <summary>One page of rows already in order, with the same clamping as <see cref="ListPaging.ReadPageAsync{T}"/>.</summary>
+    private static (List<T> Items, int TotalCount, int PageNumber) InMemoryPage<T>(List<T> sorted, int pageNumber, int pageSize)
+    {
+        var lastPage = Math.Max(1, (int)Math.Ceiling(sorted.Count / (double)pageSize));
+        var page = Math.Clamp(pageNumber, 1, lastPage);
+        return (sorted.Skip((page - 1) * pageSize).Take(pageSize).ToList(), sorted.Count, page);
     }
 }
 
@@ -169,7 +218,6 @@ public sealed class GetCaseQueueCountsHandler(IApplicationDbContext db, ITenantP
 {
     public async Task<CaseQueueCountsDto> Handle(GetCaseQueueCountsQuery request, CancellationToken cancellationToken)
     {
-        CaseCommandSupport.EnsureCanReadCases(db.Access);
         var userId = tenantProvider.GetUserId();
         var clock = await CaseCommandSupport.GetClockAsync(db, tenantProvider.GetAgencyId(), DateTime.UtcNow, cancellationToken);
         var screening = await CaseCommandSupport.GetScreeningSettingsAsync(db, tenantProvider.GetAgencyId(), cancellationToken);
@@ -195,11 +243,14 @@ public sealed class GetCaseQueueCountsHandler(IApplicationDbContext db, ITenantP
         var toScreen    = await CountAsync(CaseQueue.Screening);
         var approvals   = await CountAsync(CaseQueue.Approvals);
         var toFile      = await CountAsync(CaseQueue.Filing);
-        // Time in custody is measured from the arrest, so a reader who cannot read arrests is not given it.
-        var custodyOverdue = clock.InCustodyFilingCutoffUtc is { } custodyCutoff && access.CanReadArrests
-            ? await CaseQueues.Filter(cases, CaseQueue.Filing, userId, clock, arrestsReadable: true)
-                .CountAsync(c => c.FilingInCustodySinceUtc != null && c.FilingInCustodySinceUtc < custodyCutoff, cancellationToken)
-            : 0;
+        // Time in custody is measured from the arrest, so a reader who cannot read arrests is not given it: withheld
+        // (null), not zero (the rule book, after #248).
+        int? custodyOverdue = !access.CanReadArrests
+            ? null
+            : clock.InCustodyFilingCutoffUtc is { } custodyCutoff
+                ? await CaseQueues.Filter(cases, CaseQueue.Filing, userId, clock, arrestsReadable: true)
+                    .CountAsync(c => c.FilingInCustodySinceUtc != null && c.FilingInCustodySinceUtc < custodyCutoff, cancellationToken)
+                : 0;
         var myReturned  = await cases
             .CountAsync(c => c.RequestReturnedAtUtc != null && c.PrimaryInvestigatorUserId == userId, cancellationToken);
 

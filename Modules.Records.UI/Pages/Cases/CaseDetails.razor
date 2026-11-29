@@ -1,8 +1,5 @@
 @page "/incidents/{RecordNumber:long}/case"
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Modules.Records.Application.Abstractions.Permissions.CaseRead)]
-@* A case is the follow-up of an incident and shows it, so reading one needs incident.read too (RecordAccess.CanReadCases,
-   roadmap 1.3). Both policies apply, and PageRefusal answers a role without incident.read as not found. *@
-@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Modules.Records.Application.Abstractions.Permissions.IncidentRead)]
 @using Modules.Records.UI.Authorization
 @inject ICaseService CaseService
 @inject IIncidentService IncidentService
@@ -209,15 +206,7 @@ else
                 </div>
                 <div class="small text-muted mb-1">@Clock.Format(pending.RequestedAtUtc, Clock.DateTimePattern, withZone: true) · waiting for a supervisor</div>
                 <div class="case-reason">@pending.Reason</div>
-                @if (CanApprove && ApprovalNeedsArrests)
-                {
-                    <div class="small mt-2">
-                        <i class="bi bi-person-lock me-1" aria-hidden="true"></i>
-                        "Cleared by arrest" depends on the incident's arrests, which you cannot see, so a supervisor who can see them approves it.
-                        You can return the request.
-                    </div>
-                }
-                else if (!CanApprove && IsManager && !SelfApproval)
+                @if (!CanApprove && IsManager && !SelfApproval)
                 {
                     <div class="small mt-2">
                         <i class="bi bi-person-lock me-1" aria-hidden="true"></i>
@@ -471,7 +460,7 @@ else
                 }
                 @if (_editingSolvability && sol is not null)
                 {
-                    @if (current is null && sol.SuggestionReasons.Count > 0)
+                    @if (current is null && sol.SuggestionReasons is { Count: > 0 })
                     {
                         <div class="small text-muted mb-2">
                             <i class="bi bi-lightbulb me-1" aria-hidden="true"></i>Pre-filled from the report. @string.Join(" ", sol.SuggestionReasons)
@@ -805,6 +794,7 @@ else
                            Help="The original report and every supplement on the incident. A supplement written here counts as activity on the case."
                            CanEditItem="CanEditNarrative"
                            AllowDelete="false"
+                           ReviewIncidentId="_incident.Id"
                            OnChanged="LoadAsync" />
 
         <CaseFilingsSection @ref="_filings"
@@ -916,15 +906,6 @@ else
     private bool CanApprove => IsManager && _case?.Approval?.Pending is { } p &&
                                (SelfApproval || (!IsPrimary && p.RequestedByUserId != _currentUserId));
 
-    /// <summary>
-    /// A closure asked for as "Cleared by arrest", which turns on the incident's arrests: a supervisor who cannot read
-    /// arrests (roadmap 1.3) cannot approve it, as the server refuses (CaseCommandSupport.EnsureMayChooseClearedByArrest).
-    /// They can still return it.
-    /// </summary>
-    private bool ApprovalNeedsArrests => _case?.Approval?.Pending is { Kind: CaseClosureRequests.Close } p
-                                         && p.Disposition == CaseDispositions.ClearedByArrest
-                                         && !CurrentUser.HasPermission(Permissions.ArrestRead);
-
     private bool CanWithdraw => _case?.Approval?.Pending is { } p && (p.RequestedByUserId == _currentUserId || IsPrimary);
 
     /// <summary>Logging activity and writing supplements: the primary investigator, or a supervisor, on any case not closed.</summary>
@@ -1005,7 +986,7 @@ else
 
             var screening = _case.Summary.AwaitingScreening;
             var pending = _case.Approval?.Pending is not null;
-            if (CanApprove && !ApprovalNeedsArrests) list.Add(CaseAction.Approve);
+            if (CanApprove) list.Add(CaseAction.Approve);
             if (CanApprove) list.Add(CaseAction.ReturnRequest);
             if (CanWithdraw) list.Add(CaseAction.Withdraw);
             if (IsManager && screening) list.Add(CaseAction.ScreenIn);
@@ -1192,11 +1173,12 @@ else
                     break;
                 case CaseAction.Approve:
                     var approving = _case.Approval?.Pending?.Kind;
-                    await CaseService.ApproveClosureAsync(id, _reason);
+                    // The request shown is the one approved: another asked since is refused, not approved unseen.
+                    await CaseService.ApproveClosureAsync(id, _reason, _case.Approval?.Pending?.Id);
                     done = approving == CaseClosureRequests.Suspend ? "Suspension approved. The case is suspended." : "Closure approved. The case is closed.";
                     break;
                 case CaseAction.ReturnRequest:
-                    await CaseService.ReturnClosureAsync(id, _reason ?? string.Empty);
+                    await CaseService.ReturnClosureAsync(id, _reason ?? string.Empty, _case.Approval?.Pending?.Id);
                     done = "Request returned to the investigator with your note.";
                     break;
                 case CaseAction.Withdraw:
@@ -1391,10 +1373,7 @@ else
         CaseDispositions.Closing.Where(d =>
             d.Code != CaseDispositions.ClosedAtIntake &&
             d.Code != CaseDispositions.ClearedExceptionally &&
-            // Only for a reader of arrests (roadmap 1.3), whom the server lets choose it; to anyone else the incident's
-            // arrests are withheld (IncidentHasLinkedArrest is false for them too).
-            (d.Code != CaseDispositions.ClearedByArrest
-             || (CurrentUser.HasPermission(Permissions.ArrestRead) && _case?.IncidentHasLinkedArrest == true)));
+            (d.Code != CaseDispositions.ClearedByArrest || _case?.IncidentHasLinkedArrest == true));
 
     private void StartSolvability()
     {
@@ -1506,9 +1485,7 @@ else
             "A supervisor approves this before it takes effect. Until then the case stays on your list and you keep working it; you can withdraw the request.",
         CaseAction.Approve      => _case?.Approval?.Pending?.Kind == CaseClosureRequests.Suspend
             ? "The case is suspended with the reason the investigator gave, recorded as approved by you. It returns to them if reopened. Open tasks stop the approval."
-            : CurrentUser.HasPermission(Permissions.ArrestRead)
-                ? "The case is closed with the disposition the investigator chose, recorded as approved by you. Open tasks, or \"cleared by arrest\" with no arrest linked, stop the approval."
-                : "The case is closed with the disposition the investigator chose, recorded as approved by you. Open tasks stop the approval.",
+            : "The case is closed with the disposition the investigator chose, recorded as approved by you. Open tasks, or \"cleared by arrest\" with no arrest linked, stop the approval.",
         CaseAction.ReturnRequest => "The case stays open with its investigator. Say what still has to be done; they see your note on the case and can ask again.",
         CaseAction.Withdraw     => "Takes back the request. The case carries on as it is.",
         CaseAction.Suspend      => "Stops work on a case with no workable leads. It leaves the caseload and returns to the same investigator if reopened. Record the victim notification in the explanation.",

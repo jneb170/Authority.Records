@@ -4,7 +4,6 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
 using Modules.Records.Domain.Abstractions;
-using Modules.Records.Domain.DomainInvariants.IncidentClose;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Services;
 
@@ -47,11 +46,7 @@ public sealed class CloseIncidentHandler : IRequestHandler<CloseIncidentCommand>
                 cancellationToken)
             ?? throw new InvalidOperationException("Incident not found.");
 
-        // Every linked arrest and citation still blocks the close; one of a type the closer cannot read (roadmap 1.3)
-        // is reported without its type or a count, so the refusal does not say such records exist.
-        var access = _dbContext.Access;
-        await _closeDomainService.ValidateCanCloseAsync(
-            incident, request.Force, new IncidentCloseReader(access.CanReadArrests, access.CanReadCitations), cancellationToken);
+        await _closeDomainService.ValidateCanCloseAsync(incident, request.Force, cancellationToken);
 
         // Closing finalises the report, so it must still meet the agency's required fields
         // (issue #123). Force only overrides the arrest and citation checks above, not this.
@@ -60,12 +55,15 @@ public sealed class CloseIncidentHandler : IRequestHandler<CloseIncidentCommand>
             await IncidentReportReadiness.EnsureCompleteAsync(_dbContext, incident, "close", cancellationToken);
             await Narratives.IncidentNarrativeGuard.EnsureNoReportNarrativeBeingEditedAsync(
                 _dbContext, incident.Id, cancellationToken);
+            // A supplement waiting for review holds the close until it is decided or withdrawn (1.1 PR 6); force never skips it.
+            await Review.Supplements.SupplementReviewSupport.EnsureNonePendingAsync(_dbContext, incident.Id, "closed", cancellationToken);
         }
 
         // A report that still awaits approval doesn't close while the agency requires it (roadmap 1.1). Read now,
         // so turning approval off lets a reopened report close; force never skips it.
         var review = await Review.IncidentReviewSupport.GetPolicyAsync(
             _dbContext, incident.AgencyId, Domain.Common.ReportApprovalTypes.Incident, cancellationToken);
+
         var lockTimeout = await LockTimeoutResolver.ResolveAsync(_dbContext, incident.AgencyId, cancellationToken);
         incident.Close(_modificationContext, _lifecyclePolicy, request.Force, lockTimeout, approvalRequiredNow: review.ApprovalRequired);
 

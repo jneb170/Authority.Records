@@ -4,6 +4,7 @@ using Modules.Records.Domain.Abstractions;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Incidents.Nibrs;
 using Modules.Records.Application.Picklists.Ncic;
+using Modules.Records.Application.Names.Merging;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.History;
@@ -28,8 +29,39 @@ internal static class VehicleRules
         var jurisdictionId = tenantProvider.GetJurisdictionId();
         return await db.Vehicles
             .Include(v => v.Plates)
+            .Include(v => v.PersonLinks)
             .FirstOrDefaultAsync(v => v.Id == vehicleId && v.JurisdictionId == jurisdictionId, cancellationToken)
             ?? throw new InvalidOperationException("Vehicle not found.");
+    }
+
+    /// <summary>
+    /// A person link is part of the name index too: making, ending or removing one needs <see cref="Permissions.NameRead"/>
+    /// as well as the vehicle write the request carries (D5), as property on a report needs the property read.
+    /// </summary>
+    public static void EnsureCanReadNames(ICurrentUserContext currentUser)
+    {
+        if (!currentUser.HasPermission(Permissions.NameRead))
+            throw new UnauthorizedAccessException("A person linked to a vehicle needs permission to read the name index.");
+    }
+
+    /// <summary>
+    /// The person must be a name in the jurisdiction (the name filters: not deleted). A name merged into another is
+    /// refused with the record to choose instead (D5), so a stale form cannot put a retired name on the vehicle.
+    /// </summary>
+    public static async Task EnsureNameAsync(IApplicationDbContext db, Guid nameId, CancellationToken cancellationToken)
+    {
+        var name = await db.Names.AsNoTracking()
+            .Where(n => n.Id == nameId)
+            .Select(n => new { n.MergedIntoNameId, n.JurisdictionId })
+            .FirstOrDefaultAsync(cancellationToken)
+            ?? throw new InvalidOperationException("Name record not found.");
+        if (name.MergedIntoNameId is null)
+            return;
+
+        var survivor = await ActiveNames.FindAsync(db, nameId, name.JurisdictionId, cancellationToken);
+        throw new DomainException("vehicle.person.merged", survivor is not null
+            ? $"That person was merged into name record {survivor.RecordNumber}. Choose that record."
+            : "That person was merged into another name record. Choose that record.");
     }
 
     /// <summary>Today in the agency's zone, the bound for every vehicle date.</summary>
@@ -126,7 +158,9 @@ internal static class VehicleRules
     /// <summary>
     /// Refuses a change that would leave a shared vehicle with no identifier (D1) unless the user is of the agency
     /// that entered it and everything recorded on it is that agency's: otherwise the vehicle would vanish from the
-    /// agencies that relied on it. Later items add involvements, status entries and citation links to the check.
+    /// agencies that relied on it, or from the shared property items that name it (D24). Plates, person links and
+    /// status entries (removed ones too, which are history) count now, and so do property items; later items add
+    /// involvements and citation links. The status and property checks look across agencies and answer only yes or no.
     /// </summary>
     public static async Task EnsureMayLoseIdentityAsync(
         IApplicationDbContext db, ITenantProvider tenantProvider, Vehicle vehicle, bool wasIdentified, CancellationToken cancellationToken)
@@ -138,11 +172,36 @@ internal static class VehicleRules
             throw new DomainException("vehicle.identity",
                 "Only the agency that entered this vehicle can remove its last VIN, plate or owner-applied number.");
 
-        if (vehicle.Plates.Any(p => p.RecordedByAgencyId != vehicle.AgencyId))
+        var othersRecorded = vehicle.Plates.Any(p => p.RecordedByAgencyId != vehicle.AgencyId)
+                             || vehicle.PersonLinks.Any(l => l.RecordedByAgencyId != vehicle.AgencyId)
+                             || await db.VehicleStatusEntries.AsNoTracking()
+                                 .IgnoreQueryFilters([QueryFilterNames.Agency])
+                                 .AnyAsync(e => e.VehicleId == vehicle.Id && e.AgencyId != vehicle.AgencyId, cancellationToken);
+        if (othersRecorded)
             throw new DomainException("vehicle.identity",
                 "This vehicle's VIN, plate or owner-applied number cannot all be removed while other agencies have recorded on it.");
 
-        await Task.CompletedTask;
+        // Roadmap 1.9 D24: a property item naming the vehicle. A shared item (any agency's) would name a vehicle the
+        // other agencies can no longer see, and another agency's own item would name one its agency cannot see. Checked
+        // ignoring the agency filter (a deleted item does not count; its restore is checked instead), yes or no only: the
+        // refusal is the plates check's own, naming no item and no agency.
+        if (await db.PropertyItems.IgnoreQueryFilters([QueryFilterNames.Agency])
+                .AnyAsync(p => p.VehicleId == vehicle.Id && (p.IsIdentifiable || p.AgencyId != vehicle.AgencyId), cancellationToken))
+            throw new DomainException("vehicle.identity",
+                "This vehicle's VIN, plate or owner-applied number cannot all be removed while other agencies have recorded on it.");
+    }
+
+    /// <summary>
+    /// D19: a vehicle any agency still relies on is not deleted. Status entries not removed count now; later items add
+    /// reports and citation links. The check looks across agencies and names none of them.
+    /// </summary>
+    public static async Task EnsureMayDeleteAsync(IApplicationDbContext db, Vehicle vehicle, CancellationToken cancellationToken)
+    {
+        if (await db.VehicleStatusEntries.AsNoTracking()
+                .IgnoreQueryFilters([QueryFilterNames.Agency])
+                .AnyAsync(e => e.VehicleId == vehicle.Id && e.RemovedAtUtc == null, cancellationToken))
+            throw new DomainException("vehicle.in-use",
+                "This vehicle has a status history, so it cannot be deleted. A status entered in error is removed by a supervisor.");
     }
 
     /// <summary>
@@ -187,6 +246,8 @@ internal static class VehicleRules
                 return label;
             if (type == PicklistTypes.VehicleType)
                 return VehicleTypes.Label(code);
+            if (type == PicklistTypes.VehiclePersonRole)
+                return VehiclePersonRoles.Label(code);
             return NcicCodeTables.For(type)?.Codes.FirstOrDefault(c => c.Value == code).Label;
         };
     }

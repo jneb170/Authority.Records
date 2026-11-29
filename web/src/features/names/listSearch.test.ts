@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { nameListSearch, newNameSearch, seedLastName, withDefaults } from './listSearch';
+import {
+  nameListSearch,
+  newNameSearch,
+  readNameTyped,
+  readNewNameTyped,
+  seedLastName,
+  withDefaults,
+} from './listSearch';
 import { looksLikeIdentifier } from './nameDisplay';
 
 describe('the name search in the URL', () => {
@@ -8,13 +15,27 @@ describe('the name search in the URL', () => {
   });
 
   it('drops a bad value instead of failing the page', () => {
-    const s = nameListSearch.parse({ type: 'Robot', sex: 'not-a-guid', ageMin: 300, dobFrom: '12/03/1990', size: 7 });
-    expect(s).toEqual({});
+    expect(nameListSearch.parse({ type: 'Robot', sex: 'not-a-guid', size: 7 })).toEqual({});
+    expect(readNameTyped({ ageMin: 300, dobFrom: '12/03/1990' })).toEqual({});
   });
 
-  it('keeps the search as text, digits included (business names have them)', () => {
-    expect(nameListSearch.parse({ q: '7-Eleven' }).q).toBe('7-Eleven');
-    expect(nameListSearch.parse({ q: 66 }).q).toBe('66');
+  it('keeps what is typed out of the URL: a name, dates of birth, ages, heights and weights', () => {
+    const typed = {
+      q: 'Carter',
+      dobFrom: '1990-01-01',
+      dobTo: '1990-12-31',
+      ageMin: 18,
+      heightMin: 60,
+      weightMax: 200,
+    };
+    expect(nameListSearch.parse({ ...typed, type: 'Person' })).toEqual({ type: 'Person' });
+    expect(readNameTyped(typed)).toEqual(typed);
+  });
+
+  it('keeps the typed search as text, digits included (business names have them)', () => {
+    expect(readNameTyped({ q: '7-Eleven' }).q).toBe('7-Eleven');
+    expect(readNameTyped({ q: 66 }).q).toBe('66');
+    expect(readNameTyped(undefined)).toEqual({});
   });
 
   it('has no identifier parameter: an SSN or licence in the URL is dropped', () => {
@@ -24,15 +45,12 @@ describe('the name search in the URL', () => {
   });
 });
 
-describe('the new-name seed in the URL', () => {
-  it('carries a name fragment and descriptors, and drops an identifier-shaped name', () => {
-    expect(newNameSearch.parse({ last: 'Carter', type: 'Person', dob: '1994-03-12' })).toEqual({
-      last: 'Carter',
-      type: 'Person',
-      dob: '1994-03-12',
-    });
-    expect(newNameSearch.parse({ last: '123-45-6789' }).last).toBeUndefined();
-    expect(newNameSearch.parse({ last: 'D1234567' }).last).toBeUndefined();
+describe('the new-name seed', () => {
+  it('carries the codes in the URL and the typed name and date of birth in the history entry, never an identifier', () => {
+    expect(newNameSearch.parse({ last: 'Carter', type: 'Person', dob: '1994-03-12' })).toEqual({ type: 'Person' });
+    expect(readNewNameTyped({ last: 'Carter', dob: '1994-03-12' })).toEqual({ last: 'Carter', dob: '1994-03-12' });
+    expect(readNewNameTyped({ last: '123-45-6789' }).last).toBeUndefined();
+    expect(readNewNameTyped({ last: 'D1234567' }).last).toBeUndefined();
     expect((newNameSearch.parse({ ssn: '123456789' }) as Record<string, unknown>).ssn).toBeUndefined();
   });
 });

@@ -1,0 +1,120 @@
+using Bunit;
+using MediatR;
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.ProtectionOrders;
+using Modules.Records.Application.ProtectionOrders.Queries;
+using Modules.Records.Domain.ProtectionOrders;
+using Modules.Records.UI.Pages.Names;
+
+namespace Modules.Records.UI.Tests.Names;
+
+/// <summary>
+/// The classic name page's protection order line (roadmap 1.18): shown, with the count and the most urgent order, only
+/// to a user who may read protection orders; withheld entirely from anyone else, who is never told "none"; and a read
+/// that fails is said, never taken for no orders.
+/// </summary>
+public sealed class NameProtectionOrdersTests : IDisposable
+{
+    private readonly BunitContext _context = new();
+    private readonly FakeSender _sender = new();
+    private readonly FakeUser _user = new();
+    private static readonly Guid NameId = Guid.NewGuid();
+
+    public NameProtectionOrdersTests()
+    {
+        _context.Services.AddSingleton<ISender>(_sender);
+        _context.Services.AddSingleton<ICurrentUserContext>(_user);
+    }
+
+    [Fact]
+    public void Without_protection_order_read_nothing_is_shown_and_nothing_is_asked()
+    {
+        _user.Permissions = [Permissions.NameRead];
+        _sender.Answer = [Order(1042, "In effect.")];
+
+        var line = _context.Render<NameProtectionOrders>(p => p.Add(c => c.NameId, NameId));
+
+        Assert.Equal(string.Empty, line.Markup.Trim());
+        Assert.Empty(_sender.Sent);
+    }
+
+    [Fact]
+    public void With_it_the_count_and_the_most_urgent_order_link_to_the_profile()
+    {
+        _user.Permissions = [Permissions.NameRead, Permissions.ProtectionOrderRead];
+        _sender.Answer = [Order(1042, "In effect. Expires 2027-01-15."), Order(1043, "Expired.")];
+
+        var line = _context.Render<NameProtectionOrders>(p => p.Add(c => c.NameId, NameId));
+
+        var note = line.Find("p[role=note]");
+        Assert.Contains("2 protection orders on record in this agency. Order #1042: In effect. Expires 2027-01-15.", note.TextContent);
+        Assert.Equal($"/app/names/{NameId}", line.Find("a").GetAttribute("href"));
+        Assert.Equal(NameId, Assert.IsType<GetProtectionOrdersForNameQuery>(Assert.Single(_sender.Sent)).NameId);
+    }
+
+    [Fact]
+    public void A_person_on_no_order_is_told_so_to_a_reader_of_orders()
+    {
+        _user.Permissions = [Permissions.NameRead, Permissions.ProtectionOrderRead];
+        _sender.Answer = [];
+
+        var line = _context.Render<NameProtectionOrders>(p => p.Add(c => c.NameId, NameId));
+
+        Assert.Contains("No protection orders on record for this person in this agency.", line.Find("p[role=note]").TextContent);
+    }
+
+    [Fact]
+    public void A_read_that_fails_is_said_and_a_refused_one_withheld()
+    {
+        _user.Permissions = [Permissions.NameRead, Permissions.ProtectionOrderRead];
+        _sender.Failure = new InvalidOperationException("Audit unavailable.");
+        var failed = _context.Render<NameProtectionOrders>(p => p.Add(c => c.NameId, NameId));
+        Assert.Contains("could not be loaded", failed.Find("p[role=note]").TextContent);
+
+        _sender.Failure = new UnauthorizedAccessException("You don't have permission to do this.");
+        var refused = _context.Render<NameProtectionOrders>(p => p.Add(c => c.NameId, Guid.NewGuid()));
+        Assert.Equal(string.Empty, refused.Markup.Trim());
+    }
+
+    public void Dispose() => _context.Dispose();
+
+    private static ProtectionOrderOnNameDto Order(long number, string sentence) => new(
+        Guid.NewGuid(), number, ProtectionOrderPartyRole.Restrained, "Protective order", ProtectionOrderStatus.InEffect,
+        false, true, sentence, ProtectionOrderExpiryKind.Date, new DateOnly(2027, 1, 15), null, [], [], [], [],
+        ProtectionOrderServiceState.Served, null);
+
+    private sealed class FakeUser : ICurrentUserContext
+    {
+        public IReadOnlyCollection<string> Permissions { get; set; } = [];
+        public bool IsInRole(string roleName) => false;
+        public bool IsDemoUser => false;
+        public bool HasPermission(string permission) => Permissions.Contains(permission);
+    }
+
+    private sealed class FakeSender : ISender
+    {
+        public List<object> Sent { get; } = [];
+        public IReadOnlyList<ProtectionOrderOnNameDto> Answer { get; set; } = [];
+        public Exception? Failure { get; set; }
+
+        public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
+        {
+            Sent.Add(request);
+            if (Failure is not null)
+                return Task.FromException<TResponse>(Failure);
+            return Task.FromResult((TResponse)(object)Answer);
+        }
+
+        public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default) where TRequest : IRequest =>
+            throw new NotSupportedException();
+
+        public Task<object?> Send(object request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public IAsyncEnumerable<TResponse> CreateStream<TResponse>(IStreamRequest<TResponse> request, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public IAsyncEnumerable<object?> CreateStream(object request, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+    }
+}

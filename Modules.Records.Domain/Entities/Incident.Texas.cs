@@ -81,7 +81,10 @@ public sealed partial class Incident
         }
     }
 
+    /// <summary>The refusal of a line id that is not on this incident (a 404 over HTTP).</summary>
+    public const string TexasSexOffenseNotFoundCode = "nibrs.texas.line-not-found";
+
     private IncidentTexasSexOffense FindTexasSexOffense(Guid lineId) =>
         _texasSexOffenses.FirstOrDefault(l => l.Id == lineId)
-        ?? throw new DomainException("nibrs.texas.line-not-found", "That Texas sexual assault line is not on this incident.");
+        ?? throw new DomainException(TexasSexOffenseNotFoundCode, "That Texas sexual assault line is not on this incident.");
 }

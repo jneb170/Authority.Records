@@ -336,6 +336,10 @@ export function useRecordLock(
       markReleased(); // lost or lapsed: nothing of this user's to release
       return;
     }
+    // The release is on its way and outlives the page (sent with keepalive, api/client.ts): leaving now must not send a
+    // second one. The other tabs on this record hear now that this one stopped: once it leaves, nothing else tells them.
+    acquiredHere.current = false;
+    announce('stopped');
     try {
       await routesRef.current.release();
     } catch (error) {
@@ -347,6 +351,8 @@ export function useRecordLock(
       // Anything else (offline, a proxy error): leave edit mode; the timeout releases the lock.
     }
     markReleased();
+    // announce reads the channel ref only, as in lose and markReleased.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lose, markReleased]);
 
   const takeOver = useCallback(

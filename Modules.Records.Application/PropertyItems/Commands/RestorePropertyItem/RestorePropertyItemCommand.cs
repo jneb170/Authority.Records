@@ -20,12 +20,15 @@ public sealed class RestorePropertyItemHandler : IRequestHandler<RestoreProperty
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
     private readonly ICaseAssigneeDirectory _directory;
+    private readonly ICurrentUserContext _currentUser;
 
-    public RestorePropertyItemHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICaseAssigneeDirectory directory)
+    public RestorePropertyItemHandler(
+        IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICaseAssigneeDirectory directory, ICurrentUserContext currentUser)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
         _directory = directory;
+        _currentUser = currentUser;
     }
 
     public async Task<IReadOnlyList<PropertyMatchCandidateDto>> Handle(RestorePropertyItemCommand request, CancellationToken cancellationToken)
@@ -38,11 +41,17 @@ public sealed class RestorePropertyItemHandler : IRequestHandler<RestoreProperty
             .FirstOrDefaultAsync(p => p.Id == request.PropertyItemId && p.JurisdictionId == jurisdictionId, cancellationToken)
             ?? throw new InvalidOperationException("Property item not found.");
 
+        // Roadmap 1.9 D24: while the item was deleted its vehicle may have lost its last identifier (the vehicle's guard
+        // does not count deleted items), so a restore is checked as a save is.
+        if (item.IsDeleted)
+            await PropertyItemRules.EnsureVehicleKeepsItemConsistentAsync(
+                _dbContext, _tenantProvider, _currentUser, item.VehicleId, item.IsIdentifiable, item.AgencyId,
+                linkOrSharingChanges: true, cancellationToken);
+
         item.Restore(_tenantProvider.GetUserId());
         await _dbContext.SaveChangesAsync(cancellationToken);
 
-        var scored = await new PropertyMatchFinder(_dbContext).FindAsync(
-            jurisdictionId, PropertyMatchFinder.ProfileOf(item), item.Id, cancellationToken);
+        var scored = await new PropertyMatchFinder(_dbContext).FindForItemAsync(item, item.Id, cancellationToken);
         return await PropertyStolenNotices.WithNoticesAsync(_dbContext, _directory,
             scored.Take(PropertyMatchFinder.MaxCandidatesReturned).Select(PropertyMatchFinder.ToDto),
             _tenantProvider.GetAgencyId(), cancellationToken);

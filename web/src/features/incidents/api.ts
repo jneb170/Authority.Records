@@ -45,6 +45,8 @@ export const incidentKeys = {
   charges: (id: string) => ['incidents', 'detail', id, 'charges'] as const,
   readiness: (id: string) => ['incidents', 'detail', id, 'readiness'] as const,
   review: (id: string) => ['incidents', 'detail', id, 'review'] as const,
+  arrests: (id: string) => ['incidents', 'detail', id, 'arrests'] as const,
+  citations: (id: string) => ['incidents', 'detail', id, 'citations'] as const,
   deleted: (params: IncidentListParams) => ['incidents', 'deleted', params] as const,
 };
 
@@ -195,6 +197,25 @@ export async function runLifecycle(
   }
 }
 
+export type LinkedArrest = components['schemas']['ArrestDto'];
+export type LinkedCitation = components['schemas']['CitationDto'];
+
+/** The arrests linked to the report (GET /incidents/{id}/arrests, arrest.read), as the classic page lists them. */
+export const incidentArrestsQuery = (id: string) =>
+  queryOptions({
+    queryKey: incidentKeys.arrests(id),
+    queryFn: ({ signal }) =>
+      unwrap(() => api.GET('/api/v1/incidents/{id}/arrests', { signal, params: { path: { id } } })),
+  });
+
+/** The citations linked to the report (GET /incidents/{id}/citations, citation.read). */
+export const incidentCitationsQuery = (id: string) =>
+  queryOptions({
+    queryKey: incidentKeys.citations(id),
+    queryFn: ({ signal }) =>
+      unwrap(() => api.GET('/api/v1/incidents/{id}/citations', { signal, params: { path: { id } } })),
+  });
+
 export const incidentChargesQuery = (id: string) =>
   queryOptions({
     queryKey: incidentKeys.charges(id),
@@ -223,6 +244,9 @@ export const saveIncident = (id: string, body: UpdateIncidentRequest) =>
  */
 export const startAmendment = (id: string, reason: string) =>
   unwrap(() => api.POST('/api/v1/incidents/{id}/amendments', { params: { path: { id } }, body: { reason } }));
+
+/** A plain lock on an approved report, refused (1.1 PR 3c): editing it needs a reason (`startAmendment`). */
+export const amendmentRequiredCode = 'incident.amendment.required';
 
 export const incidentLockRoutes = (id: string) => ({
   acquire: () => unwrap(() => api.POST('/api/v1/incidents/{id}/lock', { params: { path: { id } } })),

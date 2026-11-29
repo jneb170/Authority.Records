@@ -289,6 +289,37 @@ public static class ConfigurationKeys
     public const string VehicleRequiredFields = "VehicleRequiredFields";
 
     /// <summary>
+    /// What creating a vehicle does when an existing vehicle in the jurisdiction is a strong or better
+    /// match on VIN, plate or owner-applied number (roadmap 1.9, D10), on create and when a save sets or
+    /// changes the VIN. One of
+    /// <see cref="VehicleDuplicateMatchModes"/>: "Advise", "Confirm" (default) or "RequireReason", as for
+    /// property. Creating past a match is audited.
+    /// </summary>
+    public const string VehicleDuplicateMatch = "VehicleDuplicateMatch";
+
+    /// <summary>
+    /// What creating a vehicle does when its conforming VIN is already another vehicle's (roadmap 1.9,
+    /// D10), also when a save sets or changes a VIN. One of <see cref="VehicleDuplicateVinMatchModes"/>: "Block"
+    /// (default) refuses when nothing contradicts the match and asks for a reason when the make or year does;
+    /// "RequireReason" always allows it with a reason.
+    /// </summary>
+    public const string VehicleDuplicateVinMatch = "VehicleDuplicateVinMatch";
+
+    /// <summary>
+    /// Which vehicle statuses need <c>vehicle.supervise</c> to record (roadmap 1.9, D8): a comma-separated list of
+    /// <see cref="VehicleStatusValues"/>, or "None". Default "Released". Removing any status entry needs it whatever
+    /// this says.
+    /// </summary>
+    public const string VehicleStatusSupervised = "VehicleStatusSupervised";
+
+    /// <summary>
+    /// Which of the agency's vehicle statuses another agency in the jurisdiction learns of (roadmap 1.9, D7): a
+    /// comma-separated list of <see cref="VehicleStatusValues"/>, or "None" (default). They see the status and this
+    /// agency's name while its latest entry on the vehicle has a listed status; never the date, report or remarks.
+    /// </summary>
+    public const string VehicleStatusNotice = "VehicleStatusNotice";
+
+    /// <summary>
     /// How many days before its stated expiry an order in effect is flagged "expiring soon" on lists and name records
     /// (roadmap 1.18, D15). Whole number 0 to 90; 0 switches the flag off. Read through
     /// <c>ProtectionOrderSettings.ExpiringSoonDays</c>.

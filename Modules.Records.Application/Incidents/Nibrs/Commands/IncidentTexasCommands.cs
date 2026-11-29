@@ -15,14 +15,20 @@ namespace Modules.Records.Application.Incidents.Nibrs.Commands;
 /// The server gate for the Texas DPS NIBRS addendum (roadmap 1.2): an agency whose state profile has
 /// no addendum is refused, whatever the screen offers (the pattern of <c>DpsListAvailability</c>).
 /// </summary>
-internal static class TexasNibrsAvailability
+public static class TexasNibrsAvailability
 {
-    public static async Task EnsureAsync(IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken)
+    /// <summary>
+    /// The refusal's code. The HTTP API answers it as a 404 (specification, "API changes"): the Texas segments do
+    /// not exist for an agency outside Texas.
+    /// </summary>
+    public const string UnavailableCode = "nibrs.texas.unavailable";
+
+    internal static async Task EnsureAsync(IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken)
     {
         var state = (await AgencyNibrsSettings.GetAsync(db, agencyId, cancellationToken)).State;
         if (!state.HasTexasNibrsAddendum)
         {
-            throw new DomainException("nibrs.texas.unavailable",
+            throw new DomainException(UnavailableCode,
                 $"The family violence and sexual assault segments are part of the Texas DPS NIBRS addendum and apply only to Texas agencies. "
                 + $"This agency's state is {state.Name} (setting {ConfigurationKeys.AgencyState}).");
         }

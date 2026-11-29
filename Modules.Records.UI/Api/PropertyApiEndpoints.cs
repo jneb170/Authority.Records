@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using MediatR;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.Common.Locks;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.DTOs;
@@ -55,7 +56,8 @@ public static class PropertyApiEndpoints
         property.MapGet("/{id:guid}", GetAsync).WithName(GetRouteName).Produces<PropertyItemDto>()
             .WithSummary("One property item")
             .WithDescription("Who entered the item and when is given to the entering agency only. reportedStolenBy names the agencies that "
-                + "tell their neighbours they reported the item stolen.");
+                + "tell their neighbours they reported the item stolen. vehicleId and vehicle (record number, year, make, model) name "
+                + "the vehicle record the item is, only when you may read the vehicle index and can see that vehicle; null otherwise.");
         property.MapGet("/{id:guid}/cross-references", GetCrossReferencesAsync).Produces<IReadOnlyList<PropertyMatchCandidateDto>>()
             .WithSummary("The items in the index that may be the same item as this one, best first, with the evidence")
             .WithDescription("Worked out now from the index, so a correction to either item shows at once. The candidates carry no numbers.");
@@ -74,12 +76,17 @@ public static class PropertyApiEndpoints
             .WithDescription("A strong match with an existing item is a 409 (property.possible-duplicate) listing the candidates, under the "
                 + "agency's PropertyDuplicateMatch setting; send again naming every candidate in reviewedMatchItemIds, and with "
                 + "notDuplicateReason when reasonRequired. A role that may add property but not read the index gets the record number "
-                + "only, and a 409 with no candidates: someone who may read the index reviews the matches.");
+                + "only, and a 409 with no candidates: someone who may read the index reviews the matches. details.vehicleId names "
+                + "the vehicle record a vehicle-coded item (03, 05, 24, 28, 37) is; it needs vehicle.read (403), a vehicle out of "
+                + "reach is a 422, and the item then takes no VIN, owner-applied number, make or model (400 on those fields). A "
+                + "vehicle-coded item that names no vehicle takes no serial (400 on details.serialNumberState).");
         property.MapPut("/{id:guid}", SaveAsync).Produces<UpdatePropertyItemDetailsResult>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Save the item's details (requires the lock while someone else may hold it); 200 with the fields that changed and the cross-references")
             .WithDescription("Replaces every field in details; a field left out is cleared. A match never refuses a save: when the serial, "
                 + "owner-applied number, make or description changed, the item's candidates come back as crossReferences. isIdentifiable "
-                + "is required. A role that may edit property but not read the index gets a 204.");
+                + "is required. A role that may edit property but not read the index gets a 204. details.vehicleId as on the create; "
+                + "a vehicle link you cannot read stays when you leave it out. A vehicle-coded item keeps a serial it already has, "
+                + "but cannot take a new one without naming its vehicle (422 property.serial).");
         property.MapDelete("/{id:guid}", DeleteAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Delete the item (it can be restored)")
             .WithDescription("Refused while the item is on any agency's report.");
@@ -176,6 +183,10 @@ public static class PropertyApiEndpoints
         {
             result = await sender.Send(command, ct);
         }
+        catch (InvalidOperationException ex) when (VehicleInBody(ex) is { } refused)
+        {
+            return refused;
+        }
         catch (PossibleDuplicatePropertyException duplicate)
         {
             // The candidates only for a caller who may read them: one who may not cannot review a match.
@@ -191,8 +202,25 @@ public static class PropertyApiEndpoints
             : TypedResults.Created((string?)null, new CreatedRecordResponse(result.RecordNumber));
     }
 
-    private static async Task<IResult> SaveAsync(Guid id, UpdatePropertyItemRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
-        await WithoutBodyUnlessReadableAsync(id, await ApiRecordWrites.SendAsync(request.ToCommand(id), Locked(id, sender), sender, users, user, ct), sender, ct);
+    private static async Task<IResult> SaveAsync(Guid id, UpdatePropertyItemRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct)
+    {
+        try
+        {
+            return await WithoutBodyUnlessReadableAsync(id, await ApiRecordWrites.SendAsync(request.ToCommand(id), Locked(id, sender), sender, users, user, ct), sender, ct);
+        }
+        catch (InvalidOperationException ex) when (VehicleInBody(ex) is { } refused)
+        {
+            return refused;
+        }
+    }
+
+    /// <summary>
+    /// "Vehicle record not found." on a create or save is about <c>details.vehicleId</c> (roadmap 1.9 D24), never the
+    /// route's item, which the handler reads first: a 422, so a client does not take the item for gone. A vehicle out
+    /// of reach (another jurisdiction's, deleted, another agency's with no identifier) is answered the same as none.
+    /// </summary>
+    private static IResult? VehicleInBody(InvalidOperationException exception) =>
+        RequestExceptionClassifier.NotFoundRecordType(exception.Message) == "vehicle" ? ApiProblems.ForReferencedRecord(exception) : null;
 
     private static Task<IResult> DeleteAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
         ApiRecordWrites.SendAsync(new SoftDeletePropertyItemCommand(id), Locked(id, sender), sender, users, user, ct);

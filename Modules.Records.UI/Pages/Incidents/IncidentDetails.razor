@@ -570,7 +570,7 @@ else if (_incident is not null)
             <i class="bi bi-lock me-1" aria-hidden="true"></i>This report is approved, so its narratives are fixed. Add a supplement on the case to say more.
         </p>
     }
-    <NarrativesSection OwnerType="@NarrativeOwnerTypes.Incident" OwnerId="_incident.Id" CanModify="@(_modifyMode && !NarrativesFixed)" OnChanged="RefreshReadinessAsync" />
+    <NarrativesSection OwnerType="@NarrativeOwnerTypes.Incident" OwnerId="_incident.Id" ReviewIncidentId="_incident.Id" CanModify="@(_modifyMode && !NarrativesFixed)" OnChanged="RefreshReadinessAsync" />
 
     <AuditInfoSection CreatedAt="@_incident.CreatedAtUtc"
                       CreatedByName="@_createdByName"
@@ -584,7 +584,9 @@ else if (_incident is not null)
 
     private string DetailsTabUrl => $"/incidents/{RecordNumber}";
 
-    private bool NarrativesFixed => _incident?.ReviewStatus == Modules.Records.Domain.Common.ReviewStatuses.Approved;
+    // An approved report's narratives stay as approved, also once an amendment has sent it back for approval.
+    private bool NarrativesFixed => _incident?.ReviewStatus is Modules.Records.Domain.Common.ReviewStatuses.Approved
+        or Modules.Records.Domain.Common.ReviewStatuses.Amended;
 
     private string AmendmentMessage =>
         "This report is approved. Why are you changing it? Your reason is recorded on the report with your name, and every change you save is in the audit trail." +
@@ -950,6 +952,13 @@ else if (_incident is not null)
             ResetOccurredEntry();
             _editSnapshot = ComputeEditSnapshot();
             StartLockTimer();
+        }
+        catch (DomainException dex) when (acquireLock && dex.Code == "incident.amendment.required")
+        {
+            // The report is approved (it was approved meanwhile, or this user's amendment lapsed): ask why instead of
+            // leaving the user to press Modify again (1.1 PR 3c).
+            await LoadAsync();
+            _showAmendmentDialog = true;
         }
         catch (Exception ex)
         {
