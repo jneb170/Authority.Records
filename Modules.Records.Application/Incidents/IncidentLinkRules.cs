@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 
@@ -19,6 +20,25 @@ namespace Modules.Records.Application.Incidents;
 /// </summary>
 internal static class IncidentLinkRules
 {
+    /// <summary>
+    /// Unlinking touches the incident, so each of <paramref name="incidentIds"/> must be one the user can see (roadmap
+    /// 1.3), as for linking: an incident hidden from them by a record restriction (D17) or deleted (D30) is not found,
+    /// whether the record is linked to it or not, so a page save cannot end a link its user is not shown.
+    /// </summary>
+    public static async Task EnsureVisibleAsync(
+        IApplicationDbContext db, IReadOnlyCollection<Guid> incidentIds, CancellationToken cancellationToken)
+    {
+        if (incidentIds.Count == 0)
+            return;
+
+        var visible = await db.Incidents
+            .AsNoTracking()
+            .WhereVisibleTo(db.Access)
+            .CountAsync(i => incidentIds.Contains(i.Id), cancellationToken);
+        if (visible != incidentIds.Count)
+            throw new InvalidOperationException("One or more linked incidents were not found.");
+    }
+
     /// <param name="refused">What may not happen to the incident, for the message: by default its links.</param>
     public static async Task EnsureLinksMayChangeAsync(
         IApplicationDbContext db, IReadOnlyCollection<Guid> incidentIds, CancellationToken cancellationToken,

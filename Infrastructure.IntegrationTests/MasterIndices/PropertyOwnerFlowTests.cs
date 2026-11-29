@@ -273,6 +273,30 @@ public sealed class PropertyOwnerFlowTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task TheStolenNotice_StaysOnForAReportThatBecameJuvenile_WhoeverReadsTheItem()
+    {
+        await SetNoticeAsync(AgencyA, PropertyStolenNoticeModes.AgencyName);
+        ActAs(UserA, AgencyA);
+        var laptop = await ItemAsync(Laptop());
+        var incident = await CreateIncidentAsync();
+        await StolenAsync(incident, laptop);
+
+        // A juvenile suspect restricts agency A's report (roadmap 1.3 PR 4b).
+        var juvenile = await CreateNameAsync("YOUNG", "RILEY", DateTime.UtcNow.Date.AddYears(-15).AddDays(-10));
+        await Send(new Modules.Records.Application.Involvements.Commands.LinkNameInvolvement.LinkNameInvolvementCommand(
+            InvolvementOwnerTypes.Incident, incident, juvenile, await RoleAsync(PicklistTypes.NameInvolvementRole, "Suspect")));
+        await using (var db = CreateDb())
+            Assert.True(await db.RestrictedRecords.AnyAsync(r => r.RecordId == incident && r.Restrictions != 0));
+
+        // An officer of agency B holds no restricted access. The notice is a protective yes or no that names only the
+        // agency, so it does not go quiet because the report is one this reader could not open (D36).
+        ActAs(UserB, AgencyB);
+        ActWith(Modules.Records.Application.Abstractions.RolePermissions.For(Modules.Records.Application.Abstractions.RoleNames.Officer));
+        Assert.Single((await Send(new GetPropertyItemByIdQuery(laptop)))!.ReportedStolenBy!);
+        ActWith(null);
+    }
+
+    [Fact]
     public async Task TheStolenNotice_IgnoresADeletedReport()
     {
         await SetNoticeAsync(AgencyA, PropertyStolenNoticeModes.AgencyName);

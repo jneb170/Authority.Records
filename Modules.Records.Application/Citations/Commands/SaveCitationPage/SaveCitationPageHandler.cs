@@ -60,6 +60,10 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
         if (!_dbContext.Access.CanReadIncidents && (incidentIdsToAdd.Count > 0 || incidentIdsToRemove.Count > 0))
             throw new InvalidOperationException("One or more linked incidents were not found.");
 
+        // Unlinking touches the incident, so each must be one the user can see (roadmap 1.3), as for linking and as
+        // UnlinkCitationFromIncident asks: an incident hidden by a restriction or deleted is not found, linked or not.
+        await IncidentLinkRules.EnsureVisibleAsync(_dbContext, incidentIdsToRemove, cancellationToken);
+
         // Linking a name needs its read permission, as linking an incident does (roadmap 1.3): the page's name picker
         // asks for it, and the save copies the name's details into the snapshot the citation then shows.
         // Copying the linked name afresh ("Copy current Name") reads it too.

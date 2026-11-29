@@ -60,15 +60,32 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
         var canReadIncidents = _dbContext.Access.CanReadIncidents;
         if (!canReadIncidents && (incidentIdsToAdd.Count > 0 || incidentIdsToRemove.Count > 0))
             throw new InvalidOperationException("One or more linked incidents were not found.");
-        var primaryIncidentId = canReadIncidents ? request.PrimaryIncidentId : arrest.PrimaryIncidentId;
+
+        // Nor does a reader who may not see the arrest's primary incident (restricted, D17; deleted, D30) end it without
+        // knowing: the arrest shows them none (ArrestDtoMapper, the same read), so "none" from the page keeps it. Choosing
+        // an incident they can see replaces it, and the link to the hidden one stays.
+        var storedPrimaryHidden = canReadIncidents
+            && arrest.PrimaryIncidentId is { } storedPrimaryId
+            && !await _dbContext.IncidentReadModels
+                .AsNoTracking()
+                .WhereVisibleTo(_dbContext.Access)
+                .AnyAsync(i => i.Id == storedPrimaryId, cancellationToken);
+        var keepsPrimary = !canReadIncidents || (storedPrimaryHidden && request.PrimaryIncidentId is null);
+        var primaryIncidentId = keepsPrimary ? arrest.PrimaryIncidentId : request.PrimaryIncidentId;
 
         // Ensure the primary incident is always linked: force it into the add-set
-        // and prevent it from being removed, regardless of what the caller submitted.
+        // and prevent it from being removed, regardless of what the caller submitted. A hidden one that is kept has its
+        // link already, and is not one this user may link.
         if (canReadIncidents && primaryIncidentId.HasValue)
         {
-            incidentIdsToAdd.Add(primaryIncidentId.Value);
+            if (!(storedPrimaryHidden && primaryIncidentId == arrest.PrimaryIncidentId))
+                incidentIdsToAdd.Add(primaryIncidentId.Value);
             incidentIdsToRemove.Remove(primaryIncidentId.Value);
         }
+
+        // Unlinking touches the incident, so each must be one the user can see (roadmap 1.3), as for linking and as
+        // UnlinkArrestFromIncident asks: an incident hidden by a restriction or deleted is not found, linked or not.
+        await IncidentLinkRules.EnsureVisibleAsync(_dbContext, incidentIdsToRemove, cancellationToken);
 
         // Roadmap 1.2: the NIBRS arrestee fields follow this save's person, type and charges.
         var nibrsRefill = await NibrsArresteeRefill.CaptureAsync(_dbContext, arrest, cancellationToken);

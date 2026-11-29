@@ -1,11 +1,14 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Primitives;
+using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Entities;
+using Shared.Infrastructure.Audit;
 
 namespace Shared.Infrastructure.Persistence;
 
@@ -66,6 +69,16 @@ internal static class RecordRestrictionStamper
     private static readonly HashSet<string> RecomputingKeys =
         [ConfigurationKeys.AdultCriminalAge, ConfigurationKeys.JuvenileRestrictionRoles, ConfigurationKeys.AgencyState];
 
+    /// <summary>
+    /// Opening a record for editing is not taking part in it (D20's contributor is someone who changed the report): a
+    /// save that only takes, renews, releases or takes over the record's lock, or opens an amendment with it, writes no
+    /// contributor grant, so whoever pressed Modify and changed nothing does not keep the record once it is restricted.
+    /// The same test the audit uses for "Modified by" (<see cref="AuditInterceptor.IsLockOnlyChange(EntityEntry{AggregateRoot})"/>).
+    /// </summary>
+    private static bool OnlyTakesTheLock(DbContext db, EntityEntry entry, AggregateRoot record) =>
+        entry.State == EntityState.Modified
+        && AuditInterceptor.IsLockOnlyChange(db.Entry(record), static e => e is IncidentAmendmentStartedDomainEvent);
+
     /// <summary>Notes what the pending save touches. Call before the save, while the entries still have their states.</summary>
     public static Touched Collect(DbContext db, bool hasUser)
     {
@@ -77,15 +90,15 @@ internal static class RecordRestrictionStamper
             switch (entry.Entity)
             {
                 case Incident incident:
-                    touched.Add(RestrictableRecordTypes.Incident, incident.Id, hasUser);
+                    touched.Add(RestrictableRecordTypes.Incident, incident.Id, hasUser && !OnlyTakesTheLock(db, entry, incident));
                     if (entry.State == EntityState.Added) touched.Created.Add(incident.Id);
                     break;
                 case Arrest arrest:
-                    touched.Add(RestrictableRecordTypes.Arrest, arrest.Id, hasUser);
+                    touched.Add(RestrictableRecordTypes.Arrest, arrest.Id, hasUser && !OnlyTakesTheLock(db, entry, arrest));
                     if (entry.State == EntityState.Added) touched.Created.Add(arrest.Id);
                     break;
                 case Citation citation:
-                    touched.Add(RestrictableRecordTypes.Citation, citation.Id, hasUser);
+                    touched.Add(RestrictableRecordTypes.Citation, citation.Id, hasUser && !OnlyTakesTheLock(db, entry, citation));
                     if (entry.State == EntityState.Added) touched.Created.Add(citation.Id);
                     break;
                 case IncidentOffender offender:
