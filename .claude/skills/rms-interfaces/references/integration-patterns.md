@@ -47,8 +47,14 @@ environment, which must never call a real outside system.
 
 1. An aggregate changes and raises a domain event. `AppDbContext.SaveChangesAsync`
    writes the event to the outbox in the same transaction as the change.
-2. The outbox processor dispatches the event to handlers, in process and again from
-   the outbox, so handlers must be idempotent.
+2. The save dispatches the event to its handlers in process, in the scope of whoever
+   saved (a signed-in user's queries see that user's agency only), and marks it
+   delivered. The outbox processor, which has no user and sees the whole jurisdiction,
+   delivers only what the save did not finish: an event whose dispatch failed, or one a
+   handler left to it with `DomainEventDelivery.LeaveToOutbox()`. An event can still
+   arrive twice, so handlers must be idempotent, and a new handler is listed in
+   `DomainEventHandlerScopeTests` as doing the same work in either scope or as leaving
+   the event to the outbox (ARCHITECTURE.md, "Outbox + Synchronous Dual Dispatch").
 3. An interface handler decides whether the event matters to its system (is this
    incident type shared? is this agency configured for the interface?) and, if so,
    records an **interface message**: destination, record identifier, record version,

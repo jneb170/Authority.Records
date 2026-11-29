@@ -3,6 +3,8 @@ using MediatR;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Modules.Records.Application;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Names.Commands.CreateName;
@@ -17,6 +19,8 @@ using Modules.Records.Domain.Factories;
 using Modules.Records.Domain.ValueObjects;
 using Shared.Infrastructure.Audit;
 using Shared.Infrastructure.DomainEvents;
+using Shared.Infrastructure.Maintenance;
+using Shared.Infrastructure.Outbox;
 using Shared.Infrastructure.Persistence;
 
 namespace Infrastructure.IntegrationTests.MasterIndices;
@@ -73,6 +77,11 @@ public abstract class MasterIndexHarness : IDisposable
         services.AddSingleton<ICaseAssigneeDirectory>(new NoCaseAssignees()); // OpenCaseCommand needs one
         services.AddSingleton<IMugshotStorageService>(StoredFiles); // the record prints read the agency's logo
         services.AddSingleton<Modules.Records.Application.Release.Copies.IReleaseCopyRenderer>(new Release.TextReleaseCopyRenderer());
+        // The outbox processor's pass, as the host runs it (DeliverOutboxAsync).
+        services.AddSingleton(new DomainEventTypeRegistry(typeof(IDomainEvent).Assembly));
+        services.AddSingleton<IApplicationActivityTracker, ApplicationActivityTracker>();
+        services.AddSingleton<IOptions<ApplicationMaintenanceOptions>>(Options.Create(new ApplicationMaintenanceOptions()));
+        services.AddScoped<DeadLetterQueueWriter>();
 
         Provider = services.BuildServiceProvider();
 
@@ -105,6 +114,30 @@ public abstract class MasterIndexHarness : IDisposable
     {
         using var scope = Provider.CreateScope();
         await scope.ServiceProvider.GetRequiredService<IPublisher>().Publish(notification);
+    }
+
+    /// <summary>
+    /// The outbox processor's next pass: every event a save's own delivery did not finish (it failed, or a handler
+    /// left the event to the outbox) is delivered as the host delivers it, with no signed-in user and so with
+    /// jurisdiction-wide query filters. The acting user is the same afterwards.
+    /// </summary>
+    protected async Task DeliverOutboxAsync()
+    {
+        var (userId, agencyId) = (_actor.UserId, _actor.AgencyId);
+        ActAs(Guid.Empty, Guid.Empty);
+        try
+        {
+            await new OutboxProcessor(
+                Provider,
+                Provider.GetRequiredService<DomainEventTypeRegistry>(),
+                Provider.GetRequiredService<IApplicationActivityTracker>(),
+                Provider.GetRequiredService<IOptions<ApplicationMaintenanceOptions>>(),
+                NullLogger<OutboxProcessor>.Instance).ProcessOutboxMessages(CancellationToken.None);
+        }
+        finally
+        {
+            ActAs(userId, agencyId);
+        }
     }
 
     /// <summary>A context as the acting user. Dispose it.</summary>

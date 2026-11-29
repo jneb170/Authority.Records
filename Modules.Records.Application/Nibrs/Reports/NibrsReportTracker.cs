@@ -1,6 +1,7 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common;
 using Modules.Records.Application.Configurations;
 using Modules.Records.Application.Nibrs.Arrestees;
 using Modules.Records.Domain.Abstractions;
@@ -20,15 +21,21 @@ namespace Modules.Records.Application.Nibrs.Reports;
 /// can change on all of them; an incident's event affects its own report and, through its linked records, the same.
 /// </summary>
 /// <remarks>
-/// <para>Idempotent: it compares fingerprints and never counts events, so the outbox processor's later delivery, a
-/// replay or a rebuild leaves the same result.</para>
-/// <para>Agency-pinned: every event is delivered twice, in the request (whose query filters are the user's agency) and
-/// again by the outbox processor, which runs with no signed-in user and so with jurisdiction-wide filters. Names are
-/// shared across the jurisdiction, so an unpinned read would group another agency's arrest of the same person into
-/// this agency's apprehension. So the tracker takes each record the event names to its own agency (read ignoring
-/// only the soft-delete filter, so a deleted record is placed too) and does all of that agency's work with every
-/// record, link and report row read inside that agency (<see cref="AgencyNibrsSettings.AgencyId"/>), whichever way the
-/// event arrives.</para>
+/// <para>Idempotent: it compares fingerprints and never counts events, so a second delivery by the outbox processor,
+/// a replay or a rebuild leaves the same result.</para>
+/// <para>Agency-pinned: an event is delivered in the request (whose query filters are the user's agency), or by the
+/// outbox processor, which runs with no signed-in user and so with jurisdiction-wide filters. Names are shared across
+/// the jurisdiction, so an unpinned read would group another agency's arrest of the same person into this agency's
+/// apprehension. So the tracker takes each record the event names to its own agency (read ignoring only the
+/// soft-delete filter, so a deleted record is placed too) and does all of that agency's work with every record, link
+/// and report row read inside that agency (<see cref="AgencyNibrsSettings.AgencyId"/>), whichever way the event
+/// arrives.</para>
+/// <para>Another agency's share is the outbox's: a save marks the events its own delivery finished, and the processor
+/// does not deliver those again. In a request the agency filter hides another agency's records and report rows, so
+/// when an event names a record the request cannot place (a merge that moves the person of another agency's arrest;
+/// another agency's arrest linked to this agency's incident), the tracker leaves the event to the outbox
+/// (<see cref="DomainEventDelivery.LeaveToOutbox"/>), and the processor's delivery does that agency's share. No
+/// filter is set aside for it, and no row of one agency is read or written for another.</para>
 /// <para>A deleted record still names its neighbours: a deleted incident's links are read by its id, so the records
 /// linked to it are re-checked (an apprehension that was its arrestee is a Group B report again), and a deleted arrest's
 /// or citation's same-day records of the same person are re-checked (they form an apprehension of their own). It
@@ -101,8 +108,8 @@ public sealed class NibrsReportTracker(IApplicationDbContext db, ITenantProvider
     /// A merge, unmerge or relink moves the person an arrest or citation is grouped by (its apprehension), or the
     /// person of an incident's offender, whom a Segment 9 line's arrest transaction number follows (T-936). The
     /// incident's own events carry the incident only as their aggregate, which the outbox keeps
-    /// (<see cref="DomainEvent.AggregateId"/>), so they are tracked on both deliveries; the record's NIBRS view
-    /// recomputes either way.
+    /// (<see cref="DomainEvent.AggregateId"/>), so they are tracked whichever delivery brings them; the record's NIBRS
+    /// view recomputes either way.
     /// </summary>
     public Task Handle(NameLinkMovedDomainEvent e, CancellationToken ct) => e.RecordType switch
     {
@@ -122,10 +129,6 @@ public sealed class NibrsReportTracker(IApplicationDbContext db, ITenantProvider
 
     private async Task TrackAsync(Guid[]? incidents = null, Guid[]? arrests = null, Guid[]? citations = null, CancellationToken ct = default)
     {
-        // Nothing accepted, nothing to mark: most agencies, and every event before 1.15, stop here.
-        if (!await db.NibrsReportStates.AnyAsync(s => s.Status != NibrsReportStatus.Deleted, ct))
-            return;
-
         var jurisdictionId = tenant.GetJurisdictionId();
         incidents ??= [];
         arrests ??= [];
@@ -145,6 +148,21 @@ public sealed class NibrsReportTracker(IApplicationDbContext db, ITenantProvider
             .Where(c => c.JurisdictionId == jurisdictionId && citations.Contains(c.Id))
             .Select(c => new { c.Id, c.AgencyId })
             .ToListAsync(ct);
+
+        // A record the event names that these reads did not find is another agency's: in a request the agency filter
+        // hides it, and with it every report row of that agency. Its share of the event is the outbox processor's,
+        // whose delivery is jurisdiction-wide; without this the save would mark the event delivered. (Asked before
+        // the check below, which in a request sees this agency's report rows only.)
+        if (incidentAgencies.Count < incidents.Distinct().Count()
+            || arrestAgencies.Count < arrests.Distinct().Count()
+            || citationAgencies.Count < citations.Distinct().Count())
+        {
+            DomainEventDelivery.LeaveToOutbox();
+        }
+
+        // Nothing accepted, nothing to mark: most agencies, and every event before 1.15, stop here.
+        if (!await db.NibrsReportStates.AnyAsync(s => s.Status != NibrsReportStatus.Deleted, ct))
+            return;
 
         var agencies = incidentAgencies.Select(x => x.AgencyId)
             .Concat(arrestAgencies.Select(x => x.AgencyId))

@@ -1,6 +1,7 @@
 using Modules.Records.Application.Locations.Commands.CreateLocation;
 using Modules.Records.Application.Locations.DomainEventHandlers;
 using Modules.Records.Application.ReadModels;
+using Modules.Records.Application.Tests.ReadModels;
 using Modules.Records.Application.Tests.Infrastructure;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common.Implementations;
@@ -189,7 +190,7 @@ public sealed class CreateLocationHandlerTests
         var stateId = Guid.NewGuid();
 
         // Seed the read model
-        var readModel = LocationReadModel.Create(
+        var readModel = ReadModelRows.Location(
             location.Id, 1, TestJurisdictionId,
             null, null, "Old St", null, null, "Old City",
             null, null, null, null, null, null, null, null,
@@ -232,7 +233,7 @@ public sealed class CreateLocationHandlerTests
         await db.SaveChangesAsync(CancellationToken.None);
         var locationId     = location.Id;
 
-        var readModel = LocationReadModel.Create(
+        var readModel = ReadModelRows.Location(
             locationId, 1, TestJurisdictionId,
             null, null, "Elm St", null, null, "Capital",
             null, null, null, null, null, null, null, null,

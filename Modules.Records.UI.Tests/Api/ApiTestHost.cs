@@ -405,6 +405,40 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         return Guid.Parse((string)(await command.ExecuteScalarAsync())!);
     }
 
+    /// <summary>
+    /// Leaves a name's read-model row behind its record, as a save whose projection has not run yet does (its
+    /// immediate dispatch failed, or has not finished): the name gets a new last name and a new content version
+    /// straight in its table, with no event and no projection.
+    /// </summary>
+    /// <returns>The name's new content version.</returns>
+    public async Task<Guid> SaveNameWithoutProjectingAsync(Guid nameId, string lastName)
+    {
+        var version = Guid.NewGuid();
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE Names SET LastOrBusinessName = $name, ContentVersion = $version WHERE upper(Id) = upper($id)";
+        command.Parameters.AddWithValue("$name", lastName);
+        command.Parameters.AddWithValue("$version", version.ToString().ToUpperInvariant());
+        command.Parameters.AddWithValue("$id", nameId.ToString());
+        if (await command.ExecuteNonQueryAsync() != 1)
+            throw new InvalidOperationException($"Name {nameId} was not found.");
+        return version;
+    }
+
+    /// <summary>Makes a name's read-model row one from before rows stored the content version (an empty version).</summary>
+    public async Task ClearNameRowVersionAsync(Guid nameId)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE NameReadModels SET ContentVersion = $empty WHERE upper(Id) = upper($id)";
+        command.Parameters.AddWithValue("$empty", Guid.Empty.ToString().ToUpperInvariant());
+        command.Parameters.AddWithValue("$id", nameId.ToString());
+        if (await command.ExecuteNonQueryAsync() != 1)
+            throw new InvalidOperationException($"The read-model row of name {nameId} was not found.");
+    }
+
     /// <summary>Test check only: the SSN a name stores, which no answer carries in full.</summary>
     public async Task<string?> StoredNameSsnAsync(Guid nameId)
     {
