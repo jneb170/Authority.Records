@@ -3,6 +3,7 @@ using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Cases;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Names.Merging;
 using Modules.Records.Application.Nibrs.Arrestees;
@@ -63,6 +64,13 @@ public sealed record IncidentNibrsDto(
 /// <param name="UsesCargoTheft">An offense on the incident is one DE 2A applies to, and the agency reports it.</param>
 /// <param name="ExceptionalClearance">A to E, or null for N = Not Applicable.</param>
 /// <param name="ClearedByArrest">The incident has a reported arrestee, which clears it (not stored: derived, as the FBI derives it).</param>
+/// <param name="ClearanceSetRefusal">
+/// For a holder of <c>incident.clear</c>, why the incident's case refuses setting the exceptional clearance directly (the
+/// case is still open, or the reader is its investigator without self-approval), or null when it does not; null for
+/// everyone else. Only the case's rules: the command also refuses a voided, archived or deleted incident (see the
+/// incident's status), one another user holds the lock on, and a date on or after an arrest the incident reports.
+/// </param>
+/// <param name="ClearanceRemoveRefusal">The same for removing the exceptional clearance, while one is set.</param>
 public sealed record IncidentNibrsAdministrativeDto(
     string? Ori,
     string StateCode,
@@ -71,7 +79,9 @@ public sealed record IncidentNibrsAdministrativeDto(
     bool? CargoTheft,
     string? ExceptionalClearance,
     DateOnly? ExceptionalClearanceDate,
-    bool ClearedByArrest = false)
+    bool ClearedByArrest = false,
+    string? ClearanceSetRefusal = null,
+    string? ClearanceRemoveRefusal = null)
 {
     public string? ExceptionalClearanceLabel =>
         ExceptionalClearance is null ? null : NibrsCodes.ClearedExceptionally.Describe(ExceptionalClearance);
@@ -202,6 +212,20 @@ public sealed class GetIncidentNibrsHandler(IApplicationDbContext db, ITenantPro
             incident.ExceptionalClearance,
             incident.ExceptionalClearanceDate,
             ClearedByArrest: offenses.Count > 0 && context.ArresteeList.Count > 0);
+        // Told only to a holder of incident.clear, who would hear the same refusal from the command.
+        if (reader.HasPermission(Permissions.IncidentClear))
+        {
+            var userId = tenant.GetUserId();
+            var set = await CaseClearance.CheckDirectChangeAsync(db, incident, userId, removing: false, cancellationToken);
+            var remove = incident.ExceptionalClearance is null
+                ? null
+                : await CaseClearance.CheckDirectChangeAsync(db, incident, userId, removing: true, cancellationToken);
+            administrative = administrative with
+            {
+                ClearanceSetRefusal = set.Refusal?.Message,
+                ClearanceRemoveRefusal = remove?.Refusal?.Message,
+            };
+        }
 
         IncidentNibrsTexasDto? texas = null;
         if (context.State.HasTexasNibrsAddendum)

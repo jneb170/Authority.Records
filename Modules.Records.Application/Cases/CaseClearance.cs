@@ -46,30 +46,43 @@ internal static class CaseClearance
     public static async Task<bool> EnsureDirectChangeAllowedAsync(
         IApplicationDbContext db, Incident incident, Guid userId, bool removing, CancellationToken cancellationToken)
     {
+        var check = await CheckDirectChangeAsync(db, incident, userId, removing, cancellationToken);
+        if (check.Refusal is { } refusal)
+            throw refusal;
+        return check.SelfApproved;
+    }
+
+    /// <summary>
+    /// The rule of <see cref="EnsureDirectChangeAllowedAsync"/> without throwing, so the incident's NIBRS view tells a
+    /// holder of <see cref="Permissions.IncidentClear"/> beforehand that a change would be refused, and why.
+    /// </summary>
+    public static async Task<DirectClearanceCheck> CheckDirectChangeAsync(
+        IApplicationDbContext db, Incident incident, Guid userId, bool removing, CancellationToken cancellationToken)
+    {
         var caseRecord = await db.Cases.AsNoTracking()
             .Where(c => c.IncidentId == incident.Id)
             .Select(c => new { c.Status, c.PrimaryInvestigatorUserId })
             .FirstOrDefaultAsync(cancellationToken);
         if (caseRecord is null)
-            return false;
+            return DirectClearanceCheck.Allowed;
 
         if (!removing && caseRecord.Status != CaseStatus.Closed)
         {
-            throw new DomainException("nibrs.clearance.case-open",
+            return new DirectClearanceCheck(new DomainException("nibrs.clearance.case-open",
                 $"Incident {incident.IncidentNum} has a case that is still open. Clear it exceptionally by closing the case as "
-                + "\"Cleared by exceptional means\".");
+                + "\"Cleared by exceptional means\"."), SelfApproved: false);
         }
 
         if (caseRecord.PrimaryInvestigatorUserId != userId)
-            return false;
+            return DirectClearanceCheck.Allowed;
 
         if (!await CaseCommandSupport.AllowsSelfApprovalAsync(db, incident.AgencyId, cancellationToken))
         {
-            throw new DomainException("nibrs.clearance.own-case",
-                "You are the investigator on this incident's case, so someone else changes its exceptional clearance.");
+            return new DirectClearanceCheck(new DomainException("nibrs.clearance.own-case",
+                "You are the investigator on this incident's case, so someone else changes its exceptional clearance."), SelfApproved: false);
         }
 
-        return true;
+        return new DirectClearanceCheck(Refusal: null, SelfApproved: true);
     }
 
     /// <summary>The clearance to record with the closure, or null for any other disposition.</summary>
@@ -90,16 +103,21 @@ internal static class CaseClearance
     }
 
     /// <summary>
-    /// Refuses a clearance dated after the agency's today when the investigator asks for closure, the
-    /// rule the incident applies on approval (DE 5, error 105), so a request is not accepted that no
-    /// approver could approve.
+    /// When the investigator asks for closure with a clearance, refuses what the incident would refuse on approval: an
+    /// incident that is deleted, voided or archived, a clearance dated after the agency's today (DE 5, error 105), or
+    /// one dated on or after an arrest the incident reports (071). So a request is not accepted that no approver could
+    /// approve.
     /// </summary>
-    public static async Task EnsureDateNotInFutureAsync(
+    public static async Task EnsureRequestMayBeApprovedAsync(
         IApplicationDbContext db,
         Case caseRecord,
         CaseExceptionalClearance clearance,
         CancellationToken cancellationToken)
     {
+        var incident = await db.Incidents.AsNoTracking().FirstOrDefaultAsync(i => i.Id == caseRecord.IncidentId, cancellationToken)
+                       ?? throw new InvalidOperationException("The case's incident was not found, so it can't be cleared.");
+        incident.EnsureClearanceMayChange();
+
         var settings = await AgencyNibrsSettings.GetAsync(db, caseRecord.AgencyId, cancellationToken);
         if (clearance.Date > settings.Today(DateTime.UtcNow))
         {
@@ -193,4 +211,12 @@ internal static class CaseClearanceValidation
             .WithName("ExceptionalClearance.ConditionsConfirmed")
             .WithMessage("Confirm all four conditions for an exceptional clearance.");
     }
+}
+
+/// <summary>Whether a direct change of an incident's exceptional clearance is allowed (<see cref="CaseClearance.CheckDirectChangeAsync"/>).</summary>
+/// <param name="Refusal">The refusal the command would throw, or null when the change is allowed.</param>
+/// <param name="SelfApproved">The case's own investigator makes the change because the agency allows self-approval.</param>
+internal sealed record DirectClearanceCheck(DomainException? Refusal, bool SelfApproved)
+{
+    public static DirectClearanceCheck Allowed { get; } = new(Refusal: null, SelfApproved: false);
 }
