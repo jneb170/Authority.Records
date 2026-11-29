@@ -492,6 +492,12 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
           </section>
         )}
 
+        {incidentId && !can.incidents && (
+          <StatusMessage kind="info">
+            Your role cannot read incidents, so this citation is not linked to the incident you came from. Link it from
+            the incident, or ask someone who can.
+          </StatusMessage>
+        )}
         {can.incidents && (
           <section className={styles.card} aria-labelledby={`${formId}-sec-incidents`}>
             <h2 id={`${formId}-sec-incidents`} className={styles.cardTitle}>

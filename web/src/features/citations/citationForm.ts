@@ -235,17 +235,17 @@ export function toUpdateCitationRequest(
     refreshAtTimeOfName: false,
     violationFlags: null,
     officerProfile: officer
-      ? {
+      ? ({
           sourceNameId: officer.sourceNameId ?? null,
           sourceNameRecordNumber: officer.sourceNameRecordNumber ?? null,
           officerName: officer.officerName,
           title: officer.title ?? null,
           badgeOrIdentifier: officer.badgeOrIdentifier ?? null,
           unitNumber: officer.unitNumber ?? null,
-        }
+        } satisfies Required<NonNullable<UpdateCitationRequest['officerProfile']>>)
       : null,
     vehicle: vehicle
-      ? {
+      ? ({
           plateNumber: vehicle.plateNumber ?? null,
           plateStateId: vehicle.plateStateId ?? null,
           plateYear: vehicle.plateYear ?? null,
@@ -255,10 +255,10 @@ export function toUpdateCitationRequest(
           color: vehicle.color ?? null,
           isCommercial: vehicle.isCommercial ?? false,
           carriesHazardousMaterial: vehicle.carriesHazardousMaterial ?? false,
-        }
+        } satisfies Required<NonNullable<UpdateCitationRequest['vehicle']>>)
       : null,
     offenseDetails: offense
-      ? {
+      ? ({
           violationSourceTypeId: offense.violationSourceTypeId ?? null,
           violationSection: offense.violationSection ?? null,
           violationGroupId: offense.violationGroupId ?? null,
@@ -278,9 +278,14 @@ export function toUpdateCitationRequest(
           defendantSignatureText: offense.defendantSignatureText ?? null,
           receiptNumber: offense.receiptNumber ?? null,
           acceptedBondNotes: offense.acceptedBondNotes ?? null,
-        }
+        } satisfies Required<NonNullable<UpdateCitationRequest['offenseDetails']>>)
       : null,
-    texasDetails: state ? { docketNumber: state.docketNumber ?? null, pageNumber: state.pageNumber ?? null } : null,
+    texasDetails: state
+      ? ({
+          docketNumber: state.docketNumber ?? null,
+          pageNumber: state.pageNumber ?? null,
+        } satisfies Required<NonNullable<UpdateCitationRequest['texasDetails']>>)
+      : null,
     incidentIdsToAdd: [],
     incidentIdsToRemove: [],
     chargeIdsToAdd: [],

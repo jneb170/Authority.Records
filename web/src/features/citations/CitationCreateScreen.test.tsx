@@ -57,7 +57,7 @@ vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
   postCitation: (body: unknown) => {
     posted.push(body);
-    return Promise.resolve(postAnswer);
+    return postAnswer instanceof Error ? Promise.reject(postAnswer) : Promise.resolve(postAnswer);
   },
 }));
 
@@ -160,6 +160,34 @@ describe('a new citation', () => {
     mount('iiii0000-0000-4000-8000-000000000001');
     expect(await screen.findByText('Not linked to the incident you came from')).toBeInTheDocument();
     expect(screen.getByText('Not linked to an incident yet.')).toBeInTheDocument();
+  });
+
+  it('starts another with the issue date kept and the description cleared', async () => {
+    mount();
+    const when = screen.getByLabelText(/Issue date and time/);
+    await userEvent.clear(when);
+    await userEvent.type(when, '2026-11-20T08:15');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Description' }), 'First one');
+    await userEvent.click(screen.getByRole('button', { name: 'Create and start another' }));
+    expect(await screen.findByText('Citation #40009 created.')).toBeInTheDocument();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(screen.getByLabelText(/Issue date and time/)).toHaveValue('2026-11-20T08:15');
+    expect(screen.getByRole('textbox', { name: 'Description' })).toHaveValue('');
+  });
+
+  it('never sends a create again when the server did not answer', async () => {
+    postAnswer = new Error('Network down');
+    mount();
+    await create();
+    expect(await screen.findByText('We could not tell whether the citation was created')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Create the citation/ })).toBeDisabled();
+    expect(posted).toHaveLength(1);
+  });
+
+  it('says the incident is not linked when the role cannot read incidents', () => {
+    user = { userId: 'me', permissions: ['citation.read', 'citation.write', 'picklist.read'] };
+    mount('iiii0000-0000-4000-8000-000000000001');
+    expect(screen.getByText(/so this citation is not linked to the incident you came from/)).toBeInTheDocument();
   });
 
   it('says so to a role that cannot create citations', () => {

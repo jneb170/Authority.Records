@@ -102,7 +102,7 @@ From #296. Paths are under `/api/v1`. Reads need `citation.read`; create, save, 
 | List | `GET /citations` (`issuedFrom`, `issuedTo`, `isIssued`, `needsCorrection`, `sort` = num, citationnum, description, issuedate or issued, `descending`, `page`, `pageSize`) | `PagedResult<CitationDto>` |
 | Search | `POST /citations/search` | The same, with `descriptionContains` in the body: typed text never goes in a URL |
 | Read | `GET /citations/{id}`, `GET /citations/by-number/{n}` | |
-| Create | `POST /citations` (`issueDate` required; `description`, `incidentRecordNumbers`, `citationNum`, `entryTimeZoneId`, `issueDateChoice`, `issueTimeUnknown`) | 201 with the record, or only `{ recordNumber }` for a role that may create but not read |
+| Create | `POST /citations` (`issueDate` required; `description`, `incidentRecordNumbers`, `citationNum`, `entryTimeZoneId`, `issueDateChoice`, `issueTimeUnknown`, and since #382 `defendantNameId`, `locationId`, `courtId`, `chargeIds`) | 201 with the record, or only `{ recordNumber }` for a role that may create but not read |
 | Save | `PUT /citations/{id}` (`UpdateCitationRequest`) | Replaces every field it carries: a field left out is cleared (`violationFlags` left out is kept). Incident and charge adds and removes. `expectedVersion`. A draft nobody holds saves without the lock; an issued citation only under the caller's lock |
 | Issue | `POST /citations/{id}/issue` | Needs the caller's lock (409 `record.lock.required`); cannot be undone; 422 `citation.issue.incomplete` with `problems` |
 | Issue check | `GET /citations/{id}/issue-check` | `{ problems, warnings }`, each `{ code, message }` |
@@ -166,9 +166,9 @@ default.
   (truncated, the full text in its title); issue date as it came, in the agency's 12- or 24-hour format, with
   `issuedAtZone`, or the date and "time unknown"; Issued or Pending (`StatusBadge`); lock (`LockBadge`, with the
   holder's name from `/users/display-names`).
-- **"Needs correction"** is a filter, not a badge: the DTO does not say which issued citations lack an element (see
-  [API gaps](#api-gaps)), so under Any an issued citation reads "Issued", and the filter's description says "Issued
-  citations that lack something a citation must carry". With the filter on, each row carries "Needs correction".
+- **"Needs correction"** is both a filter and, since #382 (`needsCorrection` on `CitationDto`), a flag on every row
+  and on the record of an issued citation that lacks an element. The filter's description says "Issued citations that
+  lack something a citation must carry".
 - **Sort:** num, citation #, description, issue date, issued. Rows link to `/app/citations/{id}`.
 - **"New citation"** shows for `citation.write`, as does the New hotkey (from PR 6; before that it links to the
   classic create page).
@@ -304,7 +304,7 @@ citations have no primary incident), charges (citation-eligible, searched as in 
 - **`?incident=<id>`** is read with `GET /incidents/{id}` (needs `incident.read`) to get its record number, which the
   create takes; without `incident.read`, or when it cannot be read, the incident is not preselected and the form
   says so.
-- **Before anything is sent**, the whole form, including what the second step saves, passes its Zod rules, among
+- **Before anything is sent**, the whole form passes its Zod rules, among
   them the court where `/picklists/Court/setting` requires it, so a citation is not created only for the save after
   it to be refused on a rule the form could have checked.
 - **The create takes everything the form holds** (#382: `defendantNameId`, `locationId`, `courtId`, `chargeIds`, with

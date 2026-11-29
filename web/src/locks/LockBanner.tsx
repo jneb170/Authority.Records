@@ -319,7 +319,7 @@ export function LockBanner({
           title="Your lock lapsed"
           actions={
             <>
-              {modify('Modify again')}
+              {modify(modifyLabel === 'Modify' ? 'Modify again' : modifyLabel)}
               {showNewest}
             </>
           }
@@ -335,7 +335,7 @@ export function LockBanner({
           action="You no longer hold the lock"
           actions={
             <>
-              {modify('Modify again')}
+              {modify(modifyLabel === 'Modify' ? 'Modify again' : modifyLabel)}
               {showNewest}
             </>
           }

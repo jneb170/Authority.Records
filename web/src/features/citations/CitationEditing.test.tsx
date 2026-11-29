@@ -245,6 +245,27 @@ describe('editing a citation', () => {
     expect(screen.getByRole('button', { name: 'Show the newest version' })).toBeInTheDocument();
   });
 
+  it('takes the lock with the Modify key on a pending citation (the control for the issued case)', async () => {
+    mount();
+    await screen.findByRole('button', { name: /^Modify/ });
+    fireEvent.keyDown(document.body, { key: 'F2' });
+    await screen.findByText(/You are editing/);
+    expect(acquired).toBe(1);
+  });
+
+  it('asks before releasing with unsaved changes, and keeps editing on Cancel', async () => {
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /^Modify/ }));
+    await screen.findByText(/You are editing/);
+    await userEvent.type(screen.getByRole('textbox', { name: 'Description' }), ' again');
+    await userEvent.click(screen.getByRole('button', { name: /^Release/ }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Release without saving?' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByText(/You are editing/)).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Description' })).toHaveValue('Speeding again');
+    expect(saved).toHaveLength(0);
+  });
+
   it('offers no Modify or correction without citation.write', async () => {
     user = { userId: 'me', permissions: ['citation.read', 'picklist.read'] };
     mount();
