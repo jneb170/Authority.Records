@@ -549,6 +549,39 @@ public sealed class NibrsReportStatusFlowTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task A_juvenile_arrests_report_is_listed_and_deleted_only_by_a_reader_who_may_see_the_arrest()
+    {
+        // The ruling lifts only the deleted-record rule for the state's deletion: a restriction on the source still
+        // hides its report (roadmap 1.3, D17), in the queue and from the deletion alike.
+        var child = await CreateNameAsync("Diaz", "Leo", ArrestedAt.AddYears(-15));
+        var arrestId = await DisorderlyConductArrestAsync(child);
+        await AcceptArrestAsync(arrestId);
+        await using (var db = CreateDb())
+        {
+            Assert.True(await db.RestrictedRecords.AnyAsync(r => r.RecordId == arrestId));
+            await db.Arrests.Where(a => a.Id == arrestId).ExecuteUpdateAsync(u => u.SetProperty(a => a.IsDeleted, true));
+        }
+        await Publish(new ArrestSoftDeletedDomainEvent(arrestId, UserA));
+        Assert.Equal(NibrsReportStatus.DeletionNeeded, (await StoredAsync(NibrsReportSourceKind.Arrest, arrestId))!.Status);
+
+        // A clerk who reads arrests and reports to the state, but does not qualify for juvenile records and took no part.
+        ActAs(UserB, AgencyA);
+        ActWith(Holding(Permissions.NibrsReport, Permissions.ArrestRead));
+        Assert.DoesNotContain((await Send(new GetNibrsWorkQueueQuery())).Items, i => i.SourceId == arrestId);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Send(new RecordNibrsDeletionCommand(NibrsReportSourceKind.Arrest, arrestId, AcceptedOn.AddDays(1))));
+
+        // One who qualifies sees it in the queue and records the deletion, without any delete permission.
+        ActWith(Holding(Permissions.NibrsReport, Permissions.ArrestRead, Permissions.RestrictedJuvenile));
+        Assert.Contains((await Send(new GetNibrsWorkQueueQuery())).Items, i => i.SourceId == arrestId);
+        var deleted = await Send(new RecordNibrsDeletionCommand(NibrsReportSourceKind.Arrest, arrestId, AcceptedOn.AddDays(1)));
+        ActAs(UserA, AgencyA);
+        ActWith(null);
+
+        Assert.Equal(NibrsReportStatus.Deleted, deleted.Status);
+    }
+
+    [Fact]
     public async Task Two_first_acceptances_at_once_are_a_conflict_not_a_server_error()
     {
         var incidentId = await OpenRobberyAsync();

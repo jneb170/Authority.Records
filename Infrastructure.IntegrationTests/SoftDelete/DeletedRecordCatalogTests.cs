@@ -104,6 +104,17 @@ public sealed class DeletedRecordCatalogTests
         Assert.True(access.CanSeeDeletedIncidents);
     }
 
+    [Fact]
+    public void A_nibrs_report_state_is_not_part_of_its_source()
+    {
+        // The ruling of 2026-11-29: the state must be asked to delete the report of a deleted record, so the report
+        // outlives its source in the NIBRS queue. Were it part of its source it would be hidden with it.
+        var entry = DeletedRecordCatalog.Find("NibrsReportState");
+        Assert.NotNull(entry);
+        Assert.NotEqual(DeletedRecordCatalog.Kind.PartOf, entry.Kind);
+        Assert.Null(entry.PartOf);
+    }
+
     private static bool SeesDeleted(RecordAccess access, string type) => type switch
     {
         "Incident" => access.CanSeeDeletedIncidents,
