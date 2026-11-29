@@ -29,54 +29,16 @@ public sealed class LocationReadModel
     public DateTime CreatedAtUtc { get; private set; }
     public DateTime UpdatedAtUtc { get; private set; }
 
-    private LocationReadModel() { } // EF Core materialization
+    /// <summary>
+    /// The location's content version when this row was copied from it (<c>LocationReadModelSync</c>). An
+    /// answer built from the row carries it, and <c>RecordVersionBehavior</c> checks it against the record's: a row
+    /// left behind is told by its older version, and a save made from its content is refused rather than written
+    /// over the newer save. Empty on a row written before the column
+    /// existed, until the location's next event (the read-model rebuild does not write locations).
+    /// </summary>
+    public Guid ContentVersion { get; private set; }
 
-    public static LocationReadModel Create(
-        Guid id,
-        long recordNumber,
-        Guid jurisdictionId,
-        string? streetNumber,
-        Guid? preDirectionId,
-        string streetAddress,
-        Guid? streetTypeId,
-        Guid? postDirectionId,
-        string city,
-        Guid? stateId,
-        Guid? countryId,
-        string? zip,
-        string? aptSuite,
-        string? coordinates,
-        string? commonPlaceName,
-        string? comments,
-        string? address,
-        DateTime createdAtUtc,
-        Guid createdBy)
-    {
-        return new LocationReadModel
-        {
-            Id             = id,
-            RecordNumber   = recordNumber,
-            JurisdictionId = jurisdictionId,
-            StreetNumber   = streetNumber,
-            PreDirectionId = preDirectionId,
-            StreetAddress  = streetAddress,
-            StreetTypeId   = streetTypeId,
-            PostDirectionId = postDirectionId,
-            City           = city,
-            StateId        = stateId,
-            CountryId      = countryId,
-            Zip            = zip,
-            AptSuite       = aptSuite,
-            Coordinates    = coordinates,
-            CommonPlaceName = commonPlaceName,
-            Comments       = comments,
-            Address        = address,
-            IsLocked       = false,
-            CreatedBy      = createdBy,
-            CreatedAtUtc   = createdAtUtc,
-            UpdatedAtUtc   = createdAtUtc,
-        };
-    }
+    private LocationReadModel() { } // EF Core materialization
 
     /// <summary>
     /// The row for <paramref name="location"/> as it stands now. This and <see cref="Refresh"/> are the one mapping
@@ -117,56 +79,12 @@ public sealed class LocationReadModel
         ModifiedBy      = RecordEdits.LastEditedBy(location);
         CreatedAtUtc    = location.CreatedAt;
         UpdatedAtUtc    = location.ModifiedAt ?? location.CreatedAt;
-    }
-
-    public void ApplyDetailsChanged(
-        string? streetNumber,
-        Guid? preDirectionId,
-        string streetAddress,
-        Guid? streetTypeId,
-        Guid? postDirectionId,
-        string city,
-        Guid? stateId,
-        Guid? countryId,
-        string? zip,
-        string? aptSuite,
-        string? coordinates,
-        string? commonPlaceName,
-        string? comments,
-        string? address)
-    {
-        StreetNumber    = streetNumber;
-        PreDirectionId  = preDirectionId;
-        StreetAddress   = streetAddress;
-        StreetTypeId    = streetTypeId;
-        PostDirectionId = postDirectionId;
-        City            = city;
-        StateId         = stateId;
-        CountryId       = countryId;
-        Zip             = zip;
-        AptSuite        = aptSuite;
-        Coordinates     = coordinates;
-        CommonPlaceName = commonPlaceName;
-        Comments        = comments;
-        Address         = address;
-        UpdatedAtUtc    = DateTime.UtcNow;
-    }
-
-    public void ApplyLockAcquired(Guid userId)
-    {
-        IsLocked       = true;
-        LockedByUserId = userId;
-    }
-
-    public void ApplyModifiedAudit(Guid? modifiedBy, DateTime? modifiedAt, DateTime? createdAtFallback = null)
-    {
-        ModifiedBy   = modifiedBy;
-        UpdatedAtUtc = modifiedAt ?? createdAtFallback ?? UpdatedAtUtc;
+        ContentVersion = location.ContentVersion;
     }
 
     public LocationDto ToDto() => new(
         Id, RecordNumber, JurisdictionId,
         StreetNumber, PreDirectionId, StreetAddress, StreetTypeId, PostDirectionId,
         City, StateId, CountryId, Zip, AptSuite, Coordinates, CommonPlaceName, Comments,
-        Address, IsLocked, LockedByUserId, CreatedBy, ModifiedBy, CreatedAtUtc, UpdatedAtUtc);
+        Address, IsLocked, LockedByUserId, CreatedBy, ModifiedBy, CreatedAtUtc, UpdatedAtUtc) { Version = ContentVersion };
 }

@@ -1,0 +1,560 @@
+@using Microsoft.JSInterop
+@using Modules.Records.Application.Nibrs.Arrestees
+@using Modules.Records.Domain.Common
+@using Modules.Records.Domain.Common.Nibrs
+@using Modules.Records.UI.Helpers
+@using Modules.Records.UI.Services
+@inject IArrestNibrsService NibrsService
+
+@*
+    An arrest's or citation's NIBRS arrestee data (roadmap 1.2 PR 8), shared by both pages: how the apprehension is
+    reported (an Arrestee Segment on its linked incidents, its own Group B Arrest Report, not yet, or not at all), DE 41 to
+    DE 52, the other records of the apprehension, the linked incidents with the "report as arrestee" switch, the findings,
+    and the Group B report status. Blank fields take the record's suggestions when saved. The commands check everything;
+    this only asks.
+*@
+<div class="card mb-3" id="nibrs-section" data-testid="arrest-nibrs-section">
+    <div class="card-body">
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+            <h5 class="card-title mb-0"><i class="bi bi-clipboard-data me-1" aria-hidden="true"></i>NIBRS reporting</h5>
+            @if (_data is { } d && d.ErrorCount > 0)
+            {
+                <span class="badge text-bg-danger">@d.ErrorCount to fix</span>
+            }
+        </div>
+
+        @if (_error is not null)
+        {
+            <div class="alert alert-danger py-2 small" role="alert" data-testid="arrest-nibrs-error">@_error</div>
+        }
+
+        @if (_data is null)
+        {
+            @if (_error is null)
+            {
+                <div class="text-muted small">Loading…</div>
+            }
+        }
+        else
+        {
+            <div class="small mb-2" data-testid="arrest-nibrs-report-kind">@ReportKindText(_data)</div>
+
+            @if (_data.TransactionNumber is not null || _data.ArrestDate is not null)
+            {
+                <div class="small mb-2" data-testid="arrest-nibrs-transaction">
+                    @if (_data.TransactionNumber is { } number)
+                    {
+                        <span>Transaction number (DE 41): <span class="font-monospace">@number</span></span>
+                    }
+                    @if (_data.ArrestDate is { } date)
+                    {
+                        <span> · Arrest date (DE 42): @date.ToString("yyyy-MM-dd")</span>
+                    }
+                    @if (_data.IsPrimary == false)
+                    {
+                        <div class="text-muted">Another record of this apprehension supplies DE 41 to DE 52; this one's fields are not reported.</div>
+                    }
+                </div>
+            }
+
+            @if (_form is null)
+            {
+                <dl class="row small mb-2" data-testid="arrest-nibrs-fields">
+                    @if (Kind == NibrsArrestSourceKind.Arrest)
+                    {
+                        <dt class="col-sm-4">Type of arrest (DE 43)</dt>
+                        <dd class="col-sm-8">@Value(NibrsArrestTypes.All, _data.Details.TypeOfArrest, _data.Suggestions.TypeOfArrest)</dd>
+                    }
+                    else
+                    {
+                        <dt class="col-sm-4">Type of arrest (DE 43)</dt>
+                        <dd class="col-sm-8">S = Summoned/Cited</dd>
+                    }
+                    <dt class="col-sm-4">Arrest offense (DE 45)</dt>
+                    <dd class="col-sm-8">@OffenseValue(_data.Details.ArrestOffenseCode, _data.Suggestions.ArrestOffenseCode)</dd>
+                    <dt class="col-sm-4">Armed with (DE 46)</dt>
+                    <dd class="col-sm-8">@(_data.Details.ArmedWith.Count == 0 ? "—" : string.Join(", ", _data.Details.ArmedWith.Select(Weapon)))</dd>
+                    <dt class="col-sm-4">Age, sex, race, ethnicity (DE 47 to 50)</dt>
+                    <dd class="col-sm-8">@PersonText(_data.Details.Age, _data.Details.Sex, _data.Details.Race, _data.Details.Ethnicity, _data.Suggestions)</dd>
+                    <dt class="col-sm-4">Resident status (DE 51)</dt>
+                    <dd class="col-sm-8">@(NibrsCodes.ArresteeResidentStatus.MeaningOf(_data.Details.ResidentStatus) ?? "—")</dd>
+                    @if (_data.Details.IsJuvenile || _data.Details.JuvenileDisposition is not null)
+                    {
+                        <dt class="col-sm-4">Disposition under 18 (DE 52)</dt>
+                        <dd class="col-sm-8">@(NibrsCodes.JuvenileDisposition.MeaningOf(_data.Details.JuvenileDisposition) ?? "—")</dd>
+                    }
+                </dl>
+                @if (CanModify)
+                {
+                    <button @ref="_editButton" type="button" class="btn btn-sm btn-outline-primary mb-2" disabled="@_busy" @onclick="StartEdit">
+                        <i class="bi bi-pencil me-1" aria-hidden="true"></i>Edit NIBRS fields
+                    </button>
+                }
+            }
+            else
+            {
+                @FormBlock(_form)
+            }
+
+            @if (_data.Records.Count > 1)
+            {
+                <div class="small mb-2" data-testid="arrest-nibrs-apprehension">
+                    <span class="fw-semibold">The same apprehension:</span>
+                    @foreach (var record in _data.Records.Where(r => r.Id != RecordId))
+                    {
+                        <a class="ms-2" href="@RecordHref(record)">@(record.Kind == NibrsArrestSourceKind.Arrest ? "Arrest" : "Citation") @record.Number</a>
+                    }
+                </div>
+            }
+
+            @if (_data.Incidents.Count > 0)
+            {
+                <h6 class="mt-3 mb-1 small text-uppercase text-muted">Linked incidents</h6>
+                <ul class="list-unstyled mb-2" data-testid="arrest-nibrs-incidents">
+                    @foreach (var incident in _data.Incidents)
+                    {
+                        var switchId = $"arrest-nibrs-report-{incident.IncidentId}";
+                        <li class="d-flex flex-wrap gap-2 align-items-center small border-bottom py-1">
+                            @if (incident.CanOpen && incident.IncidentRecordNumber is { } recordNumber)
+                            {
+                                <a href="incidents/@recordNumber">Incident @incident.IncidentNum</a>
+                            }
+                            else
+                            {
+                                <span class="text-muted">An incident you cannot open</span>
+                            }
+                            @if (incident.SequenceLabel is { } sequence)
+                            {
+                                <span>Arrestee @sequence (DE 44: @(NibrsCodes.MultipleArresteeSegments.MeaningOf(incident.MultipleArresteeIndicator) ?? incident.MultipleArresteeIndicator))</span>
+                            }
+                            else if (incident.CanOpen && !incident.ReportsGroupA)
+                            {
+                                <span class="text-muted">reports no Group A offense yet</span>
+                            }
+                            @if (CanModify && incident.CanOpen && incident.IncidentId is { } incidentId)
+                            {
+                                <div class="form-check form-switch ms-auto mb-0">
+                                    @* Re-created after each answer (the key), so a refused change shows the stored value again. *@
+                                    <input @key="(incidentId, _switchRenderKey)" id="@switchId" type="checkbox" role="switch" class="form-check-input"
+                                           disabled="@(_form is not null)" aria-describedby="@($"{switchId}-incident")"
+                                           checked="@incident.ReportAsArrestee" @onchange="e => SetReportingAsync(incidentId, e.Value is true)" />
+                                    <label class="form-check-label" for="@switchId">Reported as its arrestee</label>
+                                    <span id="@($"{switchId}-incident")" class="visually-hidden">Incident @incident.IncidentNum</span>
+                                </div>
+                            }
+                            else
+                            {
+                                <span class="ms-auto">@(incident.ReportAsArrestee ? "Reported as its arrestee" : "Not reported as its arrestee")</span>
+                            }
+                        </li>
+                    }
+                </ul>
+            }
+
+            @if (_data.Findings.Count > 0)
+            {
+                <h6 class="mt-3 mb-1 small text-uppercase text-muted">NIBRS check</h6>
+                <ul class="list-unstyled mb-0" data-testid="arrest-nibrs-findings">
+                    @foreach (var f in _data.Findings)
+                    {
+                        var error = f.Severity == NibrsFindingSeverity.Error;
+                        <li class="d-flex gap-2 small py-1 border-bottom">
+                            <i class="bi @(error ? "bi-x-circle-fill text-danger" : "bi-exclamation-triangle-fill text-warning") mt-1" aria-hidden="true"></i>
+                            <div><span class="visually-hidden">@(error ? "Error: " : "Warning: ")</span><span class="fw-semibold">@f.ItemLabel</span>: @f.Message <span class="text-muted">(@NibrsRules.Describe(f.ErrorNumber))</span></div>
+                        </li>
+                    }
+                </ul>
+            }
+
+            <NibrsReportStatusPanel Status="_data.ReportStatus" RecordLabel="@(Kind == NibrsArrestSourceKind.Arrest ? "arrest" : "citation")"
+                                    Today="Today" OnChanged="LoadAsync" />
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter] public NibrsArrestSourceKind Kind { get; set; }
+    [Parameter] public Guid RecordId { get; set; }
+
+    /// <summary>The reader is editing the record (its page's modify mode), whose edit rules the NIBRS data follows.</summary>
+    [Parameter] public bool CanModify { get; set; }
+
+    /// <summary>The agency's today, for the report status panel.</summary>
+    [Parameter] public DateOnly Today { get; set; } = DateOnly.FromDateTime(DateTime.Today);
+
+    /// <summary>
+    /// Bumped by the page whenever it reads the record again (after its own Save, say), so the section reads the report
+    /// again: the server refills DE 43, 45 and 47 to 50 from the person, arrest type and charges, and the links may have
+    /// changed. A form opened on the older report is dropped rather than saved over the refill.
+    /// </summary>
+    [Parameter] public int Revision { get; set; }
+
+    private NibrsArrestReportDto? _data;
+    private ArresteeForm? _form;
+    private string? _error;
+    private bool _busy;
+    private int _switchRenderKey;
+    private (Guid, int)? _loadedFor;
+
+    private ElementReference _editButton;
+    private ElementReference _firstField;
+    private bool? _focusForm;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (RecordId == Guid.Empty)
+            return;
+
+        // Leaving edit mode drops an open form; the report itself does not depend on it, so it is not read again.
+        if (!CanModify)
+            _form = null;
+
+        if (_loadedFor == (RecordId, Revision))
+            return;
+        if (_loadedFor?.Item1 != RecordId)
+            _data = null;
+        _form = null;
+        _error = null;
+        _loadedFor = (RecordId, Revision);
+        await LoadAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusForm is not { } toForm)
+            return;
+        _focusForm = null;
+        try
+        {
+            // A citation's form starts at DE 45, as its DE 43 is always S.
+            await (toForm ? (Kind == NibrsArrestSourceKind.Arrest ? _firstField : _offenseSelect) : _editButton).FocusAsync();
+        }
+        catch (Exception ex) when (ex is JSException or InvalidOperationException)
+        {
+            // The element is gone, or there is no browser to focus in (prerendering).
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        _error = null;
+        try
+        {
+            _data = await NibrsService.GetAsync(Kind, RecordId);
+        }
+        catch (Exception ex)
+        {
+            _error = UiErrors.Describe(ex);
+        }
+    }
+
+    private void StartEdit()
+    {
+        _form = ArresteeForm.From(_data!.Details);
+        _error = null;
+        _focusForm = true;
+    }
+
+    private void Cancel()
+    {
+        _form = null;
+        _error = null;
+        _focusForm = false;
+    }
+
+    private Task SaveAsync() => RunAsync(async () =>
+    {
+        await NibrsService.UpdateAsync(Kind, RecordId, _form!.ToDetails(Kind));
+        _form = null;
+        _focusForm = false;
+    });
+
+    private async Task SetReportingAsync(Guid incidentId, bool report)
+    {
+        if (_busy)
+            return;
+        await RunAsync(() => NibrsService.SetLinkReportingAsync(Kind, RecordId, incidentId, report));
+        // A refused change: re-create the switches so the browser shows the stored value, not the click. An accepted one
+        // keeps the switch, and its keyboard focus.
+        if (_error is not null)
+            _switchRenderKey++;
+    }
+
+    /// <summary>A refusal is shown on the section with the form open; either way the report is read again.</summary>
+    private async Task RunAsync(Func<Task> send)
+    {
+        _busy = true;
+        _error = null;
+        try
+        {
+            await send();
+        }
+        catch (Exception ex)
+        {
+            _error = UiErrors.Describe(ex);
+        }
+        finally
+        {
+            _busy = false;
+        }
+
+        var error = _error;
+        await LoadAsync();
+        _error ??= error;
+    }
+
+    private string ReportKindText(NibrsArrestReportDto d)
+    {
+        var record = Kind == NibrsArrestSourceKind.Arrest ? "arrest" : "citation";
+        return d.ReportKind switch
+        {
+            NibrsArrestReportKind.Arrestee => d.Incidents.Count > 0
+                ? "Reported as the arrestee of the linked incidents marked below."
+                : "Reported as the arrestee of its linked incidents.",
+            NibrsArrestReportKind.GroupB => "Reported as a Group B Arrest Report of its own.",
+            NibrsArrestReportKind.WaitingForIncident =>
+                "The arrest offense is a Group A offense: this is reported as an arrestee once a linked incident reports a Group A offense.",
+            NibrsArrestReportKind.NotReportedYet =>
+                $"Not reported yet: the {record} is reported once it is {(Kind == NibrsArrestSourceKind.Arrest ? "opened" : "issued")}"
+                + (d.OnceReportedKind switch
+                {
+                    NibrsArrestReportKind.Arrestee => ", as the arrestee of its linked incidents.",
+                    NibrsArrestReportKind.GroupB => ", as a Group B Arrest Report.",
+                    _ => ".",
+                }),
+            _ => $"Not reported to NIBRS{(d.NotReportedReason is { Length: > 0 } reason ? $": {reason.TrimEnd('.')}." : ".")}",
+        };
+    }
+
+    private static string Value(NibrsCodeList list, string? code, string? suggested) =>
+        list.MeaningOf(code) is { } meaning ? $"{code} = {meaning}"
+        : list.MeaningOf(suggested) is { } hint ? $"— (suggested: {suggested} = {hint})"
+        : "—";
+
+    private static string OffenseValue(string? code, string? suggested) =>
+        NibrsOffenses.Find(code) is { } o ? $"{o.Code} {o.Name}"
+        : NibrsOffenses.Find(suggested) is { } s ? $"— (suggested from the charges: {s.Code} {s.Name})"
+        : "—";
+
+    private static string Weapon(NibrsWeapon w) =>
+        (NibrsCodes.ArresteeArmedWith.MeaningOf(w.Code) ?? w.Code) + (w.Automatic ? " (automatic)" : "");
+
+    /// <summary>DE 47 to 50 as stored, or, when all are blank, the record's suggestion for them.</summary>
+    private static string PersonText(string? age, string? sex, string? race, string? ethnicity, NibrsArresteeSource suggestions)
+    {
+        static List<string> Parts(string? age, string? sex, string? race, string? ethnicity)
+        {
+            var parts = new List<string>();
+            if (age is not null) parts.Add($"age {age}");
+            if (NibrsCodes.Sex.MeaningOf(sex) is { } s) parts.Add(s.ToLowerInvariant());
+            if (NibrsCodes.Race.MeaningOf(race) is { } r) parts.Add(r);
+            if (NibrsCodes.Ethnicity.MeaningOf(ethnicity) is { } e) parts.Add(e);
+            return parts;
+        }
+
+        var stored = Parts(age, sex, race, ethnicity);
+        if (stored.Count > 0)
+            return string.Join(" · ", stored);
+        var suggested = Parts(suggestions.Age, suggestions.Sex, suggestions.Race, suggestions.Ethnicity);
+        return suggested.Count == 0 ? "—" : $"— (suggested: {string.Join(" · ", suggested)})";
+    }
+
+    private static string RecordHref(NibrsArrestRecordDto record) =>
+        record.Kind == NibrsArrestSourceKind.Arrest ? $"arrests/{record.RecordNumber}" : $"citations/{record.RecordNumber}";
+
+    private RenderFragment FormBlock(ArresteeForm form) => __builder =>
+    {
+        var suggestions = _data!.Suggestions;
+        <div class="border rounded p-2 mb-2" data-testid="arrest-nibrs-form">
+            <div class="small text-muted mb-2">Blank fields take the suggestions shown when you save.</div>
+            <div class="row g-2">
+                @if (Kind == NibrsArrestSourceKind.Arrest)
+                {
+                    <div class="col-sm-6">
+                        <label class="form-label small mb-1" for="arrest-nibrs-type">Type of arrest (DE 43)</label>
+                        <select @ref="_firstField" id="arrest-nibrs-type" class="form-select form-select-sm" @bind="form.TypeOfArrest">
+                            <option value="">@Suggested(NibrsArrestTypes.All, suggestions.TypeOfArrest)</option>
+                            @* Every type the server takes for an arrest, S and X included (X: another agency reports it). *@
+                            @foreach (var c in NibrsArrestTypes.All.Codes)
+                            {
+                                <option value="@c.Code">@c.Code = @c.Meaning</option>
+                            }
+                        </select>
+                    </div>
+                }
+                <div class="col-sm-6">
+                    <label class="form-label small mb-1" for="arrest-nibrs-offense">Arrest offense (DE 45)</label>
+                    @OffenseSelect(form, suggestions)
+                </div>
+                @for (var i = 0; i < 2; i++)
+                {
+                    var index = i;
+                    <div class="col-sm-6">
+                        <label class="form-label small mb-1" for="arrest-nibrs-armed-@index">Armed with (DE 46), @(index == 0 ? "first" : "second")</label>
+                        <select id="arrest-nibrs-armed-@index" class="form-select form-select-sm" value="@form.ArmedWith[index]"
+                                @onchange="e => form.ArmedWith[index] = BlankToNull(e.Value as string)">
+                            <option value="">—</option>
+                            @foreach (var c in NibrsCodes.ArresteeArmedWith.Codes)
+                            {
+                                <option value="@c.Code">@c.Meaning</option>
+                            }
+                        </select>
+                        @if (form.ArmedWith[index] is { } weapon && NibrsCodes.FirearmWeapons.Contains(weapon))
+                        {
+                            <div class="form-check small">
+                                <input id="arrest-nibrs-armed-@index-automatic" type="checkbox" class="form-check-input"
+                                       checked="@form.Automatic[index]" @onchange="e => form.Automatic[index] = e.Value is true" />
+                                <label class="form-check-label" for="arrest-nibrs-armed-@index-automatic">Automatic (@(index == 0 ? "first" : "second") weapon)</label>
+                            </div>
+                        }
+                    </div>
+                }
+                <div class="col-sm-3">
+                    <label class="form-label small mb-1" for="arrest-nibrs-age">Age (DE 47)</label>
+                    <input id="arrest-nibrs-age" class="form-control form-control-sm" maxlength="4" placeholder="@(suggestions.Age ?? "34, 2530 or 00")" @bind="form.Age" />
+                </div>
+                <div class="col-sm-3">
+                    <label class="form-label small mb-1" for="arrest-nibrs-sex">Sex (DE 48)</label>
+                    <select id="arrest-nibrs-sex" class="form-select form-select-sm" @bind="form.Sex">
+                        <option value="">@Suggested(NibrsCodes.Sex, suggestions.Sex)</option>
+                        @foreach (var c in NibrsCodes.Sex.Codes)
+                        {
+                            <option value="@c.Code">@c.Meaning</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-sm-3">
+                    <label class="form-label small mb-1" for="arrest-nibrs-race">Race (DE 49)</label>
+                    <select id="arrest-nibrs-race" class="form-select form-select-sm" @bind="form.Race">
+                        <option value="">@Suggested(NibrsCodes.Race, suggestions.Race)</option>
+                        @foreach (var c in NibrsCodes.Race.Codes)
+                        {
+                            <option value="@c.Code">@c.Meaning</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-sm-3">
+                    <label class="form-label small mb-1" for="arrest-nibrs-ethnicity">Ethnicity (DE 50)</label>
+                    <select id="arrest-nibrs-ethnicity" class="form-select form-select-sm" @bind="form.Ethnicity">
+                        <option value="">@Suggested(NibrsCodes.Ethnicity, suggestions.Ethnicity)</option>
+                        @foreach (var c in NibrsCodes.Ethnicity.Codes)
+                        {
+                            <option value="@c.Code">@c.Meaning</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-sm-6">
+                    <label class="form-label small mb-1" for="arrest-nibrs-resident">Resident status (DE 51)</label>
+                    <select id="arrest-nibrs-resident" class="form-select form-select-sm" @bind="form.ResidentStatus">
+                        <option value="">—</option>
+                        @foreach (var c in NibrsCodes.ArresteeResidentStatus.Codes)
+                        {
+                            <option value="@c.Code">@c.Meaning</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-sm-6">
+                    <label class="form-label small mb-1" for="arrest-nibrs-juvenile">Disposition under 18 (DE 52)</label>
+                    <select id="arrest-nibrs-juvenile" class="form-select form-select-sm" aria-describedby="arrest-nibrs-juvenile-help" @bind="form.JuvenileDisposition">
+                        <option value="">—</option>
+                        @foreach (var c in NibrsCodes.JuvenileDisposition.Codes)
+                        {
+                            <option value="@c.Code">@c.Meaning</option>
+                        }
+                    </select>
+                    <div id="arrest-nibrs-juvenile-help" class="small text-muted">Only for an arrestee under 18.</div>
+                </div>
+            </div>
+            <div class="d-flex gap-2 mt-2">
+                <BusyButton Class="btn btn-sm btn-primary" OnClick="SaveAsync" BusyText="Saving…">Save NIBRS fields</BusyButton>
+                <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_busy" @onclick="Cancel">Cancel</button>
+            </div>
+        </div>
+    };
+
+    private RenderFragment OffenseSelect(ArresteeForm form, NibrsArresteeSource suggestions) => __builder =>
+    {
+        <select @ref="_offenseSelect" id="arrest-nibrs-offense" class="form-select form-select-sm" @bind="form.ArrestOffenseCode">
+            <option value="">@(NibrsOffenses.Find(suggestions.ArrestOffenseCode) is { } s ? $"— (suggested: {s.Code} {s.Name})" : "—")</option>
+            @if (suggestions.ArrestOffenseCandidates.Count > 0)
+            {
+                <optgroup label="From the charges">
+                    @foreach (var candidate in suggestions.ArrestOffenseCandidates)
+                    {
+                        <option value="@candidate">@OffenseName(candidate)</option>
+                    }
+                </optgroup>
+            }
+            <optgroup label="Every NIBRS offense">
+                @* 09C Justifiable Homicide is no arrest offense (error 670). *@
+                @foreach (var o in NibrsOffenses.All.Where(o => !o.FederalOnly && o.Code != "09C" && !suggestions.ArrestOffenseCandidates.Contains(o.Code)))
+                {
+                    <option value="@o.Code">@o.Code @o.Name</option>
+                }
+            </optgroup>
+        </select>
+    };
+
+    private ElementReference _offenseSelect;
+
+    private static string? BlankToNull(string? value) => string.IsNullOrEmpty(value) ? null : value;
+
+    private static string OffenseName(string code) => NibrsOffenses.Find(code) is { } o ? $"{o.Code} {o.Name}" : code;
+
+    private static string Suggested(NibrsCodeList list, string? code) =>
+        list.MeaningOf(code) is { } meaning ? $"— (suggested: {meaning})" : "—";
+
+    private sealed class ArresteeForm
+    {
+        public string? TypeOfArrest { get; set; }
+        public string? ArrestOffenseCode { get; set; }
+        public string?[] ArmedWith { get; } = new string?[2];
+        public bool[] Automatic { get; } = new bool[2];
+        public string? Age { get; set; }
+        public string? Sex { get; set; }
+        public string? Race { get; set; }
+        public string? Ethnicity { get; set; }
+        public string? ResidentStatus { get; set; }
+        public string? JuvenileDisposition { get; set; }
+
+        public static ArresteeForm From(NibrsArresteeDetails d)
+        {
+            var form = new ArresteeForm
+            {
+                TypeOfArrest = d.TypeOfArrest,
+                ArrestOffenseCode = d.ArrestOffenseCode,
+                Age = d.Age,
+                Sex = d.Sex,
+                Race = d.Race,
+                Ethnicity = d.Ethnicity,
+                ResidentStatus = d.ResidentStatus,
+                JuvenileDisposition = d.JuvenileDisposition,
+            };
+            for (var i = 0; i < d.ArmedWith.Count && i < 2; i++)
+            {
+                form.ArmedWith[i] = d.ArmedWith[i].Code;
+                form.Automatic[i] = d.ArmedWith[i].Automatic;
+            }
+            return form;
+        }
+
+        public NibrsArresteeDetails ToDetails(NibrsArrestSourceKind kind)
+        {
+            static string? Blank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+            return new NibrsArresteeDetails
+            {
+                // A citation's DE 43 is always S, set by the server.
+                TypeOfArrest = kind == NibrsArrestSourceKind.Arrest ? Blank(TypeOfArrest) : null,
+                ArrestOffenseCode = Blank(ArrestOffenseCode),
+                ArmedWith = ArmedWith.Select((code, i) => (code, i)).Where(w => w.code is not null)
+                    .Select(w => new NibrsWeapon(w.code!, Automatic[w.i] && NibrsCodes.FirearmWeapons.Contains(w.code!))).ToList(),
+                Age = Blank(Age),
+                Sex = Blank(Sex),
+                Race = Blank(Race),
+                Ethnicity = Blank(Ethnicity),
+                ResidentStatus = Blank(ResidentStatus),
+                JuvenileDisposition = Blank(JuvenileDisposition),
+            };
+        }
+    }
+}

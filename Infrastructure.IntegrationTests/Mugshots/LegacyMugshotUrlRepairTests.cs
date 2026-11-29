@@ -3,6 +3,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Mugshots;
 using Modules.Records.Application.ReadModels;
+using Modules.Records.Application.Tests.ReadModels;
 using Modules.Records.Domain.Entities;
 using Shared.Infrastructure.Mugshots;
 using Shared.Infrastructure.Persistence;
@@ -43,7 +44,7 @@ public sealed class LegacyMugshotUrlRepairTests : IDisposable
             AddMugshot(db, currentId, MugshotUrls.For(currentId));
             db.NameReadModels.Add(CreateName(nameId, primaryMugshotUrl: legacyUrl));
             db.NameReadModels.Add(CreateName(otherNameId, primaryMugshotUrl: MugshotUrls.For(currentId)));
-            var arrest = ArrestReadModel.Create(arrestId, 1, _jurisdictionId, _agencyId, nameId, DateTime.UtcNow, DateTime.UtcNow, Guid.NewGuid());
+            var arrest = ReadModelRows.Arrest(arrestId, 1, _jurisdictionId, _agencyId, nameId, DateTime.UtcNow, DateTime.UtcNow, Guid.NewGuid());
             arrest.ApplyPrimaryMugshot(legacyUrl);
             db.ArrestReadModels.Add(arrest);
             await db.SaveChangesAsync();
@@ -89,13 +90,13 @@ public sealed class LegacyMugshotUrlRepairTests : IDisposable
     {
         db.Mugshots.Add(new Mugshot(id, _jurisdictionId, _agencyId, "a.jpg", "image/jpeg", 10,
             "uploads/mugshots/a.jpg", url, DateTime.UtcNow));
-        db.MugshotReadModels.Add(MugshotReadModel.Create(id, _jurisdictionId, _agencyId, "a.jpg", "image/jpeg", 10,
+        db.MugshotReadModels.Add(ReadModelRows.Mugshot(id, _jurisdictionId, _agencyId, "a.jpg", "image/jpeg", 10,
             "uploads/mugshots/a.jpg", url, DateTime.UtcNow, Guid.NewGuid(), DateTime.UtcNow));
     }
 
     private NameReadModel CreateName(Guid id, string primaryMugshotUrl)
     {
-        var name = NameReadModel.Create(
+        var name = ReadModelRows.Name(
             id, recordNumber: 1, _jurisdictionId, _agencyId, nameType: "Person", lastOrBusinessName: "Doe",
             firstName: "Jane", middleName: null, sexId: null, raceId: null, dateOfBirth: null,
             driversLicenseNumber: null, driversLicenseStateId: null, heightInches: null, weightLbs: null,

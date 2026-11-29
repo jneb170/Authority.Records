@@ -16,7 +16,7 @@ namespace Modules.Records.Application.Names.DomainEventHandlers;
 internal static class NameReadModelSync
 {
     public static Task SyncAsync(IApplicationDbContext db, Guid nameId, CancellationToken cancellationToken) =>
-        RecordReadModelSync.RunAsync(db, async ct =>
+        RecordReadModelSync.RunAsync<PhotoOwnerRevision>(db, async ct =>
         {
             // Deleted ones included, so that their row is removed. The jurisdiction filter stays on.
             var name = await db.Names
@@ -34,7 +34,7 @@ internal static class NameReadModelSync
             {
                 if (readModel is not null)
                     db.NameReadModels.Remove(readModel);
-                return (name.Version, readModel);
+                return (new PhotoOwnerRevision(name.Version, name.ContentVersion, null), readModel);
             }
             var primaryMugshotUrl = await MugshotPreviews.PrimaryUrlAsync(db, MugshotOwnerTypes.Name, nameId, ct);
             if (readModel is null)
@@ -46,12 +46,21 @@ internal static class NameReadModelSync
             {
                 readModel.Refresh(name, primaryMugshotUrl);
             }
-            return (name.Version, readModel);
+            return (new PhotoOwnerRevision(name.Version, name.ContentVersion, primaryMugshotUrl), readModel);
         },
-        ct => db.Names
-            .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
-            .Where(x => x.Id == nameId)
-            .Select(x => (long?)x.Version)
-            .FirstOrDefaultAsync(ct),
+        async ct =>
+        {
+            var name = await db.Names
+                .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                .Where(x => x.Id == nameId)
+                .Select(x => new { x.Version, x.ContentVersion, x.IsDeleted })
+                .FirstOrDefaultAsync(ct);
+            if (name is null)
+                return null;
+            // A deleted name has no row, so no photo to compare.
+            return new PhotoOwnerRevision(name.Version, name.ContentVersion, name.IsDeleted
+                ? null
+                : await MugshotPreviews.PrimaryUrlAsync(db, MugshotOwnerTypes.Name, nameId, ct));
+        },
         cancellationToken);
 }

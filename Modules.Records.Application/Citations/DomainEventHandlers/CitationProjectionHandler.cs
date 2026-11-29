@@ -19,6 +19,7 @@ public sealed class CitationProjectionHandler :
     INotificationHandler<CitationSoftDeletedDomainEvent>,
     INotificationHandler<CitationRestoredDomainEvent>,
     INotificationHandler<LockAcquiredDomainEvent<Citation>>,
+    INotificationHandler<RecordContentChangedDomainEvent<Citation>>,
     INotificationHandler<LockReleasedDomainEvent<Citation>>
 {
     private readonly IApplicationDbContext _dbContext;
@@ -49,6 +50,11 @@ public sealed class CitationProjectionHandler :
         => SyncAsync(notification.AggregateId, cancellationToken);
 
     public Task Handle(LockReleasedDomainEvent<Citation> notification, CancellationToken cancellationToken)
+        => SyncAsync(notification.AggregateId, cancellationToken);
+
+    // Every save that gives the citation a new content version, whatever its other events said or left out (a change
+    // kept in another table): the row takes the new version with the content it belongs to.
+    public Task Handle(RecordContentChangedDomainEvent<Citation> notification, CancellationToken cancellationToken)
         => SyncAsync(notification.AggregateId, cancellationToken);
 
     private Task SyncAsync(Guid citationId, CancellationToken cancellationToken)

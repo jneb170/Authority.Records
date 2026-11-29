@@ -117,6 +117,12 @@ public sealed class ArresteeFlowTests : MasterIndexHarness
         Assert.Equal(new DateOnly(2026, 6, 16), arrestee.ArrestDate);
         Assert.True(dto.Administrative.ClearedByArrest);
         Assert.Empty(dto.Findings);
+
+        // The row's record carries the number its page is addressed by (/arrests/{number}).
+        long recordNumber;
+        await using (var db = CreateDb())
+            recordNumber = await db.Arrests.Where(a => a.Id == arrestId).Select(a => a.RecordNumber).SingleAsync();
+        Assert.Equal((arrestId, recordNumber), (Assert.Single(arrestee.Records!).Id, arrestee.Records![0].RecordNumber));
     }
 
     [Fact]
@@ -150,6 +156,9 @@ public sealed class ArresteeFlowTests : MasterIndexHarness
         var link = Assert.Single(report.Incidents);
         Assert.False(link.ReportAsArrestee);
         Assert.True(link.ReportsGroupA);
+        // The incident's page is addressed by its record number (/incidents/{n}).
+        await using (var numbers = CreateDb())
+            Assert.Equal(await numbers.Incidents.Where(i => i.Id == incidentId).Select(i => (long?)i.RecordNumber).SingleAsync(), link.IncidentRecordNumber);
 
         await using var db = CreateDb();
         var audit = await db.AuditLogReadModels.IgnoreQueryFilters().SingleAsync(a => a.ActionType == "NibrsLinkReportingChanged");

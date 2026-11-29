@@ -15,6 +15,15 @@ public interface IAuditOrigin
 
     /// <summary>The signed-in session's <c>sid</c> claim. Null for background work or a session issued before it existed.</summary>
     string? SessionId { get; }
+
+    /// <summary>
+    /// True once the caller has gone, taking the request's services with it: a Blazor circuit that closed (its tab was
+    /// closed or reloaded) while a page's request was still running. Blazor disposes the circuit's scope then, and the
+    /// contexts the request reads through with it, so what the request throws next is its caller leaving, not a failure.
+    /// False for an HTTP request, whose scope lives until its response (a client that aborts cancels the request's
+    /// token instead), and for work with no caller.
+    /// </summary>
+    bool CallerLeft => false;
 }
 
 /// <summary>The origin of work with no request behind it: background services, startup, tests.</summary>

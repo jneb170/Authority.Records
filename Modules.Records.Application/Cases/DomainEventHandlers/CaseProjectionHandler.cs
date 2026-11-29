@@ -1,6 +1,5 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
-using Modules.Records.Application.Cases.Filing;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
@@ -11,8 +10,8 @@ namespace Modules.Records.Application.Cases.DomainEventHandlers;
 /// <summary>
 /// Keeps <see cref="CaseReadModel"/> in step with the <see cref="Domain.Entities.Case"/> aggregate,
 /// its activity log, its tasks, its incident and the supplements on it. Every event re-projects the whole row
-/// from the source tables, so replaying events (outbox retry, double dispatch) or receiving them
-/// out of order always converges on the current state.
+/// from the source tables (<see cref="CaseReadModelSync"/>), so replaying events (outbox retry, double dispatch) or
+/// receiving them out of order always converges on the current state.
 /// </summary>
 public sealed class CaseProjectionHandler(IApplicationDbContext db) :
     INotificationHandler<CaseOpenedDomainEvent>,
@@ -39,6 +38,7 @@ public sealed class CaseProjectionHandler(IApplicationDbContext db) :
     INotificationHandler<ArrestDetailsUpdatedDomainEvent>,
     INotificationHandler<ArrestSoftDeletedDomainEvent>,
     INotificationHandler<ArrestRestoredDomainEvent>,
+    INotificationHandler<NameLinkMovedDomainEvent>,
     INotificationHandler<IncidentDetailsUpdatedDomainEvent>,
     INotificationHandler<IncidentSoftDeletedDomainEvent>,
     INotificationHandler<IncidentRestoredDomainEvent>,
@@ -123,6 +123,32 @@ public sealed class CaseProjectionHandler(IApplicationDbContext db) :
     public Task Handle(ArrestRestoredDomainEvent notification, CancellationToken cancellationToken)
         => ProjectArrestCasesAsync(notification.ArrestId, cancellationToken);
 
+    // A merge, an unmerge or a relink moves an arrest's person or a filing's defendant with no other event of the
+    // arrest or the filing, and a filing covers the arrests of its defendant: which arrests still need filing moves.
+    public async Task Handle(NameLinkMovedDomainEvent notification, CancellationToken cancellationToken)
+    {
+        switch (notification.RecordType)
+        {
+            case NameLinkRecordTypes.Arrest:
+                await ProjectArrestCasesAsync(notification.RecordId, cancellationToken);
+                return;
+
+            case NameLinkRecordTypes.CaseFiling:
+                // Every agency's, as for the incident's case below: a merge moves the filings of every agency.
+                var caseId = await db.CaseFilings.AsNoTracking()
+                    .IgnoreQueryFilters([QueryFilterNames.Agency])
+                    .Where(f => f.Id == notification.RecordId)
+                    .Select(f => (Guid?)f.CaseId)
+                    .FirstOrDefaultAsync(cancellationToken);
+                if (caseId is { } id)
+                    await ProjectAsync(id, cancellationToken);
+                return;
+
+            default:
+                return;
+        }
+    }
+
     private async Task ProjectArrestCasesAsync(Guid arrestId, CancellationToken cancellationToken)
     {
         var incidentIds = await db.IncidentArrestLinks.AsNoTracking()
@@ -180,7 +206,10 @@ public sealed class CaseProjectionHandler(IApplicationDbContext db) :
 
     private async Task ProjectIncidentCaseAsync(Guid incidentId, CancellationToken cancellationToken)
     {
+        // Every agency's: the event may have been raised by another agency's save (an arrest of theirs linked to
+        // this incident), and the case's row follows it all the same.
         var caseId = await db.Cases.AsNoTracking()
+            .IgnoreQueryFilters([QueryFilterNames.Agency])
             .Where(c => c.IncidentId == incidentId)
             .Select(c => (Guid?)c.Id)
             .FirstOrDefaultAsync(cancellationToken);
@@ -188,32 +217,6 @@ public sealed class CaseProjectionHandler(IApplicationDbContext db) :
             await ProjectAsync(id, cancellationToken);
     }
 
-    private async Task ProjectAsync(Guid caseId, CancellationToken cancellationToken)
-    {
-        // Background dispatch (outbox) runs with no signed-in user and is jurisdiction-wide;
-        // a user's dispatch is limited to their agency, which owns the case it just changed.
-        var source = await db.Cases.AsNoTracking()
-            .FirstOrDefaultAsync(c => c.Id == caseId, cancellationToken);
-        if (source is null)
-            return;
-
-        var incident = await CaseIncident.ReadAsync(db, source.IncidentId, cancellationToken);
-        var progress = await CaseActivityClock.ReadAsync(db, source, cancellationToken);
-        progress = progress with { Filing = await CaseFilingClock.ReadAsync(db, source, cancellationToken) };
-
-        var readModel = await db.CaseReadModels.FirstOrDefaultAsync(c => c.Id == caseId, cancellationToken);
-        if (readModel is null)
-            db.CaseReadModels.Add(CaseReadModel.From(source, incident, progress));
-        else
-            readModel.Apply(source, incident, progress);
-
-        try
-        {
-            await db.SaveChangesAsync(cancellationToken);
-        }
-        catch (DbUpdateException) when (readModel is null)
-        {
-            // A concurrent dispatch inserted the row first; it projected the same aggregate state.
-        }
-    }
+    private Task ProjectAsync(Guid caseId, CancellationToken cancellationToken)
+        => CaseReadModelSync.SyncAsync(db, caseId, cancellationToken);
 }

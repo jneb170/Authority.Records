@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.ReadModels;
+using Modules.Records.Application.Tests.ReadModels;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.Entities;
@@ -175,7 +176,7 @@ public sealed class GetAuditLogsHandlerTests
 
     private static IncidentReadModel CreateIncidentReadModel(Guid id, long recordNumber)
     {
-        return IncidentReadModel.Create(
+        return ReadModelRows.Incident(
             id,
             recordNumber,
             Guid.NewGuid(),

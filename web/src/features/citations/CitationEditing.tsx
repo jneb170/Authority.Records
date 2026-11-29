@@ -1,0 +1,520 @@
+// The citation's own details edited under its lock (Documents/specs/web-citations.md, "Record", "Editing", PR 3a), as
+// the arrest record does: Modify, Save and Release with the shared lock and banner, the form refreshed from every newer
+// read, the version the edit began from sent with the save. On an issued citation the action is "Correct issued
+// citation…", never the plain Modify or its key: it says first that the defendant's copy does not change, because the
+// server allows the edit under the lock but how an issued citation is corrected is the agency's procedure and the owner's
+// decision (spec, "Decisions taken"). The defendant, vehicle, violation, court appearance, officer, charges and
+// incidents are edited in later slices; the save sends them back exactly as read (citationForm.ts).
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useController, useForm, type Control } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useBlocker, useNavigate } from '@tanstack/react-router';
+import type { AgencySettings } from '../../api/agency';
+import { ApiProblem, ProblemCodes } from '../../api/problems';
+import { Permissions } from '../../auth/permissions';
+import { hasPermission, useCurrentUser } from '../../auth/session';
+import { Button } from '../../components/Button';
+import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { ErrorSummary, FormTextField, applyServerErrors, fieldId, serverFieldKey } from '../../components/form';
+import { LocationPicker } from '../../components/LocationPicker';
+import { ProblemMessage } from '../../components/ProblemMessage';
+import { StatusMessage } from '../../components/StatusMessage';
+import { SelectField } from '../../components/fields';
+import { useEditBaseVersion, useRefreshFromRead } from '../../components/formRefresh';
+import { showBinding, useShortcuts } from '../../layout/shortcuts';
+import { LockBanner } from '../../locks/LockBanner';
+import { useRecordLock } from '../../locks/useRecordLock';
+import { resolveLocal, toLocalInput } from '../../time/zonedTime';
+import { picklistSettingQuery } from '../arrests/api';
+import { PicklistField } from '../arrests/PicklistField';
+import { CitationPicklists, citationKeys, citationLockRoutes, citationQuery, saveCitation, type Citation } from './api';
+import {
+  citationFormSchema,
+  citationLabels,
+  citationNumMaxLength,
+  citationServerFields,
+  citationValues,
+  descriptionMaxLength,
+  issueDateChoices,
+  toUpdateCitationRequest,
+  type CitationFormValues,
+} from './citationForm';
+import styles from './citations.module.css';
+
+export const citationFormId = 'citation';
+
+export interface CitationEditing {
+  editing: boolean;
+  /**
+   * The fields are shown, not the record's facts: while editing, and after an edit ended unsaved (the lock lapsed or was
+   * lost, or a version conflict), when they show the values typed, read only, so they can be copied or saved again.
+   */
+  showFields: boolean;
+  /** The location on screen in the form (the typed one while `showFields`), for the Place section's read-only view. */
+  locationId: string;
+  /** Messages, the lock banner and the error summary, under the issue checklist. */
+  top: ReactNode;
+  /** The Citation section's fields while editing. */
+  details: ReactNode;
+  /** The Place section's picker while editing. */
+  place: ReactNode;
+  /** The confirmations. */
+  dialogs: ReactNode;
+  submit: (e?: React.BaseSyntheticEvent) => Promise<void>;
+}
+
+export function useCitationEditing(
+  citation: Citation,
+  settings: AgencySettings,
+  /** The lock holder's display name, as the record screen read it. */
+  holderName?: string,
+): CitationEditing {
+  const user = useCurrentUser();
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const zone = settings.timeZoneId;
+  const modes = settings;
+  const lock = useRecordLock(
+    `citation:${citation.id}`,
+    settings.lockTimeoutSeconds,
+    citationLockRoutes(citation.id),
+    // Returned so the lock flow waits for the newest read before it shows the values (frontend-conventions).
+    () => queryClient.invalidateQueries({ queryKey: citationKeys.all }),
+  );
+  const editing = lock.mode === 'editing';
+
+  const courtSetting = useQuery(picklistSettingQuery(CitationPicklists.court));
+  const courtRequired = courtSetting.data?.isRequired ?? false;
+
+  const [saveError, setSaveError] = useState<unknown>();
+  const [unplaced, setUnplaced] = useState<string[]>([]);
+  const [saved, setSaved] = useState(false);
+  // Someone else saved since this edit began (409 `concurrency`): the edit ends as a lost lock does, the values stay on
+  // screen read only until the user shows the newest version.
+  const [conflict, setConflict] = useState(false);
+  const [failedSubmits, setFailedSubmits] = useState(0);
+
+  const defaults = useMemo(() => citationValues(citation, zone), [citation, zone]);
+  const form = useForm<CitationFormValues>({
+    // Built at each check, so "now" for the future check is the time of the press, and the rules follow the newest
+    // read (the time and choice as loaded, whether it is issued) and the court setting.
+    resolver: (values, context, options) =>
+      zodResolver(
+        citationFormSchema({
+          zone,
+          modes,
+          now: Date.now(),
+          courtRequired,
+          timeUnknown: citation.issuedAtTimeUnknown,
+          isIssued: citation.isIssued,
+          loaded: { issueDate: defaults.issueDate, issueDateChoice: defaults.issueDateChoice },
+        }),
+      )(values, context, options),
+    shouldFocusError: false,
+    defaultValues: defaults,
+  });
+  const { control, handleSubmit, reset: resetForm, formState, watch } = form;
+  const { field: location } = useController({ name: 'locationId', control });
+  // Paused while this screen's own save is out: its answer lands in the cache first, and a refresh then would end the
+  // form's submitting state and offer Save again (formRefresh.ts).
+  const [saving, setSaving] = useState(false);
+  useRefreshFromRead(form, defaults, { paused: saving });
+  const editBase = useEditBaseVersion(citation.version ?? undefined, formState.isDirty);
+  const reset = useCallback(
+    (values: CitationFormValues, version: string | null) => {
+      resetForm(values);
+      editBase.current = version ?? undefined;
+    },
+    [resetForm, editBase],
+  );
+
+  // Renew the lock on input. A typed time drops the choice made for the time before it.
+  useEffect(() => {
+    const subscription = watch((_, { name, type }) => {
+      lock.noteActivity();
+      if (name === 'issueDate' && type === 'change') form.setValue('issueDateChoice', undefined, { shouldDirty: true });
+    });
+    return () => subscription.unsubscribe();
+  }, [watch, lock, form]);
+
+  // [RequiresPermission(citation.write)] on the lock and the save. Pending or issued: there is no state in which the
+  // server refuses the edit (no void), so it is offered on both, the issued one as a correction.
+  const mayWrite = hasPermission(user, Permissions.citationWrite);
+  const mayModify = mayWrite && !conflict;
+  const correcting = citation.isIssued;
+  const holder = citation.isLocked
+    ? {
+        isYou: citation.lockedByUserId === user.userId,
+        // A refused Modify (409) names the holder too.
+        name: lock.problem?.problem.lockedBy?.displayName ?? holderName,
+        userId: citation.lockedByUserId,
+      }
+    : undefined;
+
+  const savingNow = useRef(false);
+  const save = async (values: CitationFormValues) => {
+    if (savingNow.current || conflict) return;
+    savingNow.current = true;
+    setSaving(true);
+    setSaveError(undefined);
+    setUnplaced([]);
+    setSaved(false);
+    try {
+      // The newest read, so every part not edited here goes back as it is now, not as this screen loaded it.
+      let latest: Citation;
+      try {
+        latest = await queryClient.fetchQuery({ ...citationQuery(citation.id), staleTime: 0 });
+      } catch (e) {
+        setSaveError(e);
+        return;
+      }
+      const body = toUpdateCitationRequest(
+        values,
+        latest,
+        (f) => Boolean(formState.dirtyFields[f]),
+        { zone, modes },
+        editBase.current ?? null,
+      );
+      try {
+        const updated = await saveCitation(citation.id, body);
+        if (updated) queryClient.setQueryData(citationKeys.detail(citation.id), updated);
+        // The issue checklist, charges and incidents are under the detail key: all read again.
+        await queryClient.invalidateQueries({ queryKey: citationKeys.all });
+        let savedVersion: string | null = updated?.version ?? null;
+        if (!updated) {
+          try {
+            savedVersion =
+              (await queryClient.fetchQuery({ ...citationQuery(citation.id), staleTime: 0 })).version ?? null;
+          } catch {
+            savedVersion = null;
+          }
+        }
+        reset(updated ? citationValues(updated, zone) : values, savedVersion);
+        setSaved(true);
+      } catch (e) {
+        if (e instanceof ApiProblem && e.code === ProblemCodes.concurrency) {
+          setConflict(true);
+          void lock.stopEditing();
+          void queryClient.invalidateQueries({ queryKey: citationKeys.all });
+          requestAnimationFrame(() => document.getElementById('citation-version-conflict')?.focus());
+          return;
+        }
+        const { handled, unplaced: rest } = applyServerErrors(
+          e,
+          form,
+          (name) => citationServerFields[serverFieldKey(name)],
+        );
+        if (handled) {
+          setUnplaced(rest);
+          setFailedSubmits((n) => n + 1);
+        } else if (!(e instanceof ApiProblem && e.isLockConflict)) {
+          // A lock refusal is the banner's to show; it keeps the edits.
+          setSaveError(e);
+        }
+      }
+    } finally {
+      savingNow.current = false;
+      setSaving(false);
+    }
+  };
+
+  const [confirmBlankNumber, setConfirmBlankNumber] = useState(false);
+  const submit = handleSubmit(
+    async (values) => {
+      // A number is assigned only on create: a saved one cleared on a pending citation is not assigned again.
+      if (citation.citationNum && !values.citationNum.trim() && formState.dirtyFields.citationNum) {
+        setConfirmBlankNumber(true);
+        return;
+      }
+      await save(values);
+    },
+    () => setFailedSubmits((n) => n + 1),
+  );
+
+  const dirty = formState.isDirty;
+  const [confirmRelease, setConfirmRelease] = useState(false);
+  const release = async () => {
+    if (dirty) return setConfirmRelease(true);
+    await lock.stopEditing();
+  };
+  const showNewest = () => {
+    reset(defaults, citation.version ?? null);
+    setConflict(false);
+    requestAnimationFrame(() => document.getElementById('citation-details-title')?.focus());
+  };
+  const [confirmNewest, setConfirmNewest] = useState(false);
+
+  // "Correct issued citation…" asks first; Modify on a pending one takes the lock at once.
+  const [confirmCorrect, setConfirmCorrect] = useState(false);
+  const modify = () => (correcting ? setConfirmCorrect(true) : void lock.startEditing());
+
+  const bindings = useShortcuts({
+    new: mayWrite && !editing ? () => void navigate({ to: '/citations/new', search: {} }) : undefined,
+    // Never on an issued citation: its correction is a deliberate step, not a key.
+    modify: mayModify && !correcting && !editing && !lock.takenOver ? () => void lock.startEditing() : undefined,
+    save: editing && !formState.isSubmitting && !saving ? () => void submit() : undefined,
+    release: editing && !formState.isSubmitting && !saving ? () => void release() : undefined,
+  });
+
+  const unsaved = dirty && (editing || lock.mode === 'lapsed' || lock.mode === 'lost' || conflict);
+  // After an edit ended unsaved the values stay on screen, read only (the banners say so), not the record's facts.
+  const showFields = editing || unsaved;
+  const readOnly = !editing;
+  const blocker = useBlocker({ shouldBlockFn: () => unsaved, enableBeforeUnload: () => unsaved, withResolver: true });
+
+  const typed = form.watch('issueDate');
+  const repeated = typed ? resolveLocal(typed, zone)?.kind === 'ambiguous' : false;
+  const askChoice =
+    editing &&
+    repeated &&
+    (settings.ambiguousLocalTime ?? 'Ask') === 'Ask' &&
+    (typed !== defaults.issueDate || defaults.issueDateChoice !== undefined);
+  // The citation's time was entered in another zone than the agency's now: both are named, never one converted.
+  const otherZone =
+    !citation.issuedAtTimeUnknown && citation.issuedAtZone && !zoneLabels(zone).includes(citation.issuedAtZone);
+  const timeDescription = citation.issuedAtTimeUnknown
+    ? `Date only; time of day unknown. To record it, enter the date and time on the clock in ${zone}.`
+    : otherZone
+      ? `Recorded on the clock in ${citation.issuedAtZone}. A changed time is entered on the clock in ${zone}.`
+      : `On the clock in ${zone}.`;
+
+  const top = (
+    <>
+      {saved && (
+        <StatusMessage kind="success" dismissible onDismiss={() => setSaved(false)}>
+          Saved.
+        </StatusMessage>
+      )}
+      {saveError !== undefined && (
+        <ProblemMessage
+          error={saveError}
+          action="Could not save the citation"
+          onDismiss={() => setSaveError(undefined)}
+        />
+      )}
+      {conflict && (
+        <div id="citation-version-conflict" tabIndex={-1}>
+          <StatusMessage kind="error" title="This citation changed since you began editing">
+            It was saved again after you began editing, so your changes were not saved. They stay below, read only, so
+            you can copy them.{' '}
+            <Button variant="quiet" onPress={() => (dirty ? setConfirmNewest(true) : showNewest())}>
+              Show the newest version
+            </Button>
+          </StatusMessage>
+        </div>
+      )}
+      {editing && correcting && (
+        <StatusMessage kind="warning" title="Correcting an issued citation">
+          The defendant holds the copy issued to them, and a change here does not change it. Correct it here only as
+          your agency&rsquo;s procedure allows.
+        </StatusMessage>
+      )}
+      {!mayWrite && <StatusMessage kind="info">You can read this citation but not edit it.</StatusMessage>}
+      <LockBanner
+        form={citationFormId}
+        lock={lock}
+        holder={holder}
+        canEdit={mayModify}
+        isSaving={formState.isSubmitting || saving}
+        onRelease={() => void release()}
+        onModify={modify}
+        modifyLabel={correcting ? 'Correct issued citation…' : 'Modify'}
+        shortcuts={{
+          modify: correcting ? undefined : showBinding(bindings?.modify),
+          save: showBinding(bindings?.save),
+          release: showBinding(bindings?.release),
+        }}
+      />
+      <ErrorSummary
+        formId={citationFormId}
+        errors={formState.errors}
+        labels={citationLabels}
+        other={unplaced}
+        submitCount={failedSubmits}
+      />
+    </>
+  );
+
+  const details = (
+    <div className={styles.grid}>
+      <FormTextField
+        formId={citationFormId}
+        control={control}
+        name="citationNum"
+        label="Citation number"
+        maxLength={citationNumMaxLength}
+        mono
+        isReadOnly={readOnly}
+        description={
+          citation.isIssued
+            ? 'An issued citation keeps its citation number.'
+            : 'A number is assigned only when a citation is created; a cleared one is not assigned again.'
+        }
+      />
+      <div className={styles.timeField}>
+        <FormTextField
+          formId={citationFormId}
+          control={control}
+          name="issueDate"
+          label="Issue date and time"
+          type="datetime-local"
+          isRequired={!citation.issuedAtTimeUnknown}
+          isReadOnly={readOnly}
+          description={timeDescription}
+        />
+        {!readOnly && (
+          <Button
+            variant="quiet"
+            onPress={() => {
+              // A new time drops the choice made for the time before it, as typing one does.
+              form.setValue('issueDateChoice', undefined, { shouldDirty: true });
+              form.setValue('issueDate', toLocalInput(Date.now(), zone), {
+                shouldDirty: true,
+                shouldValidate: formState.isSubmitted,
+              });
+            }}
+          >
+            Now
+          </Button>
+        )}
+      </div>
+      {askChoice && <ChoiceField control={control} />}
+      <PicklistField
+        formId={citationFormId}
+        control={control}
+        name="courtId"
+        label="Court"
+        picklist={CitationPicklists.court}
+        isReadOnly={readOnly}
+        loadedId={defaults.courtId}
+        isRequired={courtRequired}
+      />
+      <div className={styles.wide}>
+        <FormTextField
+          formId={citationFormId}
+          control={control}
+          name="description"
+          label="Description"
+          multiline
+          rows={3}
+          maxLength={descriptionMaxLength}
+          isReadOnly={readOnly}
+        />
+      </div>
+    </div>
+  );
+
+  const place = (
+    <LocationPicker
+      id={fieldId(citationFormId, 'locationId')}
+      value={location.value || null}
+      onChange={(id) => {
+        lock.noteActivity();
+        location.onChange(id ?? '');
+      }}
+      canRead={hasPermission(user, Permissions.locationRead)}
+      canCreate={hasPermission(user, Permissions.locationWrite)}
+      canReadPicklists={hasPermission(user, Permissions.picklistRead)}
+      agencyState={settings.state}
+      error={formState.errors.locationId?.message}
+    />
+  );
+
+  const dialogs = (
+    <>
+      <ConfirmDialog
+        isOpen={confirmCorrect}
+        title="Correct this issued citation?"
+        confirmLabel="Continue"
+        onCancel={() => setConfirmCorrect(false)}
+        onConfirm={() => {
+          setConfirmCorrect(false);
+          void lock.startEditing();
+        }}
+      >
+        This citation has been issued. The defendant holds the copy issued to them, and a change here does not change
+        it. Correct it here only as your agency&rsquo;s procedure allows.
+      </ConfirmDialog>
+      <ConfirmDialog
+        isOpen={confirmBlankNumber}
+        title="Clear the citation number?"
+        confirmLabel="Clear it and save"
+        onCancel={() => setConfirmBlankNumber(false)}
+        onConfirm={() => {
+          setConfirmBlankNumber(false);
+          void save(form.getValues());
+        }}
+      >
+        A number is assigned only when a citation is created, so this citation will have none until one is entered.
+      </ConfirmDialog>
+      <ConfirmDialog
+        isOpen={confirmRelease}
+        title="Release without saving?"
+        confirmLabel="Discard changes"
+        onCancel={() => setConfirmRelease(false)}
+        onConfirm={() => {
+          setConfirmRelease(false);
+          reset(defaults, citation.version ?? null);
+          void lock.stopEditing();
+        }}
+      >
+        Your changes to this citation have not been saved.
+      </ConfirmDialog>
+      <ConfirmDialog
+        isOpen={confirmNewest}
+        title="Show the newest version?"
+        confirmLabel="Discard my changes"
+        onCancel={() => setConfirmNewest(false)}
+        onConfirm={() => {
+          setConfirmNewest(false);
+          showNewest();
+        }}
+      >
+        The changes still on screen will be discarded.
+      </ConfirmDialog>
+      <ConfirmDialog
+        isOpen={blocker.status === 'blocked'}
+        title="Leave without saving?"
+        confirmLabel="Leave"
+        onCancel={() => blocker.reset?.()}
+        onConfirm={() => blocker.proceed?.()}
+      >
+        Your changes to this citation have not been saved.
+      </ConfirmDialog>
+    </>
+  );
+
+  return { editing, showFields, locationId: location.value, top, details, place, dialogs, submit };
+}
+
+/** The zone's short labels (CST, CDT): a stored time labelled with neither was entered in another zone. */
+function zoneLabels(zone: string): string[] {
+  const year = new Date().getUTCFullYear();
+  return [Date.UTC(year, 0, 15), Date.UTC(year, 6, 15)].map(
+    (t) =>
+      new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'short' })
+        .formatToParts(t)
+        .find((p) => p.type === 'timeZoneName')?.value ?? '',
+  );
+}
+
+function ChoiceField({ control }: { control: Control<CitationFormValues> }) {
+  const { field, fieldState } = useController({ name: 'issueDateChoice', control });
+  return (
+    <SelectField
+      id={fieldId(citationFormId, 'issueDateChoice')}
+      label="This time happened twice. Which one?"
+      isRequired
+      options={issueDateChoices}
+      selectedKey={field.value ?? ''}
+      placeholder="Choose"
+      onSelectionChange={(key) => {
+        field.onChange(key || undefined);
+        field.onBlur();
+      }}
+      error={fieldState.error?.message}
+      description="The clocks went back that night, so this hour came twice."
+    />
+  );
+}

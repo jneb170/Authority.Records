@@ -44,6 +44,11 @@ export interface LockBannerProps {
    * 1.1 PR 3). Defaults to `lock.startEditing()`.
    */
   onModify?: () => void;
+  /**
+   * The Modify button's words while viewing, where the record's action is something else ("Correct issued citation…"
+   * on an issued citation, which asks first through `onModify`). Defaults to "Modify".
+   */
+  modifyLabel?: string;
 }
 
 /** How long a take-over waits for the screen to show the record read again before it lets the lock go. */
@@ -74,6 +79,7 @@ export function LockBanner({
   shortcuts = {},
   onRelease,
   onModify,
+  modifyLabel = 'Modify',
   form,
 }: LockBannerProps & { form: string }) {
   const { mode } = lock;
@@ -313,7 +319,7 @@ export function LockBanner({
           title="Your lock lapsed"
           actions={
             <>
-              {modify('Modify again')}
+              {modify(modifyLabel === 'Modify' ? 'Modify again' : modifyLabel)}
               {showNewest}
             </>
           }
@@ -329,7 +335,7 @@ export function LockBanner({
           action="You no longer hold the lock"
           actions={
             <>
-              {modify('Modify again')}
+              {modify(modifyLabel === 'Modify' ? 'Modify again' : modifyLabel)}
               {showNewest}
             </>
           }
@@ -376,7 +382,7 @@ export function LockBanner({
           )}
           {/* Modify also on a record someone else holds: the server gives the lock if they have let it go, or says
               who holds it and whether this user may take it over. */}
-          <div className={styles.actions}>{modify(holder?.isYou ? 'Resume editing' : 'Modify')}</div>
+          <div className={styles.actions}>{modify(holder?.isYou ? 'Resume editing' : modifyLabel)}</div>
         </div>
       )}
       {dialog}

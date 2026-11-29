@@ -34,6 +34,12 @@ public sealed class LegacyDescriptorCodeTests : MasterIndexHarness
         }
         var other = (await Send(new CreateNameCommand(NameTypes.Person, "Brooks", "Hannah", null, null, white,
             null, null, null, null, null, blackHair, null, null, null, null, null, null, false, null))).RecordNumber;
+        Guid versionBefore, otherVersionBefore;
+        await using (var db = CreateDb())
+        {
+            versionBefore = await db.Names.Where(n => n.RecordNumber == recordNumber).Select(n => n.ContentVersion).SingleAsync();
+            otherVersionBefore = await db.Names.Where(n => n.RecordNumber == other).Select(n => n.ContentVersion).SingleAsync();
+        }
 
         var changed = await Send(new ConvertLegacyDescriptorCodesCommand());
 
@@ -52,10 +58,16 @@ public sealed class LegacyDescriptorCodeTests : MasterIndexHarness
         var readModel = await check.NameReadModels.AsNoTracking().SingleAsync(n => n.Id == name.Id);
         Assert.Equal((unknownRace, Item(PicklistTypes.HairColor, "BRO"), Item(PicklistTypes.EyeColor, "XXX"), name.EthnicityId),
             (readModel.RaceId, readModel.HairColorId, readModel.EyeColorId, readModel.EthnicityId));
+        // The conversion is a new version of the name (a screen holding the legacy code cannot save it back), and the
+        // row, which no projection writes for a bulk update, takes the same one with the same change.
+        Assert.NotEqual(versionBefore, name.ContentVersion);
+        Assert.Equal(name.ContentVersion, readModel.ContentVersion);
 
         // A shared code keeps its item and takes the NCIC label; names on it are untouched.
         var brooks = await check.Names.AsNoTracking().SingleAsync(n => n.RecordNumber == other);
         Assert.Equal((white, blackHair), (brooks.RaceId!.Value, brooks.HairColorId!.Value));
+        Assert.Equal(otherVersionBefore, brooks.ContentVersion);
+        Assert.Equal(otherVersionBefore, await check.NameReadModels.Where(n => n.Id == brooks.Id).Select(n => n.ContentVersion).SingleAsync());
         Assert.Equal("Black", items.Single(i => i.Id == Item(PicklistTypes.Race, "B")).Label);
 
         // The lists show each NCIC value once, and none of the retired ones.

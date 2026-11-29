@@ -1,0 +1,356 @@
+// The citation's form and bodies: a save that changes one field sends everything else back exactly as the newest read
+// has it (a part left out is deleted by the server), and the time rules the form can check before the server does.
+import { describe, expect, it } from 'vitest';
+import type { Citation } from './api';
+import {
+  citationFormSchema,
+  citationValues,
+  newCitationDefaults,
+  newCitationSchema,
+  toCreateCitationRequest,
+  toUpdateCitationRequest,
+  type CitationFormValues,
+} from './citationForm';
+
+const zone = 'America/Chicago';
+const modes = { ambiguousLocalTime: 'Ask', nonexistentLocalTime: 'Reject' };
+// 2026-11-29 12:00 in Chicago.
+const now = Date.UTC(2026, 10, 29, 18, 0);
+
+const stored: Citation = {
+  id: 'c1',
+  recordNumber: 40001,
+  jurisdictionId: 'j',
+  agencyId: 'a',
+  version: 'v7',
+  citationNum: 'CT-1',
+  description: 'Speeding',
+  issueDate: '2026-11-20T14:05:00',
+  issuedAtZone: 'CST',
+  issuedAtTimeUnknown: false,
+  isIssued: true,
+  isLocked: true,
+  lockedByUserId: 'me',
+  courtId: 'court1',
+  locationId: 'loc1',
+  defendantNameId: 'name1',
+  defendantName: 'Reyes, Ana',
+  defendantNameRecordNumber: 20001,
+  createdBy: 'me',
+  modifiedBy: null,
+  createdAtUtc: '2026-11-20T20:05:00',
+  updatedAtUtc: '2026-11-20T20:05:00',
+  courtAppearanceZone: 'America/Chicago',
+  atTimeOfName: {
+    sourceNameId: 'name1',
+    sourceNameRecordNumber: 20001,
+    nameType: 'Person',
+    lastOrBusinessName: 'Reyes',
+    socialSecurityNumber: '***-**-1234',
+    isCitizen: true,
+  },
+  officerProfile: {
+    sourceNameId: null,
+    sourceNameRecordNumber: null,
+    officerName: 'Ofc. Chen',
+    title: 'Officer',
+    badgeOrIdentifier: '412',
+    unitNumber: '12',
+  },
+  vehicle: {
+    plateNumber: 'ABC1234',
+    plateStateId: 'tx',
+    plateYear: 2026,
+    modelYear: 2019,
+    make: 'Ford',
+    style: 'PK',
+    color: 'Blue',
+    isCommercial: false,
+    carriesHazardousMaterial: false,
+  },
+  offenseDetails: {
+    violationSourceTypeId: 'src',
+    violationSection: '545.351',
+    violationGroupId: 'grp',
+    primaryViolationDescription: 'Speeding 15 over',
+    speedMph: 50,
+    zoneMph: 35,
+    speedBandId: 'band',
+    narrativeOtherViolations: null,
+    occurredAtText: '15th St & K Ave',
+    courtAppearanceDateTime: '2026-12-15T09:00:00',
+    courtAppearanceLocationId: 'court-loc',
+    defendantDemandedEarlierHearing: false,
+    affidavitSignedDate: '2026-11-20T00:00:00',
+    complainantSignatureText: 'Chen',
+    defendantSignatureText: 'Reyes',
+    receiptNumber: 'R-9',
+    acceptedBondNotes: null,
+  },
+  texasDetails: { docketNumber: 'D-1', pageNumber: '3' },
+  violationFlags: [{ key: 'UnableToStop' }],
+  needsCorrection: false,
+} as unknown as Citation;
+
+const none = () => false;
+const only =
+  (...fields: (keyof CitationFormValues)[]) =>
+  (f: keyof CitationFormValues) =>
+    fields.includes(f);
+
+describe('the citation save body', () => {
+  it('sends every part back exactly as read, so a change to one field deletes nothing', () => {
+    const values = { ...citationValues(stored, zone), description: 'Speeding in a school zone' };
+    const body = toUpdateCitationRequest(values, stored, only('description'), { zone, modes }, 'v7');
+    expect(body).toEqual({
+      issueDate: '2026-11-20T14:05:00',
+      issueDateChoice: null,
+      issueTimeUnknown: null,
+      entryTimeZoneId: zone,
+      expectedVersion: 'v7',
+      citationNum: 'CT-1',
+      description: 'Speeding in a school zone',
+      courtId: 'court1',
+      locationId: 'loc1',
+      defendantNameId: 'name1',
+      // Null with the same defendant keeps the snapshot; the SSN mask is never sent.
+      atTimeOfName: null,
+      refreshAtTimeOfName: false,
+      // Null keeps the flags.
+      violationFlags: null,
+      officerProfile: {
+        sourceNameId: null,
+        sourceNameRecordNumber: null,
+        officerName: 'Ofc. Chen',
+        title: 'Officer',
+        badgeOrIdentifier: '412',
+        unitNumber: '12',
+      },
+      vehicle: {
+        plateNumber: 'ABC1234',
+        plateStateId: 'tx',
+        plateYear: 2026,
+        modelYear: 2019,
+        make: 'Ford',
+        style: 'PK',
+        color: 'Blue',
+        isCommercial: false,
+        carriesHazardousMaterial: false,
+      },
+      offenseDetails: {
+        violationSourceTypeId: 'src',
+        violationSection: '545.351',
+        violationGroupId: 'grp',
+        primaryViolationDescription: 'Speeding 15 over',
+        speedMph: 50,
+        zoneMph: 35,
+        speedBandId: 'band',
+        narrativeOtherViolations: null,
+        occurredAtText: '15th St & K Ave',
+        courtAppearanceDateTime: '2026-12-15T09:00:00',
+        courtAppearanceLocationId: 'court-loc',
+        defendantDemandedEarlierHearing: false,
+        // The read's date-time goes back as the date the save takes.
+        affidavitSignedDate: '2026-11-20',
+        complainantSignatureText: 'Chen',
+        defendantSignatureText: 'Reyes',
+        receiptNumber: 'R-9',
+        acceptedBondNotes: null,
+      },
+      texasDetails: { docketNumber: 'D-1', pageNumber: '3' },
+      incidentIdsToAdd: [],
+      incidentIdsToRemove: [],
+      chargeIdsToAdd: [],
+      chargeIdsToRemove: [],
+    });
+    expect(JSON.stringify(body)).not.toContain('***');
+  });
+
+  it('keeps what another user saved meanwhile in every field this user did not change', () => {
+    const loaded = citationValues(stored, zone);
+    const latest = { ...stored, description: 'Changed by someone else', courtId: 'court2' } as Citation;
+    const body = toUpdateCitationRequest(
+      { ...loaded, citationNum: 'CT-2' },
+      latest,
+      only('citationNum'),
+      { zone, modes },
+      'v7',
+    );
+    expect(body.citationNum).toBe('CT-2');
+    expect(body.description).toBe('Changed by someone else');
+    expect(body.courtId).toBe('court2');
+  });
+
+  it('sends a part the record does not have as null, as read', () => {
+    const bare = {
+      ...stored,
+      officerProfile: null,
+      vehicle: null,
+      offenseDetails: null,
+      texasDetails: null,
+    } as Citation;
+    const body = toUpdateCitationRequest(citationValues(bare, zone), bare, none, { zone, modes }, null);
+    expect([body.officerProfile, body.vehicle, body.offenseDetails, body.texasDetails]).toEqual([
+      null,
+      null,
+      null,
+      null,
+    ]);
+  });
+
+  it('sends a changed time in the agency zone as known, and an untouched date-only time as it was', () => {
+    const values = { ...citationValues(stored, zone), issueDate: '2026-11-21T08:30' };
+    const changedBody = toUpdateCitationRequest(values, stored, only('issueDate'), { zone, modes }, 'v7');
+    expect(changedBody).toMatchObject({
+      issueDate: '2026-11-21T08:30:00',
+      issueTimeUnknown: false,
+      entryTimeZoneId: zone,
+    });
+
+    const dateOnly = { ...stored, issueDate: '2026-11-20T00:00:00', issuedAtTimeUnknown: true } as Citation;
+    const kept = toUpdateCitationRequest(citationValues(dateOnly, zone), dateOnly, none, { zone, modes }, 'v7');
+    expect(kept).toMatchObject({ issueDate: '2026-11-20T00:00:00', issueTimeUnknown: null, issueDateChoice: null });
+  });
+
+  it('sends the choice for a repeated hour only when the agency asks', () => {
+    // 2026-11-01 01:30 happened twice in Chicago.
+    const values = {
+      ...citationValues(stored, zone),
+      issueDate: '2026-11-01T01:30',
+      issueDateChoice: 'later' as const,
+    };
+    const asked = toUpdateCitationRequest(values, stored, only('issueDate', 'issueDateChoice'), { zone, modes }, null);
+    expect(asked.issueDateChoice).toBe(0);
+    const setting = toUpdateCitationRequest(
+      values,
+      stored,
+      only('issueDate', 'issueDateChoice'),
+      { zone, modes: { ...modes, ambiguousLocalTime: 'Earlier' } },
+      null,
+    );
+    expect(setting.issueDateChoice).toBeNull();
+  });
+
+  it('clears a changed text field to null when it is blanked', () => {
+    const values = { ...citationValues(stored, zone), description: '   ', courtId: '' };
+    const body = toUpdateCitationRequest(values, stored, only('description', 'courtId'), { zone, modes }, null);
+    expect(body.description).toBeNull();
+    expect(body.courtId).toBeNull();
+  });
+});
+
+describe('the citation form rules', () => {
+  const ctx = (over: Partial<Parameters<typeof citationFormSchema>[0]> = {}) => ({
+    zone,
+    modes,
+    now,
+    courtRequired: false,
+    timeUnknown: false,
+    isIssued: false,
+    loaded: { issueDate: '2026-11-20T14:05', issueDateChoice: undefined },
+    ...over,
+  });
+  const errors = (schema: ReturnType<typeof citationFormSchema>, v: CitationFormValues) => {
+    const r = schema.safeParse(v);
+    return r.success ? {} : Object.fromEntries(r.error.issues.map((i) => [String(i.path[0]), i.message]));
+  };
+  const base = citationValues(stored, zone);
+
+  it('refuses a blank number on an issued citation and a missing court where the agency requires one', () => {
+    expect(
+      errors(citationFormSchema(ctx({ isIssued: true, courtRequired: true })), {
+        ...base,
+        citationNum: ' ',
+        courtId: '',
+      }),
+    ).toEqual({
+      citationNum: 'An issued citation keeps its citation number.',
+      courtId: 'Court is required.',
+    });
+  });
+
+  it('refuses a typed time in the future, but not the untouched stored one', () => {
+    expect(errors(citationFormSchema(ctx()), { ...base, issueDate: '2026-11-30T09:00' })).toEqual({
+      issueDate: 'Issue time cannot be in the future.',
+    });
+    // Untouched: not checked again, as the server does not check it again.
+    expect(errors(citationFormSchema(ctx({ now: Date.UTC(2026, 0, 1) })), base)).toEqual({});
+  });
+
+  it('asks which of a repeated hour and refuses a skipped one', () => {
+    expect(errors(citationFormSchema(ctx()), { ...base, issueDate: '2026-11-01T01:30' })).toEqual({
+      issueDateChoice: 'Choose which of the two times you mean.',
+    });
+    expect(errors(citationFormSchema(ctx()), { ...base, issueDate: '2026-03-08T02:30' }).issueDate).toMatch(
+      /does not exist in America\/Chicago/,
+    );
+  });
+
+  it('leaves an empty time alone on a citation whose time is unknown', () => {
+    expect(
+      errors(citationFormSchema(ctx({ timeUnknown: true, loaded: { issueDate: '', issueDateChoice: undefined } })), {
+        ...base,
+        issueDate: '',
+      }),
+    ).toEqual({});
+  });
+});
+
+describe('a new citation', () => {
+  const schema = newCitationSchema({ zone, modes, now, courtRequired: true });
+  const defaults = newCitationDefaults(zone, now);
+
+  it('starts now on the agency clock and asks for the court the agency requires', () => {
+    expect(defaults.issueDate).toBe('2026-11-29T12:00');
+    const r = schema.safeParse(defaults);
+    expect(r.success).toBe(false);
+    expect(r.error?.issues.map((i) => i.message)).toEqual(['Court is required.']);
+  });
+
+  it('compares a date-only issue date with today, and sends it as a date with the time unknown', () => {
+    const tomorrow = { ...defaults, courtId: 'court1', timeUnknown: true, issueDate: '2026-11-30' };
+    expect(schema.safeParse(tomorrow).error?.issues.map((i) => i.message)).toEqual([
+      'Issue time cannot be in the future.',
+    ]);
+    const today = { ...tomorrow, issueDate: '2026-11-29' };
+    expect(schema.safeParse(today).success).toBe(true);
+    expect(toCreateCitationRequest(today, { incidents: [], chargeIds: [] }, zone, modes)).toMatchObject({
+      issueDate: '2026-11-29T00:00:00',
+      issueTimeUnknown: true,
+      issueDateChoice: null,
+    });
+  });
+
+  it('sends everything the create takes, blanks as null, incidents by record number', () => {
+    const v = { ...defaults, courtId: 'court1', defendantNameId: 'name1', citationNum: '  ', description: 'Speeding' };
+    expect(
+      toCreateCitationRequest(
+        v,
+        { incidents: [{ id: 'i1', recordNumber: 10123, incidentNum: '26-000123' }], chargeIds: ['ch1'] },
+        zone,
+        modes,
+      ),
+    ).toEqual({
+      issueDate: '2026-11-29T12:00:00',
+      issueTimeUnknown: false,
+      issueDateChoice: null,
+      entryTimeZoneId: zone,
+      citationNum: null,
+      description: 'Speeding',
+      defendantNameId: 'name1',
+      courtId: 'court1',
+      locationId: null,
+      incidentRecordNumbers: [10123],
+      chargeIds: ['ch1'],
+    });
+  });
+
+  it('keeps the court and place for "Create and start another"', () => {
+    expect(newCitationDefaults(zone, now, { courtId: 'court1', locationId: 'loc1' })).toMatchObject({
+      courtId: 'court1',
+      locationId: 'loc1',
+      description: '',
+      defendantNameId: '',
+    });
+  });
+});
