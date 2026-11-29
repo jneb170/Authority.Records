@@ -76,6 +76,15 @@ public abstract class MasterIndexHarness : IDisposable
         services.AddSingleton<IUserLookupService>(new TestUserNames(UserNames));
         services.AddSingleton<ICaseAssigneeDirectory>(new NoCaseAssignees()); // OpenCaseCommand needs one
         services.AddSingleton<IMugshotStorageService>(StoredFiles); // the record prints read the agency's logo
+        // Closing an incident checks its linked arrests and citations (RestrictedRecordPartTests closes one).
+        services.AddScoped<Modules.Records.Domain.Abstractions.ILifecyclePolicy<Incident>>(
+            _ => new DefaultLifecyclePolicy<Incident>(new DefaultClosePolicy<Incident>()));
+        services.AddScoped<Modules.Records.Domain.Abstractions.IJurisdictionRulesService, Modules.Records.Infrastructure.Services.JurisdictionRulesService>();
+        services.AddScoped<Modules.Records.Domain.Abstractions.IArrestRepository, Shared.Infrastructure.Arrests.EfArrestRepository>();
+        services.AddScoped<Modules.Records.Domain.Abstractions.ICitationRepository, Shared.Infrastructure.Citations.EfCitationRepository>();
+        services.AddScoped<Modules.Records.Domain.Services.IncidentCloseDomainService>();
+        // The rebuild recomputes record restrictions (roadmap 1.3), as AddInfrastructure registers it.
+        services.AddTransient<IRecordRestrictionMaintenance, RecordRestrictionMaintenance>();
         services.AddSingleton<Modules.Records.Application.Release.Copies.IReleaseCopyRenderer>(new Release.TextReleaseCopyRenderer());
         // The outbox processor's pass, as the host runs it (DeliverOutboxAsync).
         services.AddSingleton(new DomainEventTypeRegistry(typeof(IDomainEvent).Assembly));

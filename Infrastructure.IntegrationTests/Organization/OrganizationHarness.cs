@@ -253,6 +253,10 @@ public abstract class OrganizationHarness : IDisposable
         public void Add(Guid userId, Guid agencyId, string name, string role)
             => _users.Add((userId, agencyId, new AgencyUserDto(userId, name, $"{userId:N}@example.test", true, [role])));
 
+        /// <summary>An account with no name and no email, which the directory lists by its sign-in name.</summary>
+        public void AddNameless(Guid userId, Guid agencyId, string signInName, string role)
+            => _users.Add((userId, agencyId, new AgencyUserDto(userId, signInName, null, true, [role], HasName: false)));
+
         public Task<IReadOnlyList<AgencyUserDto>> GetAgencyUsersAsync(Guid agencyId, CancellationToken cancellationToken = default)
             => Task.FromResult<IReadOnlyList<AgencyUserDto>>(_users.Where(u => u.AgencyId == agencyId)
                 .Select(u => u.User).OrderBy(u => u.DisplayName, StringComparer.OrdinalIgnoreCase).ToList());

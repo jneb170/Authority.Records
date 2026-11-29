@@ -50,6 +50,7 @@ public sealed class CloseCaseHandler(
         if (clearance is not null)
             CaseClearance.EnsureMayClear(currentUser);
 
+        CaseCommandSupport.EnsureMayChooseClearedByArrest(db, request.Disposition);
         var hasArrest = await CaseCommandSupport.HasLinkedArrestAsync(db, caseRecord, cancellationToken);
         var openTasks = await CaseCommandSupport.CountOpenTasksAsync(db, caseRecord.Id, cancellationToken);
         var openFilings = await Filing.CaseFilingSupport.CountOpenFilingsAsync(db, caseRecord.Id, cancellationToken);

@@ -124,10 +124,7 @@ public sealed class GetPersonnelHandler(
         return people.Select(p =>
         {
             var primary = organization.For(agencyId, p.UserId).PrimaryUnitId;
-            // A user with no name is shown by email; without admin.users that would leak the email it hides.
-            var name = managesUsers || !string.Equals(p.DisplayName, p.Email, StringComparison.OrdinalIgnoreCase)
-                ? p.DisplayName
-                : "User without a name";
+            var name = OrganizationDtos.ShownName(p, managesUsers);
             return new PersonnelDto(p.UserId, name, managesUsers ? p.Email : null, p.IsActive, managesUsers ? p.Roles : [],
                 primary, primary is { } id ? unitNames.GetValueOrDefault(id) : null);
         }).ToList();
@@ -155,7 +152,8 @@ public sealed class GetUserAssignmentsHandler(IApplicationDbContext db, ITenantP
 }
 
 public sealed class GetUnitMembersHandler(
-    IApplicationDbContext db, ITenantProvider tenant, IUserDirectory users, IUserOrganization organization)
+    IApplicationDbContext db, ITenantProvider tenant, IUserDirectory users, IUserOrganization organization,
+    ICurrentUserContext currentUser)
     : IRequestHandler<GetUnitMembersQuery, IReadOnlyList<UnitMemberDto>>
 {
     public async Task<IReadOnlyList<UnitMemberDto>> Handle(GetUnitMembersQuery request, CancellationToken cancellationToken)
@@ -172,7 +170,9 @@ public sealed class GetUnitMembersHandler(
 
         var personnel = await db.Personnel.AsNoTracking().Where(p => p.AgencyId == agencyId).ToListAsync(cancellationToken);
         var names = await OrganizationDtos.NamesAsync(db, agencyId, cancellationToken);
-        var people = (await users.GetAgencyUsersAsync(agencyId, cancellationToken)).ToDictionary(u => u.UserId, u => u.DisplayName);
+        var managesUsers = currentUser.HasPermission(Permissions.AdminUsers);
+        var people = (await users.GetAgencyUsersAsync(agencyId, cancellationToken))
+            .ToDictionary(u => u.UserId, u => OrganizationDtos.ShownName(u, managesUsers));
 
         return personnel
             .SelectMany(p => p.Assignments.Where(a => unitIds.Contains(a.UnitId) && a.IsCurrentOn(on)).Select(a => (p.UserId, a)))
@@ -185,6 +185,18 @@ public sealed class GetUnitMembersHandler(
 
 internal static class OrganizationDtos
 {
+    public const string UserWithoutName = "User without a name";
+
+    /// <summary>
+    /// A user's name as an <c>admin.org</c> holder sees it. A user with no name is listed by the directory's fallback, their
+    /// email or sign-in name (often an email too); without <c>admin.users</c>, which shows emails, that would leak the
+    /// email the lists otherwise hide, so they read "User without a name".
+    /// </summary>
+    public static string ShownName(AgencyUserDto user, bool managesUsers) =>
+        managesUsers || (user.HasName && !string.Equals(user.DisplayName, user.Email, StringComparison.OrdinalIgnoreCase))
+            ? user.DisplayName
+            : UserWithoutName;
+
     public static OrgUnitDto ToDto(OrgUnit u) => new(
         u.Id, u.ParentId, u.Name, u.Code, u.Kind, u.TypeLabel, u.IsActive, u.AncestorsAndSelf().Count - 1, u.Version);
 

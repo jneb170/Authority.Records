@@ -124,9 +124,13 @@ public sealed class ProjectionUpdateHandlerTests
             AgencyId = Guid.NewGuid(),
             Details = new IncidentDetails { Description = "Linked", IncidentNum = "INC-103", LocalNum = "", CFSNum = "" },
         });
-        var link = new IncidentArrestLink(incident.JurisdictionId, incident.Id, Guid.NewGuid(), Guid.NewGuid());
+        // The count is of live arrests (roadmap 1.3, D30), so the link names an arrest that is there.
+        var arrest = new ArrestFactory().Create(
+            incident.JurisdictionId, incident.AgencyId, Guid.NewGuid(), DateTime.UtcNow.AddDays(-1), "AR-103", null);
+        var link = new IncidentArrestLink(incident.JurisdictionId, incident.Id, arrest.Id, Guid.NewGuid());
         var linked = link.DomainEvents.OfType<ArrestLinkedToIncidentDomainEvent>().Single();
         db.Incidents.Add(incident);
+        db.Arrests.Add(arrest);
         db.IncidentArrestLinks.Add(link);
         await db.SaveChangesAsync(CancellationToken.None);
 
@@ -516,6 +520,8 @@ internal sealed class ProjectionUpdateTestDbContext(DbContextOptions<ProjectionU
     public DbSet<Modules.Records.Domain.Entities.Organization.Personnel> Personnel => throw new NotImplementedException();
     public DbSet<AgencySequenceCounter> AgencySequenceCounters => throw new NotImplementedException();
     public DbSet<IncidentContributor> IncidentContributors => throw new NotImplementedException();
+    public IQueryable<RestrictedRecord> RestrictedRecords => Enumerable.Empty<RestrictedRecord>().AsQueryable();
+    public IQueryable<RecordAccessGrant> RecordAccessGrants => Enumerable.Empty<RecordAccessGrant>().AsQueryable();
     public DbSet<PicklistItem> PicklistItems => throw new NotImplementedException();
     public DbSet<PicklistSetting> PicklistSettings => throw new NotImplementedException();
     public DbSet<NameInvolvement> NameInvolvements => throw new NotImplementedException();

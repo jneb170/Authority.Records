@@ -85,4 +85,33 @@ public sealed class SwitchedOffModulesTests
         public IReadOnlySet<Guid>? LimitedTo(Guid agencyId, string moduleKey) => null;
         public void Invalidate(Guid agencyId) { }
     }
+
+    /// <summary>Every switchable module, so a module added to the catalogue is covered without a row of its own.</summary>
+    public static TheoryData<string> SwitchableModules()
+    {
+        var data = new TheoryData<string>();
+        foreach (var module in ModuleCatalog.All.Where(m => m.Switchable))
+            data.Add(module.Key);
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(SwitchableModules))]
+    public void Every_permission_of_a_switched_off_module_is_refused_naming_that_module(string key)
+    {
+        var permissions = Permissions.All.Where(p => ModuleCatalog.ForPermission(p)?.Key == key).ToList();
+        Assert.NotEmpty(permissions);
+        foreach (var permission in permissions)
+        {
+            var refusal = Assert.IsType<ModuleSwitchedOffException>(PermissionRefusal.For(new Switches(key), Agency, permission));
+            Assert.Equal(key, refusal.Module.Key);
+            Assert.Equal(key, refusal.Cause.Key);
+        }
+
+        // And each module that needs it is refused naming it as the cause.
+        foreach (var dependant in ModuleCatalog.DependantsOf(key))
+        foreach (var permission in Permissions.All.Where(p => ModuleCatalog.ForPermission(p)?.Key == dependant))
+            Assert.Equal(key, Assert.IsType<ModuleSwitchedOffException>(
+                PermissionRefusal.For(new Switches(key), Agency, permission)).Cause.Key);
+    }
 }

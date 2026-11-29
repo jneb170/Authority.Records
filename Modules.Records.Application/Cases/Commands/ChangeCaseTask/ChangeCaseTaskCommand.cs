@@ -37,7 +37,7 @@ public sealed class ChangeCaseTaskHandler(
         // The agency filter hides another agency's tasks, so "not found" also covers "not yours".
         var task = await db.CaseTasks.FirstOrDefaultAsync(t => t.Id == request.TaskId, cancellationToken)
                    ?? throw new InvalidOperationException("Task not found.");
-        var caseRecord = await CaseCommandSupport.LoadAsync(db, task.CaseId, cancellationToken);
+        var caseRecord = await CaseCommandSupport.LoadAsync(db, task.CaseId, cancellationToken, "Task not found.");
         var userId = tenantProvider.GetUserId();
 
         CaseCommandSupport.EnsureCanManageTask(caseRecord, task, userId, currentUser, "change");

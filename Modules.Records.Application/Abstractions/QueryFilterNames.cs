@@ -18,4 +18,11 @@ public static class QueryFilterNames
     /// switch it off.
     /// </summary>
     public const string Agency = "Agency";
+
+    /// <summary>
+    /// Hides an incident, arrest, citation or case whose restrictions the current user does not qualify for and did not
+    /// take part in (roadmap 1.3, D18). Off only in system mode (<see cref="SystemAccess"/>). A protective check that
+    /// must read past it uses <c>ReadToDecide</c>; nothing else switches it off.
+    /// </summary>
+    public const string Visibility = "Visibility";
 }

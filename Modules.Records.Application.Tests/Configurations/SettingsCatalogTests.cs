@@ -425,6 +425,8 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.MapStartCoordinates, null }, { ConfigurationKeys.MapStartCoordinates, "30.1,-97.5" },
         { ConfigurationKeys.MapStartCoordinates, "130.1,-97.5" }, { ConfigurationKeys.MapStartCoordinates, "Austin" },
         { ConfigurationKeys.CaseSolvabilityWeights, null }, { ConfigurationKeys.CaseSolvabilityWeights, "WitnessExists=3" }, { ConfigurationKeys.CaseSolvabilityWeights, "Luck=9" },
+        { ConfigurationKeys.JuvenileRestrictionRoles, null }, { ConfigurationKeys.JuvenileRestrictionRoles, "Suspect,Arrestee" },
+        { ConfigurationKeys.JuvenileRestrictionRoles, " Victim " }, { ConfigurationKeys.JuvenileRestrictionRoles, "Runaway,Suspect" },
     };
 
     /// <summary>Keys read only inside a handler or a page: the catalog's Resolve and the reader share the parse function named here.</summary>
@@ -448,6 +450,11 @@ public sealed class SettingsCatalogTests
             case ConfigurationKeys.ProtectionOrderExpiringSoonDays:
                 Assert.Equal(Modules.Records.Application.ProtectionOrders.ProtectionOrderSettings.ExpiringSoonDays(stored).ToString(), resolved); break;
             case ConfigurationKeys.MapStartCoordinates: Assert.Equal(MapCoordinates.FromConfigValue(stored), MapCoordinates.FromConfigValue(resolved)); break;
+            // Read by the restriction stamper in the persistence layer (roadmap 1.3), which always keeps the floor.
+            case ConfigurationKeys.JuvenileRestrictionRoles:
+                Assert.Equal(ConfigurationKeys.JuvenileRestrictionRolesFrom(stored).Order(StringComparer.Ordinal), resolved!.Split(','));
+                Assert.Subset(ConfigurationKeys.JuvenileRestrictionRolesFrom(stored).ToHashSet(), ConfigurationKeys.JuvenileRestrictionRoleFloor.ToHashSet());
+                break;
             case ConfigurationKeys.CaseSolvabilityWeights:
                 Assert.Equal(SolvabilityWeights.TryParse(stored, out _, out _) && stored is not null, resolved is not null); break;
         }

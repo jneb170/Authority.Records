@@ -49,6 +49,8 @@ public sealed class ApproveCaseClosureHandler(
             CaseClearance.EnsureMayClear(currentUser);
 
         var selfApproval = await CaseCommandSupport.AllowsSelfApprovalAsync(db, caseRecord.AgencyId, cancellationToken);
+        if (pending?.Kind == Domain.Common.CaseClosureRequests.Close)
+            CaseCommandSupport.EnsureMayChooseClearedByArrest(db, pending.Disposition, approving: true);
         var hasArrest = await CaseCommandSupport.HasLinkedArrestAsync(db, caseRecord, cancellationToken);
         var openTasks = await CaseCommandSupport.CountOpenTasksAsync(db, caseRecord.Id, cancellationToken);
         var openFilings = await Filing.CaseFilingSupport.CountOpenFilingsAsync(db, caseRecord.Id, cancellationToken);

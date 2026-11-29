@@ -162,6 +162,47 @@ public sealed class UserRoleAssignmentTests : IDisposable
     }
 
     [Fact]
+    public async Task Resetting_the_sign_in_of_a_user_who_holds_restricted_access_the_caller_lacks_is_recorded_as_giving_it_is()
+    {
+        // Roadmap 1.3, D27 with D16: a supervisor sees juvenile records and the administrator does not. The takeover rule
+        // leaves restricted access out, so the administrator can still reset the supervisor's password; but the reset
+        // lets them sign in as the supervisor, so under D27's Warn mode it is recorded, and not made when it cannot be.
+        Assert.Contains(Permissions.RestrictedJuvenile, RolePermissions.For(RoleNames.Supervisor));
+        Assert.DoesNotContain(Permissions.RestrictedJuvenile, RolePermissions.For(RoleNames.Admin));
+        var admin = await UserAsync("admin@a.test", [RoleNames.Admin], AgencyA);
+        var supervisor = await UserAsync("sergeant@a.test", [RoleNames.Supervisor], AgencyA);
+        var officer = await UserAsync("officer@a.test", [RoleNames.Officer], AgencyA);
+
+        var reset = await Service(admin).ResetPasswordAsync(supervisor.Id, IdentityTestHost.Password + "x");
+
+        Assert.True(reset.Succeeded, string.Join(" ", reset.Errors.Select(e => e.Description)));
+        var row = Assert.Single(_audit.Entries);
+        Assert.Equal((AuditCategories.Account, UserRoleAssignmentRule.RestrictedAccessGivenAction, "Warning", AgencyA),
+            (row.Category, row.ActionType, row.Severity, row.AgencyId!.Value));
+        Assert.Equal("UserSignInReset", row.EventType);
+        Assert.Equal(Guid.Parse(admin.Id), row.UserId);
+        Assert.Contains(supervisor.Id, row.Payload);
+        Assert.Contains(Permissions.RestrictedJuvenile, row.Message);
+        Assert.StartsWith("Sign-in reset", row.Message);
+
+        // The authenticator reset is recorded the same way.
+        _audit.Entries.Clear();
+        Assert.True((await Service(admin).ResetMfaAsync(supervisor.Id)).Succeeded);
+        Assert.Equal("UserSignInReset", Assert.Single(_audit.Entries).EventType);
+
+        // A reset the audit trail cannot record is not made (fail closed).
+        _audit.Entries.Clear();
+        _audit.Fail = true;
+        var unrecorded = await Service(admin).ResetPasswordAsync(supervisor.Id, IdentityTestHost.Password + "y");
+        Assert.Contains(unrecorded.Errors, e => e.Code == UserRoleAssignmentRule.AuditUnavailableCode);
+        _audit.Fail = false;
+
+        // A user who holds no restricted access is reset with no such row, and so is one's own account.
+        Assert.True((await Service(admin).ResetPasswordAsync(officer.Id, IdentityTestHost.Password + "x")).Succeeded);
+        Assert.Empty(_audit.Entries);
+    }
+
+    [Fact]
     public async Task Only_the_agency_roles_spelled_exactly_can_be_given()
     {
         var admin = await UserAsync("admin@a.test", [RoleNames.Admin], AgencyA);
@@ -277,8 +318,17 @@ public sealed class UserRoleAssignmentTests : IDisposable
 
         // A grant of roles whose permissions the administrator holds writes no such row.
         _audit.Entries.Clear();
-        Assert.True((await UpdateAsync(admin, second, [RoleNames.Officer, RoleNames.Supervisor])).Succeeded);
+        Assert.True((await UpdateAsync(admin, second, [RoleNames.Officer, RoleNames.Investigator])).Succeeded);
         Assert.Empty(_audit.Entries);
+
+        // Supervisor sees juvenile and sensitive records (roadmap 1.3, D16), which Admin does not by default: giving it
+        // is giving restricted access, so it is recorded the same way.
+        Assert.Contains(Permissions.RestrictedJuvenile, RolePermissions.For(RoleNames.Supervisor));
+        Assert.DoesNotContain(Permissions.RestrictedJuvenile, RolePermissions.For(RoleNames.Admin));
+        Assert.True((await UpdateAsync(admin, second, [RoleNames.Officer, RoleNames.Supervisor])).Succeeded);
+        var supervisorRow = Assert.Single(_audit.Entries);
+        Assert.Equal(UserRoleAssignmentRule.RestrictedAccessGivenAction, supervisorRow.ActionType);
+        Assert.Contains(Permissions.RestrictedJuvenile, supervisorRow.Message);
 
         // Still never to themselves (D27), whatever the role opens.
         Assert.Contains((await UpdateAsync(admin, admin, [RoleNames.Admin, RoleNames.Records])).Errors,

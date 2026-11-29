@@ -44,8 +44,10 @@ public sealed class PermissionCatalogTests
     public void The_new_default_roles_only_read()
     {
         // Command staff and analysts view agency-wide and change nothing (roadmap 1.3's default roles). Printing and
-        // exporting (1.7) change no record: they are reads, logged as outputs.
+        // exporting (1.7) change no record: they are reads, logged as outputs. Seeing restricted records (restricted.*)
+        // widens what is read and changes nothing either.
         static bool ChangesNothing(string p) => p.EndsWith(".read", StringComparison.Ordinal)
+            || p.StartsWith("restricted.", StringComparison.Ordinal)
             || p is Permissions.RecordsPrint or Permissions.RecordsExport;
         Assert.All(RolePermissions.For(RoleNames.Analyst), p => Assert.True(ChangesNothing(p), p));
         Assert.All(RolePermissions.For(RoleNames.Command), p => Assert.True(ChangesNothing(p), p));

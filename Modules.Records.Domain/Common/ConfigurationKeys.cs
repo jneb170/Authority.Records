@@ -216,6 +216,30 @@ public static class ConfigurationKeys
     public const int MaxAdultCriminalAge = 21;
 
     /// <summary>
+    /// The person roles on a report (<see cref="PicklistTypes.NameInvolvementRole"/> values, comma-separated) whose
+    /// subject, under the juvenile age on the conduct date, makes the report a juvenile record that only qualified
+    /// users see (roadmap 1.3, D12). Always includes <see cref="JuvenileRestrictionRoleFloor"/>, whatever is stored;
+    /// defaults to <see cref="DefaultJuvenileRestrictionRoles"/>. An agency that wants patrol to see runaway reports
+    /// removes <c>Runaway</c> (Texas Family Code 58.008(f) allows missing-child information to be shared).
+    /// </summary>
+    public const string JuvenileRestrictionRoles = "JuvenileRestrictionRoles";
+
+    /// <summary>The roles every agency restricts on (Texas Family Code 51.02(2), 58.008): suspects and arrestees.</summary>
+    public static readonly IReadOnlyList<string> JuvenileRestrictionRoleFloor = ["Suspect", "Arrestee"];
+
+    public const string DefaultJuvenileRestrictionRoles = "Arrestee,Runaway,Suspect";
+
+    /// <summary>The roles <see cref="JuvenileRestrictionRoles"/> stands for: the stored list, or the default, with the floor.</summary>
+    public static IReadOnlySet<string> JuvenileRestrictionRolesFrom(string? stored)
+    {
+        var roles = (string.IsNullOrWhiteSpace(stored) ? DefaultJuvenileRestrictionRoles : stored)
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .ToHashSet(StringComparer.Ordinal);
+        roles.UnionWith(JuvenileRestrictionRoleFloor);
+        return roles;
+    }
+
+    /// <summary>
     /// The law the prosecutor-filing statement cites as the agency's disclosure duty, worded to follow
     /// "required to be disclosed to the defendant under", e.g. "Article 39.14, Code of Criminal
     /// Procedure". Defaults to the state's law when one is known (<see cref="StateProfile.DefaultDisclosureLaw"/>);

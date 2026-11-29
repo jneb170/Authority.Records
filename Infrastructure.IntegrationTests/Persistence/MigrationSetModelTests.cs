@@ -53,6 +53,23 @@ public sealed class MigrationSetModelTests
     // migration inserts (HasData, InsertData, or an INSERT in raw SQL) would make the cutover skip the import and leave the
     // seeder to replace every account, with the deploy still green (access review of 1.6D PR 6). Until PR 8 removes the
     // import, reference rows come from the seeder; delete this test with LegacyAuthImport.
+    //
+    // One kind of INSERT cannot do that: an INSERT ... SELECT that copies from rows an agency stored, in a table no
+    // migration fills. It writes nothing into a new database. Each is named below with the table it reads from, and
+    // RestrictedJuvenileGrantTests.A_new_database_holds_no_row_in_any_table_once_migrated proves the import's own
+    // condition on a real PostgreSQL, whatever a migration's SQL says: once migrated, a new database holds no row.
+    private static readonly IReadOnlyDictionary<string, string> InsertsThatCopyStoredRows = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        // The audit row for each edited role that gains restricted.juvenile (roadmap 1.3, RestrictedJuvenileGrant).
+        ["AddRecordRestrictions"] = "FROM \"AgencyRoles\"",
+    };
+
+    private static bool CopiesStoredRowsOnly(string migrationId, string sql) =>
+        InsertsThatCopyStoredRows.TryGetValue(migrationId[(migrationId.IndexOf('_') + 1)..], out var source)
+        && sql.Contains(source, StringComparison.Ordinal)
+        && sql.Contains("SELECT", StringComparison.OrdinalIgnoreCase)
+        && !sql.Contains("VALUES", StringComparison.OrdinalIgnoreCase);
+
     [Fact]
     public void Neither_migration_set_inserts_a_row_while_the_account_import_exists()
     {
@@ -81,7 +98,7 @@ public sealed class MigrationSetModelTests
                 var operations = migrations.CreateMigration(type, context.Database.ProviderName!).UpOperations;
                 found.AddRange(operations.OfType<InsertDataOperation>().Select(o => $"{name}: {id} inserts into {o.Table}"));
                 found.AddRange(operations.OfType<SqlOperation>()
-                    .Where(o => o.Sql.Contains("INSERT", StringComparison.OrdinalIgnoreCase))
+                    .Where(o => o.Sql.Contains("INSERT", StringComparison.OrdinalIgnoreCase) && !CopiesStoredRowsOnly(id, o.Sql))
                     .Select(_ => $"{name}: {id} has an INSERT in its SQL"));
             }
         }

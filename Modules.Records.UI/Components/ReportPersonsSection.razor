@@ -108,7 +108,9 @@
                                         }
                                         else
                                         {
-                                            @(p.Snapshot?.DisplayName ?? "Person")
+                                            @* No link for a reader who cannot read names, nor to a deleted name record the reader may not
+                                               see (roadmap 1.3, D30): the report's own copy, unlinked. *@
+                                            @(p.Snapshot?.DisplayName ?? (p.NameRecordDeleted ? "Deleted name record" : "Person"))
                                         }
                                         @if (p.Snapshot?.IsUnidentified == true)
                                         {
@@ -213,7 +215,9 @@
                                                     {
                                                         @(copy.SourceNameRecordNumber is { } sourceNumber
                                                             ? $"From name No. {sourceNumber} on {Clock.Format(copy.CapturedAtUtc, Clock.DateTimePattern, withZone: true)}"
-                                                            : $"Recorded on {Clock.Format(copy.CapturedAtUtc, Clock.DateTimePattern, withZone: true)}")
+                                                            : p.NameRecordDeleted
+                                                                ? $"From a name record since deleted, on {Clock.Format(copy.CapturedAtUtc, Clock.DateTimePattern, withZone: true)}"
+                                                                : $"Recorded on {Clock.Format(copy.CapturedAtUtc, Clock.DateTimePattern, withZone: true)}")
                                                     }
                                                     else
                                                     {
