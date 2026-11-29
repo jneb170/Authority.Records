@@ -55,12 +55,15 @@ public sealed class CloseIncidentHandler : IRequestHandler<CloseIncidentCommand>
             await IncidentReportReadiness.EnsureCompleteAsync(_dbContext, incident, "close", cancellationToken);
             await Narratives.IncidentNarrativeGuard.EnsureNoReportNarrativeBeingEditedAsync(
                 _dbContext, incident.Id, cancellationToken);
+            // A supplement waiting for review holds the close until it is decided or withdrawn (1.1 PR 6); force never skips it.
+            await Review.Supplements.SupplementReviewSupport.EnsureNonePendingAsync(_dbContext, incident.Id, "closed", cancellationToken);
         }
 
         // A report that still awaits approval doesn't close while the agency requires it (roadmap 1.1). Read now,
         // so turning approval off lets a reopened report close; force never skips it.
         var review = await Review.IncidentReviewSupport.GetPolicyAsync(
             _dbContext, incident.AgencyId, Domain.Common.ReportApprovalTypes.Incident, cancellationToken);
+
         var lockTimeout = await LockTimeoutResolver.ResolveAsync(_dbContext, incident.AgencyId, cancellationToken);
         incident.Close(_modificationContext, _lifecyclePolicy, request.Force, lockTimeout, approvalRequiredNow: review.ApprovalRequired);
 

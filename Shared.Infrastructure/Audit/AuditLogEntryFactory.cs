@@ -280,6 +280,16 @@ internal static partial class AuditLogEntryFactory
             case IncidentAmendedDomainEvent:
                 return new AuditLogMetadata("Information", "Incident", "Amended",
                     "Changed in an amendment after approval; it needs approval again before it closes.");
+            // Supplement review (PR 6), raised by the supplement's link: no comments or notes, as for the report.
+            case SupplementReviewSubmittedDomainEvent:
+                return new AuditLogMetadata("Information", "Supplement", "ReviewSubmitted", "Supplement submitted for review.");
+            case SupplementReviewWithdrawnDomainEvent:
+                return new AuditLogMetadata("Information", "Supplement", "ReviewWithdrawn", "Supplement's submission for review withdrawn.");
+            case SupplementReviewApprovedDomainEvent supplementApproved:
+                return new AuditLogMetadata(supplementApproved.IsSelfApproval ? "Warning" : "Information", "Supplement", "ReviewApproved",
+                    supplementApproved.IsSelfApproval ? "Supplement self-approved." : "Supplement approved.");
+            case SupplementReviewReturnedDomainEvent:
+                return new AuditLogMetadata("Information", "Supplement", "ReviewReturned", "Supplement returned to its author with comments.");
         }
 
         // The court appearance and the earlier-hearing demand live on the offense details, which raise no events of

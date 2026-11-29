@@ -23,6 +23,9 @@ namespace Shared.Infrastructure.Persistence;
 /// own narratives are fixed even in an amendment (<c>incident.narrative.approved</c>); supplements add to it. An
 /// exceptional clearance (a case closure clears the report) is a disposition recorded and audited as such, not an
 /// amendment.</item>
+/// <item>A supplement (1.1 PR 6) is a report of its own: its text is refused a change while it waits for review
+/// (<c>supplement.review.pending</c>) and once it is approved (<c>incident.supplement.approved</c>), and whoever changes
+/// it is recorded as one of its writers.</item>
 /// <item>The acting user is recorded as a contributor to each report whose content the save changes: the
 /// contributors since the last approval are among the report's authors, who may not decide its review.</item>
 /// </list>
@@ -95,7 +98,9 @@ internal static class IncidentReviewFreeze
         var transitions = new HashSet<Guid>();
         var changedNarratives = new HashSet<Guid>();
         var lockedNarratives = new HashSet<Guid>();
+        var heldLockNarratives = new HashSet<Guid>();
         var drugInvolvements = new HashSet<Guid>();
+        var removedSupplements = new List<NarrativeLink>();
 
         foreach (var entry in db.ChangeTracker.Entries()
                      .Where(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted))
@@ -171,6 +176,11 @@ internal static class IncidentReviewFreeze
                     amended.Add(number.OwnerId);
                     break;
 
+                // A supplement taken off its report: as a change to its text (1.1 PR 6).
+                case NarrativeLink { IsSupplement: true } supplementLink when entry.State == EntityState.Deleted:
+                    removedSupplements.Add(supplementLink);
+                    break;
+
                 case NarrativeLink narrativeLink when narrativeLink.OwnerType == NarrativeOwnerTypes.Incident && !narrativeLink.IsSupplement:
                     content.Add(narrativeLink.OwnerId);
                     narrativeContent.Add(narrativeLink.OwnerId);
@@ -180,9 +190,17 @@ internal static class IncidentReviewFreeze
                     // Taking or releasing a narrative's lock is not a change to what the report says: frozen while
                     // pending, but not counted as authorship, as for the incident row itself.
                     if (AuditInterceptor.IsLockOnlyChange(db.Entry<AggregateRoot>(narrative)))
+                    {
                         lockedNarratives.Add(narrative.Id);
+                        // Acquiring, renewing or taking over a lock (never releasing one) also contends with a
+                        // supplement's submission so a concurrent submit and lock cannot both land.
+                        if (narrative.IsLocked)
+                            heldLockNarratives.Add(narrative.Id);
+                    }
                     else
+                    {
                         changedNarratives.Add(narrative.Id);
+                    }
                     break;
             }
         }
@@ -200,6 +218,11 @@ internal static class IncidentReviewFreeze
             narrativeContent.UnionWith(narrativeOwners);
             links.UnionWith(owners.Where(o => lockedNarratives.Contains(o.NarrativeId)).Select(o => o.OwnerId));
         }
+
+        // Supplements are reports of their own (1.1 PR 6): their text and edit locks are fixed while they wait for
+        // review and once they are approved, and whoever changes their text is one of their writers.
+        if (changedNarratives.Count > 0 || heldLockNarratives.Count > 0 || removedSupplements.Count > 0)
+            await ApplySupplementRulesAsync(db, actor, changedNarratives, heldLockNarratives, removedSupplements, cancellationToken);
 
         if (drugInvolvements.Count > 0)
         {
@@ -255,6 +278,49 @@ internal static class IncidentReviewFreeze
 
         await RecordContributorsAsync(db, actor, incidents.Where(i => content.Contains(i.Id))
             .Select(i => (i.Id, i.JurisdictionId, i.AgencyId)).ToList(), cancellationToken);
+    }
+
+    /// <summary>
+    /// A save that changes, deletes or restores a supplement's text, acquires/renews/takes over its edit lock, or takes
+    /// the supplement off its report: refused while it waits for review or once it is approved, read from its link (the
+    /// aggregate, never a read model); otherwise a text change records the actor as one of its writers, and the link's
+    /// concurrency token takes part in the save so a concurrent submission cannot land beside it.
+    /// </summary>
+    private static async Task ApplySupplementRulesAsync(
+        AppDbContext db,
+        Guid actor,
+        IReadOnlySet<Guid> changedNarratives,
+        IReadOnlySet<Guid> heldLockNarratives,
+        IReadOnlyList<NarrativeLink> removed,
+        CancellationToken cancellationToken)
+    {
+        foreach (var link in removed)
+            link.EnsureSupplementTextMayChange();
+
+        if (changedNarratives.Count == 0 && heldLockNarratives.Count == 0)
+            return;
+
+        var checkedNarratives = changedNarratives.Count == 0
+            ? heldLockNarratives
+            : heldLockNarratives.Count == 0
+                ? changedNarratives
+                : new HashSet<Guid>(changedNarratives.Concat(heldLockNarratives));
+
+        // Tracked, so the writer recorded here and the concurrency-token touch are saved with the change.
+        var supplements = await db.NarrativeLinks.IgnoreQueryFilters()
+            .Where(l => checkedNarratives.Contains(l.NarrativeId) && l.IsSupplement)
+            .ToListAsync(cancellationToken);
+        var now = DateTime.UtcNow;
+        foreach (var link in supplements)
+        {
+            link.EnsureSupplementTextMayChange();
+            if (changedNarratives.Contains(link.NarrativeId))
+                link.NoteSupplementWriter(actor, now);
+            // The link takes part in this save, so a submission committing meanwhile (which moves its token) fails this
+            // change or lock, or this save fails the submission, rather than both landing together.
+            if (db.Entry(link).State is EntityState.Unchanged or EntityState.Modified)
+                db.TouchConcurrencyToken(link);
+        }
     }
 
     /// <summary>
