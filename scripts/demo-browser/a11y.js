@@ -408,6 +408,15 @@ async function runAxe(page) {
   const crawlErrors = [];
 
   async function recordAxe(page, p, vp) {
+    // Measure colours at rest. A click can re-render the button under the mouse, whose hover
+    // background then fades in over Bootstrap's 0.15 s transition; mid-fade the text is pale on
+    // pale, and axe reported a contrast failure on /admin/nicknames#with-pairs whenever a slow
+    // runner measured inside those frames. CSS transitions are finite, so wait for the running
+    // ones only (spinners are animations, not transitions, and never end).
+    await page.waitForFunction(
+      () => !document.getAnimations().some((a) => a instanceof CSSTransition && a.playState === 'running'),
+      null, { timeout: 2000 },
+    ).catch(() => {});
     const violations = await runAxe(page);
     results.push({ viewport: vp.name, route: p.route, modify: !!p.modify, as: p.as, key: key(p), path: new URL(page.url()).pathname, violations });
     const n = violations.reduce((s, v) => s + v.nodes.length, 0);
