@@ -90,7 +90,7 @@ Why it grew:
   - the PostgreSQL smoke failing on a "disposed context" error logged under a running reader;
   - the `/admin/nicknames` contrast reading in the accessibility crawl;
   - `UserRoleWriteCoverageTests` scanning `.claude/worktrees`, which breaks local runs while a
-    review worktree exists.
+    review worktree exists (D1, since fixed).
 
 ### Time
 

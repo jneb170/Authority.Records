@@ -87,6 +87,45 @@ public sealed partial class UserRoleWriteCoverageTests
     }
 
     [Fact]
+    public void The_scan_fails_on_a_folder_it_cannot_read()
+    {
+        // A folder the scan cannot read must fail the guard, not go unchecked. Only a non-root user on Unix can be locked
+        // out of a folder (CI runs as one); elsewhere the folder stays readable and this test has nothing to prove.
+        if (OperatingSystem.IsWindows())
+            return;
+        var root = Path.Combine(Path.GetTempPath(), "role-write-scan-" + Guid.NewGuid().ToString("N"));
+        var locked = Path.Combine(root, "Modules.Records.UI", "Locked");
+        Directory.CreateDirectory(locked);
+        File.WriteAllText(Path.Combine(locked, "Hidden.cs"), "await users.AddToRoleAsync(user, \"Administrator\");");
+        try
+        {
+            File.SetUnixFileMode(locked, UnixFileMode.None);
+            if (CanList(locked))
+                return;
+
+            Assert.Throws<UnauthorizedAccessException>(() => RoleWritingFiles(root));
+        }
+        finally
+        {
+            File.SetUnixFileMode(locked, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private static bool CanList(string directory)
+    {
+        try
+        {
+            _ = Directory.GetFileSystemEntries(directory);
+            return true;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    [Fact]
     public void The_allow_list_names_files_that_exist_and_still_add_roles()
     {
         // A stale entry would let a new file of the same name through unnoticed.
@@ -106,7 +145,8 @@ public sealed partial class UserRoleWriteCoverageTests
     private static List<string> RoleWritingFiles(string root)
     {
         // The same walk as Directory.EnumerateFiles(root, "*.cs", AllDirectories), except that it never enters an agent's
-        // worktree: the worktree's files are never listed, and a worktree removed while the scan runs cannot break it.
+        // worktree (its files are never listed, and a worktree removed while the scan runs cannot break it), and that it
+        // also lists files ending in .CS or another casing of .cs.
         var files = new FileSystemEnumerable<string>(root, (ref FileSystemEntry entry) => entry.ToFullPath(), EnumerationOptions)
         {
             ShouldIncludePredicate = (ref FileSystemEntry entry) =>
