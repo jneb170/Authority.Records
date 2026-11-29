@@ -35,15 +35,17 @@ vi.mock('./people', async (original) => ({
   refreshPerson: (...args: unknown[]) => refreshPerson(...args),
   removePerson: (...args: unknown[]) => removePerson(...args),
 }));
-vi.mock('../arrests/api', async (original) => ({
-  ...(await original<typeof import('../arrests/api')>()),
+let loadRoles: () => Promise<{ id: string; label: string; value: string }[]> = () =>
+  Promise.resolve([
+    { id: 'role-victim', label: 'Victim', value: 'V' },
+    { id: 'role-witness', label: 'Witness', value: 'W' },
+  ]);
+
+vi.mock('../../api/lookups', async (original) => ({
+  ...(await original<typeof import('../../api/lookups')>()),
   picklistQuery: (type: string) => ({
     queryKey: ['picklists', type],
-    queryFn: () =>
-      Promise.resolve([
-        { id: 'role-victim', label: 'Victim', value: 'V' },
-        { id: 'role-witness', label: 'Witness', value: 'W' },
-      ]),
+    queryFn: () => loadRoles(),
   }),
 }));
 // The name index search is the Arrests track's (tested there): here a choice is one button.
@@ -68,7 +70,11 @@ vi.mock('../arrests/ArresteePicker', () => ({
   ),
 }));
 
-const settings = { timeZoneId: 'America/Chicago', timeDisplayFormat: '24h' } as AgencySettings;
+const settings = {
+  timeZoneId: 'America/Chicago',
+  timeDisplayFormat: '24h',
+  hotkeys: { new: 'Alt+N', modify: 'F2', save: 'Ctrl+S', release: 'Escape' },
+} as AgencySettings;
 const user = (...permissions: string[]) => ({ userId: 'me', permissions, roles: [] }) as unknown as CurrentUser;
 const incident = { id: 'inc-1', status: 'Open', reviewStatus: 'NotSubmitted', isDeleted: false } as Incident;
 const all: PeopleRules = {
@@ -155,6 +161,11 @@ function show(rules: PeopleRules, permissions = ['records.read', 'records.write'
 
 beforeEach(() => {
   persons = { people: [], arrestees: [] };
+  loadRoles = () =>
+    Promise.resolve([
+      { id: 'role-victim', label: 'Victim', value: 'V' },
+      { id: 'role-witness', label: 'Witness', value: 'W' },
+    ]);
   for (const f of [linkPerson, updatePerson, refreshPerson, removePerson]) f.mockReset();
 });
 
@@ -466,5 +477,88 @@ describe('changing the people', () => {
     expect(removePerson).toHaveBeenCalledWith('inc-1', 'inv-1');
     expect(await screen.findByText('Victim 1 removed from the report.')).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('heading', { name: 'People' })).toHaveFocus());
+  });
+
+  it('does not reopen Edit, Add or Remove when rules turn back on after an amendment ends', async () => {
+    persons = { people: [person()], arrestees: [] };
+    const { withRules } = show(all);
+    await userEvent.click(await screen.findByRole('button', { name: /^Edit Victim 1/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add person' }));
+    expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Add a person' })).toBeInTheDocument();
+
+    withRules(none);
+    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Add a person' })).not.toBeInTheDocument();
+
+    // Starting a new amendment later must not reopen the stale forms or steal focus.
+    withRules(all);
+    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Add a person' })).not.toBeInTheDocument();
+
+    // Same for a previously open Remove confirmation dialog.
+    await userEvent.click(screen.getByRole('button', { name: /^Remove Victim 1/ }));
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+    withRules(none);
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    withRules(all);
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  });
+
+  it('stops the report’s Release hotkey inside the row form and lets Save submit the row', async () => {
+    persons = { people: [person()], arrestees: [] };
+    updatePerson.mockResolvedValue({ involvementId: 'inv-1' });
+    const windowKeys: string[] = [];
+    const onWindowKey = (e: KeyboardEvent) => {
+      if (!e.defaultPrevented) windowKeys.push(e.key);
+    };
+    window.addEventListener('keydown', onWindowKey);
+    try {
+      show(all);
+      await userEvent.click(await screen.findByRole('button', { name: /^Edit Victim 1/ }));
+      const description = screen.getByRole('textbox', { name: /Description and clothing/ });
+      description.focus();
+      await userEvent.keyboard('{Escape}');
+      expect(windowKeys).not.toContain('Escape');
+      expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
+
+      await userEvent.keyboard('{Control>}s{/Control}');
+      await waitFor(() => expect(updatePerson).toHaveBeenCalledTimes(1));
+      expect(windowKeys).not.toContain('s');
+    } finally {
+      window.removeEventListener('keydown', onWindowKey);
+    }
+  });
+
+  it('guards against double submit and disables Cancel while saving a person row', async () => {
+    persons = { people: [person()], arrestees: [] };
+    let resolveSave!: (value: { involvementId: string }) => void;
+    updatePerson.mockImplementation(
+      () =>
+        new Promise<{ involvementId: string }>((resolve) => {
+          resolveSave = resolve;
+        }),
+    );
+    show(all);
+    await userEvent.click(await screen.findByRole('button', { name: /^Edit Victim 1/ }));
+    const save = screen.getByRole('button', { name: 'Save' });
+    const cancel = screen.getByRole('button', { name: 'Cancel' });
+    const form = save.closest('form') as HTMLFormElement;
+    form.requestSubmit();
+    form.requestSubmit();
+    expect(updatePerson).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(cancel).toBeDisabled());
+    resolveSave({ involvementId: 'inv-1' });
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Saving…' })).not.toBeInTheDocument());
+  });
+
+  it('shows a picklist load error in the row form without mislabelling the active role', async () => {
+    persons = { people: [person()], arrestees: [] };
+    loadRoles = () => Promise.reject(new ApiProblem(500, { title: 'Error', detail: 'Picklists down.' }));
+    show(all);
+    await userEvent.click(await screen.findByRole('button', { name: /^Edit Victim 1/ }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the roles');
+    expect(screen.getByRole('button', { name: /Role/ })).toHaveTextContent('Victim');
+    expect(screen.getByRole('button', { name: /Role/ })).not.toHaveTextContent("not in your agency's list");
   });
 });

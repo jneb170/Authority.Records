@@ -11,17 +11,19 @@ import { Link } from '@tanstack/react-router';
 import { ChevronDown, ChevronUp, Pencil, Plus, RefreshCw, Trash2, UserPlus } from 'lucide-react';
 import type { AgencySettings } from '../../api/agency';
 import { unlessDeleted } from '../../api/deletedRecords';
+import { picklistQuery } from '../../api/lookups';
 import { ApiProblem, ProblemCodes } from '../../api/problems';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, type CurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { SelectField, TextField } from '../../components/fields';
+import { focusAfterDialog } from '../../components/focusAfterDialog';
 import { ErrorSummary, Form, fieldId } from '../../components/form';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
+import { leftToControl, matchesBinding } from '../../layout/shortcuts';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
-import { picklistQuery } from '../arrests/api';
 import { NameSearch } from '../arrests/ArresteePicker';
 import { NewNameDialog } from '../arrests/NewNameDialog';
 import { picklistOptions } from '../arrests/PicklistField';
@@ -69,6 +71,43 @@ export interface PeopleSectionProps {
 }
 
 type Done = { kind: 'success' | 'info'; text: string };
+type Hotkeys = AgencySettings['hotkeys'];
+
+/**
+ * Keeps the enclosing incident screen's Save, Release and New hotkeys from firing while focus is inside a person
+ * subform: Save submits this subform, and Release/New stop here instead of releasing the report's lock.
+ */
+function useContainHotkeys(
+  ref: React.RefObject<HTMLElement | null>,
+  hotkeys: Hotkeys | undefined,
+  onSave: () => void,
+) {
+  const onSaveRef = useRef(onSave);
+  useEffect(() => {
+    onSaveRef.current = onSave;
+  });
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !hotkeys) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || leftToControl(event)) return;
+      if (matchesBinding(event, hotkeys.save)) {
+        event.preventDefault();
+        event.stopPropagation();
+        onSaveRef.current();
+      } else if (
+        matchesBinding(event, hotkeys.release) ||
+        matchesBinding(event, hotkeys.new) ||
+        matchesBinding(event, hotkeys.modify)
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    el.addEventListener('keydown', onKey);
+    return () => el.removeEventListener('keydown', onKey);
+  }, [ref, hotkeys]);
+}
 
 export function PeopleSection({ incident, user, settings, headingId, rules, onActivity }: PeopleSectionProps) {
   const queryClient = useQueryClient();
@@ -81,6 +120,7 @@ export function PeopleSection({ incident, user, settings, headingId, rules, onAc
   const addButton = useRef<HTMLButtonElement>(null);
   const zone = settings.timeZoneId;
   const clock = settings.timeDisplayFormat;
+  if (adding && !rules.canAdd) setAdding(false);
 
   /** Reads the people again, and what a change to them can move: the readiness, and the review of an approved report. */
   const reread = async (): Promise<ReportPersons | undefined> => {
@@ -124,6 +164,7 @@ export function PeopleSection({ incident, user, settings, headingId, rules, onAc
               person={p}
               incidentId={incident.id}
               rules={rules}
+              hotkeys={settings.hotkeys}
               zone={zone}
               clock={clock}
               focus={focusEntry === p.involvementId}
@@ -157,6 +198,7 @@ export function PeopleSection({ incident, user, settings, headingId, rules, onAc
           <AddPersonForm
             incidentId={incident.id}
             user={user}
+            hotkeys={settings.hotkeys}
             onActivity={onActivity}
             onCancel={() => {
               setAdding(false);
@@ -201,6 +243,7 @@ function PersonCard({
   person: p,
   incidentId,
   rules,
+  hotkeys,
   zone,
   clock,
   focus,
@@ -211,6 +254,7 @@ function PersonCard({
   person: ReportPerson;
   incidentId: string;
   rules: PeopleRules;
+  hotkeys: Hotkeys;
   zone: string;
   clock: string;
   focus: boolean;
@@ -222,12 +266,15 @@ function PersonCard({
   const [editing, setEditing] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const [problem, setProblem] = useState<unknown>();
   const [confirmRemove, setConfirmRemove] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const headingId = `person-${p.involvementId}`;
   const detailsId = `${headingId}-details`;
   const who = `${roleText(p)}: ${personName(p)}`;
+  if (editing && !rules.canEdit) setEditing(false);
+  if (confirmRemove && !rules.canRemove) setConfirmRemove(false);
 
   useEffect(() => {
     if (!focus) return;
@@ -236,6 +283,8 @@ function PersonCard({
   }, [focus, onFocused]);
 
   const act = async (send: () => Promise<unknown>, message: string, entryId: string | undefined) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     setProblem(undefined);
     try {
@@ -244,6 +293,7 @@ function PersonCard({
     } catch (e) {
       setProblem(e);
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };
@@ -324,14 +374,15 @@ function PersonCard({
           person={p}
           incidentId={incidentId}
           canChooseRole={rules.canChooseRole}
+          hotkeys={hotkeys}
           onActivity={onActivity}
           onCancel={() => {
             setEditing(false);
             requestAnimationFrame(() => heading.current?.focus());
           }}
           onSaved={async (entryId) => {
-            setEditing(false);
             await onChanged(`${personName(p)} saved.`, entryId);
+            setEditing(false);
           }}
         />
       ) : (
@@ -427,6 +478,7 @@ function PersonRowForm({
   person: p,
   incidentId,
   canChooseRole,
+  hotkeys,
   onActivity,
   onCancel,
   onSaved,
@@ -434,6 +486,7 @@ function PersonRowForm({
   person: ReportPerson;
   incidentId: string;
   canChooseRole: boolean;
+  hotkeys: Hotkeys;
   onActivity: (() => void) | undefined;
   onCancel: () => void;
   /** With the entry the row ended on (a change of role moves it to a new one). */
@@ -449,6 +502,8 @@ function PersonRowForm({
   const [failedSaves, setFailedSaves] = useState(0);
   const [problem, setProblem] = useState<unknown>();
   const [sending, setSending] = useState(false);
+  const sendingRef = useRef(false);
+  const section = useRef<HTMLElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => title.current?.focus(), []);
   const takesAge = takesEstimatedAge(p);
@@ -463,14 +518,14 @@ function PersonRowForm({
     setFailedSaves((n) => n + 1);
   };
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (sending) return;
+  const runSave = async () => {
+    if (sendingRef.current) return;
     const found = personRowIssues(values, takesAge);
     if (Object.values(found).some(Boolean)) {
       fail(found);
       return;
     }
+    sendingRef.current = true;
     setIssues({});
     setUnplaced([]);
     setProblem(undefined);
@@ -494,13 +549,23 @@ function PersonRowForm({
         setProblem(err);
       }
     } finally {
+      sendingRef.current = false;
       setSending(false);
     }
   };
 
-  const options = picklistOptions(roles.data, p.roleId, p.roleLabel ?? undefined).filter((o) => o.id !== '');
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    void runSave();
+  };
+
+  useContainHotkeys(section, hotkeys, () => void runSave());
+
+  const options = roles.data
+    ? picklistOptions(roles.data, p.roleId, p.roleLabel ?? undefined).filter((o) => o.id !== '')
+    : [{ id: p.roleId, label: p.roleLabel ?? '…' }];
   return (
-    <section className={styles.subform} aria-labelledby={`${formId}-title`}>
+    <section ref={section} className={styles.subform} aria-labelledby={`${formId}-title`}>
       <h4 id={`${formId}-title`} ref={title} tabIndex={-1}>
         Edit {roleText(p)}: {personName(p)}
       </h4>
@@ -518,7 +583,7 @@ function PersonRowForm({
         other={unplaced}
         submitCount={failedSaves}
       />
-      <Form id={formId} label={`Edit ${roleText(p)}`} onSubmit={(e) => void submit(e)} className={styles.stack}>
+      <Form id={formId} label={`Edit ${roleText(p)}`} onSubmit={submit} className={styles.stack}>
         <div className={styles.fieldGrid}>
           {canChooseRole ? (
             <SelectField
@@ -570,6 +635,7 @@ function PersonRowForm({
             </>
           )}
         </div>
+        {canChooseRole && roles.error ? <ProblemMessage error={roles.error} action="Could not load the roles" /> : null}
         <TextField
           id={fieldId(formId, 'description')}
           label="Description and clothing at the time"
@@ -585,7 +651,7 @@ function PersonRowForm({
           <Button variant="primary" type="submit" isDisabled={sending}>
             {sending ? 'Saving…' : 'Save'}
           </Button>
-          <Button variant="quiet" onPress={onCancel}>
+          <Button variant="quiet" onPress={onCancel} isDisabled={sending}>
             Cancel
           </Button>
         </div>
@@ -598,12 +664,14 @@ function PersonRowForm({
 function AddPersonForm({
   incidentId,
   user,
+  hotkeys,
   onActivity,
   onCancel,
   onAdded,
 }: {
   incidentId: string;
   user: CurrentUser;
+  hotkeys: Hotkeys;
   onActivity: (() => void) | undefined;
   onCancel: () => void;
   onAdded: (label: string, involvementId: string, linkedToExisting: boolean) => Promise<void>;
@@ -617,6 +685,8 @@ function AddPersonForm({
   const [issues, setIssues] = useState<{ nameId?: string | undefined; roleId?: string | undefined }>({});
   const [problem, setProblem] = useState<unknown>();
   const [sending, setSending] = useState(false);
+  const sendingRef = useRef(false);
+  const section = useRef<HTMLElement>(null);
   const searchId = fieldId(formId, 'nameId');
   useEffect(() => document.getElementById(searchId)?.focus(), [searchId]);
 
@@ -625,9 +695,8 @@ function AddPersonForm({
     setIssues((i) => ({ ...i, nameId: undefined }));
   };
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (sending) return;
+  const runAdd = async () => {
+    if (sendingRef.current) return;
     const found = {
       nameId: chosen ? undefined : 'Choose the person from the name index.',
       roleId: roleId ? undefined : 'Role is required.',
@@ -637,6 +706,7 @@ function AddPersonForm({
       document.getElementById(fieldId(formId, found.nameId ? 'nameId' : 'roleId'))?.focus();
       return;
     }
+    sendingRef.current = true;
     setProblem(undefined);
     setSending(true);
     try {
@@ -645,12 +715,20 @@ function AddPersonForm({
     } catch (err) {
       setProblem(err);
     } finally {
+      sendingRef.current = false;
       setSending(false);
     }
   };
 
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    void runAdd();
+  };
+
+  useContainHotkeys(section, hotkeys, () => void runAdd());
+
   return (
-    <section className={styles.subform} aria-labelledby={`${formId}-title`}>
+    <section ref={section} className={styles.subform} aria-labelledby={`${formId}-title`}>
       <h3 id={`${formId}-title`}>Add a person</h3>
       <p className={styles.muted}>
         The report keeps a copy of how the name record describes the person now. For someone not identified, add them on
@@ -659,7 +737,7 @@ function AddPersonForm({
       {problem !== undefined && (
         <ProblemMessage error={problem} action="Could not add the person" onDismiss={() => setProblem(undefined)} />
       )}
-      <Form id={formId} label="Add a person" onSubmit={(e) => void submit(e)} className={styles.stack}>
+      <Form id={formId} label="Add a person" onSubmit={submit} className={styles.stack}>
         {chosen && (
           <p className={styles.chosen}>
             Person: <strong>{chosen.label}</strong>
@@ -676,7 +754,7 @@ function AddPersonForm({
         {/* A person not in the index: added there and then, search first (NewNameDialog), and chosen. */}
         {hasPermission(user, Permissions.nameWrite) && (
           <div className={styles.formActions}>
-            <Button variant="quiet" onPress={() => setCreating(true)}>
+            <Button variant="quiet" onPress={() => setCreating(true)} isDisabled={sending}>
               <UserPlus aria-hidden="true" />
               New name…
             </Button>
@@ -689,7 +767,7 @@ function AddPersonForm({
             isRequired
             placeholder="Choose a role"
             options={(roles.data ?? []).map((r) => ({ id: r.id, label: r.label }))}
-            selectedKey={roleId || undefined}
+            selectedKey={roleId}
             onSelectionChange={(k) => {
               onActivity?.();
               setRoleId(k);
@@ -703,7 +781,7 @@ function AddPersonForm({
           <Button variant="primary" type="submit" isDisabled={sending}>
             {sending ? 'Adding…' : 'Add to the report'}
           </Button>
-          <Button variant="quiet" onPress={onCancel}>
+          <Button variant="quiet" onPress={onCancel} isDisabled={sending}>
             Cancel
           </Button>
         </div>
@@ -713,12 +791,12 @@ function AddPersonForm({
           typed={typed}
           onCancel={() => {
             setCreating(false);
-            requestAnimationFrame(() => document.getElementById(searchId)?.focus());
+            focusAfterDialog(() => document.getElementById(searchId));
           }}
           onChosen={(n) => {
             setCreating(false);
             choose(n);
-            requestAnimationFrame(() => document.getElementById(fieldId(formId, 'roleId'))?.focus());
+            focusAfterDialog(() => document.getElementById(fieldId(formId, 'roleId')));
           }}
         />
       )}
