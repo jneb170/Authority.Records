@@ -6,6 +6,7 @@ import { axe } from 'vitest-axe';
 import type { Mugshot } from './api';
 
 let photos: Mugshot[] = [];
+let canChange = true;
 vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
   nameMugshotsQuery: (id: string) => ({ queryKey: ['names', 'mugshots', id], queryFn: () => Promise.resolve(photos) }),
@@ -29,7 +30,13 @@ const photo = (n: number, isPrimary: boolean): Mugshot => ({
 function show() {
   return render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <NameMugshots nameId="n" title="Marcus Carter" classic="/names/10000" timeZoneId="America/Chicago" />
+      <NameMugshots
+        nameId="n"
+        title="Marcus Carter"
+        classic="/names/10000"
+        timeZoneId="America/Chicago"
+        canChange={canChange}
+      />
     </QueryClientProvider>,
   );
 }
@@ -57,9 +64,22 @@ describe('NameMugshots', () => {
     const { container } = show();
     await screen.findAllByRole('img');
     expect(screen.getAllByRole('img')).toHaveLength(3);
+    expect(
+      screen.getByRole('img', { name: 'Mugshot of Marcus Carter, taken Mar 12, 2026 (front2.jpg)' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Add or change photos/ })).toBeInTheDocument();
     expect(screen.getByText(/^Primary/)).toHaveTextContent('front1.jpg');
     expect(screen.getAllByRole('listitem')).toHaveLength(2);
     expect(screen.getByRole('link', { name: /classic view/ })).toHaveAttribute('href', '/names/10000');
     expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('offers no change wording to a user who cannot change photos, and no Primary label without a primary', async () => {
+    canChange = false;
+    photos = [photo(2, false)];
+    show();
+    expect(await screen.findByRole('link', { name: /Open in the classic view/ })).toBeInTheDocument();
+    expect(screen.queryByText(/Primary/)).toBeNull();
+    canChange = true;
   });
 });
