@@ -1,7 +1,12 @@
 # Home in React (`/app/`)
 
-The React app's home page, brought to parity with the classic home page (`Modules.Records.UI/Pages/Index.razor`)
-over the routes `/api/v1` already has. No API route is added for it.
+The React app's home page, over the routes `/api/v1` already has. No API route is added for it.
+
+**Decision (29 November 2026):** the classic home page's three agency-wide sections (the counts, recent activity and
+the activity map) are **not** brought to React home, and home no longer links to them. A specialist review found that
+home should show the work waiting for the person signed in, not agency counts, an agency activity feed or a pin map.
+Agency counts need defined measures and the map needs care with locations, so both belong on a future analytics page.
+Home instead has a "Work waiting" block (below).
 
 ## Who sees it
 
@@ -18,11 +23,12 @@ over the routes `/api/v1` already has. No API route is added for it.
 | Classic home | React home | Route |
 | --- | --- | --- |
 | Welcome line with the display name and the agency's date | The same | the session, `GET /agency/settings` |
-| The counts: new incidents, arrests and citations of the past 7 days, "N open in total", "N issued need correction" | A link to the classic home page, for a user who can read one of those types | none (gap 1) |
-| A tile per area (incidents, arrests, citations, names) with View all and New | The same, each only where the user can read the area and New only where they may write; a new citation is still the classic page | the React routes |
+| The counts: new incidents, arrests and citations of the past 7 days, "N open in total", "N issued need correction" | Dropped by decision (agency counts go to a future analytics page) | none |
+| A tile per area (incidents, arrests, citations, names) with View all and New | The same, each only where the user can read the area and New only where they may write; a new citation goes to `/app/citations/new` (it was left on the classic page only because the React create screen, PR 6 of `web-citations.md`, came later) | the React routes |
 | Report review queues: awaiting my review, returned to me (10 rows each, with the total) | The same, each only for a role its route admits (incident.approve, incident.write), the section only when one holds a report | `GET /incidents/reviews/awaiting`, `GET /incidents/reviews/returned` |
-| Recent activity (the user's last 20 records, else the agency's) | A link to the classic home page | none (gap 2) |
-| Activity map with its window and layer filters, and "mapped events" | A link to the classic home page | none (gap 3) |
+| Recent activity (the user's last 20 records, else the agency's) | Dropped by decision | none |
+| Activity map with its window and layer filters, and "mapped events" | Dropped by decision (the map goes to a future analytics page) | none |
+| (none) | **Work waiting**, for `case.read`: the case queue counts that are work for this user (my cases, my open and overdue tasks, my returned requests, awaiting approval, to screen, unassigned, overdue cases, to file, no recent activity), each a link to its Cases tab, a zero left out, the section absent when all are zero; and the next five tasks (the route returns up to 500, the page cuts the list) | `GET /cases/counts`, `GET /cases/my-tasks` (the Cases screens' own queries) |
 
 No count is taken from the record lists, though `GET /incidents?Status=Open` and
 `GET /citations?IsIssued=true&NeedsCorrection=true` total the same as the classic open and needing-correction counts.
@@ -35,17 +41,7 @@ issue date.
 The review queues are read again each time the page is shown, so Back from a report just approved, returned or
 resubmitted does not list it still.
 
-## API gaps
-
-1. **Dashboard counts:** `GetDashboardCountsQuery` (new incidents, arrests and citations created in the past 7 days,
-   open incidents and issued citations needing correction, each withheld for a type the reader cannot read) has no
-   route. It should be a reference read that names no records, as on the classic page.
-2. **Recent activity:** `GetRecentActivityQuery` (the user's and the agency's latest records) has no route.
-3. **Map markers:** `GetMapMarkersQuery` (the activity map's markers for a window) has no route;
-   `GET /locations/map-settings` gives only the key and the start point.
-
-When each has a route, its section replaces the classic link.
-
 ## Progress
 
 - [x] PR 1. The home page as above.
+- [x] PR 2. The classic-only sections dropped by decision, the work-waiting block, the New citation card on React, and the classic-view markers (sidebar entries that open a classic page, and "Related records" on the arrest and citation screens).

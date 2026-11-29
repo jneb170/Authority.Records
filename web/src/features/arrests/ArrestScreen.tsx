@@ -641,7 +641,7 @@ function ArrestEditor({
             {hasPermission(user, Permissions.recordsRead) && (
               <a className={styles.secondaryLink} href={`${classic}/relationships`}>
                 <Network aria-hidden="true" />
-                Related records
+                Related records (classic view)
               </a>
             )}
             <a className={styles.secondaryLink} href={classic}>

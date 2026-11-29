@@ -1,13 +1,15 @@
 // The home page: the classic Index.razor's dashboard, over the routes /api/v1 already has (Documents/specs/web-home.md).
-// The welcome line, a tile for each record area the user can read with its list and its new-record form, and the
-// report review queues. The counts, the recent activity feed and the activity map have no route yet, so each is a link
-// to the classic home page in its place. The counts are not taken from the record lists: a list read is audited as a
-// list and names the records on its page, which the user never saw (the classic counts name none). A record type the user cannot read, its module switched off or its read
-// permission missing, is not shown at all: no tile, no count, no queue (layout/areas.ts).
+// The welcome line, a tile for each record area the user can read with its list and its new-record form, the report
+// review queues, and for case.read the work waiting for this user (the case queue counts and the next tasks, each count
+// a link to its list, a zero left out). The classic home's agency-wide counts, recent activity feed and activity map are
+// dropped from this page by decision (Documents/specs/web-home.md): home shows the work waiting for the person signed
+// in, and agency counts and the map belong on a future analytics page. Nothing here is counted from the record lists:
+// a list read is audited as a list and names the records on its page, which the user never saw. A record type the user
+// cannot read, its module switched off or its read permission missing, is not shown at all (layout/areas.ts).
 import { useEffect, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { ExternalLink, FileText, Gavel, Plus, Ticket, Users } from 'lucide-react';
+import { FileText, Gavel, Plus, Ticket, Users } from 'lucide-react';
 import { useAgencySettings } from '../../api/agency';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser, type CurrentUser } from '../../auth/session';
@@ -15,11 +17,12 @@ import { DataTable, type DataColumn } from '../../components/DataTable';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
+import { caseCountsQuery, myTasksQuery } from '../cases/api';
+import { caseNumber } from '../cases/CaseListScreen';
+import { formatAgencyDate } from '../cases/caseTime';
+import { workWaiting } from './workWaiting';
 import { awaitingReviewQuery, returnedToMeQuery, type ReviewQueueItem } from './api';
 import styles from './home.module.css';
-
-/** The classic home page, which still has what the API has no route for. */
-const classicHome = '/';
 
 /** Today in the agency's zone, as the classic page's header: "Friday, November 27, 2026". */
 function todayIn(timeZone: string | undefined): string {
@@ -64,58 +67,12 @@ export function HomeScreen() {
       {settingsError !== undefined && settingsError !== null && (
         <ProblemMessage error={settingsError} action="Could not load your agency's settings" />
       )}
-      <Counts user={user} />
       <AreaTiles user={user} />
       {can(Permissions.incidentRead) && (
         <ReviewQueues user={user} timeZone={settings?.timeZoneId} clock={settings?.timeDisplayFormat} />
       )}
-      <ClassicOnly
-        title="Recent activity"
-        kicker="Activity feed"
-        text="Your last 20 records, or your agency's when you have none yet, are on the classic home page for now."
-      />
-      {readableTypes(user) && (
-        <ClassicOnly
-          title="Activity map"
-          kicker="Geospatial activity"
-          text={`The map of recent ${readableTypes(user)} is on the classic home page for now.`}
-        />
-      )}
+      {can(Permissions.caseRead) && <WorkWaiting />}
     </>
-  );
-}
-
-/** "incidents, arrests and citations", of the types the user can read. */
-function readableTypes(user: CurrentUser): string {
-  const types = [
-    [Permissions.incidentRead, 'incidents'],
-    [Permissions.arrestRead, 'arrests'],
-    [Permissions.citationRead, 'citations'],
-  ]
-    .filter(([p]) => hasPermission(user, p as string))
-    .map(([, t]) => t as string);
-  return types.length <= 1 ? (types[0] ?? '') : `${types.slice(0, -1).join(', ')} and ${types.at(-1)}`;
-}
-
-/**
- * The classic home's counts (new records of the past 7 days, open incidents, issued citations needing correction): a
- * link to them there until the API has a count route, for a user who can read one of those types.
- */
-function Counts({ user }: { user: CurrentUser }) {
-  const types = readableTypes(user);
-  if (!types) return null;
-  const statusParts = [
-    hasPermission(user, Permissions.incidentRead) && 'open',
-    hasPermission(user, Permissions.citationRead) && 'needing correction',
-  ].filter(Boolean);
-  const detail =
-    statusParts.length > 0 ? `new in the past 7 days and ${statusParts.join(' or ')} now` : 'new in the past 7 days';
-  return (
-    <ClassicOnly
-      title="Current records"
-      kicker="Shift summary"
-      text={`The counts of ${types}, ${detail}, are on the classic home page for now.`}
-    />
   );
 }
 
@@ -183,12 +140,11 @@ function AreaTiles({ user }: { user: CurrentUser }) {
           View all <span className="sr-only">citations</span>
         </Link>
       ),
-      // A new citation is still the classic page's (Documents/specs/web-citations.md).
       create: (
-        <a className={styles.primaryLink} href="/citations/create">
+        <Link className={styles.primaryLink} to="/citations/new" search={{}}>
           <Plus aria-hidden="true" />
           New <span className="sr-only">citation</span>
-        </a>
+        </Link>
       ),
     },
     {
@@ -325,24 +281,58 @@ function ReviewQueues({
   );
 }
 
-/** Something the classic home shows that the API has no route for yet: a link to it there, in its place. */
-function ClassicOnly({ title, kicker, text }: { title: string; kicker: string; text: string }) {
-  const id = `home-${title.toLowerCase().replace(/\s+/g, '-')}-title`;
+/**
+ * The work waiting for this user (case.read): the case queue counts, each a link to its list, a zero left out, and the
+ * next few tasks. Both reads are the Cases screens' own queries; neither lists a record type.
+ */
+function WorkWaiting() {
+  const counts = useQuery(caseCountsQuery);
+  const items = counts.data ? workWaiting(counts.data) : [];
+  const tasks = useQuery({ ...myTasksQuery, enabled: (counts.data?.myTasks ?? 0) > 0 });
+  const nextTasks = (tasks.data ?? []).slice(0, nextTaskLimit);
+  const error = counts.error ?? tasks.error;
+  if (items.length === 0 && !error) return null;
   return (
-    <section className={styles.section} aria-labelledby={id}>
+    <section className={styles.section} aria-labelledby="home-work-title">
       <div className={styles.sectionHeader}>
-        <span className={styles.kicker}>{kicker}</span>
-        <h2 id={id} className={styles.sectionTitle}>
-          {title}
+        <span className={styles.kicker}>Cases</span>
+        <h2 id="home-work-title" className={styles.sectionTitle}>
+          Work waiting
         </h2>
       </div>
-      <p className={styles.muted}>
-        {text}{' '}
-        <a href={classicHome}>
-          Open the classic home page <span className="sr-only">for {title.toLowerCase()}</span>{' '}
-          <ExternalLink aria-hidden="true" width="0.9em" height="0.9em" />
-        </a>
-      </p>
+      {error ? <ProblemMessage error={error} action="Could not load the work waiting" /> : null}
+      {items.length > 0 && (
+        <ul className={styles.tiles}>
+          {items.map((i) => (
+            <li key={i.key} className={styles.tile}>
+              <Link className={styles.secondaryLink} to="/cases" search={{ queue: i.queue }}>
+                <span className={styles.badge}>{i.count}</span> {i.label}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+      {nextTasks.length > 0 && (
+        <div className={styles.queue}>
+          <h3 className={styles.queueTitle}>Next tasks</h3>
+          <ul className={styles.taskList}>
+            {nextTasks.map((t) => (
+              <li key={t.task.id}>
+                <a href={`/app/cases/${t.task.caseId}`}>
+                  {t.task.typeLabel} on {caseNumber(t)}
+                </a>{' '}
+                <span className={t.task.isOverdue ? styles.overdue : styles.muted}>
+                  {t.task.isOverdue ? 'overdue, due ' : 'due '}
+                  {formatAgencyDate(t.task.dueOn)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </section>
   );
 }
+
+/** The next tasks listed on home; the route returns up to 500, so the page cuts the list. */
+const nextTaskLimit = 5;
