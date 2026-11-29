@@ -639,13 +639,16 @@ function ArrestEditor({
         }
         actions={
           <>
-            <PrintReportButton
-              user={user}
-              readPermission={Permissions.arrestRead}
-              print={printArrestReport(arrest.id)}
-              fallbackName={`arrest-${arrest.recordNumber}.pdf`}
-              hasUnsavedChanges={editing && dirty}
-            />
+            {/* Not for a copy of an arrest deleted elsewhere: the route answers 404. */}
+            {!(refreshError instanceof ApiProblem && refreshError.code === ProblemCodes.notFound) && (
+              <PrintReportButton
+                user={user}
+                readPermission={Permissions.arrestRead}
+                print={printArrestReport(arrest.id)}
+                fallbackName={`arrest-${arrest.recordNumber}.pdf`}
+                hasUnsavedChanges={editing && dirty}
+              />
+            )}
             {/* GetRecordRelationshipsQuery needs records.read, which a customised role may leave out. */}
             {hasPermission(user, Permissions.recordsRead) && (
               <a className={styles.secondaryLink} href={`${classic}/relationships`}>

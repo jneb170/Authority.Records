@@ -91,6 +91,12 @@ describe('NameListScreen', () => {
     permissions = ['name.read'];
   });
 
+  it('offers no export for an identifier typed as a name, which the list does not search', () => {
+    permissions = ['name.read', 'records.export'];
+    show({ q: '123-45-6789' } as All);
+    expect(screen.queryByRole('button', { name: 'Export to CSV' })).not.toBeInTheDocument();
+  });
+
   it('offers the CSV export only with records.export and name.read', () => {
     const { unmount } = show({});
     expect(screen.queryByRole('button', { name: 'Export to CSV' })).not.toBeInTheDocument();

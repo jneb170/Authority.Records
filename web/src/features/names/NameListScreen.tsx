@@ -226,12 +226,16 @@ export function NameListScreen({
         meta="Find a person or business before you enter one."
         actions={
           <>
-            <ExportCsvButton
-              user={user}
-              readPermission={Permissions.nameRead}
-              exportList={exportNameList(params, range.from, range.to)}
-              fallbackName="names.csv"
-            />
+            {/* Only a search the list runs: an identifier is never sent (the server logs an export's filters), and an
+                age waits for the agency's date, as the list does. */}
+            {!identifierKept && (!usesAge || today !== undefined) && (
+              <ExportCsvButton
+                user={user}
+                readPermission={Permissions.nameRead}
+                exportList={exportNameList(params, range.from, range.to)}
+                fallbackName="names.csv"
+              />
+            )}
             {canCreate && (
               <Link className={styles.primaryLink} to="/names/new" search={seed} state={seedTyped}>
                 <Plus aria-hidden="true" />

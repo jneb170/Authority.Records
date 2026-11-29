@@ -118,7 +118,7 @@ The Blazor pages are ArrestList.razor (AL), ArrestCreate.razor (AC), ArrestDetai
 | AD (`/arrests/{n}`, `/incidents/{n}/arrests/{n}`) | Header: arrest # or "Arrest #n", mugshot, status and lock badges. Details card: suspect (link to the name), arrested at (zone label), arrest number, arrest type (picklist, required when the agency's setting says so), primary incident, location (with a mini map). "At Time Of Name" card: the full snapshot (see [Arrestee snapshot](#arrestee-snapshot)), "Copy current Name", "Last copied … by …". Charges table; linked incidents table; mugshots (upload, make primary, remove, at once); narratives (own locks); created and modified. Modify (F2) under the lock with a countdown; renew on input; Save (Alt+S) keeps the lock; Release (Esc) asks Save & Release / Discard; New (Alt+N) asks Save & New / Discard & New; takeover for the agency's roles. Lifecycle in modify mode only: Draft → Open; Open → Finalize, Close; Closed → Archive; Delete for `arrest.delete`. No restore and no reopen in the UI |
 | AR (`/arrests/{n}/relationships`) | The related-records panel |
 
-The page does not have a NIBRS arrestee segment, booking, printing, juvenile handling, per-charge facts (counts,
+The page does not have a NIBRS arrestee segment, booking, juvenile handling, per-charge facts (counts,
 offense date, warrant), or restore.
 
 ## The API (what the screens may call)
@@ -582,9 +582,9 @@ classic page.
     (422, with `incidentId` and `incidentRecordNumber`) on the create, the save and the link commands. The Incidents
     section names and marks the incident; `record.voided` and `record.archived` are only ever the arrest itself.
 
-Not gaps, but other tracks' work: the NIBRS arrestee segment (NIBRS track), arrest report printing (Data track, 1.7),
-booking (not in the sprint). The record screen leaves a place for each: a "NIBRS" section and a "Print" action appear
-when their endpoints do.
+Not gaps, but other tracks' work: the NIBRS arrestee segment (NIBRS track) and booking (not in the sprint). The
+record screen leaves a place for the "NIBRS" section. Arrest report printing and the list's CSV export are built
+(Print report in the header, Export to CSV on the list, 1.7).
 
 ## Testing
 
@@ -625,7 +625,7 @@ when their endpoints do.
 Not in this item:
 
 - the NIBRS arrestee segment;
-- printing;
+- (printing is built: see the record header);
 - booking;
 - custody, magistration, bond and tracking-number fields, which the arrest model does not have yet (see the
   `texas-arrest-to-court` skill, "Arrest additions");
