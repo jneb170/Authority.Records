@@ -51,6 +51,8 @@ public sealed class ProjectionReplayTests : IDisposable
     private readonly Guid _jurisdictionId = Guid.NewGuid();
     private readonly Guid _agencyId = Guid.NewGuid();
     private readonly Guid _userId = Guid.NewGuid();
+    /// <summary>Another jurisdiction for new scopes to act in, for a test that needs one; the test's own when null.</summary>
+    private Guid? _actingIn;
 
     private const string Sqlite = "SQLite";
     private const string Postgres = "PostgreSQL";
@@ -96,7 +98,7 @@ public sealed class ProjectionReplayTests : IDisposable
                     new AuditInterceptor(sp.GetRequiredService<IModificationContext>()), _beforeReadModelWrite, _beforeReadModelRead),
                 ServiceLifetime.Transient);
         services.AddTransient<IApplicationDbContext>(sp => sp.GetRequiredService<AppDbContext>());
-        services.AddScoped<ITenantProvider>(_ => new FixedTenant(_jurisdictionId, _agencyId, _userId));
+        services.AddScoped<ITenantProvider>(_ => new FixedTenant(_actingIn ?? _jurisdictionId, _agencyId, _userId));
         services.AddScoped<IModificationContext>(_ => new UserModificationContext(_userId));
         services.AddScoped<ICurrentUserContext, TestCurrentUser>();
         services.AddScoped<IDomainEventDispatcher, MediatRDomainEventDispatcher>();
@@ -509,6 +511,37 @@ public sealed class ProjectionReplayTests : IDisposable
         await ProcessOutboxAsync();
 
         Assert.Equal("Delivered once", await IncidentReadModelDescriptionAsync(incident.Id));
+    }
+
+    [Theory, MemberData(nameof(Databases))]
+    public async Task A_notice_delivered_in_another_jurisdictions_scope_is_left_to_the_processor(string database)
+    {
+        Start(database);
+        var incident = NewIncident("Saved from another scope");
+        await SaveAsync(db => db.Incidents.Add(incident));
+
+        // A save from a scope whose tenant is not the incident's jurisdiction (work that reaches across tenants with
+        // the filters off) gives the incident a new version. The notice's outbox row names the incident's own
+        // jurisdiction; its delivery in the saving scope cannot see the incident, and leaves the row without failing.
+        _actingIn = Guid.NewGuid();
+        await SaveAsync(async db => (await db.Incidents.IgnoreQueryFilters().SingleAsync(i => i.Id == incident.Id)).MarkContentChanged());
+        _actingIn = null;
+
+        var version = await ReadAsync(db => db.Incidents.Where(i => i.Id == incident.Id).Select(i => i.ContentVersion).SingleAsync());
+        Assert.NotEqual(version, await RowVersionAsync());
+        // So the notice is not marked delivered,
+        var notice = (await OutboxOfAsync(incident.Id))
+            .Where(m => m.Type.Contains(nameof(RecordContentChangedDomainEvent<Incident>)))
+            .OrderBy(m => m.OccurredOnUtc).Last();
+        Assert.Equal(_jurisdictionId, notice.JurisdictionId);
+        Assert.Null(notice.ProcessedOnUtc);
+
+        // and the processor, which delivers each row in the row's own jurisdiction, brings the row up to date.
+        await ProcessOutboxAsync();
+        Assert.Equal(version, await RowVersionAsync());
+
+        Task<Guid> RowVersionAsync() => ReadAsync(db => db.IncidentReadModels
+            .Where(r => r.Id == incident.Id).Select(r => r.ContentVersion).SingleAsync());
     }
 
     [Theory, MemberData(nameof(Databases))]

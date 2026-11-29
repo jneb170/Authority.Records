@@ -410,7 +410,15 @@ public class AppDbContext : DbContext, IApplicationDbContext
         if (domainEvents.Count > 0)
         {
             var delivered = await DispatchCommittedEventsAsync(domainEvents, tenantId);
-            await MarkDeliveredAsync(delivered.Select(index => outboxMessages[index]).ToList());
+            // Only an event delivered in the jurisdiction its outbox row names is marked. The handlers read through
+            // this scope's jurisdiction filter, so a record of another jurisdiction is one they cannot see, and they
+            // leave its row alone without failing: a notice for a record saved from a scope with another tenant, or
+            // with none that can be told. The processor delivers each row in the row's own jurisdiction.
+            var deliveredIn = TryGetCurrentTenantId();
+            await MarkDeliveredAsync(delivered
+                .Select(index => outboxMessages[index])
+                .Where(message => message.JurisdictionId == deliveredIn)
+                .ToList());
         }
 
         return result;
@@ -486,7 +494,8 @@ public class AppDbContext : DbContext, IApplicationDbContext
     /// <summary>
     /// Marks the outbox rows of the events the immediate dispatch delivered as processed, so the outbox processor
     /// delivers only what the dispatch could not: the event it failed on and those after it, an event a handler left
-    /// to the outbox, and every event of a save whose process stopped before this point. At-least-once still holds.
+    /// to the outbox, an event delivered in another jurisdiction's scope than its row names, and every event of a
+    /// save whose process stopped before this point. At-least-once still holds.
     /// Without the mark the processor delivered every event a second time, minutes late under write load.
     /// <para>
     /// One statement, on rows nobody has claimed: a row the processor took in the meantime (it is delivering the
@@ -604,6 +613,23 @@ public class AppDbContext : DbContext, IApplicationDbContext
 
         _agencyScope = (true, agencyId);
         return _agencyScope.Value;
+    }
+
+    /// <summary>
+    /// The jurisdiction this scope's queries are limited to, or null where there is none to tell (background work
+    /// that set no tenant; a principal with no jurisdiction).
+    /// </summary>
+    private Guid? TryGetCurrentTenantId()
+    {
+        try
+        {
+            var tenantId = CurrentTenantId;
+            return tenantId == Guid.Empty ? null : tenantId;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
     }
 
     private Guid? TryGetCurrentUserId()

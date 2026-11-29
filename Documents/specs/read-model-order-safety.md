@@ -207,13 +207,26 @@ The conductor's split (2026-11-27 01:50 UTC): PR A changes no model; PR B carrie
           time through that agency's own filters: the report rows are agency-owned, and the loaders it uses are the
           ones the NIBRS screens use. In a request it cannot do another agency's share, whatever its first reads
           are allowed to see. It is not given a wider read; see the next item.
+        - The conductor asked (12:58 UTC) for every handler to be listed as "independent of the scope" (with the
+          reason) or "asks for delivery" (with the test), and for any doubt to ask for delivery. The list is
+          `DomainEventHandlerScopeTests` (and the PR's body): 18 handler classes independent of the scope, 1 that
+          asks (the tracker). The test fails for a handler of a domain event that is not on it, in the application,
+          the infrastructure or the host. A separate security review read every handler and sync and came to the
+          same list.
+        - The jurisdiction, which the audit turned up as well: a handler reads through its scope's jurisdiction
+          filter, and one that cannot see its record leaves the row alone without failing. That is right for an
+          event of the scope's own jurisdiction, but a notice's outbox row names the record's jurisdiction, which is
+          not the saving scope's when work reaches across tenants with the filters off. The processor delivers
+          each row in the row's own jurisdiction, so such a notice must stay for it; see the next item.
   - [x] (c) is back (2026-11-29): `AppDbContext.SaveChangesAsync` marks the outbox rows of the events its dispatch
         delivered (`MarkDeliveredAsync`).
         - One statement, on rows nobody has claimed (not processed, no claim, not failed for good), with a new
           `RowVersion`. A row the processor took in the meantime is left to the processor; a claim the processor
           makes with a row as it read it before the mark is refused. The mark never fails the save.
         - Left unprocessed, for the processor: the event the dispatch failed on and every event after it in the save
-          (they were not dispatched), and every event of a save whose process stopped before the mark.
+          (they were not dispatched), every event of a save whose process stopped before the mark, and an event
+          delivered in another jurisdiction's scope than its outbox row names (only events delivered in their row's
+          jurisdiction are marked; where the scope's tenant cannot be told, none is).
         - **A handler can leave its event to the outbox** (`DomainEventDelivery.LeaveToOutbox()`, a flag the dispatch
           hands down for each event). It is not a failure: the event's other handlers and the events after it run
           and are marked as usual. The NIBRS tracker calls it when an event names a record it cannot place in the
@@ -229,7 +242,8 @@ The conductor's split (2026-11-27 01:50 UTC): PR A changes no model; PR B carrie
           after it are not (`PostCommitCancellationTests`). On both databases (`ProjectionReplayTests`): a delivered
           event is not delivered again (a row left behind on purpose stays behind after the processor's pass); a
           row the processor claimed during the save's delivery is left to it; a claim made with the row as it was
-          before the mark is refused. The tracker (`NibrsReportStatusFlowTests`): both cross-agency cases, each
+          before the mark is refused; a notice delivered in another jurisdiction's scope stays for the processor,
+          which brings the row up to date. The tracker (`NibrsReportStatusFlowTests`): both cross-agency cases, each
           proving the other agency's accepted report is marked changed once the processor delivers and that every
           report row is its own agency's; and an event of the request's own agency is tracked in the request and
           not delivered again.

@@ -592,7 +592,7 @@ public sealed class NibrsReportStatusFlowTests : MasterIndexHarness
         Assert.NotNull((await LinkMessageAsync()).ProcessedOnUtc);
         // One row each, each its own agency's.
         Assert.Equal(AgencyA, (await StoredAnyAgencyAsync(NibrsReportSourceKind.Incident, incidentId))!.AgencyId);
-        Assert.Equal([AgencyA, AgencyB], (await ReportAgenciesAsync()).Order());
+        Assert.Equal(new[] { AgencyA, AgencyB }.Order(), (await ReportAgenciesAsync()).Order());
 
         async Task<OutboxMessage> LinkMessageAsync()
         {
