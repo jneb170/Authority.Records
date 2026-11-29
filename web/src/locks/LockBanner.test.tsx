@@ -280,6 +280,21 @@ describe('LockBanner take-over', () => {
     expect(screen.queryByRole('link', { name: /classic view/ })).toBeNull();
   });
 
+  it('keeps the record\'s own Modify label after the lock lapses, and "Modify again" only by default', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      renderBanner({ routes: routes(), holder: undefined, canEdit: true, modifyLabel: 'Correct issued citation…' });
+      expect(screen.queryByRole('button', { name: 'Modify' })).toBeNull();
+      await userEvent.click(screen.getByRole('button', { name: 'Correct issued citation…' }));
+      await act(async () => vi.advanceTimersByTime(601_000)); // the lock lapses
+      expect(screen.getByText('Your lock lapsed')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Correct issued citation…' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Modify again' })).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('never takes over with an unsaved edit on screen: Modify again keeps it, take-over comes from a clean view', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {

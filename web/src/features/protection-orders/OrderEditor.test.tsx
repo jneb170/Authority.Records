@@ -212,7 +212,7 @@ describe('correcting an order', () => {
     await u.click(await screen.findByRole('button', { name: /^Modify/ }));
     await u.type(judge(), 'Hon. B. Ortiz');
     await u.click(screen.getByRole('button', { name: /^Save/ }));
-    expect(await screen.findByText(/Someone else saved this order after your edit began/)).toBeInTheDocument();
+    expect(await screen.findByText(/Someone saved this order after your edit began/)).toBeInTheDocument();
     expect(judge()).toHaveValue('Hon. B. Ortiz');
     expect(judge()).toHaveAttribute('readonly');
     expect(screen.queryByRole('button', { name: /^Modify/ })).toBeNull();

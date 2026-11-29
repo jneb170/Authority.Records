@@ -486,6 +486,32 @@ describe('the name editor', () => {
     expect(screen.queryByText('Someone saved a newer version of this name')).toBeNull();
   });
 
+  it('does not take another version of the same name, read before the refusal, for the newer one', async () => {
+    const u = await open({ ...base, version: 'v1' } as Name);
+    await u.clear(lastName());
+    await u.type(lastName(), 'Cartwright');
+    // A read during the edit holds the same name under another version: a copy of the name that had not caught up
+    // with its last save gets a new version on every read, so a version that differs is not by itself a save.
+    act(() => client.setQueryData(['names', 'detail', base.id], { ...base, version: 'copy-behind-1' }));
+    let refuse: (e: unknown) => void = () => undefined;
+    saveName.mockImplementationOnce(() => new Promise((_, reject) => (refuse = reject)));
+    let deliver: (n: Name) => void = () => undefined;
+    readsOfRecord.mockImplementation(() => new Promise<Name>((resolve) => (deliver = resolve)));
+    await u.click(screen.getByRole('button', { name: /^Save/ }));
+    await waitFor(() => expect(saveName).toHaveBeenCalledTimes(1));
+    // Typed back to the name as shown while the save is out.
+    await u.clear(lastName());
+    await u.type(lastName(), 'Carter');
+    await act(async () =>
+      refuse(new ApiProblem(409, { code: 'concurrency', title: 'Changed', detail: 'Someone saved a newer.' } as never)),
+    );
+    expect(screen.queryByText('The newest version of this name is shown.')).toBeNull();
+    // The read after the refusal is the newer one.
+    await act(async () => deliver({ ...base, lastOrBusinessName: 'Carver', version: 'v2' } as Name));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Carver, Marcus' })).toBeInTheDocument();
+    expect(await screen.findByText('The newest version of this name is shown.')).toBeInTheDocument();
+  });
+
   it('compares the newest read with the version the refused save sent, not the one on screen', async () => {
     const u = await open({ ...base, version: 'v1' } as Name);
     await u.clear(lastName());

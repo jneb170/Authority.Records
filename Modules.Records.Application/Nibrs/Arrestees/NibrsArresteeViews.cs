@@ -28,11 +28,12 @@ public sealed record IncidentArresteeDto(
 }
 
 /// <summary>An arrest or citation in an apprehension, as a link the reader can follow.</summary>
+/// <param name="RecordNumber">The record's number in its own index, which its page is addressed by.</param>
 /// <param name="IsPrimary">
 /// This record supplies DE 41 to 52; null when the reader may not open every record of the
 /// apprehension, since "not the primary" would say a record they cannot open supplies them.
 /// </param>
-public sealed record NibrsArrestRecordDto(NibrsArrestSourceKind Kind, Guid Id, string Number, bool IsReportable, bool? IsPrimary);
+public sealed record NibrsArrestRecordDto(NibrsArrestSourceKind Kind, Guid Id, string Number, bool IsReportable, bool? IsPrimary, long RecordNumber);
 
 /// <summary>
 /// A linked incident as an arrest's or citation's NIBRS view shows it. The incident's id and
@@ -43,6 +44,7 @@ public sealed record NibrsArrestRecordDto(NibrsArrestSourceKind Kind, Guid Id, s
 /// <param name="ReportsGroupA">The incident reports a Group A offense, so it can take the arrestee.</param>
 /// <param name="SequenceLabel">DE 40 on that incident, when this record is its arrestee.</param>
 /// <param name="MultipleArresteeIndicator">DE 44 on that incident, when this record is its arrestee.</param>
+/// <param name="IncidentRecordNumber">The number the incident's page is addressed by; shown with its id and number.</param>
 public sealed record NibrsLinkedIncidentDto(
     bool CanOpen,
     Guid? IncidentId,
@@ -50,7 +52,8 @@ public sealed record NibrsLinkedIncidentDto(
     bool ReportAsArrestee,
     bool ReportsGroupA,
     string? SequenceLabel,
-    string? MultipleArresteeIndicator);
+    string? MultipleArresteeIndicator,
+    long? IncidentRecordNumber = null);
 
 /// <summary>An arrest's or citation's NIBRS report (roadmap 1.2): its fields, suggestions, apprehension, how it is reported, and the findings.</summary>
 /// <param name="Suggestions">What the record suggests for blank fields (DE 43 from the arrest type, DE 45 candidates, descriptors).</param>
@@ -99,7 +102,7 @@ public static class NibrsArresteeViews
             .OrderBy(r => canOpen && r == apprehension.Primary ? 0 : 1)
             .ThenBy(r => r.ArrestedAtUtc)
             .Where(r => reader.HasPermission(r.Kind == NibrsArrestSourceKind.Arrest ? Permissions.ArrestRead : Permissions.CitationRead))
-            .Select(r => new NibrsArrestRecordDto(r.Kind, r.Id, r.Number, r.IsReportable, canOpen ? r == apprehension.Primary : null))
+            .Select(r => new NibrsArrestRecordDto(r.Kind, r.Id, r.Number, r.IsReportable, canOpen ? r == apprehension.Primary : null, r.RecordNumber))
             .ToList();
     }
 
@@ -189,7 +192,7 @@ public static class NibrsArresteeViews
 
                 var canOpen = incident is not null;
                 return new NibrsLinkedIncidentDto(canOpen, canOpen ? l.IncidentId : null, canOpen ? incident!.IncidentNum : null,
-                    l.ReportAsArrestee, incident?.ReportsGroupA ?? false, sequence, indicator);
+                    l.ReportAsArrestee, incident?.ReportsGroupA ?? false, sequence, indicator, canOpen ? incident!.RecordNumber : null);
             })
             .ToList();
     }

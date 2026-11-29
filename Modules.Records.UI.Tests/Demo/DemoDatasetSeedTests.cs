@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.UI.Tests.Api;
 using Shared.Infrastructure.Persistence;
 
@@ -52,6 +53,29 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
         // Every opened report has its case, opened by the approval.
         var withCase = await db.Cases.IgnoreQueryFilters().AsNoTracking().Select(c => c.IncidentId).ToListAsync();
         Assert.All(opened, i => Assert.Contains(i.Id, withCase));
+    }
+
+    [Fact]
+    public async Task Seeded_arrests_carry_their_nibrs_arrestee_fields()
+    {
+        using var scope = _host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var arrests = await db.Arrests.IgnoreQueryFilters().AsNoTracking()
+            .Where(a => !a.IsDeleted && a.Status != RecordStatus.Voided)
+            .ToListAsync();
+
+        // DE 46 and DE 51 as seeded; the rest from each arrest's own suggestions (roadmap 1.2 PR 8).
+        Assert.NotEmpty(arrests);
+        Assert.All(arrests, a =>
+        {
+            Assert.Equal([new NibrsWeapon("01")], a.NibrsArrestee.ArmedWith);
+            Assert.Equal("R", a.NibrsArrestee.ResidentStatus);
+            Assert.False(a.IsLocked);
+        });
+        // The rest came from the arrests' own suggestions: the type of arrest, the person's descriptors, and an arrest
+        // offense where the charges give one.
+        Assert.All(arrests, a => Assert.NotNull(a.NibrsArrestee.Age));
+        Assert.Contains(arrests, a => a.NibrsArrestee.TypeOfArrest is not null && a.NibrsArrestee.ArrestOffenseCode is not null);
     }
 
     [Fact]

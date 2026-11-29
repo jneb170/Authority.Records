@@ -997,6 +997,9 @@ else if (_citation is not null)
             </BusyButton>
         </div>
     }
+    <ArrestNibrsSection Kind="Modules.Records.Domain.Common.Nibrs.NibrsArrestSourceKind.Citation" RecordId="_citation.Id" CanModify="_modifyMode"
+                        Today="DateOnly.FromDateTime(Clock.Today)" Revision="_nibrsRevision" />
+
     <NarrativesSection OwnerType="@NarrativeOwnerTypes.Citation" OwnerId="_citation.Id" CanModify="_modifyMode" />
 
     <AuditInfoSection CreatedAt="@_citation.CreatedAtUtc"
@@ -1239,8 +1242,12 @@ else if (_citation is not null)
         }
     }
 
+    // Bumped each time the record is read again, so the NIBRS section reads its report again (the server refills it).
+    private int _nibrsRevision;
+
     private async Task LoadAsync()
     {
+        _nibrsRevision++;
         _loading = true;
         _error = null;
         try

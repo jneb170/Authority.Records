@@ -75,7 +75,7 @@ export function OrderEditor({
   const [unplaced, setUnplaced] = useState<string[]>([]);
   const [failedSubmits, setFailedSubmits] = useState(0);
   const [saved, setSaved] = useState(false);
-  // Someone else saved after this edit began (409 concurrency): what was typed stays, read only, until the newest
+  // Someone saved after this edit began (409 concurrency): what was typed stays, read only, until the newest
   // version is asked for. Modify is not offered meanwhile: it would start from stale values.
   const [outdated, setOutdated] = useState(false);
   const leaving = useRef(false);
@@ -222,8 +222,8 @@ export function OrderEditor({
       )}
       {outdated && (
         <StatusMessage kind="warning">
-          Someone else saved this order after your edit began, so your changes were not saved. They are below, read
-          only, to copy.{' '}
+          Someone saved this order after your edit began, so your changes were not saved. They are below, read only, to
+          copy.{' '}
           <Button variant="quiet" onPress={() => void showNewest()}>
             Show the newest version
           </Button>

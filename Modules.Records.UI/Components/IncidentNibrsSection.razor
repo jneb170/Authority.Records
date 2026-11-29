@@ -81,6 +81,16 @@
             @VictimsBlock()
             @OffendersBlock()
             @AdministrativeBlock()
+            <IncidentArresteesPanel Arrestees="_data.Arrestees" Findings="_data.Findings" />
+            @if (_data.Texas is { } texas)
+            {
+                <TexasFamilyViolencePanel Indicator="texas.FamilyViolence" CanModify="@(CanModify && _editing is null)" Busy="_busy"
+                                          RenderKey="_familyViolenceRenderKey" OnOverride="OnFamilyViolenceChanged" />
+                <TexasSexualAssaultPanel IncidentId="IncidentId" Lines="texas.SexualAssault" Offers="texas.OffersSexualAssault"
+                                         Victims="@_data.Victims.Select(v => (v.SequenceNumber, $"Victim {v.SequenceLabel}")).ToList()"
+                                         Offenders="@_data.Offenders.Select(o => (o.SequenceNumber, $"Offender {o.SequenceLabel}")).ToList()"
+                                         CanModify="CanModify" Busy="@(_busy || _editing is not null)" OnChanged="LoadAsync" />
+            }
             @FindingsBlock()
             <NibrsReportStatusPanel Status="_data.ReportStatus" RecordLabel="incident" Today="AgencyToday" OnChanged="LoadAsync" />
         }
@@ -1060,6 +1070,20 @@
         await LoadAsync();
     }
 
+    private int _familyViolenceRenderKey;
+
+    private async Task OnFamilyViolenceChanged(bool? value)
+    {
+        await RunAsync(() => NibrsService.SetTexasFamilyViolenceAsync(IncidentId, value));
+        if (_error is { } error)
+        {
+            // The save failed: show the stored override again, not the choice.
+            await LoadAsync();
+            _error = error;
+            _familyViolenceRenderKey++;
+        }
+    }
+
     private async Task OnCargoTheftChanged(ChangeEventArgs e)
     {
         bool? value = (e.Value as string) switch { "Y" => true, "N" => false, _ => null };
@@ -1079,11 +1103,15 @@
 
     private RenderFragment FindingsBlock() => __builder =>
     {
-        @if (_data!.Findings.Count > 0)
+        // An arrestee row's own findings are listed under it (IncidentArresteesPanel), not again here.
+        var findings = _data!.Findings
+            .Where(f => !(f.Segment == "Arrestee" && f.ItemId is { } id && _data.Arrestees.Any(a => a.CanOpen && a.RecordId == id)))
+            .ToList();
+        @if (findings.Count > 0)
         {
             <h6 class="mt-3 mb-1 small text-uppercase text-muted">NIBRS check</h6>
             <ul class="list-unstyled mb-0" data-testid="nibrs-findings">
-                @foreach (var f in _data.Findings)
+                @foreach (var f in findings)
                 {
                     var error = f.Severity == NibrsFindingSeverity.Error;
                     <li class="d-flex gap-2 small py-1 border-bottom">

@@ -246,3 +246,20 @@
     max-width: 100%;
   }
 }
+
+/* The editor's fields, as the arrest record's. */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+  gap: var(--space-4);
+}
+
+.wide {
+  grid-column: 1 / -1;
+}
+
+.timeField {
+  display: grid;
+  gap: var(--space-1);
+  justify-items: start;
+}
